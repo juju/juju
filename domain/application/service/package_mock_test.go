@@ -365,6 +365,7 @@ type MockState struct {
 // MockStateMockRecorder is the mock recorder for MockState.
 type MockStateMockRecorder struct {
 	mock                                                      *MockState
+	addCAASUnitsExpects                                       []*gomock.Call2V_2[context.Context, application.UUID, application0.AddCAASUnitArg, []unit.Name, error]
 	addCharmExpects                                           []*gomock.Call4_3[context.Context, charm0.Charm, *charm0.DownloadInfo, bool, charm.ID, charm0.CharmLocator, error]
 	addIAASUnitsExpects                                       []*gomock.Call2V_3[context.Context, application.UUID, application0.AddIAASUnitArg, []unit.Name, []machine.Name, error]
 	addStorageForCAASUnitExpects                              []*gomock.Call4_2[context.Context, unit.UUID, storage.Name, storage0.UnitAddStorageArg, []storage.ID, error]
@@ -376,6 +377,7 @@ type MockStateMockRecorder struct {
 	deleteAppHasK8sResourcesEntryExpects                      []*gomock.Call2_1[context.Context, application.UUID, error]
 	deleteK8sServiceAddressesExpects                          []*gomock.Call2_1[context.Context, string, error]
 	endpointsExistExpects                                     []*gomock.Call3_1[context.Context, application.UUID, set.Strings, error]
+	ensureApplicationUnitSequenceAtLeastExpects               []*gomock.Call3_1[context.Context, string, uint64, error]
 	getAddressesHashExpects                                   []*gomock.Call3_2[context.Context, application.UUID, string, string, error]
 	getAllEndpointBindingsExpects                             []*gomock.Call1_2[context.Context, map[string]map[string]string, error]
 	getAllExposedEndpointsExpects                             []*gomock.Call1_2[context.Context, map[string]map[string]application0.ExposedEndpoint, error]
@@ -400,6 +402,7 @@ type MockStateMockRecorder struct {
 	getApplicationUUIDByNameExpects                           []*gomock.Call2_2[context.Context, string, application.UUID, error]
 	getApplicationUUIDByUnitNameExpects                       []*gomock.Call2_2[context.Context, unit.Name, application.UUID, error]
 	getApplicationUnitLifeExpects                             []*gomock.Call2V_2[context.Context, string, unit.UUID, map[string]int, error]
+	getApplicationUnitSequenceExpects                         []*gomock.Call2_3[context.Context, string, uint64, bool, error]
 	getApplicationsBoundToSpaceExpects                        []*gomock.Call2_2[context.Context, string, []string, error]
 	getApplicationsForRevisionUpdaterExpects                  []*gomock.Call1_2[context.Context, []application0.RevisionUpdaterApplication, error]
 	getApplicationsWithPendingCharmsFromUUIDsExpects          []*gomock.Call2_2[context.Context, []application.UUID, []application.UUID, error]
@@ -525,6 +528,25 @@ func NewMockState(ctrl *gomock.Controller) *MockState {
 func (m *MockState) EXPECT() *MockStateMockRecorder {
 	return m.recorder
 }
+
+// AddCAASUnits mocks base method.
+func (m *MockState) AddCAASUnits(arg0 context.Context, arg1 application.UUID, arg2 ...application0.AddCAASUnitArg) ([]unit.Name, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2V_2(&m.recorder.addCAASUnitsExpects, m.ctrl, m, "AddCAASUnits", arg0, arg1, arg2...)
+}
+
+// AddCAASUnits indicates an expected call of AddCAASUnits.
+func (mr *MockStateMockRecorder) AddCAASUnits(arg0, arg1 any, arg2 ...any) *MockStateAddCAASUnitsCall {
+	mr.mock.ctrl.T.Helper()
+	varArgs := gomock.EnsureVariadicMatcher(arg2)
+	call := gomock.NewCall2V_2[context.Context, application.UUID, application0.AddCAASUnitArg, []unit.Name, error](mr.mock.ctrl.T, mr.mock, "AddCAASUnits", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1), varArgs)
+	mr.addCAASUnitsExpects = append(mr.addCAASUnitsExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateAddCAASUnitsCall is the typed call wrapper for AddCAASUnits.
+type MockStateAddCAASUnitsCall = gomock.Call2V_2[context.Context, application.UUID, application0.AddCAASUnitArg, []unit.Name, error]
 
 // AddCharm mocks base method.
 func (m *MockState) AddCharm(ctx context.Context, ch charm0.Charm, downloadInfo *charm0.DownloadInfo, requiresSequencing bool) (charm.ID, charm0.CharmLocator, error) {
@@ -724,6 +746,24 @@ func (mr *MockStateMockRecorder) EndpointsExist(ctx, appUUID, endpoints any) *Mo
 
 // MockStateEndpointsExistCall is the typed call wrapper for EndpointsExist.
 type MockStateEndpointsExistCall = gomock.Call3_1[context.Context, application.UUID, set.Strings, error]
+
+// EnsureApplicationUnitSequenceAtLeast mocks base method.
+func (m *MockState) EnsureApplicationUnitSequenceAtLeast(arg0 context.Context, arg1 string, arg2 uint64) error {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch3_1(&m.recorder.ensureApplicationUnitSequenceAtLeastExpects, m.ctrl, m, "EnsureApplicationUnitSequenceAtLeast", arg0, arg1, arg2)
+}
+
+// EnsureApplicationUnitSequenceAtLeast indicates an expected call of EnsureApplicationUnitSequenceAtLeast.
+func (mr *MockStateMockRecorder) EnsureApplicationUnitSequenceAtLeast(arg0, arg1, arg2 any) *MockStateEnsureApplicationUnitSequenceAtLeastCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall3_1[context.Context, string, uint64, error](mr.mock.ctrl.T, mr.mock, "EnsureApplicationUnitSequenceAtLeast", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1), gomock.EnsureMatcher(arg2))
+	mr.ensureApplicationUnitSequenceAtLeastExpects = append(mr.ensureApplicationUnitSequenceAtLeastExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateEnsureApplicationUnitSequenceAtLeastCall is the typed call wrapper for EnsureApplicationUnitSequenceAtLeast.
+type MockStateEnsureApplicationUnitSequenceAtLeastCall = gomock.Call3_1[context.Context, string, uint64, error]
 
 // GetAddressesHash mocks base method.
 func (m *MockState) GetAddressesHash(ctx context.Context, appUUID application.UUID, netNodeUUID string) (string, error) {
@@ -1157,6 +1197,24 @@ func (mr *MockStateMockRecorder) GetApplicationUnitLife(ctx, appName any, unitUU
 
 // MockStateGetApplicationUnitLifeCall is the typed call wrapper for GetApplicationUnitLife.
 type MockStateGetApplicationUnitLifeCall = gomock.Call2V_2[context.Context, string, unit.UUID, map[string]int, error]
+
+// GetApplicationUnitSequence mocks base method.
+func (m *MockState) GetApplicationUnitSequence(arg0 context.Context, arg1 string) (uint64, bool, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_3(&m.recorder.getApplicationUnitSequenceExpects, m.ctrl, m, "GetApplicationUnitSequence", arg0, arg1)
+}
+
+// GetApplicationUnitSequence indicates an expected call of GetApplicationUnitSequence.
+func (mr *MockStateMockRecorder) GetApplicationUnitSequence(arg0, arg1 any) *MockStateGetApplicationUnitSequenceCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_3[context.Context, string, uint64, bool, error](mr.mock.ctrl.T, mr.mock, "GetApplicationUnitSequence", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1))
+	mr.getApplicationUnitSequenceExpects = append(mr.getApplicationUnitSequenceExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateGetApplicationUnitSequenceCall is the typed call wrapper for GetApplicationUnitSequence.
+type MockStateGetApplicationUnitSequenceCall = gomock.Call2_3[context.Context, string, uint64, bool, error]
 
 // GetApplicationsBoundToSpace mocks base method.
 func (m *MockState) GetApplicationsBoundToSpace(arg0 context.Context, arg1 string) ([]string, error) {
