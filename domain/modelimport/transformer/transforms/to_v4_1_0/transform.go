@@ -1203,10 +1203,6 @@ func NewTransform(d Deltas) transformer.TransformationFunc[v4_0_17.ModelExport, 
 			return v4_1_0.ModelExport{}, errors.Errorf("ApplicationPlatform delta: %w", err)
 		}
 
-		if dst.ApplicationScale, err = d.ApplicationScale(ctx, src.ApplicationScale, &src); err != nil {
-			return v4_1_0.ModelExport{}, errors.Errorf("ApplicationScale delta: %w", err)
-		}
-
 		if dst.CharmConfig, err = d.CharmConfig(ctx, src.CharmConfig, &src); err != nil {
 			return v4_1_0.ModelExport{}, errors.Errorf("CharmConfig delta: %w", err)
 		}
@@ -1285,6 +1281,10 @@ func NewTransform(d Deltas) transformer.TransformationFunc[v4_0_17.ModelExport, 
 
 		if dst.UnitStateRelation, err = d.UnitStateRelation(ctx, src.UnitStateRelation, &src); err != nil {
 			return v4_1_0.ModelExport{}, errors.Errorf("UnitStateRelation delta: %w", err)
+		}
+
+		if dst.ApplicationScale, err = d.ApplicationScale(ctx, src.ApplicationScale, &src); err != nil {
+			return v4_1_0.ModelExport{}, errors.Errorf("ApplicationScale delta: %w", err)
 		}
 
 		if dst.MachineReprovision, err = d.MachineReprovision(ctx, &src); err != nil {
