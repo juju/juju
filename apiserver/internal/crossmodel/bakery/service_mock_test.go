@@ -12,7 +12,6 @@ package bakery
 import (
 	context "context"
 	http "net/http"
-	time "time"
 
 	gomock "github.com/canonical/gomock/gomock"
 	bakery "github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery"
@@ -31,10 +30,8 @@ type MockBakeryStore struct {
 // MockBakeryStoreMockRecorder is the mock recorder for MockBakeryStore.
 type MockBakeryStoreMockRecorder struct {
 	mock                          *MockBakeryStore
-	findLatestKeyContextExpects   []*gomock.Call4_2[context.Context, time.Time, time.Time, time.Time, dbrootkeystore.RootKey, error]
-	getKeyContextExpects          []*gomock.Call2_2[context.Context, []byte, dbrootkeystore.RootKey, error]
+	getCMRRootKeyStoreExpects     []*gomock.Call0_1[dbrootkeystore.ContextBacking]
 	getOffersThirdPartyKeyExpects []*gomock.Call1_2[context.Context, *bakery.KeyPair, error]
-	insertKeyContextExpects       []*gomock.Call2_1[context.Context, dbrootkeystore.RootKey, error]
 }
 
 // NewMockBakeryStore creates a new mock instance.
@@ -49,41 +46,23 @@ func (m *MockBakeryStore) EXPECT() *MockBakeryStoreMockRecorder {
 	return m.recorder
 }
 
-// FindLatestKeyContext mocks base method.
-func (m *MockBakeryStore) FindLatestKeyContext(ctx context.Context, createdAfter, expiresAfter, expiresBefore time.Time) (dbrootkeystore.RootKey, error) {
+// GetCMRRootKeyStore mocks base method.
+func (m *MockBakeryStore) GetCMRRootKeyStore() dbrootkeystore.ContextBacking {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch4_2(&m.recorder.findLatestKeyContextExpects, m.ctrl, m, "FindLatestKeyContext", ctx, createdAfter, expiresAfter, expiresBefore)
+	return gomock.Dispatch0_1(&m.recorder.getCMRRootKeyStoreExpects, m.ctrl, m, "GetCMRRootKeyStore")
 }
 
-// FindLatestKeyContext indicates an expected call of FindLatestKeyContext.
-func (mr *MockBakeryStoreMockRecorder) FindLatestKeyContext(ctx, createdAfter, expiresAfter, expiresBefore any) *MockBakeryStoreFindLatestKeyContextCall {
+// GetCMRRootKeyStore indicates an expected call of GetCMRRootKeyStore.
+func (mr *MockBakeryStoreMockRecorder) GetCMRRootKeyStore() *MockBakeryStoreGetCMRRootKeyStoreCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall4_2[context.Context, time.Time, time.Time, time.Time, dbrootkeystore.RootKey, error](mr.mock.ctrl.T, mr.mock, "FindLatestKeyContext", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(createdAfter), gomock.EnsureMatcher(expiresAfter), gomock.EnsureMatcher(expiresBefore))
-	mr.findLatestKeyContextExpects = append(mr.findLatestKeyContextExpects, call)
+	call := gomock.NewCall0_1[dbrootkeystore.ContextBacking](mr.mock.ctrl.T, mr.mock, "GetCMRRootKeyStore")
+	mr.getCMRRootKeyStoreExpects = append(mr.getCMRRootKeyStoreExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
-// MockBakeryStoreFindLatestKeyContextCall is the typed call wrapper for FindLatestKeyContext.
-type MockBakeryStoreFindLatestKeyContextCall = gomock.Call4_2[context.Context, time.Time, time.Time, time.Time, dbrootkeystore.RootKey, error]
-
-// GetKeyContext mocks base method.
-func (m *MockBakeryStore) GetKeyContext(ctx context.Context, id []byte) (dbrootkeystore.RootKey, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch2_2(&m.recorder.getKeyContextExpects, m.ctrl, m, "GetKeyContext", ctx, id)
-}
-
-// GetKeyContext indicates an expected call of GetKeyContext.
-func (mr *MockBakeryStoreMockRecorder) GetKeyContext(ctx, id any) *MockBakeryStoreGetKeyContextCall {
-	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, []byte, dbrootkeystore.RootKey, error](mr.mock.ctrl.T, mr.mock, "GetKeyContext", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(id))
-	mr.getKeyContextExpects = append(mr.getKeyContextExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockBakeryStoreGetKeyContextCall is the typed call wrapper for GetKeyContext.
-type MockBakeryStoreGetKeyContextCall = gomock.Call2_2[context.Context, []byte, dbrootkeystore.RootKey, error]
+// MockBakeryStoreGetCMRRootKeyStoreCall is the typed call wrapper for GetCMRRootKeyStore.
+type MockBakeryStoreGetCMRRootKeyStoreCall = gomock.Call0_1[dbrootkeystore.ContextBacking]
 
 // GetOffersThirdPartyKey mocks base method.
 func (m *MockBakeryStore) GetOffersThirdPartyKey(ctx context.Context) (*bakery.KeyPair, error) {
@@ -102,24 +81,6 @@ func (mr *MockBakeryStoreMockRecorder) GetOffersThirdPartyKey(ctx any) *MockBake
 
 // MockBakeryStoreGetOffersThirdPartyKeyCall is the typed call wrapper for GetOffersThirdPartyKey.
 type MockBakeryStoreGetOffersThirdPartyKeyCall = gomock.Call1_2[context.Context, *bakery.KeyPair, error]
-
-// InsertKeyContext mocks base method.
-func (m *MockBakeryStore) InsertKeyContext(ctx context.Context, key dbrootkeystore.RootKey) error {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch2_1(&m.recorder.insertKeyContextExpects, m.ctrl, m, "InsertKeyContext", ctx, key)
-}
-
-// InsertKeyContext indicates an expected call of InsertKeyContext.
-func (mr *MockBakeryStoreMockRecorder) InsertKeyContext(ctx, key any) *MockBakeryStoreInsertKeyContextCall {
-	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_1[context.Context, dbrootkeystore.RootKey, error](mr.mock.ctrl.T, mr.mock, "InsertKeyContext", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(key))
-	mr.insertKeyContextExpects = append(mr.insertKeyContextExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockBakeryStoreInsertKeyContextCall is the typed call wrapper for InsertKeyContext.
-type MockBakeryStoreInsertKeyContextCall = gomock.Call2_1[context.Context, dbrootkeystore.RootKey, error]
 
 // MockOven is a mock of Oven interface.
 type MockOven struct {
