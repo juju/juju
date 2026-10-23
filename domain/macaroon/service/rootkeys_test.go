@@ -20,7 +20,7 @@ import (
 var _ dbrootkeystore.ContextBacking = &RootKeyService{}
 
 type rootKeyServiceSuite struct {
-	st    *MockState
+	st    *MockRootKeyState
 	now   time.Time
 	clock macaroon.Clock
 }
@@ -46,8 +46,28 @@ func (s *rootKeyServiceSuite) SetUpTest(c *tc.C) {
 func (s *rootKeyServiceSuite) setupMocks(c *tc.C) *gomock.Controller {
 	ctrl := gomock.NewController(c)
 
-	s.st = NewMockState(ctrl)
+	s.st = NewMockRootKeyState(ctrl)
 	return ctrl
+}
+
+func (s *rootKeyServiceSuite) TestRootKeyServicesUseSeparateStates(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	st := NewMockState(ctrl)
+	cmr := NewMockRootKeyState(ctrl)
+	user := NewMockRootKeyState(ctrl)
+	st.EXPECT().GetCMRRootKeyState().Return(cmr)
+	st.EXPECT().GetUserRootKeyState().Return(user)
+
+	srv := NewService(st, s.clock)
+	cmr.EXPECT().InsertKey(gomock.Any(), encodeRootKey(key)).Return(nil)
+	user.EXPECT().InsertKey(gomock.Any(), encodeRootKey(key)).Return(nil)
+
+	err := srv.GetCMRRootKeyStore().InsertKeyContext(c.Context(), key)
+	c.Assert(err, tc.ErrorIsNil)
+	err = srv.GetUserRootKeyStore().InsertKeyContext(c.Context(), key)
+	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *rootKeyServiceSuite) TestGetKeyContext(c *tc.C) {

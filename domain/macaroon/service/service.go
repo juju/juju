@@ -3,27 +3,49 @@
 
 package service
 
-import "github.com/juju/juju/domain/macaroon"
+import (
+	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery/dbrootkeystore"
 
-// State represents a type for interacting with the underlying
-// storage required for this service
+	"github.com/juju/juju/domain/macaroon"
+)
+
+// State provides bakery configuration and separate CMR and user root-key
+// persistence for the macaroon service.
 type State interface {
 	BakeryConfigState
-	RootKeyState
+
+	// GetCMRRootKeyState returns the CMR root-key persistence layer.
+	GetCMRRootKeyState() RootKeyState
+
+	// GetUserRootKeyState returns the user root-key persistence layer.
+	GetUserRootKeyState() RootKeyState
 }
 
-// Service provides the API for managing the macaroon bakery
-// storage
+// Service manages bakery configuration and separate CMR and user root keys.
 type Service struct {
 	*BakeryConfigService
-	*RootKeyService
+
+	cmrRootKeyService  *RootKeyService
+	userRootKeyService *RootKeyService
 }
 
-// NewService returns a new Service providing an API to manage
-// macaroon bakery storage
+// NewService creates a macaroon service with distinct CMR and user root-key
+// services backed by their corresponding state stores.
 func NewService(st State, clock macaroon.Clock) *Service {
 	return &Service{
 		BakeryConfigService: NewBakeryConfigService(st),
-		RootKeyService:      NewRootKeyService(st, clock),
+
+		cmrRootKeyService:  NewRootKeyService(st.GetCMRRootKeyState(), clock),
+		userRootKeyService: NewRootKeyService(st.GetUserRootKeyState(), clock),
 	}
+}
+
+// GetCMRRootKeyStore returns the root-key service for cross-model relations.
+func (s *Service) GetCMRRootKeyStore() dbrootkeystore.ContextBacking {
+	return s.cmrRootKeyService
+}
+
+// GetUserRootKeyStore returns the root-key service for user macaroons.
+func (s *Service) GetUserRootKeyStore() dbrootkeystore.ContextBacking {
+	return s.userRootKeyService
 }
