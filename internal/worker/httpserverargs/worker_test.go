@@ -9,6 +9,8 @@ import (
 	"time"
 
 	gomock "github.com/canonical/gomock/gomock"
+	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery"
+	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery/dbrootkeystore"
 	"github.com/juju/clock"
 	"github.com/juju/errors"
 	"github.com/juju/tc"
@@ -220,6 +222,41 @@ func (s *workerSuite) TestWorkerServicesForModelContextDeadline(c *tc.C) {
 	c.Assert(err, tc.Equals, context.Canceled)
 }
 
+func (s *workerSuite) TestManagedRootKeyStoreUsesManagedServicesTomb(c *tc.C) {
+	cmrStore := &rootKeyStoreBacking{}
+	userStore := &rootKeyStoreBacking{}
+	services := newManagedServices(nil, nil, nil, rootKeyStoreService{
+		cmrStore:  cmrStore,
+		userStore: userStore,
+	}, nil)
+
+	services.Kill()
+	c.Assert(services.Wait(), tc.ErrorIsNil)
+
+	for _, test := range []struct {
+		store   dbrootkeystore.ContextBacking
+		backing *rootKeyStoreBacking
+	}{
+		{
+			store:   services.GetCMRRootKeyStore(),
+			backing: cmrStore,
+		}, {
+			store:   services.GetUserRootKeyStore(),
+			backing: userStore,
+		},
+	} {
+		_, err := test.store.GetKeyContext(c.Context(), []byte("key"))
+		c.Check(err, tc.Equals, context.Canceled)
+
+		_, err = test.store.FindLatestKeyContext(c.Context(), time.Time{}, time.Time{}, time.Time{})
+		c.Check(err, tc.Equals, context.Canceled)
+
+		err = test.store.InsertKeyContext(c.Context(), dbrootkeystore.RootKey{})
+		c.Check(err, tc.Equals, context.Canceled)
+		c.Check(test.backing.calls, tc.DeepEquals, []string{"get", "find-latest", "insert"})
+	}
+}
+
 func (s *workerSuite) newWorker(c *tc.C) worker.Worker {
 	w, err := newWorker(s.newWorkerConfig(c))
 	c.Assert(err, tc.ErrorIsNil)
@@ -253,4 +290,48 @@ func (s *workerSuite) setupMocks(c *tc.C) *gomock.Controller {
 	s.modelService = NewMockModelService(ctrl)
 
 	return ctrl
+}
+
+type rootKeyStoreService struct {
+	cmrStore  dbrootkeystore.ContextBacking
+	userStore dbrootkeystore.ContextBacking
+}
+
+func (s rootKeyStoreService) GetLocalUsersKey(context.Context) (*bakery.KeyPair, error) {
+	return nil, nil
+}
+
+func (s rootKeyStoreService) GetLocalUsersThirdPartyKey(context.Context) (*bakery.KeyPair, error) {
+	return nil, nil
+}
+
+func (s rootKeyStoreService) GetExternalUsersThirdPartyKey(context.Context) (*bakery.KeyPair, error) {
+	return nil, nil
+}
+
+func (s rootKeyStoreService) GetCMRRootKeyStore() dbrootkeystore.ContextBacking {
+	return s.cmrStore
+}
+
+func (s rootKeyStoreService) GetUserRootKeyStore() dbrootkeystore.ContextBacking {
+	return s.userStore
+}
+
+type rootKeyStoreBacking struct {
+	calls []string
+}
+
+func (s *rootKeyStoreBacking) GetKeyContext(ctx context.Context, _ []byte) (dbrootkeystore.RootKey, error) {
+	s.calls = append(s.calls, "get")
+	return dbrootkeystore.RootKey{}, ctx.Err()
+}
+
+func (s *rootKeyStoreBacking) FindLatestKeyContext(ctx context.Context, _, _, _ time.Time) (dbrootkeystore.RootKey, error) {
+	s.calls = append(s.calls, "find-latest")
+	return dbrootkeystore.RootKey{}, ctx.Err()
+}
+
+func (s *rootKeyStoreBacking) InsertKeyContext(ctx context.Context, _ dbrootkeystore.RootKey) error {
+	s.calls = append(s.calls, "insert")
+	return ctx.Err()
 }
