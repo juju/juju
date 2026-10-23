@@ -49,7 +49,7 @@ func NewJAASOfferBakery(
 	clock clock.Clock,
 	logger logger.Logger,
 ) (*JAASOfferBakery, error) {
-	store := apimacaroon.NewRootKeyStore(backingStore, apimacaroon.DefaultPolicy, clock)
+	store := apimacaroon.NewRootKeyStore(backingStore.GetCMRRootKeyStore(), apimacaroon.DefaultPolicy, clock)
 	cleanedEndpoint, err := cleanDischargeURL(endpoint)
 	if err != nil {
 		return nil, err

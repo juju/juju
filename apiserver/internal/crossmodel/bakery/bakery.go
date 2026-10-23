@@ -48,7 +48,8 @@ const (
 // BakeryStore is the interface required to back a bakery with expirable
 // storage.
 type BakeryStore interface {
-	dbrootkeystore.ContextBacking
+	// GetCMRRootKeyStore returns the root key backing store.
+	GetCMRRootKeyStore() dbrootkeystore.ContextBacking
 
 	// GetOffersThirdPartyKey returns the key pair used with the cross-model
 	// offers bakery.
