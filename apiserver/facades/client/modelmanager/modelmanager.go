@@ -287,6 +287,10 @@ func (m *ModelManagerAPI) createModel(args params.ModelCreateArgs, withDefaultOS
 		if err != nil {
 			return result, errors.Trace(err)
 		}
+		// If the user is not a superuser and the credential belongs to another user, deny permission.
+		if !m.isAdmin && cloudCredentialTag.Owner() != ownerTag {
+			return result, errors.Annotatef(apiservererrors.ErrPerm, "cloud credential not found")
+		}
 	} else {
 		var hasEmpty bool
 		for _, authType := range cloud.AuthTypes {
