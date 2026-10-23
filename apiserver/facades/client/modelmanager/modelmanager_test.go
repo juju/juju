@@ -503,6 +503,20 @@ func (s *modelManagerSuite) TestCreateModelArgsWithAgentVersion(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 }
 
+func (s *modelManagerSuite) TestCreateModelAnotherUsersCredential(c *tc.C) {
+	defer s.setUpAPIWithUser(c, names.NewUserTag("eve")).Finish()
+
+	s.modelService.EXPECT().DefaultModelCloudInfo(gomock.Any()).Return("dummy", "dummy-region", nil)
+
+	args := params.ModelCreateArgs{
+		Name:               "foo",
+		Qualifier:          "eve",
+		CloudCredentialTag: "cloudcred-some-cloud_bob_bar",
+	}
+	_, err := s.api.CreateModel(c.Context(), args)
+	c.Assert(err, tc.ErrorMatches, `permission denied`)
+}
+
 func (s *modelManagerSuite) TestCreateModelWithTargetControllerSet(c *tc.C) {
 	args := params.ModelCreateArgs{
 		Name:               "foo",
