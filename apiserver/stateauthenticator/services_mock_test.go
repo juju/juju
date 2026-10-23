@@ -11,7 +11,6 @@ package stateauthenticator
 
 import (
 	context "context"
-	time "time"
 
 	gomock "github.com/canonical/gomock/gomock"
 	bakery "github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery"
@@ -177,12 +176,10 @@ type MockMacaroonService struct {
 // MockMacaroonServiceMockRecorder is the mock recorder for MockMacaroonService.
 type MockMacaroonServiceMockRecorder struct {
 	mock                                 *MockMacaroonService
-	findLatestKeyContextExpects          []*gomock.Call4_2[context.Context, time.Time, time.Time, time.Time, dbrootkeystore.RootKey, error]
 	getExternalUsersThirdPartyKeyExpects []*gomock.Call1_2[context.Context, *bakery.KeyPair, error]
-	getKeyContextExpects                 []*gomock.Call2_2[context.Context, []byte, dbrootkeystore.RootKey, error]
 	getLocalUsersKeyExpects              []*gomock.Call1_2[context.Context, *bakery.KeyPair, error]
 	getLocalUsersThirdPartyKeyExpects    []*gomock.Call1_2[context.Context, *bakery.KeyPair, error]
-	insertKeyContextExpects              []*gomock.Call2_1[context.Context, dbrootkeystore.RootKey, error]
+	getUserRootKeyStoreExpects           []*gomock.Call0_1[dbrootkeystore.ContextBacking]
 }
 
 // NewMockMacaroonService creates a new mock instance.
@@ -196,24 +193,6 @@ func NewMockMacaroonService(ctrl *gomock.Controller) *MockMacaroonService {
 func (m *MockMacaroonService) EXPECT() *MockMacaroonServiceMockRecorder {
 	return m.recorder
 }
-
-// FindLatestKeyContext mocks base method.
-func (m *MockMacaroonService) FindLatestKeyContext(ctx context.Context, createdAfter, expiresAfter, expiresBefore time.Time) (dbrootkeystore.RootKey, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch4_2(&m.recorder.findLatestKeyContextExpects, m.ctrl, m, "FindLatestKeyContext", ctx, createdAfter, expiresAfter, expiresBefore)
-}
-
-// FindLatestKeyContext indicates an expected call of FindLatestKeyContext.
-func (mr *MockMacaroonServiceMockRecorder) FindLatestKeyContext(ctx, createdAfter, expiresAfter, expiresBefore any) *MockMacaroonServiceFindLatestKeyContextCall {
-	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall4_2[context.Context, time.Time, time.Time, time.Time, dbrootkeystore.RootKey, error](mr.mock.ctrl.T, mr.mock, "FindLatestKeyContext", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(createdAfter), gomock.EnsureMatcher(expiresAfter), gomock.EnsureMatcher(expiresBefore))
-	mr.findLatestKeyContextExpects = append(mr.findLatestKeyContextExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockMacaroonServiceFindLatestKeyContextCall is the typed call wrapper for FindLatestKeyContext.
-type MockMacaroonServiceFindLatestKeyContextCall = gomock.Call4_2[context.Context, time.Time, time.Time, time.Time, dbrootkeystore.RootKey, error]
 
 // GetExternalUsersThirdPartyKey mocks base method.
 func (m *MockMacaroonService) GetExternalUsersThirdPartyKey(arg0 context.Context) (*bakery.KeyPair, error) {
@@ -232,24 +211,6 @@ func (mr *MockMacaroonServiceMockRecorder) GetExternalUsersThirdPartyKey(arg0 an
 
 // MockMacaroonServiceGetExternalUsersThirdPartyKeyCall is the typed call wrapper for GetExternalUsersThirdPartyKey.
 type MockMacaroonServiceGetExternalUsersThirdPartyKeyCall = gomock.Call1_2[context.Context, *bakery.KeyPair, error]
-
-// GetKeyContext mocks base method.
-func (m *MockMacaroonService) GetKeyContext(ctx context.Context, id []byte) (dbrootkeystore.RootKey, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch2_2(&m.recorder.getKeyContextExpects, m.ctrl, m, "GetKeyContext", ctx, id)
-}
-
-// GetKeyContext indicates an expected call of GetKeyContext.
-func (mr *MockMacaroonServiceMockRecorder) GetKeyContext(ctx, id any) *MockMacaroonServiceGetKeyContextCall {
-	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, []byte, dbrootkeystore.RootKey, error](mr.mock.ctrl.T, mr.mock, "GetKeyContext", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(id))
-	mr.getKeyContextExpects = append(mr.getKeyContextExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockMacaroonServiceGetKeyContextCall is the typed call wrapper for GetKeyContext.
-type MockMacaroonServiceGetKeyContextCall = gomock.Call2_2[context.Context, []byte, dbrootkeystore.RootKey, error]
 
 // GetLocalUsersKey mocks base method.
 func (m *MockMacaroonService) GetLocalUsersKey(arg0 context.Context) (*bakery.KeyPair, error) {
@@ -287,23 +248,23 @@ func (mr *MockMacaroonServiceMockRecorder) GetLocalUsersThirdPartyKey(arg0 any) 
 // MockMacaroonServiceGetLocalUsersThirdPartyKeyCall is the typed call wrapper for GetLocalUsersThirdPartyKey.
 type MockMacaroonServiceGetLocalUsersThirdPartyKeyCall = gomock.Call1_2[context.Context, *bakery.KeyPair, error]
 
-// InsertKeyContext mocks base method.
-func (m *MockMacaroonService) InsertKeyContext(ctx context.Context, key dbrootkeystore.RootKey) error {
+// GetUserRootKeyStore mocks base method.
+func (m *MockMacaroonService) GetUserRootKeyStore() dbrootkeystore.ContextBacking {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch2_1(&m.recorder.insertKeyContextExpects, m.ctrl, m, "InsertKeyContext", ctx, key)
+	return gomock.Dispatch0_1(&m.recorder.getUserRootKeyStoreExpects, m.ctrl, m, "GetUserRootKeyStore")
 }
 
-// InsertKeyContext indicates an expected call of InsertKeyContext.
-func (mr *MockMacaroonServiceMockRecorder) InsertKeyContext(ctx, key any) *MockMacaroonServiceInsertKeyContextCall {
+// GetUserRootKeyStore indicates an expected call of GetUserRootKeyStore.
+func (mr *MockMacaroonServiceMockRecorder) GetUserRootKeyStore() *MockMacaroonServiceGetUserRootKeyStoreCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_1[context.Context, dbrootkeystore.RootKey, error](mr.mock.ctrl.T, mr.mock, "InsertKeyContext", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(key))
-	mr.insertKeyContextExpects = append(mr.insertKeyContextExpects, call)
+	call := gomock.NewCall0_1[dbrootkeystore.ContextBacking](mr.mock.ctrl.T, mr.mock, "GetUserRootKeyStore")
+	mr.getUserRootKeyStoreExpects = append(mr.getUserRootKeyStoreExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
-// MockMacaroonServiceInsertKeyContextCall is the typed call wrapper for InsertKeyContext.
-type MockMacaroonServiceInsertKeyContextCall = gomock.Call2_1[context.Context, dbrootkeystore.RootKey, error]
+// MockMacaroonServiceGetUserRootKeyStoreCall is the typed call wrapper for GetUserRootKeyStore.
+type MockMacaroonServiceGetUserRootKeyStoreCall = gomock.Call0_1[dbrootkeystore.ContextBacking]
 
 // MockAgentAuthenticatorGetter is a mock of AgentAuthenticatorGetter interface.
 type MockAgentAuthenticatorGetter struct {

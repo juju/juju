@@ -69,8 +69,10 @@ type ControllerConfigService interface {
 
 // MacaroonService defines the method required to manage macaroons.
 type MacaroonService interface {
-	dbrootkeystore.ContextBacking
 	BakeryConfigService
+
+	// GetUserRootKeyStore returns the user root-key backing.
+	GetUserRootKeyStore() dbrootkeystore.ContextBacking
 }
 
 // MachineServiceGetter defines the methods required to get a MachineService

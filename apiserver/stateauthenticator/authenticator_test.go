@@ -161,6 +161,7 @@ func (s *agentAuthenticatorSuite) setupMocks(c *tc.C) *gomock.Controller {
 	s.accessService = NewMockAccessService(ctrl)
 
 	s.macaroonService = NewMockMacaroonService(ctrl)
+	s.macaroonService.EXPECT().GetUserRootKeyStore().Return(NewMockContextBacking(ctrl)).MinTimes(1)
 	s.macaroonService.EXPECT().GetLocalUsersKey(gomock.Any()).Return(bakery.MustGenerateKey(), nil).MinTimes(1)
 	s.macaroonService.EXPECT().GetLocalUsersThirdPartyKey(gomock.Any()).Return(bakery.MustGenerateKey(), nil).MinTimes(1)
 
