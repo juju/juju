@@ -52,8 +52,10 @@ type UserService interface {
 
 // MacaroonService defines the method required to manage macaroons.
 type MacaroonService interface {
-	dbrootkeystore.ContextBacking
 	BakeryConfigService
+
+	// GetCMRRootKeyStore returns the CRM root key backing store.
+	GetCMRRootKeyStore() dbrootkeystore.ContextBacking
 }
 
 // BakeryConfigService manages macaroon bakery config storage.
