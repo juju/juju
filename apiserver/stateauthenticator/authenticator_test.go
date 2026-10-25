@@ -6,6 +6,7 @@ package stateauthenticator_test
 import (
 	"context"
 
+	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery"
 	"github.com/juju/clock"
 	"github.com/juju/errors"
 	"github.com/juju/names/v5"
@@ -55,6 +56,22 @@ func (s *agentAuthenticatorSuite) TestAuthenticatorForTag(c *gc.C) {
 	})
 	c.Assert(err, jc.ErrorIsNil)
 	c.Assert(entity, gc.DeepEquals, user)
+}
+
+func (s *agentAuthenticatorSuite) TestLocalLoginUsesUserRootKeyStore(c *gc.C) {
+	auth, err := stateauthenticator.EntityAuthenticator(s.authenticator, names.NewLocalUserTag("test-admin"))
+	c.Assert(err, jc.ErrorIsNil)
+	local, ok := auth.(*authentication.LocalUserAuthenticator)
+	c.Assert(ok, jc.IsTrue)
+
+	_, err = local.Bakery.NewMacaroon(context.Background(), bakery.LatestVersion, nil, bakery.NoOp)
+	c.Assert(err, jc.ErrorIsNil)
+	loginKeys, err := s.Session.DB("juju").C("userBakeryStorageItems").Count()
+	c.Assert(err, jc.ErrorIsNil)
+	c.Assert(loginKeys, gc.Equals, 1)
+	cmrKeys, err := s.Session.DB("juju").C("bakeryStorageItems").Count()
+	c.Assert(err, jc.ErrorIsNil)
+	c.Assert(cmrKeys, gc.Equals, 0)
 }
 
 func (s *agentAuthenticatorSuite) TestMachineGetsAgentAuthenticator(c *gc.C) {

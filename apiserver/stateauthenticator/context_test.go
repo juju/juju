@@ -118,6 +118,19 @@ func (s *macaroonAuthSuite) TestServerBakery(c *gc.C) {
 	c.Assert(ai.Identity.Id(), gc.Equals, "fred")
 }
 
+func (s *macaroonAuthSuite) TestExternalLoginUsesUserRootKeyStore(c *gc.C) {
+	bsvc, err := stateauthenticator.ServerBakery(s.authenticator, &alwaysIdent{s.discharger.Location()})
+	c.Assert(err, jc.ErrorIsNil)
+	_, err = bsvc.Oven.NewMacaroon(context.Background(), bakery.LatestVersion, nil, bakery.NoOp)
+	c.Assert(err, jc.ErrorIsNil)
+	loginKeys, err := s.Session.DB("juju").C("userBakeryStorageItems").Count()
+	c.Assert(err, jc.ErrorIsNil)
+	c.Assert(loginKeys, gc.Equals, 1)
+	cmrKeys, err := s.Session.DB("juju").C("bakeryStorageItems").Count()
+	c.Assert(err, jc.ErrorIsNil)
+	c.Assert(cmrKeys, gc.Equals, 0)
+}
+
 func (s *macaroonAuthSuite) TestExpiredKey(c *gc.C) {
 	bsvc, err := stateauthenticator.ServerBakeryExpiresImmediately(s.authenticator, &alwaysIdent{})
 	c.Assert(err, gc.IsNil)
