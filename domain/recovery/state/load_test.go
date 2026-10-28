@@ -289,6 +289,31 @@ VALUES ('charm1', 0, 0, 0, '24.04', 'stable', NULL, 0), ('charm1', 0, 1, NULL, N
 	c.Check(after.CharmManifestBase, tc.SameContents, before.CharmManifestBase)
 }
 
+func (s *modelSuite) TestRoundTripPreservesApplicationExposure(c *tc.C) {
+	execSQL(c, s.DB(), `INSERT INTO charm (uuid, reference_name) VALUES ('charm1', 'foo')`)
+	execSQL(c, s.DB(), `INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, scope_id) VALUES ('relation1', 'charm1', 'db', 0, 0)`)
+	execSQL(c, s.DB(), `INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ('app1', 'foo', 0, 'charm1', 'space')`)
+	execSQL(c, s.DB(), `INSERT INTO application_endpoint (uuid, application_uuid, charm_relation_uuid) VALUES ('endpoint1', 'app1', 'relation1')`)
+	execSQL(c, s.DB(), `INSERT INTO application_exposed_space VALUES ('app1', 'space')`)
+	execSQL(c, s.DB(), `INSERT INTO application_exposed_cidr VALUES ('app1', '10.0.0.0/24')`)
+	execSQL(c, s.DB(), `INSERT INTO application_exposed_endpoint_space VALUES ('app1', 'endpoint1', 'space')`)
+	execSQL(c, s.DB(), `INSERT INTO application_exposed_endpoint_cidr VALUES ('app1', 'endpoint1', '10.0.1.0/24')`)
+	before, after := s.roundTripModel(c, func(*recovery.ModelDump) {
+		execSQL(c, s.DB(), `DELETE FROM application_exposed_endpoint_cidr`)
+		execSQL(c, s.DB(), `DELETE FROM application_exposed_endpoint_space`)
+		execSQL(c, s.DB(), `DELETE FROM application_exposed_cidr`)
+		execSQL(c, s.DB(), `DELETE FROM application_exposed_space`)
+	})
+	c.Assert(before.ApplicationExposedSpace, tc.HasLen, 1)
+	c.Check(after.ApplicationExposedSpace, tc.DeepEquals, before.ApplicationExposedSpace)
+	c.Assert(before.ApplicationExposedCidr, tc.HasLen, 1)
+	c.Check(after.ApplicationExposedCidr, tc.DeepEquals, before.ApplicationExposedCidr)
+	c.Assert(before.ApplicationExposedEndpointSpace, tc.HasLen, 1)
+	c.Check(after.ApplicationExposedEndpointSpace, tc.DeepEquals, before.ApplicationExposedEndpointSpace)
+	c.Assert(before.ApplicationExposedEndpointCidr, tc.HasLen, 1)
+	c.Check(after.ApplicationExposedEndpointCidr, tc.DeepEquals, before.ApplicationExposedEndpointCidr)
+}
+
 func (s *modelSuite) TestLoadKeepsTargetSchema(c *tc.C) {
 	before, after := s.roundTripModel(c, func(dump *recovery.ModelDump) {
 		c.Check(dump.Present["schema"], tc.IsFalse)

@@ -19,8 +19,16 @@ import (
 // Engineers implement this interface in deltas.go; the package will not
 // compile until every method has a receiver.
 type Deltas interface {
+	// ApplicationExposedEndpointCidr: struct shape changed in 4.2.0.
+	ApplicationExposedEndpointCidr(ctx context.Context, src []v4_1_0.ApplicationExposedEndpointCidr, model *v4_1_0.ModelExport) ([]v4_2_0.ApplicationExposedEndpointCidr, error)
+	// ApplicationExposedEndpointSpace: struct shape changed in 4.2.0.
+	ApplicationExposedEndpointSpace(ctx context.Context, src []v4_1_0.ApplicationExposedEndpointSpace, model *v4_1_0.ModelExport) ([]v4_2_0.ApplicationExposedEndpointSpace, error)
 	// CharmMetadata: struct shape changed in 4.2.0.
 	CharmMetadata(ctx context.Context, src []v4_1_0.CharmMetadata, model *v4_1_0.ModelExport) ([]v4_2_0.CharmMetadata, error)
+	// ApplicationExposedCidr: new table in 4.2.0; derive from *v4_1_0.ModelExport.
+	ApplicationExposedCidr(ctx context.Context, src *v4_1_0.ModelExport) ([]v4_2_0.ApplicationExposedCidr, error)
+	// ApplicationExposedSpace: new table in 4.2.0; derive from *v4_1_0.ModelExport.
+	ApplicationExposedSpace(ctx context.Context, src *v4_1_0.ModelExport) ([]v4_2_0.ApplicationExposedSpace, error)
 	// CharmScriptlet: new table in 4.2.0; derive from *v4_1_0.ModelExport.
 	CharmScriptlet(ctx context.Context, src *v4_1_0.ModelExport) ([]v4_2_0.CharmScriptlet, error)
 	// CommittedGeneration: new table in 4.2.0; derive from *v4_1_0.ModelExport.
@@ -145,16 +153,6 @@ func NewTransform(d Deltas) transformer.TransformationFunc[v4_1_0.ModelExport, v
 		dst.ApplicationEndpoint = make([]v4_2_0.ApplicationEndpoint, len(src.ApplicationEndpoint))
 		for i := range src.ApplicationEndpoint {
 			dst.ApplicationEndpoint[i] = v4_2_0.ApplicationEndpoint(src.ApplicationEndpoint[i])
-		}
-
-		dst.ApplicationExposedEndpointCidr = make([]v4_2_0.ApplicationExposedEndpointCidr, len(src.ApplicationExposedEndpointCidr))
-		for i := range src.ApplicationExposedEndpointCidr {
-			dst.ApplicationExposedEndpointCidr[i] = v4_2_0.ApplicationExposedEndpointCidr(src.ApplicationExposedEndpointCidr[i])
-		}
-
-		dst.ApplicationExposedEndpointSpace = make([]v4_2_0.ApplicationExposedEndpointSpace, len(src.ApplicationExposedEndpointSpace))
-		for i := range src.ApplicationExposedEndpointSpace {
-			dst.ApplicationExposedEndpointSpace[i] = v4_2_0.ApplicationExposedEndpointSpace(src.ApplicationExposedEndpointSpace[i])
 		}
 
 		dst.ApplicationExtraEndpoint = make([]v4_2_0.ApplicationExtraEndpoint, len(src.ApplicationExtraEndpoint))
@@ -1302,8 +1300,24 @@ func NewTransform(d Deltas) transformer.TransformationFunc[v4_1_0.ModelExport, v
 			dst.WorkloadStatusValue[i] = v4_2_0.WorkloadStatusValue(src.WorkloadStatusValue[i])
 		}
 
+		if dst.ApplicationExposedEndpointCidr, err = d.ApplicationExposedEndpointCidr(ctx, src.ApplicationExposedEndpointCidr, &src); err != nil {
+			return v4_2_0.ModelExport{}, errors.Errorf("ApplicationExposedEndpointCidr delta: %w", err)
+		}
+
+		if dst.ApplicationExposedEndpointSpace, err = d.ApplicationExposedEndpointSpace(ctx, src.ApplicationExposedEndpointSpace, &src); err != nil {
+			return v4_2_0.ModelExport{}, errors.Errorf("ApplicationExposedEndpointSpace delta: %w", err)
+		}
+
 		if dst.CharmMetadata, err = d.CharmMetadata(ctx, src.CharmMetadata, &src); err != nil {
 			return v4_2_0.ModelExport{}, errors.Errorf("CharmMetadata delta: %w", err)
+		}
+
+		if dst.ApplicationExposedCidr, err = d.ApplicationExposedCidr(ctx, &src); err != nil {
+			return v4_2_0.ModelExport{}, errors.Errorf("ApplicationExposedCidr delta: %w", err)
+		}
+
+		if dst.ApplicationExposedSpace, err = d.ApplicationExposedSpace(ctx, &src); err != nil {
+			return v4_2_0.ModelExport{}, errors.Errorf("ApplicationExposedSpace delta: %w", err)
 		}
 
 		if dst.CharmScriptlet, err = d.CharmScriptlet(ctx, &src); err != nil {

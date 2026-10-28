@@ -21,6 +21,66 @@ var _ Deltas = deltas{}
 // 4.1.0 -> 4.2.0 transform.
 func NewDeltas() Deltas { return deltas{} }
 
+func (d deltas) ApplicationExposedEndpointSpace(
+	_ context.Context, src []v4_1_0.ApplicationExposedEndpointSpace, _ *v4_1_0.ModelExport,
+) ([]v4_2_0.ApplicationExposedEndpointSpace, error) {
+	result := make([]v4_2_0.ApplicationExposedEndpointSpace, 0, len(src))
+	for _, row := range src {
+		if row.ApplicationEndpointUUID != nil {
+			result = append(result, v4_2_0.ApplicationExposedEndpointSpace{
+				ApplicationUUID: row.ApplicationUUID, ApplicationEndpointUUID: *row.ApplicationEndpointUUID, SpaceUUID: row.SpaceUUID,
+			})
+		}
+	}
+	return result, nil
+}
+
+func (d deltas) ApplicationExposedEndpointCidr(
+	_ context.Context, src []v4_1_0.ApplicationExposedEndpointCidr, _ *v4_1_0.ModelExport,
+) ([]v4_2_0.ApplicationExposedEndpointCidr, error) {
+	result := make([]v4_2_0.ApplicationExposedEndpointCidr, 0, len(src))
+	for _, row := range src {
+		if row.ApplicationEndpointUUID != nil {
+			result = append(result, v4_2_0.ApplicationExposedEndpointCidr{
+				ApplicationUUID: row.ApplicationUUID, ApplicationEndpointUUID: *row.ApplicationEndpointUUID, Cidr: row.Cidr,
+			})
+		}
+	}
+	return result, nil
+}
+
+func (d deltas) ApplicationExposedSpace(_ context.Context, src *v4_1_0.ModelExport) ([]v4_2_0.ApplicationExposedSpace, error) {
+	result := make([]v4_2_0.ApplicationExposedSpace, 0)
+	seen := make(map[v4_2_0.ApplicationExposedSpace]struct{})
+	for _, row := range src.ApplicationExposedEndpointSpace {
+		if row.ApplicationEndpointUUID != nil {
+			continue
+		}
+		exposure := v4_2_0.ApplicationExposedSpace{ApplicationUUID: row.ApplicationUUID, SpaceUUID: row.SpaceUUID}
+		if _, ok := seen[exposure]; !ok {
+			seen[exposure] = struct{}{}
+			result = append(result, exposure)
+		}
+	}
+	return result, nil
+}
+
+func (d deltas) ApplicationExposedCidr(_ context.Context, src *v4_1_0.ModelExport) ([]v4_2_0.ApplicationExposedCidr, error) {
+	result := make([]v4_2_0.ApplicationExposedCidr, 0)
+	seen := make(map[v4_2_0.ApplicationExposedCidr]struct{})
+	for _, row := range src.ApplicationExposedEndpointCidr {
+		if row.ApplicationEndpointUUID != nil {
+			continue
+		}
+		exposure := v4_2_0.ApplicationExposedCidr{ApplicationUUID: row.ApplicationUUID, Cidr: row.Cidr}
+		if _, ok := seen[exposure]; !ok {
+			seen[exposure] = struct{}{}
+			result = append(result, exposure)
+		}
+	}
+	return result, nil
+}
+
 func (d deltas) CharmMetadata(
 	_ context.Context,
 	src []v4_1_0.CharmMetadata,
