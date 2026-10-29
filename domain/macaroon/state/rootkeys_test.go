@@ -66,7 +66,7 @@ var (
 )
 
 func (s *rootKeyStateSuite) TestInsertAndGetKey(c *tc.C) {
-	st := NewRootKeyState(s.TxnRunnerFactory(), cmrNamespace)
+	st := NewCMRRootKeyState(s.TxnRunnerFactory())
 	ctx := c.Context()
 
 	_, err := st.GetKey(ctx, key0.ID, now)
@@ -119,7 +119,7 @@ func (s *rootKeyStateSuite) TestRootKeyNamespacesAreIndependent(c *tc.C) {
 }
 
 func (s *rootKeyStateSuite) TestInsertKeyIDUniqueness(c *tc.C) {
-	st := NewRootKeyState(s.TxnRunnerFactory(), cmrNamespace)
+	st := NewCMRRootKeyState(s.TxnRunnerFactory())
 	ctx := c.Context()
 
 	_, err := st.GetKey(ctx, key0.ID, now)
@@ -133,7 +133,7 @@ func (s *rootKeyStateSuite) TestInsertKeyIDUniqueness(c *tc.C) {
 }
 
 func (s *rootKeyStateSuite) TestFindLatestKeyReturnsMostRecent(c *tc.C) {
-	st := NewRootKeyState(s.TxnRunnerFactory(), cmrNamespace)
+	st := NewCMRRootKeyState(s.TxnRunnerFactory())
 	ctx := c.Context()
 	addAllKeys(c, st)
 
@@ -143,7 +143,7 @@ func (s *rootKeyStateSuite) TestFindLatestKeyReturnsMostRecent(c *tc.C) {
 }
 
 func (s *rootKeyStateSuite) TestFindLatestKeyExpiresAfter(c *tc.C) {
-	st := NewRootKeyState(s.TxnRunnerFactory(), cmrNamespace)
+	st := NewCMRRootKeyState(s.TxnRunnerFactory())
 	ctx := c.Context()
 	addAllKeys(c, st)
 
@@ -153,7 +153,7 @@ func (s *rootKeyStateSuite) TestFindLatestKeyExpiresAfter(c *tc.C) {
 }
 
 func (s *rootKeyStateSuite) TestFindLatestKeyCreatedAfter(c *tc.C) {
-	st := NewRootKeyState(s.TxnRunnerFactory(), cmrNamespace)
+	st := NewCMRRootKeyState(s.TxnRunnerFactory())
 	ctx := c.Context()
 	addAllKeys(c, st)
 
@@ -166,7 +166,7 @@ func (s *rootKeyStateSuite) TestFindLatestKeyCreatedAfter(c *tc.C) {
 }
 
 func (s *rootKeyStateSuite) TestFindLatestKeyExpiresBefore(c *tc.C) {
-	st := NewRootKeyState(s.TxnRunnerFactory(), cmrNamespace)
+	st := NewCMRRootKeyState(s.TxnRunnerFactory())
 	ctx := c.Context()
 	addAllKeys(c, st)
 
@@ -183,7 +183,7 @@ func (s *rootKeyStateSuite) TestFindLatestKeyExpiresBefore(c *tc.C) {
 }
 
 func (s *rootKeyStateSuite) TestFindLatestKeyEquality(c *tc.C) {
-	st := NewRootKeyState(s.TxnRunnerFactory(), cmrNamespace)
+	st := NewCMRRootKeyState(s.TxnRunnerFactory())
 	ctx := c.Context()
 	addAllKeys(c, st)
 
@@ -196,7 +196,7 @@ func (s *rootKeyStateSuite) TestFindLatestKeyEquality(c *tc.C) {
 }
 
 func (s *rootKeyStateSuite) TestExpiredKeysAreRemoved(c *tc.C) {
-	st := NewRootKeyState(s.TxnRunnerFactory(), cmrNamespace)
+	st := NewCMRRootKeyState(s.TxnRunnerFactory())
 	ctx := c.Context()
 	addAllKeys(c, st)
 
@@ -213,7 +213,7 @@ func (s *rootKeyStateSuite) TestExpiredKeysAreRemoved(c *tc.C) {
 }
 
 func (s *rootKeyStateSuite) TestRemoveKeysExpiredBeforeNowPlus5(c *tc.C) {
-	st := NewRootKeyState(s.TxnRunnerFactory(), cmrNamespace)
+	st := NewCMRRootKeyState(s.TxnRunnerFactory())
 	ctx := c.Context()
 	addAllKeys(c, st)
 
@@ -232,7 +232,7 @@ func (s *rootKeyStateSuite) TestRemoveKeysExpiredBeforeNowPlus5(c *tc.C) {
 }
 
 func (s *rootKeyStateSuite) TestRemoveKeysExpiredAll(c *tc.C) {
-	st := NewRootKeyState(s.TxnRunnerFactory(), cmrNamespace)
+	st := NewCMRRootKeyState(s.TxnRunnerFactory())
 	ctx := c.Context()
 	addAllKeys(c, st)
 
@@ -254,7 +254,7 @@ func (s *rootKeyStateSuite) TestRemoveKeysExpiredAll(c *tc.C) {
 }
 
 func (s *rootKeyStateSuite) TestRemoveKeysExpiredNone(c *tc.C) {
-	st := NewRootKeyState(s.TxnRunnerFactory(), cmrNamespace)
+	st := NewCMRRootKeyState(s.TxnRunnerFactory())
 	ctx := c.Context()
 	addAllKeys(c, st)
 
