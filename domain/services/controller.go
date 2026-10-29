@@ -191,7 +191,7 @@ func (s *ControllerServices) SecretBackend() *secretbackendservice.WatchableServ
 	)
 }
 
-// Macaroon returns the macaroon services for accesing bakery and root key
+// Macaroon returns the macaroon service for managing bakery root key backing
 // stores.
 func (s *ControllerServices) Macaroon() *macaroonservice.Service {
 	return macaroonservice.NewService(
