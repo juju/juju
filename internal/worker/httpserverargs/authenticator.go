@@ -78,11 +78,11 @@ type ModelService interface {
 type MacaroonService interface {
 	BakeryConfigService
 
-	// GetCMRRootKeyStore returns the root key CMR backing store.
-	GetCMRRootKeyStore() dbrootkeystore.ContextBacking
+	// GetCMRRootKeyBacking returns the root key CMR backing store.
+	GetCMRRootKeyBacking() dbrootkeystore.ContextBacking
 
-	// GetUserRootKeyStore returns the root key user backing store.
-	GetUserRootKeyStore() dbrootkeystore.ContextBacking
+	// GetUserRootKeyBacking returns the root key user backing store.
+	GetUserRootKeyBacking() dbrootkeystore.ContextBacking
 }
 
 // PasswordService defines the methods required to set a password hash for a

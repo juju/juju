@@ -248,23 +248,23 @@ func (mr *MockMacaroonServiceMockRecorder) GetLocalUsersThirdPartyKey(arg0 any) 
 // MockMacaroonServiceGetLocalUsersThirdPartyKeyCall is the typed call wrapper for GetLocalUsersThirdPartyKey.
 type MockMacaroonServiceGetLocalUsersThirdPartyKeyCall = gomock.Call1_2[context.Context, *bakery.KeyPair, error]
 
-// GetUserRootKeyStore mocks base method.
-func (m *MockMacaroonService) GetUserRootKeyStore() dbrootkeystore.ContextBacking {
+// GetUserRootKeyBacking mocks base method.
+func (m *MockMacaroonService) GetUserRootKeyBacking() dbrootkeystore.ContextBacking {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch0_1(&m.recorder.getUserRootKeyStoreExpects, m.ctrl, m, "GetUserRootKeyStore")
+	return gomock.Dispatch0_1(&m.recorder.getUserRootKeyStoreExpects, m.ctrl, m, "GetUserRootKeyBacking")
 }
 
-// GetUserRootKeyStore indicates an expected call of GetUserRootKeyStore.
-func (mr *MockMacaroonServiceMockRecorder) GetUserRootKeyStore() *MockMacaroonServiceGetUserRootKeyStoreCall {
+// GetUserRootKeyBacking indicates an expected call of GetUserRootKeyBacking.
+func (mr *MockMacaroonServiceMockRecorder) GetUserRootKeyBacking() *MockMacaroonServiceGetUserRootKeyBackingCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[dbrootkeystore.ContextBacking](mr.mock.ctrl.T, mr.mock, "GetUserRootKeyStore")
+	call := gomock.NewCall0_1[dbrootkeystore.ContextBacking](mr.mock.ctrl.T, mr.mock, "GetUserRootKeyBacking")
 	mr.getUserRootKeyStoreExpects = append(mr.getUserRootKeyStoreExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
-// MockMacaroonServiceGetUserRootKeyStoreCall is the typed call wrapper for GetUserRootKeyStore.
-type MockMacaroonServiceGetUserRootKeyStoreCall = gomock.Call0_1[dbrootkeystore.ContextBacking]
+// MockMacaroonServiceGetUserRootKeyBackingCall is the typed call wrapper for GetUserRootKeyBacking.
+type MockMacaroonServiceGetUserRootKeyBackingCall = gomock.Call0_1[dbrootkeystore.ContextBacking]
 
 // MockAgentAuthenticatorGetter is a mock of AgentAuthenticatorGetter interface.
 type MockAgentAuthenticatorGetter struct {

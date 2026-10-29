@@ -207,18 +207,18 @@ func (b *managedServices) GetExternalUsersThirdPartyKey(ctx context.Context) (*b
 	return b.macaroonService.GetExternalUsersThirdPartyKey(b.tomb.Context(ctx))
 }
 
-// GetCMRRootKeyStore returns the root key CMR backing store.
-func (b *managedServices) GetCMRRootKeyStore() dbrootkeystore.ContextBacking {
+// GetCMRRootKeyBacking returns the root key CMR backing store.
+func (b *managedServices) GetCMRRootKeyBacking() dbrootkeystore.ContextBacking {
 	return &managedRootKeyStore{
-		ContextBacking: b.macaroonService.GetCMRRootKeyStore(),
+		ContextBacking: b.macaroonService.GetCMRRootKeyBacking(),
 		tomb:           &b.tomb,
 	}
 }
 
-// GetUserRootKeyStore returns the root key user backing store.
-func (b *managedServices) GetUserRootKeyStore() dbrootkeystore.ContextBacking {
+// GetUserRootKeyBacking returns the root key user backing store.
+func (b *managedServices) GetUserRootKeyBacking() dbrootkeystore.ContextBacking {
 	return &managedRootKeyStore{
-		ContextBacking: b.macaroonService.GetUserRootKeyStore(),
+		ContextBacking: b.macaroonService.GetUserRootKeyBacking(),
 		tomb:           &b.tomb,
 	}
 }

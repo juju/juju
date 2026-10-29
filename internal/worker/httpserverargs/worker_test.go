@@ -238,10 +238,10 @@ func (s *workerSuite) TestManagedRootKeyStoreUsesManagedServicesTomb(c *tc.C) {
 		backing *rootKeyStoreBacking
 	}{
 		{
-			store:   services.GetCMRRootKeyStore(),
+			store:   services.GetCMRRootKeyBacking(),
 			backing: cmrStore,
 		}, {
-			store:   services.GetUserRootKeyStore(),
+			store:   services.GetUserRootKeyBacking(),
 			backing: userStore,
 		},
 	} {
@@ -309,11 +309,11 @@ func (s rootKeyStoreService) GetExternalUsersThirdPartyKey(context.Context) (*ba
 	return nil, nil
 }
 
-func (s rootKeyStoreService) GetCMRRootKeyStore() dbrootkeystore.ContextBacking {
+func (s rootKeyStoreService) GetCMRRootKeyBacking() dbrootkeystore.ContextBacking {
 	return s.cmrStore
 }
 
-func (s rootKeyStoreService) GetUserRootKeyStore() dbrootkeystore.ContextBacking {
+func (s rootKeyStoreService) GetUserRootKeyBacking() dbrootkeystore.ContextBacking {
 	return s.userStore
 }
 
