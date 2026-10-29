@@ -19,8 +19,8 @@ type State struct {
 func NewState(factory database.TxnRunnerFactory) *State {
 	return &State{
 		BakeryConfigState: NewBakeryConfigState(factory),
-		cmrRootKeyState:   NewRootKeyState(factory, cmrNamespace),
-		userRootKeyState:  NewRootKeyState(factory, userNamespace),
+		cmrRootKeyState:   NewCMRRootKeyState(factory),
+		userRootKeyState:  NewUserRootKeyState(factory),
 	}
 }
 
