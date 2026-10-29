@@ -3,4 +3,4 @@
 
 package service
 
-//go:generate go run github.com/canonical/gomock/mockgen -package service -destination package_mock_test.go github.com/juju/juju/domain/macaroon/service State,RootKeyState
+//go:generate go run github.com/canonical/gomock/mockgen -package service -destination package_mock_test.go github.com/juju/juju/domain/macaroon/service BakeryConfigState,RootKeyState

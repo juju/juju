@@ -194,10 +194,11 @@ func (s *ControllerServices) SecretBackend() *secretbackendservice.WatchableServ
 // Macaroon returns the macaroon service for managing bakery root key backing
 // stores.
 func (s *ControllerServices) Macaroon() *macaroonservice.Service {
+	st := macaroonstate.NewState(changestream.NewTxnRunnerFactory(s.controllerDB))
 	return macaroonservice.NewService(
-		rootKeyState{
-			State: macaroonstate.NewState(changestream.NewTxnRunnerFactory(s.controllerDB)),
-		},
+		st,
+		st.GetCMRRootKeyState(),
+		st.GetUserRootKeyState(),
 		s.clock,
 	)
 }
@@ -248,16 +249,4 @@ func (l statusHistoryGetter) GetStatusHistoryForModel(ctx context.Context, model
 
 	logger := loggerContext.GetLogger("juju.services")
 	return domain.NewStatusHistory(logger, l.clock), nil
-}
-
-type rootKeyState struct {
-	*macaroonstate.State
-}
-
-func (s rootKeyState) GetCMRRootKeyState() macaroonservice.RootKeyState {
-	return s.State.GetCMRRootKeyState()
-}
-
-func (s rootKeyState) GetUserRootKeyState() macaroonservice.RootKeyState {
-	return s.State.GetUserRootKeyState()
 }

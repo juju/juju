@@ -38,8 +38,11 @@ func (s *storeSuite) SetUpTest(c *tc.C) {
 	s.ControllerSuite.SetUpTest(c)
 	s.now = moment
 	s.clock = clockVal(&s.now)
+	st := macaroonstate.NewState(s.TxnRunnerFactory())
 	s.macaroonService = macaroonservice.NewService(
-		rootKeyState{State: macaroonstate.NewState(s.TxnRunnerFactory())},
+		st,
+		st.GetCMRRootKeyState(),
+		st.GetUserRootKeyState(),
 		s.clock,
 	)
 }
@@ -404,16 +407,4 @@ type clockFunc func() time.Time
 
 func (f clockFunc) Now() time.Time {
 	return f()
-}
-
-type rootKeyState struct {
-	*macaroonstate.State
-}
-
-func (s rootKeyState) GetCMRRootKeyState() macaroonservice.RootKeyState {
-	return s.State.GetCMRRootKeyState()
-}
-
-func (s rootKeyState) GetUserRootKeyState() macaroonservice.RootKeyState {
-	return s.State.GetUserRootKeyState()
 }
