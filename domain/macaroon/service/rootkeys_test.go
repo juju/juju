@@ -54,13 +54,11 @@ func (s *rootKeyServiceSuite) TestRootKeyServicesUseSeparateStates(c *tc.C) {
 	ctrl := gomock.NewController(c)
 	defer ctrl.Finish()
 
-	st := NewMockState(ctrl)
+	st := NewMockBakeryConfigState(ctrl)
 	cmr := NewMockRootKeyState(ctrl)
 	user := NewMockRootKeyState(ctrl)
-	st.EXPECT().GetCMRRootKeyState().Return(cmr)
-	st.EXPECT().GetUserRootKeyState().Return(user)
 
-	srv := NewService(st, s.clock)
+	srv := NewService(st, cmr, user, s.clock)
 	cmr.EXPECT().InsertKey(gomock.Any(), encodeRootKey(key)).Return(nil)
 	user.EXPECT().InsertKey(gomock.Any(), encodeRootKey(key)).Return(nil)
 

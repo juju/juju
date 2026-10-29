@@ -9,18 +9,6 @@ import (
 	"github.com/juju/juju/domain/macaroon"
 )
 
-// State provides bakery configuration and separate CMR and user root-key
-// persistence for the macaroon service.
-type State interface {
-	BakeryConfigState
-
-	// GetCMRRootKeyState returns the CMR root-key persistence layer.
-	GetCMRRootKeyState() RootKeyState
-
-	// GetUserRootKeyState returns the user root-key persistence layer.
-	GetUserRootKeyState() RootKeyState
-}
-
 // Service manages bakery configuration and separate CMR and user root keys.
 type Service struct {
 	*BakeryConfigService
@@ -31,12 +19,17 @@ type Service struct {
 
 // NewService creates a macaroon service with distinct CMR and user root-key
 // services backed by their corresponding state stores.
-func NewService(st State, clock macaroon.Clock) *Service {
+func NewService(
+	bakeryState BakeryConfigState,
+	cmrState RootKeyState,
+	userState RootKeyState,
+	clock macaroon.Clock,
+) *Service {
 	return &Service{
-		BakeryConfigService: NewBakeryConfigService(st),
+		BakeryConfigService: NewBakeryConfigService(bakeryState),
 
-		cmrRootKeyService:  NewRootKeyService(st.GetCMRRootKeyState(), clock),
-		userRootKeyService: NewRootKeyService(st.GetUserRootKeyState(), clock),
+		cmrRootKeyService:  NewRootKeyService(cmrState, clock),
+		userRootKeyService: NewRootKeyService(userState, clock),
 	}
 }
 

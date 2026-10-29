@@ -67,8 +67,11 @@ func (s *macaroonAuthSuite) SetUpTest(c *tc.C) {
 	}
 	s.clock = testclock.NewClock(time.Now())
 	s.ControllerSuite.SetUpTest(c)
+	st := macaroonstate.NewState(s.TxnRunnerFactory())
 	s.macaroonService = macaroonservice.NewService(
-		rootKeyState{State: macaroonstate.NewState(s.TxnRunnerFactory())},
+		st,
+		st.GetCMRRootKeyState(),
+		st.GetUserRootKeyState(),
 		s.clock,
 	)
 	err := s.macaroonService.InitialiseBakeryConfig(c.Context())
@@ -186,16 +189,4 @@ func (s *macaroonAuthSuite) TestExpiredKey(c *tc.C) {
 
 	_, _, err = bsvc.Oven.VerifyMacaroon(c.Context(), ms)
 	c.Assert(err, tc.ErrorMatches, "verification failed: macaroon not found in storage")
-}
-
-type rootKeyState struct {
-	*macaroonstate.State
-}
-
-func (s rootKeyState) GetCMRRootKeyState() macaroonservice.RootKeyState {
-	return s.State.GetCMRRootKeyState()
-}
-
-func (s rootKeyState) GetUserRootKeyState() macaroonservice.RootKeyState {
-	return s.State.GetUserRootKeyState()
 }
