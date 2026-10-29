@@ -46,23 +46,23 @@ func (m *MockBakeryStore) EXPECT() *MockBakeryStoreMockRecorder {
 	return m.recorder
 }
 
-// GetCMRRootKeyStore mocks base method.
-func (m *MockBakeryStore) GetCMRRootKeyStore() dbrootkeystore.ContextBacking {
+// GetCMRRootKeyBacking mocks base method.
+func (m *MockBakeryStore) GetCMRRootKeyBacking() dbrootkeystore.ContextBacking {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch0_1(&m.recorder.getCMRRootKeyStoreExpects, m.ctrl, m, "GetCMRRootKeyStore")
+	return gomock.Dispatch0_1(&m.recorder.getCMRRootKeyStoreExpects, m.ctrl, m, "GetCMRRootKeyBacking")
 }
 
-// GetCMRRootKeyStore indicates an expected call of GetCMRRootKeyStore.
-func (mr *MockBakeryStoreMockRecorder) GetCMRRootKeyStore() *MockBakeryStoreGetCMRRootKeyStoreCall {
+// GetCMRRootKeyBacking indicates an expected call of GetCMRRootKeyBacking.
+func (mr *MockBakeryStoreMockRecorder) GetCMRRootKeyBacking() *MockBakeryStoreGetCMRRootKeyBackingCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[dbrootkeystore.ContextBacking](mr.mock.ctrl.T, mr.mock, "GetCMRRootKeyStore")
+	call := gomock.NewCall0_1[dbrootkeystore.ContextBacking](mr.mock.ctrl.T, mr.mock, "GetCMRRootKeyBacking")
 	mr.getCMRRootKeyStoreExpects = append(mr.getCMRRootKeyStoreExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
-// MockBakeryStoreGetCMRRootKeyStoreCall is the typed call wrapper for GetCMRRootKeyStore.
-type MockBakeryStoreGetCMRRootKeyStoreCall = gomock.Call0_1[dbrootkeystore.ContextBacking]
+// MockBakeryStoreGetCMRRootKeyBackingCall is the typed call wrapper for GetCMRRootKeyBacking.
+type MockBakeryStoreGetCMRRootKeyBackingCall = gomock.Call0_1[dbrootkeystore.ContextBacking]
 
 // GetOffersThirdPartyKey mocks base method.
 func (m *MockBakeryStore) GetOffersThirdPartyKey(ctx context.Context) (*bakery.KeyPair, error) {

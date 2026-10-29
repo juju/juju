@@ -163,7 +163,7 @@ func newAuthContext(
 
 	// Create a bakery service for local user authentication. This service
 	// persists keys into DQLite in a TTL collection.
-	store := apimacaroon.NewRootKeyStore(macaroonService.GetUserRootKeyStore(), apimacaroon.DefaultPolicy, ctxClock)
+	store := apimacaroon.NewRootKeyStore(macaroonService.GetUserRootKeyBacking(), apimacaroon.DefaultPolicy, ctxClock)
 
 	localUserBakeryKey, err := macaroonService.GetLocalUsersKey(ctx)
 	if err != nil {
@@ -362,7 +362,7 @@ func newExternalMacaroonAuth(ctx context.Context, cfg externalMacaroonAuthentica
 		Clock:            cfg.clock,
 		IdentityLocation: idURL,
 	}
-	store := apimacaroon.NewRootKeyStore(cfg.macaroonService.GetUserRootKeyStore(), cfg.policy, cfg.clock)
+	store := apimacaroon.NewRootKeyStore(cfg.macaroonService.GetUserRootKeyBacking(), cfg.policy, cfg.clock)
 	if cfg.identClient == nil {
 		cfg.identClient = &auth
 	}

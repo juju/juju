@@ -40,12 +40,12 @@ func NewService(st State, clock macaroon.Clock) *Service {
 	}
 }
 
-// GetCMRRootKeyStore returns the root-key service for cross-model relations.
-func (s *Service) GetCMRRootKeyStore() dbrootkeystore.ContextBacking {
+// GetCMRRootKeyBacking returns the root-key service for cross-model relations.
+func (s *Service) GetCMRRootKeyBacking() dbrootkeystore.ContextBacking {
 	return s.cmrRootKeyService
 }
 
-// GetUserRootKeyStore returns the root-key service for user macaroons.
-func (s *Service) GetUserRootKeyStore() dbrootkeystore.ContextBacking {
+// GetUserRootKeyBacking returns the root-key service for user macaroons.
+func (s *Service) GetUserRootKeyBacking() dbrootkeystore.ContextBacking {
 	return s.userRootKeyService
 }

@@ -64,9 +64,9 @@ func (s *rootKeyServiceSuite) TestRootKeyServicesUseSeparateStates(c *tc.C) {
 	cmr.EXPECT().InsertKey(gomock.Any(), encodeRootKey(key)).Return(nil)
 	user.EXPECT().InsertKey(gomock.Any(), encodeRootKey(key)).Return(nil)
 
-	err := srv.GetCMRRootKeyStore().InsertKeyContext(c.Context(), key)
+	err := srv.GetCMRRootKeyBacking().InsertKeyContext(c.Context(), key)
 	c.Assert(err, tc.ErrorIsNil)
-	err = srv.GetUserRootKeyStore().InsertKeyContext(c.Context(), key)
+	err = srv.GetUserRootKeyBacking().InsertKeyContext(c.Context(), key)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
