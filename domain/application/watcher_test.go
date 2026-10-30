@@ -1323,7 +1323,7 @@ func (s *watcherSuite) TestWatchApplicationExposed(c *tc.C) {
 
 	harness := watchertest.NewHarness[struct{}](s, watchertest.NewWatcherC[struct{}](c, watcher))
 
-	// Assert that a change to the exposed endpoints triggers the watcher.
+	// Assert that all-endpoint CIDR inserts alone trigger the watcher.
 	harness.AddTest(c, func(c *tc.C) {
 		err := svc.MergeExposeSettings(ctx, "foo", map[string]application.ExposedEndpoint{
 			"": {
@@ -1372,6 +1372,15 @@ func (s *watcherSuite) TestWatchApplicationExposed(c *tc.C) {
 		w.AssertChange()
 	})
 
+	// Clear endpoint spaces so their deletion cannot mask a missing CIDR
+	// namespace when the next test inserts endpoint CIDRs.
+	harness.AddTest(c, func(c *tc.C) {
+		err := svc.UnsetExposeSettings(ctx, "foo", set.NewStrings("endpoint0"))
+		c.Assert(err, tc.ErrorIsNil)
+	}, func(w watchertest.WatcherC[struct{}]) {
+		w.AssertChange()
+	})
+
 	// Assert that a single endpoint exposed to CIDRs triggers a change.
 	harness.AddTest(c, func(c *tc.C) {
 		err := svc.MergeExposeSettings(ctx, "foo", map[string]application.ExposedEndpoint{
@@ -1379,6 +1388,15 @@ func (s *watcherSuite) TestWatchApplicationExposed(c *tc.C) {
 				ExposeToCIDRs: set.NewStrings("10.0.0.0/24", "10.0.1.0/24"),
 			},
 		})
+		c.Assert(err, tc.ErrorIsNil)
+	}, func(w watchertest.WatcherC[struct{}]) {
+		w.AssertChange()
+	})
+
+	// Clear wildcard CIDRs so their deletion cannot mask a missing space
+	// namespace when the next test inserts application-wide spaces.
+	harness.AddTest(c, func(c *tc.C) {
+		err := svc.UnsetExposeSettings(ctx, "foo", set.NewStrings(""))
 		c.Assert(err, tc.ErrorIsNil)
 	}, func(w watchertest.WatcherC[struct{}]) {
 		w.AssertChange()
