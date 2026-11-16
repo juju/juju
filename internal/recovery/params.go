@@ -4,6 +4,7 @@
 package recovery
 
 import (
+	"bytes"
 	"encoding/hex"
 	"os"
 	"path/filepath"
@@ -53,8 +54,8 @@ func (p Params) Marshal() ([]byte, error) {
 
 // Unmarshal parses and validates the recovery parameters, including the
 // embedded node configuration. The caller reads the parameters file once
-// itself and decides what an empty file means: the agent-startup stage
-// carries no parameters to validate.
+// itself and decides what an empty file means: unmarshalling empty data
+// reports incomplete parameters only after parsing the node config.
 func (p *Params) Unmarshal(data []byte) error {
 	if err := yaml.Unmarshal(data, p); err != nil {
 		return errors.Capture(err)
@@ -81,6 +82,9 @@ func ReadParams(dataDir string) (Params, error) {
 	data, err := os.ReadFile(filepath.Join(dataDir, ParamsFile))
 	if err != nil {
 		return Params{}, errors.Errorf("reading recovery parameters: %w", err)
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return Params{}, errors.New("incomplete recovery parameters")
 	}
 	var p Params
 	if err := p.Unmarshal(data); err != nil {

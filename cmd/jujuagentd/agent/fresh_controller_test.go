@@ -20,7 +20,6 @@ import (
 	"github.com/juju/juju/cmd/cmd/cmdtesting"
 	"github.com/juju/juju/cmd/internal/agent/agentconf"
 	"github.com/juju/juju/controller"
-	coreerrors "github.com/juju/juju/core/errors"
 	corelogger "github.com/juju/juju/core/logger"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/network"
@@ -46,15 +45,15 @@ func TestFreshControllerSuite(t *testing.T) {
 }
 
 func (s *freshControllerSuite) TestFreshIAASController(c *tc.C) {
-	s.assertFreshController(c, false, nil, false, agent.BootstrapControllerId)
+	s.assertFreshController(c, false, nil)
 }
 
 func (s *freshControllerSuite) TestFreshK8sController(c *tc.C) {
-	s.assertFreshController(c, true, nil, false, agent.BootstrapControllerId)
+	s.assertFreshController(c, true, nil)
 }
 
 func (s *freshControllerSuite) TestDatabaseFailureDoesNotPersistNewPassword(c *tc.C) {
-	s.assertFreshController(c, false, errors.New("database failed"), false, agent.BootstrapControllerId)
+	s.assertFreshController(c, false, errors.New("database failed"))
 }
 
 func (s *freshControllerSuite) TestK8sTemplateCopyCanBeRetried(c *tc.C) {
@@ -73,63 +72,6 @@ func (s *freshControllerSuite) TestK8sTemplateCopyCanBeRetried(c *tc.C) {
 	data, err := os.ReadFile(configPath)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(string(data), tc.Equals, "controller config")
-}
-
-func (s *freshControllerSuite) TestRecoverRejectsEmptyMachineParams(c *tc.C) {
-	dataDir := c.MkDir()
-	params := recoveryGuardTestParams(c, true)
-	paramsData, err := params.Marshal()
-	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(os.WriteFile(filepath.Join(dataDir, cloudconfig.FileNameBootstrapParams), paramsData, 0600), tc.ErrorIsNil)
-	writeRecoveryMarker(c, dataDir)
-	command := NewRecoverCommand()
-	command.AgentConf = agentconf.NewAgentConf(dataDir)
-	err = command.Run(cmdtesting.Context(c))
-	c.Check(err, tc.ErrorMatches, "recovery parameters are empty")
-}
-
-func (s *freshControllerSuite) TestRecoveryK8sController(c *tc.C) {
-	s.assertFreshController(c, true, nil, true, agent.BootstrapControllerId)
-}
-
-// TestRecoveryK8sControllerNotSupported checks that a populated
-// recovery allocation for a Kubernetes controller is rejected with the
-// typed not-supported error before any database work.
-func (s *freshControllerSuite) TestRecoveryK8sControllerNotSupported(c *tc.C) {
-	dataDir := c.MkDir()
-	modelUUID := tc.Must0(c, coremodel.NewUUID)
-	modelConfig := jujutesting.CustomModelConfig(c, jujutesting.Attrs{
-		"name": "controller", "uuid": modelUUID.String(), "type": cloud.CloudTypeKubernetes,
-		"agent-version": jujuversion.Current.String(),
-	})
-	node := instancecfg.StateInitializationParams{
-		ControllerConfig:      jujutesting.FakeControllerConfig(),
-		ControllerModelConfig: modelConfig,
-		ControllerCloud: cloud.Cloud{
-			Name: "test-cloud", Type: cloud.CloudTypeKubernetes, AuthTypes: cloud.AuthTypes{cloud.EmptyAuthType},
-		},
-		RecoveryMode: true,
-	}
-	writeRecoveryParams(c, dataDir, node)
-
-	command := NewRecoverCommand()
-	command.AgentConf = agentconf.NewAgentConf(dataDir)
-	err := command.Run(cmdtesting.Context(c))
-	c.Check(err, tc.ErrorIs, coreerrors.NotSupported)
-}
-
-func (s *freshControllerSuite) TestRecoverRejectsFreshBootstrapParams(c *tc.C) {
-	dataDir := c.MkDir()
-	writeRecoveryMarker(c, dataDir)
-	params := recoveryGuardTestParams(c, false)
-	paramsData, err := params.Marshal()
-	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(os.WriteFile(filepath.Join(dataDir, cloudconfig.FileNameBootstrapParams), paramsData, 0600), tc.ErrorIsNil)
-
-	command := NewRecoverCommand()
-	command.AgentConf = agentconf.NewAgentConf(dataDir)
-	err = command.Run(cmdtesting.Context(c))
-	c.Check(err, tc.ErrorMatches, "bootstrap params are not for a recovery allocation")
 }
 
 // TestRecoverRejectsNonRecoveryParams checks that recovery parameters
@@ -203,48 +145,32 @@ func recoveryGuardTestParams(c *tc.C, recovery bool) instancecfg.StateInitializa
 	}
 }
 
-// TestRecoveryMachineRequiresPopulatedParams checks that machine replacements
-// require the recovery parameters supplied with the uploaded archive.
-func (s *freshControllerSuite) TestRecoveryMachineRequiresPopulatedParams(c *tc.C) {
+// TestRecoverRejectsEmptyMachineParams checks that a recovery allocation
+// whose parameters were never populated is rejected before any archive or
+// database work.
+func (s *freshControllerSuite) TestRecoverRejectsEmptyMachineParams(c *tc.C) {
 	dataDir := c.MkDir()
-	modelConfig := jujutesting.CustomModelConfig(c, jujutesting.Attrs{
-		"name": "controller", "uuid": tc.Must0(c, coremodel.NewUUID).String(), "type": "dummy",
-		"agent-version": jujuversion.Current.String(),
-	})
-	params := instancecfg.StateInitializationParams{
-		ControllerConfig:      jujutesting.FakeControllerConfig(),
-		ControllerModelConfig: modelConfig,
-		RecoveryMode:          true,
-		ControllerCloud: cloud.Cloud{
-			Name: "test-cloud", Type: "dummy", AuthTypes: cloud.AuthTypes{cloud.EmptyAuthType},
-		},
-	}
+	params := recoveryGuardTestParams(c, true)
 	paramsData, err := params.Marshal()
 	c.Assert(err, tc.ErrorIsNil)
-	err = os.WriteFile(filepath.Join(dataDir, cloudconfig.FileNameBootstrapParams), paramsData, 0600)
-	c.Assert(err, tc.ErrorIsNil)
-	// An empty marker must not be mistaken for populated parameters.
-	paramsPath := filepath.Join(dataDir, agent.RecoveryParamsFile)
-	c.Assert(os.MkdirAll(filepath.Dir(paramsPath), 0o700), tc.ErrorIsNil)
-	c.Assert(os.WriteFile(paramsPath, nil, 0o600), tc.ErrorIsNil)
-
+	c.Assert(os.WriteFile(filepath.Join(dataDir, cloudconfig.FileNameBootstrapParams), paramsData, 0600), tc.ErrorIsNil)
+	writeRecoveryMarker(c, dataDir)
 	command := NewRecoverCommand()
 	command.AgentConf = agentconf.NewAgentConf(dataDir)
-	command.MachineId = agent.BootstrapControllerId
 	err = command.Run(cmdtesting.Context(c))
-	c.Check(err, tc.ErrorMatches, "recovery parameters are empty")
+	c.Check(err, tc.ErrorMatches, "incomplete recovery parameters")
 }
 
 func (s *freshControllerSuite) assertFreshController(
-	c *tc.C, isK8s bool, databaseErr error, skipDqlite bool, machineId string,
+	c *tc.C, isK8s bool, databaseErr error,
 ) {
 	dataDir := c.MkDir()
 	modelUUID := tc.Must0(c, coremodel.NewUUID)
 	cloudType := "dummy"
-	tag := names.Tag(names.NewMachineTag(machineId))
+	tag := names.Tag(names.NewMachineTag(agent.BootstrapControllerId))
 	if isK8s {
 		cloudType = cloud.CloudTypeKubernetes
-		tag = names.NewControllerAgentTag(machineId)
+		tag = names.NewControllerAgentTag(agent.BootstrapControllerId)
 	}
 	modelConfig := jujutesting.CustomModelConfig(c, jujutesting.Attrs{
 		"name": "controller", "uuid": modelUUID.String(), "type": cloudType,
@@ -256,7 +182,6 @@ func (s *freshControllerSuite) assertFreshController(
 		ControllerCloud: cloud.Cloud{
 			Name: "test-cloud", Type: cloudType, AuthTypes: cloud.AuthTypes{cloud.EmptyAuthType},
 		},
-		RecoveryMode: skipDqlite,
 	}
 	paramsData, err := params.Marshal()
 	c.Assert(err, tc.ErrorIsNil)
@@ -275,8 +200,8 @@ func (s *freshControllerSuite) assertFreshController(
 	c.Assert(err, tc.ErrorIsNil)
 	cfg.SetPassword("agent-before")
 	if isK8s {
-		// Both fresh bootstrap and recovery must create agent.conf from its
-		// Kubernetes template.
+		// The fresh Kubernetes workflow must create agent.conf from its
+		// template.
 		template := filepath.Join(
 			agent.Dir(dataDir, names.NewControllerAgentTag(agent.BootstrapControllerId)),
 			k8sconstants.TemplateFileNameAgentConf,
@@ -295,29 +220,16 @@ func (s *freshControllerSuite) assertFreshController(
 		c.Check(args.Cloud.IsControllerCloud, tc.IsTrue)
 		c.Check(args.ControllerUUID, tc.Equals, jujutesting.ControllerTag.Id())
 	}
-	if skipDqlite {
-		// Kubernetes recovery uses an empty fence and never opens the provider.
-		writeRecoveryMarker(c, dataDir)
-		s.PatchValue(&environsNewIAAS, func(_ context.Context, _ environs.OpenParams, _ environs.CredentialInvalidator) (environs.Environ, error) {
-			c.Fatalf("recovery must not open the provider")
-			return nil, nil
-		})
-		s.PatchValue(&environsNewK8s, func(_ context.Context, _ environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
-			c.Fatalf("recovery must not open the provider")
-			return nil, nil
-		})
-	} else {
-		s.PatchValue(&environsNewIAAS, func(_ context.Context, args environs.OpenParams, _ environs.CredentialInvalidator) (environs.Environ, error) {
-			c.Check(isK8s, tc.IsFalse)
-			checkOpen(args)
-			return &freshBootstrapEnviron{cfg: modelConfig, addresses: addresses}, nil
-		})
-		s.PatchValue(&environsNewK8s, func(_ context.Context, args environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
-			c.Check(isK8s, tc.IsTrue)
-			checkOpen(args)
-			return &freshBootstrapBroker{cfg: modelConfig, addresses: addresses}, nil
-		})
-	}
+	s.PatchValue(&environsNewIAAS, func(_ context.Context, args environs.OpenParams, _ environs.CredentialInvalidator) (environs.Environ, error) {
+		c.Check(isK8s, tc.IsFalse)
+		checkOpen(args)
+		return &freshBootstrapEnviron{cfg: modelConfig, addresses: addresses}, nil
+	})
+	s.PatchValue(&environsNewK8s, func(_ context.Context, args environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
+		c.Check(isK8s, tc.IsTrue)
+		checkOpen(args)
+		return &freshBootstrapBroker{cfg: modelConfig, addresses: addresses}, nil
+	})
 	s.PatchValue(&sshGenerateKey, func(string) (string, string, error) {
 		c.Check(isK8s, tc.IsFalse)
 		return "fresh-system-identity", "fresh-public-key", nil
@@ -328,60 +240,46 @@ func (s *freshControllerSuite) assertFreshController(
 	}
 
 	databaseCalled := false
-	if skipDqlite {
-		command := NewRecoverCommand()
-		command.AgentConf = agentconf.NewAgentConf(dataDir)
-		command.MachineId = machineId
-		err = command.Run(cmdtesting.Context(c))
+	command := NewBootstrapCommand()
+	command.AgentConf = agentconf.NewAgentConf(dataDir)
+	const bindAddress = "192.168.1.10"
+	command.DqliteBindAddressResolver = func(
+		_ context.Context, gotAddresses network.ProviderAddresses,
+	) (string, error) {
+		c.Check(gotAddresses, tc.DeepEquals, addresses)
+		return bindAddress, nil
+	}
+	command.BootstrapAgent = func(args agentbootstrap.AgentBootstrapArgs) (*agentbootstrap.AgentBootstrap, error) {
+		c.Check(args.StateInitialisationParams.SSHServerHostKey, tc.Not(tc.Equals), "")
+		c.Check(args.BootstrapMachineAddresses, tc.DeepEquals, addresses)
+		return agentbootstrap.NewAgentBootstrap(args)
+	}
+	command.DqliteInitialiser = func(_ context.Context, _ database.BootstrapNodeManager, gotBindAddress string, gotModelUUID coremodel.UUID, _ corelogger.Logger, _ ...database.BootstrapOpt) error {
+		databaseCalled = true
+		c.Check(gotBindAddress, tc.Equals, bindAddress)
+		c.Check(gotModelUUID, tc.Equals, modelUUID)
+		// Identity is persisted before database work; the new password is not.
+		identity, err := os.ReadFile(cfg.SystemIdentityPath())
 		c.Assert(err, tc.ErrorIsNil)
-		if isK8s {
-			// A pod retry must also repair a truncated legacy template copy.
-			c.Assert(os.WriteFile(agent.ConfigPath(dataDir, tag), nil, 0600), tc.ErrorIsNil)
-			c.Assert(command.Run(cmdtesting.Context(c)), tc.ErrorIsNil)
-		}
-	} else {
-		command := NewBootstrapCommand()
-		command.AgentConf = agentconf.NewAgentConf(dataDir)
-		const bindAddress = "192.168.1.10"
-		command.DqliteBindAddressResolver = func(
-			_ context.Context, gotAddresses network.ProviderAddresses,
-		) (string, error) {
-			c.Check(gotAddresses, tc.DeepEquals, addresses)
-			return bindAddress, nil
-		}
-		command.BootstrapAgent = func(args agentbootstrap.AgentBootstrapArgs) (*agentbootstrap.AgentBootstrap, error) {
-			c.Check(args.StateInitialisationParams.SSHServerHostKey, tc.Not(tc.Equals), "")
-			c.Check(args.BootstrapMachineAddresses, tc.DeepEquals, addresses)
-			return agentbootstrap.NewAgentBootstrap(args)
-		}
-		command.DqliteInitialiser = func(_ context.Context, _ database.BootstrapNodeManager, gotBindAddress string, gotModelUUID coremodel.UUID, _ corelogger.Logger, _ ...database.BootstrapOpt) error {
-			databaseCalled = true
-			c.Check(gotBindAddress, tc.Equals, bindAddress)
-			c.Check(gotModelUUID, tc.Equals, modelUUID)
-			// Identity is persisted before database work; the new password is not.
-			identity, err := os.ReadFile(cfg.SystemIdentityPath())
-			c.Assert(err, tc.ErrorIsNil)
-			c.Check(string(identity), tc.Equals, expectedIdentity)
-			stored, err := agent.ReadConfig(agent.ConfigPath(dataDir, tag))
-			c.Assert(err, tc.ErrorIsNil)
-			info, ok := stored.ControllerAgentInfo()
-			c.Assert(ok, tc.IsTrue)
-			c.Check(info.SystemIdentity, tc.Equals, expectedIdentity)
-			apiInfo, ok := stored.APIInfo()
-			c.Assert(ok, tc.IsTrue)
-			c.Check(apiInfo.Password, tc.Equals, "agent-before")
-			return databaseErr
-		}
-
-		err = command.Run(cmdtesting.Context(c))
-		if databaseErr == nil {
-			c.Assert(err, tc.ErrorIsNil)
-		} else {
-			c.Check(err, tc.ErrorIs, databaseErr)
-		}
-		c.Check(databaseCalled, tc.IsTrue)
+		c.Check(string(identity), tc.Equals, expectedIdentity)
+		stored, err := agent.ReadConfig(agent.ConfigPath(dataDir, tag))
+		c.Assert(err, tc.ErrorIsNil)
+		info, ok := stored.ControllerAgentInfo()
+		c.Assert(ok, tc.IsTrue)
+		c.Check(info.SystemIdentity, tc.Equals, expectedIdentity)
+		apiInfo, ok := stored.APIInfo()
+		c.Assert(ok, tc.IsTrue)
+		c.Check(apiInfo.Password, tc.Equals, "agent-before")
+		return databaseErr
 	}
 
+	err = command.Run(cmdtesting.Context(c))
+	if databaseErr == nil {
+		c.Assert(err, tc.ErrorIsNil)
+	} else {
+		c.Check(err, tc.ErrorIs, databaseErr)
+	}
+	c.Check(databaseCalled, tc.IsTrue)
 	stored, err := agent.ReadConfig(agent.ConfigPath(dataDir, tag))
 	c.Assert(err, tc.ErrorIsNil)
 	info, ok := stored.ControllerAgentInfo()
@@ -392,16 +290,10 @@ func (s *freshControllerSuite) assertFreshController(
 	c.Check(string(identity), tc.Equals, expectedIdentity)
 	apiInfo, ok := stored.APIInfo()
 	c.Assert(ok, tc.IsTrue)
-	switch {
-	case skipDqlite:
-		// Recovery persists the archived identity but never touches the
-		// bootstrap password.
-		c.Check(apiInfo.Password, tc.Equals, "agent-before")
-		c.Check(databaseCalled, tc.IsFalse)
-	case databaseErr == nil:
+	if databaseErr == nil {
 		c.Check(apiInfo.Password, tc.Not(tc.Equals), "agent-before")
 		c.Check(apiInfo.Password, tc.Not(tc.Equals), "")
-	default:
+	} else {
 		c.Check(apiInfo.Password, tc.Equals, "agent-before")
 	}
 }

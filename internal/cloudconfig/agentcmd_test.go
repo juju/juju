@@ -33,10 +33,6 @@ func (*agentCmdSuite) TestAgentStartCommand(c *tc.C) {
 		o.FeatureFlagsEnv = "JUJU_DEV_FEATURE_FLAGS=special"
 		return o
 	}
-	withMachineID := func(o cloudconfig.AgentStartOptions) cloudconfig.AgentStartOptions {
-		o.MachineID = "7"
-		return o
-	}
 	recovery := func(o cloudconfig.AgentStartOptions) cloudconfig.AgentStartOptions {
 		o.RecoveryMode = true
 		return o
@@ -52,19 +48,8 @@ func (*agentCmdSuite) TestAgentStartCommand(c *tc.C) {
 		expected: "/var/lib/juju/tools/jujuagentd bootstrap-state " +
 			"--data-dir '/var/lib/juju' --debug --timeout 10m0s",
 	}, {
-		about:   "fresh bootstrap ignores machine id",
-		options: withMachineID(base),
-		expected: "/var/lib/juju/tools/jujuagentd bootstrap-state " +
-			"--data-dir '/var/lib/juju' --debug --timeout 10m0s",
-	}, {
 		about:   "fresh bootstrap with feature flags",
 		options: withFlags(base),
-		expected: "JUJU_DEV_FEATURE_FLAGS=special " +
-			"/var/lib/juju/tools/jujuagentd bootstrap-state " +
-			"--data-dir '/var/lib/juju' --debug --timeout 10m0s",
-	}, {
-		about:   "fresh bootstrap with feature flags ignores machine id",
-		options: withFlags(withMachineID(base)),
 		expected: "JUJU_DEV_FEATURE_FLAGS=special " +
 			"/var/lib/juju/tools/jujuagentd bootstrap-state " +
 			"--data-dir '/var/lib/juju' --debug --timeout 10m0s",
@@ -74,37 +59,22 @@ func (*agentCmdSuite) TestAgentStartCommand(c *tc.C) {
 		expected: "/var/lib/juju/tools/jujuagentd recover-state " +
 			"--data-dir '/var/lib/juju' --debug",
 	}, {
-		about:   "recovery with machine id",
-		options: recovery(withMachineID(base)),
-		expected: "/var/lib/juju/tools/jujuagentd recover-state " +
-			"--data-dir '/var/lib/juju' --debug --machine-id 7",
-	}, {
 		about:   "recovery with feature flags",
 		options: recovery(withFlags(base)),
 		expected: "JUJU_DEV_FEATURE_FLAGS=special " +
 			"/var/lib/juju/tools/jujuagentd recover-state " +
 			"--data-dir '/var/lib/juju' --debug",
-	}, {
-		about:   "recovery with machine id and feature flags",
-		options: recovery(withFlags(withMachineID(base))),
-		expected: "JUJU_DEV_FEATURE_FLAGS=special " +
-			"/var/lib/juju/tools/jujuagentd recover-state " +
-			"--data-dir '/var/lib/juju' --debug --machine-id 7",
 	}}
 
 	for _, test := range tests {
 		got := cloudconfig.AgentStartCommand(test.options)
 		c.Check(got, tc.Equals, test.expected,
 			tc.Commentf("case %q", test.about))
-		// Each subcommand defines only its own mode's flags: recover-state
-		// has no --timeout and bootstrap-state has no --machine-id, so
-		// passing either crash-loops the agent on flag parse failure. Both
-		// decisions live in AgentStartCommand, so this pairing cannot drift.
+		// recover-state is never passed --timeout, which bounds only a
+		// fresh initialisation. The decision lives in AgentStartCommand,
+		// so it cannot drift.
 		c.Check(strings.Contains(got, "--timeout"), tc.Equals,
 			!test.options.RecoveryMode, tc.Commentf("case %q", test.about))
-		c.Check(strings.Contains(got, "--machine-id"), tc.Equals,
-			test.options.RecoveryMode && test.options.MachineID != "",
-			tc.Commentf("case %q", test.about))
 	}
 }
 

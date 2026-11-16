@@ -21,11 +21,9 @@ type AgentStartOptions struct {
 	// LoggingOption is the agent logging flag, --debug or --show-log.
 	LoggingOption string
 	// Timeout bounds the fresh state initialisation. It is ignored in
-	// recovery mode, where the subcommand accepts no such flag.
+	// recovery mode, where the startup is not time-boxed by the client.
 	Timeout time.Duration
-	// MachineID is the archived machine identity, passed as --machine-id
-	// in recovery mode only: bootstrap-state defines no such flag.
-	MachineID string
+
 	// FeatureFlagsEnv is a KEY=value prefix for the command, empty for
 	// no prefix.
 	FeatureFlagsEnv string
@@ -35,20 +33,15 @@ type AgentStartOptions struct {
 
 // AgentStartCommand returns the shell command that runs jujuagentd's
 // state initialisation. It is the single owner of the differences between
-// a fresh bootstrap and a controller recovery: recover-state must never be
-// passed --timeout, and bootstrap-state must never be passed --machine-id,
-// because neither command defines the other mode's flag.
+// a fresh bootstrap and a controller recovery: recover-state is never
+// passed --timeout, which bounds only a fresh initialisation.
 func AgentStartCommand(options AgentStartOptions) string {
 	subcommand := "bootstrap-state"
 	if options.RecoveryMode {
 		subcommand = "recover-state"
 	}
 	args := []string{options.ToolPath, subcommand, "--data-dir", options.DataDir, options.LoggingOption}
-	if options.RecoveryMode {
-		if options.MachineID != "" {
-			args = append(args, "--machine-id", options.MachineID)
-		}
-	} else {
+	if !options.RecoveryMode {
 		args = append(args, "--timeout", options.Timeout.String())
 	}
 	cmd := strings.Join(args, " ")
