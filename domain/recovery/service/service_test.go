@@ -26,9 +26,14 @@ func TestServiceSuite(t *testing.T) { tc.Run(t, &serviceSuite{}) }
 // Embedding the contract makes unexpected persistence calls fail the test.
 type recordingState struct {
 	State
-	controller *domainrecovery.ControllerDump
-	model      *domainrecovery.ModelDump
-	loadErr    error
+	controller   *domainrecovery.ControllerDump
+	model        *domainrecovery.ModelDump
+	loadErr      error
+	machinePatch *domainrecovery.MachinePatch
+	unitMachine  string
+	unitPatch    *domainrecovery.ControllerUnitAddressPatch
+	credential   map[string]string
+	machineName  string
 }
 
 func (st *recordingState) LoadControllerDump(_ context.Context, dump *domainrecovery.ControllerDump) error {
@@ -238,4 +243,81 @@ func (s *serviceSuite) TestModelLoadRejectsWrongIdentityBeforeOpeningDatabase(c 
 		err := svc.LoadModelDump(c.Context(), test.target, strings.NewReader("version: 4.1.0\npayload:\n"+test.rows))
 		c.Check(err, tc.ErrorMatches, test.err)
 	}
+}
+
+func (st *recordingState) GetControllerMachineName(context.Context) (string, error) {
+	return st.machineName, st.loadErr
+}
+
+func (st *recordingState) PatchControllerMachine(_ context.Context, patch domainrecovery.MachinePatch) error {
+	st.machinePatch = &patch
+	return st.loadErr
+}
+
+func (st *recordingState) PatchControllerUnitAddresses(_ context.Context, machineName string, patch domainrecovery.ControllerUnitAddressPatch) error {
+	st.unitMachine = machineName
+	st.unitPatch = &patch
+	return st.loadErr
+}
+
+func (st *recordingState) PatchControllerCredential(_ context.Context, _, authType string, attributes map[string]string) error {
+	st.credential = attributes
+	return st.loadErr
+}
+
+func (s *serviceSuite) TestPatchControllerMachineResolvesArchivedName(c *tc.C) {
+	st := &recordingState{machineName: "1"}
+	svc, err := NewService(st, st.withModelState)
+	c.Assert(err, tc.ErrorIsNil)
+	model := modelUUID
+
+	name, err := svc.PatchControllerMachine(c.Context(), model, domainrecovery.MachinePatch{
+		InstanceID: "replacement-instance",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(name, tc.Equals, "1")
+	c.Assert(st.machinePatch, tc.NotNil)
+	c.Check(st.machinePatch.MachineName, tc.Equals, "1")
+	c.Check(st.machinePatch.InstanceID, tc.Equals, "replacement-instance")
+}
+
+func (s *serviceSuite) TestPatchControllerMachineHonoursPresetName(c *tc.C) {
+	st := &recordingState{machineName: "1"}
+	svc, err := NewService(st, st.withModelState)
+	c.Assert(err, tc.ErrorIsNil)
+
+	name, err := svc.PatchControllerMachine(c.Context(), modelUUID, domainrecovery.MachinePatch{
+		MachineName: "7",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(name, tc.Equals, "7")
+	c.Check(st.machinePatch.MachineName, tc.Equals, "7")
+}
+
+func (s *serviceSuite) TestPatchControllerUnitAddressesBuildsPatch(c *tc.C) {
+	st := &recordingState{}
+	svc, err := NewService(st, st.withModelState)
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = svc.PatchControllerUnitAddresses(c.Context(), modelUUID, "0", []string{
+		"10.0.0.5", "controller-0.example",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(st.unitMachine, tc.Equals, "0")
+	c.Assert(st.unitPatch, tc.NotNil)
+	c.Assert(st.unitPatch.Addresses, tc.HasLen, 2)
+	c.Check(st.unitPatch.Addresses[0].Value, tc.Equals, "10.0.0.5")
+	c.Check(st.unitPatch.Addresses[1].Value, tc.Equals, "controller-0.example")
+	c.Check(st.unitPatch.DeviceUUID, tc.Not(tc.Equals), "")
+}
+
+func (s *serviceSuite) TestPatchControllerCredential(c *tc.C) {
+	st := &recordingState{}
+	svc, err := NewService(st, st.withModelState)
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = svc.PatchControllerCredential(c.Context(), modelUUID, "access-key",
+		map[string]string{"key": "value"})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(st.credential, tc.DeepEquals, map[string]string{"key": "value"})
 }

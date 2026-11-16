@@ -6,6 +6,7 @@ package service
 import (
 	"context"
 
+	coremodel "github.com/juju/juju/core/model"
 	domainrecovery "github.com/juju/juju/domain/recovery"
 	"github.com/juju/juju/internal/errors"
 )
@@ -15,10 +16,27 @@ import (
 type State interface {
 	LoadControllerDump(context.Context, *domainrecovery.ControllerDump) error
 	LoadModelDump(context.Context, *domainrecovery.ModelDump) error
+
+	// GetControllerMachineName returns the first live machine hosting a live
+	// controller unit, in name order.
+	GetControllerMachineName(context.Context) (string, error)
+
+	// PatchControllerMachine applies the replacement's physical facts.
+	// Failure rolls back.
+	PatchControllerMachine(context.Context, domainrecovery.MachinePatch) error
+
+	// PatchControllerUnitAddresses targets the live controller unit on the
+	// named machine, or the lowest-named live controller unit when the name
+	// is empty.
+	PatchControllerUnitAddresses(context.Context, string, domainrecovery.ControllerUnitAddressPatch) error
+
+	// PatchControllerCredential rebinds archived authentication to the
+	// replacement's.
+	PatchControllerCredential(context.Context, string, string, map[string]string) error
 }
 
 // Service coordinates persistence during exclusive recovery bootstrap. Each
-// model state is valid for one load. Loading is sequential: controller, then
+// model state is scoped to one callback. Loading is sequential: controller, then
 // models in sorted order. A failure can leave earlier databases committed.
 type Service struct {
 	controller     State
@@ -26,10 +44,57 @@ type Service struct {
 }
 
 // NewService requires controller state and a callback that opens model state
-// for the duration of a load.
+// for the duration of each operation.
 func NewService(controller State, withModelState func(context.Context, string, func(State) error) error) (*Service, error) {
 	if controller == nil || withModelState == nil {
 		return nil, errors.New("recovery requires controller state and a model state factory")
 	}
 	return &Service{controller: controller, withModelState: withModelState}, nil
+}
+
+// PatchControllerMachine applies the replacement's physical facts to the named
+// machine, resolving the live controller machine when no name is supplied.
+func (s *Service) PatchControllerMachine(ctx context.Context, model coremodel.UUID, patch domainrecovery.MachinePatch) (string, error) {
+	if err := model.Validate(); err != nil {
+		return "", errors.Capture(err)
+	}
+	err := s.withModelState(ctx, model.String(), func(st State) error {
+		if patch.MachineName == "" {
+			name, err := st.GetControllerMachineName(ctx)
+			if err != nil {
+				return errors.Capture(err)
+			}
+			patch.MachineName = name
+		}
+		return st.PatchControllerMachine(ctx, patch)
+	})
+	if err != nil {
+		return "", errors.Errorf("patching controller machine %q in model %q: %w", patch.MachineName, model, err)
+	}
+	return patch.MachineName, nil
+}
+
+// PatchControllerUnitAddresses replaces the controller unit's IP and DNS
+// observations. A machine name selects its controller unit. On Kubernetes
+// the empty name selects the lowest-named live controller unit.
+func (s *Service) PatchControllerUnitAddresses(ctx context.Context, model coremodel.UUID, machineName string, values []string) error {
+	if err := model.Validate(); err != nil {
+		return errors.Capture(err)
+	}
+	patch, err := NewControllerUnitAddressPatch(values)
+	if err != nil {
+		return errors.Capture(err)
+	}
+	return errors.Capture(s.withModelState(ctx, model.String(), func(st State) error {
+		return st.PatchControllerUnitAddresses(ctx, machineName, patch)
+	}))
+}
+
+// PatchControllerCredential rebinds the controller model credential's
+// authentication, retaining its archived identity.
+func (s *Service) PatchControllerCredential(ctx context.Context, model coremodel.UUID, authType string, attributes map[string]string) error {
+	if err := model.Validate(); err != nil {
+		return errors.Capture(err)
+	}
+	return errors.Capture(s.controller.PatchControllerCredential(ctx, model.String(), authType, attributes))
 }

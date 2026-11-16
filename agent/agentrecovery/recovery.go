@@ -7,9 +7,16 @@ import (
 	"context"
 
 	"github.com/juju/juju/agent"
+	"github.com/juju/juju/cloud"
 	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/logger"
+	coremodel "github.com/juju/juju/core/model"
+	"github.com/juju/juju/core/network"
+	"github.com/juju/juju/core/user"
+	accessrecovery "github.com/juju/juju/domain/access/recovery"
+	domainrecovery "github.com/juju/juju/domain/recovery"
 	"github.com/juju/juju/domain/services"
+	"github.com/juju/juju/internal/auth"
 	"github.com/juju/juju/internal/database"
 	"github.com/juju/juju/internal/database/txn"
 	"github.com/juju/juju/internal/errors"
@@ -29,13 +36,14 @@ type DqliteInitialiserFunc func(
 ) error
 
 // Initialise opens the replacement controller database, adds the controller
-// node row and replays the archived database dumps. No normal workers may own
-// the data directory while this function runs.
+// node row, replays the archived databases and reconciles the replacement.
+// Recovery owns the data directory until the function returns.
 func Initialise(
 	ctx context.Context,
 	config agent.Config,
 	contents *recovery.ArchiveContents,
-	machineName string,
+	params recovery.Params,
+	addresses network.ProviderAddresses,
 	bindAddress string,
 	recoverDqlite DqliteInitialiserFunc,
 	log logger.Logger,
@@ -55,7 +63,7 @@ func Initialise(
 	}, log, coredatabase.NoopSlowQueryLogger{})
 
 	return errors.Capture(recoverDqlite(
-		ctx, mgr, bindAddress, machineName, log,
+		ctx, mgr, bindAddress, params.MachineName, log,
 		func(
 			ctx context.Context,
 			session *database.DqliteSession,
@@ -65,7 +73,55 @@ func Initialise(
 			if err != nil {
 				return errors.Capture(err)
 			}
-			return errors.Capture(recovery.Load(ctx, svc, contents, log))
+			if err := recovery.Load(ctx, svc, contents, log); err != nil {
+				return errors.Capture(err)
+			}
+			replacement := reconciliationParams(config, params, addresses)
+			if err := recovery.Reconcile(ctx, svc, replacement); err != nil {
+				return errors.Capture(err)
+			}
+			return errors.Capture(accessrecovery.SetUserPassword(
+				ctx, controllerRunner, user.AdminUserName, auth.NewPassword(config.OldPassword()),
+			))
 		},
 	))
+}
+
+func reconciliationParams(config agent.Config, params recovery.Params, addresses network.ProviderAddresses) recovery.ReconcileParams {
+	result := recovery.ReconcileParams{
+		ControllerID:        params.MachineName,
+		ControllerModelUUID: coremodel.UUID(config.Model().Id()),
+		DataDir:             config.DataDir(),
+	}
+	if credential := params.Node.ControllerCloudCredential; credential != nil {
+		result.ControllerCredential = &recovery.CredentialPatch{
+			AuthType:   string(credential.AuthType()),
+			Attributes: credential.Attributes(),
+		}
+	}
+	if params.Node.ControllerCloud.Type == cloud.CloudTypeKubernetes {
+		result.ControllerUnitAddresses = addresses.Values()
+		return result
+	}
+	result.MachinePatch = &domainrecovery.MachinePatch{
+		MachineName: params.MachineName,
+		InstanceID:  string(params.Node.BootstrapMachineInstanceId),
+		DisplayName: params.Node.BootstrapMachineDisplayName,
+		Nonce:       config.Nonce(),
+	}
+	if hw := params.Node.BootstrapMachineHardwareCharacteristics; hw != nil {
+		if hw.Arch != nil {
+			result.MachinePatch.Arch = *hw.Arch
+		}
+		if hw.Mem != nil {
+			result.MachinePatch.MemMB = *hw.Mem
+		}
+		if hw.CpuCores != nil {
+			result.MachinePatch.Cores = *hw.CpuCores
+		}
+		if hw.RootDisk != nil {
+			result.MachinePatch.RootDiskMB = *hw.RootDisk
+		}
+	}
+	return result
 }
