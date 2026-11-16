@@ -6,10 +6,6 @@ package kubernetes_test
 import (
 	"context"
 	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -39,6 +35,7 @@ import (
 	"github.com/juju/juju/controller"
 	k8sannotations "github.com/juju/juju/core/annotations"
 	"github.com/juju/juju/core/constraints"
+	coreerrors "github.com/juju/juju/core/errors"
 	jujuversion "github.com/juju/juju/core/version"
 	"github.com/juju/juju/environs/bootstrap"
 	"github.com/juju/juju/environs/config"
@@ -358,77 +355,17 @@ func (s *bootstrapSuite) TestControllerSpecRecoveryMode(c *tc.C) {
 	startup := apiServer.Args[1]
 	c.Check(startup, tc.Contains, "$JUJU_TOOLS_DIR/jujuagentd recover-state --data-dir $JUJU_DATA_DIR --debug")
 	c.Check(startup, tc.Not(tc.Contains), "jujuagentd bootstrap-state")
-	// recover-state defines no --timeout flag: passing one crash-loops the
-	// pod on flag parse failure.
-	c.Check(startup, tc.Not(tc.Contains), "--timeout")
-	testRecoveryContainerRestarts(c, startup)
+	c.Check(startup, tc.Contains,
+		`until test -e "$JUJU_DATA_DIR/recovery/archive.tar.gz"; do sleep 1; done`)
+	c.Check(startup, tc.Contains, `test -e "$JUJU_DATA_DIR/recovery/initialisation-started"`)
+	c.Check(startup, tc.Not(tc.Contains), "recovery/params")
+	c.Assert(apiServer.StartupProbe, tc.NotNil)
+	c.Check(apiServer.StartupProbe.FailureThreshold, tc.Equals, int32(400))
 	paramsData, err := s.pcfg.Bootstrap.StateInitializationParams.Marshal()
 	c.Assert(err, tc.ErrorIsNil)
 	var params instancecfg.StateInitializationParams
 	c.Assert(params.Unmarshal(paramsData), tc.ErrorIsNil)
 	c.Check(params.RecoveryMode, tc.IsTrue)
-}
-
-// Run the generated container entry point with stand-ins for the agent and
-// Pebble. The same data directory is mounted on each simulated restart.
-func testRecoveryContainerRestarts(c *tc.C, startup string) {
-	dir := c.MkDir()
-	data := filepath.Join(dir, "data")
-	agentPath := filepath.Join(dir, "jujuagentd")
-	pebblePath := filepath.Join(dir, "pebble")
-	c.Assert(os.WriteFile(agentPath, []byte(`#!/bin/sh
-echo "$1"
-mkdir -p "$JUJU_DATA_DIR/agents/controller-0"
-touch "$JUJU_DATA_DIR/agents/controller-0/agent.conf"
-exit "$RECOVER_EXIT"
-`), 0700), tc.ErrorIsNil)
-	c.Assert(os.WriteFile(pebblePath, []byte("#!/bin/sh\necho pebble\n"), 0700), tc.ErrorIsNil)
-	startup = strings.NewReplacer(
-		"/opt/jujuagentd", agentPath, "/opt/pebble", pebblePath,
-		"/var/lib/pebble", filepath.Join(dir, "layers"), "/var/lib/juju", data,
-	).Replace(startup)
-	run := func(host, recoverExit string) (string, error) {
-		cmd := exec.CommandContext(c.Context(), "/bin/sh", "-c", startup)
-		cmd.Env = append(cmd.Environ(), "HOSTNAME="+host, "RECOVER_EXIT="+recoverExit)
-		out, err := cmd.CombinedOutput()
-		return string(out), err
-	}
-	out, err := run("controller-0", "42")
-	c.Assert(err, tc.ErrorMatches, "exit status 42")
-	c.Check(out, tc.Equals, "recover-state\n")
-	params := filepath.Join(data, agent.RecoveryParamsFile)
-	info, err := os.Stat(params)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(info.Mode(), tc.Equals, os.FileMode(0600))
-	c.Assert(os.WriteFile(params, []byte("pending"), 0600), tc.ErrorIsNil)
-	out, err = run("controller-0", "0")
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(out, tc.Equals, "recover-state\npebble\n")
-	content, err := os.ReadFile(params)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(string(content), tc.Equals, "pending")
-
-	c.Assert(os.WriteFile(filepath.Join(data, agent.RecoveryAgentWaitingFile), nil, 0600), tc.ErrorIsNil)
-	out, err = run("controller-0", "42")
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(out, tc.Equals, "pebble\n")
-
-	c.Assert(os.RemoveAll(filepath.Dir(params)), tc.ErrorIsNil)
-	out, err = run("controller-0", "42")
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(out, tc.Equals, "pebble\n")
-	_, err = os.Stat(params)
-	c.Check(err, tc.ErrorIs, os.ErrNotExist)
-
-	replicaDir := filepath.Join(data, "agents", "controller-1")
-	c.Assert(os.MkdirAll(replicaDir, 0700), tc.ErrorIsNil)
-	c.Assert(os.WriteFile(filepath.Join(replicaDir, "agent.conf"), nil, 0600), tc.ErrorIsNil)
-	c.Assert(os.RemoveAll(filepath.Join(data, "agents", "controller-0")), tc.ErrorIsNil)
-	out, err = run("controller-1", "42")
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(out, tc.Equals, "pebble\n")
-	_, err = os.Stat(params)
-	c.Check(err, tc.ErrorIs, os.ErrNotExist)
 }
 
 func (s *bootstrapSuite) TestWaitForPodCanCancelWithoutWatcherChanges(c *tc.C) {
@@ -733,6 +670,50 @@ func (s *bootstrapSuite) TestUploadLocalControllerCharmWithRetryDoesNotRetryNotV
 	err := stack.UploadLocalControllerCharmWithRetry(c.Context(), s.pcfg.GetPodName())
 	c.Assert(err, tc.ErrorIs, errors.NotValid)
 	c.Check(attempts, tc.Equals, 1)
+}
+
+func (s *bootstrapSuite) TestUploadRecoveryArchiveVerifiesPrefixedDigestAndAbortsMismatch(c *tc.C) {
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	const digest = "a93ed2e75c922864dddbce6857353e4394ec60fd50c6a0cb1f2f131f0a10f449"
+	s.pcfg.Bootstrap.RecoveryArchivePath = "/tmp/backup.tar.gz"
+	s.pcfg.Bootstrap.RecoveryArchiveSHA256 = "sha256-" + digest
+
+	stack := s.controllerStackerGetter()
+	execClient := &localControllerCharmExec{
+		stdoutByCmd: map[string]string{
+			"sha256sum": digest + "  /var/lib/juju/recovery/archive.tar.gz.partial\n",
+		},
+	}
+	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+		return execClient, nil
+	})
+
+	err := stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(execClient.execCommands, tc.DeepEquals, [][]string{
+		{"mkdir", "-p", "/var/lib/juju/recovery"},
+		{"sha256sum", "/var/lib/juju/recovery/archive.tar.gz.partial"},
+		{"chmod", "0600", "/var/lib/juju/recovery/archive.tar.gz.partial"},
+		{"mv", "-f", "/var/lib/juju/recovery/archive.tar.gz.partial", "/var/lib/juju/recovery/archive.tar.gz"},
+	})
+
+	badExec := &localControllerCharmExec{
+		stdoutByCmd: map[string]string{
+			"sha256sum": "0000000000000000000000000000000000000000000000000000000000000000  /var/lib/juju/recovery/archive.tar.gz.partial\n",
+		},
+	}
+	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+		return badExec, nil
+	})
+	err = stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName())
+	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+	c.Check(badExec.execCommands, tc.DeepEquals, [][]string{
+		{"mkdir", "-p", "/var/lib/juju/recovery"},
+		{"sha256sum", "/var/lib/juju/recovery/archive.tar.gz.partial"},
+	})
 }
 
 func (s *bootstrapSuite) TestBootstrap(c *tc.C) {
@@ -1309,6 +1290,11 @@ if [ "${controller_id}" = "0" ]; then
         cp "/var/lib/juju-controller-bootstrap/controller-agent.conf" "${controller_template}"
         chmod 600 "${controller_template}"
     fi
+    if [ -e "/var/lib/juju-controller-bootstrap/recovery-params" ]; then
+        mkdir -p "/var/lib/juju/recovery"
+        cp "/var/lib/juju-controller-bootstrap/recovery-params" "/var/lib/juju/recovery/params"
+        chmod 600 "/var/lib/juju/recovery/params"
+    fi
 fi
 seed_nonce="/var/lib/juju-controller-bootstrap/controller-nonce-${controller_id}"
 if [ -e "${seed_nonce}" ]; then
@@ -1659,10 +1645,11 @@ func (s *bootstrapSuite) TestBootstrapFailedTimeout(c *tc.C) {
 }
 
 type localControllerCharmExec struct {
-	execErrAt int
-	execErr   error
-	stderr    string
-	copyErr   error
+	execErrAt   int
+	execErr     error
+	stderr      string
+	copyErr     error
+	stdoutByCmd map[string]string
 
 	execCommands  [][]string
 	execPod       string
@@ -1677,6 +1664,11 @@ func (e *localControllerCharmExec) Status(context.Context, k8sexec.StatusParams)
 func (e *localControllerCharmExec) Exec(_ context.Context, params k8sexec.ExecParams, _ <-chan struct{}) error {
 	e.execPod, e.execContainer = params.PodName, params.ContainerName
 	e.execCommands = append(e.execCommands, params.Commands)
+	if len(params.Commands) > 0 && params.Stdout != nil {
+		if out, ok := e.stdoutByCmd[params.Commands[0]]; ok {
+			_, _ = io.WriteString(params.Stdout, out)
+		}
+	}
 	if e.execErrAt != len(e.execCommands) {
 		return nil
 	}

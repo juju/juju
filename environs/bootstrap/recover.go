@@ -6,6 +6,7 @@ package bootstrap
 import (
 	"context"
 	stderrors "errors"
+	"path"
 
 	"github.com/juju/names/v6"
 
@@ -161,6 +162,13 @@ type K8sRecoveryParams struct {
 
 	// DialOpts carries the timeout for the replacement deployment.
 	DialOpts environs.BootstrapDialOpts
+
+	// ArchivePath is the local path of the verified recovery archive.
+	ArchivePath string
+
+	// ArchiveSHA256 is the archive's hex SHA-256 digest, verified again on
+	// the replacement pod.
+	ArchiveSHA256 string
 }
 
 // Validate checks the inputs for replacement Kubernetes namespace allocation.
@@ -170,6 +178,12 @@ func (p K8sRecoveryParams) Validate() error {
 	}
 	if err := validateCommonRecoveryParams(p.AllocationParams, p.AgentVersion); err != nil {
 		return err
+	}
+	if p.ArchivePath == "" {
+		return errors.Errorf("recovery without an archive path %w", coreerrors.NotValid)
+	}
+	if p.ArchiveSHA256 == "" {
+		return errors.Errorf("recovery without an archive checksum %w", coreerrors.NotValid)
 	}
 	if !p.BootstrapBase.Empty() {
 		return errors.Errorf("recovery with a bootstrap base for a Kubernetes controller %w", coreerrors.NotValid)
@@ -439,7 +453,21 @@ func RecoverK8s(
 	if err != nil {
 		return "", errors.Capture(err)
 	}
+	podConfig.Bootstrap.StateInitializationParams.AgentVersion = args.AgentVersion
 	podConfig.Bootstrap.StateInitializationParams.RecoveryMode = true
+	podConfig.Bootstrap.RecoveryArchivePath = args.ArchivePath
+	podConfig.Bootstrap.RecoveryArchiveSHA256 = args.ArchiveSHA256
+	paramsData, err := (internalrecovery.Params{
+		ArchivePath:  path.Join(podConfig.DataDir, internalrecovery.ArchiveFile),
+		SHA256:       args.ArchiveSHA256,
+		AgentVersion: args.AgentVersion,
+		MachineName:  "0",
+		Node:         podConfig.Bootstrap.StateInitializationParams,
+	}).Marshal()
+	if err != nil {
+		return "", errors.Capture(err)
+	}
+	podConfig.Bootstrap.RecoveryParams = string(paramsData)
 	err = result.CaasBootstrapFinalizer(ctx, podConfig, args.DialOpts)
 
 	namespace := target.Namespace()

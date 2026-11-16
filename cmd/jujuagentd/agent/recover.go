@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/juju/gnuflag"
-	"github.com/juju/names/v6"
 
 	"github.com/juju/juju/agent"
 	"github.com/juju/juju/agent/agentbootstrap"
@@ -21,15 +20,12 @@ import (
 	"github.com/juju/juju/cmd/cmd"
 	"github.com/juju/juju/cmd/internal/agent/agentconf"
 	coredatabase "github.com/juju/juju/core/database"
-	coreerrors "github.com/juju/juju/core/errors"
 	corelogger "github.com/juju/juju/core/logger"
 	jujuversion "github.com/juju/juju/core/version"
 	controllernodeservice "github.com/juju/juju/domain/controllernode/service"
 	controllernodestate "github.com/juju/juju/domain/controllernode/state"
 	"github.com/juju/juju/environs"
 	environscloudspec "github.com/juju/juju/environs/cloudspec"
-	"github.com/juju/juju/internal/cloudconfig"
-	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	"github.com/juju/juju/internal/database"
 	"github.com/juju/juju/internal/errors"
 	internalrecovery "github.com/juju/juju/internal/recovery"
@@ -45,14 +41,13 @@ type RecoverDqliteFunc func(
 	logger corelogger.Logger,
 ) error
 
-// RecoverCommand prepares a replacement controller's identity. For machine
-// controllers it also initialises Dqlite, without importing archived state.
+// RecoverCommand prepares a replacement controller's identity and
+// initialises Dqlite, without importing archived state.
 type RecoverCommand struct {
 	cmd.CommandBase
 	agentconf.AgentConf
 
 	Timeout                   time.Duration
-	MachineId                 string
 	RecoverDqlite             RecoverDqliteFunc
 	DqliteBindAddressResolver agentbootstrap.DqliteBindAddressResolverFunc
 }
@@ -61,7 +56,6 @@ type RecoverCommand struct {
 func NewRecoverCommand() *RecoverCommand {
 	return &RecoverCommand{
 		AgentConf:                 agentconf.NewAgentConf(""),
-		MachineId:                 agent.BootstrapControllerId,
 		RecoverDqlite:             recoverDqlite,
 		DqliteBindAddressResolver: agentbootstrap.NewDqliteBindAddressResolver(logger),
 	}
@@ -79,7 +73,6 @@ func (c *RecoverCommand) Info() *cmd.Info {
 func (c *RecoverCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.AgentConf.AddFlags(f)
 	f.DurationVar(&c.Timeout, "timeout", 0, "set the recovery timeout")
-	f.StringVar(&c.MachineId, "machine-id", agent.BootstrapControllerId, "the archived controller machine ID")
 }
 
 // Init initialises the command for running.
@@ -105,34 +98,14 @@ func (c *RecoverCommand) Run(ctx *cmd.Context) error {
 		return errors.Errorf("reading recovery parameters: %w", err)
 	}
 	if len(bytes.TrimSpace(paramsData)) == 0 {
-		// A replacement pod uses an empty marker as its recovery fence.
-		// Only this path needs the separate bootstrap parameters.
-		data, err := os.ReadFile(filepath.Join(c.DataDir(), cloudconfig.FileNameBootstrapParams))
-		if err != nil {
-			return errors.Errorf("reading bootstrap params file: %w", err)
-		}
-		var node instancecfg.StateInitializationParams
-		if err := node.Unmarshal(data); err != nil {
-			return errors.Capture(err)
-		}
-		if !node.RecoveryMode {
-			return errors.New("bootstrap params are not for a recovery allocation")
-		}
-		if node.ControllerCloud.Type != cloud.CloudTypeKubernetes {
-			return errors.New("recovery parameters are empty")
-		}
-		return errors.Capture(c.initialiseK8sRecoveryController(ctx))
+		return errors.New("incomplete recovery parameters")
 	}
-
 	var params internalrecovery.Params
 	if err := params.Unmarshal(paramsData); err != nil {
 		return errors.Capture(err)
 	}
 	if !params.Node.RecoveryMode {
 		return errors.New("recovery params are not for a recovery allocation")
-	}
-	if params.Node.ControllerCloud.Type == cloud.CloudTypeKubernetes {
-		return errors.Errorf("Kubernetes controller recovery %w", coreerrors.NotSupported)
 	}
 	return errors.Capture(c.initialiseRecoveryDatabase(ctx, params))
 }
@@ -164,6 +137,12 @@ func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params int
 	}
 
 	node := params.Node
+	isK8s := node.ControllerCloud.Type == cloud.CloudTypeKubernetes
+	if isK8s {
+		if err := ensureConfigFilesForK8s(c.DataDir()); err != nil {
+			return errors.Capture(err)
+		}
+	}
 	if err := agentconfig.ReadAgentConfig(c, params.MachineName); err != nil {
 		return errors.Errorf("reading recovery agent config: %w", err)
 	}
@@ -183,7 +162,12 @@ func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params int
 		Cloud:          cloudSpec,
 		Config:         node.ControllerModelConfig,
 	}
-	env, err := environsNewIAAS(stdCtx, openParams, environs.NoopCredentialInvalidator())
+	var env environs.BootstrapEnviron
+	if isK8s {
+		env, err = environsNewK8s(stdCtx, openParams, environs.NoopCredentialInvalidator())
+	} else {
+		env, err = environsNewIAAS(stdCtx, openParams, environs.NoopCredentialInvalidator())
+	}
 	if err != nil {
 		return errors.Capture(err)
 	}
@@ -218,42 +202,6 @@ func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params int
 
 	logger.Infof(ctx, "recovery database import is not available in this build; stopped after Dqlite initialisation")
 	return nil
-}
-
-func (c *RecoverCommand) initialiseK8sRecoveryController(ctx *cmd.Context) error {
-	if err := c.readK8sRecoveryConfig(); err != nil {
-		return errors.Errorf("cannot read config: %w", err)
-	}
-	info, ok := c.CurrentConfig().ControllerAgentInfo()
-	if !ok {
-		return errors.New("bootstrap machine config has no state serving info")
-	}
-	if err := c.ChangeConfig(func(agentConfig agent.ConfigSetter) error {
-		agentConfig.SetControllerAgentInfo(info)
-		return nil
-	}); err != nil {
-		return errors.Errorf("cannot write agent config: %w", err)
-	}
-	if err := agent.WriteSystemIdentityFile(c.CurrentConfig()); err != nil {
-		return errors.Capture(err)
-	}
-	logger.Infof(ctx, "recovery database import is not available in this build")
-	return nil
-}
-
-func (c *RecoverCommand) readK8sRecoveryConfig() error {
-	err := agentconfig.ReadAgentConfig(c, c.MachineId)
-	if err == nil || c.MachineId != agent.BootstrapControllerId {
-		return err
-	}
-	// Older pods could leave a truncated config if their template copy was
-	// interrupted. The recovery fence is in place and the seed is available
-	// throughout startup, so retry from it when the config is unreadable.
-	tag := names.NewControllerAgentTag(agent.BootstrapControllerId)
-	if err := copyK8sControllerConfigTemplate(agent.ConfigPath(c.DataDir(), tag)); err != nil {
-		return errors.Capture(err)
-	}
-	return c.ReadConfig(tag.String())
 }
 
 // recoverDqlite wires the controller node service to the recovery session.

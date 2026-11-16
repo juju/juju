@@ -824,11 +824,17 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetes(c *tc.C) {
 			"storage-class":                         "fast",
 		},
 	}
+	archive := recoveryArchiveForControllerModel(c, "myk8s", "kubernetes", "caas")
+	sum := sha256.Sum256(archive)
+	checksum := corebackups.ChecksumSHA256(hex.EncodeToString(sum[:]))
+	archivePath := filepath.Join(c.MkDir(), "backup.tar.gz")
+	c.Assert(os.WriteFile(archivePath, archive, 0o600), tc.ErrorIsNil)
 	info := validKubernetesArchiveInfo(storagePools)
+	info.Checksum = checksum
 
-	err := provisionRecovery(cmdtesting.Context(c), store, "", info)
+	err := provisionRecovery(cmdtesting.Context(c), store, archivePath, info)
 	c.Assert(err, tc.ErrorMatches,
-		`controller recovery database import is not available in this build; started replacement agent in namespace controller-source-ctrl`)
+		`controller recovery database import is not available in this build; initialised replacement database in namespace controller-source-ctrl`)
 
 	c.Check(openParams.ControllerUUID, tc.Equals, info.ControllerUUID)
 	c.Assert(openParams.Config, tc.NotNil)
@@ -857,6 +863,10 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetes(c *tc.C) {
 	c.Check(broker.podConfig.JujuVersion, tc.Equals, info.AgentVersion)
 	c.Check(broker.podConfig.Bootstrap.ControllerCloudCredentialName, tc.Equals, "k8s-cred")
 	c.Check(broker.podConfig.Bootstrap.Timeout, tc.Equals, recoveryAllocationTimeout)
+	c.Check(broker.podConfig.Bootstrap.RecoveryArchivePath, tc.Equals, archivePath)
+	c.Check(broker.podConfig.Bootstrap.RecoveryArchiveSHA256, tc.Equals, checksum)
+	c.Check(broker.podConfig.Bootstrap.RecoveryParams, tc.Contains,
+		"archive-path: /var/lib/juju/recovery/archive.tar.gz")
 }
 
 // TestProvisionRecoveryKubernetesReportsNamespaceOnCancellation checks that
@@ -883,7 +893,13 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesReportsNamespaceOnCancell
 		},
 	})
 
-	err := provisionRecovery(cmdCtx, store, "", validKubernetesArchiveInfo(nil))
+	archive := recoveryArchiveForControllerModel(c, "myk8s", "kubernetes", "caas")
+	sum := sha256.Sum256(archive)
+	archivePath := filepath.Join(c.MkDir(), "backup.tar.gz")
+	c.Assert(os.WriteFile(archivePath, archive, 0o600), tc.ErrorIsNil)
+	info := validKubernetesArchiveInfo(nil)
+	info.Checksum = corebackups.ChecksumSHA256(hex.EncodeToString(sum[:]))
+	err := provisionRecovery(cmdCtx, store, archivePath, info)
 	c.Check(err, tc.ErrorIs, bootstrap.Cancelled())
 	c.Check(err, tc.ErrorMatches,
 		`replacement namespace "controller-source-ctrl" may require manual removal: cancelled`)

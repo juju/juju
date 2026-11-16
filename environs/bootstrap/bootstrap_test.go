@@ -46,6 +46,7 @@ import (
 	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	"github.com/juju/juju/internal/cloudconfig/podcfg"
 	_ "github.com/juju/juju/internal/provider/dummy"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 	internalstorage "github.com/juju/juju/internal/storage"
 	"github.com/juju/juju/internal/testhelpers"
 	coretesting "github.com/juju/juju/internal/testing"
@@ -1175,6 +1176,21 @@ func (s *bootstrapSuite) TestBootstrapRecoveryK8s(c *tc.C) {
 	c.Check(env.podConfig.APIInfo.ModelTag.Id(), tc.Equals, env.cfg.UUID())
 	c.Check(env.podConfig.JujuVersion, tc.Equals, archivedVersion)
 	c.Check(env.podConfig.Bootstrap.StateInitializationParams.RecoveryMode, tc.IsTrue)
+	c.Check(env.podConfig.Bootstrap.RecoveryArchivePath, tc.Equals, recoveryArchivePath)
+	c.Check(env.podConfig.Bootstrap.RecoveryArchiveSHA256, tc.Equals, recoveryArchiveSHA256)
+	c.Check(env.podConfig.Bootstrap.RecoveryParams, tc.Contains,
+		"archive-path: /var/lib/juju/recovery/archive.tar.gz")
+	c.Check(env.podConfig.Bootstrap.RecoveryParams, tc.Contains, `machine-name: "0"`)
+	c.Check(env.podConfig.Bootstrap.RecoveryParams, tc.Contains, "recovery-mode: true")
+
+	paramsDir := c.MkDir()
+	c.Assert(os.MkdirAll(filepath.Join(paramsDir, "recovery"), 0o700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(filepath.Join(paramsDir, internalrecovery.ParamsFile),
+		[]byte(env.podConfig.Bootstrap.RecoveryParams), 0o600), tc.ErrorIsNil)
+	readBack, err := internalrecovery.ReadParams(paramsDir)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(readBack.AgentVersion, tc.Equals, archivedVersion)
+	c.Check(readBack.Node.AgentVersion, tc.Equals, archivedVersion)
 }
 
 func (s *bootstrapSuite) TestBootstrapRecoveryK8sAgentWaitFailure(c *tc.C) {
@@ -1352,6 +1368,14 @@ func (s *bootstrapSuite) TestBootstrapRecoveryK8sInvalidParams(c *tc.C) {
 		mutate: func(p *bootstrap.K8sRecoveryParams) { delete(p.ControllerConfig, "ca-cert") },
 		err:    ".*controller configuration has no ca-cert",
 	}, {
+		name:   "no archive path",
+		mutate: func(p *bootstrap.K8sRecoveryParams) { p.ArchivePath = "" },
+		err:    ".*recovery without an archive path not valid",
+	}, {
+		name:   "no archive checksum",
+		mutate: func(p *bootstrap.K8sRecoveryParams) { p.ArchiveSHA256 = "" },
+		err:    ".*recovery without an archive checksum not valid",
+	}, {
 		name:   "machine cloud",
 		mutate: func(p *bootstrap.K8sRecoveryParams) { p.Cloud = cloud.Cloud{Name: "lxd", Type: "lxd"} },
 		err:    ".*Kubernetes recovery for a machine cloud not valid",
@@ -1404,9 +1428,11 @@ func recoveryK8sParams(
 				HostCloudRegion: "microk8s:localhost",
 			},
 		},
-		AgentVersion: archivedVersion,
-		CAPrivateKey: coretesting.CAKey,
-		AdminSecret:  "fake-moon-landing",
+		AgentVersion:  archivedVersion,
+		CAPrivateKey:  coretesting.CAKey,
+		AdminSecret:   "fake-moon-landing",
+		ArchivePath:   recoveryArchivePath,
+		ArchiveSHA256: recoveryArchiveSHA256,
 	}
 }
 
