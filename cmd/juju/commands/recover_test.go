@@ -30,6 +30,7 @@ import (
 	"github.com/juju/juju/core/base"
 	"github.com/juju/juju/core/constraints"
 	coreerrors "github.com/juju/juju/core/errors"
+	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/core/semversion"
 	corestorage "github.com/juju/juju/core/storage"
 	"github.com/juju/juju/core/version"
@@ -877,9 +878,30 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetes(c *tc.C) {
 	info.Checksum = checksum
 	info.SystemIdentity = "source-system-identity"
 
-	err := provisionRecovery(nil, cmdtesting.Context(c), store, archivePath, info)
-	c.Assert(err, tc.ErrorMatches,
-		`controller recovery finalisation is not available in this build; imported recovery archive in namespace controller-source-ctrl`)
+	command := &recoveryCommand{}
+	command.SetClientStore(store)
+	s.PatchValue(&waitForAgentInitialisation, func(_ environs.BootstrapContext, base *modelcmd.ModelCommandBase, isK8s bool, name string, _ func(context.Context, *modelcmd.ModelCommandBase) error) error {
+		c.Check(base, tc.Equals, &command.ModelCommandBase)
+		c.Check(isK8s, tc.IsTrue)
+		c.Check(name, tc.Equals, info.ControllerName)
+		broker.steps = append(broker.steps, "api")
+		return nil
+	})
+	err := provisionRecovery(command, cmdtesting.Context(c), store, archivePath, info)
+	c.Assert(err, tc.ErrorIsNil)
+	details, err := store.ControllerByName(info.ControllerName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(details.APIEndpoints, tc.DeepEquals, []string{"10.0.0.42:17070"})
+	c.Check(details.ControllerUUID, tc.Equals, info.ControllerUUID)
+	model, err := store.ModelByName(info.ControllerName, jujuclient.QualifyModelName("admin", bootstrap.ControllerModelName))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(model.ModelUUID, tc.Equals, info.ControllerModelUUID)
+	account, err := store.AccountDetails(info.ControllerName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(account.Password, tc.Not(tc.Equals), "")
+	current, err := store.CurrentController()
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(current, tc.Equals, info.ControllerName)
 
 	c.Check(openParams.ControllerUUID, tc.Equals, info.ControllerUUID)
 	c.Assert(openParams.Config, tc.NotNil)
@@ -889,7 +911,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetes(c *tc.C) {
 	c.Assert(openParams.Cloud.Credential, tc.NotNil)
 	c.Check(openParams.Cloud.Credential.Attributes()["Token"], tc.Equals, "test-token")
 
-	c.Check(broker.steps, tc.DeepEquals, []string{"prepare", "bootstrap", "finalize", "wait"})
+	c.Check(broker.steps, tc.DeepEquals, []string{"prepare", "bootstrap", "finalize", "wait", "api"})
 	c.Check(broker.preparedControllerName, tc.Equals, "source-ctrl")
 	c.Check(broker.bootstrapArgs.CloudName, tc.Equals, "myk8s")
 	c.Check(broker.bootstrapArgs.CloudRegion, tc.Equals, "localhost")
@@ -904,6 +926,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetes(c *tc.C) {
 	c.Check(agentVersion, tc.Equals, info.AgentVersion)
 
 	c.Assert(broker.podConfig, tc.NotNil)
+	c.Check(broker.podConfig.APIInfo.Password, tc.Equals, account.Password)
 	c.Check(broker.podConfig.Bootstrap.StateInitializationParams.AgentVersion, tc.Equals, info.AgentVersion)
 	c.Check(broker.podConfig.Bootstrap.StateInitializationParams.RecoveryMode, tc.IsTrue)
 	c.Check(broker.podConfig.Bootstrap.ControllerAgentInfo.SystemIdentity, tc.Equals, "source-system-identity")
@@ -951,6 +974,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesReportsNamespaceOnCancell
 	c.Check(err, tc.ErrorIs, bootstrap.Cancelled())
 	c.Check(err, tc.ErrorMatches,
 		`replacement namespace "controller-source-ctrl" may require manual removal: cancelled`)
+	c.Check(store.Controllers, tc.HasLen, 0)
 }
 
 func setupKubernetesRecoveryCloud(c *tc.C) *jujuclient.MemStore {
@@ -1095,6 +1119,12 @@ func (b *fakeK8sRecoveryBroker) Bootstrap(
 			return nil
 		},
 	}, nil
+}
+
+func (b *fakeK8sRecoveryBroker) GetService(_ context.Context, appName string, includeClusterIP bool) (*caas.Service, error) {
+	b.c.Check(appName, tc.Equals, bootstrap.ControllerApplicationName)
+	b.c.Check(includeClusterIP, tc.IsTrue)
+	return &caas.Service{Id: "replacement", Addresses: network.NewMachineAddresses([]string{"10.0.0.42"}).AsProviderAddresses()}, nil
 }
 
 func (b *fakeK8sRecoveryBroker) Namespace() string {

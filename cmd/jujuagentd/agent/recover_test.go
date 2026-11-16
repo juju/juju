@@ -480,7 +480,7 @@ func (s *recoveryMachineSuite) TestRecoverMachineReplaysArchivedDatabases(c *tc.
 	completed, err := internalrecovery.HasMarker(fixture.dataDir, internalrecovery.InitialisedFile, fixture.checksum)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(completed, tc.IsTrue)
-	isRecovery, err := validateRecoveryEngineStart(fixture.dataDir, false)
+	isRecovery, err := validateRecoveryEngineStart(fixture.dataDir)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(isRecovery, tc.IsTrue)
 

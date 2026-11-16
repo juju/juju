@@ -5,7 +5,6 @@ package commands
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"os"
 	"os/signal"
@@ -16,6 +15,7 @@ import (
 	jujusshtools "github.com/juju/utils/v4/ssh"
 
 	"github.com/juju/juju/api/jujuclient"
+	"github.com/juju/juju/caas"
 	jujucloud "github.com/juju/juju/cloud"
 	"github.com/juju/juju/cmd/cmd"
 	"github.com/juju/juju/cmd/juju/common"
@@ -23,6 +23,7 @@ import (
 	"github.com/juju/juju/controller"
 	"github.com/juju/juju/core/arch"
 	"github.com/juju/juju/core/base"
+	"github.com/juju/juju/core/network"
 	jujuversion "github.com/juju/juju/core/version"
 	"github.com/juju/juju/domain/recovery"
 	"github.com/juju/juju/environs"
@@ -32,6 +33,7 @@ import (
 	"github.com/juju/juju/environs/config"
 	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/password"
+	k8sconstants "github.com/juju/juju/internal/provider/kubernetes/constants"
 	jujussh "github.com/juju/juju/internal/ssh"
 	internalstorage "github.com/juju/juju/internal/storage"
 )
@@ -65,7 +67,7 @@ func provisionRecovery(
 		if err := info.CheckAgentVersion(jujuversion.Current); err != nil {
 			return errors.Capture(err)
 		}
-		return provisionK8sRecovery(ctx, store, archivePath, info)
+		return provisionK8sRecovery(command, ctx, store, archivePath, info)
 	}
 	// Machine recovery can use the archived agent, but that agent must
 	// understand the bootstrap parameters written by this client.
@@ -109,14 +111,7 @@ func provisionMachineRecovery(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	defer allocation.stop()
-	defer func() {
-		if resultErr != nil {
-			if err := store.RemoveController(info.ControllerName); err != nil {
-				resultErr = errors.Join(resultErr, errors.Errorf("removing recovery controller record: %w", err))
-			}
-		}
-	}()
+	defer allocation.finish(store, info.ControllerName, &resultErr)
 
 	allocation.apply(&params.AllocationParams)
 	params.CloudCredentialName = allocation.target.credentialName
@@ -145,26 +140,18 @@ func provisionMachineRecovery(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	if err := saveControllerConnection(allocation.ctx, store, info.ControllerName, allocation.environ, allocation.controllerConfig, info.AgentVersion.String(), addresses); err != nil {
-		return errors.Capture(err)
-	}
-	if err := command.SetModelIdentifier(modelcmd.JoinModelName(info.ControllerName, bootstrap.ControllerModelName), false); err != nil {
-		return errors.Capture(err)
-	}
-	if err := common.WaitForAgentInitialisation(allocation.ctx, &command.ModelCommandBase, false, info.ControllerName, common.TryAPI); err != nil {
-		return errors.Capture(err)
-	}
-	return errors.Capture(store.SetCurrentController(info.ControllerName))
+	return allocation.connect(command, store, info, addresses, false)
 }
 
 // provisionK8sRecovery prepares and starts a replacement controller pod in
 // the replacement namespace from the recovery archive.
 func provisionK8sRecovery(
+	command *recoveryCommand,
 	ctx *cmd.Context,
 	store jujuclient.ClientStore,
 	archivePath string,
 	info *recovery.ArchiveInfo,
-) error {
+) (resultErr error) {
 	params, err := k8sRecoveryParamsFromArchive(info)
 	if err != nil {
 		return errors.Capture(err)
@@ -180,7 +167,7 @@ func provisionK8sRecovery(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	defer allocation.stop()
+	defer allocation.finish(store, info.ControllerName, &resultErr)
 
 	allocation.apply(&params.AllocationParams)
 	params.CloudCredentialName = allocation.target.credentialName
@@ -191,17 +178,22 @@ func provisionK8sRecovery(
 	params.ArchiveSHA256 = info.Checksum
 	params.SystemIdentity = info.SystemIdentity
 
-	namespace, err := bootstrap.RecoverK8s(allocation.ctx, allocation.environ, params)
+	_, err = bootstrap.RecoverK8s(allocation.ctx, allocation.environ, params)
 	if err != nil {
 		return errors.Capture(err)
 	}
-	return recoveryFinalisationUnavailable(fmt.Sprintf("imported recovery archive in namespace %s", namespace))
-}
-
-// recoveryFinalisationUnavailable reports how far the replacement got before
-// finalisation.
-func recoveryFinalisationUnavailable(progress string) error {
-	return errors.Errorf("controller recovery finalisation is not available in this build; %s", progress)
+	manager, ok := allocation.environ.(caas.ServiceManager)
+	if !ok {
+		return errors.Errorf("recovery provider %T cannot resolve the controller service", allocation.environ)
+	}
+	svc, err := manager.GetService(allocation.ctx, k8sconstants.JujuControllerStackName, true)
+	if err != nil {
+		return errors.Capture(err)
+	}
+	if svc == nil || len(svc.Addresses) == 0 {
+		return errors.New("replacement controller service has no API addresses")
+	}
+	return allocation.connect(command, store, info, svc.Addresses, true)
 }
 
 // recoveryAllocation is the replacement environment opened for allocation,
@@ -219,6 +211,40 @@ type recoveryAllocation struct {
 	stop func()
 }
 
+// connect saves the replacement endpoints and selects the controller once
+// the client can reach its API.
+func (a *recoveryAllocation) connect(
+	command *recoveryCommand,
+	store jujuclient.ClientStore,
+	info *recovery.ArchiveInfo,
+	addresses network.ProviderAddresses,
+	isK8s bool,
+) error {
+	if err := saveControllerConnection(a.ctx, store, info.ControllerName,
+		a.environ, a.controllerConfig, info.AgentVersion.String(), addresses,
+	); err != nil {
+		return errors.Capture(err)
+	}
+	modelName := modelcmd.JoinModelName(info.ControllerName, bootstrap.ControllerModelName)
+	if err := command.SetModelIdentifier(modelName, false); err != nil {
+		return errors.Capture(err)
+	}
+	if err := waitForAgentInitialisation(a.ctx, &command.ModelCommandBase, isK8s, info.ControllerName, common.TryAPI); err != nil {
+		return errors.Capture(err)
+	}
+	return errors.Capture(store.SetCurrentController(info.ControllerName))
+}
+
+// finish releases the allocation context and drops a failed registration.
+func (a *recoveryAllocation) finish(store jujuclient.ClientStore, name string, resultErr *error) {
+	a.stop()
+	if *resultErr != nil {
+		if err := store.RemoveController(name); err != nil {
+			*resultErr = errors.Join(*resultErr, errors.Errorf("removing recovery controller record: %w", err))
+		}
+	}
+}
+
 // apply fills the allocation inputs both recovery workflows take from the
 // resolved cloud and the archived controller configuration.
 func (a *recoveryAllocation) apply(params *bootstrap.AllocationParams) {
@@ -230,7 +256,7 @@ func (a *recoveryAllocation) apply(params *bootstrap.AllocationParams) {
 
 // openRecoveryAllocation resolves the archived cloud, credentials and
 // configuration, then opens and prepares the replacement environment for
-// allocation. The caller must call stop when allocation finishes.
+// allocation and registers it locally. The caller must defer finish.
 func openRecoveryAllocation(
 	ctx *cmd.Context,
 	store jujuclient.ClientStore,
@@ -260,24 +286,14 @@ func openRecoveryAllocation(
 		release()
 		return nil, errors.Capture(err)
 	}
-	var environ environs.BootstrapEnviron
-	if !jujucloud.CloudTypeIsCAAS(info.CloudType) {
-		environ, err = bootstrap.PrepareController(false, provisionCtx, store, bootstrap.PrepareParams{
-			ControllerConfig: controllerConfig, ModelConfig: modelConfig.AllAttrs(),
-			ControllerName: info.ControllerName, Cloud: target.spec, CredentialName: target.credentialName,
-			AdminSecret: adminSecret,
-		})
-	} else {
-		environ, err = bootstrap.OpenController(
-			jujucloud.CloudTypeIsCAAS(info.CloudType), provisionCtx, environs.OpenParams{
-				Config:         modelConfig,
-				ControllerUUID: info.ControllerUUID,
-				Cloud:          target.spec,
-			})
-		if err == nil {
-			err = environ.PrepareForBootstrap(provisionCtx, info.ControllerName)
-		}
-	}
+	environ, err := bootstrap.PrepareController(jujucloud.CloudTypeIsCAAS(info.CloudType), provisionCtx, store, bootstrap.PrepareParams{
+		ControllerConfig: controllerConfig,
+		ModelConfig:      modelConfig.AllAttrs(),
+		ControllerName:   info.ControllerName,
+		Cloud:            target.spec,
+		CredentialName:   target.credentialName,
+		AdminSecret:      adminSecret,
+	})
 	if err != nil {
 		release()
 		return nil, errors.Capture(err)
