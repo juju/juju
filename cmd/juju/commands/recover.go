@@ -17,6 +17,7 @@ import (
 // recoveryProvisioner allocates a replacement using validated archive metadata.
 // The client store supplies credentials for the target cloud.
 type recoveryProvisioner func(
+	command *recoveryCommand,
 	ctx *cmd.Context,
 	store jujuclient.ClientStore,
 	archivePath string,
@@ -110,7 +111,14 @@ func (c *recoveryCommand) Run(ctx *cmd.Context) error {
 	if err != nil {
 		return errors.Errorf("invalid recovery archive: %w", err)
 	}
-	return c.provision(ctx, c.ClientStore(), archivePath, info)
+	if info.ControllerName != "" {
+		if _, err := c.ClientStore().ControllerByName(info.ControllerName); err == nil {
+			return errors.Errorf(
+				"controller %q is already registered locally; run 'juju unregister %s' before recovering",
+				info.ControllerName, info.ControllerName)
+		}
+	}
+	return c.provision(c, ctx, c.ClientStore(), archivePath, info)
 }
 
 // readAssertion opens and parses the backup assertion file. Every open,

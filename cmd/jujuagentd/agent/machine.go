@@ -672,29 +672,32 @@ var errRecoveryFinalisationPending = internalerrors.New("recovery finalisation i
 // recovery allocation. Blocking before the engine starts keeps the normal
 // database accessor and controller workers out of Dqlite during early agent
 // starts while the external recovery import owns the state. Once the import
-// completion marker is verified, this build still lacks recovery finalisation,
-// so the engine remains stopped rather than starting normal controller workers.
-func validateRecoveryEngineStart(dataDir string) error {
+// completion marker is verified, machine recovery starts the dependency engine
+// in recovery mode while Kubernetes recovery stays stopped until implemented.
+func validateRecoveryEngineStart(dataDir string, isK8s bool) (bool, error) {
 	isRecovery, err := agent.IsRecovery(dataDir)
 	if err != nil {
-		return internalerrors.Capture(err)
+		return false, internalerrors.Capture(err)
 	}
 	if !isRecovery {
-		return nil
+		return false, nil
 	}
 	complete, err := internalrecovery.ImportComplete(dataDir)
 	if err != nil {
-		return internalerrors.Capture(err)
+		return false, internalerrors.Capture(err)
 	}
 	// The provider waits for this acknowledgement even when the import
 	// finished before the agent reached its fence.
 	if err := agent.AcknowledgeRecoveryWait(dataDir); err != nil {
-		return internalerrors.Errorf("acknowledging waiting for recovery import: %w", err)
+		return false, internalerrors.Errorf("acknowledging waiting for recovery import: %w", err)
 	}
-	if complete {
-		return errRecoveryFinalisationPending
+	if !complete {
+		return false, errRecoveryImportPending
 	}
-	return errRecoveryImportPending
+	if isK8s {
+		return false, errRecoveryFinalisationPending
+	}
+	return true, nil
 }
 
 func (a *MachineAgent) makeEngineCreator(
@@ -710,7 +713,8 @@ func (a *MachineAgent) makeEngineCreator(
 	var logRecoveryWait, logFinalisationWait sync.Once
 	return func(ctx context.Context) (worker.Worker, error) {
 		agentConfig := a.CurrentConfig()
-		if err := validateRecoveryEngineStart(agentConfig.DataDir()); err != nil {
+		isRecovery, err := validateRecoveryEngineStart(agentConfig.DataDir(), a.isCaasAgent)
+		if err != nil {
 			switch {
 			case errors.Is(err, errRecoveryImportPending):
 				logRecoveryWait.Do(func() {
@@ -763,6 +767,7 @@ func (a *MachineAgent) makeEngineCreator(
 			ConfigChangeSocketPath:            path.Join(agentConfig.DataDir(), "configchange.socket"),
 			ControlSocketPath:                 path.Join(agentConfig.DataDir(), "control.socket"),
 			DataDir:                           agentConfig.DataDir(),
+			IsRecovery:                        isRecovery,
 			APIPort:                           bootstrapAPIPort,
 			AgentPassword:                     bootstrapAgentPassword,
 			Agent:                             agent.APIHostPortsSetter{Agent: a},

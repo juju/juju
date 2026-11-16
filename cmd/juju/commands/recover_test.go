@@ -123,7 +123,7 @@ func (s *recoverySuite) TestRun(c *tc.C) {
 	)
 	newProvisionedCommand := func() cmd.Command {
 		return newRecoveryCommandWithProvisioner(func(
-			_ *cmd.Context, _ jujuclient.ClientStore, _ string, _ *recovery.ArchiveInfo,
+			_ *recoveryCommand, _ *cmd.Context, _ jujuclient.ClientStore, _ string, _ *recovery.ArchiveInfo,
 		) error {
 			return errors.New(terminalError)
 		})
@@ -313,7 +313,7 @@ func (s *recoverySuite) TestRunPassesArchiveInfoToProvisioner(c *tc.C) {
 	terminalErr := errors.New("recovery stopped after allocation")
 	var got *recovery.ArchiveInfo
 	command := newRecoveryCommandWithProvisioner(func(
-		_ *cmd.Context, _ jujuclient.ClientStore, archivePath string, info *recovery.ArchiveInfo,
+		_ *recoveryCommand, _ *cmd.Context, _ jujuclient.ClientStore, archivePath string, info *recovery.ArchiveInfo,
 	) error {
 		c.Check(archivePath, tc.Equals, filepath.Join(dir, "backup.tar.gz"))
 		got = info
@@ -352,7 +352,7 @@ func (s *recoverySuite) TestRunPassesKubernetesArchiveInfoToProvisioner(c *tc.C)
 	terminalErr := errors.New("recovery stopped after allocation")
 	var got *recovery.ArchiveInfo
 	command := newRecoveryCommandWithProvisioner(func(
-		_ *cmd.Context, _ jujuclient.ClientStore, archivePath string, info *recovery.ArchiveInfo,
+		_ *recoveryCommand, _ *cmd.Context, _ jujuclient.ClientStore, archivePath string, info *recovery.ArchiveInfo,
 	) error {
 		c.Check(archivePath, tc.Equals, filepath.Join(dir, "backup.tar.gz"))
 		got = info
@@ -370,6 +370,37 @@ func (s *recoverySuite) TestRunPassesKubernetesArchiveInfoToProvisioner(c *tc.C)
 	c.Check(got.ControllerServiceType, tc.Equals, "external")
 	c.Check(got.ControllerExternalName, tc.Equals, "controller.example.com")
 	c.Check(got.ControllerExternalIPs, tc.DeepEquals, []string{"1.2.3.4", "5.6.7.8"})
+}
+
+func (s *recoverySuite) TestRunRefusesRegisteredController(c *tc.C) {
+	archive := recoveryArchive(c)
+	sum := sha256.Sum256(archive)
+	assertion := "checksum: " + corebackups.ChecksumSHA256(hex.EncodeToString(sum[:])) +
+		"\nchecksum-format: " + corebackups.ChecksumFormatSHA256 + "\n"
+
+	dir := c.MkDir()
+	c.Assert(os.WriteFile(filepath.Join(dir, "backup.tar.gz"), archive, 0o600), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(filepath.Join(dir, "backup.assert"), []byte(assertion), 0o600), tc.ErrorIsNil)
+
+	store := jujuclient.NewMemStore()
+	c.Assert(store.AddController("source-ctrl", jujuclient.ControllerDetails{
+		ControllerUUID: "c0ffee00-1111-2222-3333-444455556666",
+	}), tc.ErrorIsNil)
+	command := &recoveryCommand{provision: func(
+		*recoveryCommand, *cmd.Context, jujuclient.ClientStore, string, *recovery.ArchiveInfo,
+	) error {
+		c.Fatal("provisioner ran for an already registered controller")
+		return nil
+	}}
+	command.CanClearCurrentModel = true
+	command.SetClientStore(store)
+	wrapped := modelcmd.Wrap(command, modelcmd.WrapSkipModelFlags, modelcmd.WrapSkipDefaultModel)
+
+	_, err := cmdtesting.RunCommandInDir(
+		c, wrapped, []string{"backup.tar.gz", "backup.assert"}, dir,
+	)
+	c.Check(err, tc.ErrorMatches,
+		`controller "source-ctrl" is already registered locally; run 'juju unregister source-ctrl' before recovering`)
 }
 
 // TestRecoveryConfigs checks that the replacement controller and
@@ -407,7 +438,7 @@ func (s *recoverySuite) TestRecoveryConfigs(c *tc.C) {
 // cloud access.
 func (s *recoverySuite) TestProvisionRecoveryRequiresSourceBase(c *tc.C) {
 	for _, sourceBase := range []string{"", "not-a-base"} {
-		err := provisionRecovery(cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
+		err := provisionRecovery(nil, cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
 			CloudType:    "lxd",
 			AgentVersion: version.Current,
 			SourceBase:   sourceBase,
@@ -423,7 +454,7 @@ func (s *recoverySuite) TestProvisionRecoveryRequiresSourceBase(c *tc.C) {
 // provisions from the bootstrap client's host architecture.
 func (s *recoverySuite) TestProvisionRecoveryRequiresSourceArch(c *tc.C) {
 	for _, sourceArch := range []string{"", "not-an-arch"} {
-		err := provisionRecovery(cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
+		err := provisionRecovery(nil, cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
 			CloudType:    "lxd",
 			AgentVersion: version.Current,
 			SourceBase:   "ubuntu@24.04",
@@ -454,7 +485,7 @@ func (s *recoverySuite) TestProvisionRecoveryMachineAcceptsArchivedAgentVersion(
 	}} {
 		c.Logf("%s", test.summary)
 		s.PatchValue(&version.Current, semversion.MustParse(test.current))
-		err := provisionRecovery(cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
+		err := provisionRecovery(nil, cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
 			CloudType:    "lxd",
 			AgentVersion: semversion.MustParse(test.archived),
 			SourceBase:   "ubuntu@24.04",
@@ -493,7 +524,7 @@ func (s *recoverySuite) TestProvisionRecoveryMachineRejectsOtherVersionLine(c *t
 	}} {
 		c.Logf("%s", test.summary)
 		s.PatchValue(&version.Current, semversion.MustParse(test.current))
-		err := provisionRecovery(cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
+		err := provisionRecovery(nil, cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
 			CloudType:    "lxd",
 			CloudName:    "not-a-cloud",
 			AgentVersion: semversion.MustParse(test.archived),
@@ -511,7 +542,7 @@ func (s *recoverySuite) TestProvisionRecoveryMachineRejectsOtherVersionLine(c *t
 // not record a usable controller machine is rejected before any cloud access.
 func (s *recoverySuite) TestProvisionRecoveryRequiresMachineName(c *tc.C) {
 	for _, machineName := range []string{"", "not-a-machine"} {
-		err := provisionRecovery(cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
+		err := provisionRecovery(nil, cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
 			CloudType:    "lxd",
 			AgentVersion: version.Current,
 			SourceBase:   "ubuntu@24.04",
@@ -553,7 +584,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesRequiresExactAgentVersion
 		{"4.1-beta3", "4.1-beta3.1"},
 	} {
 		s.PatchValue(&version.Current, semversion.MustParse(test.current))
-		err := provisionRecovery(cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
+		err := provisionRecovery(nil, cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
 			CloudType:    jujucloud.CloudTypeKubernetes,
 			AgentVersion: semversion.MustParse(test.archived),
 		})
@@ -568,7 +599,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesRequiresExactAgentVersion
 func (s *recoverySuite) TestProvisionRecoveryKubernetesRejectsNonZeroOrdinal(c *tc.C) {
 	info := validKubernetesArchiveInfo(nil)
 	info.ControllerID = "2"
-	err := provisionRecovery(cmdtesting.Context(c), nil, "", info)
+	err := provisionRecovery(nil, cmdtesting.Context(c), nil, "", info)
 	c.Check(err, tc.ErrorMatches, `archive records Kubernetes controller ordinal "2"; recovery only supports controller/0`)
 }
 
@@ -576,7 +607,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesRejectsNonZeroOrdinal(c *
 // archive which does not record the source controller machine is rejected
 // before any cloud access.
 func (s *recoverySuite) TestProvisionRecoveryRequiresIAASMachineName(c *tc.C) {
-	err := provisionRecovery(cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
+	err := provisionRecovery(nil, cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
 		CloudType:    "lxd",
 		AgentVersion: version.Current,
 		SourceBase:   "ubuntu@24.04",
@@ -769,7 +800,7 @@ func (s *recoverySuite) TestRecoveryCredentialsUsesLocalKubernetesRegion(c *tc.C
 // Kubernetes archive which does not record the source controller name
 // is rejected before any cloud access.
 func (s *recoverySuite) TestProvisionRecoveryRequiresKubernetesControllerName(c *tc.C) {
-	err := provisionRecovery(cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
+	err := provisionRecovery(nil, cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
 		CloudType:    "kubernetes",
 		AgentVersion: version.Current,
 	})
@@ -801,11 +832,11 @@ func (s *recoverySuite) TestProvisionRecoveryFinalisesKubernetesCloudHostRegion(
 		CloudType:      jujucloud.CloudTypeKubernetes,
 		AgentVersion:   version.Current,
 	}
-	err := provisionRecovery(cmdtesting.Context(c), jujuclient.NewMemStore(), "", info)
+	err := provisionRecovery(nil, cmdtesting.Context(c), jujuclient.NewMemStore(), "", info)
 	c.Check(err, tc.ErrorMatches, "recovery cloud does not record a host cloud region.*")
 
 	hostRegion = "microk8s/localhost"
-	err = provisionRecovery(cmdtesting.Context(c), jujuclient.NewMemStore(), "", info)
+	err = provisionRecovery(nil, cmdtesting.Context(c), jujuclient.NewMemStore(), "", info)
 	c.Check(err, tc.ErrorMatches, `detecting credentials for "myk8s" cloud provider: credentials not found`)
 }
 
@@ -846,7 +877,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetes(c *tc.C) {
 	info.Checksum = checksum
 	info.SystemIdentity = "source-system-identity"
 
-	err := provisionRecovery(cmdtesting.Context(c), store, archivePath, info)
+	err := provisionRecovery(nil, cmdtesting.Context(c), store, archivePath, info)
 	c.Assert(err, tc.ErrorMatches,
 		`controller recovery finalisation is not available in this build; imported recovery archive in namespace controller-source-ctrl`)
 
@@ -916,7 +947,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesReportsNamespaceOnCancell
 	c.Assert(os.WriteFile(archivePath, archive, 0o600), tc.ErrorIsNil)
 	info := validKubernetesArchiveInfo(nil)
 	info.Checksum = corebackups.ChecksumSHA256(hex.EncodeToString(sum[:]))
-	err := provisionRecovery(cmdCtx, store, archivePath, info)
+	err := provisionRecovery(nil, cmdCtx, store, archivePath, info)
 	c.Check(err, tc.ErrorIs, bootstrap.Cancelled())
 	c.Check(err, tc.ErrorMatches,
 		`replacement namespace "controller-source-ctrl" may require manual removal: cancelled`)

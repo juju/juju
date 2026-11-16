@@ -51,19 +51,22 @@ func (s *MachineSuite) TestStub(c *tc.C) {
 
 func (s *MachineSuite) TestValidateRecoveryEngineStart(c *tc.C) {
 	dataDir := c.MkDir()
-	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorIsNil)
+	isRecovery, err := validateRecoveryEngineStart(dataDir, false)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(isRecovery, tc.IsFalse)
 	waiting := filepath.Join(dataDir, agent.RecoveryAgentWaitingFile)
-	_, err := os.Stat(waiting)
+	_, err = os.Stat(waiting)
 	c.Check(err, tc.ErrorIs, os.ErrNotExist)
 
 	paramsFile := filepath.Join(dataDir, agent.RecoveryParamsFile)
 	c.Assert(os.MkdirAll(filepath.Dir(paramsFile), 0755), tc.ErrorIsNil)
 	c.Assert(os.WriteFile(paramsFile, nil, 0600), tc.ErrorIsNil)
 	c.Assert(os.Mkdir(waiting, 0700), tc.ErrorIsNil)
-	err = validateRecoveryEngineStart(dataDir)
+	_, err = validateRecoveryEngineStart(dataDir, false)
 	c.Check(err, tc.ErrorMatches, "acknowledging waiting for recovery import: .*")
 	c.Assert(os.Remove(waiting), tc.ErrorIsNil)
-	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorIs, errRecoveryImportPending)
+	_, err = validateRecoveryEngineStart(dataDir, false)
+	c.Check(err, tc.ErrorIs, errRecoveryImportPending)
 }
 
 func (s *MachineSuite) TestRecoveryEngineAcknowledgesCompletedImport(c *tc.C) {
@@ -93,6 +96,10 @@ func (s *MachineSuite) TestRecoveryEngineAcknowledgesCompletedImport(c *tc.C) {
 		c.Assert(err, tc.ErrorIs, errRecoveryImportPending)
 	}
 	c.Assert(internalrecovery.WriteMarker(dataDir, internalrecovery.InitialisedFile, checksum), tc.ErrorIsNil)
+	isRecovery, err := validateRecoveryEngineStart(dataDir, false)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(isRecovery, tc.IsTrue)
+	a.isCaasAgent = true
 	for range 2 {
 		_, err := createEngine(c.Context())
 		c.Assert(err, tc.ErrorIs, errRecoveryFinalisationPending)
@@ -105,7 +112,8 @@ func (s *MachineSuite) TestRecoveryEngineAcknowledgesCompletedImport(c *tc.C) {
 	_, err = os.Stat(filepath.Join(dataDir, agent.RecoveryAgentWaitingFile))
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(internalrecovery.WriteMarker(dataDir, internalrecovery.InitialisedFile, "different"), tc.ErrorIsNil)
-	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorMatches, `recovery state file ".*" records a different archive checksum`)
+	_, err = validateRecoveryEngineStart(dataDir, false)
+	c.Check(err, tc.ErrorMatches, `recovery state file ".*" records a different archive checksum`)
 }
 
 func (s *MachineSuite) TestEngineCreatorAcknowledgesAlreadyCompletedImport(c *tc.C) {
@@ -128,9 +136,12 @@ func (s *MachineSuite) TestEngineCreatorAcknowledgesAlreadyCompletedImport(c *tc
 	_, err = os.Stat(waiting)
 	c.Assert(err, tc.ErrorIs, os.ErrNotExist)
 
-	a := &MachineAgent{AgentConfigWriter: &fakeMachineAgentConfigWriter{
-		config: &fakeMachineConfig{dataDir: dataDir},
-	}}
+	a := &MachineAgent{
+		AgentConfigWriter: &fakeMachineAgentConfigWriter{
+			config: &fakeMachineConfig{dataDir: dataDir},
+		},
+		isCaasAgent: true,
+	}
 	createEngine := a.makeEngineCreator("machine-0", semversion.Number{}, nil, nil, nil)
 	w, err := createEngine(c.Context())
 	c.Check(w, tc.IsNil)
@@ -161,9 +172,11 @@ func (s *MachineSuite) TestEngineCreatorWaitsForRecoveryImport(c *tc.C) {
 	fi, err := os.Stat(waiting)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(fi.Mode(), tc.Equals, os.FileMode(0600))
-	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorIs, errRecoveryImportPending)
+	_, err = validateRecoveryEngineStart(dataDir, false)
+	c.Check(err, tc.ErrorIs, errRecoveryImportPending)
 	c.Assert(os.Remove(paramsFile), tc.ErrorIsNil)
-	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorIsNil)
+	_, err = validateRecoveryEngineStart(dataDir, false)
+	c.Check(err, tc.ErrorIsNil)
 }
 
 func (s *MachineSuite) TestIntegrationStub(c *tc.C) {

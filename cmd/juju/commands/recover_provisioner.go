@@ -54,6 +54,7 @@ const (
 // provisionRecovery allocates a replacement machine or Kubernetes namespace
 // and starts the agent that imports the recovery archive.
 func provisionRecovery(
+	command *recoveryCommand,
 	ctx *cmd.Context,
 	store jujuclient.ClientStore,
 	archivePath string,
@@ -71,17 +72,18 @@ func provisionRecovery(
 	if err := info.CheckAgentCompatibility(jujuversion.Current); err != nil {
 		return errors.Capture(err)
 	}
-	return provisionMachineRecovery(ctx, store, archivePath, info)
+	return provisionMachineRecovery(command, ctx, store, archivePath, info)
 }
 
 // provisionMachineRecovery starts a replacement controller machine, uploads
 // the archive and initialises the replacement Dqlite database.
 func provisionMachineRecovery(
+	command *recoveryCommand,
 	ctx *cmd.Context,
 	store jujuclient.ClientStore,
 	archivePath string,
 	info *recovery.ArchiveInfo,
-) error {
+) (resultErr error) {
 	params, err := recoveryParamsFromArchive(info)
 	if err != nil {
 		return errors.Capture(err)
@@ -108,16 +110,18 @@ func provisionMachineRecovery(
 		return errors.Capture(err)
 	}
 	defer allocation.stop()
-
-	adminSecret, err := password.RandomPassword()
-	if err != nil {
-		return errors.Capture(err)
-	}
+	defer func() {
+		if resultErr != nil {
+			if err := store.RemoveController(info.ControllerName); err != nil {
+				resultErr = errors.Join(resultErr, errors.Errorf("removing recovery controller record: %w", err))
+			}
+		}
+	}()
 
 	allocation.apply(&params.AllocationParams)
 	params.CloudCredentialName = allocation.target.credentialName
 	params.CAPrivateKey = info.CAPrivateKey
-	params.AdminSecret = adminSecret
+	params.AdminSecret = allocation.adminSecret
 	params.BootstrapSSHAuthorizedKeys = authorizedKeys
 	params.DialOpts = environs.BootstrapDialOpts{
 		Timeout:        recoveryAllocationTimeout,
@@ -133,7 +137,24 @@ func provisionMachineRecovery(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	return recoveryFinalisationUnavailable(fmt.Sprintf("replacement instance %s is available for inspection", started))
+	finder, err := environs.NewBootstrapAddressFinder(allocation.environ, started)
+	if err != nil {
+		return errors.Capture(err)
+	}
+	addresses, err := finder.BootstrapControllerAddresses(allocation.ctx)
+	if err != nil {
+		return errors.Capture(err)
+	}
+	if err := saveControllerConnection(allocation.ctx, store, info.ControllerName, allocation.environ, allocation.controllerConfig, info.AgentVersion.String(), addresses); err != nil {
+		return errors.Capture(err)
+	}
+	if err := command.SetModelIdentifier(modelcmd.JoinModelName(info.ControllerName, bootstrap.ControllerModelName), false); err != nil {
+		return errors.Capture(err)
+	}
+	if err := common.WaitForAgentInitialisation(allocation.ctx, &command.ModelCommandBase, false, info.ControllerName, common.TryAPI); err != nil {
+		return errors.Capture(err)
+	}
+	return errors.Capture(store.SetCurrentController(info.ControllerName))
 }
 
 // provisionK8sRecovery prepares and starts a replacement controller pod in
@@ -161,15 +182,10 @@ func provisionK8sRecovery(
 	}
 	defer allocation.stop()
 
-	adminSecret, err := password.RandomPassword()
-	if err != nil {
-		return errors.Capture(err)
-	}
-
 	allocation.apply(&params.AllocationParams)
 	params.CloudCredentialName = allocation.target.credentialName
 	params.CAPrivateKey = info.CAPrivateKey
-	params.AdminSecret = adminSecret
+	params.AdminSecret = allocation.adminSecret
 	params.DialOpts.Timeout = recoveryAllocationTimeout
 	params.ArchivePath = archivePath
 	params.ArchiveSHA256 = info.Checksum
@@ -197,6 +213,7 @@ type recoveryAllocation struct {
 	environ          environs.BootstrapEnviron
 	target           *recoveryTarget
 	controllerConfig controller.Config
+	adminSecret      string
 
 	// stop releases the allocation context and its interrupt handler.
 	stop func()
@@ -238,22 +255,36 @@ func openRecoveryAllocation(
 		stop()
 	}
 
-	environ, err := bootstrap.OpenController(
-		jujucloud.CloudTypeIsCAAS(info.CloudType), provisionCtx, environs.OpenParams{
-			Config:         modelConfig,
-			ControllerUUID: info.ControllerUUID,
-			Cloud:          target.spec,
-		})
+	adminSecret, err := password.RandomPassword()
 	if err != nil {
 		release()
 		return nil, errors.Capture(err)
 	}
-	if err := environ.PrepareForBootstrap(provisionCtx, info.ControllerName); err != nil {
+	var environ environs.BootstrapEnviron
+	if !jujucloud.CloudTypeIsCAAS(info.CloudType) {
+		environ, err = bootstrap.PrepareController(false, provisionCtx, store, bootstrap.PrepareParams{
+			ControllerConfig: controllerConfig, ModelConfig: modelConfig.AllAttrs(),
+			ControllerName: info.ControllerName, Cloud: target.spec, CredentialName: target.credentialName,
+			AdminSecret: adminSecret,
+		})
+	} else {
+		environ, err = bootstrap.OpenController(
+			jujucloud.CloudTypeIsCAAS(info.CloudType), provisionCtx, environs.OpenParams{
+				Config:         modelConfig,
+				ControllerUUID: info.ControllerUUID,
+				Cloud:          target.spec,
+			})
+		if err == nil {
+			err = environ.PrepareForBootstrap(provisionCtx, info.ControllerName)
+		}
+	}
+	if err != nil {
 		release()
 		return nil, errors.Capture(err)
 	}
 	return &recoveryAllocation{
 		ctx:              provisionCtx,
+		adminSecret:      adminSecret,
 		environ:          environ,
 		target:           target,
 		controllerConfig: controllerConfig,
