@@ -179,7 +179,7 @@ type MockMacaroonServiceMockRecorder struct {
 	getExternalUsersThirdPartyKeyExpects []*gomock.Call1_2[context.Context, *bakery.KeyPair, error]
 	getLocalUsersKeyExpects              []*gomock.Call1_2[context.Context, *bakery.KeyPair, error]
 	getLocalUsersThirdPartyKeyExpects    []*gomock.Call1_2[context.Context, *bakery.KeyPair, error]
-	getUserRootKeyStoreExpects           []*gomock.Call0_1[dbrootkeystore.ContextBacking]
+	getUserRootKeyBackingExpects         []*gomock.Call0_1[dbrootkeystore.ContextBacking]
 }
 
 // NewMockMacaroonService creates a new mock instance.
@@ -251,14 +251,14 @@ type MockMacaroonServiceGetLocalUsersThirdPartyKeyCall = gomock.Call1_2[context.
 // GetUserRootKeyBacking mocks base method.
 func (m *MockMacaroonService) GetUserRootKeyBacking() dbrootkeystore.ContextBacking {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch0_1(&m.recorder.getUserRootKeyStoreExpects, m.ctrl, m, "GetUserRootKeyBacking")
+	return gomock.Dispatch0_1(&m.recorder.getUserRootKeyBackingExpects, m.ctrl, m, "GetUserRootKeyBacking")
 }
 
 // GetUserRootKeyBacking indicates an expected call of GetUserRootKeyBacking.
 func (mr *MockMacaroonServiceMockRecorder) GetUserRootKeyBacking() *MockMacaroonServiceGetUserRootKeyBackingCall {
 	mr.mock.ctrl.T.Helper()
 	call := gomock.NewCall0_1[dbrootkeystore.ContextBacking](mr.mock.ctrl.T, mr.mock, "GetUserRootKeyBacking")
-	mr.getUserRootKeyStoreExpects = append(mr.getUserRootKeyStoreExpects, call)
+	mr.getUserRootKeyBackingExpects = append(mr.getUserRootKeyBackingExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
