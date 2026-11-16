@@ -76,6 +76,11 @@ func Initialise(
 			if err := recovery.Load(ctx, svc, contents, log); err != nil {
 				return errors.Capture(err)
 			}
+			installed, err := contents.RestoreObjectStore(ctx, svc, config.DataDir(), params.MachineName)
+			if err != nil {
+				return errors.Capture(err)
+			}
+			log.Infof(ctx, "installed %d object store blobs", installed)
 			replacement := reconciliationParams(config, params, addresses)
 			if err := recovery.Reconcile(ctx, svc, replacement); err != nil {
 				return errors.Capture(err)

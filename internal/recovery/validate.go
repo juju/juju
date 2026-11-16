@@ -47,10 +47,10 @@ func ReadArchive(ctx context.Context, logger corelogger.Logger, archivePath, exp
 	return ReadArchiveIn(ctx, logger, archivePath, expectedSHA256, "")
 }
 
-// ReadArchiveIn reads and validates the backup archive, staging database dumps
-// under stagingRoot. Target-side callers pass the replacement data directory
-// so dump staging shares the filesystem that will hold the imported
-// databases instead of relying on the system temporary directory.
+// ReadArchiveIn validates the archive and stages its dumps. A non-empty
+// stagingRoot is the replacement data directory. It also receives a private
+// copy of the files archive for object restoration. An empty stagingRoot
+// selects client preflight and stages only the dumps.
 func ReadArchiveIn(ctx context.Context, logger corelogger.Logger, archivePath, expectedSHA256, stagingRoot string) (*ArchiveContents, *domainrecovery.ArchiveInfo, error) {
 	contents, checksum, size, err := readArchive(ctx, logger, archivePath, expectedSHA256, stagingRoot)
 	if err != nil {

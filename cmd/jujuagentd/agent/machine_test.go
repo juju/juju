@@ -14,7 +14,9 @@ import (
 
 	"github.com/juju/juju/agent"
 	"github.com/juju/juju/core/semversion"
+	jujuversion "github.com/juju/juju/core/version"
 	internalerrors "github.com/juju/juju/internal/errors"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 	internalworker "github.com/juju/juju/internal/worker"
 )
 
@@ -59,6 +61,27 @@ func (s *MachineSuite) TestValidateRecoveryEngineStart(c *tc.C) {
 	c.Check(err, tc.ErrorMatches, "acknowledging recovery import wait: .*")
 	c.Assert(os.Remove(waiting), tc.ErrorIsNil)
 	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorIs, errRecoveryImportPending)
+}
+
+func (s *MachineSuite) TestRecoveryEngineAcknowledgesCompletedImport(c *tc.C) {
+	dataDir := c.MkDir()
+	const checksum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	params := internalrecovery.Params{
+		ArchivePath:  internalrecovery.ArchiveFile,
+		SHA256:       checksum,
+		AgentVersion: jujuversion.Current,
+		MachineName:  "0",
+	}
+	// The engine needs only the public parameters on the shared volume.
+	data, err := params.MarshalWithoutNode()
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(internalrecovery.WriteMarker(dataDir, internalrecovery.InitialisedFile, checksum), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(filepath.Join(dataDir, internalrecovery.ParamsFile), data, 0600), tc.ErrorIsNil)
+	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorMatches, "recovery finalisation is not available in this build")
+	_, err = os.Stat(filepath.Join(dataDir, agent.RecoveryAgentWaitingFile))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(internalrecovery.WriteMarker(dataDir, internalrecovery.InitialisedFile, "different"), tc.ErrorIsNil)
+	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorMatches, "recovery marker belongs to another archive")
 }
 
 // TestEngineCreatorWaitsForRecoveryImport exercises the engine creator the

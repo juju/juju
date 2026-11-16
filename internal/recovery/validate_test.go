@@ -309,6 +309,15 @@ func (s *validateSuite) TestValidateArchiveMissingControllerDump(c *tc.C) {
 	c.Assert(err, tc.ErrorMatches, "archive is missing juju-backup/dump/controller.yaml")
 }
 
+func (s *validateSuite) TestValidateArchiveMissingFilesArchive(c *tc.C) {
+	files := validFiles()
+	delete(files, "juju-backup/root.tar")
+	path, sum := writeArchive(c, withManifest(c, files))
+
+	_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Check(err, tc.ErrorMatches, "archive is missing juju-backup/root.tar")
+}
+
 func (s *validateSuite) TestValidateArchiveMissingModelDump(c *tc.C) {
 	files := validFiles()
 	delete(files, "juju-backup/dump/models/"+testModelAUUID+".yaml")

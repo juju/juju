@@ -118,8 +118,8 @@ func (s *recoverySuite) TestRun(c *tc.C) {
 		archiveName   = "backup.tar.gz"
 		assertionName = "backup.assert"
 		// TODO(recovery): expect success once the controller is finalised.
-		terminalError = "controller recovery object store unpack is not available in this build; " +
-			"reconciled controller state on instance test-instance"
+		terminalError = "controller recovery finalisation is not available in this build; " +
+			"imported recovery archive on instance test-instance"
 	)
 	newProvisionedCommand := func() cmd.Command {
 		return newRecoveryCommandWithProvisioner(func(
@@ -838,7 +838,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetes(c *tc.C) {
 
 	err := provisionRecovery(cmdtesting.Context(c), store, archivePath, info)
 	c.Assert(err, tc.ErrorMatches,
-		`controller recovery object store unpack is not available in this build; reconciled controller state in namespace controller-source-ctrl`)
+		`controller recovery finalisation is not available in this build; imported recovery archive in namespace controller-source-ctrl`)
 
 	c.Check(openParams.ControllerUUID, tc.Equals, info.ControllerUUID)
 	c.Assert(openParams.Config, tc.NotNil)

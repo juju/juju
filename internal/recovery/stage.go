@@ -8,7 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 
 	"github.com/juju/juju/core/logger"
 	coremodel "github.com/juju/juju/core/model"
@@ -39,18 +39,12 @@ func Load(ctx context.Context, service RecoveryService, contents *ArchiveContent
 		return errors.Capture(err)
 	}
 
-	modelUUIDs := make([]string, 0, len(contents.ModelDumps))
-	for modelUUID := range contents.ModelDumps {
-		modelUUIDs = append(modelUUIDs, modelUUID)
-	}
-	sort.Strings(modelUUIDs)
-
-	for _, modelUUID := range modelUUIDs {
+	for _, modelUUID := range contents.modelUUIDs() {
 		if err := ctx.Err(); err != nil {
 			return errors.Capture(err)
 		}
-		err := loadStagedDump(ctx, modelUUID, contents.ModelDumps[modelUUID], func(ctx context.Context, r io.Reader) error {
-			return service.LoadModelDump(ctx, coremodel.UUID(modelUUID), r)
+		err := loadStagedDump(ctx, modelUUID.String(), contents.ModelDumps[modelUUID.String()], func(ctx context.Context, r io.Reader) error {
+			return service.LoadModelDump(ctx, modelUUID, r)
 		})
 		if err != nil {
 			return errors.Capture(err)
@@ -58,6 +52,15 @@ func Load(ctx context.Context, service RecoveryService, contents *ArchiveContent
 		log.Tracef(ctx, "loaded database for model %s", modelUUID)
 	}
 	return nil
+}
+
+func (c *ArchiveContents) modelUUIDs() []coremodel.UUID {
+	models := make([]coremodel.UUID, 0, len(c.ModelDumps))
+	for id := range c.ModelDumps {
+		models = append(models, coremodel.UUID(id))
+	}
+	slices.Sort(models)
+	return models
 }
 
 // loadStagedDump owns the file until its synchronous load returns.

@@ -227,7 +227,7 @@ func (c *RecoverCommand) replayRecoveryArchive(
 		return errors.Capture(err)
 	}
 
-	logger.Infof(ctx, "replayed archived databases and reconciled controller state")
+	logger.Infof(ctx, "imported recovery archive and verified the object store")
 	return nil
 }
 
