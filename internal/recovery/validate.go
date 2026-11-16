@@ -47,7 +47,7 @@ func ReadArchive(ctx context.Context, logger corelogger.Logger, archivePath, exp
 	if err != nil {
 		return nil, nil, errors.Errorf("creating recovery workspace: %w", err)
 	}
-	contents, info, err := ReadArchiveInto(ctx, logger, archivePath, expectedSHA256, dir)
+	contents, info, err := readValidatedArchive(ctx, logger, archivePath, expectedSHA256, dir, false)
 	if err != nil {
 		return nil, nil, errors.Join(err, os.RemoveAll(dir))
 	}
@@ -55,14 +55,18 @@ func ReadArchive(ctx context.Context, logger corelogger.Logger, archivePath, exp
 	return contents, info, nil
 }
 
-// ReadArchiveInto reads and validates the archive, writing its dumps directly
+// ReadArchiveInto validates the archive and writes its dumps and files archive
 // into stagingDir. The caller supplies an empty private directory, holds it
 // for exclusive use through replay, and removes it even on error.
 func ReadArchiveInto(ctx context.Context, logger corelogger.Logger, archivePath, expectedSHA256, stagingDir string) (*ArchiveContents, *domainrecovery.ArchiveInfo, error) {
 	if stagingDir == "" {
 		return nil, nil, errors.New("missing recovery staging directory")
 	}
-	contents, checksum, size, err := readArchive(ctx, logger, archivePath, expectedSHA256, stagingDir)
+	return readValidatedArchive(ctx, logger, archivePath, expectedSHA256, stagingDir, true)
+}
+
+func readValidatedArchive(ctx context.Context, logger corelogger.Logger, archivePath, expectedSHA256, stagingDir string, stageFilesArchive bool) (*ArchiveContents, *domainrecovery.ArchiveInfo, error) {
+	contents, checksum, size, err := readArchive(ctx, logger, archivePath, expectedSHA256, stagingDir, stageFilesArchive)
 	if err != nil {
 		return nil, nil, errors.Capture(err)
 	}

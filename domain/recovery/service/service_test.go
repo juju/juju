@@ -13,6 +13,7 @@ import (
 
 	"github.com/juju/tc"
 
+	coredatabase "github.com/juju/juju/core/database"
 	coreerrors "github.com/juju/juju/core/errors"
 	coremodel "github.com/juju/juju/core/model"
 	domainexport "github.com/juju/juju/domain/export"
@@ -27,9 +28,10 @@ func TestServiceSuite(t *testing.T) { tc.Run(t, &serviceSuite{}) }
 // Embedding the contract makes unexpected persistence calls fail the test.
 type recordingState struct {
 	State
-	controller *domainrecovery.ControllerDump
-	model      *domainrecovery.ModelDump
-	loadErr    error
+	objectPaths []domainrecovery.ObjectMetadataPath
+	controller  *domainrecovery.ControllerDump
+	model       *domainrecovery.ModelDump
+	loadErr     error
 }
 
 func (st *recordingState) LoadControllerDump(_ context.Context, dump *domainrecovery.ControllerDump) error {
@@ -240,4 +242,99 @@ func (s *serviceSuite) TestModelLoadRejectsWrongIdentityBeforeOpeningDatabase(c 
 		err := svc.LoadModelDump(c.Context(), test.target, strings.NewReader("version: 4.1.0\npayload:\n"+test.rows))
 		c.Check(err, tc.ErrorMatches, test.err)
 	}
+}
+
+func (st *recordingState) GetObjectMetadataPaths(context.Context) ([]domainrecovery.ObjectMetadataPath, error) {
+	return st.objectPaths, st.loadErr
+}
+
+func (s *serviceSuite) TestObjectInventoryWithoutModels(c *tc.C) {
+	paths := []domainrecovery.ObjectMetadataPath{{Path: "controller-object", SHA384: "hash", Size: 1}}
+	svc, err := NewService(&recordingState{objectPaths: paths}, func(context.Context, string, func(State) error) error {
+		return errors.New("unexpected model database open")
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	inventories, err := svc.GetObjectInventory(c.Context(), nil)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(inventories, tc.DeepEquals, []domainrecovery.ObjectInventory{
+		{Namespace: coredatabase.ControllerNS, Paths: paths},
+	})
+}
+
+func (s *serviceSuite) TestObjectInventoryCoversControllerAndModels(c *tc.C) {
+	const otherModelUUID coremodel.UUID = "c0ffee00-bbbb-2222-3333-444455556666"
+	controllerPaths := []domainrecovery.ObjectMetadataPath{{Path: "tools", SHA384: "controller-hash", Size: 1}}
+	modelPaths := []domainrecovery.ObjectMetadataPath{{Path: "charm.ash", SHA384: "model-hash", Size: 2}}
+	otherPaths := []domainrecovery.ObjectMetadataPath{{SHA384: "other-hash", Size: 3}}
+	states := map[string]State{
+		modelUUID.String():      &recordingState{objectPaths: modelPaths},
+		otherModelUUID.String(): &recordingState{objectPaths: otherPaths},
+	}
+	svc, err := NewService(&recordingState{objectPaths: controllerPaths}, func(_ context.Context, uuid string, visit func(State) error) error {
+		st, ok := states[uuid]
+		if !ok {
+			return errors.Errorf("unexpected model %q", uuid)
+		}
+		return visit(st)
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	inventories, err := svc.GetObjectInventory(c.Context(), []coremodel.UUID{modelUUID, otherModelUUID})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(inventories, tc.DeepEquals, []domainrecovery.ObjectInventory{
+		{Namespace: coredatabase.ControllerNS, Paths: controllerPaths},
+		{Namespace: modelUUID.String(), Paths: modelPaths},
+		{Namespace: otherModelUUID.String(), Paths: otherPaths},
+	})
+}
+
+func (s *serviceSuite) TestObjectInventoryErrors(c *tc.C) {
+	failure := errors.New("inventory unavailable")
+	for _, test := range []struct {
+		name          string
+		controllerErr error
+		modelOpenErr  error
+		modelReadErr  error
+		wantOpened    bool
+	}{
+		{name: "controller read", controllerErr: failure},
+		{name: "model open", modelOpenErr: failure, wantOpened: true},
+		{name: "model read", modelReadErr: failure, wantOpened: true},
+	} {
+		c.Logf("case %s", test.name)
+		controller := &recordingState{
+			objectPaths: []domainrecovery.ObjectMetadataPath{{SHA384: "controller-hash"}},
+			loadErr:     test.controllerErr,
+		}
+		var opened bool
+		svc, err := NewService(controller, func(_ context.Context, _ string, visit func(State) error) error {
+			opened = true
+			if test.modelOpenErr != nil {
+				return test.modelOpenErr
+			}
+			return visit(&recordingState{loadErr: test.modelReadErr})
+		})
+		c.Assert(err, tc.ErrorIsNil)
+
+		inventories, err := svc.GetObjectInventory(c.Context(), []coremodel.UUID{modelUUID})
+		c.Check(err, tc.ErrorIs, failure)
+		c.Check(inventories, tc.IsNil)
+		c.Check(opened, tc.Equals, test.wantOpened)
+	}
+}
+
+func (s *serviceSuite) TestObjectInventoryRejectsInvalidModelUUID(c *tc.C) {
+	var opened bool
+	svc, err := NewService(&recordingState{}, func(context.Context, string, func(State) error) error {
+		opened = true
+		return nil
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	invalid := coremodel.UUID("invalid")
+	inventories, err := svc.GetObjectInventory(c.Context(), []coremodel.UUID{invalid})
+	c.Check(err, tc.ErrorMatches, invalid.Validate().Error())
+	c.Check(inventories, tc.IsNil)
+	c.Check(opened, tc.IsFalse)
 }

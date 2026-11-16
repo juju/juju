@@ -160,7 +160,7 @@ func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params int
 	if err := internalrecovery.WriteMarker(c.DataDir(), internalrecovery.InitialisedFile, params.SHA256); err != nil {
 		return errors.Capture(err)
 	}
-	logger.Infof(stdCtx, "replayed archived databases and reconciled controller state")
+	logger.Infof(stdCtx, "imported recovery archive and verified the object store")
 	return nil
 }
 

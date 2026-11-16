@@ -10,11 +10,16 @@ import (
 	"testing"
 
 	jujuerrors "github.com/juju/errors"
+	"github.com/juju/loggo/v3"
 	"github.com/juju/tc"
 
 	"github.com/juju/juju/agent"
 	"github.com/juju/juju/core/semversion"
+	jujuversion "github.com/juju/juju/core/version"
 	internalerrors "github.com/juju/juju/internal/errors"
+	internallogger "github.com/juju/juju/internal/logger"
+	internalrecovery "github.com/juju/juju/internal/recovery"
+	"github.com/juju/juju/internal/testhelpers"
 	internalworker "github.com/juju/juju/internal/worker"
 )
 
@@ -59,6 +64,48 @@ func (s *MachineSuite) TestValidateRecoveryEngineStart(c *tc.C) {
 	c.Check(err, tc.ErrorMatches, "acknowledging recovery import wait: .*")
 	c.Assert(os.Remove(waiting), tc.ErrorIsNil)
 	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorIs, errRecoveryImportPending)
+}
+
+func (s *MachineSuite) TestRecoveryEngineAcknowledgesCompletedImport(c *tc.C) {
+	dataDir := c.MkDir()
+	const checksum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	params := internalrecovery.Params{
+		ArchivePath:  internalrecovery.ArchiveFile,
+		SHA256:       checksum,
+		AgentVersion: jujuversion.Current,
+		ControllerID: "0",
+	}
+	// The engine needs only the public parameters on the shared volume.
+	data, err := params.MarshalWithoutNode()
+	c.Assert(err, tc.ErrorIsNil)
+	paramsFile := filepath.Join(dataDir, internalrecovery.ParamsFile)
+	c.Assert(os.MkdirAll(filepath.Dir(paramsFile), 0700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(paramsFile, data, 0600), tc.ErrorIsNil)
+
+	var writer loggo.TestWriter
+	logs := loggo.NewContext(loggo.INFO)
+	c.Assert(logs.AddWriter("test", &writer), tc.ErrorIsNil)
+	c.Cleanup(testhelpers.PatchValue(&logger, internallogger.WrapLoggo(logs.GetLogger("agent"))))
+	a := &MachineAgent{AgentConfigWriter: &fakeMachineAgentConfigWriter{config: &fakeMachineConfig{dataDir: dataDir}}}
+	createEngine := a.makeEngineCreator("machine-0", semversion.Number{}, nil, nil, nil)
+	for range 2 {
+		_, err := createEngine(c.Context())
+		c.Assert(err, tc.ErrorIs, errRecoveryImportPending)
+	}
+	c.Assert(internalrecovery.WriteMarker(dataDir, internalrecovery.InitialisedFile, checksum), tc.ErrorIsNil)
+	for range 2 {
+		_, err := createEngine(c.Context())
+		c.Assert(err, tc.ErrorIs, errRecoveryFinalisationPending)
+	}
+	entries := writer.Log()
+	c.Assert(entries, tc.HasLen, 2)
+	c.Check(entries[0].Message, tc.Equals, "recovery import pending; not starting the dependency engine yet")
+	c.Check(entries[1].Message, tc.Equals, errRecoveryFinalisationPending.Error())
+	c.Check(entries[1].Level, tc.Equals, loggo.INFO)
+	_, err = os.Stat(filepath.Join(dataDir, agent.RecoveryAgentWaitingFile))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(internalrecovery.WriteMarker(dataDir, internalrecovery.InitialisedFile, "different"), tc.ErrorIsNil)
+	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorMatches, "recovery marker belongs to another archive")
 }
 
 // TestEngineCreatorWaitsForRecoveryImport exercises the engine creator the

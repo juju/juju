@@ -59,7 +59,7 @@ var (
 // archive that no recovery can load.
 const MaxDumpSize = maxDumpSize
 
-// ArchiveContents holds the metadata and staged database dump paths.
+// ArchiveContents holds archive metadata and the paths of staged files.
 type ArchiveContents struct {
 	// Metadata is the archive's metadata.json provenance record.
 	Metadata []byte
@@ -77,11 +77,14 @@ type ArchiveContents struct {
 
 	// tempDir is the directory owned by ReadArchive.
 	tempDir string
+
+	// filesArchivePath is populated during target-side recovery.
+	filesArchivePath string
 }
 
 // readArchive streams archivePath once, computing the archive's SHA-256
-// checksum and extracting only the metadata and database dumps. The
-// data-directory files archive is streamed through the hash but never
+// checksum and extracting the metadata and database dumps. The
+// data-directory files archive is staged only on the replacement and never
 // held in memory.
 //
 // The reader rejects duplicate entries and non-regular files: an
@@ -91,7 +94,7 @@ type ArchiveContents struct {
 // cannot escape, and rejecting outright would dead-end an archive the
 // operator cannot otherwise fix. When the archive carries a content
 // manifest, it is cross-checked against the entries actually read.
-func readArchive(ctx context.Context, logger corelogger.Logger, archivePath, expectedSHA256, stagingDir string) (*ArchiveContents, string, int64, error) {
+func readArchive(ctx context.Context, logger corelogger.Logger, archivePath, expectedSHA256, stagingDir string, stageFilesArchive bool) (*ArchiveContents, string, int64, error) {
 	f, err := os.Open(archivePath)
 	if err != nil {
 		return nil, "", 0, errors.Errorf("opening archive: %w", err)
@@ -109,12 +112,13 @@ func readArchive(ctx context.Context, logger corelogger.Logger, archivePath, exp
 		ModelDumps: make(map[string]string),
 	}
 	reader := &archiveReader{
-		ctx:        ctx,
-		logger:     logger,
-		contents:   contents,
-		stagingDir: stagingDir,
-		seen:       make(map[string]struct{}),
-		digests:    make(map[string]entryDigest),
+		ctx:               ctx,
+		logger:            logger,
+		contents:          contents,
+		stagingDir:        stagingDir,
+		stageFilesArchive: stageFilesArchive,
+		seen:              make(map[string]struct{}),
+		digests:           make(map[string]entryDigest),
 	}
 	if err := reader.readEntries(tar.NewReader(gz)); err != nil {
 		return nil, "", 0, errors.Capture(err)
@@ -139,6 +143,9 @@ func readArchive(ctx context.Context, logger corelogger.Logger, archivePath, exp
 	if reader.digests[controllerDumpPath].size == 0 {
 		return nil, "", 0, errors.Errorf("archive is missing %s", controllerDumpPath)
 	}
+	if _, ok := reader.digests[canonicalPaths.FilesArchive]; !ok {
+		return nil, "", 0, errors.Errorf("archive is missing %s", canonicalPaths.FilesArchive)
+	}
 
 	stat, err := os.Stat(archivePath)
 	if err != nil {
@@ -151,12 +158,13 @@ func readArchive(ctx context.Context, logger corelogger.Logger, archivePath, exp
 // the extracted contents, the entry names seen so far so duplicates
 // are rejected, and each entry's digest for the manifest cross-check.
 type archiveReader struct {
-	ctx        context.Context
-	logger     corelogger.Logger
-	contents   *ArchiveContents
-	stagingDir string
-	seen       map[string]struct{}
-	digests    map[string]entryDigest
+	ctx               context.Context
+	logger            corelogger.Logger
+	contents          *ArchiveContents
+	stagingDir        string
+	stageFilesArchive bool
+	seen              map[string]struct{}
+	digests           map[string]entryDigest
 }
 
 // readEntries walks every tar entry, dispatching each to its
@@ -180,7 +188,7 @@ func (r *archiveReader) readEntries(tr *tar.Reader) error {
 }
 
 // readEntry keeps metadata and the manifest in memory, stages database dumps
-// on disk and hashes the remaining entries, including root.tar.
+// and optionally root.tar on disk, and hashes the remaining entries.
 func (r *archiveReader) readEntry(hdr *tar.Header, tr *tar.Reader) error {
 	// Entries are never extracted under their own name — dumps
 	// are staged under generated names — so an unsafe path cannot
@@ -241,14 +249,24 @@ func (r *archiveReader) readEntry(hdr *tar.Header, tr *tar.Reader) error {
 			filename = filepath.Join(r.stagingDir, "controller.yaml")
 			r.contents.ControllerDumpPath = filename
 		}
-		digest, err := stageDump(r.ctx, filename, tr)
+		digest, err := stageFile(r.ctx, filename, tr)
 		if err != nil {
 			return errors.Errorf("reading %q: %w", name, err)
 		}
 		r.digests[name] = digest
 		return nil
 	}
-	// root.tar and anything else is hashed but not held.
+	if name == canonicalPaths.FilesArchive && r.stageFilesArchive {
+		filename := filepath.Join(r.stagingDir, "root.tar")
+		digest, err := stageFile(r.ctx, filename, tr)
+		if err != nil {
+			return errors.Errorf("reading %q: %w", name, err)
+		}
+		r.contents.filesArchivePath = filename
+		r.digests[name] = digest
+		return nil
+	}
+	// Preflight only needs the digest of the files archive.
 	entryHasher := sha256.New()
 	size, err := io.Copy(io.MultiWriter(io.Discard, entryHasher), tr)
 	if err != nil {
@@ -279,11 +297,11 @@ func (c *ArchiveContents) storeTarget(name string) (limit int64, store func([]by
 	return 0, nil, false
 }
 
-// stageDump streams one database dump to a private staging file while
+// stageFile streams one archive entry to a private staging file while
 // computing the digest used to check the manifest. It closes the file
 // before returning, so the number of open files is independent of the
 // number of models.
-func stageDump(ctx context.Context, filename string, reader io.Reader) (entryDigest, error) {
+func stageFile(ctx context.Context, filename string, reader io.Reader) (entryDigest, error) {
 	file, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return entryDigest{}, errors.Capture(err)

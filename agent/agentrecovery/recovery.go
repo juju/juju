@@ -138,6 +138,11 @@ func (i *Initialiser) replay(ctx context.Context, session *database.DqliteSessio
 	if err := recovery.Load(ctx, svc.Recovery, cfg.Contents, cfg.Logger); err != nil {
 		return errors.Capture(err)
 	}
+	installed, err := cfg.Contents.RestoreObjectStore(ctx, svc.Recovery, cfg.AgentConfig.DataDir(), cfg.Recovery.ControllerID)
+	if err != nil {
+		return errors.Capture(err)
+	}
+	cfg.Logger.Infof(ctx, "installed %d object store blobs", installed)
 	if err := i.reconcileAdmin(ctx, svc.Access); err != nil {
 		return errors.Capture(err)
 	}

@@ -8,5 +8,6 @@
 // entries agree.
 //
 // The client stages database dumps in its temporary directory. The replacement
-// stages them under the agent data directory for validation and replay.
+// stages the dumps and files archive under the agent data directory for
+// validation, replay and object restoration.
 package recovery
