@@ -55,7 +55,7 @@ func newOfferAuthcontext(pool *state.StatePool) (*crossmodel.AuthContext, error)
 
 	// Create a bakery service for local offer access authentication. This service
 	// persists keys into MongoDB in a TTL collection.
-	store, err := st.NewBakeryStorage()
+	store, err := st.NewCMRBakeryStorage()
 	if err != nil {
 		return nil, errors.Trace(err)
 	}
