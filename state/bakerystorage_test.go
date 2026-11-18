@@ -5,6 +5,7 @@ package state_test
 
 import (
 	"context"
+	"time"
 
 	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery"
 	jc "github.com/juju/testing/checkers"
@@ -25,6 +26,10 @@ func (s *bakeryRootKeyIsolationSuite) TestUserAndCMRRootKeysAreIndependent(c *gc
 	c.Assert(err, jc.ErrorIsNil)
 	user, err := s.State.NewUserBakeryStorage()
 	c.Assert(err, jc.ErrorIsNil)
+
+	// The default zero expiry makes keys expire immediately.
+	cmr = cmr.ExpireAfter(time.Hour)
+	user = user.ExpireAfter(time.Hour)
 
 	cmrKey, cmrID, err := cmr.RootKey(ctx)
 	c.Assert(err, jc.ErrorIsNil)
