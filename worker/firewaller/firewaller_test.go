@@ -1074,7 +1074,8 @@ func (s *InstanceModeSuite) TestRemoteRelationProviderRoleConsumingSide(c *gc.C)
 	c.Assert(s.crossmodelFirewaller, gc.NotNil)
 
 	// Create the firewaller facade on the consuming model.
-	fw := s.newFirewaller(c)
+	clock := testclock.NewClock(time.Time{})
+	fw := s.newFirewallerWithClock(c, clock)
 	defer statetesting.AssertKillAndWait(c, fw)
 
 	eps, err := s.State.InferEndpoints("wordpress", "mysql")
@@ -1091,14 +1092,15 @@ func (s *InstanceModeSuite) TestRemoteRelationProviderRoleConsumingSide(c *gc.C)
 	err = re.ImportRemoteEntity(app.Tag(), appToken)
 	c.Assert(err, jc.ErrorIsNil)
 
+	// Allow the relation ready poll only after its macaroon has been saved.
+	err = clock.WaitAdvance(3*time.Second, coretesting.LongWait, 1)
+	c.Assert(err, jc.ErrorIsNil)
+
 	select {
 	case <-time.After(coretesting.LongWait):
 		c.Fatal("time out waiting for watcher call")
 	case <-watched:
 	}
-
-	// Check the relation ready poll time is as expected.
-	c.Assert(s.clock.(*mockClock).wait, gc.Equals, 3*time.Second)
 }
 
 func (s *InstanceModeSuite) TestRemoteRelationIngressRejected(c *gc.C) {
