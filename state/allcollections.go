@@ -784,6 +784,7 @@ const (
 // TxnWatcher.
 var watcherIgnoreList = []string{
 	bakeryStorageItemsC,
+	userBakeryStorageItemsC,
 	sequenceC,
 	refcountsC,
 	globalRefcountsC,
