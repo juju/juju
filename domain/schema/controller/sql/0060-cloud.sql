@@ -158,6 +158,17 @@ ON cloud_credential (cloud_uuid, owner_uuid, name);
 CREATE INDEX idx_cloud_credential_owner_uuid
 ON cloud_credential (owner_uuid);
 
+CREATE TABLE cloud_credential_attribute (
+    cloud_credential_uuid TEXT NOT NULL,
+    "key" TEXT NOT NULL,
+    value TEXT,
+    PRIMARY KEY (cloud_credential_uuid, "key"),
+    CONSTRAINT chk_key_empty CHECK ("key" != ''),
+    CONSTRAINT fk_cloud_credential_uuid
+    FOREIGN KEY (cloud_credential_uuid)
+    REFERENCES cloud_credential (uuid)
+);
+
 -- view_cloud_credential is a convenience view for accessing a
 -- credential UUID based on the natural key used to display the
 -- credential to users.
@@ -179,17 +190,6 @@ FROM cloud_credential AS cc
 JOIN cloud AS c ON cc.cloud_uuid = c.uuid
 JOIN user AS u ON cc.owner_uuid = u.uuid
 JOIN auth_type AS at ON cc.auth_type_id = at.id;
-
-CREATE TABLE cloud_credential_attribute (
-    cloud_credential_uuid TEXT NOT NULL,
-    "key" TEXT NOT NULL,
-    value TEXT,
-    PRIMARY KEY (cloud_credential_uuid, "key"),
-    CONSTRAINT chk_key_empty CHECK ("key" != ''),
-    CONSTRAINT fk_cloud_credential_uuid
-    FOREIGN KEY (cloud_credential_uuid)
-    REFERENCES cloud_credential (uuid)
-);
 
 -- v_cloud_credential_attribute returns a view of all cloud credentials
 -- and their attributes repeated for every attribute.

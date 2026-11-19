@@ -46,7 +46,7 @@
 //
 // Juju does not run OpenFGA's SQLite migrations directly. When updating the
 // pinned OpenFGA version, compare the upstream SQLite migrations with Juju's
-// controller schema (domain/schema/controller/sql/0032-openfga.sql) and port
+// controller schema (domain/schema/controller/sql/0330-openfga.sql) and port
 // the changes Juju needs. Record each reviewed file and its SHA-256 in the
 // review manifest (sqlite-migrations.tsv). Mark it as ported, already covered,
 // or not applicable, and reference the corresponding Juju schema change or

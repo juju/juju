@@ -1,15 +1,3 @@
--- model_namespace is a mapping table from models to the corresponding dqlite
--- namespace database.
-CREATE TABLE model_namespace (
-    namespace TEXT NOT NULL,
-    model_uuid TEXT UNIQUE NOT NULL,
-    CONSTRAINT fk_model_uuid
-    FOREIGN KEY (model_uuid)
-    REFERENCES model (uuid)
-);
-
-CREATE UNIQUE INDEX idx_namespace_model_uuid ON model_namespace (namespace, model_uuid);
-
 CREATE TABLE model_type (
     id INT PRIMARY KEY,
     type TEXT NOT NULL
@@ -54,11 +42,73 @@ CREATE TABLE model (
     REFERENCES life (id)
 );
 
+-- model_namespace is a mapping table from models to the corresponding dqlite
+-- namespace database.
+CREATE TABLE model_namespace (
+    namespace TEXT NOT NULL,
+    model_uuid TEXT UNIQUE NOT NULL,
+    CONSTRAINT fk_model_uuid
+    FOREIGN KEY (model_uuid)
+    REFERENCES model (uuid)
+);
+
+CREATE UNIQUE INDEX idx_namespace_model_uuid ON model_namespace (namespace, model_uuid);
+
 -- idx_model_qualified_name established an index that stops models being created
 -- with the same qualified name.
 CREATE UNIQUE INDEX idx_model_qualified_name ON model (name, qualifier);
 CREATE INDEX idx_model_activated ON model (activated);
 CREATE INDEX idx_model_life ON model (life_id);
+
+-- v_cloud is used to fetch well-constructed information about a cloud.
+-- This view also includes information on whether the cloud is the
+-- controller model's cloud.
+CREATE VIEW v_cloud
+AS
+-- This selects the controller model's cloud uuid. We use this when loading
+-- clouds to know if the cloud is the controller's cloud.
+WITH controllers AS (
+    SELECT m.cloud_uuid
+    FROM model AS m
+    WHERE
+        m.name = 'controller'
+        AND m.qualifier = 'admin'
+        AND m.activated = TRUE
+)
+
+SELECT
+    c.uuid,
+    c.name,
+    c.cloud_type_id,
+    ct.type AS cloud_type,
+    c.endpoint,
+    c.identity_endpoint,
+    c.storage_endpoint,
+    c.skip_tls_verify,
+    controllers.cloud_uuid IS NOT NULL AS is_controller_cloud
+FROM cloud AS c
+JOIN cloud_type AS ct ON c.cloud_type_id = ct.id
+LEFT JOIN controllers ON c.uuid = controllers.cloud_uuid;
+
+-- v_cloud_auth is a view similar to v_cloud but includes a row for
+-- each cloud and auth type pair.
+CREATE VIEW v_cloud_auth
+AS
+SELECT
+    c.uuid,
+    c.name,
+    c.cloud_type_id,
+    c.cloud_type,
+    c.endpoint,
+    c.identity_endpoint,
+    c.storage_endpoint,
+    c.skip_tls_verify,
+    c.is_controller_cloud,
+    at.id AS auth_type_id,
+    at.type AS auth_type
+FROM v_cloud AS c
+LEFT JOIN cloud_auth_type AS cat ON c.uuid = cat.cloud_uuid
+JOIN auth_type AS at ON cat.auth_type_id = at.id;
 
 -- v_model_all is a view that provides a simple way to access models
 -- that have not been activated. This is useful for the model creation process
@@ -132,68 +182,3 @@ SELECT
     is_controller_model
 FROM v_model_all
 WHERE activated = TRUE;
-
--- v_model_state exists to provide a simple view over the states that are
--- needed to calculate a model's status.
-CREATE VIEW v_model_state AS
-SELECT
-    m.uuid,
-    l.value AS life,
-    cc.invalid AS cloud_credential_invalid,
-    cc.invalid_reason AS cloud_credential_invalid_reason,
-    mmi.model_uuid IS NOT NULL AS migrating
-FROM model AS m
-JOIN life AS l ON m.life_id = l.id
-LEFT JOIN cloud_credential AS cc ON m.cloud_credential_uuid = cc.uuid
-LEFT JOIN model_migration_import AS mmi ON m.uuid = mmi.model_uuid
-WHERE m.activated = TRUE;
-
--- v_cloud is used to fetch well-constructed information about a cloud.
--- This view also includes information on whether the cloud is the
--- controller model's cloud.
-CREATE VIEW v_cloud
-AS
--- This selects the controller model's cloud uuid. We use this when loading
--- clouds to know if the cloud is the controller's cloud.
-WITH controllers AS (
-    SELECT m.cloud_uuid
-    FROM model AS m
-    WHERE
-        m.name = 'controller'
-        AND m.qualifier = 'admin'
-        AND m.activated = TRUE
-)
-
-SELECT
-    c.uuid,
-    c.name,
-    c.cloud_type_id,
-    ct.type AS cloud_type,
-    c.endpoint,
-    c.identity_endpoint,
-    c.storage_endpoint,
-    c.skip_tls_verify,
-    controllers.cloud_uuid IS NOT NULL AS is_controller_cloud
-FROM cloud AS c
-JOIN cloud_type AS ct ON c.cloud_type_id = ct.id
-LEFT JOIN controllers ON c.uuid = controllers.cloud_uuid;
-
--- v_cloud_auth is a view similar to v_cloud but includes a row for
--- each cloud and auth type pair.
-CREATE VIEW v_cloud_auth
-AS
-SELECT
-    c.uuid,
-    c.name,
-    c.cloud_type_id,
-    c.cloud_type,
-    c.endpoint,
-    c.identity_endpoint,
-    c.storage_endpoint,
-    c.skip_tls_verify,
-    c.is_controller_cloud,
-    at.id AS auth_type_id,
-    at.type AS auth_type
-FROM v_cloud AS c
-LEFT JOIN cloud_auth_type AS cat ON c.uuid = cat.cloud_uuid
-JOIN auth_type AS at ON cat.auth_type_id = at.id;
