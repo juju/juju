@@ -23,7 +23,7 @@ import (
 
 func (s *controllerSchemaSuite) TestOpenFGAModelV1PatchDoesNotChange(c *tc.C) {
 	const digest = "eae9d854cdf62a51ec737ae12e7978c739c7477a162349f51d4ae7ad12b9261a"
-	patch, err := controllerSchemaDir.ReadFile("controller/sql/0350-openfga-model-v1.sql")
+	patch, err := controllerSchemaDir.ReadFile("dqlite/controller/sql/0350-openfga-model-v1.sql")
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(fmt.Sprintf("%x", sha256.Sum256(patch)), tc.Equals, digest,
 		tc.Commentf("add a new model version and patch instead of changing the frozen seed"))

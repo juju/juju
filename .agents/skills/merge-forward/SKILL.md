@@ -235,18 +235,20 @@ and continue to pre-commit cleanup and validation.
 
 Before creating the merge commit, remove the stale schema DDL snapshot files
 carried over from the source series; they are regenerated per release and
-must not accumulate on the target branch:
+must not accumulate on the target branch. Series before 4.2 keep them in
+`domain/schema/controller` and `domain/schema/model`; Git may carry them into
+`domain/schema/dqlite`, so clean both locations:
 
 ```bash
-rm -f domain/schema/controller/SOURCE.*.ddl
-rm -f domain/schema/model/SOURCE.*.ddl
+rm -f domain/schema/{,dqlite/}controller/SOURCE.*.ddl
+rm -f domain/schema/{,dqlite/}model/SOURCE.*.ddl
 ```
 
 For example, for SOURCE=4.0:
 
 ```bash
-rm -f domain/schema/controller/4.0.*.ddl
-rm -f domain/schema/model/4.0.*.ddl
+rm -f domain/schema/{,dqlite/}controller/4.0.*.ddl
+rm -f domain/schema/{,dqlite/}model/4.0.*.ddl
 ```
 
 Stage the removals, then inspect the SQL job in
