@@ -138,6 +138,13 @@ func (p MachineRecoveryParams) bootstrapParams() BootstrapParams {
 type K8sRecoveryParams struct {
 	AllocationParams
 	ControllerRecoveryParams
+
+	// ControllerServiceType, ControllerExternalName and ControllerExternalIPs
+	// are the archived controller Service bootstrap configuration. Empty
+	// values mean the cloud default service spec.
+	ControllerServiceType  string
+	ControllerExternalName string
+	ControllerExternalIPs  []string
 }
 
 // Validate checks the inputs for replacement Kubernetes namespace allocation.
@@ -163,7 +170,11 @@ func (p K8sRecoveryParams) Validate() error {
 // bootstrapParams exposes the recovery inputs through the bootstrap
 // configuration view the shared Kubernetes finalisation helpers consume.
 func (p K8sRecoveryParams) bootstrapParams() BootstrapParams {
-	return p.ControllerRecoveryParams.bootstrapParams(p.AllocationParams)
+	params := p.ControllerRecoveryParams.bootstrapParams(p.AllocationParams)
+	params.ControllerServiceType = p.ControllerServiceType
+	params.ControllerExternalName = p.ControllerExternalName
+	params.ControllerExternalIPs = append([]string(nil), p.ControllerExternalIPs...)
+	return params
 }
 
 // validate checks the recovery inputs shared by every replacement controller:
