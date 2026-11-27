@@ -50,6 +50,34 @@ model "Juju" {
       ssh_production_ben [type: entity, label: "Ben's workstation key"]
     }
 
+    // Offer: an application in the offering model offers chosen endpoints in
+    // an offer; a consuming model consumes the offer as a SAAS application,
+    // and applications there integrate with it. The application's endpoints
+    // are ports on its border. Generic names; the two abstraction boxes are
+    // models.
+    offer_offering_model [type: entity, label: "Offering model", abstracts: "model", padding: compact] {
+      offer_app [type: entity, label: "Application"] {
+        ports {
+          endpoint_a [label: "Endpoint A", side: right]
+          endpoint_b [label: "Endpoint B", side: right]
+          endpoint_c [label: "Endpoint C", side: right]
+        }
+      }
+      offer [type: entity, label: "Offer"]
+    }
+    offer_consuming_model [type: entity, label: "Consuming model", abstracts: "model", padding: compact] {
+      offer_saas     [type: entity, label: "SAAS application"]
+      offer_consumer [type: entity, label: "Application"]
+    }
+    // Removing an offer: the actor, and the controllers of the two models
+    // (they can be one). The person glyph says the admin is a user.
+    offer_admin          [type: person,        label: "Offering\nmodel's admin"]
+    offer_ctrl_offering  [type: juju-software, label: "Offering model's\ncontroller"]
+    offer_ctrl_consuming [type: juju-software, label: "Consuming model's\ncontroller"]
+    // Consuming an offer: a user of the consuming model consumes the
+    // offer through the same two controllers.
+    offer_consumer_user  [type: person,        label: "Consuming\nmodel's user"]
+
     // "The insight" shows Juju as one piece between the user and the
     // applications. "The topology" opens it into a client and a controller
     // and brings in the clouds and Charmhub.
@@ -118,6 +146,21 @@ model "Juju" {
     // The problem
     sre  -> bare_applications [type: control, label: "operates"]
 
+    // Offer: edges follow the order of the story, which is also the order of
+    // the offer operations: endpoints are offered, the offer is consumed, an
+    // application integrates; with the offering model on the left, every
+    // edge runs left to right, and each label reads "<source> is <label>
+    // <target>". One arrow per offered endpoint.
+    offer_app.endpoint_a -> offer          [type: control, label: "offered in"]
+    offer_app.endpoint_b -> offer          [type: control, label: "offered in"]
+    offer                -> offer_saas     [type: control, label: "consumed as"]
+    offer_saas           -> offer_consumer [type: control, label: "integrated with"]
+    offer_admin          -> client              [type: api]
+    client               -> offer_ctrl_offering [type: api]
+    offer_ctrl_consuming -> offer_ctrl_offering [type: stream]
+    offer_consumer_user  -> client               [type: api]
+    client               -> offer_ctrl_consuming [type: api]
+
     // The insight
     user         -> juju              [type: api,     label: "declares intent to"]
     juju         -> bare_applications [type: control, label: "operates"]
@@ -161,6 +204,27 @@ model "Juju" {
       ssh_machine_agent -> ssh_controller: call "open tunnel back to requesting node"
       ssh_machine_agent -> ssh_machine_server: call "connect to local SSH daemon"
       ssh_controller -> ssh_machine_server: call "log in over the returned tunnel"
+    }
+    // Removing an offer returns before the consuming model has cleaned up.
+    behaviour "remove-offer" {
+      offer_admin          -> client:               call "juju remove-offer"
+      client               -> offer_ctrl_offering:  call "remove the offer"
+      offer_ctrl_offering  -> offer_ctrl_offering:  self "delete the offer"
+      offer_ctrl_offering  -> client:               return "removed"
+      client               -> offer_admin:          return "done"
+      offer_ctrl_offering  -> offer_ctrl_consuming: async "watcher fires: offer terminated"
+      offer_ctrl_consuming -> offer_ctrl_consuming: self "remove the SAAS application"
+    }
+    // Consuming an offer: the offering controller gives the details and
+    // the permission; the consuming controller creates the SAAS application.
+    behaviour "consume" {
+      offer_consumer_user  -> client:               call "juju consume"
+      client               -> offer_ctrl_offering:  call "get the offer's details"
+      offer_ctrl_offering  -> client:               return "details and permission"
+      client               -> offer_ctrl_consuming: call "create the SAAS application"
+      offer_ctrl_consuming -> offer_ctrl_consuming: self "create it with status unknown"
+      offer_ctrl_consuming -> client:               return "created"
+      client               -> offer_consumer_user:  return "done"
     }
     behaviour "add-cloud" {
       user   -> client: call "juju add-cloud"
@@ -347,6 +411,27 @@ diagram "Storage instance and backing" from "Juju" {
     storage_volume align-middle storage_filesystem
   }
 }
+
+diagram "Offer across models" from "Juju" {
+  select {
+    nodes: offer_offering_model offer_consuming_model
+    edges: type control
+    sizing: natural
+  }
+  positions {
+    offer right-of offer_app gap: 80
+    offer align-middle offer_app
+    offer_consuming_model right-of offer_offering_model gap: 70
+    offer_saas align-middle offer
+    offer_consumer right-of offer_saas gap: 100
+    offer_consumer align-middle offer_saas
+  }
+  emphasize { focus [offer] }
+}
+
+sequence "Offer removal" from "Juju" { select { behaviour: "remove-offer" } }
+
+sequence "Consuming an offer" from "Juju" { select { behaviour: "consume" } }
 
 comparison "SSH key authorizations" from "Juju" {
   select {
