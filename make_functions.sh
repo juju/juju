@@ -103,6 +103,69 @@ elf_needed_sonames() {
     readelf -d "$1" | sed -n 's/.*Shared library: \[\([^]]*\)\]/\1/p'
 }
 
+# stage_operator_image_snap_payload stages the per-platform operator-image
+# payload (_build/<os>_<arch>/bin/jujud and _build/<os>_<arch>/lib/) from
+# the controller snap carried in the build payload, keeping the provenance
+# rule that the jujud binary and its bundled Dqlite shared libraries come
+# from the controller snap (built by snaps/jujud/snapcraft.yaml), never
+# from a source-built binary linked against host libraries. The snap
+# payload's lib/ tree carries the primed libdqlite, libuv and libsqlite3
+# soname links and real files; soname links are preserved as links so the
+# loader resolves them by soname the same way it does inside the snap.
+# Sonames the image base provides (see base_libs) are staged as they are
+# found - the completeness of the staged closure is verified separately by
+# require_operator_image_libs, which walks the NEEDED closure of the
+# staged binary and every staged library.
+stage_operator_image_snap_payload() {
+    platform="${1:-}"
+    snap_file="${2:-}"
+    os=$(echo "$platform" | cut -d/ -f1)
+    arch=$(echo "$platform" | cut -d/ -f2)
+    if [ ! -f "${snap_file}" ]; then
+        echo "operator image staging: no controller snap found at ${snap_file};" >&2
+        echo "expected the snap shipped in the build payload" >&2
+        exit 1
+    fi
+    platform_dir="${BUILD_DIR}/${os}_${arch}"
+    bin_dir="${platform_dir}/bin"
+    lib_dir=$(operator_image_lib_dir "$platform")
+    if ! command -v unsquashfs >/dev/null 2>&1; then
+        echo "operator image staging: unsquashfs (squashfs-tools) is required to extract the controller snap payload" >&2
+        exit 1
+    fi
+    tmp_root=$(mktemp -d)
+    cleanup() {
+        rm -rf "${tmp_root}"
+    }
+    trap cleanup EXIT
+    unsquashfs -no-progress -d "${tmp_root}/root" "${snap_file}" 'bin/jujud' 'lib/*' >/dev/null
+    if [ ! -f "${tmp_root}/root/bin/jujud" ]; then
+        echo "operator image staging: the controller snap payload does not carry bin/jujud" >&2
+        exit 1
+    fi
+    mkdir -p "${bin_dir}"
+    rm -rf "${lib_dir}"
+    mkdir -p "${lib_dir}"
+    cp "${tmp_root}/root/bin/jujud" "${bin_dir}/jujud"
+    staged=0
+    while IFS= read -r lib_src; do
+        real_src=$(readlink -f "${lib_src}")
+        real_name=$(basename "${real_src}")
+        soname=$(basename "${lib_src}")
+        cp -L "${real_src}" "${lib_dir}/${real_name}"
+        if [ "${soname}" != "${real_name}" ]; then
+            ln -sf "${real_name}" "${lib_dir}/${soname}"
+        fi
+        staged=$((staged + 1))
+    done < <(find "${tmp_root}/root/lib" \( -type f -o -type l \) -name '*.so*' 2>/dev/null)
+    if [ "${staged}" -eq 0 ]; then
+        echo "operator image staging: the controller snap payload carries no shared libraries;" >&2
+        echo "the juju-dynamic-image-layout contract requires the snap's bundled Dqlite closure" >&2
+        exit 1
+    fi
+    echo "operator image staging: staged ${bin_dir}/jujud and ${staged} libraries from ${snap_file}"
+}
+
 # require_operator_image_libs checks that the runtime libraries jujud needs
 # are already present in the build payload's lib/ directory. The Docker
 # image path consumes a payload produced outside this Makefile (the QA
@@ -165,6 +228,28 @@ $(elf_needed_sonames "${lib_dir}/${soname}")"
     fi
 }
 
+# ensure_operator_image_payload completes the per-platform build payload
+# when the QA payload unpack delivers binaries and the controller snap but
+# no library closure: the jujud binary and its bundled libraries are then
+# staged from the shipped snap (bin/jujud_*.snap). A payload that already
+# carries the closure is left untouched.
+ensure_operator_image_payload() {
+    platform="${1:-}"
+    lib_dir=$(operator_image_lib_dir "$platform")
+    if [ -d "${lib_dir}" ]; then
+        return
+    fi
+    os=$(echo "$platform" | cut -d/ -f1)
+    arch=$(echo "$platform" | cut -d/ -f2)
+    platform_dir="${BUILD_DIR}/${os}_${arch}"
+    snap_file=$(find "${platform_dir}/bin" -maxdepth 1 -type f \
+        -name 'jujud_*.snap' -print -quit 2>/dev/null || true)
+    if [ -z "${snap_file}" ]; then
+        return
+    fi
+    stage_operator_image_snap_payload "${platform}" "${snap_file}"
+}
+
 
 # build_push_operator_image is responsible for doing the heavy lifting when it
 # comes time to build the Juju oci operator image. This function can also build
@@ -175,9 +260,10 @@ $(elf_needed_sonames "${lib_dir}/${soname}")"
 # - $2 true or false value on if the resultant image(s) should be pushed to the
 #   registry
 #
-# The jujud binary and its runtime library closure are never built or staged
-# here: they are a pre-staged input delivered by the QA payload unpack or the
-# release snap extraction, verified by require_operator_image_libs.
+# The jujud binary and its runtime library closure are never built here:
+# they are a pre-staged input delivered by the QA payload unpack or the
+# release snap extraction, completed from the shipped controller snap when
+# the closure is missing, and verified by require_operator_image_libs.
 build_push_operator_image() {
     build_multi_osarch=${1-""}
     if [[ -z "$build_multi_osarch" ]]; then
@@ -208,8 +294,10 @@ build_push_operator_image() {
     # Verify the staged jujud payload for every image platform, per the
     # dynamic-image-layout contract in caas/Dockerfile. The payload is
     # delivered pre-staged by the QA payload unpack or the release snap
-    # extraction; the Docker image path never builds or stages it here.
+    # extraction, or completed from the controller snap shipped in the
+    # payload; require_operator_image_libs verifies it either way.
     for platform in $build_multi_osarch; do
+        ensure_operator_image_payload "${platform}"
         require_operator_image_libs "${platform}"
     done
 
