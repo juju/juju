@@ -1182,6 +1182,11 @@ func (s *bootstrapSuite) TestBootstrapRecoveryK8s(c *tc.C) {
 	c.Check(env.podConfig.Bootstrap.ControllerAgentInfo.SystemIdentity, tc.Equals, recoverySystemIdentity)
 	c.Check(env.podConfig.Bootstrap.RecoveryArchivePath, tc.Equals, recoveryArchivePath)
 	c.Check(env.podConfig.Bootstrap.RecoveryArchiveSHA256, tc.Equals, recoveryArchiveSHA256)
+	// The archived controller Service bootstrap configuration reaches the
+	// pod configuration the provider finaliser consumes.
+	c.Check(env.podConfig.Bootstrap.ControllerServiceType, tc.Equals, "external")
+	c.Check(env.podConfig.Bootstrap.ControllerExternalName, tc.Equals, "controller.example.com")
+	c.Check(env.podConfig.Bootstrap.ControllerExternalIPs, tc.DeepEquals, []string{"1.2.3.4", "5.6.7.8"})
 }
 
 func (s *bootstrapSuite) TestBootstrapRecoveryK8sAgentWaitFailure(c *tc.C) {
@@ -1427,6 +1432,9 @@ func recoveryK8sParams(
 			ArchivePath:    recoveryArchivePath,
 			ArchiveSHA256:  recoveryArchiveSHA256,
 		},
+		ControllerServiceType:  "external",
+		ControllerExternalName: "controller.example.com",
+		ControllerExternalIPs:  []string{"1.2.3.4", "5.6.7.8"},
 	}
 }
 
