@@ -133,6 +133,15 @@ model "Juju" {
     bare_applications [type: external, label: "Applications", deployed: true,
                        collective: bare_node]
 
+    database_app [type: entity, label: "Application: database"] {
+      principal_a [type: unit, label: "Unit: database/0"]
+      principal_b [type: unit, label: "Unit: database/1"]
+    }
+
+    // The subordinate view pairs these same units by principal, not by host or number.
+    subordinate_a [type: unit, label: "Subordinate unit\nmonitor/5"]
+    subordinate_b [type: unit, label: "Subordinate unit\nmonitor/9"]
+
     // Two unit agents, for integration.
     agent_foo [type: juju-software, label: "Unit agent\n(foo/0)"]
     agent_bar [type: juju-software, label: "Unit agent\n(bar/0)"]
@@ -190,6 +199,9 @@ model "Juju" {
     drain_worker -> controller [type: api, label: "tracks revision locations"]
     drain_worker -> old_store [type: api, label: "reads old values"]
     drain_worker -> new_store [type: api, label: "writes moved values"]
+    principal_a -> subordinate_a [type: control, label: "has"]
+    principal_b -> subordinate_b [type: control, label: "has"]
+
     // The problem
     sre  -> bare_applications [type: control, label: "operates"]
 
@@ -298,6 +310,15 @@ model "Juju" {
       drain_worker -> new_store: call "save value"
       drain_worker -> controller: call "record new location"
       drain_worker -> old_store: call "attempt cleanup"
+    }
+
+    behaviour "ordinary unit removal" {
+      client -> controller: call "remove named unit"
+      controller -> controller: self "mark dying; schedule removal"
+      controller -> client: return "request accepted"
+      unit_agent -> controller: call "observe dying unit"
+      unit_agent -> unit_agent: self "finish departure and shutdown hooks"
+      controller -> controller: self "check cleanup; delete unit record"
     }
     behaviour "add-cloud" {
       user   -> client: call "juju add-cloud"
@@ -634,4 +655,35 @@ diagram "Secret backend selection" from "Juju" {
 
 sequence "Moving a secret revision" from "Juju" {
   select { behaviour: "move revision" }
+}
+
+diagram "Named units of an application" from "Juju" {
+  select { nodes: database_app }
+  positions { database_app direction: right }
+  emphasize { focus [principal_a principal_b] }
+}
+
+comparison "Unit and principal on a machine" from "Juju" {
+  select {
+    nodes: principal_a principal_b subordinate_a subordinate_b
+    edges: type control
+    routing: orthogonal
+  }
+  positions {
+    principal_b below principal_a gap: 25
+    principal_b align-centre principal_a
+    subordinate_a right-of principal_a gap: 80
+    subordinate_a align-middle principal_a
+    subordinate_b right-of principal_b gap: 80
+    subordinate_b align-middle principal_b
+  }
+  annotations {
+    box [nodes: "principal_a principal_b subordinate_a subordinate_b",
+         label: "One machine", style: "solid", color: "#E95420", padding: 24]
+  }
+  emphasize { focus [principal_a principal_b subordinate_a subordinate_b] }
+}
+
+sequence "Ordinary unit removal" from "Juju" {
+  select { behaviour: "ordinary unit removal" }
 }

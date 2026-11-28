@@ -82,9 +82,15 @@ application, or unit names.
 
     juju status [<selector> [...]]
 
-When selectors are present, filter the report to exclude entities that do not
-match.
+A unit match can include its principal, subordinates and host. An asterisk
+marks a reported leader; absence of a mark need not mean there is no leader.
+Subordinates appear under their principal. Unit rows on machine models show the
+machine and public address; Kubernetes unit rows show the unit address.
 
+Status is a snapshot. An empty match is not a readiness result. For a principal
+in JSON, locate the unit by name in its application's units map and compare
+workload-status.current with juju-status.current. Subordinate records are under
+the principal's subordinates map.
 
 ### Altering the output format
 
@@ -102,6 +108,9 @@ the counts of applications, units, and machines by status code.
 - ` + "`--format=json`" + `, ` + "`--format=yaml`" + `:
 Provides information in a ` + "`JSON`" + ` or ` + "`YAML`" + ` format for programmatic use.
 
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/status/
 `
 
 const usageExamples = `

@@ -28,7 +28,7 @@ A **unit secret** is a {ref}`charm secret <charm-secret>` created by a unit and 
 (application-secret)=
 #### Application secret
 
-An **application secret** is a {ref}`charm secret <charm-secret>` created by the leader unit and (because the leader unit does not have a fixed identity) owned by the application (i.e., when the leader unit changes, the secret is owned by the new leader).
+An application secret is a {ref}`charm secret <charm-secret>` created on behalf of the application by its leader. The application remains the owner when leadership moves to another unit.
 
 (user-secret)=
 ### User secret
@@ -136,3 +136,24 @@ The **only hook** a user-secret observer receives is `secret-changed`. There is 
 
 > See also: {ref}`hook-secret-changed`, {ref}`manage-secrets`, {ref}`Juju CLI | add-secret <command-juju-add-secret>`, {ref}`Juju CLI | grant-secret <command-juju-grant-secret>`, {ref}`Juju CLI | config <command-juju-config>`, {ref}`Juju CLI | update-secret <command-juju-update-secret>`
 
+(listing-secrets-by-owner)=
+## Listing secrets by owner
+
+```{ibnote}
+See also: {ref}`Juju CLI | List secrets owned by a unit <list-secrets-owned-by-a-unit>`
+```
+
+A unit-owner query selects secrets owned by that particular unit. It excludes application-owned secrets and secrets merely granted to the unit. Listing ownership does not require reading the contents.
+
+**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>` to list metadata.
+
+(removing-unit-owned-secrets)=
+## Removing unit-owned secrets
+
+```{ibnote}
+See also: {ref}`Juju CLI | Check whether a unit has gone <check-whether-a-unit-has-gone>`
+```
+
+When Juju {ref}`deletes the owner unit <deleting-a-unit>`, it removes that unit's secret metadata. It deletes internally stored content; for external backends it attempts content deletion and logs failures. Metadata disappearance therefore does not prove erasure at an external backend. Application-owned secrets do not belong to the retiring unit.
+
+**Who can do this:** The controller.

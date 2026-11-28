@@ -26,6 +26,37 @@ From the point of view of an end user, this is absolutely true, with one small c
 
 When you deploy an {ref}`application <application>` on a machine, there is usually one {ref}`unit <unit>` per machine. However, it is usually possible to optimise resources by deploying multiple units of the same or of different applications to the same machine.
 
+(placing-a-unit-on-a-machine)=
+## Placing a unit on a machine
+
+```{ibnote}
+See also: {ref}`Juju CLI | Add a unit <add-a-unit>`
+```
+
+Without a placement Juju creates a new machine. For an existing machine it checks the placement against the constraints. A container directive creates a child on the specified or newly provisioned parent; a provider directive selects where to provision a new machine. The {ref}`unit addition <adding-machine-units>` determines which directive belongs to each unit.
+
+**Who can do this:** The controller, as part of an accepted machine-unit placement.
+
+(machine-status-details)=
+## Machine status details
+
+```{ibnote}
+See also: {ref}`Juju CLI | Investigate a waiting unit <investigate-a-waiting-unit>`
+```
+
+A machine's instance status describes provisioning; its machine-agent status describes the agent. Details can include separate messages and a provider instance ID. A nested machine has its own status and is listed under its parent. A unit's {ref}`initial waiting message <initial-unit-status>` does not identify which machine component is delayed.
+
+(machine-retirement-after-unit-removal)=
+## Machine retirement after unit removal
+
+```{ibnote}
+See also: {ref}`Juju CLI | Remove a unit <remove-a-unit>`
+```
+
+When {ref}`unit removal is scheduled <scheduling-unit-removal>`, Juju can mark the machine and its cloud instance dying and schedule machine removal. A remaining live unit or a child machine prevents that cascade. Marking the instance dying is not confirmation that the provider has removed it.
+
+**Who can do this:** The controller.
+
 (machines-and-system-containers)=
 ## Machines and system (LXD) containers
 
