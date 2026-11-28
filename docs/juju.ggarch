@@ -147,6 +147,12 @@ model "Juju" {
     // The storage provider and the cloud are left out of this figure on purpose:
     // the cloud badge says the entities have incarnations on a cloud's resources,
     // and a provider is cloud-side or machine-side, so the text says which.
+    saved_account [type: record, label: "Saved account"]
+    controller_user [type: entity, label: "User"]
+    inviter [type: person, label: "Administrator\nwith Juju CLI"]
+    invitee [type: person, label: "Invited user\nwith Juju CLI"]
+    grant_admin_model [type: entity, label: "Staging model"]
+    grant_read_model [type: entity, label: "Production model"]
   }
 
   edges {
@@ -154,6 +160,12 @@ model "Juju" {
     storage_attachment -> storage_instance   [type: control, label: "connects to"]
     storage_instance   -> storage_filesystem [type: control, label: "provides"]
     storage_filesystem -> storage_volume     [type: control, label: "built on"]
+    saved_account -> controller_user [type: control, label: "identifies"]
+    controller_user -> grant_admin_model [type: control, label: "holds admin on"]
+    controller_user -> grant_read_model [type: control, label: "holds read on"]
+    inviter -> controller [type: api]
+    inviter -> invitee [type: control]
+    invitee -> controller [type: api]
 
     // The problem
     sre  -> bare_applications [type: control, label: "operates"]
@@ -242,6 +254,15 @@ model "Juju" {
       offer_ctrl_consuming -> offer_ctrl_consuming: self "create it with status unknown"
       offer_ctrl_consuming -> client:               return "created"
       client               -> offer_consumer_user:  return "done"
+    }
+    behaviour "user-registration" {
+      inviter -> controller: call "add local user"
+      controller -> inviter: return "activation key"
+      inviter -> invitee: async "hand over invitation privately"
+      invitee -> controller: call "register with new password"
+      controller -> controller: self "consume activation key"
+      controller -> invitee: return "registration accepted"
+      invitee -> invitee: self "save account on client"
     }
     behaviour "add-cloud" {
       user   -> client: call "juju add-cloud"
@@ -531,5 +552,33 @@ diagram "Storage pool in a deployment" from "Juju" {
          label-position: inside-top, style: "solid", color: "quiet",
          label-color: "text", label-style: "italic", padding: 18,
          padding-top: 14, padding-left: 34, padding-right: 178]
+  }
+}
+
+diagram "user-account" from "Juju" {
+  select { nodes: saved_account controller_user
+           edges: type control
+           zoom: 1.35 }
+  positions { saved_account left-of controller_user gap: 140
+              saved_account align-middle controller_user }
+  annotations {
+    box [nodes: "saved_account", label: "Juju client", style: solid, padding: 20,
+         label-style: italic, label-color: text]
+    box [nodes: "controller_user", label: "Controller", style: solid, padding: 20,
+         label-style: italic, label-color: text]
+  }
+  emphasize { focus [controller_user] }
+}
+
+sequence "user-registration" from "Juju" { select { behaviour: "user-registration" } }
+
+diagram "user-grants" from "Juju" {
+  select { nodes: controller_user grant_admin_model grant_read_model
+           edges: type control
+           routing: orthogonal
+           zoom: 1.35 }
+  positions {
+    fan [grant_admin_model grant_read_model] right-of controller_user gap: 146
+    grant_admin_model same-width grant_read_model
   }
 }
