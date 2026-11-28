@@ -42,7 +42,7 @@ A machine-scoped backing belongs to a particular machine. A model-scoped backing
 
 ## Storage pool
 
-A storage directive names a storage pool to say where an application's storage comes from. For what a pool is, and what Juju accepts and refuses when pools are created, updated, removed and listed, see {ref}`storage-pool`.
+A storage directive can name a {ref}`storage pool <storage-pool>` to select the provider and attributes for the application's storage.
 
 (storage-provider)=
 (storage-providers)=
