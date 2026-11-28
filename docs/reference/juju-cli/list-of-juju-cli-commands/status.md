@@ -56,9 +56,15 @@ application, or unit names.
 
     juju status [<selector> [...]]
 
-When selectors are present, filter the report to exclude entities that do not
-match.
+A unit match can include its principal, subordinates and host. An asterisk
+marks a reported leader; absence of a mark need not mean there is no leader.
+Subordinates appear under their principal. Unit rows on machine models show the
+machine and public address; Kubernetes unit rows show the unit address.
 
+Status is a snapshot. An empty match is not a readiness result. For a principal
+in JSON, locate the unit by name in its application's units map and compare
+workload-status.current with juju-status.current. Subordinate records are under
+the principal's subordinates map.
 
 ### Altering the output format
 
@@ -80,3 +86,7 @@ The relations table has no relation ID column. Application selectors can
 match more than one pair. In JSON and YAML, look under each application for
 endpoint lists, not a top-level relations table. For offer connections in
 the offering model, use `juju offers`.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/status/

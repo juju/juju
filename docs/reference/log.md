@@ -11,7 +11,7 @@ myst:
 See also: {ref}`manage-logs`
 ```
 
-A **log** is a computer-generated record about entities, activities, usage patterns, etc., within a system. In Juju, logs are produced by {ref}`jujuagentd` and keep track of machine and unit agents, models, controllers, etc.
+In Juju, a log is a record of events or activity, such as messages from a machine or unit agent or requests handled by a controller.
 
 ## Juju agent logs - machines
 
@@ -48,7 +48,10 @@ In a controller high availability scenario, `logsink.log` is not guaranteed to c
 (the-machine-lock-log-file)=
 ### The machine-lock log file
 
-The machine-lock log file (`machine-lock.log`) contains logs for the machine lock. The file is only written written after the lock has been released and its purpose is to give more visibility to who has been holding the machine lock.
+(machine-lock-log-timings)=
+#### Machine lock log timings
+
+A completed `machine-lock.log` entry gives the release time, the wait from request to acquisition and the hold from acquisition to release. Durations are rounded to seconds. For a hook operation that takes the lock, the interval spans preparation, execution and any commit; hold time is not charm-handler runtime.
 
 The machine lock is a file lock that synchronises hook execution on Juju machines. (A machine will only ever run one {ref}`hook <hook>` at a time.) The lock is used to serialize a number of activities of the agents on the machines started by Juju, as follows:
 
