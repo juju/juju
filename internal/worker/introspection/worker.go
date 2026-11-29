@@ -33,6 +33,11 @@ var logger = internallogger.GetLogger("juju.worker.introspection")
 // teardown) must never wedge the introspection handler or the engine loop.
 const ReportTimeout = 60 * time.Second
 
+// MaxReportTimeout caps the ?timeout= a caller may ask for, so a consumer of
+// the endpoint can't hold a report (and the single report slot) open
+// indefinitely.
+const MaxReportTimeout = 5 * time.Minute
+
 // DependencyEngine provides insight into the running dependency engine of the
 // agent.
 type DependencyEngine interface {
@@ -228,6 +233,10 @@ func (h depengineHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if d <= 0 {
 			http.Error(w, fmt.Sprintf("invalid timeout %q: must be positive", v), http.StatusBadRequest)
+			return
+		}
+		if d > MaxReportTimeout {
+			http.Error(w, fmt.Sprintf("invalid timeout %q: must not exceed %s", v, MaxReportTimeout), http.StatusBadRequest)
 			return
 		}
 		timeout = d

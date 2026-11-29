@@ -270,7 +270,7 @@ func (s *introspectionSuite) TestEngineReporterInvalidTimeout(c *tc.C) {
 	s.depEngine = &depEngine{}
 	s.startWorker(c)
 
-	for _, value := range []string{"soon", "0", "-5m"} {
+	for _, value := range []string{"soon", "0", "-5m", "5m1s", "1h"} {
 		response := s.call(c, "/depengine?timeout="+value)
 		c.Assert(response.StatusCode, tc.Equals, http.StatusBadRequest)
 		s.assertBodyContains(c, response, fmt.Sprintf("invalid timeout %q", value))
