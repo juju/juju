@@ -2291,6 +2291,173 @@ func (s *BootstrapSuite) TestBootstrapWithLocalControllerCharm(c *tc.C) {
 	c.Assert(gotArgs.ControllerCharmPath, tc.DeepEquals, controllerCharmPath)
 }
 
+// testLoginTokenRefreshURLConfig is the --config value required alongside
+// controller-qualifier.
+const testLoginTokenRefreshURLConfig = "login-token-refresh-url=https://jimm.example.com/.well-known/jwks.json"
+
+// testControllerQualifierConfig sets a qualifier that deliberately differs
+// from the "devcontroller" controller name used in these tests, to show the
+// qualifier is taken from config rather than the controller name.
+const testControllerQualifierConfig = "controller-qualifier=prod7"
+
+func (s *BootstrapSuite) TestBootstrapControllerQualifierParams(c *tc.C) {
+	var (
+		gotArgs             bootstrap.BootstrapParams
+		gotControllerModel  *jujuclient.ModelDetails
+		gotControllerModelE error
+	)
+	bootstrapFuncs := &fakeBootstrapFuncs{
+		bootstrapF: func(_ environs.BootstrapContext, _ environs.BootstrapEnviron, args bootstrap.BootstrapParams) error {
+			gotArgs = args
+			// The client store is written by prepare, before bootstrap.
+			gotControllerModel, gotControllerModelE = s.store.ModelByName(
+				"devcontroller", "prod7@jaas/controller",
+			)
+			return errors.New("test error")
+		},
+	}
+	s.PatchValue(&getBootstrapFuncs, func() BootstrapInterface {
+		return bootstrapFuncs
+	})
+
+	_, err := cmdtesting.RunCommand(c, s.newBootstrapCommand(),
+		"dummy", "devcontroller",
+		"--config", testControllerQualifierConfig,
+		"--config", testLoginTokenRefreshURLConfig,
+	)
+	c.Assert(err, tc.Equals, cmd.ErrSilent)
+	c.Check(gotArgs.ControllerModelQualifier, tc.Equals, model.Qualifier("prod7@jaas"))
+	c.Assert(gotControllerModelE, tc.ErrorIsNil)
+	c.Check(utils.IsValidUUIDString(gotControllerModel.ModelUUID), tc.IsTrue)
+}
+
+func (s *BootstrapSuite) TestBootstrapNoControllerQualifierParams(c *tc.C) {
+	var (
+		gotArgs             bootstrap.BootstrapParams
+		gotControllerModelE error
+	)
+	bootstrapFuncs := &fakeBootstrapFuncs{
+		bootstrapF: func(_ environs.BootstrapContext, _ environs.BootstrapEnviron, args bootstrap.BootstrapParams) error {
+			gotArgs = args
+			_, gotControllerModelE = s.store.ModelByName(
+				"devcontroller", "admin/controller",
+			)
+			return errors.New("test error")
+		},
+	}
+	s.PatchValue(&getBootstrapFuncs, func() BootstrapInterface {
+		return bootstrapFuncs
+	})
+
+	_, err := cmdtesting.RunCommand(c, s.newBootstrapCommand(),
+		"dummy", "devcontroller",
+	)
+	c.Assert(err, tc.Equals, cmd.ErrSilent)
+	c.Check(gotArgs.ControllerModelQualifier, tc.Equals, model.Qualifier(""))
+	c.Check(gotControllerModelE, tc.ErrorIsNil)
+}
+
+func (s *BootstrapSuite) TestBootstrapControllerQualifierInvalid(c *tc.C) {
+	// "a@jaas" is not a valid qualifier, as a qualifier's name part must be
+	// at least two characters.
+	_, err := cmdtesting.RunCommand(c, s.newBootstrapCommand(),
+		"dummy", "devcontroller",
+		"--config", "controller-qualifier=a",
+		"--config", testLoginTokenRefreshURLConfig,
+	)
+	c.Assert(err, tc.ErrorIs, errors.NotValid)
+	c.Check(err, tc.ErrorMatches, `.*controller-qualifier "a": "a@jaas" is not a valid model qualifier`)
+}
+
+func (s *BootstrapSuite) TestBootstrapControllerQualifierWithDomain(c *tc.C) {
+	// The @jaas domain is appended automatically, so supplying a domain is
+	// rejected rather than producing "prod7@jaas@jaas".
+	_, err := cmdtesting.RunCommand(c, s.newBootstrapCommand(),
+		"dummy", "devcontroller",
+		"--config", "controller-qualifier=prod7@jaas",
+		"--config", testLoginTokenRefreshURLConfig,
+	)
+	c.Assert(err, tc.ErrorIs, errors.NotValid)
+	c.Check(err, tc.ErrorMatches, `.*controller-qualifier "prod7@jaas" must not include a domain, "@jaas" is appended automatically`)
+}
+
+func (s *BootstrapSuite) TestBootstrapControllerQualifierRequiresLoginTokenRefreshURL(c *tc.C) {
+	bootstrapFuncs := &fakeBootstrapFuncs{
+		bootstrapF: func(environs.BootstrapContext, environs.BootstrapEnviron, bootstrap.BootstrapParams) error {
+			c.Fatal("bootstrap must not be called")
+			return nil
+		},
+	}
+	s.PatchValue(&getBootstrapFuncs, func() BootstrapInterface {
+		return bootstrapFuncs
+	})
+
+	_, err := cmdtesting.RunCommand(c, s.newBootstrapCommand(),
+		"dummy", "devcontroller",
+		"--config", testControllerQualifierConfig,
+	)
+	c.Assert(err, tc.ErrorIs, errors.NotValid)
+	c.Check(err, tc.ErrorMatches, `"controller-qualifier" requires "login-token-refresh-url" to be set via --config`)
+
+	// Nothing is written to the client store.
+	_, err = s.store.ControllerByName("devcontroller")
+	c.Check(err, tc.ErrorIs, errors.NotFound)
+}
+
+func (s *BootstrapSuite) TestBootstrapControllerQualifier(c *tc.C) {
+	s.setupAutoUploadTest(c, "1.0.0", "jammy")
+
+	var (
+		gotModelName string
+		gotQualifier string
+	)
+	s.PatchValue(
+		&waitForAgentInitialisation,
+		func(_ environs.BootstrapContext,
+			mcb *modelcmd.ModelCommandBase,
+			_ bool,
+			_ string,
+			_ func(context.Context, *modelcmd.ModelCommandBase) error,
+		) error {
+			var err error
+			gotModelName, gotQualifier, err = mcb.ModelNameWithQualifier()
+			return err
+		},
+	)
+
+	opc, errc := runCommandWithDummyProvider(cmdtesting.Context(c), s.newBootstrapCommand(),
+		"dummy", "devcontroller",
+		"--config", "default-base=ubuntu@22.04",
+		"--config", testLoginTokenRefreshURLConfig,
+		"--config", testControllerQualifierConfig,
+	)
+	var err error
+	select {
+	case err = <-errc:
+	case <-c.Context().Done():
+		c.Fatal("timed out")
+	}
+	for range opc {
+	}
+	c.Assert(err, tc.ErrorIsNil)
+
+	// The model the bootstrap command waits on is the qualified controller
+	// model.
+	c.Check(gotModelName, tc.Equals, bootstrap.ControllerModelName)
+	c.Check(gotQualifier, tc.Equals, "prod7@jaas")
+
+	controllerModel, err := s.store.ModelByName("devcontroller", "prod7@jaas/controller")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(utils.IsValidUUIDString(controllerModel.ModelUUID), tc.IsTrue)
+
+	bootstrapConfig, err := s.store.BootstrapConfigForController("devcontroller")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(bootstrapConfig.ControllerModelUUID, tc.Equals, controllerModel.ModelUUID)
+
+	_, err = s.store.ModelByName("devcontroller", "admin/controller")
+	c.Check(err, tc.ErrorIs, errors.NotFound)
+}
+
 func (s *BootstrapSuite) TestBootstrapWithLocalControllerCharmFailsWithWrongCharm(c *tc.C) {
 	tmpDir := c.MkDir()
 	controllerCharmDir := testcharms.Repo.CharmDir("mysql")

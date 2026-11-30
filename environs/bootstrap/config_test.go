@@ -10,6 +10,7 @@ import (
 
 	"github.com/juju/tc"
 
+	"github.com/juju/juju/core/model"
 	"github.com/juju/juju/environs/bootstrap"
 	"github.com/juju/juju/internal/testhelpers"
 	"github.com/juju/juju/internal/testing"
@@ -71,6 +72,46 @@ func (*ConfigSuite) TestConfigValuesSpecified(c *tc.C) {
 			ControllerExternalName:  "externalName",
 			ControllerExternalIPs:   externalIps,
 		})
+	}
+}
+
+// TestControllerQualifier checks that controller-qualifier is a bootstrap
+// attribute and forms a "<value>@jaas" controller model qualifier.
+func (*ConfigSuite) TestControllerQualifier(c *tc.C) {
+	c.Check(bootstrap.IsBootstrapAttribute(bootstrap.ControllerQualifierKey), tc.IsTrue)
+
+	cfg, err := bootstrap.NewConfig(map[string]any{
+		bootstrap.ControllerQualifierKey: "prod7",
+		"ca-cert":                        testing.CACert,
+		"ca-private-key":                 testing.CAKey,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(cfg.ControllerQualifier, tc.Equals, "prod7")
+	c.Check(cfg.ControllerModelQualifier(), tc.Equals, model.Qualifier("prod7@jaas"))
+}
+
+// TestControllerQualifierUnset checks that no controller model qualifier is
+// set by default, so the admin user is used.
+func (*ConfigSuite) TestControllerQualifierUnset(c *tc.C) {
+	cfg, err := bootstrap.NewConfig(nil)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(cfg.ControllerQualifier, tc.Equals, "")
+	c.Check(cfg.ControllerModelQualifier(), tc.Equals, model.Qualifier(""))
+}
+
+// TestControllerQualifierInvalid checks that values which don't form a valid
+// qualifier, or which already include a domain, are rejected.
+func (s *ConfigSuite) TestControllerQualifierInvalid(c *tc.C) {
+	for value, expect := range map[string]string{
+		"a":          `controller-qualifier "a": "a@jaas" is not a valid model qualifier`,
+		"foo-":       `controller-qualifier "foo-": "foo-@jaas" is not a valid model qualifier`,
+		"prod7@jaas": `controller-qualifier "prod7@jaas" must not include a domain, "@jaas" is appended automatically`,
+	} {
+		s.testConfigError(c, map[string]any{
+			bootstrap.ControllerQualifierKey: value,
+			"ca-cert":                        testing.CACert,
+			"ca-private-key":                 testing.CAKey,
+		}, expect)
 	}
 }
 
