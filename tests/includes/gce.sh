@@ -37,15 +37,16 @@ gce_machine_type_available() {
 	region=${1}
 	machine_type=${2}
 
-	# machine-types list is an aggregated API: entries carry their zone as
-	# a full URL, so match on "zones/<region>-".
+	# --format="value(zone)" reports the zone bare ("<region>-<suffix>",
+	# one per line); some surfaces print the full URL instead, so match
+	# "<region>-" at line start or right after a "/" to accept both forms.
 	if ! zones=$(gcloud compute machine-types list \
 		--filter="name=${machine_type}" \
 		--format="value(zone)" 2>&1); then
 		echo "    | region ${region}: GCE API error listing machine types: ${zones}"
 		return 1
 	fi
-	if ! grep -q "zones/${region}-" <<<"${zones}"; then
+	if ! grep -Eq "(^|/)${region}-" <<<"${zones}"; then
 		echo "    | region ${region}: machine type ${machine_type} is not offered in any zone"
 		return 1
 	fi

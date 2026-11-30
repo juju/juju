@@ -104,6 +104,7 @@ FAKE_GCLOUD
 	local scenarios="
 region_down
 machine_type_missing
+machine_type_bare_zone_name
 quota_insufficient
 quota_metric_missing
 quota_boundary_raw_fraction
@@ -216,6 +217,18 @@ __gce_harness_run_scenario() {
 		touch "${GCE_FAKE_DIR}/machine-types/${mt}"
 		for z in "$@"; do
 			printf 'https://www.googleapis.com/compute/v1/projects/fake-project/zones/%s\n' "${z}" >>"${GCE_FAKE_DIR}/machine-types/${mt}"
+		done
+	}
+
+	# Same as fixture_machine_type, but the zones served bare
+	# ("<region>-<suffix>", one per line), the way the real
+	# `--format="value(zone)"` reports them.
+	fixture_machine_type_bare() { # <machine type> <zone>... (appends zones)
+		local mt=$1 z
+		shift
+		touch "${GCE_FAKE_DIR}/machine-types/${mt}"
+		for z in "$@"; do
+			printf '%s\n' "${z}" >>"${GCE_FAKE_DIR}/machine-types/${mt}"
 		done
 	}
 
@@ -399,6 +412,18 @@ __gce_harness_run_scenario() {
 		assert_eq "${SELECT_RC}" 0 "select rc"
 		assert_eq "${BOOTSTRAP_REGION}" us-east4 "selected region"
 		assert_file_contains "${GCE_SCENARIO_DIR}/select.out" "region us-east1: machine type g2-standard-4 is not offered in any zone" "machine type reason"
+	}
+
+	# The real --format="value(zone)" serves bare zone names, not URLs:
+	# a region whose machine types are reported bare must be selectable.
+	gcefb_scenario_machine_type_bare_zone_name() {
+		set_default_requirements
+		fixture_region_status us-east1 UP
+		fixture_machine_type_bare g2-standard-4 us-east1-b
+		fixture_region_quotas us-east1 "CPUS 24 10" "NVIDIA_L4_GPUS 2 1" "IN_USE_ADDRESSES 8 2"
+		run_select
+		assert_eq "${SELECT_RC}" 0 "select rc"
+		assert_eq "${BOOTSTRAP_REGION}" us-east1 "selected region"
 	}
 
 	gcefb_scenario_quota_insufficient() {
