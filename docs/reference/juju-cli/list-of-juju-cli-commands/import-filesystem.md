@@ -36,7 +36,7 @@ its own stale Juju-managed PersistentVolumeClaim for the pgdata storage name:
 
 ## Details
 
-Adopt an existing filesystem into this model. Supply the name of an existing
+Import an existing filesystem into this model. Supply the name of an existing
 storage pool, the filesystem's provider ID (or its backing volume's provider
 ID), and a filesystem storage name accepted by the intended charm. Import
 reports a new, detached Juju instance ID. It does not copy data or attach it.

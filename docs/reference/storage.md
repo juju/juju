@@ -15,7 +15,7 @@ See also: {ref}`Juju CLI | Manage storage <manage-storage>`
 :file: ../juju.ggarch
 :view: Storage instance and backing
 :alt: In this example a unit uses an attachment to connect to the highlighted storage instance. That instance provides a filesystem built on a volume. This is one common shape; other storage has a volume with no filesystem, or a filesystem with no volume.
-:caption: A storage instance can remain in the model after a unit stops using it. Here the unit uses an attachment to access a filesystem backed by a volume. Detaching the unit ends its access to that filesystem. Other shapes exist: block storage with no filesystem, and filesystems with no volume (`rootfs` and `tmpfs`).
+:caption: A storage instance can remain in the model after a unit stops using it. Here the unit uses an attachment to access a filesystem backed by a volume. Detaching the unit ends its access to that filesystem. Other shapes exist: block storage with no filesystem, and filesystems with no volume (all Kubernetes storage, and `rootfs` and `tmpfs` on machines).
 ```
 
 In Juju, **storage** is a [block device](https://docs.openstack.org/doc-contrib-guide/common/glossary.html#term-block-device) or [filesystem](https://en.wikipedia.org/wiki/File_system) that a {ref}`charm <charm>` requests for a {ref}`unit <unit>` to use. Juju tracks each allocation as a **storage instance** in the {ref}`model <model>`. A unit uses the instance through an {ref}`attachment <storage-ownership-and-attachments>`. When the attachment ends, the instance can remain in the model.
@@ -72,17 +72,14 @@ A **storage provider** supplies backing for storage instances. Machine clouds ha
 
 The {ref}`reference for each supported cloud <list-of-supported-clouds>` identifies its storage providers. For example, the {ref}`EBS provider <storage-provider-ebs>` supplies volumes on AWS.
 
-(loop-storage-provider)=
 #### `loop` storage provider
 
 On machines, `loop` supplies a block device backed by a file on that machine using a [loop device](https://en.wikipedia.org/wiki/Loop_device).
 
-(rootfs-storage-provider)=
 #### `rootfs` storage provider
 
 On machines, `rootfs` supplies a directory on the machine's [root filesystem](https://www.kernel.org/doc/Documentation/filesystems/ramfs-rootfs-initramfs.txt). The directory remains after Juju removes its filesystem record. Data in the directory can still be lost with the machine.
 
-(tmpfs-storage-provider)=
 #### `tmpfs` storage provider
 
 On machines, `tmpfs` supplies a [temporary filesystem](https://en.wikipedia.org/wiki/Tmpfs). Its contents are lost on unmount.

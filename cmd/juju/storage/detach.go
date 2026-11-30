@@ -37,10 +37,10 @@ func NewDetachStorageCommand(new NewEntityDetacherCloserFunc) cmd.Command {
 
 const (
 	detachStorageCommandDoc = `
-Detach each specified instance from all units using it. This command
+Detach each specified storage from all units using it. This command
 supports machine models only; it refuses to run on a Kubernetes model.
 Supply Juju storage IDs from juju storage. Stop workload use first. The
-instance stays in the model after detaching, keeping its storage ID;
+storage stays in the model after detaching, keeping its storage ID;
 reattach, remove or release it separately. If the request fails, inspect
 each instance with show-storage to find which units still have attachments
 before retrying.
