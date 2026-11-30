@@ -248,8 +248,9 @@ func (r *applicationRunner) handleEvent(ctx context.Context, eventName string) e
 		r.config.Logger.Errorf(
 			ctx, "executing scriptlet event %q for application %q: %v", event.Name, r.config.ApplicationUUID, err)
 		if err := r.setStatus(ctx, corestatus.Blocked, err.Error()); err != nil {
-			// The caller wraps this with the event name and application UUID.
-			return internalerrors.Errorf("setting blocked status: %w", err)
+			r.config.Logger.Errorf(
+				ctx, "setting blocked status for application %q event %q: %v",
+				r.config.ApplicationUUID, event.Name, err)
 		}
 		return nil
 	}
@@ -257,22 +258,29 @@ func (r *applicationRunner) handleEvent(ctx context.Context, eventName string) e
 		r.config.Logger.Infof(
 			ctx, "scriptlet application %q event %q intent: %s", r.config.ApplicationUUID, event.Name, intent.Type)
 	}
-	return r.applyIntents(ctx, intents)
+	if err := r.applyIntents(ctx, intents); err != nil {
+		r.config.Logger.Errorf(
+			ctx, "applying intents for application %q event %q: %v",
+			r.config.ApplicationUUID, event.Name, err)
+	}
+	return nil
 }
 
-// applyIntents applies the given intents, logging and skipping unknown types.
+// applyIntents applies the given intents, logging and skipping unknown
+// types. It returns the errors of any intents that failed to apply.
 func (r *applicationRunner) applyIntents(ctx context.Context, intents []scriptlet.Intent) error {
+	var errs []error
 	for _, intent := range intents {
 		switch intent.Type {
 		case scriptlet.IntentSetStatus:
 			if err := r.applySetStatusIntent(ctx, intent); err != nil {
-				return internalerrors.Errorf("applying intent %q: %w", intent.Type, err)
+				errs = append(errs, internalerrors.Errorf("applying intent %q: %w", intent.Type, err))
 			}
 		default:
 			r.config.Logger.Warningf(ctx, "ignoring unknown intent type %q", intent.Type)
 		}
 	}
-	return nil
+	return internalerrors.Join(errs...)
 }
 
 // applySetStatusIntent applies the given set-status intent.

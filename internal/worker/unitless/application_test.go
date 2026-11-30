@@ -727,27 +727,27 @@ func (s *applicationRunnerSuite) TestUnexpectedCancellationSetsBlockedStatus(c *
 	fixture.assertWatchersStopped(c)
 }
 
-func (s *applicationRunnerSuite) TestExecutorErrorStatusSetFailureStopsRunner(c *tc.C) {
+func (s *applicationRunnerSuite) TestExecutorErrorStatusSetFailureContinues(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
 
 	fixture := s.expectRunningApplication(c)
 	fixture.executor.err = errors.New("oh no")
-	statusErr := errors.New("status oh no")
+	expectedErr := errors.New("status oh no")
 	s.statusService.EXPECT().SetApplicationStatusByUUID(gomock.Any(), s.application.UUID, gomock.Any()).
-		Return(statusErr)
+		Return(expectedErr)
 
 	event := domainunitless.Event{Name: "config_changed"}
 	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
 	runner := s.startRunner(c)
-	defer workertest.DirtyKill(c, runner)
+	defer workertest.CleanKill(c, runner)
 
 	waitFor(c, fixture.executorConfigs)
 
 	fixture.eventChanges <- []string{event.Name.String()}
-	err := runner.Wait()
-	c.Assert(err, tc.ErrorIs, statusErr)
-	c.Check(err, tc.ErrorMatches, `handling scriptlet event "config_changed" for application .*: setting blocked status: status oh no`)
+	s.logger.waitFor(c, "setting blocked status")
+
+	workertest.CleanKill(c, runner)
 	fixture.assertWatchersStopped(c)
 }
 
@@ -781,7 +781,7 @@ func (s *applicationRunnerSuite) TestUnknownIntentTypeIgnored(c *tc.C) {
 	fixture.assertWatchersStopped(c)
 }
 
-func (s *applicationRunnerSuite) TestSetStatusIntentFailureStopsRunner(c *tc.C) {
+func (s *applicationRunnerSuite) TestSetStatusIntentFailureContinues(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
 
@@ -789,21 +789,21 @@ func (s *applicationRunnerSuite) TestSetStatusIntentFailureStopsRunner(c *tc.C) 
 	fixture.executor.intents = []scriptlet.Intent{
 		{Type: scriptlet.IntentSetStatus, Args: map[string]any{"status": "invalid"}},
 	}
-	statusErr := errors.New("status oh no")
+	expectedErr := errors.New("status oh no")
 	s.statusService.EXPECT().SetApplicationStatusByUUID(gomock.Any(), s.application.UUID, gomock.Any()).
-		Return(statusErr)
+		Return(expectedErr)
 
 	event := domainunitless.Event{Name: "config_changed"}
 	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
 	runner := s.startRunner(c)
-	defer workertest.DirtyKill(c, runner)
+	defer workertest.CleanKill(c, runner)
 
 	waitFor(c, fixture.executorConfigs)
 
 	fixture.eventChanges <- []string{event.Name.String()}
-	err := runner.Wait()
-	c.Assert(err, tc.ErrorIs, statusErr)
-	c.Check(err, tc.ErrorMatches, `handling scriptlet event "config_changed" for application .*: applying intent "set-status": status oh no`)
+	s.logger.waitFor(c, "applying intent")
+
+	workertest.CleanKill(c, runner)
 	fixture.assertWatchersStopped(c)
 }
 
