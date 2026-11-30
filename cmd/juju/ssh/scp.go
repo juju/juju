@@ -5,6 +5,7 @@ package ssh
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/juju/errors"
 	"github.com/juju/gnuflag"
@@ -52,15 +53,7 @@ client does not switch automatically. A machine copy then uses ordinary SSH,
 where ` + "`user@target:path`" + ` can select a different account. A Kubernetes copy
 uses the Kubernetes API. Neither direct route supports ` + "`--show-command`" + `.
 
-On machine models, ` + "`--direct --proxy`" + ` copies through the controller
-machine's OpenSSH server (port 22 by default). If you omit ` + "`--proxy`" + ` in
-direct mode, Juju uses the model's ` + "`proxy-ssh`" + ` setting. To bypass the
-proxy when your client can reach the machine directly, use ` + "`--direct --proxy=false`" + `.
-
-On client build ` + "`4.1-beta3-048d091`" + ` the proxy hop fails, and
-` + "`--proxy=false`" + ` does not override a model with ` + "`proxy-ssh=true`" + `.
-Use the default jump route (omit both flags) if the controller supports it.
-If you need the proxy hop, use a client with the fix for Juju issue #23913.
+` + fmt.Sprintf(directModeProxyParagraph, "copies") + `
 
 Further reading:
 

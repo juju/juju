@@ -27,6 +27,13 @@ import (
 	jujussh "github.com/juju/juju/internal/network/ssh"
 )
 
+// directModeProxyParagraph is the paragraph shared, word for word except for
+// the verb, by ssh and scp's Doc strings describing --direct --proxy.
+var directModeProxyParagraph = `On machine models, ` + "`--direct --proxy`" + ` %s through the controller
+machine's OpenSSH server (port 22 by default). If you omit ` + "`--proxy`" + ` in
+direct mode, Juju uses the model's ` + "`proxy-ssh`" + ` setting. To bypass the
+proxy when your client can reach the machine directly, use ` + "`--direct --proxy=false`" + `.`
+
 var usageSSHSummary = `
 Initiates an SSH session or executes a command on a Juju machine or container.`[1:]
 
@@ -58,15 +65,7 @@ For an older controller that does not support the jump route, specify
 uses ordinary SSH, where ` + "`user@target`" + ` selects a remote account. On Kubernetes
 it uses the Kubernetes API rather than the controller's SSH server.
 
-On machine models, ` + "`--direct --proxy`" + ` connects through the controller
-machine's OpenSSH server (port 22 by default). If you omit ` + "`--proxy`" + ` in
-direct mode, Juju uses the model's ` + "`proxy-ssh`" + ` setting. To bypass the
-proxy when your client can reach the machine directly, use ` + "`--direct --proxy=false`" + `.
-
-On client build ` + "`4.1-beta3-048d091`" + ` the proxy hop fails, and
-` + "`--proxy=false`" + ` does not override a model with ` + "`proxy-ssh=true`" + `.
-Use the default jump route (omit both flags) if the controller supports it.
-If you need the proxy hop, use a client with the fix for Juju issue #23913.
+` + fmt.Sprintf(directModeProxyParagraph, "connects") + `
 
 On the jump route, the client checks both server host keys against keys
 obtained from the Juju API by default. Disabling checks with ` + "`--no-host-key-checks`" + `
