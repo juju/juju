@@ -47,7 +47,9 @@ Updates a backend by its current name. Supply a YAML mapping with `--config`
 (use - for stdin), key=value arguments, or `--reset`. Arguments override file
 entries. Repeat `--reset` once per provider key; commas do not separate keys.
 Resets are applied last. To disable backend token refresh, use token-rotate=0,
-not `--reset token-rotate`. Use name=NEW to rename the registration.
+not `--reset token-rotate`. Use name=NEW to rename the registration. A `token=` or `password=` key=value
+argument lands in the shell's command history and is visible in the process list
+while the command runs; prefer `--config -` on stdin.
 
 On success the command prints nothing; use show-secret-backend with the
 resulting name to inspect the change.

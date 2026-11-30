@@ -81,7 +81,7 @@ To inspect one registration, give its name to `juju show-secret-backend`. For ex
 juju show-secret-backend -c prod myvault
 ```
 
-If the command says no backends have been added, {ref}`list the controller's backends <list-secret-backends>` and check the spelling. The message can mean that only the requested name was missing.
+If the command says `no secret backends have been added to this controller`, {ref}`list the controller's backends <list-secret-backends>` and check the spelling. The message can mean that only the requested name was missing.
 
 If you need sensitive connection settings, run the same command with `--reveal` as a controller superuser. Keep the output private. It contains backend settings, not the secret values held in the store.
 

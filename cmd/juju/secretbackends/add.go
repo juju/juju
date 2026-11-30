@@ -51,7 +51,7 @@ Keep token, password and key credentials out of the shell history and off
 disk where practical: restrict a credential file to its owner (` + "`chmod 600`" + `)
 and delete it once registration succeeds, or pass it with ` + "`--config -`" + ` on
 stdin; a ` + "`token=`" + ` or ` + "`password=`" + ` key=value argument lands in the shell's
-command history.
+command history and is visible in the process list while the command runs.
 
 The command prints no ID on success. Omit ` + "`--import-id`" + ` for a new registration;
 supplying an existing ID can update that registration instead.
