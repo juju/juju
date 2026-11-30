@@ -255,6 +255,52 @@ func (d deltas) UnitResource(
 	return result, nil
 }
 
+// CharmContainerMount converts v4_0_12 CharmContainerMount rows to v4_1_0. The
+// charm_container_key column is part of the primary key and became NOT NULL in
+// 4.1.0. Juju always writes the key, so a NULL key indicates data corruption
+// and the transform halts with an error rather than inventing a container.
+func (d deltas) CharmContainerMount(_ context.Context, src []v4_0_12.CharmContainerMount, _ *v4_0_12.ModelExport) ([]v4_1_0.CharmContainerMount, error) {
+	result := make([]v4_1_0.CharmContainerMount, 0, len(src))
+	for _, m := range src {
+		if m.CharmContainerKey == nil {
+			return nil, errors.Errorf("charm container mount %d for charm %q has no container key",
+				m.ArrayIndex, m.CharmUUID)
+		}
+		result = append(result, v4_1_0.CharmContainerMount{
+			ArrayIndex:        m.ArrayIndex,
+			CharmUUID:         m.CharmUUID,
+			CharmContainerKey: *m.CharmContainerKey,
+			Storage:           m.Storage,
+			Location:          m.Location,
+		})
+	}
+	return result, nil
+}
+
+// CharmManifestBase preserves each row's descriptive attributes, but rejects
+// duplicate positions. The legacy key included nullable descriptive columns,
+// allowing multiple rows where the 4.1.0 position-only key permits just one.
+// There is no lossless representation of these duplicates in 4.1.0.
+func (d deltas) CharmManifestBase(_ context.Context, src []v4_0_12.CharmManifestBase, _ *v4_0_12.ModelExport) ([]v4_1_0.CharmManifestBase, error) {
+	type position struct {
+		charmUUID        string
+		arrayIndex       int64
+		nestedArrayIndex int64
+	}
+	seen := make(map[position]struct{}, len(src))
+	result := make([]v4_1_0.CharmManifestBase, 0, len(src))
+	for _, base := range src {
+		key := position{base.CharmUUID, base.ArrayIndex, base.NestedArrayIndex}
+		if _, exists := seen[key]; exists {
+			return nil, errors.Errorf("duplicate charm manifest base position (%d, %d) for charm %q",
+				base.ArrayIndex, base.NestedArrayIndex, base.CharmUUID)
+		}
+		seen[key] = struct{}{}
+		result = append(result, v4_1_0.CharmManifestBase(base))
+	}
+	return result, nil
+}
+
 // MachineReprovision returns no rows for 4.0.12 payloads. The source schema has
 // no machine reprovision table.
 func (d deltas) MachineReprovision(_ context.Context, _ *v4_0_12.ModelExport) ([]v4_1_0.MachineReprovision, error) {
@@ -325,6 +371,25 @@ func parseOptionalID(column string, value *string) (*int64, error) {
 		return nil, err
 	}
 	return &id, nil
+}
+
+// UnitStateRelation converts legacy text relation keys to integer IDs.
+// The 4.0 schema stored the writer's integer IDs as text. Invalid keys
+// cannot be converted without inventing an ID, so the import fails.
+func (d deltas) UnitStateRelation(_ context.Context, src []v4_0_12.UnitStateRelation, _ *v4_0_12.ModelExport) ([]v4_1_0.UnitStateRelation, error) {
+	result := make([]v4_1_0.UnitStateRelation, len(src))
+	for i, row := range src {
+		id, err := parseID("unit_state_relation.key", row.Key)
+		if err != nil {
+			return nil, errors.Errorf("unit state relation for %q: %w", row.UnitUUID, err)
+		}
+		result[i] = v4_1_0.UnitStateRelation{
+			UnitUUID: row.UnitUUID,
+			Key:      id,
+			Value:    row.Value,
+		}
+	}
+	return result, nil
 }
 
 // ApplicationAgent parses the password_hash_algorithm_id column, which

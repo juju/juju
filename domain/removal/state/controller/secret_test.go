@@ -69,16 +69,9 @@ func (s *secretSuite) TestGetActiveModelSecretBackendK8sBuiltIn(c *tc.C) {
 	}, nil)
 	c.Assert(err, tc.ErrorIsNil)
 
-	var k8sBackendUUID string
-	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT uuid FROM secret_backend WHERE name = ?", kubernetes.BackendName,
-	).Scan(&k8sBackendUUID)
-	c.Assert(err, tc.ErrorIsNil)
-
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
-	backendID, cfg, err := st.GetActiveModelSecretBackend(c.Context(), modelUUID.String())
+	cfg, err := st.GetActiveModelSecretBackend(c.Context(), modelUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(backendID, tc.Equals, k8sBackendUUID)
 	c.Check(cfg, tc.DeepEquals, &provider.ModelBackendConfig{
 		ControllerUUID: controllerUUID,
 		ModelUUID:      modelUUID.String(),
@@ -115,7 +108,7 @@ INSERT INTO cloud_ca_cert (cloud_uuid, ca_cert)
 SELECT uuid, '' FROM cloud WHERE name = 'k8s-cloud'`)
 			c.Assert(err, tc.ErrorIsNil)
 		}
-		_, cfg, err := st.GetActiveModelSecretBackend(c.Context(), modelUUID.String())
+		cfg, err := st.GetActiveModelSecretBackend(c.Context(), modelUUID.String())
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(cfg.Config, tc.DeepEquals, provider.ConfigAttrs{
 			"endpoint":  "https://k8s.example.com",

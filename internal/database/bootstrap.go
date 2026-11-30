@@ -13,7 +13,6 @@ import (
 	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/logger"
 	"github.com/juju/juju/core/model"
-	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/domain/schema"
 	"github.com/juju/juju/internal/database/app"
 	"github.com/juju/juju/internal/errors"
@@ -52,43 +51,86 @@ type BootstrapOpt func(
 ) error
 
 // BootstrapDqlite opens a new database for the controller, and runs the
-// DDL to create its schema.
+// DDL to create its schema. The bind address is both the local Dqlite listen
+// identity and the address persisted for peers.
 //
 // It accepts an optional list of functions to perform operations on the
 // controller database.
 func BootstrapDqlite(
 	ctx context.Context,
 	mgr BootstrapNodeManager,
-	bootstrapAddresses network.ProviderAddresses,
+	bindAddress string,
 	uuid model.UUID,
 	logger logger.Logger,
 	opts ...BootstrapOpt,
 ) error {
-	return errors.Capture(WithDqlite(ctx, mgr, bootstrapAddresses, logger, func(ctx context.Context, session *DqliteSession) error {
-		controller, err := session.OpenDatabase(ctx, coredatabase.ControllerNS, schema.ControllerDDL())
-		if err != nil {
-			return errors.Errorf("running controller migration: %w", err)
-		}
-
-		// The controller node must exist before the seed operations run,
-		// as it is required for referential integrity.
-		if err := InsertControllerNodeID(ctx, controller, session.NodeID(), session.BindAddress()); err != nil {
-			return errors.Errorf("inserting controller node ID: %w", err)
-		}
-
-		model, err := session.OpenDatabase(ctx, uuid.String(), schema.ModelDDL())
-		if err != nil {
-			return errors.Errorf("running model migration: %w", err)
-		}
-
-		for i, op := range opts {
-			if err := op(ctx, controller, model); err != nil {
-				return errors.Errorf("running bootstrap operation at index %d: %w", i, err)
+	return withControllerDatabase(ctx, mgr, bindAddress, logger,
+		func(ctx context.Context, session *DqliteSession, controller coredatabase.TxnRunner) error {
+			// The controller node must exist before the seed operations run,
+			// as it is required for referential integrity.
+			if err := InsertControllerNodeID(ctx, controller, session.NodeID(), session.BindAddress()); err != nil {
+				return errors.Errorf("inserting controller node ID: %w", err)
 			}
-		}
 
-		return nil
-	}))
+			model, err := session.OpenDatabase(ctx, uuid.String(), schema.ModelDDL())
+			if err != nil {
+				return errors.Errorf("running model migration: %w", err)
+			}
+
+			for i, op := range opts {
+				if err := op(ctx, controller, model); err != nil {
+					return errors.Errorf("running bootstrap operation at index %d: %w", i, err)
+				}
+			}
+
+			return nil
+		})
+}
+
+// ControllerNodeService records the Dqlite identity of a controller.
+type ControllerNodeService interface {
+	AddDqliteNode(ctx context.Context, controllerID string, nodeID uint64, bindAddress string) error
+}
+
+// RecoverDqlite opens the replacement controller database and adds its
+// controller node row. The factory receives the session's runner after schema
+// initialisation, outside any transaction. No model database is opened and
+// no bootstrap seeding runs.
+func RecoverDqlite(
+	ctx context.Context,
+	mgr BootstrapNodeManager,
+	newControllerNodeService func(coredatabase.TxnRunner) ControllerNodeService,
+	bindAddress string,
+	machineName string,
+	logger logger.Logger,
+) error {
+	return withControllerDatabase(ctx, mgr, bindAddress, logger,
+		func(ctx context.Context, session *DqliteSession, controller coredatabase.TxnRunner) error {
+			nodes := newControllerNodeService(controller)
+			return errors.Capture(nodes.AddDqliteNode(
+				ctx, machineName, session.NodeID(), session.BindAddress(),
+			))
+		})
+}
+
+// withControllerDatabase runs fn inside a Dqlite initialisation session,
+// with the controller database open and its schema applied.
+func withControllerDatabase(
+	ctx context.Context,
+	mgr BootstrapNodeManager,
+	bindAddress string,
+	logger logger.Logger,
+	fn func(ctx context.Context, session *DqliteSession, controller coredatabase.TxnRunner) error,
+) error {
+	return errors.Capture(WithDqlite(ctx, mgr, bindAddress, logger,
+		func(ctx context.Context, session *DqliteSession) error {
+			controller, err := session.OpenDatabase(
+				ctx, coredatabase.ControllerNS, schema.ControllerDDL())
+			if err != nil {
+				return errors.Errorf("running controller migration: %w", err)
+			}
+			return fn(ctx, session, controller)
+		}))
 }
 
 // InsertControllerNodeID inserts the node ID of the controller node

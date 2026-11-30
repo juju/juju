@@ -32,6 +32,11 @@ func (*CmdSuite) TestSSHCommandInit(c *tc.C) {
 	c.Assert(err, tc.ErrorMatches, "no target name specified")
 }
 
+func (*CmdSuite) TestSSHCommandProxyRequiresDirect(c *tc.C) {
+	_, err := initSSHCommand("--proxy", "mysql/0", "hostname")
+	c.Check(err, tc.ErrorMatches, "--proxy requires --direct")
+}
+
 func (*CmdSuite) TestSSHCommandInitUsesJumpProvider(c *tc.C) {
 	cmd := NewSSHCommandForTest(
 		nil, nil, nil, nil, nil,
@@ -79,6 +84,35 @@ func (*CmdSuite) TestSSHCommandErrorsShowCommandWithDirect(c *tc.C) {
 	c.Assert(err, tc.ErrorMatches, "--show-command cannot be used with --direct")
 }
 
+func (*CmdSuite) TestSSHCommandPrintKeys(c *tc.C) {
+	for _, modelType := range []model.ModelType{model.IAAS, model.CAAS} {
+		com := NewSSHCommandForTest(
+			nil, nil, nil, nil, nil,
+			baseTestingRetryStrategy, baseTestingRetryStrategy,
+		)
+		com.SetClientStore(clientStoreWithModelType(modelType))
+		c.Assert(com.SetModelIdentifier("arthur:admin/controller", false), tc.ErrorIsNil)
+
+		c.Assert(cmdtesting.InitCommand(com, []string{"--print-keys", "mysql/0"}), tc.ErrorIsNil)
+		c.Check(com.printKeys, tc.IsTrue)
+		c.Check(com.provider, tc.Equals, &com.sshJump)
+		c.Check(com.provider.getTarget(), tc.Equals, "mysql/0")
+	}
+}
+
+func (*CmdSuite) TestSSHCommandPrintKeysConflictingFlags(c *tc.C) {
+	for _, flag := range []string{"--direct", "--show-command"} {
+		com := NewSSHCommandForTest(
+			nil, nil, nil, nil, nil,
+			baseTestingRetryStrategy, baseTestingRetryStrategy,
+		)
+		c.Assert(com.SetModelIdentifier("arthur:admin/controller", false), tc.ErrorIsNil)
+
+		err := cmdtesting.InitCommand(com, []string{"--print-keys", flag, "0"})
+		c.Check(err, tc.ErrorMatches, "--print-keys cannot be used with "+flag)
+	}
+}
+
 func initSCPCommand(args ...string) (*scpCommand, error) {
 	com := &scpCommand{}
 	return com, cmdtesting.InitCommand(com, args)
@@ -92,6 +126,11 @@ func (*CmdSuite) TestSCPCommandInit(c *tc.C) {
 	// not enough args
 	_, err = initSCPCommand("mysql/0:foo")
 	c.Assert(err, tc.ErrorMatches, "at least two arguments required")
+}
+
+func (*CmdSuite) TestSCPCommandProxyRequiresDirect(c *tc.C) {
+	_, err := initSCPCommand("--proxy=true", "source", "0:/tmp/source")
+	c.Check(err, tc.ErrorMatches, "--proxy requires --direct")
 }
 
 func (*CmdSuite) TestSCPCommandInitUsesJumpProvider(c *tc.C) {

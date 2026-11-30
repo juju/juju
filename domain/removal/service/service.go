@@ -54,6 +54,7 @@ type ModelDBState interface {
 	OfferState
 	SecretModelState
 	ResourceState
+	CharmState
 
 	// GetAllJobs returns all removal jobs.
 	GetAllJobs(ctx context.Context) ([]removal.Job, error)
@@ -78,9 +79,9 @@ type ControllerDBState interface {
 	ControllerState
 	ControllerOfferState
 
-	// GetActiveModelSecretBackend returns the active secret backend ID and
-	// config for the model with the input UUID.
-	GetActiveModelSecretBackend(ctx context.Context, modelUUID string) (string, *provider.ModelBackendConfig, error)
+	// GetActiveModelSecretBackend returns the active secret backend config for
+	// the model with the input UUID.
+	GetActiveModelSecretBackend(ctx context.Context, modelUUID string) (*provider.ModelBackendConfig, error)
 
 	// IsMigratingModel returns whether the model with the input UUID
 	// is currently migrating.
@@ -215,6 +216,9 @@ func (s *Service) ExecuteJob(ctx context.Context, job removal.Job) error {
 	case removal.ResourceJob:
 		err = s.processResourceRemovalJob(ctx, job)
 
+	case removal.CharmJob:
+		err = s.processCharmRemovalJob(ctx, job)
+
 	default:
 		err = errors.Errorf("removal job type %q not supported", job.RemovalType).Add(
 			removalerrors.RemovalJobTypeNotSupported)
@@ -225,6 +229,7 @@ func (s *Service) ExecuteJob(ctx context.Context, job removal.Job) error {
 		return nil
 	}
 	if err != nil && !errors.IsOneOf(err, nonRetryableErrors...) {
+		s.logger.Debugf(ctx, "removal job for %s %q failed, will retry: %v", job.RemovalType, job.EntityUUID, err)
 		return errors.Capture(err)
 	}
 
@@ -245,6 +250,7 @@ func (s *Service) ExecuteJob(ctx context.Context, job removal.Job) error {
 			job.RemovalType, job.EntityUUID, err)
 	}
 
+	s.logger.Debugf(ctx, "removal job for %s %q completed", job.RemovalType, job.EntityUUID)
 	return nil
 }
 
@@ -351,7 +357,9 @@ func NewWatchableService(
 }
 
 // WatchRemovals watches for scheduled removal jobs.
-// The returned watcher emits the UUIDs of any inserted or updated jobs.
+// The returned watcher emits the UUIDs of any inserted, updated or
+// deleted jobs. Deletions matter because a completed dependency job
+// unblocks dependent removals.
 func (s *WatchableService) WatchRemovals(ctx context.Context) (watcher.StringsWatcher, error) {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
@@ -360,7 +368,7 @@ func (s *WatchableService) WatchRemovals(ctx context.Context) (watcher.StringsWa
 		ctx,
 		s.modelState.NamespaceForWatchRemovals(),
 		"removals watcher",
-		changestream.Changed,
+		changestream.All,
 	)
 	if err != nil {
 		return nil, errors.Errorf("creating watcher for removals: %w", err)
