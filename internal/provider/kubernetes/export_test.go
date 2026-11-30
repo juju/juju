@@ -57,6 +57,7 @@ type ControllerStackerForTest interface {
 	GetControllerNonce() string
 	GetStorageSize() resource.Quantity
 	GetControllerSvcSpec(string, *podcfg.BootstrapConfig) (*controllerServiceSpec, error)
+	CreateControllerService(context.Context) error
 	SetControllerAgentLokiConfig(string, *string, *bool, string)
 	BuildContainerSpecForController(*tc.C) *core.PodSpec
 	WaitForPod(context.Context, watcher.NotifyWatcher, string) error
@@ -101,6 +102,10 @@ func (cs *controllerStack) GetStorageSize() resource.Quantity {
 
 func (cs *controllerStack) GetControllerSvcSpec(cloudType string, cfg *podcfg.BootstrapConfig) (*controllerServiceSpec, error) {
 	return cs.getControllerSvcSpec(cloudType, cfg)
+}
+
+func (cs *controllerStack) CreateControllerService(ctx context.Context) error {
+	return cs.createControllerService(ctx)
 }
 
 func (cs *controllerStack) SetControllerAgentLokiConfig(endpoint string, caCert *string, insecureSkipVerify *bool, orgID string) {

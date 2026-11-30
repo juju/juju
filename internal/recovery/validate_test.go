@@ -136,10 +136,10 @@ func (s *validateSuite) TestValidateArchiveProvisioningInputs(c *tc.C) {
 	})
 }
 
-// TestValidateArchiveK8sControllerService checks that the archived Kubernetes
+// TestValidateArchiveControllerK8sService checks that the archived Kubernetes
 // controller Service bootstrap configuration is extracted so recovery can
 // provision a replacement Service with the same exposure.
-func (s *validateSuite) TestValidateArchiveK8sControllerService(c *tc.C) {
+func (s *validateSuite) TestValidateArchiveControllerK8sService(c *tc.C) {
 	files := provisioningFiles()
 	files["juju-backup/dump/controller.yaml"] = []byte(provisioningK8sControllerDump())
 	path, sum := writeArchive(c, files)
@@ -151,9 +151,9 @@ func (s *validateSuite) TestValidateArchiveK8sControllerService(c *tc.C) {
 	c.Check(info.ControllerExternalIPs, tc.DeepEquals, []string{"1.2.3.4", "5.6.7.8"})
 }
 
-// TestValidateArchiveK8sControllerServiceNoExternalIPs checks that an empty
+// TestValidateArchiveControllerK8sServiceNoExternalIPs checks that an empty
 // external_ips encoding yields no addresses rather than one empty one.
-func (s *validateSuite) TestValidateArchiveK8sControllerServiceNoExternalIPs(c *tc.C) {
+func (s *validateSuite) TestValidateArchiveControllerK8sServiceNoExternalIPs(c *tc.C) {
 	files := provisioningFiles()
 	files["juju-backup/dump/controller.yaml"] = []byte(strings.Replace(
 		provisioningK8sControllerDump(), "external_ips: 1.2.3.4,5.6.7.8", "external_ips: ''", 1))
@@ -166,11 +166,11 @@ func (s *validateSuite) TestValidateArchiveK8sControllerServiceNoExternalIPs(c *
 	c.Check(info.ControllerExternalIPs, tc.IsNil)
 }
 
-// TestValidateArchiveK8sControllerServiceDefaults checks that both a
+// TestValidateArchiveControllerK8sServiceDefaults checks that both a
 // Kubernetes archive with an all-empty service row (provider defaults) and an
 // archive without the table (machine controllers or older archives) yield
 // empty values so recovery keeps the cloud default.
-func (s *validateSuite) TestValidateArchiveK8sControllerServiceDefaults(c *tc.C) {
+func (s *validateSuite) TestValidateArchiveControllerK8sServiceDefaults(c *tc.C) {
 	defaultK8sFiles := provisioningFiles()
 	defaultK8sFiles["juju-backup/dump/controller.yaml"] = []byte(strings.NewReplacer(
 		"service_type: external", "service_type: ''",
@@ -186,6 +186,41 @@ func (s *validateSuite) TestValidateArchiveK8sControllerServiceDefaults(c *tc.C)
 		c.Check(info.ControllerExternalName, tc.Equals, "")
 		c.Check(info.ControllerExternalIPs, tc.IsNil)
 	}
+}
+
+// TestValidateArchiveRejectsControllerK8sServiceUUIDMismatch checks that a
+// service row naming a foreign controller is rejected instead of silently
+// adopted, mirroring the controller row identity check.
+func (s *validateSuite) TestValidateArchiveRejectsControllerK8sServiceUUIDMismatch(c *tc.C) {
+	files := provisioningFiles()
+	files["juju-backup/dump/controller.yaml"] = []byte(strings.Replace(
+		provisioningK8sControllerDump(),
+		"- controller_uuid: "+testControllerUUID,
+		"- controller_uuid: c0ffee00-9999-2222-3333-444455556666", 1))
+	path, sum := writeArchive(c, files)
+
+	_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Assert(err, tc.ErrorMatches,
+		`controller uuid mismatch: metadata records ".*", controller k8s service row records ".*"`)
+}
+
+// TestValidateArchiveControllerK8sServiceInvalidCombination pins where an
+// archived invalid service combination fails: the archived values are
+// adopted as-is, so a combination fresh bootstrap rejects (an external name
+// with a loadbalancer service type) passes validation and fails later, when
+// the provider builds the replacement Service.
+func (s *validateSuite) TestValidateArchiveControllerK8sServiceInvalidCombination(c *tc.C) {
+	files := provisioningFiles()
+	files["juju-backup/dump/controller.yaml"] = []byte(strings.Replace(
+		provisioningK8sControllerDump(),
+		"service_type: external", "service_type: loadbalancer", 1))
+	path, sum := writeArchive(c, files)
+
+	info, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.ControllerServiceType, tc.Equals, "loadbalancer")
+	c.Check(info.ControllerExternalName, tc.Equals, "controller.example.com")
+	c.Check(info.ControllerExternalIPs, tc.DeepEquals, []string{"1.2.3.4", "5.6.7.8"})
 }
 
 // A minimal controller model dump records no provisioning inputs; validation

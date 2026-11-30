@@ -197,6 +197,13 @@ type ControllerConfig struct {
 	Value *string `db:"value" json:"value" yaml:"value"`
 }
 
+type ControllerK8sService struct {
+	ControllerUUID string `db:"controller_uuid" json:"controller_uuid" yaml:"controller_uuid"`
+	ServiceType    string `db:"service_type" json:"service_type" yaml:"service_type"`
+	ExternalName   string `db:"external_name" json:"external_name" yaml:"external_name"`
+	ExternalIps    string `db:"external_ips" json:"external_ips" yaml:"external_ips"`
+}
+
 type ControllerNode struct {
 	ControllerID      string  `db:"controller_id" json:"controller_id" yaml:"controller_id"`
 	LifeID            int64   `db:"life_id" json:"life_id" yaml:"life_id"`
@@ -261,13 +268,6 @@ type Flag struct {
 	Name        string `db:"name" json:"name" yaml:"name"`
 	Value       *bool  `db:"value" json:"value" yaml:"value"`
 	Description string `db:"description" json:"description" yaml:"description"`
-}
-
-type K8sControllerService struct {
-	ControllerUUID string `db:"controller_uuid" json:"controller_uuid" yaml:"controller_uuid"`
-	ServiceType    string `db:"service_type" json:"service_type" yaml:"service_type"`
-	ExternalName   string `db:"external_name" json:"external_name" yaml:"external_name"`
-	ExternalIps    string `db:"external_ips" json:"external_ips" yaml:"external_ips"`
 }
 
 type Lease struct {
@@ -669,6 +669,7 @@ type ControllerExport struct {
 	ControllerApiAddress                        []ControllerApiAddress                        `json:"controller_api_address" yaml:"controller_api_address"`
 	ControllerClientAddress                     []ControllerClientAddress                     `json:"controller_client_address" yaml:"controller_client_address"`
 	ControllerConfig                            []ControllerConfig                            `json:"controller_config" yaml:"controller_config"`
+	ControllerK8sService                        []ControllerK8sService                        `json:"controller_k8s_service" yaml:"controller_k8s_service"`
 	ControllerNode                              []ControllerNode                              `json:"controller_node" yaml:"controller_node"`
 	ControllerNodeAgentVersion                  []ControllerNodeAgentVersion                  `json:"controller_node_agent_version" yaml:"controller_node_agent_version"`
 	ControllerNodeNonce                         []ControllerNodeNonce                         `json:"controller_node_nonce" yaml:"controller_node_nonce"`
@@ -680,7 +681,6 @@ type ControllerExport struct {
 	ExternalControllerAddress                   []ExternalControllerAddress                   `json:"external_controller_address" yaml:"external_controller_address"`
 	ExternalModel                               []ExternalModel                               `json:"external_model" yaml:"external_model"`
 	Flag                                        []Flag                                        `json:"flag" yaml:"flag"`
-	K8sControllerService                        []K8sControllerService                        `json:"k8s_controller_service" yaml:"k8s_controller_service"`
 	Lease                                       []Lease                                       `json:"lease" yaml:"lease"`
 	LeasePin                                    []LeasePin                                    `json:"lease_pin" yaml:"lease_pin"`
 	LeaseType                                   []LeaseType                                   `json:"lease_type" yaml:"lease_type"`

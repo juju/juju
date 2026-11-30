@@ -359,7 +359,7 @@ func provisioningK8sControllerDump() string {
 	return strings.Replace(provisioningControllerDump(),
 		"  controller_ssh_server_port:\n  - port: 17172\n",
 		"  controller_ssh_server_port:\n  - port: 17172\n"+
-			"  k8s_controller_service:\n"+
+			"  controller_k8s_service:\n"+
 			"  - controller_uuid: "+testControllerUUID+"\n"+
 			"    service_type: external\n"+
 			"    external_name: controller.example.com\n"+

@@ -62,13 +62,13 @@ func (s *bootstrapSuite) TestInsertInitialControllerService(c *tc.C) {
 		gotUUID, gotType, gotName, gotIPs string
 		count                             int
 	)
-	row := s.DB().QueryRow("SELECT COUNT(*) FROM k8s_controller_service")
+	row := s.DB().QueryRow("SELECT COUNT(*) FROM controller_k8s_service")
 	c.Assert(row.Scan(&count), tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 1)
 
 	row = s.DB().QueryRow(`
 SELECT controller_uuid, service_type, external_name, external_ips
-FROM k8s_controller_service`)
+FROM controller_k8s_service`)
 	c.Assert(row.Scan(&gotUUID, &gotType, &gotName, &gotIPs), tc.ErrorIsNil)
 
 	c.Check(gotUUID, tc.Equals, controllerUUID)
@@ -91,7 +91,7 @@ func (s *bootstrapSuite) TestInsertInitialControllerServiceEmptyValues(c *tc.C) 
 	var gotType, gotName, gotIPs string
 	row := s.DB().QueryRow(`
 SELECT service_type, external_name, external_ips
-FROM k8s_controller_service`)
+FROM controller_k8s_service`)
 	c.Assert(row.Scan(&gotType, &gotName, &gotIPs), tc.ErrorIsNil)
 
 	c.Check(gotType, tc.Equals, "")
@@ -110,7 +110,7 @@ func (s *bootstrapSuite) TestInsertInitialControllerServiceDuplicate(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = opt(c.Context(), s.TxnRunner(), s.NoopTxnRunner())
-	c.Check(err, tc.ErrorMatches, `.*UNIQUE constraint failed: k8s_controller_service.controller_uuid.*`)
+	c.Check(err, tc.ErrorMatches, `.*UNIQUE constraint failed: controller_k8s_service.controller_uuid.*`)
 }
 
 // TestInsertInitialControllerServiceWithoutController checks that the foreign

@@ -40,15 +40,15 @@ func (s *controllerSuite) TestExportDecodeLoadSmoke(c *tc.C) {
 	c.Check(after.ControllerSshServerPort, tc.DeepEquals, before.ControllerSshServerPort)
 }
 
-func (s *controllerSuite) TestRoundTripRestoresK8sControllerService(c *tc.C) {
+func (s *controllerSuite) TestRoundTripRestoresControllerK8sService(c *tc.C) {
 	execSQL(c, s.DB(), `INSERT INTO controller (uuid, model_uuid, target_version) VALUES ('ctrl-uuid', 'model-uuid', '4.1.0')`)
-	execSQL(c, s.DB(), `INSERT INTO k8s_controller_service VALUES ('ctrl-uuid', 'external', 'controller.example.com', '1.2.3.4,5.6.7.8')`)
+	execSQL(c, s.DB(), `INSERT INTO controller_k8s_service VALUES ('ctrl-uuid', 'external', 'controller.example.com', '1.2.3.4,5.6.7.8')`)
 	before, after := s.roundTripController(c, "0", func(*recovery.ControllerDump) {
-		execSQL(c, s.DB(), `DELETE FROM k8s_controller_service`)
+		execSQL(c, s.DB(), `DELETE FROM controller_k8s_service`)
 		execSQL(c, s.DB(), `DELETE FROM controller`)
 	})
 	c.Check(after.Controller, tc.DeepEquals, before.Controller)
-	c.Check(after.K8sControllerService, tc.DeepEquals, before.K8sControllerService)
+	c.Check(after.ControllerK8sService, tc.DeepEquals, before.ControllerK8sService)
 }
 
 func (s *controllerSuite) TestRoundTripPreservesBinaryStorage(c *tc.C) {
