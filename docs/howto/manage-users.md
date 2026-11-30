@@ -399,11 +399,10 @@ See more: {ref}`juju enable-user <command-juju-enable-user>`
 See also: {ref}`Removing a user <removing-a-user>`
 ```
 
-To remove a user permanently, sign in as a {ref}`controller superuser <user-access-controller-superuser>` on the controller that holds the account. Verify the username and arrange the handover before confirming removal:
+To remove a user permanently, sign in as a {ref}`controller superuser <user-access-controller-superuser>` on the controller that holds the account. Verify the username and arrange the handover before confirming removal. If the suspension is temporary, {ref}`disable the user <disable-a-user>` instead. The built-in controller owner `admin` cannot be removed. Then:
 
-1. If the suspension is temporary, {ref}`disable the user <disable-a-user>` instead. The built-in controller owner `admin` cannot be removed.
-2. Give a different enabled user an explicit {ref}`model admin grant <change-a-users-model-access>` on every model that would otherwise fail the {ref}`model administrator check <keeping-an-active-model-administrator>`.
-3. Identify models using cloud credentials owned by the user. Have the model administrators switch each model to a replacement with {ref}`juju set-credential <command-juju-set-credential>`. If a credential should also be retired from this controller, ask its owner to run {ref}`juju remove-credential <command-juju-remove-credential>` for the cloud and credential, specifying the controller with `-c`, while they can still sign in. Running that command from your own account targets your credential, not theirs.
+1. Give a different enabled user an explicit {ref}`model admin grant <change-a-users-model-access>` on every model that would otherwise fail the {ref}`model administrator check <keeping-an-active-model-administrator>`.
+2. Identify models using cloud credentials owned by the user. Find them with `juju models --all --format yaml` and look for `credential.owner`, or run `juju show-model <model>` for one model. Have the model administrators switch each model to a replacement with {ref}`juju set-credential <command-juju-set-credential>`. If a credential should also be retired from this controller, ask its owner to run {ref}`juju remove-credential <command-juju-remove-credential>` for the cloud and credential, specifying the controller with `-c`, while they can still sign in. Running that command from your own account targets your credential, not theirs.
 
 ```{warning}
 Removal clears the user's sign-in material, direct grants and registered SSH keys on this controller. Adding the same username later creates a new user; it won't restore the removed user's access.

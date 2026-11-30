@@ -29,11 +29,11 @@ Reduce Sam's direct grant to add-model on fluffy and rainy, where Sam holds admi
 
 
 ## Details
-
-Check the user's direct grant on each cloud and choose the level they hold
+Check the user's direct grant on each cloud with `juju show-cloud <cloud> --format yaml`,
+run as a controller superuser or cloud admin, and choose the level they hold
 or a lower one. Revoking `admin` from a cloud administrator leaves `add-model`
-access. Revoking `add-model`removes the direct grant. Ask a different
-authorised administrator to change your own cloud grant.
+access. Revoking `add-model` removes the direct grant. Ask a different
+authorized administrator to change your own cloud grant.
 
 Valid access levels are:
     admin

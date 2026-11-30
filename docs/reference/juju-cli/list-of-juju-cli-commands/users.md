@@ -37,7 +37,6 @@ List the users visible to you on the mymodel model:
 
 
 ## Details
-
 To list users on the selected controller, omit the model name. A controller
 superuser sees enabled users by default and can include disabled users with
 `--all`. Other users see their own record.
@@ -47,7 +46,7 @@ or controller superuser sees the model roster. Other users who can read the
 model see their own direct entry. If the CLI reports `user not found on model`,
 ask a model admin to check the roster. The model listing uses relative
 connection times and shows enabled users regardless of `--exact-time`
-and `--all`
+and `--all`.
 
 Further reading:
 

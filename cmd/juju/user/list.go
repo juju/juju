@@ -26,7 +26,7 @@ import (
 var usageListUsersSummary = `
 Lists Juju users allowed to connect to a controller or model.`[1:]
 
-var usageListUsersDetails = `
+var usageListUsersDetails = (`
 To list users on the selected controller, omit the model name. A controller
 superuser sees enabled users by default and can include disabled users with
 ` + "`--all`" + `. Other users see their own record.
@@ -42,7 +42,7 @@ Further reading:
 
 - https://canonical.com/juju/docs/juju-cli/latest/reference/user/
 
-`[1:]
+`)[1:]
 
 const usageListUsersExamples = `
 List the users visible to you on the current controller:

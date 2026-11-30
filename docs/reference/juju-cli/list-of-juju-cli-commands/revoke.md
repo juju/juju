@@ -36,13 +36,15 @@ Reduce Sam's direct grant to read on fred/prod.hosted-mysql and mary/test.hosted
 
 
 ## Details
+
 By default, the controller is the current controller.
 
 Omit the target to revoke controller access. To revoke model or offer access,
 list either model names or offer URLs. Use juju revoke-cloud for clouds.
 
 Check the user's direct grant on each target and choose the level they hold
-or a lower one. Revoking the lowest level removes the direct grant. Before
+or a lower one: run `juju users <model>` for a model, `juju offers <name> --format yaml`
+for an offer, and `juju users`for the controller. Revoking the lowest level removes the direct grant. Before
 lowering offer access below consume, have an admin of the offering model or
 a superuser on its controller check the user's direct grant and connections.
 

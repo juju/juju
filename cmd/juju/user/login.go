@@ -64,16 +64,16 @@ For a local password login, the controller issues a token valid for 24 hours.
 If a controller request needs fresh authentication, log in again. Commands
 that only read the client store do not require an active token.
 
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/user/
+
 ### Aliases
 
 Public controller aliases are provided by a directory service
 that is queried to find the host name for a given alias.
 The URL for the directory service may be configured
 by setting the environment variable ` + "`JUJU_DIRECTORY`" + `.
-
-Further reading:
-
-- https://canonical.com/juju/docs/juju-cli/latest/reference/user/
 `
 
 const loginExamples = `

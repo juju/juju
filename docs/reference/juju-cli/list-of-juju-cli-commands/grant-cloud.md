@@ -25,7 +25,7 @@ Grant user `joe` `add-model` access to cloud `fluffy`:
 
 ## Details
 Grant access on the named clouds registered with the selected controller.
-Ask a different authorised administrator to change your own cloud grant.
+Ask a different authorized administrator to change your own cloud grant.
 
 Valid access levels are:
     admin

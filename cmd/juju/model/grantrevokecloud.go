@@ -27,7 +27,7 @@ Grants access level to a Juju user for a cloud.`[1:]
 
 var usageGrantCloudDetails = `
 Grant access on the named clouds registered with the selected controller.
-Ask a different authorised administrator to change your own cloud grant.
+Ask a different authorized administrator to change your own cloud grant.
 
 `[1:] + validCloudAccessLevels + `
 
@@ -45,13 +45,14 @@ Grant user ` + "`joe`" + ` ` + "`add-model`" + ` access to cloud ` + "`fluffy`" 
 var usageRevokeCloudSummary = `
 Revokes access from a Juju user for a cloud.`[1:]
 
-var usageRevokeCloudDetails = `
-Check the user's direct grant on each cloud and choose the level they hold
+var usageRevokeCloudDetails = (`
+Check the user's direct grant on each cloud with ` + "`juju show-cloud <cloud> --format yaml`" + `,
+run as a controller superuser or cloud admin, and choose the level they hold
 or a lower one. Revoking ` + "`admin`" + ` from a cloud administrator leaves ` + "`add-model`" + `
 access. Revoking ` + "`add-model`" + ` removes the direct grant. Ask a different
-authorised administrator to change your own cloud grant.
+authorized administrator to change your own cloud grant.
 
-`[1:] + validCloudAccessLevels + `
+`)[1:] + validCloudAccessLevels + `
 
 Further reading:
 
