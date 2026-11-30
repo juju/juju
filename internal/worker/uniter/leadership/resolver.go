@@ -29,8 +29,6 @@ func (l *leadershipResolver) NextOp(
 	remoteState remotestate.Snapshot,
 	opFactory operation.Factory,
 ) (operation.Operation, error) {
-
-	// TODO(wallyworld) - maybe this can occur before install
 	if !localState.Installed {
 		return nil, resolver.ErrNoOperation
 	}
@@ -38,16 +36,13 @@ func (l *leadershipResolver) NextOp(
 	// Check for any leadership change, and enact it if possible.
 	l.logger.Tracef(ctx, "checking leadership status")
 
-	// If we've already accepted leadership, we don't need to do it again.
-	canAcceptLeader := !localState.Leader
-	if remoteState.Life == life.Dying {
-		canAcceptLeader = false
-	} else {
-		// If we're in an unexpected mode (eg pending hook) we shouldn't try either.
-		if localState.Kind != operation.Continue {
-			canAcceptLeader = false
-		}
-	}
+	// Accept leadership, or recover an unacknowledged election hook replaced
+	// by another operation, such as stop during graceful shutdown. Wait until
+	// any existing operation is complete and the unit is no longer shutting
+	// down.
+	canAcceptLeader := (!localState.Leader || !localState.LeaderAcknowledged) &&
+		localState.Kind == operation.Continue &&
+		remoteState.Life == life.Alive && !remoteState.Shutdown
 
 	switch {
 	case remoteState.Leader && canAcceptLeader:
