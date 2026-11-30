@@ -40,7 +40,7 @@ The charm declares what kind of storage the unit needs. For block storage, Juju 
 
 A machine-scoped backing belongs to a particular machine. A model-scoped backing can outlive that machine. If there is a volume, its scope determines the storage instance's scope for removal; otherwise the filesystem's scope does. For example, a filesystem made on a machine from a model-scoped volume has model scope.
 
-## Storage pool
+## Storage pool in a directive
 
 A storage directive can name a {ref}`storage pool <storage-pool>` to select the provider and attributes for the application's storage.
 
