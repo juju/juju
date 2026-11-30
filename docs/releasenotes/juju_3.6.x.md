@@ -798,7 +798,8 @@ This could lead to subordinate units being deployed on incompatible bases, poten
 * fix: enable provisioning check of manual machines to be done by the provisioning user by @ale8k in https://github.com/juju/juju/pull/20937
 * fix(juju): fix silent failure when removing space with model constraints by @kooltuoehias in https://github.com/juju/juju/pull/21554
 
-🗒️ Docs:<br>
+### 🗒️ Docs
+
 This release has many doc improvements and small fixes.<br>
 Besides maintenance tasks such as fixing some broken links, highlights include:
 
@@ -1196,7 +1197,8 @@ contributing to observed connection / file handle leaks.
 ### 🚀 New features
 * feat: token auth for migrations by @kian99 in https://github.com/juju/juju/pull/19935
 
-🗒️ Docs:
+### 🗒️ Docs
+
 * docs: remove bundle phase out caveat by @tmihoc in https://github.com/juju/juju/pull/19838
 * docs: combine manage deployment docs into a single doc by @tmihoc in https://github.com/juju/juju/pull/19608
 
