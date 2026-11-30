@@ -142,7 +142,7 @@ To set a desired final count, {ref}`scale the application <control-the-number-of
 ````
 
 ````{tab} Machines
-To remove a specific machine unit, pass its unit name. With `--destroy-storage`, Juju also requests destruction of its owned storage. If you remove the last unit, its machine and machine-local data can be lost. For example, to remove `postgresql/2`:
+To remove a specific machine unit, pass its unit name. With `--destroy-storage`, Juju also requests destruction of its owned storage. If you remove the last unit on a machine, Juju also removes the machine and its cloud instance, unless the machine hosts containers. Data stored only on the machine is lost, so copy it off first or use persistent storage. For example, to remove `postgresql/2`:
 
 ```text
 juju remove-unit postgresql/2

@@ -117,8 +117,8 @@ would ordinarily follow the {ref}`hook-upgrade-charm` hook.)
 
 When a unit is to be removed, the following hooks are executed:
 
+* {ref}`hook-storage-detaching` | {ref}`hook-relation-broken` (before `stop`; the order between them is not specified)
 * {ref}`hook-stop`
-* {ref}`hook-storage-detaching` | {ref}`hook-relation-broken` (in any order)
 * {ref}`hook-remove`
 
 The {ref}`hook-remove` hook is the last hook a unit will ever see before being removed.
@@ -566,7 +566,7 @@ The unit agent runs the charm's handler once it has a provisioned attachment for
 
 *What triggers it?*
 
-When Juju {ref}`detaches storage from a unit <detaching-storage-from-a-unit>`, the unit agent runs the detaching hook if it previously committed the attached hook for that attachment. This also applies to detachment from a running unit. Committing the detaching hook starts cleanup of the attachment.
+When Juju {ref}`detaches storage from a unit <detaching-storage-from-a-unit>`, the unit agent runs the detaching hook if it previously committed the attached hook for that attachment. This also applies to detachment from a running unit. Committing the detaching hook starts cleanup of the attachment. While a unit is being removed, this hook runs before `stop`, and `stop` does not run until the detaching hook has committed for each storage attachment that had an attached hook committed. Storage whose attached hook never committed gets no detaching hook.
 
 (workload-hooks)=
 ### Workload (Pebble) hooks
@@ -739,7 +739,7 @@ On Kubernetes charms, the `remove` event will occur on pod churn, when the unit 
 
 Of course, removing an application altogether will result in these events firing on all units.
 
-If the unit has any relations active or any storage attached at the time the removal occurs, these will be cleaned up (in no specific order) between `stop` and `remove`. This means the unit will receive `stop -> (*-relation-broken | *-storage-detaching) -> remove`.
+If the unit has any relations active or any storage attached at the time the removal occurs, these will be cleaned up before `stop`, and the order between the relation and storage hooks is not specified. This means the unit will receive `(*-relation-broken | *-storage-detaching) -> stop -> remove`.
 
 The `remove` event is the last event a unit will ever see before going down, right after {ref}`hook-stop`. It is exclusively fired when the unit is in the {ref}`teardown phase <teardown-phase>`.
 
