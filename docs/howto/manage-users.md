@@ -183,7 +183,7 @@ See more: {ref}`juju revoke <command-juju-revoke>`
 See also: {ref}`Changing cloud access <changing-cloud-access>`
 ```
 
-To change your own cloud grant, ask a different authorised administrator.
+To change your own cloud grant, ask a different authorized administrator.
 
 To let a user add models on a cloud, sign in as a {ref}`cloud administrator <user-access-cloud-admin>` for that cloud or a {ref}`controller superuser <user-access-controller-superuser>`. Specify the controller where the cloud is registered, the recipient's username and the cloud name:
 

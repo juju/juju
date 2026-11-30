@@ -80,6 +80,10 @@ func (s *RemoveUserCommandSuite) TestRemovePrompts(c *tc.C) {
 	command, _ := user.NewRemoveCommandForTest(s.mockAPI, s.store)
 	ctx, err := cmdtesting.RunCommand(c, command, username)
 	c.Assert(err, tc.ErrorMatches, "user deletion aborted")
-	c.Check(cmdtesting.Stdout(ctx), tc.Matches, `(?s).*"alex".*"testing".*Continue \(y/N\)\? `)
+	stdout := cmdtesting.Stdout(ctx)
+	c.Check(stdout, tc.Matches, `(?s).*"alex".*"testing".*Continue \(y/N\)\? `)
+	c.Check(stdout, tc.Contains, `Reusing username "alex" creates a new`)
+	c.Check(stdout, tc.Contains, `a separate identity: it inherits none of the removed user's`)
+	c.Check(stdout, tc.Not(tc.Contains), "WILL NOT")
 	c.Check(s.mockAPI.username, tc.Equals, "")
 }

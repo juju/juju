@@ -25,7 +25,7 @@ In Juju, a **user** is an identity a {ref}`controller <controller>` recognizes. 
 
 A username identifies one user on a particular controller. Juju gives the user a unique identifier of its own; an optional display name, such as `Alex Morgan`, is for people reading the user directory. Use the username for lookups and grants.
 
-A local username has no domain. Juju recognises `alex@local` as `alex`. An external username includes its identity domain, as in `alex@example.com`. The username and any domain must each contain at least two characters and start and end with an ASCII letter or digit. Inside either part, Juju also accepts `.`, `+` and `-`.
+A local username has no domain. Juju recognizes `alex@local` as `alex`. An external username includes its identity domain, as in `alex@example.com`. The username and any domain must each contain at least two characters and start and end with an ASCII letter or digit. Inside either part, Juju also accepts `.`, `+` and `-`.
 
 (types-of-users)=
 ## Types of users
@@ -98,7 +98,7 @@ The user may {ref}`create a model on this cloud <add-a-model>`. The grant suppli
 (user-access-cloud-admin)=
 #### `admin`
 
-The user may {ref}`change other users' access to this cloud <changing-cloud-access>`.
+The user may do anything possible at this level on the cloud, including {ref}`changing other users' access to it <changing-cloud-access>` and removing it.
 
 (valid-access-levels-for-models)=
 ### Valid access levels for models
@@ -118,7 +118,7 @@ The user may change workloads in this model, for example by {ref}`adding units t
 (user-access-model-admin)=
 #### `admin`
 
-The user may {ref}`change other users' access to this model <changing-model-access>`.
+The user may do anything possible at this level on the model, including {ref}`changing other users' access to it <changing-model-access>` and authorizing {ref}`SSH access to its machines <access-a-machine-via-ssh>`.
 
 (valid-access-levels-for-application-offers)=
 ### Valid access levels for application offers
@@ -212,7 +212,7 @@ Looking up a known username returns its record even if the user is disabled. The
 ## Changing a local user's password
 
 ```{ibnote}
-See also: {ref}`Juju CLI | Change a local user's password <change-a-local-users-password>`; [Terraform Provider for Juju | Change a user's password](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-users/#manager-a-user-s-login-details)
+See also: {ref}`Juju CLI | Change a local user's password <change-a-local-users-password>`; [Terraform Provider for Juju | Change a user's password](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-users/#manage-a-user-s-login-details)
 ```
 
 Changing a password sets the chosen password for an enabled local user. The new password must contain a non-whitespace character and be at most 1,024 bytes. Setting it invalidates any outstanding activation key for that user.

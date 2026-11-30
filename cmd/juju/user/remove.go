@@ -49,7 +49,8 @@ Remove Bob from the operations controller after verifying the account:
 var removeUserMsg = `
 WARNING! This command will permanently archive the user %q on the %q
 controller. This action is irreversible. Reusing username %q creates a new
-user with a separate identity.
+user with a separate identity: it inherits none of the removed user's
+access grants, model visibility or registered SSH keys.
 
 If you wish to temporarily disable the user please use the`[1:] + " `juju disable-user`\n" + `command. See
 ` + " `juju help disable-user` " + `for more details.
