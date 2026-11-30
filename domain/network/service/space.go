@@ -195,6 +195,21 @@ func (s *ProviderService) saveProviderSubnets(
 // makes sure a uuid is inserted by checking if one was provided otherwise
 // create a new UUID v7.
 func (s *ProviderService) upsertProviderSubnets(ctx context.Context, subnetsToUpsert network.SubnetInfos) error {
+	// Duplicate CIDRs make reconciliation depend on discovery order. Reject
+	// them before assigning UUIDs or mutating state.
+	seenCIDRs := make(map[string]struct{}, len(subnetsToUpsert))
+	for _, sn := range subnetsToUpsert {
+		ipNet, err := sn.ParsedCIDRNetwork()
+		if err != nil {
+			return errors.Capture(err)
+		}
+		cidr := ipNet.String()
+		if _, ok := seenCIDRs[cidr]; ok {
+			return errors.Errorf("duplicate provider subnet CIDR %q", cidr).Add(coreerrors.NotValid)
+		}
+		seenCIDRs[cidr] = struct{}{}
+	}
+
 	for i, sn := range subnetsToUpsert {
 		if sn.ID.String() == "" {
 			uuid, err := uuid.NewV7()
