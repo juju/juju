@@ -107,6 +107,16 @@ parts:
   # image's vim package provided, and column is copied from the build
   # environment because the catalogue carves no bsdextrautils slice;
   # its libsmartcols runtime dependency is staged explicitly.
+  # tmux, beyond the Docker image's tool set, carries the interactive
+  # debug sessions of support work: like column it is copied from the
+  # build environment (the noble catalogue carves no tmux slice), its
+  # runtime closure is staged explicitly, and ncurses-base_terminfo
+  # adds the terminal database tmux loads when a client attaches.
+  # byobu, the tmux wrapper juju debug-hooks bases its split-pane
+  # sessions on, rides along: its payload is copied from the build
+  # environment (no byobu slice either), tput and infocmp colour its
+  # status line, and the awk, sed and ip its scripts call resolve
+  # to staged gawk, sed and iproute2 slices.
   shell-tools:
     plugin: nil
     stage-packages:
@@ -117,9 +127,20 @@ parts:
       - debianutils_which
       - less_bins
       - vim-tiny_bins
+      - ncurses-base_terminfo
       - libsmartcols1_libs
+      - libevent-core-2.1-7t64_libs
+      - libsystemd0_libs
+      - libtinfo6_libs
+      - sed_bins
+      - gawk_bins
+      - gawk_libs
+      - iproute2_bins
     build-packages:
       - bsdextrautils
+      - tmux
+      - byobu
+      - ncurses-bin
     override-build: |
       set -eux
       # The noble chisel catalogue has no bsdextrautils slice, so column
@@ -128,6 +149,54 @@ parts:
       # libsmartcols1_libs above.
       install -Dm0755 /usr/bin/column \
         "${CRAFT_PART_INSTALL}/usr/bin/column"
+      # The catalogue carves no tmux or libutempter0 slice either, so
+      # tmux and its libutempter dependency are taken from the build
+      # environment's noble archive. The setgid utmp helper is left
+      # behind: tmux ignores utmp failures, and the pod carries no
+      # utmp file for it to update anyway. The rest of the closure is
+      # staged through the slices above: libevent-core, libsystemd0
+      # and libtinfo are the non-libc NEEDED entries of the binary, and
+      # ncurses-base_terminfo carries the terminal database tmux loads
+      # when a client attaches.
+      install -Dm0755 /usr/bin/tmux \
+        "${CRAFT_PART_INSTALL}/usr/bin/tmux"
+      install -Dm0644 \
+        "/usr/lib/${CRAFT_ARCH_TRIPLET_BUILD_FOR}/libutempter.so.0" \
+        "${CRAFT_PART_INSTALL}/usr/lib/${CRAFT_ARCH_TRIPLET_BUILD_FOR}/libutempter.so.0"
+      # byobu rides tmux, and like tmux is copied from the build
+      # environment (the catalogue carves no byobu slice); the two
+      # conffiles pin the default backend and the socket directory.
+      # The session path - launcher, janitor and status scripts - is
+      # plain POSIX sh, driving the staged slices through PATH: sed,
+      # gawk (byobu's declared awk alternative) and ip for the status
+      # segments. tput and infocmp (ncurses-bin, unsliced) are copied
+      # alongside: tput colours the status line, and infocmp gates
+      # the 256-colour terminal profile. The python3, newt and
+      # debconf dependencies only serve byobu-config, the interactive
+      # configuration UI, and stay out of the rock, as does the login
+      # autolaunch hook /etc/profile.d/Z97-byobu.sh.
+      install -m0755 /usr/bin/byobu* \
+        "${CRAFT_PART_INSTALL}/usr/bin/"
+      install -d "${CRAFT_PART_INSTALL}/etc/byobu" \
+        "${CRAFT_PART_INSTALL}/usr/lib" \
+        "${CRAFT_PART_INSTALL}/usr/share"
+      cp -a /usr/lib/byobu "${CRAFT_PART_INSTALL}/usr/lib/"
+      cp -a /usr/share/byobu "${CRAFT_PART_INSTALL}/usr/share/"
+      install -Dm0644 /etc/byobu/backend \
+        "${CRAFT_PART_INSTALL}/etc/byobu/backend"
+      install -Dm0644 /etc/byobu/socketdir \
+        "${CRAFT_PART_INSTALL}/etc/byobu/socketdir"
+      install -Dm0755 /usr/bin/tput \
+        "${CRAFT_PART_INSTALL}/usr/bin/tput"
+      install -Dm0755 /usr/bin/infocmp \
+        "${CRAFT_PART_INSTALL}/usr/bin/infocmp"
+      # byobu's launcher also unconditionally runs "locale charmap"
+      # under set -e; libc-bin is unsliced (libc-bin_nsswitch stages
+      # only nsswitch.conf), so the binary is copied from the build
+      # base's libc-bin. The C and C.UTF-8 locales it answers with
+      # are built into glibc and need no locale archive.
+      install -Dm0755 /usr/bin/locale \
+        "${CRAFT_PART_INSTALL}/usr/bin/locale"
       # Expose vim.tiny under the names operators type: the Docker
       # image's vim package provided vi and vim through the
       # alternatives system.
