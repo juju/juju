@@ -61,6 +61,51 @@ For a named Kubernetes backend, Juju checks API discovery, the existing namespac
 | `service-account` | Existing account for token refresh. Required when supplying a refresh interval, including zero on update. |
 | `skip-tls-verify` | Disables server certificate verification. Do not use this as a substitute for configuring trust in production. |
 
+Grant the credentials used above no more than they need. Juju's own use of the Kubernetes API against this namespace is limited to `get`, `list`, `create`, `patch` and `delete` on `secrets`, a `get` on the namespace itself, and, only when `service-account` is set, a `get` on that service account and a `create` on its `token` subresource. A minimal `Role`/`RoleBinding` pair (the namespace check needs a cluster-scoped rule, restricted here to this one namespace by name):
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: juju-secret-backend
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "create", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get"]
+    resourceNames: ["my-secrets-namespace"]
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    verbs: ["get"]
+    resourceNames: ["juju-backend-sa"]
+  - apiGroups: [""]
+    resources: ["serviceaccounts/token"]
+    verbs: ["create"]
+    resourceNames: ["juju-backend-sa"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: juju-secret-backend
+  namespace: my-secrets-namespace
+subjects:
+  - kind: User
+    name: juju-secret-backend-user
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: juju-secret-backend
+  apiGroup: rbac.authorization.k8s.io
+```
+
+Create the token to register as `token`, or to pass directly if the backend is configured with a bearer token instead of a service account:
+
+```text
+kubectl create token juju-backend-sa --namespace my-secrets-namespace --duration 1h
+```
+
 (secret-backend-built-ins)=
 (built-in-backends)=
 ## Built-in secret backends

@@ -15,7 +15,7 @@ juju add-secret-backend [options] <backend-name> <backend-type> (--config <file>
 | --- | --- | --- |
 | `-c`, `--controller` |  | Controller to operate in |
 | `--config` |  | YAML configuration file, or - for stdin |
-| `--import-id` |  | Add the backend with the specified ID |
+| `--import-id` |  | Register with this ID; an existing ID updates that registration instead of creating a new one |
 
 ## Examples
 
@@ -35,6 +35,12 @@ Supply configuration as key=value arguments, a YAML mapping with `--config`, or
 both. Use `--config -` to read stdin. Arguments override keys from the file.
 For a provider that supports token refresh, token-rotate takes a duration
 of at least one hour. Omit it to register without requesting refresh.
+
+Keep token, password and key credentials out of the shell history and off
+disk where practical: restrict a credential file to its owner (`chmod 600`)
+and delete it once registration succeeds, or pass it with `--config -` on
+stdin; a `token=` or `password=` key=value argument lands in the shell's
+command history.
 
 The command prints no ID on success. Omit `--import-id` for a new registration;
 supplying an existing ID can update that registration instead.

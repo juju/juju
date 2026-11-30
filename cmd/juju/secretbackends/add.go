@@ -47,6 +47,12 @@ both. Use ` + "`--config -`" + ` to read stdin. Arguments override keys from the
 For a provider that supports token refresh, token-rotate takes a duration
 of at least one hour. Omit it to register without requesting refresh.
 
+Keep token, password and key credentials out of the shell history and off
+disk where practical: restrict a credential file to its owner (` + "`chmod 600`" + `)
+and delete it once registration succeeds, or pass it with ` + "`--config -`" + ` on
+stdin; a ` + "`token=`" + ` or ` + "`password=`" + ` key=value argument lands in the shell's
+command history.
+
 The command prints no ID on success. Omit ` + "`--import-id`" + ` for a new registration;
 supplying an existing ID can update that registration instead.
 
@@ -108,7 +114,7 @@ func (c *addSecretBackendCommand) Info() *cmd.Info {
 // SetFlags implements cmd.SetFlags.
 func (c *addSecretBackendCommand) SetFlags(f *gnuflag.FlagSet) {
 	f.Var(&c.ConfigFile, "config", "YAML configuration file, or - for stdin")
-	f.StringVar(&c.ImportID, "import-id", "", "Add the backend with the specified ID")
+	f.StringVar(&c.ImportID, "import-id", "", "Register with this ID; an existing ID updates that registration instead of creating a new one")
 }
 
 func (c *addSecretBackendCommand) Init(args []string) error {

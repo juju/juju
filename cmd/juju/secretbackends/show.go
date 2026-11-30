@@ -27,7 +27,8 @@ type showSecretBackendCommand struct {
 
 var showSecretBackendsDoc = `
 Displays the registration matching the exact name, as YAML by default or JSON.
-Ordinary UUIDs are not printed. Use ` + "`--reveal`" + ` only if you need sensitive backend
+The ID shown is the backend's own UUID; a healthy built-in backend has none
+to show. Use ` + "`--reveal`" + ` only if you need sensitive backend
 settings, not secret values. If no name matches, the command reports that no
 backends have been added and succeeds without writing formatted output.
 Other backends can still exist on the controller.

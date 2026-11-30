@@ -105,7 +105,7 @@ func (c *migrateCommand) Info() *cmd.Info {
 func (c *migrateCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.ModelCommandBase.SetFlags(f)
 
-	f.BoolVar(&c.DryRun, "dry-run", false, "Report whether initial checks pass without starting migration; this does not verify target secret backends")
+	f.BoolVar(&c.DryRun, "dry-run", false, "Run the migration prechecks without starting migration; returns nothing if the migration can proceed, and does not verify target secret backends")
 }
 
 // Init implements cmd.Command.

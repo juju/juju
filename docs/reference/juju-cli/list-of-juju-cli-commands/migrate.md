@@ -14,7 +14,7 @@ juju migrate [options] <model-name> <target-controller-name>
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
-| `--dry-run` | false | Report whether initial checks pass without starting migration; this does not verify target secret backends |
+| `--dry-run` | false | Run the migration prechecks without starting migration; returns nothing if the migration can proceed, and does not verify target secret backends |
 
 ## Details
 

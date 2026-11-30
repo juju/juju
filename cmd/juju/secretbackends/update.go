@@ -112,7 +112,7 @@ func (c *updateSecretBackendCommand) Info() *cmd.Info {
 
 // SetFlags implements cmd.SetFlags.
 func (c *updateSecretBackendCommand) SetFlags(f *gnuflag.FlagSet) {
-	f.Var(&c.ConfigFile, "config", "Path to yaml-formatted configuration file")
+	f.Var(&c.ConfigFile, "config", "YAML configuration file, or - for stdin")
 	f.Var(cmd.NewAppendStringsValue(&c.Reset), "reset",
 		"Reset one provider configuration key; repeat for each key")
 	f.BoolVar(&c.Force, "force", false, "Force update even if the backend is unreachable")

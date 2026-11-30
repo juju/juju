@@ -14,7 +14,7 @@ juju update-secret-backend [options] <backend-name> (--config <file> | <key>=<va
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-c`, `--controller` |  | Controller to operate in |
-| `--config` |  | Path to yaml-formatted configuration file |
+| `--config` |  | YAML configuration file, or - for stdin |
 | `--force` | false | Force update even if the backend is unreachable |
 | `--reset` |  | Reset one provider configuration key; repeat for each key |
 
