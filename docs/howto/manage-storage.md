@@ -32,14 +32,14 @@ Under `applications`, use `charm` and `charm-rev`, not the application alias. Du
 See more: {ref}`command-juju-status`
 ```
 
-For a published charm, download that revision and open `metadata.yaml`. For example, for PostgreSQL revision 1217 on amd64:
+For a published charm, download that revision and open `metadata.yaml`. For example, for PostgreSQL revision 1217:
 
 ```text
-juju download postgresql --revision 1217 --filepath postgresql-1217.charm
+juju download postgresql --revision 1217 --base ubuntu@22.04 --arch amd64 --filepath postgresql-1217.charm
 unzip -p postgresql-1217.charm metadata.yaml
 ```
 
-Look for the keys under `storage:`. This revision declares `pgdata` and requires exactly one filesystem per unit. For a local charm, open `metadata.yaml` in the matching `.charm` archive instead. Use the declaration even if `juju storage` lists no instances yet.
+Look for the keys under `storage:`. The example revision declares `pgdata`; read its minimum and maximum counts in the file. For a local charm, open `metadata.yaml` in the matching `.charm` archive instead. Use the declaration even if `juju storage` lists no instances yet.
 
 ```{ibnote}
 See more: {ref}`command-juju-download`
@@ -52,10 +52,10 @@ See more: {ref}`command-juju-download`
 See also: {ref}`Storage requests <storage-requests>`
 ```
 
-To request storage when deploying an application, pass `--storage` to `juju deploy` with the {ref}`charm's storage name <find-a-charms-storage-names>` and the size you need. For example, to request one 10 GiB filesystem per unit for PostgreSQL revision 1217 on Ubuntu 22.04, amd64:
+To request storage when deploying an application, pass `--storage` to `juju deploy` with the {ref}`charm's storage name <find-a-charms-storage-names>` and the size you need. For example, to request one 10 GiB filesystem per unit for PostgreSQL revision 1217 on Ubuntu 22.04:
 
 ```text
-juju deploy postgresql --channel 14/stable --revision 1217 --storage pgdata=10G
+juju deploy postgresql --channel 14/stable --revision 1217 --base ubuntu@22.04 --storage pgdata=10G
 ```
 
 For more than one name, repeat `--storage`. Within a directive, keep the source, count and size in one comma-separated argument without spaces. A bare integer specifies a count; a size has a unit suffix. {ref}`List the instances <list-storage-instances>` to find the resulting Juju IDs.
@@ -247,7 +247,6 @@ See more: {ref}`command-juju-deploy`
 ```
 
 (removing-a-unit-with-storage)=
-(keep-data-when-retiring-a-unit-machine-or-model)=
 (choose-which-storage-to-keep)=
 ## Choose which storage to keep
 
@@ -279,10 +278,10 @@ For example, to detach `osd-devices/2` and monitor its attachments in the select
 
 ```text
 juju detach-storage osd-devices/2
-watch juju show-storage osd-devices/2
+juju show-storage osd-devices/2
 ```
 
-When the old units no longer appear under `attachments.units`, press `Ctrl+C`. To reuse the instance in this model, keep its Juju ID and leave it detached.
+Repeat `juju show-storage osd-devices/2` until the old units no longer appear under `attachments.units`. To reuse the instance in this model, keep its Juju ID and leave it detached.
 
 ```{ibnote}
 See more: {ref}`command-juju-detach-storage`, {ref}`command-juju-show-storage`
