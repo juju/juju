@@ -799,11 +799,12 @@ AND    storage_instance_uuid IN (
 		return errors.Errorf("preparing unit storage owner deletion: %w", err)
 	}
 
-	// The filesystem and volume attachment removal jobs only remove dying
-	// attachments. A forced storage attachment removal job marks them dying
-	// before deleting the storage attachment, so do the same here. Otherwise
-	// they are left alive, and their filesystems, volumes and storage instances
-	// can never be removed.
+	// Regular filesystem and volume attachment removal jobs only remove dead
+	// attachments, whereas forced jobs can also remove dying ones (neither
+	// removes alive attachments). A forced storage attachment removal job marks
+	// them dying before deleting the storage attachment, so do the same here.
+	// Otherwise they are left alive, and their filesystems, volumes and storage
+	// instances can never be removed.
 	dyingFilesystemAttachmentStmt, err := st.Prepare(`
 WITH attached AS (
     SELECT sfa.uuid AS uuid
