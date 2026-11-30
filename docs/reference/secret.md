@@ -69,9 +69,7 @@ Unlike secret names, labels have no format constraints and can be any string. Th
 
 The maximum size for a base64-encoded secret value is `1MB` (1,000,000 bytes) per key. This limit ensures compatibility across all secret backends, including Vault and Kubernetes.
 
-## Secret backend
-
-<span id="name"></span><span id="type"></span><span id="controller"></span><span id="configuration-options"></span><span id="secret-backend-configuration-options"></span><span id="backend-specific"></span><span id="generic"></span><span id="kubernetes"></span><span id="vault"></span>
+## Where a secret's value is stored
 
 The {ref}`secret backend <secret-backend>` stores a revision's value. The controller registration identifies the store; its {ref}`provider settings <secret-backend-configuration-options>` describe how Juju connects to it.
 To find out whether the value is encrypted where it is stored, see {ref}`secret-backend-encryption-at-rest`.
