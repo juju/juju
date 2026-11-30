@@ -71,10 +71,12 @@ func (st *State) upsertSubnet(ctx context.Context, tx *sqlair.TX, sub network.Su
 		}
 		if err == nil {
 			if existing.CIDR != sub.CIDR {
-				return errors.Errorf(
-					"provider id %q is associated with CIDR %q, not %q",
-					sub.ProviderId, existing.CIDR, sub.CIDR,
-				).Add(coreerrors.AlreadyExists)
+				st.logger.Warningf(ctx,
+					"provider id %q is associated with subnet %q with CIDR %q, "+
+						"but was rediscovered with CIDR %q; skipping subnet",
+					sub.ProviderId, existing.ID, existing.CIDR, sub.CIDR,
+				)
+				return nil
 			}
 			if err := st.reconcileAvailabilityZones(ctx, tx, existing, sub); err != nil {
 				return errors.Capture(err)

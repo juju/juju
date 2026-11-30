@@ -328,24 +328,36 @@ func (s *stateSuite) TestUpsertSubnetsExistingAndNew(c *tc.C) {
 	}
 }
 
-func (s *stateSuite) TestUpsertSubnetsProviderIDCIDRConflictRollsBack(c *tc.C) {
+func (s *stateSuite) TestUpsertSubnetsProviderIDCIDRConflictSkips(c *tc.C) {
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
 
+	spaceUUID := networktesting.GenSpaceUUID(c)
+	c.Assert(st.AddSpace(c.Context(), spaceUUID, "custom-space", "provider-space-id", nil), tc.ErrorIsNil)
+
 	existing := newTestSubnetInfo(c, "10.30.0.0/24", "existing-provider", "existing-network")
-	err := st.UpsertSubnets(c.Context(), []network.SubnetInfo{existing})
-	c.Assert(err, tc.ErrorIsNil)
+	existing.SpaceID = spaceUUID
+	existing.AvailabilityZones = []string{"az-old"}
+	c.Assert(st.UpsertSubnets(c.Context(), []network.SubnetInfo{existing}), tc.ErrorIsNil)
 
 	addition := newTestSubnetInfo(c, "10.30.1.0/24", "new-provider", "new-network")
 	conflict := newTestSubnetInfo(c, "10.30.99.0/24", existing.ProviderId, existing.ProviderNetworkId)
-	err = st.UpsertSubnets(c.Context(), []network.SubnetInfo{addition, conflict})
-	c.Assert(err, tc.ErrorIs, coreerrors.AlreadyExists)
-	c.Check(err, tc.ErrorMatches, `provider id "existing-provider" is associated with CIDR "10.30.0.0/24", not "10.30.99.0/24"`)
+	conflict.SpaceID = network.AlphaSpaceId
+	conflict.AvailabilityZones = []string{"az-new"}
+	err := st.UpsertSubnets(c.Context(), []network.SubnetInfo{addition, conflict})
+	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = st.GetSubnet(c.Context(), addition.ID.String())
-	c.Assert(err, tc.ErrorIs, networkerrors.SubnetNotFound)
+	persistedExisting, err := st.GetSubnet(c.Context(), existing.ID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(persistedExisting.CIDR, tc.Equals, existing.CIDR)
+	c.Check(persistedExisting.SpaceID, tc.Equals, spaceUUID)
+	c.Check(persistedExisting.AvailabilityZones, tc.SameContents, existing.AvailabilityZones)
+	persistedAddition, err := st.GetSubnet(c.Context(), addition.ID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(persistedAddition.CIDR, tc.Equals, addition.CIDR)
+
 	subnets, err := st.GetAllSubnets(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(subnets, tc.HasLen, 1)
+	c.Check(subnets, tc.HasLen, 2)
 }
 
 func (s *stateSuite) TestUpsertSubnetsEmptyProviderID(c *tc.C) {
