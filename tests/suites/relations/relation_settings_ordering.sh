@@ -14,8 +14,9 @@ run_relation_settings_ordering() (
 	relation_id=$(juju_exec_output --unit dummy-source/0 -- 'relation-ids sink')
 	# Allow direct SSH while the agent-backed SSH tunnel is stopped.
 	juju ssh-keys --full | sed '1d' | juju ssh dummy-sink/0 'cat >> ~/.ssh/authorized_keys'
-	# The sink's unit workers run inside its machine agent.
-	sink_service=$(juju ssh --direct --proxy=false dummy-sink/0 \
+	# The sink's unit workers run inside its machine agent. Avoid PTY-generated
+	# carriage returns when capturing its service name.
+	sink_service=$(juju ssh --direct --proxy=false --pty=false dummy-sink/0 \
 		"systemctl list-unit-files --type=service --no-legend 'jujuagentd-machine-*.service' | awk '{print \$1}'")
 	[[ -n ${sink_service} && ${sink_service} != *$'\n'* ]]
 
