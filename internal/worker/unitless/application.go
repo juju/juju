@@ -247,7 +247,7 @@ func (r *applicationRunner) handleEvent(ctx context.Context, eventName string) e
 		}
 		r.config.Logger.Errorf(
 			ctx, "executing scriptlet event %q for application %q: %v", event.Name, r.config.ApplicationUUID, err)
-		if err := r.setStatus(ctx, corestatus.Blocked, err.Error()); err != nil {
+		if err := r.setStatus(ctx, corestatus.Error, err.Error()); err != nil {
 			r.config.Logger.Errorf(
 				ctx, "setting blocked status for application %q event %q: %v",
 				r.config.ApplicationUUID, event.Name, err)

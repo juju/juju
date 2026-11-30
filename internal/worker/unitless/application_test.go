@@ -581,7 +581,7 @@ func (s *applicationRunnerSuite) TestEventLookupCanceledWithoutShutdown(c *tc.C)
 	fixture.assertWatchersStopped(c)
 }
 
-func (s *applicationRunnerSuite) TestScriptletFailureSetsBlockedStatus(c *tc.C) {
+func (s *applicationRunnerSuite) TestScriptletFailureSetsErrorStatus(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
 
@@ -613,7 +613,7 @@ def on_config_changed(event):
 
 	fixture.eventChanges <- []string{event.Name.String()}
 	info := waitFor(c, statuses)
-	c.Check(info.Status, tc.Equals, corestatus.Blocked)
+	c.Check(info.Status, tc.Equals, corestatus.Error)
 	c.Check(info.Message, tc.Matches, `.*canary.*`)
 
 	workertest.CleanKill(c, runner)
@@ -663,7 +663,7 @@ def on_config_changed(event):
 	fixture.assertWatchersStopped(c)
 }
 
-func (s *applicationRunnerSuite) TestExecutorErrorContinuesAndSetsBlockedStatus(c *tc.C) {
+func (s *applicationRunnerSuite) TestExecutorErrorContinuesAndSetsErrorStatus(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
 
@@ -687,11 +687,11 @@ func (s *applicationRunnerSuite) TestExecutorErrorContinuesAndSetsBlockedStatus(
 	c.Check(waitFor(c, fixture.executor.handled), tc.DeepEquals, first)
 	c.Check(waitFor(c, fixture.executor.handled), tc.DeepEquals, second)
 
-	// Each failed event sets the application status to blocked with the
+	// Each failed event sets the application status to error with the
 	// error message, and processing continues.
 	for range 2 {
 		info := waitFor(c, statuses)
-		c.Check(info.Status, tc.Equals, corestatus.Blocked)
+		c.Check(info.Status, tc.Equals, corestatus.Error)
 		c.Check(info.Message, tc.Equals, "oh no")
 	}
 
@@ -701,7 +701,7 @@ func (s *applicationRunnerSuite) TestExecutorErrorContinuesAndSetsBlockedStatus(
 	c.Check(s.logMessages(), tc.Not(tc.Contains), "intent:")
 }
 
-func (s *applicationRunnerSuite) TestUnexpectedCancellationSetsBlockedStatus(c *tc.C) {
+func (s *applicationRunnerSuite) TestUnexpectedCancellationSetsErrorStatus(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
 
@@ -720,7 +720,7 @@ func (s *applicationRunnerSuite) TestUnexpectedCancellationSetsBlockedStatus(c *
 
 	fixture.eventChanges <- []string{event.Name.String()}
 	info := waitFor(c, statuses)
-	c.Check(info.Status, tc.Equals, corestatus.Blocked)
+	c.Check(info.Status, tc.Equals, corestatus.Error)
 	c.Check(info.Message, tc.Equals, "context canceled")
 
 	workertest.CleanKill(c, runner)
