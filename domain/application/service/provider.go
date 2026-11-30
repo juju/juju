@@ -281,8 +281,9 @@ func (s *ProviderService) SetApplicationConstraints(
 }
 
 // AddIAASUnits adds the specified units to the IAAS application, returning an
-// error satisfying [applicationerrors.ApplicationNotFound] if the
-// application doesn't exist. If no units are provided, it will return nil.
+// error satisfying [applicationerrors.ApplicationNotFound] if the application
+// doesn't exist, or [applicationerrors.UnitlessApplicationCannotHaveUnits] if
+// it is unitless. If no units are provided, it will return nil.
 func (s *ProviderService) AddIAASUnits(
 	ctx context.Context, appName string, units ...AddIAASUnitArg,
 ) ([]coreunit.Name, []coremachine.Name, error) {
@@ -300,6 +301,9 @@ func (s *ProviderService) AddIAASUnits(
 	appUUID, err := s.st.GetApplicationUUIDByName(ctx, appName)
 	if err != nil {
 		return nil, nil, errors.Errorf("getting application %q id: %w", appName, err)
+	}
+	if err := s.checkApplicationSupportsUnits(ctx, appUUID); err != nil {
+		return nil, nil, err
 	}
 
 	cons, err := s.makeApplicationConstraints(ctx, appUUID)
@@ -403,12 +407,12 @@ func (s *ProviderService) CAASUnitTerminating(ctx context.Context, unitNameStr s
 	return restart, nil
 }
 
-// RegisterCAASUnit creates or updates the specified application unit in a caas
-// model, returning an error satisfying
+// RegisterCAASUnit creates or updates the specified application unit in a
+// Kubernetes model.
 //
 // The following errors may occur:
-// - [applicationerrors.ApplicationNotFound] if the application doesn't
-// exist. If the unit life is Dead, an error satisfying
+// - [applicationerrors.ApplicationNotFound] if the application doesn't exist
+// - [applicationerrors.UnitlessApplicationCannotHaveUnits] if it is unitless
 func (s *ProviderService) RegisterCAASUnit(
 	ctx context.Context,
 	params application.RegisterCAASUnitParams,
@@ -423,6 +427,9 @@ func (s *ProviderService) RegisterCAASUnit(
 	appUUID, err := s.st.GetApplicationUUIDByName(ctx, params.ApplicationName)
 	if err != nil {
 		return "", "", errors.Capture(err)
+	}
+	if err := s.checkApplicationSupportsUnits(ctx, appUUID); err != nil {
+		return "", "", err
 	}
 
 	pass, err := password.RandomPassword()

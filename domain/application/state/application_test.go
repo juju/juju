@@ -1018,6 +1018,71 @@ func (s *applicationStateSuite) TestIsControllerApplicationFalse(c *tc.C) {
 	c.Check(isController, tc.IsFalse)
 }
 
+func (s *applicationStateSuite) TestIsUnitlessApplication(c *tc.C) {
+	regularAppUUID := s.createIAASApplication(c, "regular", life.Alive)
+	unitlessAppUUID, _, err := s.state.CreateIAASApplication(c.Context(), "scriptlet-app", application.AddIAASApplicationArg{
+		BaseAddApplicationArg: application.BaseAddApplicationArg{
+			Platform: deployment.Platform{
+				Channel:      "24.04",
+				OSType:       deployment.Ubuntu,
+				Architecture: architecture.ARM64,
+			},
+			Charm: charm.Charm{
+				Metadata:      charm.Metadata{Name: "unitless", Unitless: true},
+				Manifest:      s.minimalManifest(c),
+				Source:        charm.LocalSource,
+				ReferenceName: "unitless",
+				Architecture:  architecture.ARM64,
+			},
+		},
+	}, nil)
+	c.Assert(err, tc.ErrorIsNil)
+
+	unitless, err := s.state.IsUnitlessApplication(c.Context(), unitlessAppUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unitless, tc.IsTrue)
+	unitless, err = s.state.IsUnitlessApplicationByName(c.Context(), "scriptlet-app")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unitless, tc.IsTrue)
+
+	// A regular charm with no deployed units is still not unitless.
+	unitless, err = s.state.IsUnitlessApplication(c.Context(), regularAppUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unitless, tc.IsFalse)
+	unitless, err = s.state.IsUnitlessApplicationByName(c.Context(), "regular")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unitless, tc.IsFalse)
+}
+
+func (s *applicationStateSuite) TestIsUnitlessApplicationWithoutCharmMetadata(c *tc.C) {
+	appUUID := s.createIAASApplication(c, "foo", life.Alive)
+
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+DELETE FROM charm_metadata
+WHERE charm_uuid = (SELECT charm_uuid FROM application WHERE uuid = ?)
+`, appUUID.String())
+		return err
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	unitless, err := s.state.IsUnitlessApplication(c.Context(), appUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unitless, tc.IsFalse)
+	unitless, err = s.state.IsUnitlessApplicationByName(c.Context(), "foo")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unitless, tc.IsFalse)
+}
+
+func (s *applicationStateSuite) TestIsUnitlessApplicationNotFound(c *tc.C) {
+	appUUID := tc.Must(c, coreapplication.NewUUID)
+
+	_, err := s.state.IsUnitlessApplication(c.Context(), appUUID.String())
+	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
+	_, err = s.state.IsUnitlessApplicationByName(c.Context(), "missing")
+	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
+}
+
 func (s *applicationStateSuite) TestGetApplicationLifeByName(c *tc.C) {
 	appUUID := s.createIAASApplication(c, "foo", life.Dying)
 	gotID, appLife, err := s.state.GetApplicationLifeByName(c.Context(), "foo")

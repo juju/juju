@@ -744,6 +744,56 @@ WHERE  application_uuid = $controllerApplication.application_uuid
 	return controllerApp.IsController, errors.Capture(err)
 }
 
+// IsUnitlessApplication reports whether the application's charm is unitless.
+// It returns [applicationerrors.ApplicationNotFound] if the application does
+// not exist.
+func (st *State) IsUnitlessApplication(ctx context.Context, appUUID string) (bool, error) {
+	ident := entityUUID{UUID: appUUID}
+	stmt, err := st.Prepare(`
+SELECT COALESCE(cm.unitless, FALSE) AS &charmUnitless.unitless
+FROM   application AS a
+LEFT JOIN charm_metadata AS cm ON cm.charm_uuid = a.charm_uuid
+WHERE  a.uuid = $entityUUID.uuid
+`, ident, charmUnitless{})
+	if err != nil {
+		return false, errors.Capture(err)
+	}
+	return st.queryApplicationUnitless(ctx, stmt, ident)
+}
+
+// IsUnitlessApplicationByName reports whether the named application's charm is
+// unitless. It returns [applicationerrors.ApplicationNotFound] if the
+// application does not exist.
+func (st *State) IsUnitlessApplicationByName(ctx context.Context, appName string) (bool, error) {
+	ident := applicationName{Name: appName}
+	stmt, err := st.Prepare(`
+SELECT COALESCE(cm.unitless, FALSE) AS &charmUnitless.unitless
+FROM   application AS a
+LEFT JOIN charm_metadata AS cm ON cm.charm_uuid = a.charm_uuid
+WHERE  a.name = $applicationName.name
+`, ident, charmUnitless{})
+	if err != nil {
+		return false, errors.Capture(err)
+	}
+	return st.queryApplicationUnitless(ctx, stmt, ident)
+}
+
+func (st *State) queryApplicationUnitless(ctx context.Context, stmt *sqlair.Statement, ident any) (bool, error) {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return false, errors.Capture(err)
+	}
+	var result charmUnitless
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		err := tx.Query(ctx, stmt, ident).Get(&result)
+		if errors.Is(err, sqlair.ErrNoRows) {
+			return applicationerrors.ApplicationNotFound
+		}
+		return errors.Capture(err)
+	})
+	return result.Unitless, errors.Capture(err)
+}
+
 // GetApplicationLifeByName looks up the life of the specified application, returning
 // an error satisfying [applicationerrors.ApplicationNotFoundError] if the
 // application is not found.
