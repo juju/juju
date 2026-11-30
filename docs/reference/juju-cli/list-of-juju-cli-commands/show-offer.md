@@ -7,7 +7,7 @@ Show an offer's endpoints, description and access.
 
 ## Usage
 ```text
-juju show-offer [options] <offer-name-or-url>
+juju show-offer [options] [<controller>:]<offer-name-or-url>
 ```
 
 ### Options

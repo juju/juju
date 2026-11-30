@@ -19,7 +19,7 @@ juju find-offers [options] [<offer-url-term>]
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
 | `-o`, `--output` |  | Specify an output file |
 | `--offer` |  | Match offer names containing this text |
-| `--url` |  | Specify the URL term instead of a positional argument; cannot be used with --offer |
+| `--url` |  | Specify the URL term as a flag; cannot be combined with --offer, unlike a positional URL term (see Details) |
 
 ## Examples
 
@@ -52,9 +52,11 @@ Find visible offers whose names contain `db2` on the current controller:
 ## Details
 
 Search for offers you can see. Without a URL term, the search covers all
-models on the selected controller, not just the current model. Use a
-controller name followed by a colon to search another controller, or give
-a model to limit the search to that model.
+models on the selected controller, not just the current model: `-m`
+picks the controller through its model, but does not limit the search to
+that model. Use a controller name followed by a colon in the URL term to
+search another controller, or give a model there to limit the search to
+that model.
 
 Use `--offer` without a URL term to search by part of an offer name.
 With a positional URL term, its offer-name component replaces `--offer`,

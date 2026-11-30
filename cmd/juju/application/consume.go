@@ -73,7 +73,7 @@ type consumeCommand struct {
 func (c *consumeCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "consume",
-		Args:     "<offer-url> [<local-application-name>]",
+		Args:     "[<controller>:]<offer-url> [<local-application-name>]",
 		Purpose:  usageConsumeSummary,
 		Doc:      usageConsumeDetails,
 		Examples: usageConsumeExamples,

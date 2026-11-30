@@ -49,8 +49,10 @@ Remove SAAS applications and their relations from the consuming model.`[1:]
 
 var helpDetailsRmSaas = (`
 Give the local names shown in the SAAS section of ` + "`juju status`" + `, not
-the offer URLs. On success the command prints nothing. To check whether
-removal is complete, look for the local name in that model's SAAS section.
+the offer URLs. Removing a SAAS application terminates any relations it has,
+which may leave related local applications in a non-functional state. A name
+that does not match a SAAS application in the model is skipped without an
+error, so check the SAAS section of ` + "`juju status`" + ` to confirm removal.
 
 Further reading:
 
@@ -97,7 +99,7 @@ func (c *removeSaasCommand) Init(args []string) error {
 func (c *removeSaasCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.ModelCommandBase.SetFlags(f)
 	f.BoolVar(&c.Force, "force", false, "Force the removal of the SAAS applications' relations")
-	f.BoolVar(&c.NoWait, "no-wait", false, "Requires --force; the wait for forced relation removal already defaults to zero")
+	f.BoolVar(&c.NoWait, "no-wait", false, "Do not wait for forced relation removal to complete; requires --force")
 	c.fs = f
 }
 

@@ -13,7 +13,7 @@ See also: {ref}`saas-application`
 
 The first time you {ref}`consume <consume-an-offer>` an {ref}`offer <offer>` in a {ref}`model <model>`, Juju creates a {ref}`SAAS application <saas-application>` there. Other {ref}`applications <application>` in the consuming model can use that same SAAS application.
 
-(view-a-saas-application)=
+(inspect-a-saas-application)=
 ## Inspect a SAAS application
 
 ```{ibnote}
@@ -42,7 +42,7 @@ See more: {ref}`command-juju-status`
 ```
 
 (rename-a-saas-application)=
-## Rename a SAAS application
+## Change the local name of a SAAS application
 
 ```{ibnote}
 See also: {ref}`SAAS application names <saas-application-names>`, {ref}`Consuming an offer <consuming-an-offer>`

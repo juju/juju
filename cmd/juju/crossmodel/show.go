@@ -24,7 +24,7 @@ access entries visible to you.
 
 Further reading:
 
-- https://canonical.com/juju/docs/juju-cli/latest/reference/offer/
+- ` + furtherReadingOfferURL + `
 `
 
 const showCommandExamples = `
@@ -72,7 +72,7 @@ func (c *showCommand) Init(args []string) (err error) {
 func (c *showCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "show-offer",
-		Args:     "<offer-name-or-url>",
+		Args:     "[<controller>:]<offer-name-or-url>",
 		Purpose:  "Show an offer's endpoints, description and access.",
 		Doc:      showCommandDoc,
 		Examples: showCommandExamples,

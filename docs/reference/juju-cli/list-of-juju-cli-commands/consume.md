@@ -7,7 +7,7 @@ Use a remote offer as a SAAS application in the consuming model.
 
 ## Usage
 ```text
-juju consume [options] <offer-url> [<local-application-name>]
+juju consume [options] [<controller>:]<offer-url> [<local-application-name>]
 ```
 
 ### Options

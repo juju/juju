@@ -33,7 +33,7 @@ The first time a user consumes an offer in a model, the SAAS application takes t
 ## SAAS application status
 
 ```{ibnote}
-See also: {ref}`Juju CLI | Inspect a SAAS application <view-a-saas-application>`
+See also: {ref}`Juju CLI | Inspect a SAAS application <inspect-a-saas-application>`
 ```
 
 A SAAS application's status tells the consuming model how the offered application is doing. When the consuming model's controller creates a SAAS application, it sets the status to `unknown`, with the message `waiting for first status update`. From then on, the SAAS application shows the status reported by the offering model, including `error` if the offered application itself is in error.

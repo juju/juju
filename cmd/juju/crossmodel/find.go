@@ -19,9 +19,11 @@ import (
 
 const findCommandDoc = `
 Search for offers you can see. Without a URL term, the search covers all
-models on the selected controller, not just the current model. Use a
-controller name followed by a colon to search another controller, or give
-a model to limit the search to that model.
+models on the selected controller, not just the current model: ` + "`-m`" + `
+picks the controller through its model, but does not limit the search to
+that model. Use a controller name followed by a colon in the URL term to
+search another controller, or give a model there to limit the search to
+that model.
 
 Use ` + "`--offer`" + ` without a URL term to search by part of an offer name.
 With a positional URL term, its offer-name component replaces ` + "`--offer`" + `,
@@ -34,7 +36,7 @@ does not by itself mean you have permission to consume it.
 
 Further reading:
 
-- https://canonical.com/juju/docs/juju-cli/latest/reference/offer/
+- ` + furtherReadingOfferURL + `
 `
 
 const findCommandExamples = `
@@ -123,7 +125,7 @@ func (c *findCommand) Info() *cmd.Info {
 // SetFlags implements Command.SetFlags.
 func (c *findCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.RemoteEndpointsCommandBase.SetFlags(f)
-	f.StringVar(&c.url, "url", "", "Specify the URL term instead of a positional argument; cannot be used with --offer")
+	f.StringVar(&c.url, "url", "", "Specify the URL term as a flag; cannot be combined with --offer, unlike a positional URL term (see Details)")
 	f.StringVar(&c.interfaceName, "interface", "", "Return results matching the interface name")
 	f.StringVar(&c.offerName, "offer", "", "Match offer names containing this text")
 	c.out.AddFlags(f, "tabular", map[string]cmd.Formatter{

@@ -125,7 +125,7 @@ See also: {ref}`Juju CLI | Inspect relations to an offer <inspect-relations-to-a
 
 Listing offers shows the offers of one or more offering models with their {ref}`connections <offer-connections>`. A user gives one or more filters, and each filter must name an offering model; the list covers the models that the filters name.
 
-An offer name matches names containing that text. An application name must match exactly. When both are given, the offer must match both. An interface match or a user's explicit `consume` or `admin` grant adds offers to those results rather than narrowing them. On a 4.1 controller, specifying a connected user does not restrict the results.
+An offer name matches names containing that text. An application name must match exactly, and an interface match narrows by endpoint; when several of these are given, the offer must match all of them. A user's explicit `consume` or `admin` grant instead adds any offer they can access to the results, even one that fails the other filters. On a 4.1 controller, specifying a connected user does not restrict the results.
 
 If no offer in the selected models matches, the list is empty. To look up one known offer instead, {ref}`view it by URL <viewing-an-offer>`.
 
@@ -176,7 +176,7 @@ See also: {ref}`Juju CLI | Find an offer to use <find-an-offer-to-use>`
 
 Finding offers shows the offers that match a filter on their offering model, name, application or endpoints. A user gives one or more filters. A single filter that names no model searches every model on the controller that receives the request. Results include only {ref}`visible offers <offer-access>`. A user with at least model `read` on an offering model sees every matching offer in it, even without a grant on the offer itself.
 
-Within the models searched, an offer name matches names containing that text. A search with both a name and an interface returns offers that match either.
+Within the models searched, an offer name matches names containing that text. A search with both a name and an interface returns only offers that match both.
 
 If no visible offer matches, the result is empty. Use the {ref}`URL of a matching offer <offer-urls>` to {ref}`view that offer's details <viewing-an-offer>`.
 

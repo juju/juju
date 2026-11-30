@@ -19,7 +19,7 @@ juju offers [options] [<offer-name>]
 | `--active-only` | false | Show only offers with at least one connection, even if none are joined |
 | `--allowed-consumer` |  | Match offers on which the user has a consume or admin grant |
 | `--application` |  | Return results matching the application |
-| `--connected-user` |  | Not applied by a Juju 4.1 controller; see the User column |
+| `--connected-user` |  | Currently has no effect; see the User column instead |
 | `--format` | tabular | Specify output format (json&#x7c;summary&#x7c;tabular&#x7c;yaml) |
 | `--interface` |  | Return results matching the interface name |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
@@ -71,7 +71,10 @@ In `--format summary`, each endpoint has a row. Connected shows joined
 connections over total connections for the offer, not for the endpoint.
 YAML and JSON also include the consuming model UUID for each connection.
 
-To check which offers a user is connected to, read the User column in
+The --application, --interface and a name term all narrow the results: an
+offer must match every one given. --allowed-consumer instead adds any offer
+the named user can consume or administer, even one that fails the other
+filters. --connected-user currently has no effect; read the User column in
 the default table. To check an offer's grants, use `--format yaml`.
 
 Further reading:

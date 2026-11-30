@@ -29,7 +29,7 @@ The offer name defaults to the application name. The command prints the offer UR
 
 Further reading:
 
-- https://canonical.com/juju/docs/juju-cli/latest/reference/offer/
+- ` + furtherReadingOfferURL + `
 `
 
 	offerCommandExamples = `

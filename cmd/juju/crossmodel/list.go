@@ -33,12 +33,15 @@ In ` + "`--format summary`" + `, each endpoint has a row. Connected shows joined
 connections over total connections for the offer, not for the endpoint.
 YAML and JSON also include the consuming model UUID for each connection.
 
-To check which offers a user is connected to, read the User column in
+The --application, --interface and a name term all narrow the results: an
+offer must match every one given. --allowed-consumer instead adds any offer
+the named user can consume or administer, even one that fails the other
+filters. --connected-user currently has no effect; read the User column in
 the default table. To check an offer's grants, use ` + "`--format yaml`" + `.
 
 Further reading:
 
-- https://canonical.com/juju/docs/juju-cli/latest/reference/offer/
+- ` + furtherReadingOfferURL + `
 `
 
 const listCommandExamples = `
@@ -145,7 +148,7 @@ func (c *listCommand) SetFlags(f *gnuflag.FlagSet) {
 	f.StringVar(&c.applicationName, "application", "", "Return results matching the application")
 	f.StringVar(&c.interfaceName, "interface", "", "Return results matching the interface name")
 	f.StringVar(&c.consumerName, "allowed-consumer", "", "Match offers on which the user has a consume or admin grant")
-	f.StringVar(&c.connectedUserName, "connected-user", "", "Not applied by a Juju 4.1 controller; see the User column")
+	f.StringVar(&c.connectedUserName, "connected-user", "", "Currently has no effect; see the User column instead")
 	f.BoolVar(&c.activeOnly, "active-only", false, "Show only offers with at least one connection, even if none are joined")
 	c.out.AddFlags(f, "tabular", map[string]cmd.Formatter{
 		"yaml":    cmd.FormatYaml,

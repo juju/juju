@@ -136,6 +136,10 @@ juju grant bob consume admin/default.hosted-mysql
    juju revoke bob read admin/default.hosted-mysql
    ```
 
+```{note}
+Revoking `read` from a named user does not hide the offer from everyone: every offer also grants `read` to `everyone@external` (every externally authenticated user), and a user with model `read` on the offering model sees every offer in it regardless of their offer access.
+```
+
 ```{ibnote}
 See more: {ref}`command-juju-grant`, {ref}`command-juju-revoke`
 ```
@@ -181,15 +185,15 @@ See more: {ref}`command-juju-offers`
 
 (suspend-resume-or-remove-a-relation-to-an-offer)=
 ### Suspend, resume, or remove a relation to an offer
-> Who: User with {ref}`offer admin access <user-access-offer-admin>`.
+> Who: User with model `write` access on the offering model.
 
-**Find the relation ID.** Several applications can relate to the same offer, so you identify a relation by its ID. To find the ID, run the `relation-ids` hook tool on a unit of one of the related applications, followed by the endpoint:
+**Find the relation ID.** Several applications can relate to the same offer, so you identify a relation by its ID. Run `juju offers` for the offer and read the `Relation ID` column:
 
 ```text
-juju exec --unit $UNIT_FOR_APP1 -- relation-ids endpoint
+juju offers hosted-mysql
+Offer  User   Relation ID  Status  Endpoint  Interface  Role      Ingress subnets
+mysql  admin  2            joined  db        mysql      provider  69.193.151.51/32
 ```
-
-The output has the form `<endpoint>:<relation ID>`.
 
 **Suspend a relation.** To suspend a relation, run the `suspend-relation` command followed by the relation ID and, optionally, a message. For example:
 
@@ -227,6 +231,36 @@ Removing a single relation on either side removes that relation on the other sid
 See more: {ref}`command-juju-suspend-relation`, {ref}`command-juju-resume-relation`, {ref}`command-juju-remove-relation`
 ```
 
+(limit-ingress-on-the-offering-side)=
+### Limit ingress on the offering side
+> Who: User with model `write` access on the offering model.
+
+To limit the ingress that consumers can request, run the `set-firewall-rule` command in the offering model, for the `juju-application-offer` rule, followed by `--whitelist` and the allowed subnets. A relation that requests ingress outside these subnets fails and is marked as in error. For example:
+
+```text
+juju set-firewall-rule juju-application-offer --whitelist 103.37.0.0/16
+```
+
+```{note}
+The `juju set-firewall-rule` command only affects subsequently created relations, not existing ones. Only new relations will be rejected if the changed firewall rules preclude the requested ingress.
+```
+
+To view the firewall rules, run the `firewall-rules` command:
+
+```text
+juju firewall-rules
+Service                 Whitelist subnets
+juju-application-offer  103.37.0.0/16
+```
+
+```{note}
+Beyond a certain number of firewall rules, which have been dynamically created to allow access from individual relations, Juju will revert to using the whitelist subnets as the access rules. The number of rules at which this cutover applies is cloud specific.
+```
+
+```{ibnote}
+See more: {ref}`command-juju-set-firewall-rule`, {ref}`command-juju-firewall-rules`
+```
+
 (remove-an-offer)=
 ### Remove an offer
 
@@ -242,7 +276,7 @@ To remove an offer:
    juju offers --format summary hosted-mysql
    ```
 
-2. If the offer has connections, {ref}`remove each relation to the offer <suspend-resume-or-remove-a-relation-to-an-offer>`, and check again until it has none.
+2. If the offer has connections, {ref}`remove each relation to the offer <suspend-resume-or-remove-a-relation-to-an-offer>`, and check again until it has none. Alternatively, skip this step and add `--force` to the `remove-offer` command below: it also removes the offer's connections and the relations to the offer in the offering model, but a consuming model keeps its SAAS application and relations until its controller detects the offer is gone.
 
 3. Run the `remove-offer` command followed by the offer URL:
 
@@ -352,7 +386,7 @@ If the offer is on another controller, put the controller name and a colon in fr
 juju consume prod:admin/default.hosted-mysql
 ```
 
-To check which offers the consuming model has consumed, run `juju status`. In the SAAS section, match the offering controller (`Store`) and offer URL to the local name (`SAAS`). Use that name to {ref}`inspect the SAAS application <view-a-saas-application>`.
+To check which offers the consuming model has consumed, run `juju status`. In the SAAS section, match the offering controller (`Store`) and offer URL to the local name (`SAAS`). Use that name to {ref}`inspect the SAAS application <inspect-a-saas-application>`.
 
 ```text
 juju status
@@ -397,10 +431,11 @@ juju integrate mediawiki:db admin/default.hosted-mysql:database
 See more: {ref}`command-juju-integrate`
 ```
 
-### Allow traffic from an integrated offer
-> Who: User with {ref}`offer admin access <user-access-offer-admin>`.
+(set-egress-subnets-on-the-consuming-side)=
+### Set egress subnets on the consuming side
+> Who: User with model `write` access on the consuming model.
 
-**Set egress subnets on the consuming side.** When the consuming model is behind NAT, its traffic leaves the network from a translated address or network. To have the offering side open its firewall to that traffic, run the `integrate` command with `--via`, followed by the translated subnets in CIDR notation, separated by commas (a single address is a `/32`). For example:
+When the consuming model is behind NAT, its traffic leaves the network from a translated address or network. To have the offering side open its firewall to that traffic, run the `integrate` command with `--via`, followed by the translated subnets in CIDR notation, separated by commas (a single address is a `/32`). For example:
 
 ```text
 juju integrate mediawiki:db ian:admin/default.mysql --via 69.32.56.0/8
@@ -412,28 +447,8 @@ To use the same subnets for every cross-model relation of the consuming model, s
 juju model-config egress-subnets=69.32.56.0/8
 ```
 
-**Limit ingress on the offering side.** To limit the ingress that consumers can request, run the `set-firewall-rule` command in the offering model, for the `juju-application-offer` rule, followed by `--whitelist` and the allowed subnets. A relation that requests ingress outside these subnets fails and is marked as in error. For example:
-
-```text
-juju set-firewall-rule juju-application-offer --whitelist 103.37.0.0/16
-```
-
-```{note}
-The `juju set-firewall-rule` command only affects subsequently created relations, not existing ones. Only new relations will be rejected if the changed firewall rules preclude the requested ingress.
-```
-
-To view the firewall rules, run the `firewall-rules` command:
-
-```text
-juju firewall-rules
-Service                 Whitelist subnets
-juju-application-offer  103.37.0.0/16
-```
-
-```{note}
-Beyond a certain number of firewall rules, which have been dynamically created to allow access from individual relations, Juju will revert to using the whitelist subnets as the access rules. The number of rules at which this cutover applies is cloud specific.
-```
-
 ```{ibnote}
-See more: {ref}`command-juju-set-firewall-rule`, {ref}`command-juju-firewall-rules`
+See more: {ref}`command-juju-integrate`, {ref}`command-juju-model-config`
 ```
+
+To limit the ingress that consumers can request instead, {ref}`limit ingress on the offering side <limit-ingress-on-the-offering-side>`.

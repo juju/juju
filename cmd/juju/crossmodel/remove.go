@@ -51,7 +51,7 @@ their relations will also be removed.
 
 Further reading:
 
-- https://canonical.com/juju/docs/juju-cli/latest/reference/offer/
+- ` + furtherReadingOfferURL + `
 `
 
 const destroyOfferExamples = `
