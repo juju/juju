@@ -100,11 +100,6 @@ machine's OpenSSH server (port 22 by default). If you omit `--proxy` in
 direct mode, Juju uses the model's `proxy-ssh` setting. To bypass the
 proxy when your client can reach the machine directly, use `--direct --proxy=false`.
 
-On client build `4.1-beta3-048d091` the proxy hop fails, and
-`--proxy=false` does not override a model with `proxy-ssh=true`.
-Use the default jump route (omit both flags) if the controller supports it.
-If you need the proxy hop, use a client with the fix for Juju issue #23913.
-
 Further reading:
 
 - https://canonical.com/juju/docs/juju-cli/latest/reference/ssh-server/
