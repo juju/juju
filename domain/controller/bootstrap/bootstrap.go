@@ -52,22 +52,22 @@ SET cert=$dbController.cert,
 // service spec for the cloud type.
 func InsertInitialControllerService(controllerUUID, serviceType, externalName string, externalIPs []string) internaldatabase.BootstrapOpt {
 	return func(ctx context.Context, controller, model database.TxnRunner) error {
-		serviceData := dbK8sControllerService{
+		serviceData := dbControllerK8sService{
 			ControllerUUID: controllerUUID,
 			ServiceType:    serviceType,
 			ExternalName:   externalName,
 			ExternalIPs:    strings.Join(externalIPs, ","),
 		}
-		controllerStmt, err := sqlair.Prepare(`
-INSERT INTO k8s_controller_service (controller_uuid, service_type, external_name, external_ips)
-VALUES ($dbK8sControllerService.*);
+		serviceStmt, err := sqlair.Prepare(`
+INSERT INTO controller_k8s_service (controller_uuid, service_type, external_name, external_ips)
+VALUES ($dbControllerK8sService.*);
 `, serviceData)
 		if err != nil {
 			return errors.Capture(err)
 		}
 
 		return errors.Capture(controller.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
-			if err := tx.Query(ctx, controllerStmt, serviceData).Run(); err != nil {
+			if err := tx.Query(ctx, serviceStmt, serviceData).Run(); err != nil {
 				return errors.Capture(err)
 			}
 
@@ -83,7 +83,7 @@ type dbController struct {
 	SystemIdentity string `db:"system_identity"`
 }
 
-type dbK8sControllerService struct {
+type dbControllerK8sService struct {
 	ControllerUUID string `db:"controller_uuid"`
 	ServiceType    string `db:"service_type"`
 	ExternalName   string `db:"external_name"`

@@ -170,8 +170,16 @@ func buildArchiveInfo(ctx context.Context, logger corelogger.Logger, meta *coreb
 	// The table is a singleton on Kubernetes controllers (with empty fields
 	// when bootstrapped with the cloud default) and absent from machine
 	// controllers and older archives.
-	if len(payload.K8sControllerService) > 0 {
-		serviceRow := payload.K8sControllerService[0]
+	if len(payload.ControllerK8sService) > 0 {
+		serviceRow := payload.ControllerK8sService[0]
+		// The service row must name this controller, mirroring the
+		// controller row check above: a divergent row means the
+		// archive is internally inconsistent.
+		if serviceRow.ControllerUUID != "" && serviceRow.ControllerUUID != info.ControllerUUID {
+			return nil, errors.Errorf(
+				"controller uuid mismatch: metadata records %q, controller k8s service row records %q",
+				info.ControllerUUID, serviceRow.ControllerUUID)
+		}
 		info.ControllerServiceType = serviceRow.ServiceType
 		info.ControllerExternalName = serviceRow.ExternalName
 		if serviceRow.ExternalIps != "" {

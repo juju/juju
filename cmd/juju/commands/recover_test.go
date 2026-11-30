@@ -1138,7 +1138,7 @@ func recoveryArchiveForControllerModel(
 	}
 	serviceDump := ""
 	if cloudType == jujucloud.CloudTypeKubernetes {
-		serviceDump = `  k8s_controller_service:
+		serviceDump = `  controller_k8s_service:
   - controller_uuid: ` + controllerUUID + `
     service_type: external
     external_name: controller.example.com
