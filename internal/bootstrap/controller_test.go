@@ -13,7 +13,9 @@ import (
 	"github.com/juju/juju/core/arch"
 	"github.com/juju/juju/core/base"
 	corecharm "github.com/juju/juju/core/charm"
+	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/domain/deployment/charm"
+	"github.com/juju/juju/environs/bootstrap"
 )
 
 var (
@@ -37,6 +39,7 @@ func (s *ControllerSuite) TestPopulateControllerCharmLocalCharm(c *tc.C) {
 	}
 
 	s.expectCharmInfo()
+	s.expectControllerCharmMetadata(bootstrap.ControllerApplicationName)
 	s.expectLocalDeployment(origin)
 	s.expectEnsureApplication(origin)
 
@@ -63,12 +66,52 @@ func (s *ControllerSuite) TestPopulateControllerCharmCharmhubCharm(c *tc.C) {
 	}
 
 	s.expectCharmInfo()
+	s.expectControllerCharmMetadata(bootstrap.ControllerApplicationName)
 	s.expectLocalCharmNotFound()
 	s.expectCharmhubDeployment(origin)
 	s.expectEnsureApplication(origin)
 
 	err := PopulateControllerCharm(c.Context(), s.deployer)
 	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *ControllerSuite) TestPopulateControllerCharmLocalCharmFailsNotControllerCharm(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// A local archive that is not the controller charm must be rejected
+	// before the controller application is created from it.
+	origin := corecharm.Origin{
+		Source: corecharm.Local,
+		ID:     "deadbeef",
+	}
+
+	s.expectCharmInfo()
+	s.expectLocalDeployment(origin)
+	s.expectControllerCharmMetadata("mysql")
+
+	err := PopulateControllerCharm(c.Context(), s.deployer)
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+	c.Assert(err, tc.ErrorMatches, `.*charm .* has metadata name "mysql", expected "controller" for the controller charm`)
+}
+
+func (s *ControllerSuite) TestPopulateControllerCharmCharmhubCharmFailsNotControllerCharm(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// A Charmhub package that is not the controller charm must be
+	// rejected before the controller application is created from it.
+	origin := corecharm.Origin{
+		Source: corecharm.CharmHub,
+		ID:     "deadbeef",
+	}
+
+	s.expectCharmInfo()
+	s.expectLocalCharmNotFound()
+	s.expectCharmhubDeployment(origin)
+	s.expectControllerCharmMetadata("mysql")
+
+	err := PopulateControllerCharm(c.Context(), s.deployer)
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+	c.Assert(err, tc.ErrorMatches, `.*charm .* has metadata name "mysql", expected "controller" for the controller charm`)
 }
 
 func (s *ControllerSuite) TestPopulateControllerApplicationFails(c *tc.C) {
@@ -80,6 +123,7 @@ func (s *ControllerSuite) TestPopulateControllerApplicationFails(c *tc.C) {
 	}
 
 	s.expectCharmInfo()
+	s.expectControllerCharmMetadata(bootstrap.ControllerApplicationName)
 	s.expectLocalCharmNotFound()
 	s.expectCharmhubDeployment(origin)
 
@@ -96,6 +140,10 @@ func (s *ControllerSuite) TestPopulateControllerApplicationFails(c *tc.C) {
 func (s *ControllerSuite) expectCharmInfo() {
 	s.deployer.EXPECT().ControllerCharmArch().Return(arch.DefaultArchitecture)
 	s.deployer.EXPECT().ControllerCharmBase().Return(defaultBase, nil)
+}
+
+func (s *ControllerSuite) expectControllerCharmMetadata(name string) {
+	s.charm.EXPECT().Meta().Return(&charm.Meta{Name: name}).AnyTimes()
 }
 
 func (s *ControllerSuite) expectLocalDeployment(origin corecharm.Origin) {

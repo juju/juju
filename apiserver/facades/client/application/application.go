@@ -93,6 +93,7 @@ type APIBase struct {
 	controllerUUID            string
 	modelUUID                 model.UUID
 	modelType                 model.ModelType
+	modelName                 string
 	modelConfigService        ModelConfigService
 	machineService            MachineService
 	applicationService        ApplicationService
@@ -190,6 +191,7 @@ func newFacadeBase(stdCtx context.Context, ctx facade.ModelContext) (*APIBase, e
 		ctx.ControllerUUID(),
 		modelInfo.UUID,
 		modelInfo.Type,
+		modelInfo.Name,
 		leadershipReader,
 		repoDeploy,
 		deployApplicationLocalRepo{
@@ -214,6 +216,7 @@ func NewAPIBase(
 	controllerUUID string,
 	modelUUID model.UUID,
 	modelType model.ModelType,
+	modelName string,
 	leadershipReader Leadership,
 	repoDeploy DeployFromRepository,
 	deployApplicationLocalRepo DeployApplicationLocalRepo,
@@ -236,6 +239,7 @@ func NewAPIBase(
 		controllerUUID:             controllerUUID,
 		modelUUID:                  modelUUID,
 		modelType:                  modelType,
+		modelName:                  modelName,
 		leadershipReader:           leadershipReader,
 		deployApplicationLocalRepo: deployApplicationLocalRepo,
 		caasBroker:                 caasBroker,
@@ -1122,15 +1126,17 @@ func (api *APIBase) DestroyApplication(ctx context.Context, args params.DestroyA
 			return nil, err
 		}
 
-		locator, err := api.getCharmLocatorByApplicationName(ctx, tag.Id())
-		if err != nil {
-			return nil, errors.Trace(err)
-		}
-
-		name, err := api.getCharmName(ctx, locator)
-		if err != nil {
-			return nil, errors.Trace(err)
-		} else if name == bootstrap.ControllerCharmName {
+		// The controller application lives in the controller model and
+		// cannot be destroyed through the API. The name pair identifies
+		// it exactly: bootstrap creates the model and the application
+		// together, a second application can never take the name,
+		// because creation fails if the name already exists in the
+		// model, and this guard ensures the application itself is never
+		// destroyed. Within the controller model the name therefore
+		// always refers to the controller application; the model-name
+		// check keeps the guard from firing for unrelated applications
+		// named "controller" in other models.
+		if tag.Id() == bootstrap.ControllerApplicationName && api.modelName == bootstrap.ControllerModelName {
 			return nil, errors.NotSupportedf("removing the controller application")
 		}
 

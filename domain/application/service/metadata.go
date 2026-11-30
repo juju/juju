@@ -322,7 +322,7 @@ func decodeMetadataAssumes(bytes []byte) (*assumes.ExpressionTree, error) {
 	return dst.Assumes, nil
 }
 
-func encodeMetadata(metadata *internalcharm.Meta) (charm.Metadata, error) {
+func encodeMetadata(metadata *internalcharm.Meta, isController bool) (charm.Metadata, error) {
 	if metadata == nil {
 		return charm.Metadata{}, applicationerrors.CharmMetadataNotValid
 	}
@@ -342,7 +342,7 @@ func encodeMetadata(metadata *internalcharm.Meta) (charm.Metadata, error) {
 		return charm.Metadata{}, errors.Errorf("encode peers relation: %w", err)
 	}
 
-	err = verifyRelations(metadata, provides, requires, peers)
+	err = verifyRelations(metadata, provides, requires, peers, isController)
 	if err != nil {
 		return charm.Metadata{}, errors.Errorf("verifying charm relations: %w", err)
 	}
@@ -457,14 +457,14 @@ func encodeMetadataScope(scope internalcharm.RelationScope) (charm.RelationScope
 	}
 }
 
-func verifyRelations(metadata *internalcharm.Meta, provides, requires, peers map[string]charm.Relation) error {
+func verifyRelations(metadata *internalcharm.Meta, provides, requires, peers map[string]charm.Relation, isController bool) error {
 	if err := verifyRelationRoles(provides, requires, peers); err != nil {
 		return err
 	}
 	if err := verifyRelationNamesAreUnique(provides, requires, peers); err != nil {
 		return err
 	}
-	if err := verifyNoReservedNameMisuses(metadata, provides, requires, peers); err != nil {
+	if err := verifyNoReservedNameMisuses(metadata, provides, requires, peers, isController); err != nil {
 		return err
 	}
 
@@ -517,7 +517,17 @@ func verifyRelationRoles(provides, requires, peers map[string]charm.Relation) er
 	return nil
 }
 
-func verifyNoReservedNameMisuses(metadata *internalcharm.Meta, provides, requires, peers map[string]charm.Relation) error {
+func verifyNoReservedNameMisuses(metadata *internalcharm.Meta, provides, requires, peers map[string]charm.Relation, isController bool) error {
+	// The controller application is allowed to provide the reserved
+	// interfaces; the controller charm's dashboard relation provides the
+	// "juju-dashboard" interface. Since the controller charm was split into
+	// the juju-controller and juju-controller-k8s Charmhub packages, its
+	// metadata name is "controller", so the "juju-" prefix exemption below
+	// no longer matches it.
+	if isController {
+		return nil
+	}
+
 	// 'special' charms starting with "juju-" are allowed to use the reserved
 	// interface names.
 	if strings.HasPrefix(metadata.Name, "juju-") {

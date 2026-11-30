@@ -264,10 +264,20 @@ func (b *baseDeployer) DeployLocalCharm(ctx context.Context, arch string, base c
 		},
 	}
 
+	// The controller charm name is the Charmhub package name selected by
+	// the bootstrap topology, matching the Charmhub resolution in
+	// DeployCharmhubCharm. The deployer constructors default the name when
+	// the bootstrap doesn't carry an explicit one; this fallback only
+	// covers a baseDeployer built directly, bypassing them.
+	name := b.controllerCharmName
+	if name == "" {
+		name = bootstrap.ControllerCharmName
+	}
+
 	return DeployCharmInfo{
 		URL: &charm.URL{
 			Schema:   charm.Local.String(),
-			Name:     bootstrap.ControllerCharmName,
+			Name:     name,
 			Revision: 0,
 		},
 		Charm:           result.Charm,
@@ -294,12 +304,16 @@ func (b *baseDeployer) DeployCharmhubCharm(ctx context.Context, arch string, bas
 		return DeployCharmInfo{}, errors.Capture(err)
 	}
 
-	var curl *charm.URL
-	if b.controllerCharmName == "" {
-		curl = charm.MustParseURL(controllerCharmURL)
-	} else {
-		curl = charm.MustParseURL(b.controllerCharmName)
+	// The controller charm package is selected by the bootstrap topology:
+	// juju-controller for machine controllers, juju-controller-k8s for
+	// Kubernetes controllers. The deployer constructors default the name
+	// when the bootstrap doesn't carry an explicit one; this fallback only
+	// covers a baseDeployer built directly, bypassing them.
+	name := b.controllerCharmName
+	if name == "" {
+		name = bootstrap.ControllerCharmName
 	}
+	curl := charm.MustParseURL(name)
 	origin := corecharm.Origin{
 		Source:  corecharm.CharmHub,
 		Type:    "charm",
@@ -323,7 +337,7 @@ func (b *baseDeployer) DeployCharmhubCharm(ctx context.Context, arch string, bas
 	// The controller charm doesn't have any base specific code.
 	resolved, err := charmRepo.ResolveWithPreferredChannel(ctx, curl.Name, origin)
 	if err != nil {
-		return DeployCharmInfo{}, errors.Errorf("resolving %q: %w", controllerCharmURL, err)
+		return DeployCharmInfo{}, errors.Errorf("resolving %q: %w", name, err)
 	}
 
 	downloadInfo := resolved.EssentialMetadata.DownloadInfo

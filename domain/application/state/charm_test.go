@@ -373,63 +373,6 @@ func (s *charmStateSuite) TestGetCharmIDWithNoCharm(c *tc.C) {
 	c.Assert(err, tc.ErrorIs, applicationerrors.CharmNotFound)
 }
 
-func (s *charmStateSuite) TestIsControllerCharmWithNoCharm(c *tc.C) {
-	st := NewState(s.TxnRunnerFactory(), s.modelUUID, clock.WallClock, loggertesting.WrapCheckLog(c))
-
-	id := charmtesting.GenCharmID(c)
-
-	_, err := st.IsControllerCharm(c.Context(), id)
-	c.Assert(err, tc.ErrorIs, applicationerrors.CharmNotFound)
-}
-
-func (s *charmStateSuite) TestIsControllerCharmWithControllerCharm(c *tc.C) {
-	st := NewState(s.TxnRunnerFactory(), s.modelUUID, clock.WallClock, loggertesting.WrapCheckLog(c))
-
-	id := charmtesting.GenCharmID(c)
-
-	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, 'ubuntu', 0)`, id.String())
-		if err != nil {
-			return errors.Capture(err)
-		}
-
-		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name) VALUES (?, 'juju-controller')`, id.String())
-		if err != nil {
-			return errors.Capture(err)
-		}
-		return nil
-	})
-	c.Assert(err, tc.ErrorIsNil)
-
-	result, err := st.IsControllerCharm(c.Context(), id)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(result, tc.IsTrue)
-}
-
-func (s *charmStateSuite) TestIsControllerCharmWithNoControllerCharm(c *tc.C) {
-	st := NewState(s.TxnRunnerFactory(), s.modelUUID, clock.WallClock, loggertesting.WrapCheckLog(c))
-
-	id := charmtesting.GenCharmID(c)
-
-	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, 'ubuntu', 0)`, id.String())
-		if err != nil {
-			return errors.Capture(err)
-		}
-
-		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name) VALUES (?, 'ubuntu')`, id.String())
-		if err != nil {
-			return errors.Capture(err)
-		}
-		return nil
-	})
-	c.Assert(err, tc.ErrorIsNil)
-
-	result, err := st.IsControllerCharm(c.Context(), id)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(result, tc.IsFalse)
-}
-
 func (s *charmStateSuite) TestIsSubordinateCharmWithNoCharm(c *tc.C) {
 	st := NewState(s.TxnRunnerFactory(), s.modelUUID, clock.WallClock, loggertesting.WrapCheckLog(c))
 

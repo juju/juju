@@ -4,11 +4,7 @@
 package bootstrap
 
 import (
-	"bytes"
 	stderrors "errors"
-	"net/url"
-	"os"
-	"path/filepath"
 	stdtesting "testing"
 	"time"
 
@@ -21,14 +17,10 @@ import (
 	corecharm "github.com/juju/juju/core/charm"
 	"github.com/juju/juju/core/constraints"
 	"github.com/juju/juju/core/errors"
-	objectstoretesting "github.com/juju/juju/core/objectstore/testing"
 	domainapplication "github.com/juju/juju/domain/application"
 	"github.com/juju/juju/domain/deployment/charm"
 	"github.com/juju/juju/domain/deployment/charm/charmdownloader"
-	charmtesting "github.com/juju/juju/domain/deployment/charm/testing"
 	"github.com/juju/juju/environs/bootstrap"
-	"github.com/juju/juju/environs/config"
-	"github.com/juju/juju/internal/testing"
 )
 
 type deployerSuite struct {
@@ -158,11 +150,9 @@ func (s *deployerSuite) TestDeployLocalCharm(c *tc.C) {
 	cfg := s.newConfig(c)
 	archivePath, archiveSize := s.ensureControllerCharm(c, cfg.DataDir)
 
-	hash := "7efe541c8c298451f10897bb3ee8820fb0e33772bb763e973f3c66723c3a36f8"
-
 	s.applicationService.EXPECT().ResolveControllerCharmDownload(gomock.Any(), domainapplication.ResolveControllerCharmDownload{
-		SHA256: hash,
-		SHA384: "c23e0e69b538d2ad42faf510549922ecfa2693a1ddf195833ade5976f22c9aacd05402d9258937b1407146b9b75c57c8",
+		SHA256: localControllerCharmSHA256,
+		SHA384: localControllerCharmSHA384,
 		Path:   archivePath,
 		Size:   archiveSize,
 	}).Return(domainapplication.ResolvedControllerCharmDownload{
@@ -179,7 +169,7 @@ func (s *deployerSuite) TestDeployLocalCharm(c *tc.C) {
 	c.Assert(info.Origin, tc.DeepEquals, &corecharm.Origin{
 		Source:   corecharm.Local,
 		Type:     "charm",
-		Hash:     hash,
+		Hash:     localControllerCharmSHA256,
 		Revision: new(0),
 		Platform: corecharm.Platform{
 			Architecture: "arm64",
@@ -320,147 +310,6 @@ func (s *deployerSuite) TestEnsureControllerApplicationExposureCheckFails(c *tc.
 	deployer := makeBaseDeployer(s.newConfig(c))
 	err := deployer.ensureControllerApplicationExposed(c.Context())
 	c.Assert(err, tc.ErrorIs, expectedErr)
-}
-
-func (s *deployerSuite) ensureControllerCharm(c *tc.C, dataDir string) (string, int64) {
-	// This will place the most basic charm (no hooks, no config, no actions)
-	// into the data dir so that we can test the local charm path.
-
-	metadata := `
-name: juju-controller
-summary: Juju controller
-description: Juju controller
-`
-
-	manifest := `
-bases:
-- architectures:
-  - amd64
-  channel: '20.04'
-  name: ubuntu
-- architectures:
-  - amd64
-  channel: '22.04'
-  name: ubuntu
-- architectures:
-  - amd64
-  channel: '24.04'
-  name: ubuntu
-`
-
-	dir := c.MkDir()
-	err := os.WriteFile(filepath.Join(dir, "metadata.yaml"), []byte(metadata), 0644)
-	c.Assert(err, tc.ErrorIsNil)
-
-	err = os.WriteFile(filepath.Join(dir, "manifest.yaml"), []byte(manifest), 0644)
-	c.Assert(err, tc.ErrorIsNil)
-
-	charmDir, err := charmtesting.ReadCharmDir(dir)
-	c.Assert(err, tc.ErrorIsNil)
-
-	var buf bytes.Buffer
-	charmDir.ArchiveTo(&buf)
-
-	path := filepath.Join(dataDir, "charms")
-	err = os.MkdirAll(path, 0755)
-	c.Assert(err, tc.ErrorIsNil)
-
-	path = filepath.Join(path, bootstrap.ControllerCharmArchive)
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
-	c.Assert(err, tc.ErrorIsNil)
-
-	defer f.Close()
-
-	size, err := f.Write(buf.Bytes())
-	c.Assert(err, tc.ErrorIsNil)
-	err = f.Close()
-	c.Assert(err, tc.ErrorIsNil)
-
-	return path, int64(size)
-}
-
-func (s *deployerSuite) expectDownloadAndResolve(c *tc.C, name string) {
-	downloadURL := s.expectCharmhubResolve(c, name)
-
-	downloadResult := &charmdownloader.DownloadResult{
-		SHA256: "sha-256",
-		SHA384: "sha-384",
-		Path:   "path",
-		Size:   42,
-	}
-	s.charmDownloader.EXPECT().Download(gomock.Any(), downloadURL, "sha-256").Return(downloadResult, nil)
-	s.expectResolveControllerCharmDownload(c, downloadResult)
-}
-
-func (s *deployerSuite) expectCharmhubResolve(c *tc.C, name string) *url.URL {
-	uuid := testing.ModelTag.Id()
-	cfg, err := config.New(config.UseDefaults, map[string]any{
-		"name":         "model",
-		"type":         "type",
-		"uuid":         uuid,
-		"charmhub-url": "https://api.staging.charmhub.io",
-	})
-	c.Assert(err, tc.ErrorIsNil)
-	s.modelConfigService.EXPECT().ModelConfig(gomock.Any()).Return(cfg, nil)
-
-	curl := &charm.URL{
-		Schema:       string(charm.CharmHub),
-		Name:         name,
-		Revision:     0,
-		Architecture: "arm64",
-	}
-	origin := corecharm.Origin{
-		Source:  corecharm.CharmHub,
-		Type:    "charm",
-		Channel: &charm.Channel{},
-		Platform: corecharm.Platform{
-			Architecture: "arm64",
-			OS:           "ubuntu",
-			Channel:      "22.04",
-		},
-	}
-	resolvedOrigin := corecharm.Origin{
-		Source:   corecharm.CharmHub,
-		Type:     "charm",
-		Channel:  &charm.Channel{},
-		Hash:     "sha-256",
-		Revision: new(1),
-		Platform: corecharm.Platform{
-			Architecture: "arm64",
-			OS:           "ubuntu",
-			Channel:      "22.04",
-		},
-	}
-
-	s.charmRepo.EXPECT().ResolveWithPreferredChannel(gomock.Any(), name, origin).Return(corecharm.ResolvedData{
-		URL:    curl,
-		Origin: resolvedOrigin,
-		EssentialMetadata: corecharm.EssentialMetadata{
-			ResolvedOrigin: resolvedOrigin,
-			DownloadInfo: corecharm.DownloadInfo{
-				DownloadURL: "https://inferi.com",
-			},
-		},
-	}, nil)
-
-	url, err := url.Parse("https://inferi.com")
-	c.Assert(err, tc.ErrorIsNil)
-	return url
-}
-
-func (s *deployerSuite) expectResolveControllerCharmDownload(c *tc.C, result *charmdownloader.DownloadResult) {
-	objectStoreUUID := objectstoretesting.GenObjectStoreUUID(c)
-
-	s.applicationService.EXPECT().ResolveControllerCharmDownload(gomock.Any(), domainapplication.ResolveControllerCharmDownload{
-		SHA256: "sha-256",
-		SHA384: result.SHA384,
-		Path:   result.Path,
-		Size:   result.Size,
-	}).Return(domainapplication.ResolvedControllerCharmDownload{
-		Charm:           s.charm,
-		ArchivePath:     result.Path,
-		ObjectStoreUUID: objectStoreUUID,
-	}, nil)
 }
 
 func (s *deployerSuite) expectRetryDelay() {

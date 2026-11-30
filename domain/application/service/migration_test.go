@@ -562,6 +562,52 @@ func (s *migrationServiceSuite) TestImportIAASApplication(c *tc.C) {
 	c.Check(receivedUnitArgs, tc.DeepEquals, expectedUnitArgs)
 }
 
+func (s *migrationServiceSuite) TestImportIAASApplicationReservedInterfaceName(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// Only user models are imported, never the controller model, so the
+	// reserved relation interface name checks apply in full: a charm
+	// using one is rejected before any application state is inserted.
+	s.charm.EXPECT().Meta().Return(&charm.Meta{
+		Name: "dashboard-provider",
+		Provides: map[string]charm.Relation{
+			"dashboard": {
+				Name:      "dashboard",
+				Role:      charm.RoleProvider,
+				Scope:     charm.ScopeGlobal,
+				Interface: "juju-dashboard",
+			},
+		},
+	}).AnyTimes()
+	s.charm.EXPECT().Manifest().Return(&charm.Manifest{
+		Bases: []charm.Base{
+			{
+				Name: "ubuntu",
+				Channel: charm.Channel{
+					Risk: charm.Stable,
+				},
+				Architectures: []string{"amd64"},
+			},
+		},
+	}).AnyTimes()
+
+	id := tc.Must(c, coreapplication.NewUUID)
+	err := s.service.ImportIAASApplication(c.Context(), "dashboard-provider", ImportIAASApplicationArgs{
+		ImportApplicationArgs: ImportApplicationArgs{
+			UUID:  id,
+			Charm: s.charm,
+			CharmOrigin: corecharm.Origin{
+				Source:   corecharm.CharmHub,
+				Platform: corecharm.MustParsePlatform("amd64/ubuntu/24.04"),
+				Revision: new(42),
+			},
+			ReferenceName: "dashboard-provider",
+		},
+	})
+	c.Assert(err, tc.ErrorIs, applicationerrors.CharmRelationReservedNameMisuse)
+	c.Assert(err, tc.ErrorMatches, `.*provides relation "dashboard" has reserved interface name "juju-dashboard".*`)
+}
+
 func (s *migrationServiceSuite) TestImportCAASApplication(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 

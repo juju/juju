@@ -296,6 +296,167 @@ func (s *providerServiceSuite) TestCreateIAASApplicationWithApplicationStatus(c 
 	c.Check(receivedArgs.Status, tc.DeepEquals, status)
 }
 
+// TestCreateIAASApplicationWithControllerCharm asserts that the controller
+// charm, deployed at bootstrap with IsController set, may provide reserved
+// relation interface names. The controller charm's dashboard relation
+// provides the reserved "juju-dashboard" interface and, since the charm was
+// split into the juju-controller and juju-controller-k8s Charmhub packages,
+// its metadata name is "controller", so the "juju-" prefix exemption for
+// reserved names does not match it.
+func (s *providerServiceSuite) TestCreateIAASApplicationWithControllerCharm(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
+
+	id := tc.Must(c, coreapplication.NewUUID)
+	objectStoreUUID := objectstoretesting.GenObjectStoreUUID(c)
+
+	s.provider.EXPECT().ConstraintsValidator(gomock.Any()).Return(nil, nil)
+	s.state.EXPECT().GetModelConstraints(gomock.Any()).Return(constraints.Constraints{}, nil)
+
+	var receivedArgs application.AddIAASApplicationArg
+	s.state.EXPECT().CreateIAASApplication(gomock.Any(), "controller", gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, _ string, appArgs application.AddIAASApplicationArg, _ []application.AddIAASUnitArg) (coreapplication.UUID, []coremachine.Name, error) {
+		receivedArgs = appArgs
+		return id, nil, nil
+	})
+
+	s.charm.EXPECT().Actions().Return(&internalcharm.Actions{})
+	s.charm.EXPECT().Config().Return(&internalcharm.ConfigSpec{}).MinTimes(1)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{
+		Bases: []internalcharm.Base{
+			{
+				Name:          "ubuntu",
+				Channel:       internalcharm.Channel{Risk: internalcharm.Stable},
+				Architectures: []string{"amd64"},
+			},
+		},
+	}).MinTimes(1)
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "controller",
+		Provides: map[string]internalcharm.Relation{
+			"dashboard": {
+				Name:      "dashboard",
+				Role:      internalcharm.RoleProvider,
+				Scope:     internalcharm.ScopeGlobal,
+				Interface: "juju-dashboard",
+			},
+		},
+	}).MinTimes(1)
+
+	_, err := s.service.CreateIAASApplication(c.Context(), "controller", s.charm, corecharm.Origin{
+		Source:   corecharm.Local,
+		Platform: corecharm.MustParsePlatform("arm64/ubuntu/24.04"),
+		Revision: new(0),
+	}, AddApplicationArgs{
+		ReferenceName:        "controller",
+		CharmObjectStoreUUID: objectStoreUUID,
+		Constraints:          coreconstraints.MustParse("arch=arm64"),
+		IsController:         true,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(receivedArgs.IsController, tc.IsTrue)
+}
+
+// TestCreateIAASApplicationWithReservedInterfaceForNonController asserts
+// that a charm which is not the controller charm is rejected when it
+// provides a reserved relation interface name, even if it carries the
+// controller charm's metadata name.
+func (s *providerServiceSuite) TestCreateIAASApplicationWithReservedInterfaceForNonController(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
+
+	s.provider.EXPECT().ConstraintsValidator(gomock.Any()).Return(nil, nil)
+	s.state.EXPECT().GetModelConstraints(gomock.Any()).Return(constraints.Constraints{}, nil)
+
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "controller",
+		Provides: map[string]internalcharm.Relation{
+			"dashboard": {
+				Name:      "dashboard",
+				Role:      internalcharm.RoleProvider,
+				Scope:     internalcharm.ScopeGlobal,
+				Interface: "juju-dashboard",
+			},
+		},
+	}).AnyTimes()
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{
+		Bases: []internalcharm.Base{
+			{
+				Name:          "ubuntu",
+				Channel:       internalcharm.Channel{Risk: internalcharm.Stable},
+				Architectures: []string{"amd64"},
+			},
+		},
+	}).AnyTimes()
+	s.charm.EXPECT().Config().Return(&internalcharm.ConfigSpec{}).AnyTimes()
+
+	_, err := s.service.CreateIAASApplication(c.Context(), "controller", s.charm, corecharm.Origin{
+		Source:   corecharm.Local,
+		Platform: corecharm.MustParsePlatform("arm64/ubuntu/24.04"),
+		Revision: new(0),
+	}, AddApplicationArgs{
+		ReferenceName: "controller",
+		Constraints:   coreconstraints.MustParse("arch=arm64"),
+	})
+	c.Assert(err, tc.ErrorIs, applicationerrors.CharmRelationReservedNameMisuse)
+	c.Assert(err, tc.ErrorMatches, `.*provides relation "dashboard" has reserved interface name "juju-dashboard".*`)
+}
+
+// TestCreateCAASApplicationWithControllerCharm is the Kubernetes bootstrap
+// counterpart of TestCreateIAASApplicationWithControllerCharm.
+func (s *providerServiceSuite) TestCreateCAASApplicationWithControllerCharm(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
+
+	id := tc.Must(c, coreapplication.NewUUID)
+	objectStoreUUID := objectstoretesting.GenObjectStoreUUID(c)
+
+	s.state.EXPECT().GetModelConstraints(gomock.Any()).Return(constraints.Constraints{
+		Arch: new(arch.ARM64),
+	}, nil)
+	s.provider.EXPECT().ConstraintsValidator(gomock.Any()).Return(coreconstraints.NewValidator(), nil)
+
+	var receivedArgs application.AddCAASApplicationArg
+	s.state.EXPECT().CreateCAASApplication(gomock.Any(), "controller", gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, _ string, appArgs application.AddCAASApplicationArg, _ []application.AddCAASUnitArg) (coreapplication.UUID, error) {
+		receivedArgs = appArgs
+		return id, nil
+	})
+
+	s.charm.EXPECT().Actions().Return(&internalcharm.Actions{})
+	s.charm.EXPECT().Config().Return(&internalcharm.ConfigSpec{}).MinTimes(1)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{
+		Bases: []internalcharm.Base{
+			{
+				Name:          "ubuntu",
+				Channel:       internalcharm.Channel{Risk: internalcharm.Stable},
+				Architectures: []string{"amd64"},
+			},
+		},
+	}).MinTimes(1)
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "controller",
+		Provides: map[string]internalcharm.Relation{
+			"dashboard": {
+				Name:      "dashboard",
+				Role:      internalcharm.RoleProvider,
+				Scope:     internalcharm.ScopeGlobal,
+				Interface: "juju-dashboard",
+			},
+		},
+	}).MinTimes(1)
+
+	_, err := s.service.CreateCAASApplication(c.Context(), "controller", s.charm, corecharm.Origin{
+		Source:   corecharm.Local,
+		Platform: corecharm.MustParsePlatform("arm64/ubuntu/24.04"),
+		Revision: new(0),
+	}, AddApplicationArgs{
+		ReferenceName:        "controller",
+		CharmObjectStoreUUID: objectStoreUUID,
+		IsController:         true,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(receivedArgs.IsController, tc.IsTrue)
+}
+
 func (s *providerServiceSuite) TestCreateIAASApplication(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)

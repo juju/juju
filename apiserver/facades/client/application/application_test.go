@@ -11,6 +11,7 @@ import (
 	"time"
 
 	gomock "github.com/canonical/gomock/gomock"
+	"github.com/juju/clock"
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
 	"github.com/juju/tc"
@@ -21,6 +22,7 @@ import (
 	corecharm "github.com/juju/juju/core/charm"
 	"github.com/juju/juju/core/constraints"
 	"github.com/juju/juju/core/crossmodel"
+	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/life"
 	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/core/offer"
@@ -48,6 +50,7 @@ import (
 	"github.com/juju/juju/domain/resolve"
 	resolveerrors "github.com/juju/juju/domain/resolve/errors"
 	"github.com/juju/juju/environs/bootstrap"
+	loggertesting "github.com/juju/juju/internal/logger/testing"
 	"github.com/juju/juju/internal/uuid"
 	"github.com/juju/juju/rpc/params"
 )
@@ -483,21 +486,15 @@ func (s *applicationSuite) TestDestroyUnitIsSubordinate(c *tc.C) {
 func (s *applicationSuite) TestDestroyApplicationController(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
-	// Arrange:
+	// Arrange: the controller application is the "controller"
+	// application in the controller model; it cannot be destroyed.
+	s.modelName = bootstrap.ControllerModelName
 	s.setupAPI(c)
-
-	charmLocator := applicationcharm.CharmLocator{
-		Name:     "ctrl",
-		Revision: 42,
-		Source:   applicationcharm.CharmHubSource,
-	}
-	s.applicationService.EXPECT().GetCharmLocatorByApplicationName(gomock.Any(), "ctrl").Return(charmLocator, nil)
-	s.applicationService.EXPECT().GetCharmMetadataName(gomock.Any(), charmLocator).Return(bootstrap.ControllerCharmName, nil)
 
 	// Act:
 	res, err := s.api.DestroyApplication(c.Context(), params.DestroyApplicationsParams{
 		Applications: []params.DestroyApplicationParams{{
-			ApplicationTag: names.NewApplicationTag("ctrl").String(),
+			ApplicationTag: names.NewApplicationTag("controller").String(),
 		}},
 	})
 
@@ -505,6 +502,104 @@ func (s *applicationSuite) TestDestroyApplicationController(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(res.Results, tc.HasLen, 1)
 	c.Assert(res.Results[0].Error, tc.Satisfies, params.IsCodeNotSupported)
+}
+
+func (s *applicationSuite) TestDestroyApplicationControllerNameInOtherModel(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// Arrange: an application named "controller" in a regular model is
+	// not the controller application; destroying it proceeds like any
+	// other, and here reports the application as not found.
+	s.setupAPI(c)
+
+	s.applicationService.EXPECT().GetUnitNamesAndUUIDsForApplication(gomock.Any(), "controller").
+		Return(nil, applicationerrors.ApplicationNotFound)
+
+	// Act:
+	res, err := s.api.DestroyApplication(c.Context(), params.DestroyApplicationsParams{
+		Applications: []params.DestroyApplicationParams{{
+			ApplicationTag: names.NewApplicationTag("controller").String(),
+		}},
+	})
+
+	// Assert:
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(res.Results, tc.HasLen, 1)
+	c.Assert(res.Results[0].Error, tc.Satisfies, params.IsCodeNotFound)
+}
+
+func (s *applicationSuite) TestDestroyApplicationControllerModelOtherApplication(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// Arrange: an application with a different name in the controller
+	// model is not the controller application; destroying it proceeds
+	// like any other, and here reports the application as not found.
+	s.modelName = bootstrap.ControllerModelName
+	s.setupAPI(c)
+
+	s.applicationService.EXPECT().GetUnitNamesAndUUIDsForApplication(gomock.Any(), "mysql").
+		Return(nil, applicationerrors.ApplicationNotFound)
+
+	// Act:
+	res, err := s.api.DestroyApplication(c.Context(), params.DestroyApplicationsParams{
+		Applications: []params.DestroyApplicationParams{{
+			ApplicationTag: names.NewApplicationTag("mysql").String(),
+		}},
+	})
+
+	// Assert:
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(res.Results, tc.HasLen, 1)
+	c.Assert(res.Results[0].Error, tc.Satisfies, params.IsCodeNotFound)
+}
+
+func (s *applicationSuite) TestDeployLocalCharmFailsWithControllerCharmName(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	// Both Charmhub controller charm packages pack archives carrying the
+	// charm metadata name "controller"; a charm with that name must not
+	// be deployable manually, whatever the archive the user points at.
+	ch := NewMockCharm(ctrl)
+	ch.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: bootstrap.ControllerApplicationName,
+	}).AnyTimes()
+
+	err := deployApplicationLocalRepo{}.Deploy(c.Context(), DeployApplicationParams{
+		ApplicationName: "foo",
+		Charm:           &domainCharm{charm: ch},
+	})
+	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
+	c.Assert(err, tc.ErrorMatches, "manual deploy of the controller charm not supported")
+}
+
+func (s *applicationSuite) TestDeployLocalCharmAllowsOldControllerCharmName(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	// Archives published before the charm split carry the metadata name
+	// "juju-controller"; the guard is keyed on the new shared metadata
+	// name and no longer rejects them, so the deploy proceeds to
+	// application creation like any other charm.
+	ch := NewMockCharm(ctrl)
+	ch.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "juju-controller",
+	}).AnyTimes()
+
+	s.applicationService.EXPECT().CreateIAASApplication(
+		gomock.Any(), "foo", gomock.Any(), gomock.Any(), gomock.Any(),
+	).Return(application.UUID(""), nil)
+
+	d := deployApplicationLocalRepo{
+		applicationService: s.applicationService,
+		clock:              clock.WallClock,
+		logger:             loggertesting.WrapCheckLog(c),
+	}
+	err := d.Deploy(c.Context(), DeployApplicationParams{
+		ApplicationName: "foo",
+		Charm:           &domainCharm{charm: ch},
+	})
+	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *applicationSuite) TestGetApplicationConstraintsAppNotFound(c *tc.C) {

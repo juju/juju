@@ -71,44 +71,6 @@ AND source_id < 2;
 	return id, nil
 }
 
-// IsControllerCharm returns whether the charm is a controller charm.
-// If the charm does not exist, a [errors.CharmNotFound] error is returned.
-func (s *State) IsControllerCharm(ctx context.Context, id corecharm.ID) (bool, error) {
-	db, err := s.DB(ctx)
-	if err != nil {
-		return false, errors.Capture(err)
-	}
-
-	var result charmName
-	ident := entityUUID{UUID: id.String()}
-
-	query := `
-SELECT cm.name AS &charmName.name
-FROM charm
-JOIN charm_metadata AS cm ON charm.uuid = cm.charm_uuid
-WHERE uuid = $entityUUID.uuid;
-`
-	stmt, err := s.Prepare(query, ident, result)
-	if err != nil {
-		return false, errors.Errorf("failed to prepare query: %w", err)
-	}
-
-	var isController bool
-	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
-		if err := tx.Query(ctx, stmt, ident).Get(&result); err != nil {
-			if errors.Is(err, sqlair.ErrNoRows) {
-				return applicationerrors.CharmNotFound
-			}
-			return errors.Errorf("getting charm ID: %w", err)
-		}
-		isController = result.Name == "juju-controller"
-		return nil
-	}); err != nil {
-		return false, errors.Errorf("failed to is controller charm: %w", err)
-	}
-	return isController, nil
-}
-
 // IsSubordinateCharm returns whether the charm is a subordinate charm.
 // If the charm does not exist, a [errors.CharmNotFound] error is returned.
 func (s *State) IsSubordinateCharm(ctx context.Context, id corecharm.ID) (bool, error) {

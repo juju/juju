@@ -6,10 +6,9 @@ package bootstrap
 import (
 	"context"
 
-	jujuerrors "github.com/juju/errors"
-
 	"github.com/juju/juju/agent"
 	corebase "github.com/juju/juju/core/base"
+	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/status"
 	domainapplication "github.com/juju/juju/domain/application"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
@@ -34,10 +33,10 @@ func (c IAASDeployerConfig) Validate() error {
 		return errors.Capture(err)
 	}
 	if c.ApplicationService == nil {
-		return jujuerrors.NotValidf("ApplicationService")
+		return errors.Errorf("ApplicationService %w", coreerrors.NotValid)
 	}
 	if c.HostBaseFn == nil {
-		return jujuerrors.NotValidf("HostBaseFn")
+		return errors.Errorf("HostBaseFn %w", coreerrors.NotValid)
 	}
 	return nil
 }
@@ -55,6 +54,20 @@ var _ ControllerCharmDeployer = (*IAASDeployer)(nil)
 func NewIAASDeployer(config IAASDeployerConfig) (*IAASDeployer, error) {
 	if err := config.Validate(); err != nil {
 		return nil, errors.Capture(err)
+	}
+	// Machine controllers resolve their charm from the juju-controller
+	// package. juju-controller-k8s is the Kubernetes package; its charm
+	// manages Kubernetes runtime paths and cannot run on a machine, so a
+	// misdirected bootstrap fails actionably here rather than in the
+	// charm itself.
+	switch name := config.ControllerCharmName; name {
+	case "":
+		config.ControllerCharmName = bootstrap.ControllerCharmName
+	case bootstrap.ControllerCharmNameK8s:
+		return nil, errors.Errorf(
+			"%q is the Kubernetes controller charm package; use %q or omit --controller-charm-path",
+			name, bootstrap.ControllerCharmName,
+		).Add(coreerrors.NotValid)
 	}
 	return &IAASDeployer{
 		baseDeployer:       makeBaseDeployer(config.BaseDeployerConfig),
@@ -76,29 +89,33 @@ func (d *IAASDeployer) ControllerCharmBase() (corebase.Base, error) {
 
 // EnsureControllerApplication creates the IAAS controller application if needed
 // and ensures it is exposed.
-func (b *IAASDeployer) EnsureControllerApplication(ctx context.Context, info DeployCharmInfo) error {
+func (d *IAASDeployer) EnsureControllerApplication(ctx context.Context, info DeployCharmInfo) error {
 	if err := info.Validate(); err != nil {
 		return errors.Capture(err)
 	}
 
 	origin := *info.Origin
 
-	cfg, err := b.createCharmSettings(info.Charm)
+	cfg, err := d.createCharmSettings(info.Charm)
 	if err != nil {
 		return errors.Errorf("creating charm settings: %w", err)
 	}
 
-	downloadInfo, err := b.controllerDownloadInfo(info.URL.Schema, info.DownloadInfo)
+	downloadInfo, err := d.controllerDownloadInfo(info.URL.Schema, info.DownloadInfo)
 	if err != nil {
 		return errors.Errorf("creating download info: %w", err)
 	}
 
-	if _, err := b.applicationService.CreateIAASApplication(ctx,
+	if _, err := d.applicationService.CreateIAASApplication(ctx,
 		bootstrap.ControllerApplicationName,
 		info.Charm,
 		origin,
 		applicationservice.AddApplicationArgs{
-			ReferenceName:        bootstrap.ControllerCharmName,
+			// The charm reference name is the Charmhub package name
+			// selected by the bootstrap topology; it identifies the
+			// charm the application is deployed from, and is what
+			// status reports as the charm name.
+			ReferenceName:        d.controllerCharmName,
 			CharmStoragePath:     info.ArchivePath,
 			CharmObjectStoreUUID: info.ObjectStoreUUID,
 			DownloadInfo:         downloadInfo,
@@ -108,9 +125,9 @@ func (b *IAASDeployer) EnsureControllerApplication(ctx context.Context, info Dep
 			},
 			ApplicationStatus: &status.StatusInfo{
 				Status: status.Unset,
-				Since:  new(b.clock.Now()),
+				Since:  new(d.clock.Now()),
 			},
-			Constraints:  b.constraints,
+			Constraints:  d.constraints,
 			IsController: true,
 		},
 		applicationservice.AddIAASUnitArg{
@@ -120,5 +137,5 @@ func (b *IAASDeployer) EnsureControllerApplication(ctx context.Context, info Dep
 		return errors.Errorf("creating IAAS controller application: %w", err)
 	}
 
-	return b.ensureControllerApplicationExposed(ctx)
+	return d.ensureControllerApplicationExposed(ctx)
 }

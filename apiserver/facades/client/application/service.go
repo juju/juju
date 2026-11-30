@@ -259,10 +259,6 @@ type ApplicationService interface {
 	// source and revision.
 	GetCharmMetadata(ctx context.Context, locator applicationcharm.CharmLocator) (internalcharm.Meta, error)
 
-	// GetCharmMetadataName returns the name for the charm using the
-	// charm name, source and revision.
-	GetCharmMetadataName(ctx context.Context, locator applicationcharm.CharmLocator) (string, error)
-
 	// GetCharmDownloadInfo returns the download info for the charm using the
 	// charm name, source and revision.
 	GetCharmDownloadInfo(ctx context.Context, locator applicationcharm.CharmLocator) (*applicationcharm.DownloadInfo, error)

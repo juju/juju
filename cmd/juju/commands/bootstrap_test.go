@@ -2361,7 +2361,7 @@ func (s *BootstrapSuite) TestBootstrapWithLocalControllerCharmFailsWithWrongChar
 	_, err = cmdtesting.RunCommand(c, s.newBootstrapCommand(),
 		"dummy", "devcontroller", "--controller-charm-path", controllerCharmPath,
 	)
-	c.Assert(err, tc.ErrorMatches, `--controller-charm-path ".*" is not a "juju-controller" charm`)
+	c.Assert(err, tc.ErrorMatches, `--controller-charm-path ".*" is not a "controller" charm`)
 }
 
 func (s *BootstrapSuite) TestBootstrapWithLocalControllerCharmFailsWithInvalidCharm(c *tc.C) {

@@ -56,6 +56,10 @@ type baseSuite struct {
 	controllerUUID string
 	modelUUID      model.UUID
 	modelType      model.ModelType
+	// modelName is the name of the model the API is scoped to; tests set
+	// it to the controller model name before calling newAPI when they
+	// exercise controller-model behaviour.
+	modelName string
 
 	// Legacy types that we're transitioning away from.
 	deployApplicationLocalRepo DeployApplicationLocalRepo
@@ -89,6 +93,7 @@ func (s *baseSuite) setupMocks(c *tc.C) *gomock.Controller {
 
 	s.controllerUUID = tc.Must(c, uuid.NewUUID).String()
 	s.modelUUID = tc.Must0(c, model.NewUUID)
+	s.modelName = "model"
 
 	return ctrl
 }
@@ -162,6 +167,7 @@ func (s *baseSuite) newAPI(c *tc.C, modelType model.ModelType) {
 		s.controllerUUID,
 		s.modelUUID,
 		s.modelType,
+		s.modelName,
 		s.leadershipReader,
 		s.deployFromRepo,
 		s.deployApplicationLocalRepo,

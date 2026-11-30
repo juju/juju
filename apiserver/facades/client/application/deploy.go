@@ -88,7 +88,11 @@ type DeployApplicationParams struct {
 
 // Deploy takes a charm and various parameters and deploys it.
 func (d deployApplicationLocalRepo) Deploy(ctx context.Context, args DeployApplicationParams) error {
-	if args.Charm.Meta().Name == bootstrap.ControllerCharmName {
+	// Both Charmhub controller charm packages (juju-controller for machines,
+	// juju-controller-k8s for Kubernetes) pack archives carrying the same
+	// charm metadata name as the controller application; neither may be
+	// deployed manually.
+	if args.Charm.Meta().Name == bootstrap.ControllerApplicationName {
 		return errors.New("manual deploy of the controller charm not supported").
 			Add(coreerrors.NotSupported)
 	}

@@ -473,7 +473,6 @@ type MockStateMockRecorder struct {
 	isApplicationExposedExpects                               []*gomock.Call2_2[context.Context, application.UUID, bool, error]
 	isCharmAvailableExpects                                   []*gomock.Call2_2[context.Context, charm.ID, bool, error]
 	isControllerApplicationExpects                            []*gomock.Call2_2[context.Context, application.UUID, bool, error]
-	isControllerCharmExpects                                  []*gomock.Call2_2[context.Context, charm.ID, bool, error]
 	isImportingModelExpects                                   []*gomock.Call1_2[context.Context, bool, error]
 	isMachineControllerExpects                                []*gomock.Call2_2[context.Context, string, bool, error]
 	isSubordinateApplicationExpects                           []*gomock.Call2_2[context.Context, application.UUID, bool, error]
@@ -2472,24 +2471,6 @@ func (mr *MockStateMockRecorder) IsControllerApplication(ctx, appUUID any) *Mock
 
 // MockStateIsControllerApplicationCall is the typed call wrapper for IsControllerApplication.
 type MockStateIsControllerApplicationCall = gomock.Call2_2[context.Context, application.UUID, bool, error]
-
-// IsControllerCharm mocks base method.
-func (m *MockState) IsControllerCharm(ctx context.Context, id charm.ID) (bool, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch2_2(&m.recorder.isControllerCharmExpects, m.ctrl, m, "IsControllerCharm", ctx, id)
-}
-
-// IsControllerCharm indicates an expected call of IsControllerCharm.
-func (mr *MockStateMockRecorder) IsControllerCharm(ctx, id any) *MockStateIsControllerCharmCall {
-	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, charm.ID, bool, error](mr.mock.ctrl.T, mr.mock, "IsControllerCharm", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(id))
-	mr.isControllerCharmExpects = append(mr.isControllerCharmExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockStateIsControllerCharmCall is the typed call wrapper for IsControllerCharm.
-type MockStateIsControllerCharmCall = gomock.Call2_2[context.Context, charm.ID, bool, error]
 
 // IsImportingModel mocks base method.
 func (m *MockState) IsImportingModel(ctx context.Context) (bool, error) {

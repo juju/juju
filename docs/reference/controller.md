@@ -16,7 +16,7 @@ In software design, a **controller** is an architectural component responsible f
 - It is set up via the boostrap process.
 - It refers to the initial controller {ref}`unit <unit>` as well as any units added later on (for machine clouds, for the purpose of {ref}`high-availability <high-availability>`) -- each of which includes
     - a {ref}`unit agent <unit-agent>`,
-    - [`juju-controller`](https://charmhub.io/juju-controller) charm code, and
+    - controller charm code ([`juju-controller`](https://charmhub.io/juju-controller) on machine clouds, [`juju-controller-k8s`](https://charmhub.io/juju-controller-k8s) on Kubernetes), and
     - a {ref}`controller agent <controller-agent>` running, among other things, the Juju API server and an in-process embedded [Dqlite](https://canonical.com/dqlite) {ref}`database <database>`. <p>
 - It is responsible for implementing all the changes defined by a Juju {ref}`user <user>` via a Juju client post-bootstrap.
 - It stores state in the internal Dqlite {ref}`database <database>`.

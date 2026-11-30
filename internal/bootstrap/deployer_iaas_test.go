@@ -5,6 +5,7 @@ package bootstrap
 
 import (
 	"testing"
+	"time"
 
 	"github.com/canonical/gomock/gomock"
 	"github.com/juju/clock"
@@ -14,6 +15,7 @@ import (
 	"github.com/juju/juju/agent"
 	corebase "github.com/juju/juju/core/base"
 	corecharm "github.com/juju/juju/core/charm"
+	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/status"
 	domainapplication "github.com/juju/juju/domain/application"
 	applicationcharm "github.com/juju/juju/domain/application/charm"
@@ -58,6 +60,92 @@ func (s *deployerIAASSuite) TestControllerCharmBase(c *tc.C) {
 	c.Assert(base, tc.Equals, corebase.MakeDefaultBase("ubuntu", "22.04"))
 }
 
+func (s *deployerIAASSuite) TestControllerCharmNameDefault(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// Machine bootstraps resolve the controller charm from the
+	// juju-controller package unless a name is given explicitly.
+	deployer := s.newDeployer(c)
+	c.Check(deployer.controllerCharmName, tc.Equals, bootstrap.ControllerCharmName)
+}
+
+func (s *deployerIAASSuite) TestControllerCharmNameExplicit(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	cfg := s.newConfig(c)
+	cfg.ControllerCharmName = "juju-controller-obscura"
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(deployer.controllerCharmName, tc.Equals, "juju-controller-obscura")
+}
+
+func (s *deployerIAASSuite) TestControllerCharmNameExplicitMachinePackage(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// Explicitly naming this topology's own package is accepted, and
+	// the deployer resolves that package rather than any default.
+	cfg := s.newConfig(c)
+	cfg.ControllerCharmName = bootstrap.ControllerCharmName
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(deployer.controllerCharmName, tc.Equals, bootstrap.ControllerCharmName)
+}
+
+func (s *deployerIAASSuite) TestControllerCharmNameRejectsK8sPackage(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// Naming the Kubernetes controller charm package must fail actionably;
+	// its charm manages Kubernetes runtime paths and cannot run here.
+	cfg := s.newConfig(c)
+	cfg.ControllerCharmName = bootstrap.ControllerCharmNameK8s
+
+	_, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+	c.Assert(err, tc.ErrorMatches, `.*"juju-controller-k8s" is the Kubernetes controller charm package; use "juju-controller" or omit --controller-charm-path`)
+}
+
+func (s *deployerIAASSuite) TestDeployCharmhubCharmResolvesMachinePackage(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.expectDownloadAndResolve(c, bootstrap.ControllerCharmName)
+
+	deployer := s.newDeployer(c)
+
+	info, err := deployer.DeployCharmhubCharm(c.Context(), "arm64", corebase.MakeDefaultBase("ubuntu", "22.04"))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(info.URL.String(), tc.Equals, "ch:arm64/juju-controller-1")
+}
+
+func (s *deployerIAASSuite) TestDeployLocalCharmResolvesMachinePackage(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// The local charm archive is stored under the topology's package
+	// name, matching the Charmhub resolution. The archive contents are
+	// deterministic, so the hashes are stable.
+	cfg := s.newConfig(c)
+	archivePath, archiveSize := s.ensureControllerCharm(c, cfg.DataDir)
+
+	s.applicationService.EXPECT().ResolveControllerCharmDownload(gomock.Any(), domainapplication.ResolveControllerCharmDownload{
+		SHA256: localControllerCharmSHA256,
+		SHA384: localControllerCharmSHA384,
+		Path:   archivePath,
+		Size:   archiveSize,
+	}).Return(domainapplication.ResolvedControllerCharmDownload{
+		Charm:           s.charm,
+		ArchivePath:     "path",
+		ObjectStoreUUID: "1234",
+	}, nil)
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+
+	info, err := deployer.DeployLocalCharm(c.Context(), "arm64", corebase.MakeDefaultBase("ubuntu", "22.04"))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(info.URL.String(), tc.Equals, "local:juju-controller-0")
+}
+
 func (s *deployerIAASSuite) TestEnsureControllerApplication(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
@@ -74,55 +162,11 @@ func (s *deployerIAASSuite) TestEnsureControllerApplication(c *tc.C) {
 
 	curl := "ch:juju-controller-0"
 
-	// The application is called "controller" and the charm is called
-	// "juju-controller". Do not change this, or the controller charm won't
-	// come back up.
-
-	s.iaasApplicationService.EXPECT().CreateIAASApplication(
-		gomock.Any(),
-		bootstrap.ControllerApplicationName,
-		s.charm,
-		corecharm.Origin{
-			Source:   "charm-hub",
-			Type:     "charm",
-			Channel:  &charm.Channel{},
-			Revision: new(1),
-			Hash:     "sha-256",
-			Platform: corecharm.Platform{
-				Architecture: "arm64",
-				OS:           "ubuntu",
-				Channel:      "22.04",
-			},
-		},
-		applicationservice.AddApplicationArgs{
-			ReferenceName: bootstrap.ControllerCharmName,
-			DownloadInfo: &applicationcharm.DownloadInfo{
-				CharmhubIdentifier: "abcd",
-				Provenance:         applicationcharm.ProvenanceBootstrap,
-				DownloadURL:        "https://inferi.com",
-				DownloadSize:       42,
-			},
-			CharmStoragePath:     "path",
-			CharmObjectStoreUUID: "1234",
-			ApplicationConfig: charm.Config{
-				"is-juju":               true,
-				"identity-provider-url": "https://inferi.com",
-				"controller-url":        "wss://obscura.com:1234/api",
-			},
-			ApplicationSettings: domainapplication.ApplicationSettings{
-				Trust: true,
-			},
-			ApplicationStatus: &status.StatusInfo{
-				Status: status.Unset,
-				Since:  new(now),
-			},
-			IsController: true,
-		},
-		applicationservice.AddIAASUnitArg{
-			Nonce: new(agent.BootstrapNonce),
-		},
-	).Return("", nil)
-
+	// The application is always called "controller"; the charm is stored
+	// under the topology's package name, "juju-controller" for machine
+	// controllers. Creation and any later charm lookups must agree on
+	// that name, so do not change one without the other.
+	s.expectCreateControllerApplication(bootstrap.ControllerCharmName, now)
 	s.expectControllerApplicationExposure()
 
 	deployer, err := NewIAASDeployer(cfg)
@@ -153,6 +197,104 @@ func (s *deployerIAASSuite) TestEnsureControllerApplication(c *tc.C) {
 		ObjectStoreUUID: "1234",
 	})
 	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationCustomCharmName(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	// A custom controller charm package name supplied by the bootstrap
+	// is recorded as the charm reference name; a regression re-deriving
+	// the name from the topology instead of the config fails here.
+	now := clock.WallClock.Now()
+	mockClock := NewMockClock(ctrl)
+	mockClock.EXPECT().Now().Return(now)
+
+	cfg := s.newConfig(c)
+	cfg.Clock = mockClock
+	cfg.ControllerCharmName = "juju-controller-obscura"
+
+	s.expectCreateControllerApplication("juju-controller-obscura", now)
+	s.expectControllerApplicationExposure()
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+
+	origin := corecharm.Origin{
+		Source:   corecharm.CharmHub,
+		Type:     "charm",
+		Channel:  &charm.Channel{},
+		Revision: new(1),
+		Hash:     "sha-256",
+		Platform: corecharm.Platform{
+			Architecture: "arm64",
+			OS:           "ubuntu",
+			Channel:      "22.04",
+		},
+	}
+	err = deployer.EnsureControllerApplication(c.Context(), DeployCharmInfo{
+		URL:    charm.MustParseURL("ch:juju-controller-obscura-1"),
+		Charm:  s.charm,
+		Origin: &origin,
+		DownloadInfo: &corecharm.DownloadInfo{
+			CharmhubIdentifier: "abcd",
+			DownloadURL:        "https://inferi.com",
+			DownloadSize:       42,
+		},
+		ArchivePath:     "path",
+		ObjectStoreUUID: "1234",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+// expectCreateControllerApplication sets up the CreateIAASApplication
+// expectation for EnsureControllerApplication, recording the charm under
+// the given reference name.
+func (s *deployerIAASSuite) expectCreateControllerApplication(referenceName string, since time.Time) {
+	s.iaasApplicationService.EXPECT().CreateIAASApplication(
+		gomock.Any(),
+		bootstrap.ControllerApplicationName,
+		s.charm,
+		corecharm.Origin{
+			Source:   "charm-hub",
+			Type:     "charm",
+			Channel:  &charm.Channel{},
+			Revision: new(1),
+			Hash:     "sha-256",
+			Platform: corecharm.Platform{
+				Architecture: "arm64",
+				OS:           "ubuntu",
+				Channel:      "22.04",
+			},
+		},
+		applicationservice.AddApplicationArgs{
+			ReferenceName: referenceName,
+			DownloadInfo: &applicationcharm.DownloadInfo{
+				CharmhubIdentifier: "abcd",
+				Provenance:         applicationcharm.ProvenanceBootstrap,
+				DownloadURL:        "https://inferi.com",
+				DownloadSize:       42,
+			},
+			CharmStoragePath:     "path",
+			CharmObjectStoreUUID: "1234",
+			ApplicationConfig: charm.Config{
+				"is-juju":               true,
+				"identity-provider-url": "https://inferi.com",
+				"controller-url":        "wss://obscura.com:1234/api",
+			},
+			ApplicationSettings: domainapplication.ApplicationSettings{
+				Trust: true,
+			},
+			ApplicationStatus: &status.StatusInfo{
+				Status: status.Unset,
+				Since:  new(since),
+			},
+			IsController: true,
+		},
+		applicationservice.AddIAASUnitArg{
+			Nonce: new(agent.BootstrapNonce),
+		},
+	).Return("", nil)
 }
 
 func (s *deployerIAASSuite) TestEnsureControllerApplicationAlreadyExists(c *tc.C) {
