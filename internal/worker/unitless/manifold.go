@@ -120,6 +120,5 @@ func GetApplicationStatusService(getter dependency.Getter, name string) (Applica
 	if err := getter.Get(name, &domainServices); err != nil {
 		return nil, errors.Capture(err)
 	}
-
 	return domainServices.Status(), nil
 }
