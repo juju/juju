@@ -91,6 +91,64 @@ func (s *linkLayerSuite) TestIsHostLocalBridge(c *tc.C) {
 	}
 }
 
+func (s *linkLayerSuite) TestIsFanBridge(c *tc.C) {
+	for _, name := range []string{"fan-252", "fan-250", "fan-1", "fan-252-3-4"} {
+		c.Check(IsFanBridge(name), tc.IsTrue, tc.Commentf("name %q", name))
+	}
+
+	for _, name := range []string{
+		"",
+		"fan",
+		"fan-",
+		"fan0",
+		"fan-backup",
+		"fan-uplink",
+		"fan-256",
+		"fan-252-backup",
+		"fan-252-03-4",
+		"fan-252-3-0",
+		"fan-252-1-2-3-4",
+		"ftun0",
+		"eth0",
+		"br-eth0",
+		"lxdbr0",
+		"docker0",
+		"FAN-252",
+		" fan-252",
+		"my-fan-252",
+	} {
+		c.Check(IsFanBridge(name), tc.IsFalse, tc.Commentf("name %q", name))
+	}
+}
+
+func (s *linkLayerSuite) TestIsFanDevice(c *tc.C) {
+	devices := map[string]LinkLayerDeviceInfo{
+		"fan-252":    {Type: BridgeDevice},
+		"ftun0":      {Type: VXLANDevice, ParentName: "fan-252"},
+		"veth0":      {Type: VirtualEthernetDevice, ParentName: "ftun0"},
+		"fan-250":    {Type: EthernetDevice},
+		"eth0":       {Type: EthernetDevice, ParentName: "br-eth0"},
+		"br-eth0":    {Type: BridgeDevice},
+		"fan-backup": {Type: BridgeDevice},
+		"eth1":       {Type: EthernetDevice, ParentName: "fan-backup"},
+		"cycleA":     {ParentName: "cycleB"},
+		"cycleB":     {ParentName: "cycleA"},
+	}
+
+	c.Check(IsFanDevice("fan-252", nil), tc.IsTrue)
+	c.Check(IsFanDevice("fan-252", devices), tc.IsTrue)
+	c.Check(IsFanDevice("ftun0", devices), tc.IsTrue)
+	c.Check(IsFanDevice("veth0", devices), tc.IsTrue)
+
+	c.Check(IsFanDevice("eth0", nil), tc.IsFalse)
+	c.Check(IsFanDevice("eth0", devices), tc.IsFalse)
+	c.Check(IsFanDevice("br-eth0", devices), tc.IsFalse)
+	c.Check(IsFanDevice("fan-250", devices), tc.IsFalse)
+	c.Check(IsFanDevice("fan-backup", devices), tc.IsFalse)
+	c.Check(IsFanDevice("eth1", devices), tc.IsFalse)
+	c.Check(IsFanDevice("cycleA", devices), tc.IsFalse)
+}
+
 var validUnixDeviceNames = []string{"eth0", "eno1", "br-eth0.123", "tun:1", "bond0.42"}
 
 func (s *linkLayerSuite) TestIsValidLinkLayerDeviceNameValidNamesLinux(c *tc.C) {

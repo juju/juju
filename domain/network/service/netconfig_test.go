@@ -143,10 +143,11 @@ func (s *netConfigSuite) TestSetMachineNetConfig(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 }
 
-// TestSetMachineNetConfigIgnoresFanAddresses checks that fan addresses, which
-// machines migrated from 3.6 still report, are dropped instead of failing the
-// whole update. The devices and their other addresses are kept.
-func (s *netConfigSuite) TestSetMachineNetConfigIgnoresFanAddresses(c *tc.C) {
+// TestSetMachineNetConfigIgnoresFanNetworking checks that fan bridges, their
+// child devices, and fan-scoped addresses reported by 3.6 agents after
+// migration are dropped instead of failing the update or recording fan
+// devices.
+func (s *netConfigSuite) TestSetMachineNetConfigIgnoresFanNetworking(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	ctx := c.Context()
@@ -156,14 +157,22 @@ func (s *netConfigSuite) TestSetMachineNetConfigIgnoresFanAddresses(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	ethAddr := network.NetAddr{
-		InterfaceName: "eth0",
+		InterfaceName: "fan-250",
 		AddressValue:  "10.0.0.5/16",
 		AddressType:   corenetwork.IPv4Address,
 		ConfigType:    corenetwork.ConfigDHCP,
 		Origin:        corenetwork.OriginMachine,
 		Scope:         corenetwork.ScopeCloudLocal,
 	}
-	fanAddr := network.NetAddr{
+	ethFanAddr := network.NetAddr{
+		InterfaceName: "fan-250",
+		AddressValue:  "252.0.5.9/8",
+		AddressType:   corenetwork.IPv4Address,
+		ConfigType:    corenetwork.ConfigStatic,
+		Origin:        corenetwork.OriginMachine,
+		Scope:         corenetwork.ScopeFanLocal,
+	}
+	fanBridgeAddr := network.NetAddr{
 		InterfaceName: "fan-252",
 		AddressValue:  "252.0.5.1/8",
 		AddressType:   corenetwork.IPv4Address,
@@ -171,14 +180,25 @@ func (s *netConfigSuite) TestSetMachineNetConfigIgnoresFanAddresses(c *tc.C) {
 		Origin:        corenetwork.OriginMachine,
 		Scope:         corenetwork.ScopeFanLocal,
 	}
+	ftunAddr := network.NetAddr{
+		InterfaceName: "ftun0",
+		AddressValue:  "169.254.1.1/16",
+		AddressType:   corenetwork.IPv4Address,
+		ConfigType:    corenetwork.ConfigStatic,
+		Origin:        corenetwork.OriginMachine,
+		Scope:         corenetwork.ScopeLinkLocal,
+	}
 
+	// ftun0 precedes fan-252 to check child-before-parent ordering.
 	nics := []network.NetInterface{
-		{Name: "eth0", Addrs: []network.NetAddr{ethAddr}},
-		{Name: "fan-252", Addrs: []network.NetAddr{fanAddr}},
+		{Name: "ftun0", Type: corenetwork.VXLANDevice, ParentDeviceName: "fan-252", Addrs: []network.NetAddr{ftunAddr}},
+		{Name: "fan-250", Type: corenetwork.EthernetDevice, ParentDeviceName: "fan-backup", Addrs: []network.NetAddr{ethAddr, ethFanAddr}},
+		{Name: "fan-backup", Type: corenetwork.BridgeDevice},
+		{Name: "fan-252", Type: corenetwork.BridgeDevice, Addrs: []network.NetAddr{fanBridgeAddr}},
 	}
 	expected := []network.NetInterface{
-		{Name: "eth0", Addrs: []network.NetAddr{ethAddr}},
-		{Name: "fan-252", Addrs: []network.NetAddr{}},
+		{Name: "fan-250", Type: corenetwork.EthernetDevice, ParentDeviceName: "fan-backup", Addrs: []network.NetAddr{ethAddr}},
+		{Name: "fan-backup", Type: corenetwork.BridgeDevice},
 	}
 
 	exp := s.st.EXPECT()
@@ -189,8 +209,24 @@ func (s *netConfigSuite) TestSetMachineNetConfigIgnoresFanAddresses(c *tc.C) {
 	err = s.service(c).SetMachineNetConfig(ctx, mUUID, nics)
 	c.Assert(err, tc.ErrorIsNil)
 
-	// The caller's devices are left as they were.
-	c.Check(nics[1].Addrs, tc.DeepEquals, []network.NetAddr{fanAddr})
+	// The caller's devices and addresses are left as they were.
+	c.Check(nics[1].Addrs, tc.DeepEquals, []network.NetAddr{ethAddr, ethFanAddr})
+	c.Check(nics[3].Addrs, tc.DeepEquals, []network.NetAddr{fanBridgeAddr})
+}
+
+func (s *netConfigSuite) TestSetMachineNetConfigOnlyFanDevices(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	mUUID, err := machine.NewUUID()
+	c.Assert(err, tc.ErrorIsNil)
+
+	nics := []network.NetInterface{
+		{Name: "fan-252", Type: corenetwork.BridgeDevice},
+		{Name: "ftun0", Type: corenetwork.VXLANDevice, ParentDeviceName: "fan-252"},
+	}
+
+	err = s.service(c).SetMachineNetConfig(c.Context(), mUUID, nics)
+	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *netConfigSuite) TestSetMachineNetConfigUnmanagedAddsMissingSubnets(c *tc.C) {

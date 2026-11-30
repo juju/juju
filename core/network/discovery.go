@@ -30,6 +30,8 @@ import (
 //   - NICs that correspond to the internal port of an OVS-managed switch will
 //     have their type forced to bridge and their virtual port type set to
 //     OvsPort.
+//   - Ubuntu Fan bridges, their child interfaces, and fan-scoped addresses are
+//     ignored, as fan networking is not supported.
 //   - TODO: IPv6 link-local addresses will be ignored and treated as empty ATM.
 func GetObservedNetworkConfig(source ConfigSource) (InterfaceInfos, error) {
 	logger.Tracef(context.TODO(), "discovering observed machine network config...")
@@ -55,35 +57,50 @@ func GetObservedNetworkConfig(source ConfigSource) (InterfaceInfos, error) {
 		return nil, errors.Errorf("retrieving default route: %w", err)
 	}
 
-	var configs InterfaceInfos
+	devicesByName := make(map[string]LinkLayerDeviceInfo, len(interfaces))
 	var bridgeNames []string
-	var noAddressesNics []string
-
 	for _, nic := range interfaces {
+		name, deviceType := nic.Name(), nic.Type()
+		devicesByName[name] = LinkLayerDeviceInfo{Type: deviceType}
+		if deviceType == BridgeDevice {
+			bridgeNames = append(bridgeNames, name)
+		}
+	}
+	updateParentsForBridgePorts(bridgeNames, devicesByName, source)
+
+	var configs InterfaceInfos
+	var noAddressesNics []string
+	for _, nic := range interfaces {
+		name := nic.Name()
+		if IsFanDevice(name, devicesByName) {
+			logger.Debugf(context.TODO(), "ignoring observed fan interface %q", name)
+			continue
+		}
+
 		virtualPortType := NonVirtualPort
-		if knownOVSBridges.Contains(nic.Name()) {
+		if knownOVSBridges.Contains(name) {
 			virtualPortType = OvsPort
 		}
 
 		nicConfig := createInterfaceInfo(nic, virtualPortType)
+		nicConfig.ParentInterfaceName = devicesByName[name].ParentName
 
 		if nicConfig.InterfaceName == defaultRouteDevice {
 			nicConfig.IsDefaultGateway = true
 			nicConfig.GatewayAddress = NewMachineAddress(defaultRoute.String()).AsProviderAddress()
 		}
 
-		// Collect all the bridge device names. We will use these to update all
-		// the parent device names for the bridge's port devices at the end.
-		if nic.Type() == BridgeDevice {
-			bridgeNames = append(bridgeNames, nic.Name())
-		}
-
 		nicAddrs, err := nic.Addresses()
 		if err != nil {
-			return nil, errors.Errorf("detecting addresses for %q: %w", nic.Name(), err)
+			return nil, errors.Errorf("detecting addresses for %q: %w", name, err)
 		}
 
 		if len(nicAddrs) > 0 {
+			nicConfig.Addresses, err = addressesToConfig(nicConfig, nicAddrs)
+			if err != nil {
+				return nil, errors.Capture(err)
+			}
+
 			// TODO (manadart 2021-05-07): This preserves prior behaviour,
 			// but is incorrect for DHCP configured devices.
 			// At present we do not store a config type against the device,
@@ -92,16 +109,12 @@ func GetObservedNetworkConfig(source ConfigSource) (InterfaceInfos, error) {
 			// the device, should we ever need that detail.
 			// At present we do not - we only use it to determine if an address
 			// has a configuration method of "loopback".
-			if nic.Type() != LoopbackDevice {
+			if len(nicConfig.Addresses) > 0 && nicConfig.InterfaceType != LoopbackDevice {
 				nicConfig.ConfigType = ConfigStatic
 			}
-
-			nicConfig.Addresses, err = addressesToConfig(nicConfig, nicAddrs)
-			if err != nil {
-				return nil, errors.Capture(err)
-			}
-		} else {
-			noAddressesNics = append(noAddressesNics, nic.Name())
+		}
+		if len(nicConfig.Addresses) == 0 {
+			noAddressesNics = append(noAddressesNics, name)
 		}
 		configs = append(configs, nicConfig)
 	}
@@ -109,7 +122,6 @@ func GetObservedNetworkConfig(source ConfigSource) (InterfaceInfos, error) {
 		logger.Debugf(context.TODO(), "no addresses observed on interfaces %q", strings.Join(noAddressesNics, ", "))
 	}
 
-	updateParentsForBridgePorts(configs, bridgeNames, source)
 	return configs, nil
 }
 
@@ -141,6 +153,10 @@ func createInterfaceInfo(nic ConfigSourceNIC,
 func addressesToConfig(nic InterfaceInfo, nicAddrs []ConfigSourceAddr) ([]ProviderAddress, error) {
 	var res ProviderAddresses
 
+	addrConfigType := ConfigStatic
+	if nic.InterfaceType == LoopbackDevice {
+		addrConfigType = ConfigLoopback
+	}
 	demoteCloudLocal := IsHostLocalBridge(nic.InterfaceName) && !nic.IsDefaultGateway
 
 	for _, nicAddr := range nicAddrs {
@@ -157,7 +173,7 @@ func addressesToConfig(nic InterfaceInfo, nicAddrs []ConfigSourceAddr) ([]Provid
 		}
 
 		opts := []func(mutator AddressMutator){
-			WithConfigType(nic.ConfigType),
+			WithConfigType(addrConfigType),
 			WithSecondary(nicAddr.IsSecondary()),
 		}
 
@@ -168,6 +184,10 @@ func addressesToConfig(nic InterfaceInfo, nicAddrs []ConfigSourceAddr) ([]Provid
 		// Constructing a core Address like this first,
 		// then converting, populates the scope and type.
 		addr := NewMachineAddress(ip.String(), opts...)
+		if addr.Scope == ScopeFanLocal {
+			logger.Tracef(context.TODO(), "skipping observed fan address %q on %q", ip, nic.InterfaceName)
+			continue
+		}
 		if demoteCloudLocal && addr.Scope == ScopeCloudLocal {
 			addr.Scope = ScopeMachineLocal
 		}
@@ -177,14 +197,14 @@ func addressesToConfig(nic InterfaceInfo, nicAddrs []ConfigSourceAddr) ([]Provid
 	return res, nil
 }
 
-func updateParentsForBridgePorts(config []InterfaceInfo, bridgeNames []string, source ConfigSource) {
+func updateParentsForBridgePorts(
+	bridgeNames []string, devicesByName map[string]LinkLayerDeviceInfo, source ConfigSource,
+) {
 	for _, bridgeName := range bridgeNames {
 		for _, portName := range source.GetBridgePorts(bridgeName) {
-			for i := range config {
-				if config[i].InterfaceName == portName {
-					config[i].ParentInterfaceName = bridgeName
-					break
-				}
+			if port, ok := devicesByName[portName]; ok {
+				port.ParentName = bridgeName
+				devicesByName[portName] = port
 			}
 		}
 	}

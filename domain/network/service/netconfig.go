@@ -50,6 +50,7 @@ func (s *Service) SetMachineNetConfig(ctx context.Context, mUUID machine.UUID, n
 		return errors.Errorf("invalid machine UUID: %w", err)
 	}
 
+	nics = s.withoutFanNetworking(ctx, mUUID, nics)
 	if len(nics) == 0 {
 		return nil
 	}
@@ -64,8 +65,6 @@ func (s *Service) SetMachineNetConfig(ctx context.Context, mUUID machine.UUID, n
 		return errors.Errorf("checking machine %q unmanaged status: %w", mUUID, err)
 	}
 
-	nics = s.withoutFanAddresses(ctx, mUUID, nics)
-
 	if err := s.st.SetMachineNetConfig(ctx, nodeUUID, nics, addMissingSubnets); err != nil {
 		return errors.Errorf("setting net config for machine %q: %w", mUUID, err)
 	}
@@ -73,31 +72,41 @@ func (s *Service) SetMachineNetConfig(ctx context.Context, mUUID machine.UUID, n
 	return nil
 }
 
-// withoutFanAddresses returns the input devices without their fan addresses.
-// Fan networking is not supported, so there is no such address scope to store,
-// but machines migrated from 3.6 keep their fan devices and report them.
-// Rejecting the whole update would stop the machine's other addresses from
-// being recorded. This matches the model import, which skips fan addresses.
+// withoutFanNetworking returns the input devices without fan bridges, their
+// child devices, or fan-scoped addresses.
+// Fan networking is not supported, but 3.6 agents on migrated machines can
+// still report their fan devices before upgrading.
 // The input is not modified.
-func (s *Service) withoutFanAddresses(
+func (s *Service) withoutFanNetworking(
 	ctx context.Context, mUUID machine.UUID, nics []network.NetInterface,
 ) []network.NetInterface {
-	result := make([]network.NetInterface, len(nics))
-	for i, nic := range nics {
-		result[i] = nic
-		if !slices.ContainsFunc(nic.Addrs, isFanAddress) {
+	devicesByName := make(map[string]corenetwork.LinkLayerDeviceInfo, len(nics))
+	for _, nic := range nics {
+		devicesByName[nic.Name] = corenetwork.LinkLayerDeviceInfo{
+			Type:       nic.Type,
+			ParentName: nic.ParentDeviceName,
+		}
+	}
+
+	result := make([]network.NetInterface, 0, len(nics))
+	for _, nic := range nics {
+		if corenetwork.IsFanDevice(nic.Name, devicesByName) {
+			s.logger.Debugf(ctx, "ignoring fan device %q for machine %q", nic.Name, mUUID)
 			continue
 		}
-
-		result[i].Addrs = make([]network.NetAddr, 0, len(nic.Addrs))
-		for _, addr := range nic.Addrs {
-			if isFanAddress(addr) {
-				s.logger.Debugf(ctx, "ignoring fan address %q on device %q for machine %q",
-					addr.AddressValue, nic.Name, mUUID)
-				continue
+		if slices.ContainsFunc(nic.Addrs, isFanAddress) {
+			addrs := make([]network.NetAddr, 0, len(nic.Addrs))
+			for _, addr := range nic.Addrs {
+				if isFanAddress(addr) {
+					s.logger.Debugf(ctx, "ignoring fan address %q on device %q for machine %q",
+						addr.AddressValue, nic.Name, mUUID)
+					continue
+				}
+				addrs = append(addrs, addr)
 			}
-			result[i].Addrs = append(result[i].Addrs, addr)
+			nic.Addrs = addrs
 		}
+		result = append(result, nic)
 	}
 	return result
 }
