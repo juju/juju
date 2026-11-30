@@ -39,9 +39,14 @@ var logger = loggo.GetLogger("juju.cmd.juju.ssh")
 // and DebugHooksCommand.
 type sshMachine struct {
 	leaderResolver
-	// qualifiedModelName is the model identifier qualified with the
-	// resolved controller, as used in the proxy command.
-	qualifiedModelName string
+
+	// modelName is the model identifier resolved by the model command.
+	// It may be owner-qualified (admin/m).
+	modelName string
+	// controllerName is the local name of the resolved controller,
+	// used to qualify modelName for the SSH proxy command. It is a
+	// client-store alias: it may be DNS-shaped (prod.example.com).
+	controllerName string
 
 	proxy                  bool
 	noHostKeyChecks        bool
@@ -149,18 +154,22 @@ func (c *sshMachine) setPublicKeyRetryStrategy(retryStrategy retry.CallArgs) {
 }
 
 // validProxyCommandControllerName is the conservative allowlist for
-// controller names qualified into the SSH proxy command. OpenSSH runs
-// the proxy command through the user's shell, so only shell-safe
-// characters are permitted. Dots are allowed so that DNS-shaped
-// controller names keep working.
+// the controller name interpolated into the SSH proxy command.
+// OpenSSH runs the proxy command through the user's shell, so only
+// shell-safe characters are permitted. This is deliberately not
+// names.IsValidControllerName: the value is a client-store alias,
+// which may be DNS-shaped (e.g. prod.example.com). Colon is excluded
+// as well: the nested command would parse it as a controller
+// separator. OpenSSH expands percent tokens before invoking the shell,
+// so a literal '%' is not safe here either.
 var validProxyCommandControllerName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // initRun initializes the API connection if required, and determines
 // if SSH proxying is required. It must be called at the top of the
 // command's Run method.
 //
-// The qualifiedModelName, sshClient, apiAddr and proxy fields are
-// initialized after this call.
+// The modelName, controllerName, sshClient, apiAddr and proxy fields
+// are initialized after this call.
 func (c *sshMachine) initRun(mc ModelCommand) (err error) {
 	modelName, err := mc.ModelIdentifier()
 	if err != nil {
@@ -170,16 +179,8 @@ func (c *sshMachine) initRun(mc ModelCommand) (err error) {
 	if err != nil {
 		return errors.Trace(err)
 	}
-	// The controller name is interpolated into the proxy command,
-	// which OpenSSH executes through the user's shell. Refuse names
-	// that could escape the command instead of being executed by it.
-	if !validProxyCommandControllerName.MatchString(controllerName) {
-		return errors.NotValidf("controller name %q", controllerName)
-	}
-	// Qualify the model with the controller so that the nested command
-	// resolves it on the right controller, regardless of which controller
-	// is current when the proxy command runs.
-	c.qualifiedModelName = modelcmd.JoinModelName(controllerName, modelName)
+	c.modelName = modelName
+	c.controllerName = controllerName
 
 	if err = c.ensureAPIClient(mc); err != nil {
 		return errors.Trace(err)
@@ -375,8 +376,21 @@ func (c *sshMachine) proxySSH() (bool, error) {
 	return proxy, nil
 }
 
-// setProxyCommand sets the proxy command option.
+// setProxyCommand sets the proxy command option. The controller name
+// and the model are interpolated into that command, which OpenSSH runs
+// through the user's shell: refuse controller names that could escape
+// the command instead of being executed by it.
 func (c *sshMachine) setProxyCommand(options *ssh.Options, targets []*resolvedTarget) error {
+	if !validProxyCommandControllerName.MatchString(c.controllerName) {
+		return fmt.Errorf("controller name %q %w for SSH proxy command: "+
+			"use an ASCII letter or digit first, followed by ASCII letters, digits, '.', '_' or '-'",
+			c.controllerName, errors.NotValid)
+	}
+	// Qualify the model with the resolved controller so that the
+	// nested command resolves it on the right controller, regardless
+	// of which controller is current when the proxy command runs.
+	qualifiedModelName := modelcmd.JoinModelName(c.controllerName, c.modelName)
+
 	juju, err := getJujuExecutable()
 	if err != nil {
 		return errors.Errorf("failed to get juju executable path: %v", err)
@@ -391,12 +405,9 @@ func (c *sshMachine) setProxyCommand(options *ssh.Options, targets []*resolvedTa
 
 	// Use the controller as a jumpbox and run nc to route traffic
 	// to the ssh port of the target.
-	proxy := "false"
+	viaTarget := len(targets) == 1 && targets[0].via != nil
 	target := "ubuntu@" + c.apiAddr.Hostname()
-	if len(targets) == 1 && targets[0].via != nil {
-		// Use the controller as a jumpbox to ssh into the via target
-		// and run nc to reach the ssh port of the target.
-		//
+	if viaTarget {
 		// NOTE(achilleasa) this only works when we have a single
 		// target; with multiple targets we would need a different
 		// proxy command for each one
@@ -404,13 +415,12 @@ func (c *sshMachine) setProxyCommand(options *ssh.Options, targets []*resolvedTa
 		// We still need to proxy through the controller to
 		// reach the via target as the target machine might not
 		// have a public IP address.
-		proxy = "true"
 		target = fmt.Sprintf("%s@%s", targets[0].via.user, targets[0].via.host)
 	}
 	options.SetProxyCommand(
 		juju, "ssh",
-		"--model="+c.qualifiedModelName,
-		"--proxy="+proxy,
+		"--model="+qualifiedModelName,
+		"--proxy="+strconv.FormatBool(viaTarget),
 		"--no-host-key-checks",
 		"--pty=false",
 		target,
