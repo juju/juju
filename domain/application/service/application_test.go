@@ -1381,6 +1381,7 @@ func (s *applicationServiceSuite) TestSetApplicationScaleNonController(c *tc.C) 
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 
 	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").Return(appUUID, nil)
+	s.state.EXPECT().IsUnitlessApplication(gomock.Any(), appUUID.String()).Return(false, nil)
 	s.state.EXPECT().GetApplicationScaleState(gomock.Any(), appUUID).Return(application.ScaleState{Scale: 2}, nil)
 	s.state.EXPECT().SetDesiredApplicationScale(gomock.Any(), appUUID, 3).Return(nil)
 
@@ -1394,6 +1395,7 @@ func (s *applicationServiceSuite) TestSetApplicationScaleControllerToZero(c *tc.
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 
 	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").Return(appUUID, nil)
+	s.state.EXPECT().IsUnitlessApplication(gomock.Any(), appUUID.String()).Return(false, nil)
 	s.state.EXPECT().IsControllerApplication(gomock.Any(), appUUID).Return(true, nil)
 
 	err := s.service.SetApplicationScale(c.Context(), "foo", 0)
@@ -1406,6 +1408,7 @@ func (s *applicationServiceSuite) TestSetApplicationScaleNonControllerToZero(c *
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 
 	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").Return(appUUID, nil)
+	s.state.EXPECT().IsUnitlessApplication(gomock.Any(), appUUID.String()).Return(false, nil)
 	s.state.EXPECT().IsControllerApplication(gomock.Any(), appUUID).Return(false, nil)
 	s.state.EXPECT().GetApplicationScaleState(gomock.Any(), appUUID).Return(application.ScaleState{Scale: 1}, nil)
 	s.state.EXPECT().SetDesiredApplicationScale(gomock.Any(), appUUID, 0).Return(nil)
@@ -1428,6 +1431,7 @@ func (s *applicationServiceSuite) TestChangeApplicationScaleUp(c *tc.C) {
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 
 	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").Return(appUUID, nil)
+	s.state.EXPECT().IsUnitlessApplication(gomock.Any(), appUUID.String()).Return(false, nil)
 	s.state.EXPECT().GetApplicationScaleState(gomock.Any(), appUUID).Return(application.ScaleState{Scale: 3}, nil)
 	s.state.EXPECT().UpdateApplicationScale(gomock.Any(), appUUID, 3, 2).Return(5, nil)
 
@@ -1442,6 +1446,7 @@ func (s *applicationServiceSuite) TestChangeApplicationScaleDownNonController(c 
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 
 	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").Return(appUUID, nil)
+	s.state.EXPECT().IsUnitlessApplication(gomock.Any(), appUUID.String()).Return(false, nil)
 	s.state.EXPECT().GetApplicationScaleState(gomock.Any(), appUUID).Return(application.ScaleState{Scale: 3}, nil)
 	s.state.EXPECT().UpdateApplicationScale(gomock.Any(), appUUID, 3, -1).Return(2, nil)
 
@@ -1456,6 +1461,7 @@ func (s *applicationServiceSuite) TestChangeApplicationScaleDownControllerToZero
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 
 	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").Return(appUUID, nil)
+	s.state.EXPECT().IsUnitlessApplication(gomock.Any(), appUUID.String()).Return(false, nil)
 	s.state.EXPECT().GetApplicationScaleState(gomock.Any(), appUUID).Return(application.ScaleState{Scale: 1}, nil)
 	s.state.EXPECT().IsControllerApplication(gomock.Any(), appUUID).Return(true, nil)
 
@@ -1469,6 +1475,7 @@ func (s *applicationServiceSuite) TestChangeApplicationScaleDownControllerBelowZ
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 
 	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").Return(appUUID, nil)
+	s.state.EXPECT().IsUnitlessApplication(gomock.Any(), appUUID.String()).Return(false, nil)
 	s.state.EXPECT().GetApplicationScaleState(gomock.Any(), appUUID).Return(application.ScaleState{Scale: 1}, nil)
 	s.state.EXPECT().IsControllerApplication(gomock.Any(), appUUID).Return(true, nil)
 

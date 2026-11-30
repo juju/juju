@@ -478,6 +478,8 @@ type MockStateMockRecorder struct {
 	isMachineControllerExpects                                []*gomock.Call2_2[context.Context, string, bool, error]
 	isSubordinateApplicationExpects                           []*gomock.Call2_2[context.Context, application.UUID, bool, error]
 	isSubordinateCharmExpects                                 []*gomock.Call2_2[context.Context, charm.ID, bool, error]
+	isUnitlessApplicationExpects                              []*gomock.Call2_2[context.Context, string, bool, error]
+	isUnitlessApplicationByNameExpects                        []*gomock.Call2_2[context.Context, string, bool, error]
 	listCharmLocatorsExpects                                  []*gomock.Call1_2[context.Context, []charm0.CharmLocator, error]
 	listCharmLocatorsByNamesExpects                           []*gomock.Call2_2[context.Context, []string, []charm0.CharmLocator, error]
 	mergeApplicationEndpointBindingsExpects                   []*gomock.Call4_1[context.Context, string, map[string]string, bool, error]
@@ -2562,6 +2564,42 @@ func (mr *MockStateMockRecorder) IsSubordinateCharm(ctx, charmID any) *MockState
 
 // MockStateIsSubordinateCharmCall is the typed call wrapper for IsSubordinateCharm.
 type MockStateIsSubordinateCharmCall = gomock.Call2_2[context.Context, charm.ID, bool, error]
+
+// IsUnitlessApplication mocks base method.
+func (m *MockState) IsUnitlessApplication(ctx context.Context, appUUID string) (bool, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_2(&m.recorder.isUnitlessApplicationExpects, m.ctrl, m, "IsUnitlessApplication", ctx, appUUID)
+}
+
+// IsUnitlessApplication indicates an expected call of IsUnitlessApplication.
+func (mr *MockStateMockRecorder) IsUnitlessApplication(ctx, appUUID any) *MockStateIsUnitlessApplicationCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_2[context.Context, string, bool, error](mr.mock.ctrl.T, mr.mock, "IsUnitlessApplication", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appUUID))
+	mr.isUnitlessApplicationExpects = append(mr.isUnitlessApplicationExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateIsUnitlessApplicationCall is the typed call wrapper for IsUnitlessApplication.
+type MockStateIsUnitlessApplicationCall = gomock.Call2_2[context.Context, string, bool, error]
+
+// IsUnitlessApplicationByName mocks base method.
+func (m *MockState) IsUnitlessApplicationByName(ctx context.Context, appName string) (bool, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_2(&m.recorder.isUnitlessApplicationByNameExpects, m.ctrl, m, "IsUnitlessApplicationByName", ctx, appName)
+}
+
+// IsUnitlessApplicationByName indicates an expected call of IsUnitlessApplicationByName.
+func (mr *MockStateMockRecorder) IsUnitlessApplicationByName(ctx, appName any) *MockStateIsUnitlessApplicationByNameCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_2[context.Context, string, bool, error](mr.mock.ctrl.T, mr.mock, "IsUnitlessApplicationByName", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appName))
+	mr.isUnitlessApplicationByNameExpects = append(mr.isUnitlessApplicationByNameExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateIsUnitlessApplicationByNameCall is the typed call wrapper for IsUnitlessApplicationByName.
+type MockStateIsUnitlessApplicationByNameCall = gomock.Call2_2[context.Context, string, bool, error]
 
 // ListCharmLocators mocks base method.
 func (m *MockState) ListCharmLocators(ctx context.Context) ([]charm0.CharmLocator, error) {
