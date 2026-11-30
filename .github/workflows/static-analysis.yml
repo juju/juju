@@ -7,6 +7,7 @@ on:
   #   paths:
   #     DON'T SET - these are "required" so they need to run on every PR
   workflow_dispatch:
+  merge_group:
 
 jobs:
   checks:
@@ -79,11 +80,12 @@ jobs:
 
       - name: Run commitlint
         run: |
-          # For PRs, use the base branch to determine which commits to lint
-          # For push events, use the previous commit
           if [ "${{ github.event_name }}" == "pull_request" ]; then
             BASE_SHA="${{ github.event.pull_request.base.sha }}"
             HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          elif [ "${{ github.event_name }}" == "merge_group" ]; then
+            BASE_SHA="${{ github.event.merge_group.base_sha }}"
+            HEAD_SHA="${{ github.event.merge_group.head_sha }}"
           else
             BASE_SHA="${{ github.event.before }}"
             HEAD_SHA="${{ github.sha }}"
