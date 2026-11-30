@@ -59,7 +59,7 @@ A user cannot remove an in-use pool or change its provider, but can still replac
 See also: {ref}`Juju CLI | Create a storage pool <create-a-storage-pool>`, [Terraform Provider for Juju | Create a storage pool](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-storage-pools/#create-a-storage-pool)
 ```
 
-Creating a pool adds a set of attributes for a storage provider to the model. A user gives the pool's name and its storage provider, and may add attributes. The available providers depend on the model's {ref}`cloud <cloud>`. On a machine cloud they also include `rootfs`, `tmpfs` and `loop`. The provider defines which attributes it accepts and validates them. For the attributes of a cloud-specific provider, see {ref}`List of supported clouds <list-of-supported-clouds>` > your cloud > Storage.
+Creating a pool adds a set of attributes for a storage provider to the model. A user gives the pool's name and its storage provider, and may add attributes; for `kubernetes`, these include `storage-class` and `storage-mode`. The available providers depend on the model's {ref}`cloud <cloud>`. On a machine cloud they also include `rootfs`, `tmpfs` and `loop`. The provider defines which attributes it accepts and validates them. For the attributes of a cloud-specific provider, see {ref}`List of supported clouds <list-of-supported-clouds>` > your cloud > Storage.
 
 **Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`.
 
@@ -107,6 +107,7 @@ Updating a pool replaces its attributes and can change its provider. A user give
 - *Error message:* ends with `storage pool "<name>" not found`. *Trigger:* The model has no pool with that name. *What to do:* List the pools and use the name of one.
 - *Error message:* `pool name "<name>" not valid`. *Trigger:* The name is not a valid {ref}`pool name <storage-pool-names>`. *What to do:* List the pools and retry with the intended pool's listed name.
 - *Error message:* ends with `storage pool is in use`. *Trigger:* The user changes the provider of a pool that is {ref}`in use <storage-pools-in-use>`. *What to do:* Keep the pool's provider, or create a new pool with the other provider.
+- *Error message:* `storage pool attribute "<name>" is not valid: <reason>`. *Trigger:* The provider rejects an attribute, as it does at creation. *What to do:* Check the attributes against the provider's documentation.
 
 (removing-a-storage-pool)=
 ## Removing a storage pool
