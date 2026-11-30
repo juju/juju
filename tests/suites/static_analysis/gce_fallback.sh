@@ -105,6 +105,7 @@ FAKE_GCLOUD
 region_down
 machine_type_missing
 machine_type_bare_zone_name
+cloud_gce_default_requirements
 quota_insufficient
 quota_metric_missing
 quota_boundary_raw_fraction
@@ -423,6 +424,22 @@ __gce_harness_run_scenario() {
 		fixture_region_quotas us-east1 "CPUS 24 10" "NVIDIA_L4_GPUS 2 1" "IN_USE_ADDRESSES 8 2"
 		run_select
 		assert_eq "${SELECT_RC}" 0 "select rc"
+		assert_eq "${BOOTSTRAP_REGION}" us-east1 "selected region"
+	}
+
+	gcefb_scenario_cloud_gce_default_requirements() {
+		# Exercise the suite defaults against a regional quota report with
+		# L4 GPU and C3 CPU quota, but no G2 CPU metric.
+		# shellcheck disable=SC1090
+		. "${tests_dir}/suites/cloud_gce/task.sh"
+		unset GCE_REGION_CANDIDATES GCE_REQUIRED_MACHINE_TYPES GCE_REQUIRED_QUOTAS GCE_EXCLUDED_REGIONS
+		cloud_gce_region_requirements
+		fixture_region_status us-east1 UP
+		fixture_machine_type g2-standard-4 us-east1-b
+		fixture_machine_type c3-standard-4 us-east1-b
+		fixture_region_quotas us-east1 "CPUS 14 0" "IN_USE_ADDRESSES 6 0" "NVIDIA_L4_GPUS 1 0" "C3_CPUS 8 0"
+		run_select
+		assert_eq "${SELECT_RC}" 0 "select rc with cloud_gce defaults"
 		assert_eq "${BOOTSTRAP_REGION}" us-east1 "selected region"
 	}
 
