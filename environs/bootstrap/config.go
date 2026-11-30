@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/juju/errors"
@@ -19,7 +20,9 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/juju/juju/caas"
+	"github.com/juju/juju/controller"
 	coreconfig "github.com/juju/juju/core/config"
+	"github.com/juju/juju/core/model"
 	"github.com/juju/juju/internal/configschema"
 	"github.com/juju/juju/internal/pki"
 	internalssh "github.com/juju/juju/internal/ssh"
@@ -51,6 +54,11 @@ const (
 
 	// SSHServerHostKey is the host key used for the embedded SSH server.
 	SSHServerHostKeyKey = "ssh-server-host-key"
+
+	// ControllerQualifierKey is the attribute key for the name used to qualify
+	// the controller model as "<name>@jaas", so that it can be exposed
+	// through JAAS.
+	ControllerQualifierKey = "controller-qualifier"
 
 	// BootstrapTimeoutKey is the attribute key for the amount of time to wait
 	// for bootstrap to complete.
@@ -113,6 +121,11 @@ const (
 	DefaultBootstrapSSHAddressesDelay = 10
 )
 
+// JAASQualifierDomain is the domain appended to the controller-qualifier
+// value to form the controller model qualifier. The domain is reserved by
+// JAAS, so a controller model can't collide with a real user's models.
+const JAASQualifierDomain = "jaas"
+
 // BootstrapConfigAttributes are attributes which may be defined by the
 // user at bootstrap time, but should not be present in general controller
 // config or model config.
@@ -123,6 +136,7 @@ var BootstrapConfigAttributes = []string{
 	CACertKey,
 	CAPrivateKeyKey,
 	SSHServerHostKeyKey,
+	ControllerQualifierKey,
 	BootstrapTimeoutKey,
 	BootstrapRetryDelayKey,
 	BootstrapAddressesDelayKey,
@@ -181,6 +195,14 @@ func BootstrapConfigSchema() configschema.Fields {
 			Description: "Sets the bootstrapped controller's SSH server host key",
 			Type:        configschema.Tstring,
 		},
+		ControllerQualifierKey: {
+			Description: fmt.Sprintf(
+				"Qualifies the controller model as '<value>@%s' instead of "+
+					"'admin', so it can be exposed through JAAS. Requires %s. "+
+					"Cannot be changed after bootstrap",
+				JAASQualifierDomain, controller.LoginTokenRefreshURL),
+			Type: configschema.Tstring,
+		},
 		BootstrapTimeoutKey: {
 			Description: "Controls how long Juju will wait for a bootstrap to " +
 				"complete before considering it failed in seconds",
@@ -233,10 +255,13 @@ type Config struct {
 	AdminSecret string
 	// AuthorizedKeys is a set of additional authorized keys to be used during
 	// bootstrap.
-	AuthorizedKeys          []string
-	CACert                  string
-	CAPrivateKey            string
-	SSHServerHostKey        string
+	AuthorizedKeys   []string
+	CACert           string
+	CAPrivateKey     string
+	SSHServerHostKey string
+	// ControllerQualifier, if set, qualifies the controller model as
+	// "<ControllerQualifier>@jaas". See [Config.ControllerModelQualifier].
+	ControllerQualifier     string
 	ControllerServiceType   string
 	ControllerExternalName  string
 	ControllerExternalIPs   []string
@@ -278,7 +303,33 @@ func (c Config) Validate() error {
 			return errors.Annotatef(err, "validating %s", SSHServerHostKeyKey)
 		}
 	}
+	if c.ControllerQualifier != "" {
+		// The @jaas domain is always appended, so the value must be a bare
+		// name.
+		if strings.Contains(c.ControllerQualifier, "@") {
+			return errors.NewNotValid(nil, fmt.Sprintf(
+				"%s %q must not include a domain, %q is appended automatically",
+				ControllerQualifierKey, c.ControllerQualifier, "@"+JAASQualifierDomain,
+			))
+		}
+		if qualifier := c.ControllerModelQualifier(); qualifier.Validate() != nil {
+			return errors.NewNotValid(nil, fmt.Sprintf(
+				"%s %q: %q is not a valid model qualifier",
+				ControllerQualifierKey, c.ControllerQualifier, qualifier,
+			))
+		}
+	}
 	return nil
+}
+
+// ControllerModelQualifier returns the qualifier for the controller model.
+// It is empty unless controller-qualifier is set, in which case it is
+// "<controller-qualifier>@jaas".
+func (c Config) ControllerModelQualifier() model.Qualifier {
+	if c.ControllerQualifier == "" {
+		return ""
+	}
+	return model.Qualifier(c.ControllerQualifier + "@" + JAASQualifierDomain)
 }
 
 // NewConfig creates a new Config from the supplied attributes.
@@ -306,6 +357,9 @@ func NewConfig(attrs map[string]any) (Config, error) {
 	}
 	if controllerExternalName, ok := attrs[ControllerExternalName].(string); ok {
 		config.ControllerExternalName = controllerExternalName
+	}
+	if controllerQualifier, ok := attrs[ControllerQualifierKey].(string); ok {
+		config.ControllerQualifier = controllerQualifier
 	}
 	if externalIps, ok := attrs[ControllerExternalIPs].([]any); ok {
 		for _, ip := range externalIps {
@@ -482,6 +536,10 @@ var configSchema = configschema.Fields{
 		Type:  configschema.Tstring,
 		Group: configschema.JujuGroup,
 	},
+	ControllerQualifierKey: {
+		Type:  configschema.Tstring,
+		Group: configschema.JujuGroup,
+	},
 	ControllerExternalName: {
 		Type:  configschema.Tstring,
 		Group: configschema.JujuGroup,
@@ -542,6 +600,7 @@ var configDefaults = schema.Defaults{
 	CAPrivateKeyKey + "-path":     schema.Omit,
 	SSHServerHostKeyKey:           schema.Omit,
 	SSHServerHostKeyKey + "-path": schema.Omit,
+	ControllerQualifierKey:        schema.Omit,
 	ControllerServiceType:         schema.Omit,
 	ControllerExternalName:        schema.Omit,
 	ControllerExternalIPs:         schema.Omit,

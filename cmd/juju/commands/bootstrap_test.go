@@ -2292,8 +2292,13 @@ func (s *BootstrapSuite) TestBootstrapWithLocalControllerCharm(c *tc.C) {
 }
 
 // testLoginTokenRefreshURLConfig is the --config value required alongside
-// --controller-qualifier.
+// controller-qualifier.
 const testLoginTokenRefreshURLConfig = "login-token-refresh-url=https://jimm.example.com/.well-known/jwks.json"
+
+// testControllerQualifierConfig sets a qualifier that deliberately differs
+// from the "devcontroller" controller name used in these tests, to show the
+// qualifier is taken from config rather than the controller name.
+const testControllerQualifierConfig = "controller-qualifier=prod7"
 
 func (s *BootstrapSuite) TestBootstrapControllerQualifierParams(c *tc.C) {
 	var (
@@ -2306,7 +2311,7 @@ func (s *BootstrapSuite) TestBootstrapControllerQualifierParams(c *tc.C) {
 			gotArgs = args
 			// The client store is written by prepare, before bootstrap.
 			gotControllerModel, gotControllerModelE = s.store.ModelByName(
-				"devcontroller", "devcontroller@jaas/controller",
+				"devcontroller", "prod7@jaas/controller",
 			)
 			return errors.New("test error")
 		},
@@ -2316,11 +2321,12 @@ func (s *BootstrapSuite) TestBootstrapControllerQualifierParams(c *tc.C) {
 	})
 
 	_, err := cmdtesting.RunCommand(c, s.newBootstrapCommand(),
-		"dummy", "devcontroller", "--controller-qualifier",
+		"dummy", "devcontroller",
+		"--config", testControllerQualifierConfig,
 		"--config", testLoginTokenRefreshURLConfig,
 	)
 	c.Assert(err, tc.Equals, cmd.ErrSilent)
-	c.Check(gotArgs.ControllerModelQualifier, tc.Equals, model.Qualifier("devcontroller@jaas"))
+	c.Check(gotArgs.ControllerModelQualifier, tc.Equals, model.Qualifier("prod7@jaas"))
 	c.Assert(gotControllerModelE, tc.ErrorIsNil)
 	c.Check(utils.IsValidUUIDString(gotControllerModel.ModelUUID), tc.IsTrue)
 }
@@ -2351,13 +2357,28 @@ func (s *BootstrapSuite) TestBootstrapNoControllerQualifierParams(c *tc.C) {
 	c.Check(gotControllerModelE, tc.ErrorIsNil)
 }
 
-func (s *BootstrapSuite) TestBootstrapControllerQualifierInvalidControllerName(c *tc.C) {
-	// "a" is a valid controller name, but "a@jaas" is not a valid qualifier.
+func (s *BootstrapSuite) TestBootstrapControllerQualifierInvalid(c *tc.C) {
+	// "a@jaas" is not a valid qualifier, as a qualifier's name part must be
+	// at least two characters.
 	_, err := cmdtesting.RunCommand(c, s.newBootstrapCommand(),
-		"dummy", "a", "--controller-qualifier",
+		"dummy", "devcontroller",
+		"--config", "controller-qualifier=a",
+		"--config", testLoginTokenRefreshURLConfig,
 	)
 	c.Assert(err, tc.ErrorIs, errors.NotValid)
-	c.Check(err, tc.ErrorMatches, `controller name "a" for use with --controller-qualifier not valid`)
+	c.Check(err, tc.ErrorMatches, `.*controller-qualifier "a": "a@jaas" is not a valid model qualifier`)
+}
+
+func (s *BootstrapSuite) TestBootstrapControllerQualifierWithDomain(c *tc.C) {
+	// The @jaas domain is appended automatically, so supplying a domain is
+	// rejected rather than producing "prod7@jaas@jaas".
+	_, err := cmdtesting.RunCommand(c, s.newBootstrapCommand(),
+		"dummy", "devcontroller",
+		"--config", "controller-qualifier=prod7@jaas",
+		"--config", testLoginTokenRefreshURLConfig,
+	)
+	c.Assert(err, tc.ErrorIs, errors.NotValid)
+	c.Check(err, tc.ErrorMatches, `.*controller-qualifier "prod7@jaas" must not include a domain, "@jaas" is appended automatically`)
 }
 
 func (s *BootstrapSuite) TestBootstrapControllerQualifierRequiresLoginTokenRefreshURL(c *tc.C) {
@@ -2372,10 +2393,11 @@ func (s *BootstrapSuite) TestBootstrapControllerQualifierRequiresLoginTokenRefre
 	})
 
 	_, err := cmdtesting.RunCommand(c, s.newBootstrapCommand(),
-		"dummy", "devcontroller", "--controller-qualifier",
+		"dummy", "devcontroller",
+		"--config", testControllerQualifierConfig,
 	)
 	c.Assert(err, tc.ErrorIs, errors.NotValid)
-	c.Check(err, tc.ErrorMatches, `--controller-qualifier requires "login-token-refresh-url" to be set via --config`)
+	c.Check(err, tc.ErrorMatches, `"controller-qualifier" requires "login-token-refresh-url" to be set via --config`)
 
 	// Nothing is written to the client store.
 	_, err = s.store.ControllerByName("devcontroller")
@@ -2407,7 +2429,7 @@ func (s *BootstrapSuite) TestBootstrapControllerQualifier(c *tc.C) {
 		"dummy", "devcontroller",
 		"--config", "default-base=ubuntu@22.04",
 		"--config", testLoginTokenRefreshURLConfig,
-		"--controller-qualifier",
+		"--config", testControllerQualifierConfig,
 	)
 	var err error
 	select {
@@ -2422,9 +2444,9 @@ func (s *BootstrapSuite) TestBootstrapControllerQualifier(c *tc.C) {
 	// The model the bootstrap command waits on is the qualified controller
 	// model.
 	c.Check(gotModelName, tc.Equals, bootstrap.ControllerModelName)
-	c.Check(gotQualifier, tc.Equals, "devcontroller@jaas")
+	c.Check(gotQualifier, tc.Equals, "prod7@jaas")
 
-	controllerModel, err := s.store.ModelByName("devcontroller", "devcontroller@jaas/controller")
+	controllerModel, err := s.store.ModelByName("devcontroller", "prod7@jaas/controller")
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(utils.IsValidUUIDString(controllerModel.ModelUUID), tc.IsTrue)
 
