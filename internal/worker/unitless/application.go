@@ -242,7 +242,7 @@ func (r *applicationRunner) handleEvent(ctx context.Context, eventName string) e
 					event.Name, r.config.ApplicationUUID)
 				return nil
 			default:
-				// Not shutdown; treat as a scriptlet failure.
+				// E.g. scriptlet timeout reached.
 			}
 		}
 		r.config.Logger.Errorf(
