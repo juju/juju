@@ -69,7 +69,7 @@ Creating a pool adds a set of attributes for a storage provider to the model. A 
 - *Error message:* `provider type is not a valid value that can be used for a new storage pool`. *Trigger:* The provider name is not a valid provider name. *What to do:* Give the name of a storage provider that the model has.
 - *Error message:* `no storage provider "<provider>" exists in the current model`. *Trigger:* The model does not have the storage provider. *What to do:* Give the name of a storage provider that the model has.
 - *Error message:* `storage pool for name "<name>" already exists in the model`. *Trigger:* The model already has a pool with that name. *What to do:* Use another name, or update the existing pool.
-- *Error message:* `unable to create storage pool "<name>" due to an unknown error`. *Trigger:* The provider rejects an attribute. The message does not say which one. *What to do:* Check the attributes against the provider's documentation; the controller's log records the reason.
+- *Error message:* `unable to create storage pool "<name>" due to an unknown error`. *Trigger:* Usually the provider rejecting an attribute; the message does not say which one. *What to do:* Check the attributes against the provider's documentation; the controller's log records the reason.
 
 (listing-storage-pools)=
 ## Listing storage pools

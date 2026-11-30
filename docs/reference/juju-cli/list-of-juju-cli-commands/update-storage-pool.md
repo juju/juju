@@ -20,12 +20,12 @@ juju update-storage-pool [options] <name> <key>=<value> [<key>=<value> ...]
 
 Replace the attributes of the EBS pool named `workload-storage`:
 
-      juju update-storage-pool workload-storage volume-type=provisioned-iops iops=40
+    juju update-storage-pool workload-storage volume-type=provisioned-iops iops=40
 
 Change the storage provider of the pool named `scratch-storage` to EBS on an AWS model and
 set its attributes:
 
-      juju update-storage-pool scratch-storage type=ebs volume-type=gp3
+    juju update-storage-pool scratch-storage type=ebs volume-type=gp3
 
 
 ## Details
