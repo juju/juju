@@ -119,7 +119,7 @@ func (c *removeUnitCommand) Info() *cmd.Info {
 func (c *removeUnitCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.ModelCommandBase.SetFlags(f)
 	c.RemoveConfirmationCommandBase.SetFlags(f)
-	f.BoolVar(&c.DryRun, "dry-run", false, "Print what this command would remove without removing")
+	f.BoolVar(&c.DryRun, "dry-run", false, "Print what this command would remove without removing (machine models only)")
 	f.IntVar(&c.NumUnits, "num-units", 0, "Number of units to remove (k8s models only)")
 	f.BoolVar(&c.DestroyStorage, "destroy-storage", false, "Request destruction of storage owned by the unit (machine models only)")
 	f.BoolVar(&c.Force, "force", false, "Completely remove an unit and all its dependencies")

@@ -59,7 +59,12 @@ ID), and a filesystem storage name accepted by the intended charm. Import
 reports a new, detached Juju instance ID. It does not copy data or attach it.
 
 Check that the filesystem is free for reuse. After a failed import, inspect
-the provider object before retrying. On Kubernetes, check the volume and its claim.
+the provider object before retrying. On Kubernetes, check the volume and its
+claim: without ` + "`--force`" + `, the PersistentVolume must already have reclaim
+policy Retain and no claim. Use ` + "`--force`" + ` to reclaim a PersistentVolume
+still bound to a PersistentVolumeClaim, but only when that claim is itself a
+Juju-managed leftover for the same storage name; Juju refuses to detach an
+unrelated claim.
 
 Further reading:
 
@@ -74,6 +79,11 @@ Import the unbound Kubernetes PersistentVolume pv-data-001 after checking
 its reclaim policy is Retain and that no other workload uses it:
 
     juju import-filesystem kubernetes pv-data-001 pgdata
+
+Force-import the Kubernetes PersistentVolume pv-data-002, reclaiming it from
+its own stale Juju-managed PersistentVolumeClaim for the pgdata storage name:
+
+    juju import-filesystem --force kubernetes pv-data-002 pgdata
 `
 
 	importFilesystemCommandAgs = `<pool> <provider-id> <storage-name>`
@@ -116,7 +126,7 @@ func (c *importFilesystemCommand) Init(args []string) error {
 // SetFlags implements Command.SetFlags.
 func (c *importFilesystemCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.StorageCommandBase.SetFlags(f)
-	f.BoolVar(&c.force, "force", false, "Request provider-specific forced import; ownership checks still apply")
+	f.BoolVar(&c.force, "force", false, "Reclaim a PersistentVolume from its own stale Juju-managed claim; ownership checks still apply")
 }
 
 // Info implements Command.Info.

@@ -37,7 +37,9 @@ func NewAttachStorageCommand(new NewEntityAttacherCloserFunc) cmd.Command {
 const (
 	attachStorageCommandDoc = `
 Attach one or more detached Juju storage instances to an existing machine
-unit. Pass the instance IDs from juju storage as separate arguments.
+unit. This command supports machine models only; it refuses to run on a
+Kubernetes model. Pass the instance IDs from juju storage as separate
+arguments.
 Check the target unit's charm storage declaration and machine placement first.
 Use show-storage to check each attachment after the request.
 

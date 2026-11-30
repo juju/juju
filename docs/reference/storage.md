@@ -105,7 +105,7 @@ The distinction matters when {ref}`removing a unit <removing-a-unit-with-storage
 See also: {ref}`Juju CLI | Request storage for an application <request-storage-for-an-application>`
 ```
 
-A **storage directive** specifies how many instances of one {ref}`storage name <storage-names-and-instance-ids>` each unit needs, their size and their source. By default, Juju requests the charm's minimum count, which can be zero. If the charm omits the count range, it requires one instance. The default size is the charm's minimum size, or 1 GiB if it declares none. The model supplies the default source for each kind of storage.
+A **storage directive** specifies a pool, count and size for a {ref}`storage name <storage-names-and-instance-ids>`: `pool` is a {ref}`storage pool <storage-pool>` registered in the model, `count` is a positive integer, and `size` is a positive quantity with a byte-multiple suffix such as `M`, `G`, `T` or `P`. The directive specifies how many instances of that storage name each unit needs, their size and their source. By default, Juju requests the charm's minimum count, which can be zero. If the charm omits the count range, it requires one instance. The default size is the charm's minimum size, or 1 GiB if it declares none. The model supplies the default source for each kind of storage.
 
 An override must use a name declared by the charm, respect its count range and minimum size, and select a source that supports its kind. Juju refuses required shared storage and skips optional shared declarations when creating default directives.
 

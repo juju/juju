@@ -24,7 +24,9 @@ Attach the detached OSD device osd-devices/2 to ceph-osd/1 after checking its pl
 ## Details
 
 Attach one or more detached Juju storage instances to an existing machine
-unit. Pass the instance IDs from juju storage as separate arguments.
+unit. This command supports machine models only; it refuses to run on a
+Kubernetes model. Pass the instance IDs from juju storage as separate
+arguments.
 Check the target unit's charm storage declaration and machine placement first.
 Use show-storage to check each attachment after the request.
 

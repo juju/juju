@@ -31,14 +31,18 @@ Request one additional OSD device for ceph-osd/0 using its current source and si
 ## Details
 
 Request additional instances of a storage name declared by the unit's charm
-revision. The command reports the new storage IDs, not a completed attachment.
-Inspect each ID with show-storage before using the storage.
+revision. This command supports machine models only; it refuses to run on a
+Kubernetes model. The command reports the new storage IDs, not a completed
+attachment. Inspect each ID with show-storage before using the storage.
 
 Pass one or more directives as separate arguments. A bare storage name requests
 one instance using the unit's current source and size. To override the request,
 use name=pool,count,size without spaces. Components may be omitted or reordered;
-use a positive integer for count and a size suffix such as G for GiB.
-Existing and requested instances together must fit the charm's count range.
+`pool` must be a name from `juju storage-pools`; if omitted, the pool
+already recorded for this storage name on the unit applies, not the model's
+current default pool. Use a positive integer for count and a size suffix such
+as G for GiB. Existing and requested instances together must fit the charm's
+count range.
 
 Further reading:
 

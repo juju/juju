@@ -14,7 +14,7 @@ juju import-filesystem [options] <pool> <provider-id> <storage-name>
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
-| `--force` | false | Request provider-specific forced import; ownership checks still apply |
+| `--force` | false | Reclaim a PersistentVolume from its own stale Juju-managed claim; ownership checks still apply |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
 
 ## Examples
@@ -28,6 +28,11 @@ its reclaim policy is Retain and that no other workload uses it:
 
     juju import-filesystem kubernetes pv-data-001 pgdata
 
+Force-import the Kubernetes PersistentVolume pv-data-002, reclaiming it from
+its own stale Juju-managed PersistentVolumeClaim for the pgdata storage name:
+
+    juju import-filesystem --force kubernetes pv-data-002 pgdata
+
 
 ## Details
 
@@ -37,7 +42,12 @@ ID), and a filesystem storage name accepted by the intended charm. Import
 reports a new, detached Juju instance ID. It does not copy data or attach it.
 
 Check that the filesystem is free for reuse. After a failed import, inspect
-the provider object before retrying. On Kubernetes, check the volume and its claim.
+the provider object before retrying. On Kubernetes, check the volume and its
+claim: without `--force`, the PersistentVolume must already have reclaim
+policy Retain and no claim. Use `--force` to reclaim a PersistentVolume
+still bound to a PersistentVolumeClaim, but only when that claim is itself a
+Juju-managed leftover for the same storage name; Juju refuses to detach an
+unrelated claim.
 
 Further reading:
 

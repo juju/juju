@@ -24,13 +24,25 @@ checking each unit can spare the device:
 
     juju detach-storage osd-devices/2
 
+Force-detach osd-devices/2, removing the attachment even if its unit has not
+finished the storage-detaching hook:
+
+    juju detach-storage --force osd-devices/2
+
 
 ## Details
 
-Detach each specified instance from all units using it. Supply Juju storage
-IDs from juju storage. Stop workload use first. If the request fails,
-inspect each instance with show-storage to find which units still have
-attachments before retrying.
+Detach each specified instance from all units using it. This command
+supports machine models only; it refuses to run on a Kubernetes model.
+Supply Juju storage IDs from juju storage. Stop workload use first. The
+instance stays in the model after detaching, keeping its storage ID;
+reattach, remove or release it separately. If the request fails, inspect
+each instance with show-storage to find which units still have attachments
+before retrying.
+
+Use `--force` to remove the attachment resource even if the unit's
+storage-detaching hook has not finished within the wait period; it does not
+bypass the charm's minimum-storage-count check.
 
 Further reading:
 

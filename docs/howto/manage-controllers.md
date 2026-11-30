@@ -569,7 +569,7 @@ Any model in the controller that has disabled commands will block a controller
 from being destroyed. A controller administrator is able to enable all the commands across all the models in a Juju controller so that the controller can be destroyed if desired. This can be done via the {ref}`command-juju-enable-destroy-controller` command: `juju enable-destroy-controller`.
 ```
 
-Before destroying the controller, {ref}`check storage in each model <removing-a-unit-with-storage>`. If a storage disposition is required, the command fails before confirmation without one; it does not prompt you to choose. Select `--release-storage` to relinquish management, or `--destroy-storage` to request destruction.
+Before destroying the controller, {ref}`check storage in each model <removing-a-unit-with-storage>`. If a storage disposition is required, the command fails before confirmation without one; it does not prompt you to choose. Select `--release-storage` to relinquish management, or `--destroy-storage` to request destruction. You are then prompted to type the controller name to confirm; use `--no-prompt` to skip this.
 
 Use `juju destroy-controller <controller-name>`. If there are models other than the controller model, specify `--destroy-all-models`. For example, to destroy the controller named `aws` and its models while requesting release of their storage:
 

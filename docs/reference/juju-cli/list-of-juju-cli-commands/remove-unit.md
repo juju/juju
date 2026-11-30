@@ -15,7 +15,7 @@ juju remove-unit [options] <unit> [...] | <application>
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
 | `--destroy-storage` | false | Request destruction of storage owned by the unit (machine models only) |
-| `--dry-run` | false | Print what this command would remove without removing |
+| `--dry-run` | false | Print what this command would remove without removing (machine models only) |
 | `--force` | false | Completely remove an unit and all its dependencies |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
 | `--no-prompt` | false | Do not ask for confirmation. Overrides `mode` model config setting |
