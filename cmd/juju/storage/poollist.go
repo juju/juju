@@ -37,8 +37,8 @@ func formatPoolInfo(all []params.StoragePool) map[string]PoolInfo {
 }
 
 const poolListCommandDoc = `
-Use ` + "`--name`" + ` to select a pool; a positional name does not filter the
-list. To give several names or providers, repeat the corresponding flag.
+Use ` + "`--name`" + ` to select a pool. To give several names or providers, repeat
+the corresponding flag.
 
 The default table shows each pool's name, provider and attributes. In
 JSON and YAML, the pool names are the keys. If no pools match, the
