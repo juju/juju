@@ -31,6 +31,9 @@ even when that component is empty. To search by name in a particular
 model, include the name in the URL term. If nothing matches, the command
 returns an error.
 
+A name term or ` + "`--offer`" + ` combined with ` + "`--interface`" + ` adds any offer
+matching either filter, not only offers matching both.
+
 The table lists interfaces as interface:endpoint pairs. Finding an offer
 does not by itself mean you have permission to consume it.
 

@@ -33,10 +33,11 @@ In ` + "`--format summary`" + `, each endpoint has a row. Connected shows joined
 connections over total connections for the offer, not for the endpoint.
 YAML and JSON also include the consuming model UUID for each connection.
 
-The --application, --interface and a name term all narrow the results: an
-offer must match every one given. --allowed-consumer instead adds any offer
-the named user can consume or administer, even one that fails the other
-filters. --connected-user currently has no effect; read the User column in
+The name term and --application AND together: when both are given, an
+offer must match both. --interface instead adds any offer with a matching
+endpoint, independent of the name and --application filters, the same way
+--allowed-consumer adds any offer the named user can consume or administer.
+--connected-user currently has no effect; read the User column in
 the default table. To check an offer's grants, use ` + "`--format yaml`" + `.
 
 Further reading:
