@@ -282,8 +282,10 @@ func recoveryParamsFromArchive(info *recovery.ArchiveInfo) (bootstrap.MachineRec
 			BootstrapBase:           targetBase,
 			SupportedBootstrapBases: []base.Base{targetBase},
 		},
-		AgentVersion: info.AgentVersion,
-		Arch:         targetArch,
+		ControllerRecoveryParams: bootstrap.ControllerRecoveryParams{
+			AgentVersion: info.AgentVersion,
+		},
+		Arch: targetArch,
 	}, nil
 }
 
@@ -301,7 +303,9 @@ func k8sRecoveryParamsFromArchive(info *recovery.ArchiveInfo) (bootstrap.K8sReco
 			StoragePools:            cloneStoragePools(info.StoragePools),
 			SupportedBootstrapBases: base.ControllerBases(),
 		},
-		AgentVersion: info.AgentVersion,
+		ControllerRecoveryParams: bootstrap.ControllerRecoveryParams{
+			AgentVersion: info.AgentVersion,
+		},
 	}, nil
 }
 
