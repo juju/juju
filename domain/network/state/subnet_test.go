@@ -214,6 +214,64 @@ func (s *stateSuite) TestUpsertSubnetsExplicitAlphaSpace(c *tc.C) {
 	c.Check(persisted.SpaceID, tc.Equals, network.AlphaSpaceId)
 }
 
+func (s *stateSuite) TestUpsertSubnetsReconcilesAvailabilityZones(c *tc.C) {
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+
+	spaceUUID := networktesting.GenSpaceUUID(c)
+	c.Assert(st.AddSpace(c.Context(), spaceUUID, "custom-space", "provider-space-id", nil), tc.ErrorIsNil)
+
+	tests := []struct {
+		name       string
+		cidr       string
+		providerID network.Id
+	}{
+		{
+			name:       "provider-id-match",
+			cidr:       "10.14.0.0/24",
+			providerID: "provider-a",
+		},
+		{
+			name: "cidr-match",
+			cidr: "10.14.1.0/24",
+		},
+	}
+
+	for _, test := range tests {
+		existing := newTestSubnetInfo(c, test.cidr, test.providerID, "provider-network-id")
+		existing.SpaceID = spaceUUID
+		existing.AvailabilityZones = []string{"az-a", "az-b"}
+		c.Assert(st.UpsertSubnets(c.Context(), []network.SubnetInfo{existing}), tc.ErrorIsNil)
+
+		rediscovered := existing
+		rediscovered.ID = newSubnetIDForTest(c)
+		rediscovered.SpaceID = ""
+		rediscovered.AvailabilityZones = []string{"az-b", "az-c"}
+		c.Assert(st.UpsertSubnets(c.Context(), []network.SubnetInfo{rediscovered}), tc.ErrorIsNil)
+
+		persisted, err := st.GetSubnet(c.Context(), existing.ID.String())
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(persisted.SpaceID, tc.Equals, spaceUUID)
+		c.Check(persisted.AvailabilityZones, tc.SameContents, rediscovered.AvailabilityZones)
+		s.assertSubnetAZs(c, s.DB(), existing.ID.String(), rediscovered.AvailabilityZones)
+	}
+}
+
+func (s *stateSuite) TestUpsertSubnetsEmptyAvailabilityZonesPreserved(c *tc.C) {
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+
+	existing := newTestSubnetInfo(c, "10.15.0.0/24", "provider-id", "provider-network-id")
+	existing.AvailabilityZones = []string{"az-a", "az-b"}
+	c.Assert(st.UpsertSubnets(c.Context(), []network.SubnetInfo{existing}), tc.ErrorIsNil)
+
+	rediscovered := existing
+	rediscovered.ID = newSubnetIDForTest(c)
+	rediscovered.AvailabilityZones = nil
+	rediscovered.SpaceID = ""
+	c.Assert(st.UpsertSubnets(c.Context(), []network.SubnetInfo{rediscovered}), tc.ErrorIsNil)
+
+	s.assertSubnetAZs(c, s.DB(), existing.ID.String(), existing.AvailabilityZones)
+}
+
 func (s *stateSuite) TestUpsertSubnetsExistingAndNew(c *tc.C) {
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
 

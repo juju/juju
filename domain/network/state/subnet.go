@@ -76,6 +76,9 @@ func (st *State) upsertSubnet(ctx context.Context, tx *sqlair.TX, sub network.Su
 					sub.ProviderId, existing.CIDR, sub.CIDR,
 				).Add(coreerrors.AlreadyExists)
 			}
+			if err := st.reconcileAvailabilityZones(ctx, tx, existing, sub); err != nil {
+				return errors.Capture(err)
+			}
 			if sub.SpaceID == "" {
 				return nil
 			}
@@ -130,6 +133,9 @@ func (st *State) upsertSubnet(ctx context.Context, tx *sqlair.TX, sub network.Su
 				return errors.Capture(err)
 			}
 		}
+		if err := st.reconcileAvailabilityZones(ctx, tx, existing, sub); err != nil {
+			return errors.Capture(err)
+		}
 		if sub.SpaceID == "" {
 			return nil
 		}
@@ -140,6 +146,49 @@ func (st *State) upsertSubnet(ctx context.Context, tx *sqlair.TX, sub network.Su
 	}
 
 	return errors.Capture(st.addSubnet(ctx, tx, sub))
+}
+
+func (st *State) reconcileAvailabilityZones(
+	ctx context.Context,
+	tx *sqlair.TX,
+	existing *network.SubnetInfo,
+	sub network.SubnetInfo,
+) error {
+	if len(sub.AvailabilityZones) == 0 ||
+		availabilityZonesEqual(existing.AvailabilityZones, sub.AvailabilityZones) {
+		return nil
+	}
+
+	deleteAssociationsStmt, err := st.Prepare(`
+DELETE FROM availability_zone_subnet AS azs
+WHERE  azs.subnet_uuid = $subnet.uuid`, subnet{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+	if err := tx.Query(ctx, deleteAssociationsStmt, subnet{UUID: existing.ID.String()}).Run(); err != nil {
+		return errors.Capture(err)
+	}
+	return errors.Capture(st.addAvailabilityZones(ctx, tx, existing.ID.String(), sub))
+}
+
+func availabilityZonesEqual(a, b []string) bool {
+	aSet := make(map[string]struct{}, len(a))
+	for _, zone := range a {
+		aSet[zone] = struct{}{}
+	}
+	bSet := make(map[string]struct{}, len(b))
+	for _, zone := range b {
+		bSet[zone] = struct{}{}
+	}
+	if len(aSet) != len(bSet) {
+		return false
+	}
+	for zone := range aSet {
+		if _, ok := bSet[zone]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func (st *State) deleteSubnetIfUnused(
