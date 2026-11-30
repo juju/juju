@@ -4,6 +4,8 @@
 package cloudinit_test
 
 import (
+	"fmt"
+	"os/exec"
 	"regexp"
 	"testing"
 
@@ -47,6 +49,53 @@ func assertScriptContains(c *tc.C, cfg cloudinit.CloudConfig, substring string) 
 	script, err := cfg.RenderScript()
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(script, tc.Contains, substring)
+}
+
+func (s *configureSuite) TestRenderScriptSetupExitStatus(c *tc.C) {
+	const failingLogger = "| (cat; exit 17)"
+	for _, test := range []struct {
+		name        string
+		stdout      string
+		stderr      string
+		setupStatus int
+		wantStatus  int
+	}{
+		{"combined pipe", "| tee", "", 42, 42},
+		{"separate stdout pipe", "| tee", "> /dev/null", 42, 42},
+		{"separate stderr pipe", "> /dev/null", "| tee", 42, 42},
+		{"both streams piped", "| tee", "| tee", 42, 42},
+		{"file redirect", "> /dev/null", "", 42, 42},
+		{"logger receives setup output", "| grep -qx configuring", "", 0, 0},
+		{"logger failure", failingLogger, "", 0, 17},
+		{"setup and logger fail", failingLogger, "", 42, 42},
+		{"inner logger fails", failingLogger, "| tee", 0, 17},
+		{"compound logger", "| cat && true", "", 42, 42},
+		{"pipe stdout and stderr", "|& cat", "", 42, 42},
+	} {
+		c.Logf("case %s", test.name)
+		cfg, err := cloudinit.New("ubuntu")
+		c.Assert(err, tc.ErrorIsNil)
+		cfg.SetOutput(cloudinit.OutAll, test.stdout, test.stderr)
+		cfg.AddScripts(
+			"false | true", // Setup commands retain their own pipeline semantics.
+			"echo configuring",
+			fmt.Sprintf("(exit %d)", test.setupStatus),
+			"echo started >&$JUJU_PROGRESS_FD",
+		)
+		script, err := cfg.RenderScript()
+		c.Assert(err, tc.ErrorIsNil)
+		cmd := exec.CommandContext(c.Context(), "/bin/bash", "-c", script)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			c.Assert(err, tc.FitsTypeOf, &exec.ExitError{})
+		}
+		c.Check(cmd.ProcessState.ExitCode(), tc.Equals, test.wantStatus)
+		if test.setupStatus == 0 {
+			c.Check(string(output), tc.Contains, "started\n")
+		} else {
+			c.Check(string(output), tc.Not(tc.Contains), "started\n")
+		}
+	}
 }
 
 func (s *configureSuite) TestAptUpdate(c *tc.C) {
