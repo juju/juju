@@ -6,6 +6,7 @@ package scriptlet
 import (
 	"github.com/canonical/starlark/starlark"
 
+	corestatus "github.com/juju/juju/core/status"
 	"github.com/juju/juju/internal/errors"
 )
 
@@ -19,9 +20,21 @@ var setStatusBuiltin = starlark.NewBuiltinWithSafety("set_status", setStatusSafe
 func setStatus(
 	thread *starlark.Thread, fn *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple,
 ) (starlark.Value, error) {
-	var status, message string
-	if err := starlark.UnpackArgs(fn.Name(), args, kwargs, "status", &status, "message?", &message); err != nil {
+	var message string
+	kind := corestatus.Active.String()
+	if err := starlark.UnpackArgs(fn.Name(), args, kwargs, "message", &message, "kind?", &kind); err != nil {
 		return nil, err
+	}
+	switch status := corestatus.Status(kind); status {
+	case
+		corestatus.Active,
+		corestatus.Blocked,
+		corestatus.Maintenance,
+		corestatus.Waiting:
+	default:
+		return nil, errors.Errorf(
+			"invalid status kind %q: expected one of active, blocked, maintenance, waiting",
+			kind)
 	}
 
 	collector, err := intentCollectorForThread(thread)
@@ -29,7 +42,7 @@ func setStatus(
 		return nil, errors.Errorf("getting IntentCollector from thread: %w", err)
 	}
 	intentArgs := map[string]any{
-		"status":  status,
+		"status":  kind,
 		"message": message,
 	}
 	if err := thread.AddAllocs(starlark.EstimateSize(intentArgs)); err != nil {
