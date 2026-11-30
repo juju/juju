@@ -20,6 +20,7 @@ import (
 	"github.com/juju/juju/api"
 	"github.com/juju/juju/cloud"
 	"github.com/juju/juju/cmd/cmd/cmdtesting"
+	"github.com/juju/juju/controller"
 	"github.com/juju/juju/core/arch"
 	corebase "github.com/juju/juju/core/base"
 	"github.com/juju/juju/core/constraints"
@@ -27,6 +28,7 @@ import (
 	jujuos "github.com/juju/juju/core/os"
 	"github.com/juju/juju/core/os/ostype"
 	"github.com/juju/juju/core/semversion"
+	corestorage "github.com/juju/juju/core/storage"
 	jujuversion "github.com/juju/juju/core/version"
 	"github.com/juju/juju/domain/deployment/charm"
 	"github.com/juju/juju/environs"
@@ -44,7 +46,7 @@ import (
 	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	"github.com/juju/juju/internal/cloudconfig/podcfg"
 	_ "github.com/juju/juju/internal/provider/dummy"
-	corestorage "github.com/juju/juju/internal/storage"
+	internalstorage "github.com/juju/juju/internal/storage"
 	"github.com/juju/juju/internal/testhelpers"
 	coretesting "github.com/juju/juju/internal/testing"
 	"github.com/juju/juju/internal/tools"
@@ -67,6 +69,9 @@ var (
 	supportedJujuBases = append(coretesting.FakeSupportedJujuBases,
 		corebase.MustParseBaseFromString("ubuntu@18.04"),
 	)
+	recoveryArchivePath    = "/tmp/recovery.tar.gz"
+	recoveryArchiveSHA256  = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	recoverySystemIdentity = "source-system-identity"
 )
 
 type bootstrapSuite struct {
@@ -202,6 +207,7 @@ func (s *bootstrapSuite) TestBootstrapEmptyConstraints(c *tc.C) {
 	env.args.SupportedBootstrapBases = nil
 	c.Assert(env.args, tc.DeepEquals, environs.BootstrapParams{
 		ControllerConfig:     coretesting.FakeControllerConfig(),
+		BootstrapBase:        corebase.MustParseBaseFromString("ubuntu@24.04"),
 		BootstrapConstraints: constraints.MustParse("mem=3.5G"),
 	})
 }
@@ -228,6 +234,7 @@ func (s *bootstrapSuite) TestBootstrapControllerModelAuthorizedKeys(c *tc.C) {
 	c.Assert(env.args, tc.DeepEquals, environs.BootstrapParams{
 		ControllerConfig:     coretesting.FakeControllerConfig(),
 		AuthorizedKeys:       []string{"key1"},
+		BootstrapBase:        corebase.MustParseBaseFromString("ubuntu@24.04"),
 		BootstrapConstraints: constraints.MustParse("mem=3.5G"),
 	})
 }
@@ -263,7 +270,7 @@ func (s *bootstrapSuite) TestBootstrapWithStoragePools(c *tc.C) {
 			CAPrivateKey:            coretesting.CAKey,
 			SupportedBootstrapBases: supportedJujuBases,
 			SSHServerHostKey:        coretesting.SSHServerHostKey,
-			StoragePools: map[string]corestorage.Attrs{
+			StoragePools: map[string]internalstorage.Attrs{
 				"spool": {
 					"type": "loop",
 					"foo":  "bar",
@@ -272,7 +279,7 @@ func (s *bootstrapSuite) TestBootstrapWithStoragePools(c *tc.C) {
 		})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(env.bootstrapCount, tc.Equals, 1)
-	c.Assert(env.args.StoragePools, tc.DeepEquals, map[string]corestorage.Attrs{
+	c.Assert(env.args.StoragePools, tc.DeepEquals, map[string]internalstorage.Attrs{
 		"spool": {
 			"type": "loop",
 			"foo":  "bar",
@@ -426,6 +433,981 @@ func (s *bootstrapSuite) assertFinalizePodBootstrapConfig(c *tc.C, serviceType, 
 	c.Assert(podConfig.Bootstrap.ControllerExternalName, tc.Equals, externalName)
 	c.Assert(podConfig.Bootstrap.ControllerExternalIPs, tc.DeepEquals, externalIps)
 	c.Assert(podConfig.AgentEnvironment, tc.DeepEquals, map[string]string{"foo": "bar"})
+	c.Check(podConfig.Bootstrap.StateInitializationParams.RecoveryMode, tc.IsFalse)
+}
+
+// validMachineRecoveryParams describes an archived amd64 controller without any
+// fresh-bootstrap registration details or agent-building options.
+func validMachineRecoveryParams(archivedVersion semversion.Number) bootstrap.MachineRecoveryParams {
+	return bootstrap.MachineRecoveryParams{
+		AllocationParams: bootstrap.AllocationParams{
+			ControllerConfig: coretesting.FakeControllerConfig(),
+			BootstrapBase:    jammyBootstrapBase,
+		},
+		Arch:                       arch.AMD64,
+		AgentVersion:               archivedVersion,
+		MachineID:                  "7",
+		CAPrivateKey:               coretesting.CAKey,
+		AdminSecret:                "fake-moon-landing",
+		ArchivePath:                recoveryArchivePath,
+		ArchiveSHA256:              recoveryArchiveSHA256,
+		SystemIdentity:             recoverySystemIdentity,
+		AvailableTools:             recoveryTools(archivedVersion, arch.AMD64),
+		BootstrapSSHAuthorizedKeys: []string{"ssh-ed25519 AAAA"},
+	}
+}
+
+// recoveryTools returns the archived agent tools for the given platform.
+func recoveryTools(version semversion.Number, arch string) tools.List {
+	return tools.List{{
+		Version: semversion.Binary{Number: version, Release: "ubuntu", Arch: arch},
+		URL:     "file:///var/lib/juju/tools/juju" + version.String() + "-ubuntu-" + arch + ".tgz",
+		SHA256:  "sha256",
+		Size:    42,
+	}}
+}
+
+// failingDataSourceFactory fails the test when used, proving that no
+// simplestreams data source is fetched.
+type failingDataSourceFactory struct {
+	c *tc.C
+}
+
+func (f failingDataSourceFactory) NewDataSource(simplestreams.Config) simplestreams.DataSource {
+	f.c.Fatalf("packaged tool discovery ran during recovery")
+	return nil
+}
+
+func (s *bootstrapSuite) TestBootstrapRecoveryMachine(c *tc.C) {
+	s.PatchValue(&arch.HostArch, func() string {
+		return arch.AMD64
+	})
+	env := &recoveryBootstrapEnviron{
+		bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+	}
+	env.result = &environs.BootstrapResult{
+		InstanceID: "test-instance",
+		Arch:       arch.AMD64,
+		Base:       jammyBootstrapBase,
+		CloudBootstrapFinalizer: func(
+			_ environs.BootstrapContext, icfg *instancecfg.InstanceConfig, _ environs.BootstrapDialOpts,
+		) error {
+			env.finalizerCount++
+			env.instanceConfig = icfg
+			return nil
+		},
+	}
+
+	archivedVersion := coretesting.FakeVersionNumber
+
+	// Packaged tool discovery must not run during recovery.
+	ss := simplestreams.NewSimpleStreams(failingDataSourceFactory{c})
+	ctx := envtesting.BootstrapContext(
+		context.WithValue(c.Context(), bootstrap.SimplestreamsFetcherContextKey, ss), c)
+
+	// The archived architecture can differ from the client's architecture.
+	params := validMachineRecoveryParams(archivedVersion)
+	params.Arch = arch.ARM64
+	params.AvailableTools = recoveryTools(archivedVersion, arch.ARM64)
+	env.result.Arch = arch.ARM64
+	id, err := bootstrap.RecoverMachine(ctx, env, params)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(id, tc.Equals, instance.Id("test-instance"))
+
+	// The provider receives the archived tools for image selection and the
+	// bootstrap SSH keys before the agent starts.
+	c.Check(env.bootstrapCount, tc.Equals, 1)
+	c.Check(env.args.AvailableTools, tc.DeepEquals, recoveryTools(archivedVersion, arch.ARM64))
+	c.Check(env.args.AuthorizedKeys, tc.DeepEquals, params.BootstrapSSHAuthorizedKeys)
+	c.Check(env.args.MachineID, tc.Equals, "7")
+	c.Check(env.args.BootstrapBase, tc.Equals, jammyBootstrapBase)
+	c.Assert(env.args.BootstrapConstraints.Arch, tc.NotNil)
+	c.Check(*env.args.BootstrapConstraints.Arch, tc.Equals, arch.ARM64)
+	agentVersion, ok := env.cfg.AgentVersion()
+	c.Assert(ok, tc.IsTrue)
+	c.Check(agentVersion, tc.Equals, archivedVersion)
+
+	// The provider finaliser installs and starts the archived agent.
+	c.Check(env.finalizerCount, tc.Equals, 1)
+	c.Assert(env.instanceConfig, tc.NotNil)
+	c.Check(env.instanceConfig.MachineId, tc.Equals, "7")
+	c.Check(env.instanceConfig.MachineAgentServiceName, tc.Equals, "jujuagentd-machine-7")
+	c.Assert(env.instanceConfig.APIInfo, tc.NotNil)
+	c.Check(env.instanceConfig.APIInfo.CACert, tc.Equals, coretesting.CACert)
+	c.Check(env.instanceConfig.APIInfo.ModelTag.Id(), tc.Equals, env.cfg.UUID())
+	c.Check(env.instanceConfig.Bootstrap.StateInitializationParams.AgentVersion,
+		tc.Equals, archivedVersion)
+	c.Check(env.instanceConfig.Bootstrap.StateInitializationParams.RecoveryMode, tc.IsTrue)
+	c.Check(env.instanceConfig.Bootstrap.ControllerAgentInfo.SystemIdentity, tc.Equals, recoverySystemIdentity)
+	c.Check(env.instanceConfig.Bootstrap.RecoveryArchivePath, tc.Equals, recoveryArchivePath)
+	c.Check(env.instanceConfig.Bootstrap.RecoveryArchiveSHA256, tc.Equals, recoveryArchiveSHA256)
+}
+
+// TestBootstrapRecoveryMachineDiscoversPackagedTools checks that when
+// AvailableTools is omitted, recovery queries packaged tools for the exact
+// archived version and architecture without reading the backup for tools.
+func (s *bootstrapSuite) TestBootstrapRecoveryMachineDiscoversPackagedTools(c *tc.C) {
+	s.PatchValue(&arch.HostArch, func() string { return arch.AMD64 })
+	archivedVersion := coretesting.FakeVersionNumber
+	packaged := recoveryTools(archivedVersion, arch.ARM64)
+	var gotFilter tools.Filter
+	s.PatchValue(bootstrap.FindTools, func(
+		_ context.Context, _ envtools.SimplestreamsFetcher, _ environs.BootstrapEnviron,
+		_, _ int, _ []string, filter tools.Filter,
+	) (tools.List, error) {
+		gotFilter = filter
+		return packaged, nil
+	})
+
+	env := &recoveryBootstrapEnviron{
+		bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+	}
+	env.result = &environs.BootstrapResult{
+		InstanceID: "test-instance",
+		Arch:       arch.ARM64,
+		Base:       jammyBootstrapBase,
+		CloudBootstrapFinalizer: func(
+			_ environs.BootstrapContext, icfg *instancecfg.InstanceConfig, _ environs.BootstrapDialOpts,
+		) error {
+			env.finalizerCount++
+			env.instanceConfig = icfg
+			return nil
+		},
+	}
+
+	params := validMachineRecoveryParams(archivedVersion)
+	params.Arch = arch.ARM64
+	params.AvailableTools = nil
+
+	id, err := bootstrap.RecoverMachine(envtesting.BootstrapTestContext(c), env, params)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(id, tc.Equals, instance.Id("test-instance"))
+	c.Check(gotFilter.Number, tc.Equals, archivedVersion)
+	c.Check(gotFilter.Arch, tc.Equals, arch.ARM64)
+	c.Check(gotFilter.OSType, tc.Equals, "ubuntu")
+	c.Check(env.args.AvailableTools, tc.DeepEquals, packaged)
+	c.Check(env.finalizerCount, tc.Equals, 1)
+}
+
+// TestBootstrapRecoveryMachineFallsBackToArchivedAgent checks that recovery uses the
+// backed-up agent when simplestreams has no matching tools, even when the
+// source architecture differs from the client.
+func (s *bootstrapSuite) TestBootstrapRecoveryMachineFallsBackToArchivedAgent(c *tc.C) {
+	s.PatchValue(&arch.HostArch, func() string { return arch.AMD64 })
+	archivedVersion := coretesting.FakeVersionNumber
+	s.PatchValue(bootstrap.FindTools, func(
+		context.Context, envtools.SimplestreamsFetcher, environs.BootstrapEnviron,
+		int, int, []string, tools.Filter,
+	) (tools.List, error) {
+		return nil, errors.NotFoundf("tools")
+	})
+
+	env := &recoveryBootstrapEnviron{
+		bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+	}
+	var stagedPath string
+	env.result = &environs.BootstrapResult{
+		InstanceID: "test-instance",
+		Arch:       arch.ARM64,
+		Base:       jammyBootstrapBase,
+		CloudBootstrapFinalizer: func(
+			_ environs.BootstrapContext, icfg *instancecfg.InstanceConfig, _ environs.BootstrapDialOpts,
+		) error {
+			env.finalizerCount++
+			env.instanceConfig = icfg
+			selected := icfg.ToolsList()
+			c.Assert(selected, tc.HasLen, 1)
+			stagedPath = strings.TrimPrefix(selected[0].URL, "file://")
+			c.Check(readAgentFromBundle(c, stagedPath), tc.Equals, "archived agent")
+			return nil
+		},
+	}
+
+	params := validMachineRecoveryParams(archivedVersion)
+	params.AvailableTools = nil
+	params.Arch = arch.ARM64
+	params.ArchivePath, params.ArchiveSHA256 = recoveryArchiveWithAgent(c,
+		semversion.Binary{Number: archivedVersion, Release: "ubuntu", Arch: arch.ARM64})
+
+	id, err := bootstrap.RecoverMachine(envtesting.BootstrapTestContext(c), env, params)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(id, tc.Equals, instance.Id("test-instance"))
+	c.Assert(env.args.AvailableTools, tc.HasLen, 1)
+	c.Check(env.args.AvailableTools[0].Version.Arch, tc.Equals, arch.ARM64)
+	c.Check(env.finalizerCount, tc.Equals, 1)
+	_, err = os.Stat(stagedPath)
+	c.Check(os.IsNotExist(err), tc.IsTrue)
+}
+
+// TestBootstrapRecoveryMachineRejectsMissingArchivedAgent checks that a missing
+// matching agent fails before allocating a replacement instance.
+func (s *bootstrapSuite) TestBootstrapRecoveryMachineRejectsMissingArchivedAgent(c *tc.C) {
+	s.PatchValue(&arch.HostArch, func() string { return arch.AMD64 })
+	archivedVersion := coretesting.FakeVersionNumber
+	s.PatchValue(bootstrap.FindTools, func(
+		context.Context, envtools.SimplestreamsFetcher, environs.BootstrapEnviron,
+		int, int, []string, tools.Filter,
+	) (tools.List, error) {
+		return nil, errors.NotFoundf("tools")
+	})
+
+	env := &recoveryBootstrapEnviron{
+		bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+	}
+	params := validMachineRecoveryParams(archivedVersion)
+	params.Arch = arch.ARM64
+	params.AvailableTools = nil
+	params.ArchivePath, params.ArchiveSHA256 = recoveryArchiveWithAgent(c,
+		semversion.Binary{Number: archivedVersion, Release: "ubuntu", Arch: arch.AMD64})
+
+	id, err := bootstrap.RecoverMachine(envtesting.BootstrapTestContext(c), env, params)
+	c.Check(id, tc.Equals, instance.Id(""))
+	c.Check(err, tc.ErrorMatches, `preparing archived agent binary: recovery archive does not contain agent .*`)
+	c.Check(env.bootstrapCount, tc.Equals, 0)
+}
+
+func (s *bootstrapSuite) TestBootstrapRecoveryMachinePropagatesSimplestreamsError(c *tc.C) {
+	expected := errors.New("simplestreams unavailable")
+	s.PatchValue(bootstrap.FindTools, func(
+		context.Context, envtools.SimplestreamsFetcher, environs.BootstrapEnviron,
+		int, int, []string, tools.Filter,
+	) (tools.List, error) {
+		return nil, expected
+	})
+	env := &recoveryBootstrapEnviron{
+		bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+	}
+	params := validMachineRecoveryParams(coretesting.FakeVersionNumber)
+	params.AvailableTools = nil
+	_, err := bootstrap.RecoverMachine(envtesting.BootstrapTestContext(c), env, params)
+	c.Check(err, tc.ErrorIs, expected)
+	c.Check(env.bootstrapCount, tc.Equals, 0)
+}
+
+func (s *bootstrapSuite) TestBootstrapRecoveryMachineIgnoresNonMatchingPackagedAgent(c *tc.C) {
+	version := coretesting.FakeVersionNumber
+	s.PatchValue(bootstrap.FindTools, func(
+		context.Context, envtools.SimplestreamsFetcher, environs.BootstrapEnviron,
+		int, int, []string, tools.Filter,
+	) (tools.List, error) {
+		return recoveryTools(semversion.MustParse("9.9.9"), arch.AMD64), nil
+	})
+	env := &recoveryBootstrapEnviron{
+		bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+		result: &environs.BootstrapResult{
+			InstanceID: "test-instance", Arch: arch.AMD64, Base: jammyBootstrapBase,
+			CloudBootstrapFinalizer: func(
+				_ environs.BootstrapContext, icfg *instancecfg.InstanceConfig, _ environs.BootstrapDialOpts,
+			) error {
+				c.Check(readAgentFromBundle(c, strings.TrimPrefix(icfg.ToolsList()[0].URL, "file://")),
+					tc.Equals, "archived agent")
+				return nil
+			},
+		},
+	}
+	params := validMachineRecoveryParams(version)
+	params.AvailableTools = nil
+	params.ArchivePath, params.ArchiveSHA256 = recoveryArchiveWithAgent(c,
+		semversion.Binary{Number: version, Release: "ubuntu", Arch: arch.AMD64})
+	_, err := bootstrap.RecoverMachine(envtesting.BootstrapTestContext(c), env, params)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(env.bootstrapCount, tc.Equals, 1)
+}
+
+// TestBootstrapRecoveryMachineForwardsProvisioningInputs checks that every
+// archived allocation input reaches the provider: the constraints, the
+// controller config, the storage pools, the placement and the bootstrap image.
+// Losing any of them allocates a controller that does not match the source.
+func (s *bootstrapSuite) TestBootstrapRecoveryMachineForwardsProvisioningInputs(c *tc.C) {
+	s.PatchValue(&arch.HostArch, func() string { return arch.AMD64 })
+
+	archivedVersion := coretesting.FakeVersionNumber
+	env := &recoveryBootstrapEnvironWithRegion{
+		recoveryBootstrapEnviron: &recoveryBootstrapEnviron{
+			bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+			result: &environs.BootstrapResult{
+				InstanceID: "test-instance",
+				Arch:       arch.ARM64,
+				Base:       jammyBootstrapBase,
+				CloudBootstrapFinalizer: func(
+					environs.BootstrapContext, *instancecfg.InstanceConfig, environs.BootstrapDialOpts,
+				) error {
+					return nil
+				},
+			},
+		},
+		region: simplestreams.CloudSpec{Region: "north", Endpoint: "https://cloud.example"},
+	}
+
+	storagePools := map[string]internalstorage.Attrs{
+		"pool-a": {
+			corestorage.BootstrapStoragePoolNameKey: "pool-a",
+			corestorage.BootstrapStoragePoolTypeKey: "lxd",
+			"source":                                "/dev/sda1",
+		},
+	}
+	params := validMachineRecoveryParams(archivedVersion)
+	params.Arch = arch.ARM64
+	params.AvailableTools = recoveryTools(archivedVersion, arch.ARM64)
+	params.Cloud = cloud.Cloud{Name: "lxd", Type: "lxd"}
+	params.CloudRegion = "north"
+	params.ControllerName = "source-ctrl"
+	params.ModelConstraints = constraints.MustParse("cores=4 mem=2048")
+	params.BootstrapConstraints = constraints.MustParse(
+		"virt-type=virtual-machine mem=4096 zones=zone-a root-disk-source=pool-a")
+	params.StoragePools = storagePools
+	params.Placement = "zone=zone-a"
+	params.BootstrapImage = "images:bootstrap-image"
+	// The archived controller space config implies a space constraint, as it
+	// does on fresh bootstrap.
+	params.ControllerConfig = coretesting.FakeControllerConfig()
+	params.ControllerConfig[controller.JujuManagementSpace] = "space-a"
+
+	id, err := bootstrap.RecoverMachine(envtesting.BootstrapTestContext(c), env, params)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(id, tc.Equals, instance.Id("test-instance"))
+
+	args := env.args
+	c.Check(args.CloudName, tc.Equals, "lxd")
+	c.Check(args.CloudRegion, tc.Equals, "north")
+	c.Check(args.ControllerConfig[controller.JujuManagementSpace], tc.Equals, "space-a")
+	c.Check(args.StoragePools, tc.DeepEquals, storagePools)
+	c.Check(args.Placement, tc.Equals, "zone=zone-a")
+	c.Check(args.BootstrapBase, tc.Equals, jammyBootstrapBase)
+	c.Check(args.SupportedBootstrapBases, tc.DeepEquals, []corebase.Base{jammyBootstrapBase})
+	c.Check(args.AuthorizedKeys, tc.DeepEquals, params.BootstrapSSHAuthorizedKeys)
+	c.Check(args.MachineID, tc.Equals, "7")
+
+	// The model constraints are passed through untouched.
+	c.Assert(args.ModelConstraints.CpuCores, tc.NotNil)
+	c.Check(*args.ModelConstraints.CpuCores, tc.Equals, uint64(4))
+	c.Assert(args.ModelConstraints.Mem, tc.NotNil)
+	c.Check(*args.ModelConstraints.Mem, tc.Equals, uint64(2048))
+
+	// The bootstrap constraints keep every archived attribute, with the
+	// archived architecture pinned over them.
+	c.Assert(args.BootstrapConstraints.Arch, tc.NotNil)
+	c.Check(*args.BootstrapConstraints.Arch, tc.Equals, arch.ARM64)
+	c.Assert(args.BootstrapConstraints.VirtType, tc.NotNil)
+	c.Check(*args.BootstrapConstraints.VirtType, tc.Equals, "virtual-machine")
+	c.Assert(args.BootstrapConstraints.Mem, tc.NotNil)
+	c.Check(*args.BootstrapConstraints.Mem, tc.Equals, uint64(4096))
+	c.Assert(args.BootstrapConstraints.RootDiskSource, tc.NotNil)
+	c.Check(*args.BootstrapConstraints.RootDiskSource, tc.Equals, "pool-a")
+	c.Assert(args.BootstrapConstraints.Zones, tc.NotNil)
+	c.Check(*args.BootstrapConstraints.Zones, tc.DeepEquals, []string{"zone-a"})
+	c.Assert(args.BootstrapConstraints.Spaces, tc.NotNil)
+	c.Check(*args.BootstrapConstraints.Spaces, tc.DeepEquals, []string{"space-a"})
+
+	ids := make([]string, 0, len(args.ImageMetadata))
+	for _, meta := range args.ImageMetadata {
+		ids = append(ids, meta.Id)
+	}
+	c.Check(ids, tc.DeepEquals, []string{"images:bootstrap-image"})
+}
+
+// The archived architecture is authoritative: an archived constraint naming a
+// different one is rejected rather than silently provisioning the wrong
+// platform.
+func (s *bootstrapSuite) TestBootstrapRecoveryMachineRejectsConstraintArchConflict(c *tc.C) {
+	env := &recoveryBootstrapEnviron{
+		bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+	}
+	params := validMachineRecoveryParams(coretesting.FakeVersionNumber)
+	params.Arch = arch.AMD64
+	params.BootstrapConstraints = constraints.MustParse("arch=arm64")
+
+	id, err := bootstrap.RecoverMachine(envtesting.BootstrapTestContext(c), env, params)
+	c.Check(id, tc.Equals, instance.Id(""))
+	c.Check(err, tc.ErrorMatches,
+		`validating recovery parameters: recovery controller architecture "amd64" conflicts with constraint architecture "arm64" not valid`)
+	c.Check(env.bootstrapCount, tc.Equals, 0)
+}
+
+func (s *bootstrapSuite) TestBootstrapRecoveryMachineResultChecks(c *tc.C) {
+	s.PatchValue(&arch.HostArch, func() string {
+		return arch.AMD64
+	})
+	archivedVersion := coretesting.FakeVersionNumber
+
+	tests := []struct {
+		name   string
+		result *environs.BootstrapResult
+		wantID instance.Id
+		err    string
+	}{{
+		name: "no replacement instance reported",
+		result: &environs.BootstrapResult{
+			Arch: arch.AMD64,
+			Base: jammyBootstrapBase,
+		},
+		err: "recovery provisioning returned no replacement instance",
+	}, {
+		name:   "nil bootstrap result",
+		result: nil,
+		err:    "provider returned no replacement instance details",
+	}, {
+		name: "no machine controller finaliser",
+		result: &environs.BootstrapResult{
+			InstanceID: "test-instance",
+			Arch:       arch.AMD64,
+			Base:       jammyBootstrapBase,
+		},
+		wantID: "test-instance",
+		err:    `replacement instance "test-instance" may require manual removal: provider returned no machine controller finaliser`,
+	}, {
+		name: "wrong base",
+		result: &environs.BootstrapResult{
+			InstanceID: "test-instance",
+			Arch:       arch.AMD64,
+			Base:       focalBootstrapBase,
+			CloudBootstrapFinalizer: func(
+				environs.BootstrapContext, *instancecfg.InstanceConfig, environs.BootstrapDialOpts,
+			) error {
+				return nil
+			},
+		},
+		wantID: "test-instance",
+		err:    `replacement instance "test-instance" may require manual removal: replacement base differs from archived controller`,
+	}, {
+		name: "wrong arch",
+		result: &environs.BootstrapResult{
+			InstanceID: "test-instance",
+			Arch:       arch.ARM64,
+			Base:       jammyBootstrapBase,
+			CloudBootstrapFinalizer: func(
+				environs.BootstrapContext, *instancecfg.InstanceConfig, environs.BootstrapDialOpts,
+			) error {
+				return nil
+			},
+		},
+		wantID: "test-instance",
+		err:    `replacement instance "test-instance" may require manual removal: replacement architecture differs from archived agent`,
+	}}
+
+	for i, test := range tests {
+		c.Logf("test %d: %s", i, test.name)
+		env := &recoveryBootstrapEnviron{
+			bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+			result:           test.result,
+		}
+		id, err := bootstrap.RecoverMachine(envtesting.BootstrapTestContext(c), env, validMachineRecoveryParams(archivedVersion))
+		c.Check(id, tc.Equals, test.wantID)
+		c.Check(err, tc.ErrorMatches, test.err)
+		c.Check(env.finalizerCount, tc.Equals, 0)
+	}
+}
+
+func (s *bootstrapSuite) TestBootstrapRecoveryMachineAllocationError(c *tc.C) {
+	archivedVersion := coretesting.FakeVersionNumber
+	// allocationFailure stands in for a provider error. Providers
+	// already name the instance in the error when they allocated one
+	// before failing, so recovery must return provider errors
+	// unchanged instead of wrapping them a second time.
+	allocationFailure := errors.New("allocation failed")
+
+	tests := []struct {
+		name string
+		err  error
+		msg  string
+	}{{
+		name: "instance allocated before the failure",
+		// The provider boundary names the instance it allocated.
+		err: fmt.Errorf(`allocating bootstrap instance %q: %w`,
+			instance.Id("test-instance"), allocationFailure),
+		msg: `allocating bootstrap instance "test-instance": allocation failed`,
+	}, {
+		name: "no instance allocated",
+		err:  allocationFailure,
+		msg:  "allocation failed",
+	}}
+	for i, test := range tests {
+		c.Logf("test %d: %s", i, test.name)
+		env := &recoveryBootstrapEnviron{
+			bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+			err:              test.err,
+		}
+		id, err := bootstrap.RecoverMachine(
+			envtesting.BootstrapTestContext(c), env,
+			validMachineRecoveryParams(archivedVersion))
+		// The provider error arrives unchanged, and no ID is
+		// returned: naming any allocated instance is the provider's
+		// responsibility.
+		c.Check(id, tc.Equals, instance.Id(""))
+		c.Check(err, tc.ErrorMatches, test.msg)
+		// The original error classification is preserved.
+		c.Check(err, tc.ErrorIs, allocationFailure)
+		c.Check(env.bootstrapCount, tc.Equals, 1)
+	}
+}
+
+func (s *bootstrapSuite) TestBootstrapRecoveryMachineCancelled(c *tc.C) {
+	archivedVersion := coretesting.FakeVersionNumber
+	ctx, cancel := context.WithCancel(c.Context())
+	defer cancel()
+
+	env := &recoveryBootstrapEnviron{
+		bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+		// Cancel while the provider is returning the allocated
+		// instance, so the cancellation is observed after a valid
+		// allocation and finalisation. The hook belongs to the fake
+		// alone; production code has no such callback.
+		afterAllocate: cancel,
+	}
+	env.result = &environs.BootstrapResult{
+		InstanceID: "test-instance",
+		Arch:       arch.AMD64,
+		Base:       jammyBootstrapBase,
+		CloudBootstrapFinalizer: func(
+			environs.BootstrapContext, *instancecfg.InstanceConfig, environs.BootstrapDialOpts,
+		) error {
+			env.finalizerCount++
+			return nil
+		},
+	}
+	id, err := bootstrap.RecoverMachine(
+		envtesting.BootstrapContext(ctx, c), env, validMachineRecoveryParams(archivedVersion))
+	// Cleanup gets the allocated ID without parsing the error message.
+	c.Check(id, tc.Equals, instance.Id("test-instance"))
+	c.Check(err, tc.ErrorIs, bootstrap.Cancelled())
+	c.Check(err, tc.ErrorMatches,
+		`replacement instance "test-instance" may require manual removal: cancelled`)
+	c.Check(env.finalizerCount, tc.Equals, 1)
+}
+
+func (s *bootstrapSuite) TestBootstrapRecoveryMachineFinaliserError(c *tc.C) {
+	finaliseErr := errors.New("finalise failed")
+	env := &recoveryBootstrapEnviron{
+		bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+	}
+	env.result = &environs.BootstrapResult{
+		InstanceID: "test-instance",
+		Arch:       arch.AMD64,
+		Base:       jammyBootstrapBase,
+		CloudBootstrapFinalizer: func(
+			environs.BootstrapContext, *instancecfg.InstanceConfig, environs.BootstrapDialOpts,
+		) error {
+			env.finalizerCount++
+			return finaliseErr
+		},
+	}
+	id, err := bootstrap.RecoverMachine(
+		envtesting.BootstrapTestContext(c), env,
+		validMachineRecoveryParams(coretesting.FakeVersionNumber))
+	c.Check(id, tc.Equals, instance.Id("test-instance"))
+	c.Check(err, tc.ErrorIs, finaliseErr)
+	c.Check(err, tc.ErrorMatches,
+		`replacement instance "test-instance" may require manual removal: finalise failed`)
+	c.Check(env.finalizerCount, tc.Equals, 1)
+}
+
+func (s *bootstrapSuite) TestBootstrapRecoveryMachinePreAllocationFailure(c *tc.C) {
+	archivedVersion := coretesting.FakeVersionNumber
+	tests := []struct {
+		name string
+		base corebase.Base
+		err  string
+	}{{
+		name: "unsupported base",
+		base: corebase.MustParseBaseFromString("ubuntu@21.04"),
+		err:  `.*ubuntu@21\.04/stable not supported`,
+	}, {
+		name: "non-ubuntu base",
+		base: corebase.MustParseBaseFromString("centos@7"),
+		err:  `.*non-ubuntu bootstrap base "centos@7/stable".*not valid`,
+	}}
+	for i, test := range tests {
+		c.Logf("test %d: %s", i, test.name)
+		env := &recoveryBootstrapEnviron{
+			bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+		}
+		params := validMachineRecoveryParams(archivedVersion)
+		params.SupportedBootstrapBases = supportedJujuBases
+		params.BootstrapBase = test.base
+		// Test the base itself, not a mismatch with pre-resolved tools.
+		params.AvailableTools = nil
+		id, err := bootstrap.RecoverMachine(
+			envtesting.BootstrapTestContext(c), env, params)
+		c.Check(id, tc.Equals, instance.Id(""))
+		c.Check(err, tc.ErrorMatches, test.err)
+		// No instance was allocated, so no cleanup hint is offered.
+		c.Check(env.bootstrapCount, tc.Equals, 0)
+	}
+
+	env := &recoveryBootstrapEnviron{
+		bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+	}
+	ctx := envtesting.BootstrapContext(context.WithValue(
+		c.Context(), bootstrap.SimplestreamsFetcherContextKey, "invalid fetcher"), c)
+	id, err := bootstrap.RecoverMachine(ctx, env, validMachineRecoveryParams(archivedVersion))
+	c.Check(id, tc.Equals, instance.Id(""))
+	c.Check(err, tc.ErrorMatches, "expected a valid simple streams type")
+	c.Check(env.bootstrapCount, tc.Equals, 0)
+}
+
+func (s *bootstrapSuite) TestBootstrapRecoveryMachineInvalidParams(c *tc.C) {
+	tests := []struct {
+		name   string
+		mutate func(*bootstrap.MachineRecoveryParams)
+		err    string
+	}{{
+		name:   "no agent version",
+		mutate: func(p *bootstrap.MachineRecoveryParams) { p.AgentVersion = semversion.Number{} },
+		err:    ".*recovery without an agent version not valid",
+	}, {
+		name:   "no archive path",
+		mutate: func(p *bootstrap.MachineRecoveryParams) { p.ArchivePath = "" },
+		err:    ".*recovery without an archive path not valid",
+	}, {
+		name:   "no archive checksum",
+		mutate: func(p *bootstrap.MachineRecoveryParams) { p.ArchiveSHA256 = "" },
+		err:    ".*recovery without an archive checksum not valid",
+	}, {
+		name:   "no base",
+		mutate: func(p *bootstrap.MachineRecoveryParams) { p.BootstrapBase = corebase.Base{} },
+		err:    ".*recovery without a controller base not valid",
+	}, {
+		name:   "no arch",
+		mutate: func(p *bootstrap.MachineRecoveryParams) { p.Arch = "" },
+		err:    `.*recovery controller architecture "" not valid`,
+	}, {
+		name:   "unsupported arch",
+		mutate: func(p *bootstrap.MachineRecoveryParams) { p.Arch = "invalid" },
+		err:    `.*recovery controller architecture "invalid" not valid`,
+	}, {
+		name:   "no machine ID",
+		mutate: func(p *bootstrap.MachineRecoveryParams) { p.MachineID = "" },
+		err:    `.*recovery machine ID "" not valid`,
+	}, {
+		name:   "invalid machine ID",
+		mutate: func(p *bootstrap.MachineRecoveryParams) { p.MachineID = "not-a-machine" },
+		err:    `.*recovery machine ID "not-a-machine" not valid`,
+	}, {
+		name:   "no CA private key",
+		mutate: func(p *bootstrap.MachineRecoveryParams) { p.CAPrivateKey = "" },
+		err:    ".*recovery without a CA private key not valid",
+	}, {
+		name:   "no admin secret",
+		mutate: func(p *bootstrap.MachineRecoveryParams) { p.AdminSecret = "" },
+		err:    ".*recovery without an admin secret not valid",
+	}, {
+		name: "nil tool entry",
+		mutate: func(p *bootstrap.MachineRecoveryParams) {
+			p.AvailableTools = tools.List{nil}
+		},
+		err: ".*recovery with nil agent tool entry not valid",
+	}, {
+		name: "mismatched tool version",
+		mutate: func(p *bootstrap.MachineRecoveryParams) {
+			p.AvailableTools = recoveryTools(semversion.MustParse("9.9.9"), arch.AMD64)
+		},
+		err: `.*recovery tool version .* not matching agent version .* not valid`,
+	}, {
+		name:   "no controller UUID",
+		mutate: func(p *bootstrap.MachineRecoveryParams) { delete(p.ControllerConfig, "controller-uuid") },
+		err:    ".*controller configuration has no controller UUID",
+	}, {
+		name:   "no CA certificate",
+		mutate: func(p *bootstrap.MachineRecoveryParams) { delete(p.ControllerConfig, "ca-cert") },
+		err:    ".*controller configuration has no ca-cert",
+	}, {
+		name: "kubernetes cloud",
+		mutate: func(p *bootstrap.MachineRecoveryParams) {
+			p.Cloud = cloud.Cloud{Name: "recovery-k8s", Type: cloud.CloudTypeKubernetes}
+		},
+		err: ".*machine recovery for a Kubernetes cloud not valid",
+	}}
+	for _, test := range tests {
+		c.Logf("test: %s", test.name)
+		env := &recoveryBootstrapEnviron{
+			bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+		}
+		params := validMachineRecoveryParams(coretesting.FakeVersionNumber)
+		test.mutate(&params)
+		id, err := bootstrap.RecoverMachine(envtesting.BootstrapTestContext(c), env, params)
+		c.Check(id, tc.Equals, instance.Id(""))
+		c.Check(err, tc.ErrorMatches, test.err)
+		c.Check(env.bootstrapCount, tc.Equals, 0)
+	}
+}
+
+func (s *bootstrapSuite) TestBootstrapRecoveryK8s(c *tc.C) {
+	env := &recoveryK8sEnviron{
+		bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+		namespace:        "controller-recovery-k8s",
+	}
+	env.result = &environs.BootstrapResult{
+		Arch: arch.AMD64,
+		Base: corebase.MustParseBaseFromString("ubuntu@24.04"),
+		CaasBootstrapFinalizer: func(
+			_ environs.BootstrapContext, pcfg *podcfg.ControllerPodConfig, _ environs.BootstrapDialOpts,
+		) error {
+			env.finalizerCount++
+			env.podConfig = pcfg
+			return nil
+		},
+	}
+	controllerConfig := coretesting.FakeControllerConfig()
+	archivedVersion := coretesting.FakeVersionNumber
+	ns, err := bootstrap.RecoverK8s(
+		envtesting.BootstrapTestContext(c), env,
+		recoveryK8sParams(controllerConfig, archivedVersion),
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(ns, tc.Equals, "controller-recovery-k8s")
+
+	// The ordinary Kubernetes constraint merge and default memory apply.
+	c.Assert(env.args.BootstrapConstraints.Arch, tc.NotNil)
+	c.Check(*env.args.BootstrapConstraints.Arch, tc.Equals, arch.AMD64)
+	c.Assert(env.args.BootstrapConstraints.Mem, tc.NotNil)
+	c.Check(*env.args.BootstrapConstraints.Mem, tc.Equals, uint64(1536))
+	agentVersion, ok := env.cfg.AgentVersion()
+	c.Assert(ok, tc.IsTrue)
+	c.Check(agentVersion, tc.Equals, archivedVersion)
+
+	// The provider finaliser deploys the controller pod in recovery mode.
+	c.Check(env.finalizerCount, tc.Equals, 1)
+	c.Check(env.bootstrapCount, tc.Equals, 1)
+	c.Assert(env.podConfig, tc.NotNil)
+	c.Check(env.podConfig.DataDir, tc.Equals, "/var/lib/juju")
+	c.Assert(env.podConfig.APIInfo, tc.NotNil)
+	c.Check(env.podConfig.APIInfo.CACert, tc.Equals, coretesting.CACert)
+	c.Check(env.podConfig.APIInfo.ModelTag.Id(), tc.Equals, env.cfg.UUID())
+	c.Check(env.podConfig.JujuVersion, tc.Equals, archivedVersion)
+	c.Check(env.podConfig.Bootstrap.StateInitializationParams.RecoveryMode, tc.IsTrue)
+}
+
+func (s *bootstrapSuite) TestBootstrapRecoveryK8sAgentWaitFailure(c *tc.C) {
+	env := &recoveryK8sEnviron{
+		bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+		namespace:        "controller-recovery-k8s",
+		waitErr:          errors.New("agent wait failed"),
+	}
+	env.result = &environs.BootstrapResult{CaasBootstrapFinalizer: env.finaliser()}
+	ns, err := bootstrap.RecoverK8s(envtesting.BootstrapTestContext(c), env,
+		recoveryK8sParams(coretesting.FakeControllerConfig(), coretesting.FakeVersionNumber))
+	c.Check(err, tc.ErrorIs, env.waitErr)
+	c.Check(err, tc.ErrorMatches, `replacement namespace "controller-recovery-k8s" may require manual removal: waiting for replacement agent: agent wait failed`)
+	c.Check(ns, tc.Equals, env.namespace)
+	c.Check(env.waitCount, tc.Equals, 1)
+}
+
+func (s *bootstrapSuite) TestBootstrapRecoveryK8sCancelledDuringAgentWait(c *tc.C) {
+	ctx, cancel := context.WithCancel(c.Context())
+	defer cancel()
+
+	env := &recoveryK8sEnviron{
+		bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+		namespace:        "controller-recovery-k8s",
+		onWait:           cancel,
+		waitErr:          context.Canceled,
+	}
+	env.result = &environs.BootstrapResult{CaasBootstrapFinalizer: env.finaliser()}
+	ns, err := bootstrap.RecoverK8s(envtesting.BootstrapContext(ctx, c), env,
+		recoveryK8sParams(coretesting.FakeControllerConfig(), coretesting.FakeVersionNumber))
+	c.Check(ns, tc.Equals, env.namespace)
+	c.Check(err, tc.ErrorIs, bootstrap.Cancelled())
+	c.Check(err, tc.ErrorMatches,
+		`replacement namespace "controller-recovery-k8s" may require manual removal: cancelled`)
+	c.Check(env.waitCount, tc.Equals, 1)
+}
+
+func (s *bootstrapSuite) TestBootstrapRecoveryK8sFinaliserError(c *tc.C) {
+	finaliseErr := errors.New("finaliser failed")
+	env := &recoveryK8sEnviron{
+		bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+		namespace:        "controller-recovery-k8s",
+	}
+	env.result = &environs.BootstrapResult{
+		Arch: arch.AMD64,
+		Base: corebase.MustParseBaseFromString("ubuntu@24.04"),
+		CaasBootstrapFinalizer: func(
+			_ environs.BootstrapContext, pcfg *podcfg.ControllerPodConfig, _ environs.BootstrapDialOpts,
+		) error {
+			env.finalizerCount++
+			env.podConfig = pcfg
+			return finaliseErr
+		},
+	}
+	archivedVersion := coretesting.FakeVersionNumber
+	ns, err := bootstrap.RecoverK8s(
+		envtesting.BootstrapTestContext(c), env,
+		recoveryK8sParams(coretesting.FakeControllerConfig(), archivedVersion),
+	)
+	c.Check(ns, tc.Equals, "controller-recovery-k8s")
+	c.Check(err, tc.ErrorIs, finaliseErr)
+	c.Check(err, tc.ErrorMatches,
+		`replacement namespace "controller-recovery-k8s" may require manual removal: finaliser failed`)
+	c.Check(env.finalizerCount, tc.Equals, 1)
+	c.Check(env.bootstrapCount, tc.Equals, 1)
+}
+
+func (s *bootstrapSuite) TestBootstrapRecoveryK8sResultChecks(c *tc.C) {
+	archivedVersion := coretesting.FakeVersionNumber
+	tests := []struct {
+		name      string
+		result    *environs.BootstrapResult
+		namespace string
+		err       string
+	}{{
+		name:   "nil bootstrap result",
+		result: nil,
+		err:    "provider returned no Kubernetes controller finaliser",
+	}, {
+		name: "nil controller finaliser",
+		result: &environs.BootstrapResult{
+			Arch: arch.AMD64,
+			Base: corebase.MustParseBaseFromString("ubuntu@24.04"),
+		},
+		err: "provider returned no Kubernetes controller finaliser",
+	}, {
+		name:      "no replacement namespace",
+		namespace: "",
+		result: &environs.BootstrapResult{
+			Arch: arch.AMD64,
+			Base: corebase.MustParseBaseFromString("ubuntu@24.04"),
+			CaasBootstrapFinalizer: func(
+				environs.BootstrapContext, *podcfg.ControllerPodConfig, environs.BootstrapDialOpts,
+			) error {
+				return nil
+			},
+		},
+		err: "recovery provisioning returned no replacement namespace",
+	}}
+
+	for i, test := range tests {
+		c.Logf("test %d: %s", i, test.name)
+		env := &recoveryK8sEnviron{
+			bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+			namespace:        test.namespace,
+		}
+		env.result = test.result
+		ns, err := bootstrap.RecoverK8s(
+			envtesting.BootstrapTestContext(c), env,
+			recoveryK8sParams(coretesting.FakeControllerConfig(), archivedVersion),
+		)
+		c.Check(ns, tc.Equals, "")
+		c.Check(err, tc.ErrorMatches, test.err)
+		if test.result == nil || test.result.CaasBootstrapFinalizer == nil {
+			c.Check(env.finalizerCount, tc.Equals, 0)
+		}
+	}
+}
+
+func (s *bootstrapSuite) TestBootstrapRecoveryK8sCancelled(c *tc.C) {
+	archivedVersion := coretesting.FakeVersionNumber
+	ctx, cancel := context.WithCancel(c.Context())
+	defer cancel()
+
+	env := &recoveryK8sEnviron{
+		bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+		namespace:        "controller-recovery-k8s",
+		afterFinalize:    cancel,
+	}
+	env.result = &environs.BootstrapResult{
+		Arch:                   arch.AMD64,
+		Base:                   corebase.MustParseBaseFromString("ubuntu@24.04"),
+		CaasBootstrapFinalizer: env.finaliser(),
+	}
+	ns, err := bootstrap.RecoverK8s(
+		envtesting.BootstrapContext(ctx, c), env,
+		recoveryK8sParams(coretesting.FakeControllerConfig(), archivedVersion),
+	)
+	c.Check(ns, tc.Equals, "controller-recovery-k8s")
+	c.Check(err, tc.ErrorIs, bootstrap.Cancelled())
+	c.Check(err, tc.ErrorMatches,
+		`replacement namespace "controller-recovery-k8s" may require manual removal: cancelled`)
+	c.Check(env.finalizerCount, tc.Equals, 1)
+	c.Check(env.waitCount, tc.Equals, 0)
+}
+
+func (s *bootstrapSuite) TestBootstrapRecoveryK8sUnsupportedEnviron(c *tc.C) {
+	env := newEnviron("foo", useDefaultKeys, nil)
+	archivedVersion := coretesting.FakeVersionNumber
+	ns, err := bootstrap.RecoverK8s(
+		envtesting.BootstrapTestContext(c), env,
+		recoveryK8sParams(coretesting.FakeControllerConfig(), archivedVersion),
+	)
+	c.Check(ns, tc.Equals, "")
+	c.Check(err, tc.ErrorIs, errors.NotSupported)
+	c.Check(env.bootstrapCount, tc.Equals, 0)
+}
+
+func (s *bootstrapSuite) TestBootstrapRecoveryK8sInvalidParams(c *tc.C) {
+	archivedVersion := coretesting.FakeVersionNumber
+	tests := []struct {
+		name   string
+		mutate func(*bootstrap.K8sRecoveryParams)
+		err    string
+	}{{
+		name:   "no agent version",
+		mutate: func(p *bootstrap.K8sRecoveryParams) { p.AgentVersion = semversion.Number{} },
+		err:    ".*recovery without an agent version not valid",
+	}, {
+		name:   "no controller UUID",
+		mutate: func(p *bootstrap.K8sRecoveryParams) { delete(p.ControllerConfig, "controller-uuid") },
+		err:    ".*controller configuration has no controller UUID",
+	}, {
+		name:   "no CA certificate",
+		mutate: func(p *bootstrap.K8sRecoveryParams) { delete(p.ControllerConfig, "ca-cert") },
+		err:    ".*controller configuration has no ca-cert",
+	}, {
+		name:   "machine cloud",
+		mutate: func(p *bootstrap.K8sRecoveryParams) { p.Cloud = cloud.Cloud{Name: "lxd", Type: "lxd"} },
+		err:    ".*Kubernetes recovery for a machine cloud not valid",
+	}, {
+		name:   "bootstrap base",
+		mutate: func(p *bootstrap.K8sRecoveryParams) { p.BootstrapBase = jammyBootstrapBase },
+		err:    ".*recovery with a bootstrap base for a Kubernetes controller not valid",
+	}, {
+		name:   "no CA private key",
+		mutate: func(p *bootstrap.K8sRecoveryParams) { p.CAPrivateKey = "" },
+		err:    ".*recovery without a CA private key not valid",
+	}, {
+		name:   "no admin secret",
+		mutate: func(p *bootstrap.K8sRecoveryParams) { p.AdminSecret = "" },
+		err:    ".*recovery without an admin secret not valid",
+	}, {
+		name:   "no controller name",
+		mutate: func(p *bootstrap.K8sRecoveryParams) { p.ControllerName = "" },
+		err:    ".*recovery without a controller name not valid",
+	}}
+	for i, test := range tests {
+		c.Logf("test %d: %s", i, test.name)
+		env := &recoveryK8sEnviron{
+			bootstrapEnviron: newEnviron("foo", useDefaultKeys, nil),
+			namespace:        "controller-recovery-k8s",
+		}
+		params := recoveryK8sParams(coretesting.FakeControllerConfig(), archivedVersion)
+		test.mutate(&params)
+		ns, err := bootstrap.RecoverK8s(envtesting.BootstrapTestContext(c), env, params)
+		c.Check(ns, tc.Equals, "")
+		c.Check(err, tc.ErrorMatches, test.err)
+		c.Check(env.bootstrapCount, tc.Equals, 0)
+	}
+}
+
+// recoveryK8sParams returns valid allocation parameters for Kubernetes
+// recovery tests.
+func recoveryK8sParams(
+	controllerConfig controller.Config, archivedVersion semversion.Number,
+) bootstrap.K8sRecoveryParams {
+	return bootstrap.K8sRecoveryParams{
+		AllocationParams: bootstrap.AllocationParams{
+			ControllerName:          "source-ctrl",
+			ControllerConfig:        controllerConfig,
+			SupportedBootstrapBases: corebase.ControllerBases(),
+			BootstrapConstraints:    constraints.MustParse("arch=amd64"),
+			Cloud: cloud.Cloud{
+				Name:            "recovery-k8s",
+				Type:            "kubernetes",
+				HostCloudRegion: "microk8s:localhost",
+			},
+		},
+		AgentVersion: archivedVersion,
+		CAPrivateKey: coretesting.CAKey,
+		AdminSecret:  "fake-moon-landing",
+	}
 }
 
 func (s *bootstrapSuite) TestBootstrapImage(c *tc.C) {
@@ -1457,6 +2439,48 @@ func (s *bootstrapSuite) TestAvailableToolsInvalidArch(c *tc.C) {
 	c.Assert(err, tc.ErrorMatches, `model "foo" of type dummy does not support instances running on "s390x"`)
 }
 
+// Detected model constraints must survive allocation preparation and reach
+// state initialisation. Local LXD asks for this when no arch was specified.
+func (s *bootstrapSuite) TestDetectedModelArchitecture(c *tc.C) {
+	for _, explicitArch := range []bool{false, true} {
+		c.Logf("explicit model architecture: %v", explicitArch)
+		env := &modelConstraintsEnviron{
+			newBootstrapEnvironWithHardwareDetection("foo", jammyBootstrapBase, arch.ARM64, useDefaultKeys, nil),
+		}
+		modelCons := constraints.Value{}
+		wantArch := arch.ARM64
+		if explicitArch {
+			modelCons = constraints.MustParse("arch=amd64")
+			wantArch = arch.AMD64
+		}
+		s.PatchValue(bootstrap.FindTools, func(_ context.Context, _ envtools.SimplestreamsFetcher,
+			_ environs.BootstrapEnviron, _, _ int, _ []string, filter tools.Filter,
+		) (tools.List, error) {
+			c.Check(filter.Arch, tc.Equals, wantArch)
+			return tools.List{{Version: semversion.Binary{
+				Number: coretesting.FakeVersionNumber, Release: "ubuntu", Arch: wantArch,
+			}, URL: "file:///unused-agent.tgz"}}, nil
+		})
+		err := bootstrap.Bootstrap(envtesting.BootstrapTestContext(c), env, bootstrap.BootstrapParams{
+			AdminSecret:             "admin-secret",
+			CAPrivateKey:            coretesting.CAKey,
+			ControllerConfig:        coretesting.FakeControllerConfig(),
+			SupportedBootstrapBases: supportedJujuBases,
+			ModelConstraints:        modelCons,
+		})
+		c.Assert(err, tc.ErrorIsNil)
+		want := constraints.Value{Arch: &wantArch}
+		c.Check(env.args.ModelConstraints, tc.DeepEquals, want)
+		c.Check(env.args.BootstrapBase, tc.Equals, jammyBootstrapBase)
+		c.Assert(env.instanceConfig, tc.NotNil)
+		c.Check(env.instanceConfig.Bootstrap.ModelConstraints, tc.DeepEquals, want)
+		c.Check(env.instanceConfig.Base, tc.Equals, jammyBootstrapBase)
+		if !explicitArch {
+			c.Check(modelCons.Arch, tc.IsNil)
+		}
+	}
+}
+
 func (s *bootstrapSuite) TestTargetSeriesOverride(c *tc.C) {
 	env := newBootstrapEnvironWithHardwareDetection("foo", corebase.MustParseBaseFromString("ubuntu@17.10"), "amd64", useDefaultKeys, nil)
 	err := bootstrap.Bootstrap(envtesting.BootstrapTestContext(c), env,
@@ -1635,6 +2659,100 @@ func (p bootstrapEnvironProvider) Version() int {
 	return 123
 }
 
+// recoveryBootstrapEnviron extends bootstrapEnviron for IAAS recovery
+// tests. Bootstrap returns the configured error, if any, or the
+// configured result, whose InstanceID records the allocated replacement
+// instance. afterAllocate, when set, runs after the instance is
+// recorded as allocated and before Bootstrap returns; it is a testing
+// hook for interrupting the provider call deterministically, and has no
+// production counterpart.
+type recoveryBootstrapEnviron struct {
+	*bootstrapEnviron
+
+	result        *environs.BootstrapResult
+	err           error
+	afterAllocate func()
+}
+
+func (e *recoveryBootstrapEnviron) Bootstrap(
+	ctx environs.BootstrapContext,
+	args environs.BootstrapParams,
+) (*environs.BootstrapResult, error) {
+	e.bootstrapCount++
+	e.args = args
+	if e.err != nil {
+		// Providers report no result alongside an error; the error
+		// itself names any instance allocated before the failure.
+		return nil, e.err
+	}
+	if e.afterAllocate != nil && e.result != nil && e.result.InstanceID != "" {
+		e.afterAllocate()
+	}
+	return e.result, nil
+}
+
+// recoveryBootstrapEnvironWithRegion is a recoveryBootstrapEnviron that reports
+// a region, so bootstrap image selection runs the simplestreams path.
+type recoveryBootstrapEnvironWithRegion struct {
+	*recoveryBootstrapEnviron
+
+	region simplestreams.CloudSpec
+}
+
+func (e recoveryBootstrapEnvironWithRegion) Region() (simplestreams.CloudSpec, error) {
+	return e.region, nil
+}
+
+// recoveryK8sEnviron extends bootstrapEnviron with the controller namespace
+// and finaliser used by Kubernetes recovery, recording each request.
+type recoveryK8sEnviron struct {
+	*bootstrapEnviron
+
+	result        *environs.BootstrapResult
+	waitErr       error
+	waitCount     int
+	onWait        func()
+	namespace     string
+	podConfig     *podcfg.ControllerPodConfig
+	afterFinalize func()
+}
+
+func (e *recoveryK8sEnviron) Bootstrap(
+	_ environs.BootstrapContext,
+	args environs.BootstrapParams,
+) (*environs.BootstrapResult, error) {
+	e.bootstrapCount++
+	e.args = args
+	return e.result, nil
+}
+
+// finaliser returns a Kubernetes bootstrap finaliser that records the pod
+// configuration and optionally runs afterFinalize.
+func (e *recoveryK8sEnviron) finaliser() environs.CaasBootstrapFinalizer {
+	return func(
+		_ environs.BootstrapContext, pcfg *podcfg.ControllerPodConfig, _ environs.BootstrapDialOpts,
+	) error {
+		e.finalizerCount++
+		e.podConfig = pcfg
+		if e.afterFinalize != nil {
+			e.afterFinalize()
+		}
+		return nil
+	}
+}
+
+func (e *recoveryK8sEnviron) Namespace() string {
+	return e.namespace
+}
+
+func (e *recoveryK8sEnviron) WaitForRecoveryAgent(_ context.Context, _ *podcfg.ControllerPodConfig) error {
+	e.waitCount++
+	if e.onWait != nil {
+		e.onWait()
+	}
+	return e.waitErr
+}
+
 type bootstrapEnvironWithRegion struct {
 	*bootstrapEnviron
 	region simplestreams.CloudSpec
@@ -1685,6 +2803,15 @@ func (e bootstrapEnvironWithHardwareDetection) DetectHardware() (*instance.Hardw
 
 func (e bootstrapEnvironWithHardwareDetection) UpdateModelConstraints() bool {
 	return false
+}
+
+// modelConstraintsEnviron implements the hardware detection policy of LXD.
+type modelConstraintsEnviron struct {
+	*bootstrapEnvironWithHardwareDetection
+}
+
+func (e modelConstraintsEnviron) UpdateModelConstraints() bool {
+	return true
 }
 
 func bootstrapContext(c *tc.C) (environs.BootstrapContext, *simplestreams.Simplestreams) {

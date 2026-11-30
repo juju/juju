@@ -15,9 +15,11 @@ test_relations() {
 
 	test_relation_data_exchange
 	test_relation_departing_unit
+	test_relation_implicit_endpoint
 	test_relation_list_app
 	test_relation_model_get
 	test_recursive_subordinate_units
+	test_container_scoped_membership
 
 	destroy_controller "test-relations"
 }

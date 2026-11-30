@@ -12,6 +12,7 @@ import (
 	"github.com/juju/tc"
 	"gopkg.in/yaml.v3"
 
+	"github.com/juju/juju/core/instance"
 	controllertypes "github.com/juju/juju/domain/export/types/controller/v4_1_0"
 	modeltypes "github.com/juju/juju/domain/export/types/v4_1_0"
 	coretesting "github.com/juju/juju/internal/testing"
@@ -82,6 +83,48 @@ func (s *lookupKeyDecodeSuite) TestExcludedLookupKeys(c *tc.C) {
 	c.Check(controller.Present, tc.HasLen, 0)
 	c.Check(controller.ChangeLogEditType, tc.HasLen, 0)
 	c.Check(controller.ChangeLogNamespace, tc.HasLen, 0)
+}
+
+func (s *lookupKeyDecodeSuite) TestPreflightLookupKeys(c *tc.C) {
+	for _, table := range []string{"cloud_type", "model_type", "agent_stream", "container_type"} {
+		for _, row := range []string{"{}", "{id: null}", "null"} {
+			data := fmt.Sprintf("payload:\n  %s: [%s]\n", table, row)
+			var err error
+			switch table {
+			case "cloud_type", "model_type":
+				_, err = DecodeControllerPreflight([]byte(data))
+			default:
+				_, err = DecodeControllerModelProvisioning(strings.NewReader(data))
+			}
+			c.Check(err, tc.ErrorMatches, fmt.Sprintf(`.*table %q row 0: id must be present and non-NULL`, table))
+		}
+	}
+}
+
+func (s *lookupKeyDecodeSuite) TestPreflightZeroLookupKeys(c *tc.C) {
+	controller, err := DecodeControllerPreflight([]byte(`
+payload:
+  cloud_type: [{id: 0, name: test}]
+  model_type: [{id: 0, type: test}]
+`))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(controller.CloudType, tc.HasLen, 1)
+	c.Assert(controller.ModelType, tc.HasLen, 1)
+	c.Check(controller.CloudType[0].ID, tc.Equals, int64(0))
+	c.Check(controller.ModelType[0].ID, tc.Equals, int64(0))
+
+	provisioning, err := DecodeControllerModelProvisioning(strings.NewReader(`
+payload:
+  agent_stream: [{id: 0, name: released}]
+  agent_version: [{stream_id: 0}]
+  container_type: [{id: 0, value: lxd}]
+  model_constraint: [{constraint_uuid: c}]
+  constraint: [{uuid: c, container_type_id: 0}]
+`))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(provisioning.Config["agent-stream"], tc.Equals, "released")
+	c.Assert(provisioning.ModelConstraints.Container, tc.NotNil)
+	c.Check(*provisioning.ModelConstraints.Container, tc.Equals, instance.ContainerType("lxd"))
 }
 
 func checkLookupDumpKeys(c *tc.C, exportType reflect.Type, tables []string, decode func([]byte) (reflect.Value, error)) {

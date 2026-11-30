@@ -1589,6 +1589,24 @@ WHERE  uuid = $applicationAndCharmUUID.application_uuid
 		return errors.Errorf("preparing set application charm: %w", err)
 	}
 
+	getApplicationCharmStmt, err := st.Prepare(`
+SELECT charm_uuid AS &charmUUID.charm_uuid
+FROM   application
+WHERE  uuid = $entityUUID.uuid
+`, charmUUID{}, entityUUID{})
+	if err != nil {
+		return errors.Errorf("preparing get application charm: %w", err)
+	}
+
+	countUnitsOnCharmStmt, err := st.Prepare(`
+SELECT COUNT(*) AS &countResult.count
+FROM   unit
+WHERE  charm_uuid = $charmUUID.charm_uuid
+`, countResult{}, charmUUID{})
+	if err != nil {
+		return errors.Errorf("preparing count units on charm: %w", err)
+	}
+
 	updateCharmModifiedVersionStmt, err := st.Prepare(`
 UPDATE application
 SET    charm_modified_version = $charmModifiedVersion.charm_modified_version
@@ -1610,10 +1628,15 @@ WHERE  uuid = $entityUUID.uuid
 			return errors.Capture(err)
 		}
 
+		appIdent := entityUUID{UUID: appID.String()}
+		var oldCharm charmUUID
+		if err := tx.Query(ctx, getApplicationCharmStmt, appIdent).Get(&oldCharm); err != nil {
+			return errors.Errorf("getting charm for application %q: %w", appID, err)
+		}
+
 		// Update storage directives for the new charm.
-		err := st.updateApplicationStorageDirectives(
-			ctx, tx, appID, chID.String(), params.StorageDirectivesToUpdate)
-		if err != nil {
+		if err := st.updateApplicationStorageDirectives(
+			ctx, tx, appID, chID.String(), params.StorageDirectivesToUpdate); err != nil {
 			return errors.Errorf("updating storage directives: %w", err)
 		}
 
@@ -1637,13 +1660,6 @@ WHERE  uuid = $entityUUID.uuid
 			return errors.Errorf("inserting unit storage directives: %w", err)
 		}
 
-		bindings := transform.Map(params.EndpointBindings, func(k string, v network.SpaceName) (string, string) {
-			return k, v.String()
-		})
-		if err := st.mergeApplicationEndpointBindings(ctx, tx, appID.String(), bindings, false); err != nil {
-			return errors.Capture(err)
-		}
-
 		if err := st.reconcileApplicationResourcesForCharm(
 			ctx, tx, appID.String(), chID.String(), params,
 		); err != nil {
@@ -1654,13 +1670,36 @@ WHERE  uuid = $entityUUID.uuid
 			return errors.Errorf("setting application charm: %w", err)
 		}
 
-		appIdent := entityUUID{UUID: appID.String()}
+		// Schedule the removal of the previous charm once no unit runs it
+		// any more. A zero count should only ever be seen for K8s
+		// applications that were scaled to zero and then changed: the
+		// application persists without units, so the charm switch itself
+		// orphans the previous charm.
+		var unitsOnOldCharm countResult
+		if err := tx.Query(ctx, countUnitsOnCharmStmt, oldCharm).Get(&unitsOnOldCharm); err != nil {
+			return errors.Errorf("counting units on charm %q: %w", oldCharm.UUID, err)
+		}
+		if unitsOnOldCharm.Count == 0 {
+			if err := st.scheduleCharmRemoval(ctx, tx, oldCharm.UUID); err != nil {
+				return errors.Errorf("scheduling removal of previous charm %q: %w", oldCharm.UUID, err)
+			}
+		}
+
 		if err := st.refreshApplicationConfig(ctx, tx, appIdent, charmIdent); err != nil {
 			return errors.Errorf("refreshing application config: %w", err)
 		}
 
 		if err := st.refreshApplicationEndpointBindings(ctx, tx, appIdent, charmIdent); err != nil {
 			return errors.Errorf("refreshing application endpoint bindings: %w", err)
+		}
+
+		// Merge bindings after refreshing endpoints so they are validated
+		// against the new charm.
+		bindings := transform.Map(params.EndpointBindings, func(k string, v network.SpaceName) (string, string) {
+			return k, v.String()
+		})
+		if err := st.mergeApplicationEndpointBindings(ctx, tx, appID.String(), bindings, false); err != nil {
+			return errors.Capture(err)
 		}
 		if params.Channel != nil {
 			if err := st.upsertApplicationChannel(ctx, tx, *params.Channel, appID.String()); err != nil {
@@ -2451,17 +2490,20 @@ ON CONFLICT(application_uuid) DO UPDATE SET
 			return errors.Errorf("deleting config: %w", err)
 		}
 
-		if !removeTrust {
-			return nil
+		if removeTrust {
+			if err := tx.Query(ctx, settingsStmt, setApplicationSettings{
+				ApplicationUUID: ident.UUID,
+				Trust:           false,
+			}).Run(); err != nil {
+				return errors.Errorf("deleting setting: %w", err)
+			}
 		}
 
-		if err := tx.Query(ctx, settingsStmt, setApplicationSettings{
-			ApplicationUUID: ident.UUID,
-			Trust:           false,
-		}).Run(); err != nil {
-			return errors.Errorf("deleting setting: %w", err)
+		// The config hash is what the uniter watches to run config-changed,
+		// so it must follow the removal.
+		if err := st.updateConfigHash(ctx, tx, ident); err != nil {
+			return errors.Errorf("refreshing config hash: %w", err)
 		}
-
 		return nil
 	})
 	if err != nil {

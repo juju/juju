@@ -41,6 +41,10 @@ type Deltas interface {
 	CharmConfig(ctx context.Context, src []v4_0_12.CharmConfig, model *v4_0_12.ModelExport) ([]v4_1_0.CharmConfig, error)
 	// CharmConfigType: struct shape changed in 4.1.0.
 	CharmConfigType(ctx context.Context, src []v4_0_12.CharmConfigType, model *v4_0_12.ModelExport) ([]v4_1_0.CharmConfigType, error)
+	// CharmContainerMount: struct shape changed in 4.1.0.
+	CharmContainerMount(ctx context.Context, src []v4_0_12.CharmContainerMount, model *v4_0_12.ModelExport) ([]v4_1_0.CharmContainerMount, error)
+	// CharmManifestBase: constraints changed in 4.1.0.
+	CharmManifestBase(ctx context.Context, src []v4_0_12.CharmManifestBase, model *v4_0_12.ModelExport) ([]v4_1_0.CharmManifestBase, error)
 	// CharmProvenance: struct shape changed in 4.1.0.
 	CharmProvenance(ctx context.Context, src []v4_0_12.CharmProvenance, model *v4_0_12.ModelExport) ([]v4_1_0.CharmProvenance, error)
 	// CharmRelationRole: struct shape changed in 4.1.0.
@@ -145,6 +149,8 @@ type Deltas interface {
 	UnitAgentStatusValue(ctx context.Context, src []v4_0_12.UnitAgentStatusValue, model *v4_0_12.ModelExport) ([]v4_1_0.UnitAgentStatusValue, error)
 	// UnitResource: struct shape changed in 4.1.0.
 	UnitResource(ctx context.Context, src []v4_0_12.UnitResource, model *v4_0_12.ModelExport) ([]v4_1_0.UnitResource, error)
+	// UnitStateRelation: struct shape changed in 4.1.0.
+	UnitStateRelation(ctx context.Context, src []v4_0_12.UnitStateRelation, model *v4_0_12.ModelExport) ([]v4_1_0.UnitStateRelation, error)
 	// VirtualPortType: struct shape changed in 4.1.0.
 	VirtualPortType(ctx context.Context, src []v4_0_12.VirtualPortType, model *v4_0_12.ModelExport) ([]v4_1_0.VirtualPortType, error)
 	// WorkloadStatusValue: struct shape changed in 4.1.0.
@@ -377,11 +383,6 @@ func NewTransform(d Deltas) transformer.TransformationFunc[v4_0_12.ModelExport, 
 			dst.CharmContainer[i] = v4_1_0.CharmContainer(src.CharmContainer[i])
 		}
 
-		dst.CharmContainerMount = make([]v4_1_0.CharmContainerMount, len(src.CharmContainerMount))
-		for i := range src.CharmContainerMount {
-			dst.CharmContainerMount[i] = v4_1_0.CharmContainerMount(src.CharmContainerMount[i])
-		}
-
 		dst.CharmDevice = make([]v4_1_0.CharmDevice, len(src.CharmDevice))
 		for i := range src.CharmDevice {
 			dst.CharmDevice[i] = v4_1_0.CharmDevice(src.CharmDevice[i])
@@ -400,11 +401,6 @@ func NewTransform(d Deltas) transformer.TransformationFunc[v4_0_12.ModelExport, 
 		dst.CharmHash = make([]v4_1_0.CharmHash, len(src.CharmHash))
 		for i := range src.CharmHash {
 			dst.CharmHash[i] = v4_1_0.CharmHash(src.CharmHash[i])
-		}
-
-		dst.CharmManifestBase = make([]v4_1_0.CharmManifestBase, len(src.CharmManifestBase))
-		for i := range src.CharmManifestBase {
-			dst.CharmManifestBase[i] = v4_1_0.CharmManifestBase(src.CharmManifestBase[i])
 		}
 
 		dst.CharmMetadata = make([]v4_1_0.CharmMetadata, len(src.CharmMetadata))
@@ -1047,11 +1043,6 @@ func NewTransform(d Deltas) transformer.TransformationFunc[v4_0_12.ModelExport, 
 			dst.UnitStateCharm[i] = v4_1_0.UnitStateCharm(src.UnitStateCharm[i])
 		}
 
-		dst.UnitStateRelation = make([]v4_1_0.UnitStateRelation, len(src.UnitStateRelation))
-		for i := range src.UnitStateRelation {
-			dst.UnitStateRelation[i] = v4_1_0.UnitStateRelation(src.UnitStateRelation[i])
-		}
-
 		dst.UnitStorageDirective = make([]v4_1_0.UnitStorageDirective, len(src.UnitStorageDirective))
 		for i := range src.UnitStorageDirective {
 			dst.UnitStorageDirective[i] = v4_1_0.UnitStorageDirective(src.UnitStorageDirective[i])
@@ -1109,6 +1100,14 @@ func NewTransform(d Deltas) transformer.TransformationFunc[v4_0_12.ModelExport, 
 
 		if dst.CharmConfigType, err = d.CharmConfigType(ctx, src.CharmConfigType, &src); err != nil {
 			return v4_1_0.ModelExport{}, errors.Errorf("CharmConfigType delta: %w", err)
+		}
+
+		if dst.CharmContainerMount, err = d.CharmContainerMount(ctx, src.CharmContainerMount, &src); err != nil {
+			return v4_1_0.ModelExport{}, errors.Errorf("CharmContainerMount delta: %w", err)
+		}
+
+		if dst.CharmManifestBase, err = d.CharmManifestBase(ctx, src.CharmManifestBase, &src); err != nil {
+			return v4_1_0.ModelExport{}, errors.Errorf("CharmManifestBase delta: %w", err)
 		}
 
 		if dst.CharmProvenance, err = d.CharmProvenance(ctx, src.CharmProvenance, &src); err != nil {
@@ -1317,6 +1316,10 @@ func NewTransform(d Deltas) transformer.TransformationFunc[v4_0_12.ModelExport, 
 
 		if dst.UnitResource, err = d.UnitResource(ctx, src.UnitResource, &src); err != nil {
 			return v4_1_0.ModelExport{}, errors.Errorf("UnitResource delta: %w", err)
+		}
+
+		if dst.UnitStateRelation, err = d.UnitStateRelation(ctx, src.UnitStateRelation, &src); err != nil {
+			return v4_1_0.ModelExport{}, errors.Errorf("UnitStateRelation delta: %w", err)
 		}
 
 		if dst.VirtualPortType, err = d.VirtualPortType(ctx, src.VirtualPortType, &src); err != nil {

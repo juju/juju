@@ -25,7 +25,6 @@ import (
 	"github.com/juju/juju/cmd/modelcmd"
 	"github.com/juju/juju/core/model"
 	jujussh "github.com/juju/juju/internal/network/ssh"
-	"github.com/juju/juju/rpc/params"
 )
 
 var usageSSHSummary = `
@@ -58,13 +57,21 @@ controller machine to be open. Use the ` + "`--direct`" + ` option for Juju 3 co
 and connect directly to the target. Note that new behaviour does not support connecting
 to nested containers running on machines as the legacy behaviour did.
 
-If using the` + "`--direct`" + `flag you can also use the ` + "`--proxy`" + ` flag
-to proxy the connection through the controller machine's OpenSSH server running on
-port 22 (by default).
+Use ` + "`--direct --proxy`" + ` to route the connection through the controller
+machine's OpenSSH server (port 22 by default). In direct mode on machine clouds,
+if ` + "`--proxy`" + ` is omitted, Juju uses the model's ` + "`proxy-ssh`" + ` setting.
+Use ` + "`--direct --proxy=false`" + ` to connect without this proxy.
 
 The SSH host keys of the target are verified. The ` + "`--no-host-key-checks`" + ` option
 can be used to disable these checks. Use of this option is not recommended as
 it opens up the possibility of a man-in-the-middle attack.
+
+Use ` + "`--print-keys`" + ` to print the controller SSH jump server and target virtual
+host key SHA256 fingerprints without opening an SSH session. The keys are
+retrieved through the authenticated Juju API and can be used to verify the trust prompts
+when using an alternative client like OpenSSH.
+The ` + "`--print-keys`" + ` option cannot be combined with ` + "`--direct`" + ` or
+` + "`--show-command`" + `.
 
 The default identity known to Juju and used by this command is ` + "`~/.ssh/id_ed25519`" + `.
 For models on a machine cloud, an appropriate SSH key must be added to the model first.
@@ -97,6 +104,10 @@ Connect to the leader mysql unit:
 Connect to a specific mysql unit:
 
     juju ssh mysql/0
+
+Print the controller and virtual host key fingerprints for a mysql unit:
+
+    juju ssh --print-keys mysql/0
 
 Connect to a jenkins unit as user jenkins:
 
@@ -206,6 +217,7 @@ type sshCommand struct {
 	pty         autoBoolValue
 	jump        bool
 	direct      bool
+	printKeys   bool
 
 	retryStrategy          retry.CallArgs
 	publicKeyRetryStrategy retry.CallArgs
@@ -217,6 +229,7 @@ func (c *sshCommand) SetFlags(f *gnuflag.FlagSet) {
 	f.Var(&c.pty, "pty", "Enable pseudo-tty allocation")
 	c.sshJump.SetFlags(f)
 	f.BoolVar(&c.direct, "direct", false, "Connect directly to the target (for Juju 3 controllers)")
+	f.BoolVar(&c.printKeys, "print-keys", false, "Print SHA256 fingerprints of the controller and virtual host keys")
 }
 
 func (c *sshCommand) Info() *cmd.Info {
@@ -236,6 +249,9 @@ func (c *sshCommand) Init(args []string) (err error) {
 	if len(args) == 0 {
 		return errors.Errorf("no target name specified")
 	}
+	if c.proxy.b != nil && *c.proxy.b && !c.direct {
+		return errors.New("--proxy requires --direct")
+	}
 	if c.modelType, err = c.ModelType(context.TODO()); err != nil {
 		return err
 	}
@@ -245,6 +261,12 @@ func (c *sshCommand) Init(args []string) (err error) {
 
 	if c.sshJump.showCommand && !c.jump {
 		return errors.New("--show-command cannot be used with --direct")
+	}
+	if c.printKeys && c.direct {
+		return errors.New("--print-keys cannot be used with --direct")
+	}
+	if c.printKeys && c.sshJump.showCommand {
+		return errors.New("--print-keys cannot be used with --show-command")
 	}
 	// The jump provider is transparent to the model type. The container flag is
 	// registered by the embedded sshContainer, so propagate its value to the
@@ -284,7 +306,6 @@ type sshProvider interface {
 	setLeaderAPI(ctx context.Context, leaderAPI LeaderAPI)
 	setHostChecker(checker jujussh.ReachableChecker)
 	resolveTarget(context.Context, string) (*resolvedTarget, error)
-	maybePopulateTargetViaField(context.Context, *resolvedTarget, func(context.Context, *client.StatusArgs) (*params.FullStatus, error)) error
 	maybeResolveLeaderUnit(context.Context, string) (string, error)
 	ssh(ctx Context, enablePty bool, target *resolvedTarget) error
 	copy(Context) error
@@ -307,19 +328,13 @@ func (c *sshCommand) Run(ctx *cmd.Context) error {
 	}
 	defer c.provider.cleanupRun()
 
+	if c.printKeys {
+		return c.sshJump.printHostKeys(ctx, ctx.Stdout)
+	}
+
 	target, err := c.provider.resolveTarget(ctx, c.provider.getTarget())
 	if err != nil {
 		return err
-	}
-
-	if c.proxy {
-		// If we are trying to connect to a container on a FAN address,
-		// we need to route the traffic via the machine that hosts it.
-		// This is required as the controller is unable to route fan
-		// traffic across subnets.
-		if err = c.provider.maybePopulateTargetViaField(ctx, target, c.statusClient.Status); err != nil {
-			return errors.Trace(err)
-		}
 	}
 
 	var pty bool

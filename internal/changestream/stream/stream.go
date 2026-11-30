@@ -47,7 +47,14 @@ var (
 	// from the database. This is used to prevent the worker from polling
 	// the database too frequently and allow us to attempt to coalesce
 	// changes when there is less activity.
-	backOffStrategy = retry.ExpBackoff(time.Millisecond*100, time.Second*10, 1.4, false)
+	// History of this maximum backoff:
+	// - it was at 250ms, but it was deemed too aggressive, and at the time DqLite didn't have read
+	//   parallelization.
+	// - it was at 10s, but it's too long when watchers are relied upon for interactive commands.
+	//   ex. ssh connections require a watcher to establish a session from the machine to the controller.
+	// - now it's at 1s, but it can be lowered down once DqLite supports statements caching, because
+	//   this read should be cheaper, and it shouldn't spin lock the database.
+	backOffStrategy = retry.ExpBackoff(time.Millisecond*100, time.Second, 1.1, false)
 )
 
 // MetricsCollector represents the metrics methods called.
@@ -469,13 +476,22 @@ const (
 	// transactions are inserted in that order.
 	// If the namespace is later deleted, you'll no longer locate that during
 	// a select.
+	// Only the latest change for each namespace and changed value is
+	// returned. The latest ids are selected explicitly and joined back to
+	// the change log by primary key, so that every column of an event comes
+	// from the same row. This does not rely on SQLite returning the bare
+	// columns of a MAX aggregate from the row holding the maximum.
 	selectQuery = `
-SELECT MAX(c.id), c.edit_type_id, n.namespace, changed, created_at
+WITH latest AS (
+	SELECT MAX(c.id) AS id
 	FROM change_log c
-		JOIN change_log_edit_type t ON c.edit_type_id = t.id
-		JOIN change_log_namespace n ON c.namespace_id = n.id
 	WHERE c.id > ?
 	GROUP BY c.namespace_id, c.changed
+)
+SELECT c.id, c.edit_type_id, n.namespace, c.changed, c.created_at
+	FROM latest l
+		JOIN change_log c ON c.id = l.id
+		JOIN change_log_namespace n ON c.namespace_id = n.id
 	ORDER BY c.id;
 `
 )

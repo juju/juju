@@ -130,13 +130,18 @@ func (broker *lxdBroker) StartInstance(ctx context.Context, args environs.StartI
 
 func (broker *lxdBroker) StopInstances(ctx context.Context, ids ...instance.Id) error {
 	// TODO: potentially parallelise.
+	var failed []instance.Id
 	for _, id := range ids {
 		lxdLogger.Infof(ctx, "stopping lxd container for instance: %s", id)
 		if err := broker.manager.DestroyContainer(id); err != nil {
-			lxdLogger.Errorf(ctx, "container did not stop: %v", err)
-			return err
+			failed = append(failed, id)
+			lxdLogger.Errorf(ctx, "container %q did not stop: %v", id, err)
+			continue
 		}
 		releaseContainerAddresses(ctx, broker.api, id, broker.manager.Namespace(), lxdLogger)
+	}
+	if len(failed) != 0 {
+		return &environs.StopInstancesError{Failed: failed}
 	}
 	return nil
 }
@@ -149,15 +154,4 @@ func (broker *lxdBroker) AllInstances(ctx context.Context) (result []instances.I
 // AllRunningInstances only returns running containers.
 func (broker *lxdBroker) AllRunningInstances(ctx context.Context) (result []instances.Instance, err error) {
 	return broker.manager.ListContainers()
-}
-
-// LXDProfileNames returns all the profiles for a container that the broker
-// currently is aware of.
-// LXDProfileNames implements environs.LXDProfiler.
-func (broker *lxdBroker) LXDProfileNames(containerName string) ([]string, error) {
-	nameRetriever, ok := broker.manager.(container.LXDProfileNameRetriever)
-	if !ok {
-		return make([]string, 0), nil
-	}
-	return nameRetriever.LXDProfileNames(containerName)
 }
