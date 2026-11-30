@@ -29,14 +29,9 @@ import (
 var logger = internallogger.GetLogger("juju.worker.introspection")
 
 // ReportTimeout bounds how long we wait for the dependency
-// engine report. A blocking worker report (e.g. a dqlite RPC during HA
+// engine report. It is also the most a caller may ask for with ?timeout=. A blocking worker report (e.g. a dqlite RPC during HA
 // teardown) must never wedge the introspection handler or the engine loop.
 const ReportTimeout = 60 * time.Second
-
-// MaxReportTimeout caps the ?timeout= a caller may ask for, so a consumer of
-// the endpoint can't hold a report (and the single report slot) open
-// indefinitely.
-const MaxReportTimeout = 5 * time.Minute
 
 // DependencyEngine provides insight into the running dependency engine of the
 // agent.
@@ -177,10 +172,7 @@ func (w *socketListener) RegisterHTTPHandlers(
 	handle("/debug/pprof/profile", http.HandlerFunc(pprof.Profile))
 	handle("/debug/pprof/symbol", http.HandlerFunc(pprof.Symbol))
 	handle("/debug/pprof/trace", http.HandlerFunc(pprof.Trace))
-	handle("/depengine", depengineHandler{
-		reporter: w.depEngine,
-		running:  make(chan struct{}, 1),
-	})
+	handle("/depengine", depengineHandler{reporter: w.depEngine})
 	handle("/metrics", promhttp.HandlerFor(w.prometheusGatherer, promhttp.HandlerOpts{}))
 	handle("/machinelock", machineLockHandler{lock: w.machineLock})
 	// The trailing slash is kept for metrics because we don't want to
@@ -209,12 +201,6 @@ func (h notSupportedHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 type depengineHandler struct {
 	reporter DependencyEngine
-	// running admits one report at a time, and must be a buffered channel of
-	// size one. A worker that ignores the context leaves an abandoned report's
-	// goroutine parked inside Report, so the slot is held until that goroutine
-	// finishes rather than until the request returns; polling the endpoint
-	// during a hang therefore can't stack them up.
-	running chan struct{}
 }
 
 // ServeHTTP is part of the http.Handler interface.
@@ -235,18 +221,11 @@ func (h depengineHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, fmt.Sprintf("invalid timeout %q: must be positive", v), http.StatusBadRequest)
 			return
 		}
-		if d > MaxReportTimeout {
-			http.Error(w, fmt.Sprintf("invalid timeout %q: must not exceed %s", v, MaxReportTimeout), http.StatusBadRequest)
+		if d > ReportTimeout {
+			http.Error(w, fmt.Sprintf("invalid timeout %q: must not exceed %s", v, ReportTimeout), http.StatusBadRequest)
 			return
 		}
 		timeout = d
-	}
-
-	select {
-	case h.running <- struct{}{}:
-	default:
-		http.Error(w, "error: a report is already in progress", http.StatusServiceUnavailable)
-		return
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
@@ -257,7 +236,6 @@ func (h depengineHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// can't hold the request open.
 	reported := make(chan map[string]any, 1)
 	go func() {
-		defer func() { <-h.running }()
 		reported <- h.reporter.Report(ctx)
 	}()
 
