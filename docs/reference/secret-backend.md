@@ -58,7 +58,7 @@ For a named Kubernetes backend, Juju checks API discovery, the existing namespac
 | `service-account` | Existing account for token refresh. Required when supplying a refresh interval, including zero on update. |
 | `skip-tls-verify` | Disables server certificate verification. Do not use this as a substitute for configuring trust in production. |
 
-Grant the credentials used above no more than they need. Juju's own use of the Kubernetes API against this namespace is limited to `get`, `list`, `create`, `patch` and `delete` on `secrets`, a `get` on the namespace itself, and, only when `service-account` is set, a `get` on that service account and a `create` on its `token` subresource. A minimal `Role`/`RoleBinding` pair (the namespace check needs a cluster-scoped rule, restricted here to this one namespace by name):
+Grant the credentials used above no more than they need. Beyond reading and writing secret values directly, Juju creates and later removes a dedicated `ServiceAccount`, `Role` and `RoleBinding` for every unit or model that reads or writes a secret through this backend, named from an internal token ID Juju generates. Kubernetes RBAC cannot restrict `create`, `list` or `delete` to names chosen later, so grant the resource types instead, scoped to this one namespace. This also applies when the backend authenticates with a static `token` instead of `service-account`: the per-accessor service accounts and tokens are Juju-internal and are created either way. A `ClusterRole` bound by a namespaced `RoleBinding` keeps everything but the one-off namespace check out of cluster scope:
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -68,19 +68,23 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["secrets"]
-    verbs: ["get", "list", "create", "patch", "delete"]
+    verbs: ["get", "list", "create", "patch", "update", "replace", "delete"]
   - apiGroups: [""]
     resources: ["namespaces"]
     verbs: ["get"]
     resourceNames: ["my-secrets-namespace"]
   - apiGroups: [""]
     resources: ["serviceaccounts"]
-    verbs: ["get"]
-    resourceNames: ["juju-backend-sa"]
+    verbs: ["get", "create", "list", "delete"]
   - apiGroups: [""]
     resources: ["serviceaccounts/token"]
     verbs: ["create"]
-    resourceNames: ["juju-backend-sa"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles"]
+    verbs: ["create", "list", "delete", "patch"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["rolebindings"]
+    verbs: ["create", "list", "delete"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -88,16 +92,30 @@ metadata:
   name: juju-secret-backend
   namespace: my-secrets-namespace
 subjects:
-  - kind: User
-    name: juju-secret-backend-user
-    apiGroup: rbac.authorization.k8s.io
+  - kind: ServiceAccount
+    name: juju-backend-sa
+    namespace: my-secrets-namespace
 roleRef:
   kind: ClusterRole
   name: juju-secret-backend
   apiGroup: rbac.authorization.k8s.io
 ```
 
-Create the token to register as `token`, or to pass directly if the backend is configured with a bearer token instead of a service account:
+A backend registered for the **controller model** also manages access across every model's namespace on the same cluster, not just this one. Add these rules to the same `ClusterRole` and bind it cluster-wide with a `ClusterRoleBinding` instead of the `RoleBinding` above:
+
+```yaml
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "list"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    verbs: ["create", "list", "delete", "patch"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterrolebindings"]
+    verbs: ["create", "list", "delete"]
+```
+
+Create the token to register as `token`, or to pass directly if the backend is configured with a bearer token instead of a service account. Either way the token authenticates as the `juju-backend-sa` service account the `RoleBinding` above is bound to:
 
 ```text
 kubectl create token juju-backend-sa --namespace my-secrets-namespace --duration 1h
