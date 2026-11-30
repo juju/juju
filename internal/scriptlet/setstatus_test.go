@@ -135,7 +135,7 @@ func (s *scriptletSuite) TestSetStatusKinds(c *tc.C) {
 				} else {
 					tc.Check(t, err.Error(), tc.Contains, `for parameter "kind"`)
 				}
-				tc.Check(t, collector.Intents(), tc.DeepEquals, []Intent{})
+				tc.Check(t, collector.Intents(), tc.HasLen, 0)
 				return
 			}
 			tc.Check(t, err, tc.ErrorIsNil)
@@ -169,7 +169,7 @@ func (s *scriptletSuite) TestSetStatusUnobservedEventHasNoIntent(c *tc.C) {
 			juju.set_status("busy")
 	`)
 
-	c.Check(collector.Intents(), tc.DeepEquals, []Intent{})
+	c.Check(collector.Intents(), tc.HasLen, 0)
 }
 
 func (s *scriptletSuite) TestSetStatusCPUSafe(c *tc.C) {
