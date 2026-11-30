@@ -208,7 +208,7 @@ The procedure for how to share a controller with other users depends on whether 
 See more: {ref}`add-a-user`
 ```
 
-2. Send the users the information they need to register your controller with their client and to set up their login information for the controller.
+2. Send the users the information they need to register your controller with their client and to set up their login information for the controller. The registration string carries the controller's API addresses, which use port `17070` unless you changed the controller's `api-port`; make sure the users' network can reach it.
 
 ```{ibnote}
 See more: {ref}`register-a-controller`

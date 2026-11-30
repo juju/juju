@@ -367,6 +367,8 @@ To suspend a user's sign-in, sign in as a {ref}`controller superuser <user-acces
 juju disable-user -c <controller> <username>
 ```
 
+Disabling blocks new sign-ins, including with a login token that has not expired yet (tokens last 24 hours). It does not close connections the user already has open.
+
 If the controller reports that `model(s) would be left without an admin user`, make that replacement grant on every affected model before retrying. As a controller superuser, you can {ref}`list disabled users <list-users-on-a-controller>` with `--all` or look up the user by name.
 
 ```{ibnote}
