@@ -41,10 +41,7 @@ func (al *acceptLeadership) Commit(ctx context.Context, state State) (*State, er
 	if err := al.checkState(state); err != nil {
 		return nil, err
 	}
-	if state.Leader {
-		// Nothing needs to be done -- leader is only set when queueing a
-		// leader-elected hook. Therefore, if leader is true, the appropriate
-		// hook must be either queued or already run.
+	if state.Leader && state.LeaderAcknowledged {
 		return nil, nil
 	}
 	newState := stateChange{
@@ -53,6 +50,7 @@ func (al *acceptLeadership) Commit(ctx context.Context, state State) (*State, er
 		Hook: &hook.Info{Kind: hooks.LeaderElected},
 	}.apply(state)
 	newState.Leader = true
+	newState.LeaderAcknowledged = false
 	return newState, nil
 }
 
@@ -130,6 +128,7 @@ func (rl *resignLeadership) Execute(ctx context.Context, state State) (*State, e
 // Commit is part of the Operation interface.
 func (rl *resignLeadership) Commit(ctx context.Context, state State) (*State, error) {
 	state.Leader = false
+	state.LeaderAcknowledged = false
 	return &state, nil
 }
 
