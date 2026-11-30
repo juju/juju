@@ -101,10 +101,14 @@ func (st *State) upsertSubnet(ctx context.Context, tx *sqlair.TX, sub network.Su
 		}
 
 		if candidate.ProviderId != "" && sub.ProviderId != "" {
-			return errors.Errorf(
-				"provider id %q does not match existing provider id %q for CIDR %q",
-				sub.ProviderId, candidate.ProviderId, sub.CIDR,
-			).Add(coreerrors.AlreadyExists)
+			// By this point, the IDs are expected to differ.
+			if sub.SpaceID == "" {
+				sub.SpaceID = candidate.SpaceID
+			}
+			if err := st.addSubnet(ctx, tx, sub); err != nil {
+				return errors.Capture(err)
+			}
+			return st.deleteSubnetIfUnused(ctx, tx, candidate)
 		}
 		if existing != nil {
 			return errors.Errorf(
@@ -136,6 +140,86 @@ func (st *State) upsertSubnet(ctx context.Context, tx *sqlair.TX, sub network.Su
 	}
 
 	return errors.Capture(st.addSubnet(ctx, tx, sub))
+}
+
+func (st *State) deleteSubnetIfUnused(
+	ctx context.Context,
+	tx *sqlair.TX,
+	existing *network.SubnetInfo) error {
+	hasAddresses, err := st.subnetHasAddresses(ctx, tx, existing.ID.String())
+	if err != nil {
+		return errors.Capture(err)
+	}
+	if hasAddresses {
+		return nil
+	}
+	return errors.Capture(st.deleteSubnet(ctx, tx, existing.ID.String()))
+}
+
+func (st *State) subnetHasAddresses(
+	ctx context.Context,
+	tx *sqlair.TX,
+	subnetUUID string,
+) (bool, error) {
+	type countResult struct {
+		Count int `db:"count"`
+	}
+
+	stmt, err := st.Prepare(`
+SELECT COUNT(*) AS &countResult.count
+FROM   ip_address AS a
+WHERE  a.subnet_uuid = $subnet.uuid`, countResult{}, subnet{})
+	if err != nil {
+		return false, errors.Capture(err)
+	}
+
+	var result countResult
+	if err := tx.Query(ctx, stmt, subnet{UUID: subnetUUID}).Get(&result); err != nil {
+		return false, errors.Capture(err)
+	}
+	return result.Count > 0, nil
+}
+
+// deleteSubnet removes a subnet and its associations without removing the
+// parent provider network, which may be shared with other subnets.
+func (st *State) deleteSubnet(ctx context.Context, tx *sqlair.TX, uuid string) error {
+	sub := subnet{UUID: uuid}
+	deleteProviderSubnetStmt, err := st.Prepare(`
+DELETE FROM provider_subnet AS ps
+WHERE  ps.subnet_uuid = $subnet.uuid`, sub)
+	if err != nil {
+		return errors.Capture(err)
+	}
+	deleteProviderNetworkSubnetStmt, err := st.Prepare(`
+DELETE FROM provider_network_subnet AS pns
+WHERE  pns.subnet_uuid = $subnet.uuid`, sub)
+	if err != nil {
+		return errors.Capture(err)
+	}
+	deleteAvailabilityZoneSubnetStmt, err := st.Prepare(`
+DELETE FROM availability_zone_subnet AS azs
+WHERE  azs.subnet_uuid = $subnet.uuid`, sub)
+	if err != nil {
+		return errors.Capture(err)
+	}
+	deleteSubnetStmt, err := st.Prepare(`
+DELETE FROM subnet AS s
+WHERE  s.uuid = $subnet.uuid`, sub)
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	for _, stmt := range []*sqlair.Statement{
+		deleteProviderSubnetStmt,
+		deleteProviderNetworkSubnetStmt,
+		deleteAvailabilityZoneSubnetStmt,
+		deleteSubnetStmt,
+	} {
+		if err := tx.Query(ctx, stmt, sub).Run(); err != nil {
+			return errors.Capture(err)
+		}
+	}
+	return nil
 }
 
 // NamespaceForWatchSubnet returns the namespace identifier used for

@@ -408,21 +408,59 @@ func (s *stateSuite) TestUpsertSubnetsSameCIDRDifferentProviderNetworks(c *tc.C)
 	c.Check(subnets, tc.HasLen, 2)
 }
 
-func (s *stateSuite) TestUpsertSubnetsConflictingProviderIDs(c *tc.C) {
+func (s *stateSuite) TestUpsertSubnetsReplacesUnusedProviderSubnet(c *tc.C) {
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
 
-	existing := newTestSubnetInfo(c, "10.60.0.0/24", "provider-a", "network-a")
-	err := st.UpsertSubnets(c.Context(), []network.SubnetInfo{existing})
-	c.Assert(err, tc.ErrorIsNil)
+	spaceUUID := networktesting.GenSpaceUUID(c)
+	c.Assert(st.AddSpace(c.Context(), spaceUUID, "custom-space", "provider-space-id", nil), tc.ErrorIsNil)
 
-	conflicting := newTestSubnetInfo(c, existing.CIDR, "provider-b", existing.ProviderNetworkId)
-	err = st.UpsertSubnets(c.Context(), []network.SubnetInfo{conflicting})
-	c.Assert(err, tc.ErrorIs, coreerrors.AlreadyExists)
-	c.Check(err, tc.ErrorMatches, `provider id "provider-b" does not match existing provider id "provider-a" for CIDR "10.60.0.0/24"`)
+	existing := newTestSubnetInfo(c, "10.60.0.0/24", "provider-a", "network-a")
+	existing.SpaceID = spaceUUID
+	c.Assert(st.UpsertSubnets(c.Context(), []network.SubnetInfo{existing}), tc.ErrorIsNil)
+
+	replacement := newTestSubnetInfo(c, existing.CIDR, "provider-b", existing.ProviderNetworkId)
+	replacement.SpaceID = ""
+	c.Assert(st.UpsertSubnets(c.Context(), []network.SubnetInfo{replacement}), tc.ErrorIsNil)
+
+	_, err := st.GetSubnet(c.Context(), existing.ID.String())
+	c.Assert(err, tc.ErrorIs, networkerrors.SubnetNotFound)
+	persisted, err := st.GetSubnet(c.Context(), replacement.ID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(persisted.ProviderId, tc.Equals, replacement.ProviderId)
+	c.Check(persisted.ProviderNetworkId, tc.Equals, replacement.ProviderNetworkId)
+	c.Check(persisted.SpaceID, tc.Equals, spaceUUID)
 
 	subnets, err := st.GetAllSubnets(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(subnets, tc.HasLen, 1)
+}
+
+func (s *stateSuite) TestUpsertSubnetsRetainsPinnedProviderSubnet(c *tc.C) {
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+
+	existing := newTestSubnetInfo(c, "10.61.0.0/24", "provider-a", "network-a")
+	c.Assert(st.UpsertSubnets(c.Context(), []network.SubnetInfo{existing}), tc.ErrorIsNil)
+	s.addIPAddressToSubnet(c, existing.ID.String(), "10.61.0.10/24")
+
+	replacement := newTestSubnetInfo(c, existing.CIDR, "provider-b", existing.ProviderNetworkId)
+	replacement.SpaceID = ""
+	c.Assert(st.UpsertSubnets(c.Context(), []network.SubnetInfo{replacement}), tc.ErrorIsNil)
+
+	_, err := st.GetSubnet(c.Context(), existing.ID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	_, err = st.GetSubnet(c.Context(), replacement.ID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	subnets, err := st.GetAllSubnets(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(subnets, tc.HasLen, 2)
+
+	var subnetUUID string
+	err = s.DB().QueryRow(
+		"SELECT subnet_uuid FROM ip_address WHERE subnet_uuid = ?",
+		existing.ID.String(),
+	).Scan(&subnetUUID)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(subnetUUID, tc.Equals, existing.ID.String())
 }
 
 func (s *stateSuite) TestUpsertSubnetsAmbiguousCIDR(c *tc.C) {
@@ -1094,6 +1132,39 @@ func (s *stateSuite) TestCannotAddEmptyProviderSubnet(c *tc.C) {
 
 	// Assert
 	c.Assert(err, tc.ErrorMatches, "CHECK constraint failed: chk_provider_id_empty")
+}
+
+func (s *stateSuite) addIPAddressToSubnet(c *tc.C, subnetUUID, addressValue string) {
+	netNodeUUID := newSubnetIDForTest(c).String()
+	deviceUUID := newSubnetIDForTest(c).String()
+	addressUUID := newSubnetIDForTest(c).String()
+
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", netNodeUUID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO link_layer_device (
+	uuid, net_node_uuid, name, mtu, mac_address, device_type_id,
+	virtual_port_type_id, is_auto_start, is_enabled, is_default_gateway,
+	gateway_address, vlan_tag
+)
+VALUES (?, ?, 'eth0', 1500, '00:16:3e:00:00:01',
+	(SELECT id FROM link_layer_device_type WHERE name = 'ethernet'),
+	(SELECT id FROM virtual_port_type WHERE name = ''),
+	true, true, false, NULL, 0)`, deviceUUID, netNodeUUID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `
+INSERT INTO ip_address (
+	uuid, device_uuid, address_value, net_node_uuid, subnet_uuid, type_id,
+	config_type_id, origin_id, scope_id, is_secondary, is_shadow
+)
+VALUES (?, ?, ?, ?, ?, 0, 4, 1, 0, false, false)`,
+			addressUUID, deviceUUID, addressValue, netNodeUUID, subnetUUID)
+		return err
+	})
+	c.Assert(err, tc.ErrorIsNil)
 }
 
 func newTestSubnetInfo(
