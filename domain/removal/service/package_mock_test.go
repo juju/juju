@@ -345,7 +345,7 @@ type MockModelDBStateMockRecorder struct {
 	getVolumeStatusExpects                                  []*gomock.Call2_2[context.Context, string, int, error]
 	isApplicationK8sResourcesManagedExpects                 []*gomock.Call2_2[context.Context, string, bool, error]
 	isControllerModelExpects                                []*gomock.Call2_2[context.Context, string, bool, error]
-	isUnitDyingAndInErrorExpects                            []*gomock.Call2_2[context.Context, string, bool, error]
+	isUnitNotAliveAndInErrorExpects                         []*gomock.Call2_2[context.Context, string, bool, error]
 	leaveScopeExpects                                       []*gomock.Call2_1[context.Context, string, error]
 	machineExistsExpects                                    []*gomock.Call2_2[context.Context, string, bool, error]
 	machineScheduleRemovalExpects                           []*gomock.Call5_1[context.Context, string, string, bool, time.Time, error]
@@ -1800,23 +1800,23 @@ func (mr *MockModelDBStateMockRecorder) IsControllerModel(ctx, modelUUID any) *M
 // MockModelDBStateIsControllerModelCall is the typed call wrapper for IsControllerModel.
 type MockModelDBStateIsControllerModelCall = gomock.Call2_2[context.Context, string, bool, error]
 
-// IsUnitDyingAndInError mocks base method.
-func (m *MockModelDBState) IsUnitDyingAndInError(ctx context.Context, unitName string) (bool, error) {
+// IsUnitNotAliveAndInError mocks base method.
+func (m *MockModelDBState) IsUnitNotAliveAndInError(ctx context.Context, unitName string) (bool, error) {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch2_2(&m.recorder.isUnitDyingAndInErrorExpects, m.ctrl, m, "IsUnitDyingAndInError", ctx, unitName)
+	return gomock.Dispatch2_2(&m.recorder.isUnitNotAliveAndInErrorExpects, m.ctrl, m, "IsUnitNotAliveAndInError", ctx, unitName)
 }
 
-// IsUnitDyingAndInError indicates an expected call of IsUnitDyingAndInError.
-func (mr *MockModelDBStateMockRecorder) IsUnitDyingAndInError(ctx, unitName any) *MockModelDBStateIsUnitDyingAndInErrorCall {
+// IsUnitNotAliveAndInError indicates an expected call of IsUnitNotAliveAndInError.
+func (mr *MockModelDBStateMockRecorder) IsUnitNotAliveAndInError(ctx, unitName any) *MockModelDBStateIsUnitNotAliveAndInErrorCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, string, bool, error](mr.mock.ctrl.T, mr.mock, "IsUnitDyingAndInError", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(unitName))
-	mr.isUnitDyingAndInErrorExpects = append(mr.isUnitDyingAndInErrorExpects, call)
+	call := gomock.NewCall2_2[context.Context, string, bool, error](mr.mock.ctrl.T, mr.mock, "IsUnitNotAliveAndInError", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(unitName))
+	mr.isUnitNotAliveAndInErrorExpects = append(mr.isUnitNotAliveAndInErrorExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
-// MockModelDBStateIsUnitDyingAndInErrorCall is the typed call wrapper for IsUnitDyingAndInError.
-type MockModelDBStateIsUnitDyingAndInErrorCall = gomock.Call2_2[context.Context, string, bool, error]
+// MockModelDBStateIsUnitNotAliveAndInErrorCall is the typed call wrapper for IsUnitNotAliveAndInError.
+type MockModelDBStateIsUnitNotAliveAndInErrorCall = gomock.Call2_2[context.Context, string, bool, error]
 
 // LeaveScope mocks base method.
 func (m *MockModelDBState) LeaveScope(ctx context.Context, relationUnitUUID string) error {

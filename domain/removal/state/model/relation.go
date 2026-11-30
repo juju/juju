@@ -561,10 +561,10 @@ WHERE  unit_uuid = $entityUUID.uuid
 	return nil
 }
 
-// IsUnitDyingAndInError returns true if the unit with the input name is dying
+// IsUnitNotAliveAndInError returns true if the unit with the input name is dying
 // or dead, and its workload status is error. A blocked workload status is not
 // enough: the unit agent can still run hooks, which may rely on the relation.
-func (st *State) IsUnitDyingAndInError(ctx context.Context, name string) (bool, error) {
+func (st *State) IsUnitNotAliveAndInError(ctx context.Context, name string) (bool, error) {
 	db, err := st.DB(ctx)
 	if err != nil {
 		return false, errors.Capture(err)

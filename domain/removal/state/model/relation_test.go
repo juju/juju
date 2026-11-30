@@ -713,7 +713,7 @@ func (s *relationSuite) TestLeaveScopeRelationUnitNotFound(c *tc.C) {
 	c.Check(err, tc.ErrorIs, relationerrors.RelationUnitNotFound)
 }
 
-func (s *relationSuite) TestIsUnitDyingAndInError(c *tc.C) {
+func (s *relationSuite) TestIsUnitNotAliveAndInError(c *tc.C) {
 	svc := s.setupApplicationService(c)
 	appUUID := s.createIAASApplication(c, svc, "some-app", applicationservice.AddIAASUnitArg{})
 
@@ -728,7 +728,7 @@ func (s *relationSuite) TestIsUnitDyingAndInError(c *tc.C) {
 
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
 
-	inError, err := st.IsUnitDyingAndInError(c.Context(), unitName)
+	inError, err := st.IsUnitNotAliveAndInError(c.Context(), unitName)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(inError, tc.Equals, false)
 
@@ -740,7 +740,7 @@ func (s *relationSuite) TestIsUnitDyingAndInError(c *tc.C) {
 		_, err = s.DB().Exec("UPDATE unit_workload_status SET status_id = ? WHERE unit_uuid = ?", status, unitUUID.String())
 		c.Assert(err, tc.ErrorIsNil)
 
-		inError, err = st.IsUnitDyingAndInError(c.Context(), unitName)
+		inError, err = st.IsUnitNotAliveAndInError(c.Context(), unitName)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(inError, tc.Equals, false)
 	}
@@ -749,17 +749,24 @@ func (s *relationSuite) TestIsUnitDyingAndInError(c *tc.C) {
 	s.advanceUnitLife(c, unitUUID, life.Dying)
 
 	// A blocked unit can still run hooks, so it must not be auto-departed.
-	for status, expected := range map[int]bool{blockedStatus: false, errorStatus: true} {
-		_, err = s.DB().Exec("UPDATE unit_workload_status SET status_id = ? WHERE unit_uuid = ?", status, unitUUID.String())
+	tests := []struct {
+		status   int
+		expected bool
+	}{
+		{status: blockedStatus, expected: false},
+		{status: errorStatus, expected: true},
+	}
+	for _, test := range tests {
+		_, err = s.DB().Exec("UPDATE unit_workload_status SET status_id = ? WHERE unit_uuid = ?", test.status, unitUUID.String())
 		c.Assert(err, tc.ErrorIsNil)
 
-		inError, err = st.IsUnitDyingAndInError(c.Context(), unitName)
+		inError, err = st.IsUnitNotAliveAndInError(c.Context(), unitName)
 		c.Assert(err, tc.ErrorIsNil)
-		c.Check(inError, tc.Equals, expected)
+		c.Check(inError, tc.Equals, test.expected)
 	}
 }
 
-func (s *relationSuite) TestIsUnitDyingAndInErrorDead(c *tc.C) {
+func (s *relationSuite) TestIsUnitNotAliveAndInErrorDead(c *tc.C) {
 	svc := s.setupApplicationService(c)
 	appUUID := s.createIAASApplication(c, svc, "some-app", applicationservice.AddIAASUnitArg{})
 
@@ -774,20 +781,27 @@ func (s *relationSuite) TestIsUnitDyingAndInErrorDead(c *tc.C) {
 
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
 
-	// Now check with the life set to dying.
+	// Now check with the life set to dead.
 	s.advanceUnitLife(c, unitUUID, life.Dead)
 
 	const (
 		blockedStatus = 4
 		errorStatus   = 7
 	)
-	for status, expected := range map[int]bool{blockedStatus: false, errorStatus: true} {
-		_, err = s.DB().Exec("UPDATE unit_workload_status SET status_id = ? WHERE unit_uuid = ?", status, unitUUID.String())
+	tests := []struct {
+		status   int
+		expected bool
+	}{
+		{status: blockedStatus, expected: false},
+		{status: errorStatus, expected: true},
+	}
+	for _, test := range tests {
+		_, err = s.DB().Exec("UPDATE unit_workload_status SET status_id = ? WHERE unit_uuid = ?", test.status, unitUUID.String())
 		c.Assert(err, tc.ErrorIsNil)
 
-		inError, err := st.IsUnitDyingAndInError(c.Context(), unitName)
+		inError, err := st.IsUnitNotAliveAndInError(c.Context(), unitName)
 		c.Assert(err, tc.ErrorIsNil)
-		c.Check(inError, tc.Equals, expected)
+		c.Check(inError, tc.Equals, test.expected)
 	}
 }
 
