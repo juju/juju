@@ -24,6 +24,25 @@ var _ Deltas = deltas{}
 // 4.0.12 -> 4.1.0 transform.
 func NewDeltas() Deltas { return deltas{} }
 
+// CharmMetadata copies all v4_0_12 fields and defaults Unitless to false.
+// Charms exported from 4.0.12 do not require a unitless environment.
+func (d deltas) CharmMetadata(_ context.Context, src []v4_0_12.CharmMetadata, _ *v4_0_12.ModelExport) ([]v4_1_0.CharmMetadata, error) {
+	result := make([]v4_1_0.CharmMetadata, len(src))
+	for i, metadata := range src {
+		result[i] = v4_1_0.CharmMetadata{
+			CharmUUID:      metadata.CharmUUID,
+			Name:           metadata.Name,
+			Description:    metadata.Description,
+			Summary:        metadata.Summary,
+			Subordinate:    metadata.Subordinate,
+			MinJujuVersion: metadata.MinJujuVersion,
+			RunAsID:        metadata.RunAsID,
+			Assumes:        metadata.Assumes,
+		}
+	}
+	return result, nil
+}
+
 // Offer copies all v4_0_12 fields and leaves Description nil. Offers exported
 // from a 4.0.12 model carry no offer description; on import the offer falls
 // back to the charm metadata description.
@@ -523,5 +542,69 @@ func (d deltas) Unit(_ context.Context, src []v4_0_12.Unit, _ *v4_0_12.ModelExpo
 // CharmScriptlet returns no rows for 4.0.12 payloads. This is a new feature
 // in this release, so there are no rows to transform from 4.0.12.
 func (d deltas) CharmScriptlet(ctx context.Context, src *v4_0_12.ModelExport) ([]v4_1_0.CharmScriptlet, error) {
+	return nil, nil
+}
+
+// GenerationTrackingMode synthesises the static lookup table introduced
+// by the generation feature, which did not exist in 4.0.12. The table is
+// schema-owned data, so it is produced unconditionally.
+func (d deltas) GenerationTrackingMode(_ context.Context, _ *v4_0_12.ModelExport) ([]v4_1_0.GenerationTrackingMode, error) {
+	unit, application := int64(0), int64(1)
+	return []v4_1_0.GenerationTrackingMode{
+		{ID: &unit, Name: "unit"},
+		{ID: &application, Name: "application"},
+	}, nil
+}
+
+// Generation returns no rows for 4.0.12 payloads. The generation feature
+// did not exist in 4.0.12, so there is no data to transform.
+func (d deltas) Generation(_ context.Context, _ *v4_0_12.ModelExport) ([]v4_1_0.Generation, error) {
+	return nil, nil
+}
+
+// GenerationApplication returns no rows for 4.0.12 payloads. The
+// generation feature did not exist in 4.0.12, so there is no data to
+// transform.
+func (d deltas) GenerationApplication(_ context.Context, _ *v4_0_12.ModelExport) ([]v4_1_0.GenerationApplication, error) {
+	return nil, nil
+}
+
+// GenerationUnit returns no rows for 4.0.12 payloads. The generation
+// feature did not exist in 4.0.12, so there is no data to transform.
+func (d deltas) GenerationUnit(_ context.Context, _ *v4_0_12.ModelExport) ([]v4_1_0.GenerationUnit, error) {
+	return nil, nil
+}
+
+// CommittedGeneration returns no rows for 4.0.12 payloads. The generation
+// feature did not exist in 4.0.12, so there is no data to transform.
+func (d deltas) CommittedGeneration(_ context.Context, _ *v4_0_12.ModelExport) ([]v4_1_0.CommittedGeneration, error) {
+	return nil, nil
+}
+
+// CommittedGenerationApplication returns no rows for 4.0.12 payloads. The
+// generation feature did not exist in 4.0.12, so there is no data to
+// transform.
+func (d deltas) CommittedGenerationApplication(_ context.Context, _ *v4_0_12.ModelExport) ([]v4_1_0.CommittedGenerationApplication, error) {
+	return nil, nil
+}
+
+// CommittedGenerationCharm returns no rows for 4.0.12 payloads. The
+// generation feature did not exist in 4.0.12, so there is no data to
+// transform.
+func (d deltas) CommittedGenerationCharm(_ context.Context, _ *v4_0_12.ModelExport) ([]v4_1_0.CommittedGenerationCharm, error) {
+	return nil, nil
+}
+
+// CommittedGenerationConfig returns no rows for 4.0.12 payloads. The
+// generation feature did not exist in 4.0.12, so there is no data to
+// transform.
+func (d deltas) CommittedGenerationConfig(_ context.Context, _ *v4_0_12.ModelExport) ([]v4_1_0.CommittedGenerationConfig, error) {
+	return nil, nil
+}
+
+// CommittedGenerationResource returns no rows for 4.0.12 payloads. The
+// generation feature did not exist in 4.0.12, so there is no data to
+// transform.
+func (d deltas) CommittedGenerationResource(_ context.Context, _ *v4_0_12.ModelExport) ([]v4_1_0.CommittedGenerationResource, error) {
 	return nil, nil
 }
