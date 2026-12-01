@@ -424,6 +424,8 @@ ORDER BY key ASC
 	return settings, nil
 }
 
+// hashSettings hashes the settings. The slice MUST be ordered by key in
+// ascending order to produce a stable hash.
 func hashSettings(settings []relationSetting) (string, error) {
 	h := sha256.New()
 
