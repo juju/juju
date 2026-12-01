@@ -40,6 +40,7 @@ import (
 	k8sannotations "github.com/juju/juju/core/annotations"
 	corearch "github.com/juju/juju/core/arch"
 	"github.com/juju/juju/core/paths"
+	"github.com/juju/juju/core/semversion"
 	"github.com/juju/juju/core/version"
 	"github.com/juju/juju/core/watcher"
 	"github.com/juju/juju/domain/deployment/charm"
@@ -993,8 +994,30 @@ func (c *controllerStack) ensureControllerConfigmapAgentConf(ctx context.Context
 	cm.Data[constants.ControllerAgentConfigFilename] = string(agentConfigFileContent)
 	cm.Data[constants.ControllerUnitAgentConfigFilename] = string(unitAgentConfigFileContent)
 	cm.Data[constants.ControllerNonceConfigMapKey(0)] = c.nonce
-	if c.pcfg.Bootstrap.RecoveryParams != "" {
-		cm.Data["recovery-params"] = c.pcfg.Bootstrap.RecoveryParams
+	if c.pcfg.Bootstrap.RecoveryMode {
+		if c.pcfg.Bootstrap.RecoveryArchivePath == "" {
+			return errors.NotValidf("recovery mode without recovery archive path")
+		}
+		if c.pcfg.Bootstrap.RecoveryArchiveSHA256 == "" {
+			return errors.NotValidf("recovery mode without recovery archive checksum")
+		}
+		if c.pcfg.Bootstrap.AgentVersion == semversion.Zero {
+			return errors.NotValidf("recovery mode without agent version")
+		}
+		machineName := c.pcfg.ControllerId
+		if machineName == "" {
+			machineName = agent.BootstrapControllerId
+		}
+		paramsData, err := (internalrecovery.Params{
+			ArchivePath:  path.Join(c.pcfg.DataDir, internalrecovery.ArchiveFile),
+			SHA256:       c.pcfg.Bootstrap.RecoveryArchiveSHA256,
+			AgentVersion: c.pcfg.Bootstrap.AgentVersion,
+			MachineName:  machineName,
+		}).MarshalWithoutNode()
+		if err != nil {
+			return errors.Annotate(err, "marshalling recovery params")
+		}
+		cm.Data["recovery-params"] = string(paramsData)
 	}
 
 	logger.Tracef(context.TODO(), "ensuring agent.conf configmap %q", cm.Name)
@@ -1604,7 +1627,7 @@ func (c *controllerStack) buildContainerSpecForController() (*core.PodSpec, erro
 	agentConfigPath := path.Join("$JUJU_DATA_DIR", agentConfigRelativePath)
 	var bootstrapSetup string
 	if c.pcfg.Bootstrap.RecoveryMode {
-		bootstrapSetup = recoveryPodSetup(bootstrapStateCmd)
+		bootstrapSetup = recoveryPodSetup(agentConfigPath, bootstrapStateCmd)
 	} else if isLocalControllerCharmPath(c.pcfg.Bootstrap.ControllerCharmPath) {
 		charmArchivePath := path.Join("$JUJU_DATA_DIR", "charms", environsbootstrap.ControllerCharmArchive)
 		bootstrapSetup = fmt.Sprintf(
@@ -1731,10 +1754,11 @@ if [ "${controller_id}" = "0" ]; then
         cp "%s/%s" "${controller_template}"
         chmod 600 "${controller_template}"
     fi
-    if [ -e "%s/recovery-params" ]; then
-        mkdir -p "%s/recovery"
-        cp "%s/recovery-params" "%s/recovery/params"
-        chmod 600 "%s/recovery/params"
+    recovery_params="%s/%s"
+    if [ -e "%s/recovery-params" ] && [ ! -e "${controller_dir}/%s" ] && [ ! -e "${recovery_params}" ]; then
+        mkdir -p "%s"
+        cp "%s/recovery-params" "${recovery_params}"
+        chmod 600 "${recovery_params}"
     fi
 fi
 seed_nonce="%s-${controller_id}"
@@ -1753,11 +1777,12 @@ fi
 			constants.TemplateFileNameAgentConf,
 			controllerConfigSeedDir,
 			constants.ControllerAgentConfigFilename,
+			c.pcfg.DataDir,
+			internalrecovery.ParamsFile,
 			controllerConfigSeedDir,
-			c.pcfg.DataDir,
+			agentconstants.AgentConfigFilename,
+			path.Join(c.pcfg.DataDir, path.Dir(internalrecovery.ParamsFile)),
 			controllerConfigSeedDir,
-			c.pcfg.DataDir,
-			c.pcfg.DataDir,
 			controllerConfigSeedDir+"/"+constants.ControllerNonceFilename,
 			constants.ControllerNonceFilePath,
 		)},

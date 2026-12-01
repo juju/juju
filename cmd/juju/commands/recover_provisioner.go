@@ -169,6 +169,7 @@ func provisionK8sRecovery(
 	params.DialOpts.Timeout = recoveryAllocationTimeout
 	params.ArchivePath = archivePath
 	params.ArchiveSHA256 = info.Checksum
+	params.SystemIdentity = info.SystemIdentity
 
 	namespace, err := bootstrap.RecoverK8s(allocation.ctx, allocation.environ, params)
 	if err != nil {

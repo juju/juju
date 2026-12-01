@@ -831,6 +831,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetes(c *tc.C) {
 	c.Assert(os.WriteFile(archivePath, archive, 0o600), tc.ErrorIsNil)
 	info := validKubernetesArchiveInfo(storagePools)
 	info.Checksum = checksum
+	info.SystemIdentity = "source-system-identity"
 
 	err := provisionRecovery(cmdtesting.Context(c), store, archivePath, info)
 	c.Assert(err, tc.ErrorMatches,
@@ -859,14 +860,14 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetes(c *tc.C) {
 	c.Check(agentVersion, tc.Equals, info.AgentVersion)
 
 	c.Assert(broker.podConfig, tc.NotNil)
+	c.Check(broker.podConfig.Bootstrap.StateInitializationParams.AgentVersion, tc.Equals, info.AgentVersion)
 	c.Check(broker.podConfig.Bootstrap.StateInitializationParams.RecoveryMode, tc.IsTrue)
+	c.Check(broker.podConfig.Bootstrap.ControllerAgentInfo.SystemIdentity, tc.Equals, "source-system-identity")
 	c.Check(broker.podConfig.JujuVersion, tc.Equals, info.AgentVersion)
 	c.Check(broker.podConfig.Bootstrap.ControllerCloudCredentialName, tc.Equals, "k8s-cred")
 	c.Check(broker.podConfig.Bootstrap.Timeout, tc.Equals, recoveryAllocationTimeout)
 	c.Check(broker.podConfig.Bootstrap.RecoveryArchivePath, tc.Equals, archivePath)
 	c.Check(broker.podConfig.Bootstrap.RecoveryArchiveSHA256, tc.Equals, checksum)
-	c.Check(broker.podConfig.Bootstrap.RecoveryParams, tc.Contains,
-		"archive-path: /var/lib/juju/recovery/archive.tar.gz")
 }
 
 // TestProvisionRecoveryKubernetesReportsNamespaceOnCancellation checks that

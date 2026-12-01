@@ -64,6 +64,9 @@ type ControllerStackerForTest interface {
 	UploadLocalControllerCharmWithRetry(context.Context, string) error
 	UploadRecoveryArchive(context.Context, string) error
 	UploadRecoveryArchiveWithRetry(context.Context, string) error
+	EnsureControllerConfigmapBootstrapParams(context.Context) error
+	EnsureControllerConfigmapAgentConf(context.Context) error
+	CreateControllerStatefulset(context.Context) error
 	ControllerExecClient() (k8sexec.Executor, error)
 	SetControllerExecClientFactory(func() (k8sexec.Executor, error))
 }
@@ -128,6 +131,18 @@ func (cs *controllerStack) UploadRecoveryArchive(ctx context.Context, podName st
 
 func (cs *controllerStack) UploadRecoveryArchiveWithRetry(ctx context.Context, podName string) error {
 	return cs.uploadRecoveryArchiveWithRetry(ctx, podName)
+}
+
+func (cs *controllerStack) EnsureControllerConfigmapBootstrapParams(ctx context.Context) error {
+	return cs.ensureControllerConfigmapBootstrapParams(ctx)
+}
+
+func (cs *controllerStack) EnsureControllerConfigmapAgentConf(ctx context.Context) error {
+	return cs.ensureControllerConfigmapAgentConf(ctx)
+}
+
+func (cs *controllerStack) CreateControllerStatefulset(ctx context.Context) error {
+	return cs.createControllerStatefulset(ctx)
 }
 
 func (cs *controllerStack) ControllerExecClient() (k8sexec.Executor, error) {
