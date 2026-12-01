@@ -67,22 +67,15 @@ func NewK8sDeployer(config K8sDeployerConfig) (*K8sDeployer, error) {
 		return nil, errors.Capture(err)
 	}
 	// Kubernetes controllers resolve their charm from the
-	// juju-controller-k8s package. juju-controller is the machine
-	// package; its charm manages machine runtime paths and cannot run
-	// on Kubernetes, so a misdirected bootstrap fails actionably here
-	// rather than in the charm itself.
-	switch name := config.ControllerCharmName; name {
-	case "":
-		config.ControllerCharmName = bootstrap.ControllerCharmNameK8s
-	case bootstrap.ControllerCharmName:
-		return nil, errors.Errorf(
-			"%q is the machine controller charm package; use %q or omit --controller-charm-path",
-			name, bootstrap.ControllerCharmNameK8s,
-		).Add(coreerrors.NotValid)
+	// juju-controller-k8s package; a misdirected bootstrap naming the
+	// machine package fails actionably here rather than in the charm
+	// itself.
+	if err := validateControllerCharmPath(config.ControllerCharmPath, true); err != nil {
+		return nil, errors.Capture(err)
 	}
 
 	return &K8sDeployer{
-		baseDeployer:       makeBaseDeployer(config.BaseDeployerConfig),
+		baseDeployer:       makeBaseDeployer(config.BaseDeployerConfig, bootstrap.ControllerCharmNameK8s),
 		applicationService: config.ApplicationService,
 		serviceManager:     config.ServiceManager,
 		unitPassword:       config.UnitPassword,
@@ -127,10 +120,12 @@ func (d *K8sDeployer) EnsureControllerApplication(ctx context.Context, info Depl
 		origin,
 		applicationservice.AddApplicationArgs{
 			// The charm reference name is the Charmhub package name
-			// selected by the bootstrap topology; it identifies the
-			// charm the application is deployed from, and is what
-			// status reports as the charm name.
-			ReferenceName:        d.controllerCharmName,
+			// resolved by the deployer, taken from the deployed charm's
+			// URL rather than the raw bootstrap override, so decorated
+			// references such as "ch:juju-controller-obscura" are
+			// recorded by package name. It is also what status reports
+			// as the charm name.
+			ReferenceName:        info.URL.Name,
 			CharmStoragePath:     info.ArchivePath,
 			CharmObjectStoreUUID: info.ObjectStoreUUID,
 			DownloadInfo:         downloadInfo,

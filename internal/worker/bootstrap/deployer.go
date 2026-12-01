@@ -58,7 +58,7 @@ type ControllerCharmDeployerConfig struct {
 	DataDir                     string
 	BootstrapAddresses          network.ProviderAddresses
 	BootstrapMachineConstraints constraints.Value
-	ControllerCharmName         string
+	ControllerCharmPath         string
 	ControllerCharmChannel      charm.Channel
 	CharmhubHTTPClient          HTTPClient
 	UnitPassword                string
@@ -152,7 +152,7 @@ func makeBaseDeployerConfig(cfg ControllerCharmDeployerConfig) bootstrap.BaseDep
 		ControllerConfig:     cfg.ControllerConfig,
 		Channel:              cfg.ControllerCharmChannel,
 		CharmhubHTTPClient:   cfg.CharmhubHTTPClient,
-		ControllerCharmName:  cfg.ControllerCharmName,
+		ControllerCharmPath:  cfg.ControllerCharmPath,
 		NewCharmHubRepo: func(cfg repository.CharmHubRepositoryConfig) (corecharm.Repository, error) {
 			return repository.NewCharmHubRepository(cfg)
 		},

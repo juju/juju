@@ -60,46 +60,75 @@ func (s *deployerIAASSuite) TestControllerCharmBase(c *tc.C) {
 	c.Assert(base, tc.Equals, corebase.MakeDefaultBase("ubuntu", "22.04"))
 }
 
-func (s *deployerIAASSuite) TestControllerCharmNameDefault(c *tc.C) {
+func (s *deployerIAASSuite) TestControllerCharmPackageDefault(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	// Machine bootstraps resolve the controller charm from the
-	// juju-controller package unless a name is given explicitly.
+	// juju-controller package unless a Charmhub reference is given
+	// explicitly.
 	deployer := s.newDeployer(c)
-	c.Check(deployer.controllerCharmName, tc.Equals, bootstrap.ControllerCharmName)
+	c.Check(deployer.controllerCharmPackage(), tc.Equals, bootstrap.ControllerCharmName)
 }
 
-func (s *deployerIAASSuite) TestControllerCharmNameExplicit(c *tc.C) {
+func (s *deployerIAASSuite) TestControllerCharmPackageExplicit(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	cfg := s.newConfig(c)
-	cfg.ControllerCharmName = "juju-controller-obscura"
+	cfg.ControllerCharmPath = "juju-controller-obscura"
 
 	deployer, err := NewIAASDeployer(cfg)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(deployer.controllerCharmName, tc.Equals, "juju-controller-obscura")
+	c.Check(deployer.controllerCharmPackage(), tc.Equals, "juju-controller-obscura")
 }
 
-func (s *deployerIAASSuite) TestControllerCharmNameExplicitMachinePackage(c *tc.C) {
+func (s *deployerIAASSuite) TestControllerCharmPathLocalArchiveAccepted(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// A local archive is a trusted override: it is staged under the
+	// topology's package name without any package or metadata
+	// comparison.
+	cfg := s.newConfig(c)
+	cfg.ControllerCharmPath = "/tmp/juju-controller.charm"
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(deployer.controllerCharmPackage(), tc.Equals, bootstrap.ControllerCharmName)
+}
+
+func (s *deployerIAASSuite) TestControllerCharmPackageExplicitMachinePackage(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	// Explicitly naming this topology's own package is accepted, and
 	// the deployer resolves that package rather than any default.
 	cfg := s.newConfig(c)
-	cfg.ControllerCharmName = bootstrap.ControllerCharmName
+	cfg.ControllerCharmPath = bootstrap.ControllerCharmName
 
 	deployer, err := NewIAASDeployer(cfg)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(deployer.controllerCharmName, tc.Equals, bootstrap.ControllerCharmName)
+	c.Check(deployer.controllerCharmPackage(), tc.Equals, bootstrap.ControllerCharmName)
 }
 
-func (s *deployerIAASSuite) TestControllerCharmNameRejectsK8sPackage(c *tc.C) {
+func (s *deployerIAASSuite) TestControllerCharmPathRejectsK8sPackage(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	// Naming the Kubernetes controller charm package must fail actionably;
 	// its charm manages Kubernetes runtime paths and cannot run here.
 	cfg := s.newConfig(c)
-	cfg.ControllerCharmName = bootstrap.ControllerCharmNameK8s
+	cfg.ControllerCharmPath = bootstrap.ControllerCharmNameK8s
+
+	_, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+	c.Assert(err, tc.ErrorMatches, `.*"juju-controller-k8s" is the Kubernetes controller charm package; use "juju-controller" or omit --controller-charm-path`)
+}
+
+func (s *deployerIAASSuite) TestControllerCharmPathRejectsSchemaQualifiedK8sPackage(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// A schema-qualified reference to the Kubernetes controller charm
+	// package is rejected like its bare name; the deployer compares the
+	// parsed package name, not the raw value.
+	cfg := s.newConfig(c)
+	cfg.ControllerCharmPath = "ch:juju-controller-k8s"
 
 	_, err := NewIAASDeployer(cfg)
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
@@ -205,14 +234,15 @@ func (s *deployerIAASSuite) TestEnsureControllerApplicationCustomCharmName(c *tc
 
 	// A custom controller charm package name supplied by the bootstrap
 	// is recorded as the charm reference name; a regression re-deriving
-	// the name from the topology instead of the config fails here.
+	// the name from the topology constant instead of the deployed
+	// charm's URL fails here.
 	now := clock.WallClock.Now()
 	mockClock := NewMockClock(ctrl)
 	mockClock.EXPECT().Now().Return(now)
 
 	cfg := s.newConfig(c)
 	cfg.Clock = mockClock
-	cfg.ControllerCharmName = "juju-controller-obscura"
+	cfg.ControllerCharmPath = "juju-controller-obscura"
 
 	s.expectCreateControllerApplication("juju-controller-obscura", now)
 	s.expectControllerApplicationExposure()
@@ -232,6 +262,56 @@ func (s *deployerIAASSuite) TestEnsureControllerApplicationCustomCharmName(c *tc
 			Channel:      "22.04",
 		},
 	}
+	err = deployer.EnsureControllerApplication(c.Context(), DeployCharmInfo{
+		URL:    charm.MustParseURL("ch:juju-controller-obscura-1"),
+		Charm:  s.charm,
+		Origin: &origin,
+		DownloadInfo: &corecharm.DownloadInfo{
+			CharmhubIdentifier: "abcd",
+			DownloadURL:        "https://inferi.com",
+			DownloadSize:       42,
+		},
+		ArchivePath:     "path",
+		ObjectStoreUUID: "1234",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationSchemaQualifiedCharmName(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	// An explicit Charmhub reference carrying a schema is resolved by
+	// the deployer, and the application records the bare package name
+	// taken from the resolved charm URL. Deriving the reference name
+	// from the raw override instead would persist the schema prefix
+	// and fail reference-name validation at application creation.
+	now := clock.WallClock.Now()
+	mockClock := NewMockClock(ctrl)
+	mockClock.EXPECT().Now().Return(now)
+
+	cfg := s.newConfig(c)
+	cfg.Clock = mockClock
+	cfg.ControllerCharmPath = "ch:juju-controller-obscura"
+
+	origin := corecharm.Origin{
+		Source:   corecharm.CharmHub,
+		Type:     "charm",
+		Channel:  &charm.Channel{},
+		Revision: new(1),
+		Hash:     "sha-256",
+		Platform: corecharm.Platform{
+			Architecture: "arm64",
+			OS:           "ubuntu",
+			Channel:      "22.04",
+		},
+	}
+	s.expectCreateControllerApplication("juju-controller-obscura", now)
+	s.expectControllerApplicationExposure()
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+
 	err = deployer.EnsureControllerApplication(c.Context(), DeployCharmInfo{
 		URL:    charm.MustParseURL("ch:juju-controller-obscura-1"),
 		Charm:  s.charm,

@@ -21,6 +21,7 @@ import (
 	"github.com/juju/juju/domain/deployment/charm"
 	"github.com/juju/juju/domain/deployment/charm/charmdownloader"
 	"github.com/juju/juju/environs/bootstrap"
+	internalerrors "github.com/juju/juju/internal/errors"
 )
 
 type deployerSuite struct {
@@ -46,7 +47,7 @@ func (s *deployerSuite) TestCreateCharmSettingsSSHServerPort(c *tc.C) {
 
 	cfg := s.newConfig(c)
 	cfg.ControllerConfig[controller.SSHServerPort] = 17055
-	deployer := makeBaseDeployer(cfg)
+	deployer := makeBaseDeployer(cfg, bootstrap.ControllerCharmName)
 
 	settings, err := deployer.createCharmSettings(ch)
 	c.Assert(err, tc.ErrorIsNil)
@@ -61,7 +62,7 @@ func (s *deployerSuite) TestCreateCharmSettingsSSHServerPortNotInCharm(c *tc.C) 
 	// deploy, so it's left out.
 	cfg := s.newConfig(c)
 	cfg.ControllerConfig[controller.SSHServerPort] = 17055
-	deployer := makeBaseDeployer(cfg)
+	deployer := makeBaseDeployer(cfg, bootstrap.ControllerCharmName)
 
 	settings, err := deployer.createCharmSettings(s.charm)
 	c.Assert(err, tc.ErrorIsNil)
@@ -111,7 +112,7 @@ func (s *deployerSuite) TestControllerCharmArchWithDefaultArch(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	cfg := s.newConfig(c)
-	deployer := makeBaseDeployer(cfg)
+	deployer := makeBaseDeployer(cfg, bootstrap.ControllerCharmName)
 
 	arch := deployer.ControllerCharmArch()
 	c.Assert(arch, tc.Equals, "amd64")
@@ -124,7 +125,7 @@ func (s *deployerSuite) TestControllerCharmArch(c *tc.C) {
 	cfg.Constraints = constraints.Value{
 		Arch: new("arm64"),
 	}
-	deployer := makeBaseDeployer(cfg)
+	deployer := makeBaseDeployer(cfg, bootstrap.ControllerCharmName)
 
 	arch := deployer.ControllerCharmArch()
 	c.Assert(arch, tc.Equals, "arm64")
@@ -138,10 +139,27 @@ func (s *deployerSuite) TestDeployLocalCharmThatDoesNotExist(c *tc.C) {
 	// attempt the charmhub path.
 
 	cfg := s.newConfig(c)
-	deployer := makeBaseDeployer(cfg)
+	deployer := makeBaseDeployer(cfg, bootstrap.ControllerCharmName)
 
 	_, err := deployer.DeployLocalCharm(c.Context(), arch.DefaultArchitecture, corebase.MakeDefaultBase("ubuntu", "22.04"))
 	c.Assert(err, tc.ErrorIs, errors.NotFound)
+}
+
+func (s *deployerSuite) TestDeployLocalCharmMissingStagedArchiveFatalWhenRequested(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// When the bootstrap was given a local controller charm, a missing
+	// staged archive is a fatal input error. It must not be reported
+	// as the ordinary not-found condition that permits a Charmhub
+	// fallback, otherwise bootstrap would silently deploy a charm
+	// other than the one that was requested.
+	cfg := s.newConfig(c)
+	cfg.ControllerCharmPath = "/tmp/juju-controller.charm"
+	deployer := makeBaseDeployer(cfg, bootstrap.ControllerCharmName)
+
+	_, err := deployer.DeployLocalCharm(c.Context(), arch.DefaultArchitecture, corebase.MakeDefaultBase("ubuntu", "22.04"))
+	c.Assert(err, tc.ErrorMatches, `missing staged controller charm ".*": a local controller charm was requested, so bootstrap will not fall back to Charmhub`)
+	c.Check(internalerrors.Is(err, errors.NotFound), tc.IsFalse)
 }
 
 func (s *deployerSuite) TestDeployLocalCharm(c *tc.C) {
@@ -161,7 +179,7 @@ func (s *deployerSuite) TestDeployLocalCharm(c *tc.C) {
 		ObjectStoreUUID: "1234",
 	}, nil)
 
-	deployer := makeBaseDeployer(cfg)
+	deployer := makeBaseDeployer(cfg, bootstrap.ControllerCharmName)
 
 	info, err := deployer.DeployLocalCharm(c.Context(), "arm64", corebase.MakeDefaultBase("ubuntu", "22.04"))
 	c.Assert(err, tc.ErrorIsNil)
@@ -190,7 +208,7 @@ func (s *deployerSuite) TestDeployCharmhubCharm(c *tc.C) {
 
 	s.expectDownloadAndResolve(c, "juju-controller")
 
-	deployer := makeBaseDeployer(cfg)
+	deployer := makeBaseDeployer(cfg, bootstrap.ControllerCharmName)
 
 	info, err := deployer.DeployCharmhubCharm(c.Context(), "arm64", corebase.MakeDefaultBase("ubuntu", "22.04"))
 	c.Assert(err, tc.ErrorIsNil)
@@ -233,7 +251,7 @@ func (s *deployerSuite) TestDeployCharmhubCharmRetriesTransientDownloadError(c *
 	)
 	s.expectResolveControllerCharmDownload(c, downloadResult)
 
-	deployer := makeBaseDeployer(cfg)
+	deployer := makeBaseDeployer(cfg, bootstrap.ControllerCharmName)
 
 	info, err := deployer.DeployCharmhubCharm(c.Context(), "arm64", corebase.MakeDefaultBase("ubuntu", "22.04"))
 	c.Assert(err, tc.ErrorIsNil)
@@ -252,7 +270,7 @@ func (s *deployerSuite) TestDeployCharmhubCharmDoesNotRetryPermanentDownloadErro
 	s.charmDownloader.EXPECT().Download(gomock.Any(), downloadURL, "sha-256").
 		Return(nil, stderrors.New("invalid digest"))
 
-	deployer := makeBaseDeployer(cfg)
+	deployer := makeBaseDeployer(cfg, bootstrap.ControllerCharmName)
 
 	_, err := deployer.DeployCharmhubCharm(c.Context(), "arm64", corebase.MakeDefaultBase("ubuntu", "22.04"))
 	c.Assert(err, tc.ErrorMatches, `downloading "https://inferi.com": invalid digest`)
@@ -264,11 +282,11 @@ func (s *deployerSuite) TestDeployCharmhubCharmWithCustomName(c *tc.C) {
 	// Ensure we can deploy a charmhub charm with a custom name.
 
 	cfg := s.newConfig(c)
-	cfg.ControllerCharmName = "inferi"
+	cfg.ControllerCharmPath = "inferi"
 
 	s.expectDownloadAndResolve(c, "inferi")
 
-	deployer := makeBaseDeployer(cfg)
+	deployer := makeBaseDeployer(cfg, bootstrap.ControllerCharmName)
 
 	info, err := deployer.DeployCharmhubCharm(c.Context(), "arm64", corebase.MakeDefaultBase("ubuntu", "22.04"))
 	c.Assert(err, tc.ErrorIsNil)
@@ -296,7 +314,7 @@ func (s *deployerSuite) TestEnsureControllerApplicationPreservesExposure(c *tc.C
 	s.applicationService.EXPECT().IsApplicationExposed(gomock.Any(), bootstrap.ControllerApplicationName).Return(true, nil)
 	s.applicationService.EXPECT().MergeExposeSettings(gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
 
-	deployer := makeBaseDeployer(s.newConfig(c))
+	deployer := makeBaseDeployer(s.newConfig(c), bootstrap.ControllerCharmName)
 	err := deployer.ensureControllerApplicationExposed(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 }
@@ -307,7 +325,7 @@ func (s *deployerSuite) TestEnsureControllerApplicationExposureCheckFails(c *tc.
 	expectedErr := stderrors.New("cannot read controller exposure")
 	s.applicationService.EXPECT().IsApplicationExposed(gomock.Any(), bootstrap.ControllerApplicationName).Return(false, expectedErr)
 
-	deployer := makeBaseDeployer(s.newConfig(c))
+	deployer := makeBaseDeployer(s.newConfig(c), bootstrap.ControllerCharmName)
 	err := deployer.ensureControllerApplicationExposed(c.Context())
 	c.Assert(err, tc.ErrorIs, expectedErr)
 }

@@ -56,21 +56,13 @@ func NewIAASDeployer(config IAASDeployerConfig) (*IAASDeployer, error) {
 		return nil, errors.Capture(err)
 	}
 	// Machine controllers resolve their charm from the juju-controller
-	// package. juju-controller-k8s is the Kubernetes package; its charm
-	// manages Kubernetes runtime paths and cannot run on a machine, so a
-	// misdirected bootstrap fails actionably here rather than in the
-	// charm itself.
-	switch name := config.ControllerCharmName; name {
-	case "":
-		config.ControllerCharmName = bootstrap.ControllerCharmName
-	case bootstrap.ControllerCharmNameK8s:
-		return nil, errors.Errorf(
-			"%q is the Kubernetes controller charm package; use %q or omit --controller-charm-path",
-			name, bootstrap.ControllerCharmName,
-		).Add(coreerrors.NotValid)
+	// package; a misdirected bootstrap naming the Kubernetes package
+	// fails actionably here rather than in the charm itself.
+	if err := validateControllerCharmPath(config.ControllerCharmPath, false); err != nil {
+		return nil, errors.Capture(err)
 	}
 	return &IAASDeployer{
-		baseDeployer:       makeBaseDeployer(config.BaseDeployerConfig),
+		baseDeployer:       makeBaseDeployer(config.BaseDeployerConfig, bootstrap.ControllerCharmName),
 		applicationService: config.ApplicationService,
 		hostBaseFn:         config.HostBaseFn,
 	}, nil
@@ -112,10 +104,12 @@ func (d *IAASDeployer) EnsureControllerApplication(ctx context.Context, info Dep
 		origin,
 		applicationservice.AddApplicationArgs{
 			// The charm reference name is the Charmhub package name
-			// selected by the bootstrap topology; it identifies the
-			// charm the application is deployed from, and is what
-			// status reports as the charm name.
-			ReferenceName:        d.controllerCharmName,
+			// resolved by the deployer, taken from the deployed charm's
+			// URL rather than the raw bootstrap override, so decorated
+			// references such as "ch:juju-controller-obscura" are
+			// recorded by package name. It is also what status reports
+			// as the charm name.
+			ReferenceName:        info.URL.Name,
 			CharmStoragePath:     info.ArchivePath,
 			CharmObjectStoreUUID: info.ObjectStoreUUID,
 			DownloadInfo:         downloadInfo,

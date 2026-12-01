@@ -132,10 +132,13 @@ type BaseDeployerConfig struct {
 	NewCharmHubRepo      CharmHubRepoFunc
 	NewCharmDownloader   CharmDownloaderFunc
 	CharmhubHTTPClient   HTTPClient
-	ControllerCharmName  string
-	Channel              charm.Channel
-	Logger               logger.Logger
-	Clock                clock.Clock
+	// ControllerCharmPath is the raw --controller-charm-path value: a
+	// local archive path, an explicit Charmhub reference, or empty for
+	// the topology's default package. The deployer interprets it.
+	ControllerCharmPath string
+	Channel             charm.Channel
+	Logger              logger.Logger
+	Clock               clock.Clock
 }
 
 // Validate validates the configuration.
@@ -184,13 +187,17 @@ type baseDeployer struct {
 	newCharmHubRepo     CharmHubRepoFunc
 	charmhubHTTPClient  HTTPClient
 	charmDownloader     CharmDownloaderFunc
-	controllerCharmName string
+	controllerCharmPath string
+	defaultCharmPackage string
 	channel             charm.Channel
 	logger              logger.Logger
 	clock               clock.Clock
 }
 
-func makeBaseDeployer(config BaseDeployerConfig) baseDeployer {
+// makeBaseDeployer builds the shared deployer state. defaultCharmPackage
+// is the topology's default controller charm package, supplied by the
+// IAAS and Kubernetes deployer constructors.
+func makeBaseDeployer(config BaseDeployerConfig, defaultCharmPackage string) baseDeployer {
 	return baseDeployer{
 		dataDir:             config.DataDir,
 		applicationService:  config.ApplicationService,
@@ -202,11 +209,54 @@ func makeBaseDeployer(config BaseDeployerConfig) baseDeployer {
 		newCharmHubRepo:     config.NewCharmHubRepo,
 		charmhubHTTPClient:  config.CharmhubHTTPClient,
 		charmDownloader:     config.NewCharmDownloader,
-		controllerCharmName: config.ControllerCharmName,
+		controllerCharmPath: config.ControllerCharmPath,
+		defaultCharmPackage: defaultCharmPackage,
 		channel:             config.Channel,
 		logger:              config.Logger,
 		clock:               config.Clock,
 	}
+}
+
+// controllerCharmPackage returns the Charmhub package name that the
+// controller charm is resolved from: the explicit non-local reference
+// when the bootstrap supplied one, otherwise the topology's default
+// package.
+func (b *baseDeployer) controllerCharmPackage() string {
+	if path := b.controllerCharmPath; path != "" && !corecharm.IsLocalCharmPath(path) {
+		return path
+	}
+	return b.defaultCharmPackage
+}
+
+// validateControllerCharmPath rejects an explicit non-local Charmhub
+// reference that names the other topology's controller charm package,
+// whose charm manages the other platform's runtime paths and cannot run
+// here, so a misdirected bootstrap fails actionably rather than in the
+// charm itself.
+func validateControllerCharmPath(path string, isK8s bool) error {
+	wrongPackage, correctPackage := bootstrap.ControllerCharmNameK8s, bootstrap.ControllerCharmName
+	topology := "Kubernetes"
+	if isK8s {
+		wrongPackage, correctPackage = bootstrap.ControllerCharmName, bootstrap.ControllerCharmNameK8s
+		topology = "machine"
+	}
+
+	if path == "" || corecharm.IsLocalCharmPath(path) {
+		return nil
+	}
+	curl, err := charm.ParseURL(path)
+	if err != nil {
+		return errors.Errorf(
+			"controller charm path %q is not a valid charm reference: %w", path, err,
+		).Add(coreerrors.NotValid)
+	}
+	if curl.Name != wrongPackage {
+		return nil
+	}
+	return errors.Errorf(
+		"%q is the %s controller charm package; use %q or omit --controller-charm-path",
+		curl.Name, topology, correctPackage,
+	).Add(coreerrors.NotValid)
 }
 
 // ControllerCharmArch returns the architecture used for deploying the
@@ -225,6 +275,17 @@ func (b *baseDeployer) DeployLocalCharm(ctx context.Context, arch string, base c
 	path := filepath.Join(b.dataDir, "charms", bootstrap.ControllerCharmArchive)
 	info, err := os.Stat(path)
 	if os.IsNotExist(err) {
+		// When the bootstrap was given a local controller charm, a
+		// missing staged archive is a fatal input error. It must not be
+		// reported as the ordinary not-found condition that permits a
+		// Charmhub fallback, otherwise bootstrap would silently deploy
+		// a charm other than the one that was requested.
+		if corecharm.IsLocalCharmPath(b.controllerCharmPath) {
+			return DeployCharmInfo{}, errors.Errorf(
+				"missing staged controller charm %q: a local controller charm was requested, so bootstrap will not fall back to Charmhub",
+				path,
+			)
+		}
 		return DeployCharmInfo{}, errors.Errorf("opening charm with path %q", path).Add(coreerrors.NotFound)
 	} else if err != nil {
 		return DeployCharmInfo{}, errors.Capture(err)
@@ -264,20 +325,13 @@ func (b *baseDeployer) DeployLocalCharm(ctx context.Context, arch string, base c
 		},
 	}
 
-	// The controller charm name is the Charmhub package name selected by
-	// the bootstrap topology, matching the Charmhub resolution in
-	// DeployCharmhubCharm. The deployer constructors default the name when
-	// the bootstrap doesn't carry an explicit one; this fallback only
-	// covers a baseDeployer built directly, bypassing them.
-	name := b.controllerCharmName
-	if name == "" {
-		name = bootstrap.ControllerCharmName
-	}
-
 	return DeployCharmInfo{
 		URL: &charm.URL{
-			Schema:   charm.Local.String(),
-			Name:     name,
+			Schema: charm.Local.String(),
+			// The charm reference name is the topology's Charmhub
+			// package name, matching the Charmhub resolution in
+			// DeployCharmhubCharm.
+			Name:     b.controllerCharmPackage(),
 			Revision: 0,
 		},
 		Charm:           result.Charm,
@@ -304,15 +358,9 @@ func (b *baseDeployer) DeployCharmhubCharm(ctx context.Context, arch string, bas
 		return DeployCharmInfo{}, errors.Capture(err)
 	}
 
-	// The controller charm package is selected by the bootstrap topology:
-	// juju-controller for machine controllers, juju-controller-k8s for
-	// Kubernetes controllers. The deployer constructors default the name
-	// when the bootstrap doesn't carry an explicit one; this fallback only
-	// covers a baseDeployer built directly, bypassing them.
-	name := b.controllerCharmName
-	if name == "" {
-		name = bootstrap.ControllerCharmName
-	}
+	// The controller charm package is selected by the bootstrap topology,
+	// or by the explicit Charmhub reference supplied by the bootstrap.
+	name := b.controllerCharmPackage()
 	curl := charm.MustParseURL(name)
 	origin := corecharm.Origin{
 		Source:  corecharm.CharmHub,
@@ -525,5 +573,4 @@ func (b *baseDeployer) controllerDownloadInfo(schema string, info *corecharm.Dow
 		DownloadURL:        info.DownloadURL,
 		DownloadSize:       info.DownloadSize,
 	}, nil
-
 }
