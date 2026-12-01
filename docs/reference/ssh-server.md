@@ -58,7 +58,7 @@ When the charm that manages the controller supplies a new SSH port in the range 
 (ssh-server-targets)=
 ## SSH server targets
 
-The controller routes a session by its *virtual hostname*, not by the workload's IP address. The name identifies the machine, unit or container within a unit, includes the model UUID, and ends in `juju.local`. A {ref}`destination-model admin <user-access-model-admin>` or {ref}`controller superuser <user-access-controller-superuser>` can request this name from the model API. Obtaining a name does not mean the target is ready.
+The controller routes a session by its *virtual hostname*. The name identifies the machine, unit or container within a unit, includes the model UUID, and ends in `juju.local`. A {ref}`destination-model admin <user-access-model-admin>` or {ref}`controller superuser <user-access-controller-superuser>` can request this name from the model API.
 
 | Target | Where a shell or command runs | SFTP | Local TCP forwarding |
 |---|---|---|---|
