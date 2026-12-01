@@ -6,6 +6,10 @@ package kubernetes_test
 import (
 	"context"
 	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,6 +53,7 @@ import (
 	"github.com/juju/juju/internal/provider/kubernetes/mocks"
 	k8swatcher "github.com/juju/juju/internal/provider/kubernetes/watcher"
 	k8swatchertest "github.com/juju/juju/internal/provider/kubernetes/watcher/test"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 	coretesting "github.com/juju/juju/internal/testing"
 	"github.com/juju/juju/juju/osenv"
 )
@@ -355,10 +360,9 @@ func (s *bootstrapSuite) TestControllerSpecRecoveryMode(c *tc.C) {
 	startup := apiServer.Args[1]
 	c.Check(startup, tc.Contains, "$JUJU_TOOLS_DIR/jujuagentd recover-state --data-dir $JUJU_DATA_DIR --debug")
 	c.Check(startup, tc.Not(tc.Contains), "jujuagentd bootstrap-state")
-	c.Check(startup, tc.Contains,
-		`until test -e "$JUJU_DATA_DIR/recovery/archive.tar.gz"; do sleep 1; done`)
-	c.Check(startup, tc.Contains, `test -e "$JUJU_DATA_DIR/recovery/initialisation-started"`)
+	c.Check(startup, tc.Not(tc.Contains), "--timeout")
 	c.Check(startup, tc.Not(tc.Contains), "recovery/params")
+	testRecoveryContainerRestarts(c, startup)
 	c.Assert(apiServer.StartupProbe, tc.NotNil)
 	c.Check(apiServer.StartupProbe.FailureThreshold, tc.Equals, int32(400))
 	paramsData, err := s.pcfg.Bootstrap.StateInitializationParams.Marshal()
@@ -366,6 +370,173 @@ func (s *bootstrapSuite) TestControllerSpecRecoveryMode(c *tc.C) {
 	var params instancecfg.StateInitializationParams
 	c.Assert(params.Unmarshal(paramsData), tc.ErrorIsNil)
 	c.Check(params.RecoveryMode, tc.IsTrue)
+}
+
+// testRecoveryContainerRestarts executes the generated api-server entry point
+// with stand-ins for jujuagentd, Pebble and sleep across simulated container
+// restarts sharing one data directory.
+func testRecoveryContainerRestarts(c *tc.C, startup string) {
+	dir := c.MkDir()
+	binDir := filepath.Join(dir, "bin")
+	c.Assert(os.MkdirAll(binDir, 0700), tc.ErrorIsNil)
+	agentPath := filepath.Join(dir, "jujuagentd")
+	pebblePath := filepath.Join(dir, "pebble")
+	sleepPath := filepath.Join(binDir, "sleep")
+
+	c.Assert(os.WriteFile(agentPath, []byte(`#!/bin/sh
+echo "$*"
+if [ -n "$WRITE_STARTED" ]; then
+    started="$JUJU_DATA_DIR/$WRITE_STARTED"
+    mkdir -p "${started%/*}"
+    : > "$started"
+fi
+exit "$RECOVER_EXIT"
+`), 0700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(pebblePath, []byte("#!/bin/sh\necho pebble\n"), 0700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(sleepPath, []byte(`#!/bin/sh
+echo "sleep $*"
+if [ -z "$CREATE_ON_SLEEP" ] || [ -e "$CREATE_ON_SLEEP" ]; then
+    echo "unexpected sleep waiting for $CREATE_ON_SLEEP" >&2
+    kill -TERM "$PPID"
+    exit 1
+fi
+mkdir -p "${CREATE_ON_SLEEP%/*}"
+: > "$CREATE_ON_SLEEP"
+`), 0700), tc.ErrorIsNil)
+
+	type runOpts struct {
+		dataDir       string
+		host          string
+		recoverExit   string
+		writeStarted  string
+		createOnSleep string
+	}
+	run := func(opts runOpts) (string, error) {
+		script := strings.NewReplacer(
+			"/opt/jujuagentd", agentPath,
+			"/opt/pebble", pebblePath,
+			"/var/lib/pebble", filepath.Join(dir, "layers"),
+			"/var/lib/juju", opts.dataDir,
+		).Replace(startup)
+		pathEnv := os.Getenv("PATH")
+		if pathEnv == "" {
+			pathEnv = "/usr/bin:/bin"
+		}
+		cmd := exec.CommandContext(c.Context(), "/bin/sh", "-c", script)
+		cmd.Env = append(cmd.Environ(),
+			"PATH="+binDir+string(os.PathListSeparator)+pathEnv,
+			"HOSTNAME="+opts.host,
+			"RECOVER_EXIT="+opts.recoverExit,
+			"WRITE_STARTED="+opts.writeStarted,
+			"CREATE_ON_SLEEP="+opts.createOnSleep,
+		)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+
+	// Initial controller-0 boot waits for the uploaded archive before running
+	// recover-state. A failure before initialisation-started is written
+	// propagates its exit status without starting Pebble, so the next restart
+	// retries recover-state.
+	data := filepath.Join(dir, "retry-then-complete")
+	archive := filepath.Join(data, internalrecovery.ArchiveFile)
+	recoverLine := "recover-state --data-dir " + data + " --debug\n"
+	out, err := run(runOpts{
+		dataDir:       data,
+		host:          "controller-0",
+		recoverExit:   "42",
+		createOnSleep: archive,
+	})
+	c.Assert(err, tc.ErrorMatches, "exit status 42")
+	c.Check(out, tc.Equals, "sleep 1\n"+recoverLine)
+
+	// Once the archive is present, a clean retry claims initialisation,
+	// finishes recover-state and hands off to Pebble without waiting again.
+	out, err = run(runOpts{
+		dataDir:      data,
+		host:         "controller-0",
+		recoverExit:  "0",
+		writeStarted: internalrecovery.StartedFile,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(out, tc.Equals, recoverLine+"pebble\n")
+
+	// Once the running agent acknowledges the import fence, subsequent
+	// restarts skip archive waiting and recover-state even after the archive
+	// is removed.
+	waiting := filepath.Join(data, agent.RecoveryAgentWaitingFile)
+	c.Assert(os.WriteFile(waiting, nil, 0600), tc.ErrorIsNil)
+	c.Assert(os.Remove(archive), tc.ErrorIsNil)
+	out, err = run(runOpts{
+		dataDir:     data,
+		host:        "controller-0",
+		recoverExit: "42",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(out, tc.Equals, "pebble\n")
+
+	// A crash or failure after initialisation-started is written must fail
+	// closed on container restart: neither replaying recover-state nor
+	// starting Pebble (which would acknowledge the wait fence on a broken DB).
+	interrupted := filepath.Join(dir, "interrupted")
+	interruptedArchive := filepath.Join(interrupted, internalrecovery.ArchiveFile)
+	c.Assert(os.MkdirAll(filepath.Dir(interruptedArchive), 0700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(interruptedArchive, nil, 0600), tc.ErrorIsNil)
+	out, err = run(runOpts{
+		dataDir:      interrupted,
+		host:         "controller-0",
+		recoverExit:  "23",
+		writeStarted: internalrecovery.StartedFile,
+	})
+	c.Assert(err, tc.ErrorMatches, "exit status 23")
+	c.Check(out, tc.Equals, "recover-state --data-dir "+interrupted+" --debug\n")
+
+	// Restarting after that crash fails closed with the archive still present,
+	// without replaying recover-state or starting Pebble.
+	out, err = run(runOpts{
+		dataDir:     interrupted,
+		host:        "controller-0",
+		recoverExit: "0",
+	})
+	c.Assert(err, tc.ErrorMatches, "exit status 1")
+	c.Check(out, tc.Equals, "recovery initialisation was already started; provision a new replacement\n")
+
+	// Even without the archive or with a non-regular entry at agent-waiting,
+	// restart still fails closed without waiting on the archive or starting
+	// Pebble.
+	c.Assert(os.Remove(interruptedArchive), tc.ErrorIsNil)
+	c.Assert(os.MkdirAll(filepath.Join(interrupted, agent.RecoveryAgentWaitingFile), 0700), tc.ErrorIsNil)
+	out, err = run(runOpts{
+		dataDir:     interrupted,
+		host:        "controller-0",
+		recoverExit: "0",
+	})
+	c.Assert(err, tc.ErrorMatches, "exit status 1")
+	c.Check(out, tc.Equals, "recovery initialisation was already started; provision a new replacement\n")
+
+	// Non-zero replicas wait for their own agent.conf, never run recover-state
+	// and are unaffected by controller-0's recovery markers.
+	replica := filepath.Join(dir, "replica")
+	replicaStarted := filepath.Join(replica, internalrecovery.StartedFile)
+	c.Assert(os.MkdirAll(filepath.Dir(replicaStarted), 0700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(replicaStarted, nil, 0600), tc.ErrorIsNil)
+	replicaConf := filepath.Join(replica, "agents", "controller-1", "agent.conf")
+	out, err = run(runOpts{
+		dataDir:       replica,
+		host:          "controller-1",
+		recoverExit:   "42",
+		createOnSleep: replicaConf,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(out, tc.Equals, "sleep 1\npebble\n")
+
+	out, err = run(runOpts{
+		dataDir:     replica,
+		host:        "controller-1",
+		recoverExit: "42",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(out, tc.Equals, "pebble\n")
 }
 
 func (s *bootstrapSuite) TestWaitForPodCanCancelWithoutWatcherChanges(c *tc.C) {

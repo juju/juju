@@ -6,6 +6,7 @@ package kubernetes
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"path"
 	"strings"
 	"time"
@@ -16,9 +17,34 @@ import (
 	"github.com/juju/juju/internal/cloudconfig/podcfg"
 	internalerrors "github.com/juju/juju/internal/errors"
 	k8sexec "github.com/juju/juju/internal/provider/kubernetes/exec"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 )
 
 const recoveryAgentPollDelay = 500 * time.Millisecond
+
+// recoveryPodSetup builds the controller-0 startup shell snippet for a
+// recovery allocation. Once the running agent acknowledges its import fence,
+// subsequent restarts skip archive waiting and recover-state and start Pebble
+// directly. Before that acknowledgement exists, a retained
+// initialisation-started marker means an earlier initialisation did not
+// complete and fails closed without replaying recover-state or starting
+// Pebble; otherwise setup waits for the uploaded archive and propagates any
+// recover-state exit status.
+func recoveryPodSetup(bootstrapStateCmd string) string {
+	return fmt.Sprintf(
+		`if ! test -f "$JUJU_DATA_DIR/%s"; then `+
+			`if test -e "$JUJU_DATA_DIR/%s"; then `+
+			`echo "recovery initialisation was already started; provision a new replacement" >&2; exit 1; `+
+			`fi; `+
+			`until test -e "$JUJU_DATA_DIR/%s"; do sleep 1; done; `+
+			`%s || exit $?; `+
+			`fi`,
+		agent.RecoveryAgentWaitingFile,
+		internalrecovery.StartedFile,
+		internalrecovery.ArchiveFile,
+		bootstrapStateCmd,
+	)
+}
 
 // WaitForRecoveryAgent waits until the replacement Kubernetes controller agent
 // has observed its recovery import fence, or until startup fails, times out or
