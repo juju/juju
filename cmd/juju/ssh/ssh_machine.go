@@ -382,9 +382,9 @@ func (c *sshMachine) proxySSH() (bool, error) {
 // the command instead of being executed by it.
 func (c *sshMachine) setProxyCommand(options *ssh.Options, targets []*resolvedTarget) error {
 	if !validProxyCommandControllerName.MatchString(c.controllerName) {
-		return fmt.Errorf("controller name %q %w for SSH proxy command: "+
+		return errors.NewNotValid(nil, fmt.Sprintf("controller alias %q cannot be used in an SSH proxy command: "+
 			"use an ASCII letter or digit first, followed by ASCII letters, digits, '.', '_' or '-'",
-			c.controllerName, errors.NotValid)
+			c.controllerName))
 	}
 	// Qualify the model with the resolved controller so that the
 	// nested command resolves it on the right controller, regardless
