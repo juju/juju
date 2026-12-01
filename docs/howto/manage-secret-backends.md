@@ -20,7 +20,7 @@ Use the {ref}`Juju CLI <juju-cli>` to register a secret backend on a controller 
 See also: {ref}`secret-backend-vault-settings`, {ref}`secret-backend-kubernetes-settings`
 ```
 
-To connect Juju to an existing store, put its connection settings in a YAML file. Make the file readable only by your account before adding credentials. For example, for a Vault store, put its HTTPS endpoint and an authorized token in `vault_config.yaml`:
+To connect Juju to an existing store, put its connection settings in a YAML file, or pass `--config -` to read them from standard input without writing credentials to disk. If you use a file, restrict its permissions first (for example, `chmod 600 vault_config.yaml`), and delete it after registering the backend. For example, for a Vault store, put its HTTPS endpoint and an authorized token in `vault_config.yaml`:
 
 ```yaml
 endpoint: https://vault.example.com:8200
