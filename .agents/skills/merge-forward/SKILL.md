@@ -252,6 +252,59 @@ explanation of what changed and why it preserves the SQL's behaviour. This
 detail is mandatory in the PR description; never summarise it only as
 "fixed lint". If no lint fixes were required, record that explicitly.
 
+### Regenerate Generated Code
+
+The merge changes the inputs of the code generators: schema DDL (new
+columns and tables arriving from the source branch, PATCH files folded
+into the base DDL), export payload versions, and vendored types.
+Generated files committed on the merge branch must match the merged
+inputs exactly. CI's "Check Generated Mocks" job
+(`.github/workflows/gen.yml`) runs every `//go:generate` directive
+over the merged tree and fails the pull request when any generated
+file differs; the "Check Tests Passed" gate then fails the pull
+request on top of it.
+
+Before creating the merge commit, run the generators whose inputs the
+merge can touch:
+
+```bash
+go generate ./generate/recovery
+go generate ./generate/export
+go generate ./generate/modelimport
+```
+
+- `generate/recovery` rewrites `domain/recovery/*_gen.go`,
+  `domain/recovery/service/*_decode_gen.go` and
+  `domain/recovery/state/*_gen.go` from
+  `schema.{Controller,Model}DDLForVersion(version.Current)`: any
+  schema change arriving with the merge stales them.
+- `generate/export` rewrites the export types, state, service and
+  transform scaffolding: run it whenever the merge touches
+  `domain/export` or bumps a payload version.
+- `generate/modelimport` rewrites `domain/modelimport/registered.go`.
+
+To catch anything those three miss, run the same sweep CI runs and
+expect an unchanged tree afterwards:
+
+```bash
+git grep -l -e '//go:generate' -- '*.go' \
+  | xargs -n 1 -P 8 -I% sh -c 'go generate "$(realpath %)"'
+git status --porcelain
+```
+
+If regeneration modified or created any file, stage it with the rest of
+the merge, run the tests of the regenerated packages (for example
+`go test -race ./domain/recovery/...`), and record every regenerated
+file in the PR description ("Generated code" below). Never create a
+merge commit whose generated files differ from what the generators
+produce from the merged tree.
+
+Precedent: PR #24006 folded the `token` column of
+`machine_agent_presence` and `unit_agent_presence` into the 4.1 base
+DDL while resolving conflicts, but did not regenerate the recovery
+files; CI failed on `domain/recovery/state/model_gen.go` and the
+"Check Tests Passed" gate failed the pull request.
+
 Once validation passes, stage any remaining lint fixes and create the merge
 commit without opening an editor:
 
@@ -311,6 +364,12 @@ No conflicts — clean merge.
 CI's SQL lint command passes.
 
 - No SQL lint fixes were required.
+
+### Generated code
+
+CI's generated-code check passes.
+
+- No regeneration was required.
 ```
 
 The Automation section is the audit trail. Populate `GITHUB_RUN_URL` and
@@ -352,6 +411,19 @@ why it does not alter behaviour:
 - `path/to/schema.sql` (`RULE1`, `RULE2`)
   - Change: <specific formatting or structural change>
   - Behaviour: <why query or schema semantics are unchanged>
+```
+
+If regeneration changed any generated file, replace the generated-code
+bullet with one entry per file: the generator that produced it, the
+merged input that staled it (schema change, export version bump), and
+the package tests that were run:
+
+```text
+- `domain/recovery/state/model_gen.go`
+  - Generator: `go generate ./generate/recovery`
+  - Staled by: `token` column folded into `machine_agent_presence` and
+    `unit_agent_presence` in the base DDL
+  - Tests: `go test -race ./domain/recovery/...`
 ```
 
 ## Publish The Merge
