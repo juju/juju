@@ -457,19 +457,73 @@ func (s *spaceSuite) TestSaveProviderSubnetsOnlyIdempotent(c *tc.C) {
 func (s *spaceSuite) TestSaveProviderSubnetsRejectsDuplicateCIDRs(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
-	// The two representations identify the same canonical CIDR. State must not
-	// be called, since processing either subnet first would choose its identity.
+	// State must not be called, since processing either subnet first would
+	// choose its identity within the provider network.
 	s.st.EXPECT().UpsertSubnets(gomock.Any(), gomock.Any()).Times(0)
-	subnets := []network.SubnetInfo{
+	tests := []struct {
+		name              string
+		providerNetworkID network.Id
+		expectedError     string
+	}{
 		{
-			CIDR:       "10.0.0.1/24",
-			ProviderId: "provider-a",
+			name:          "empty-network",
+			expectedError: `duplicate provider subnet CIDR "10.0.0.0/24"`,
 		},
 		{
-			CIDR:       "10.0.0.0/24",
-			ProviderId: "provider-b",
+			name:              "same-network",
+			providerNetworkID: "network-a",
+			expectedError:     `duplicate provider subnet CIDR "10.0.0.0/24" in provider network "network-a"`,
 		},
 	}
+
+	for _, test := range tests {
+		subnets := []network.SubnetInfo{
+			{
+				CIDR:              "10.0.0.1/24",
+				ProviderId:        "provider-a",
+				ProviderNetworkId: test.providerNetworkID,
+			},
+			{
+				CIDR:              "10.0.0.0/24",
+				ProviderId:        "provider-b",
+				ProviderNetworkId: test.providerNetworkID,
+			},
+		}
+
+		err := NewProviderService(
+			s.st,
+			s.networkProviderGetter,
+			s.zoneProviderGetter,
+			loggertesting.WrapCheckLog(c),
+		).saveProviderSubnets(c.Context(), subnets, "")
+		c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+		c.Check(err, tc.ErrorMatches, test.expectedError)
+	}
+}
+
+func (s *spaceSuite) TestSaveProviderSubnetsAllowsSameCIDRInDifferentNetworks(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	subnets := []network.SubnetInfo{
+		{
+			CIDR:              "10.0.0.0/24",
+			ProviderId:        "provider-a",
+			ProviderNetworkId: "network-a",
+		},
+		{
+			CIDR:              "10.0.0.0/24",
+			ProviderId:        "provider-b",
+			ProviderNetworkId: "network-b",
+		},
+	}
+	s.st.EXPECT().UpsertSubnets(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, upserted []network.SubnetInfo) error {
+			c.Check(upserted, tc.HasLen, 2)
+			c.Check(upserted[0].ProviderNetworkId, tc.Equals, subnets[0].ProviderNetworkId)
+			c.Check(upserted[1].ProviderNetworkId, tc.Equals, subnets[1].ProviderNetworkId)
+			return nil
+		},
+	)
 
 	err := NewProviderService(
 		s.st,
@@ -477,8 +531,7 @@ func (s *spaceSuite) TestSaveProviderSubnetsRejectsDuplicateCIDRs(c *tc.C) {
 		s.zoneProviderGetter,
 		loggertesting.WrapCheckLog(c),
 	).saveProviderSubnets(c.Context(), subnets, "")
-	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
-	c.Check(err, tc.ErrorMatches, `duplicate provider subnet CIDR "10.0.0.0/24"`)
+	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *spaceSuite) TestSaveProviderSubnetsReturnsUpsertError(c *tc.C) {

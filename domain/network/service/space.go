@@ -195,19 +195,32 @@ func (s *ProviderService) saveProviderSubnets(
 // makes sure a uuid is inserted by checking if one was provided otherwise
 // create a new UUID v7.
 func (s *ProviderService) upsertProviderSubnets(ctx context.Context, subnetsToUpsert network.SubnetInfos) error {
-	// Duplicate CIDRs make reconciliation depend on discovery order. Reject
-	// them before assigning UUIDs or mutating state.
-	seenCIDRs := make(map[string]struct{}, len(subnetsToUpsert))
+	// Duplicate CIDRs within a provider network make reconciliation depend on
+	// discovery order. Reject them before assigning UUIDs or mutating state.
+	type cidrNetwork struct {
+		cidr              string
+		providerNetworkID network.Id
+	}
+	seenCIDRs := make(map[cidrNetwork]struct{}, len(subnetsToUpsert))
 	for _, sn := range subnetsToUpsert {
 		ipNet, err := sn.ParsedCIDRNetwork()
 		if err != nil {
 			return errors.Capture(err)
 		}
-		cidr := ipNet.String()
-		if _, ok := seenCIDRs[cidr]; ok {
-			return errors.Errorf("duplicate provider subnet CIDR %q", cidr).Add(coreerrors.NotValid)
+		key := cidrNetwork{
+			cidr:              ipNet.String(),
+			providerNetworkID: sn.ProviderNetworkId,
 		}
-		seenCIDRs[cidr] = struct{}{}
+		if _, ok := seenCIDRs[key]; ok {
+			if sn.ProviderNetworkId == "" {
+				return errors.Errorf("duplicate provider subnet CIDR %q", key.cidr).Add(coreerrors.NotValid)
+			}
+			return errors.Errorf(
+				"duplicate provider subnet CIDR %q in provider network %q",
+				key.cidr, sn.ProviderNetworkId,
+			).Add(coreerrors.NotValid)
+		}
+		seenCIDRs[key] = struct{}{}
 	}
 
 	for i, sn := range subnetsToUpsert {
