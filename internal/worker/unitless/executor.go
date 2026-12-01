@@ -97,8 +97,7 @@ func NewStarformExecutor(ctx context.Context, cfg ExecutorConfig) (Executor, err
 		return nil, errors.Errorf("loading Starform script sources: %w", err)
 	}
 
-	// Events observed by the scriptlet must be declared in the
-	// environment registry, within the supported version bounds.
+	// Events observed by the scriptlet must be declared in the registry.
 	if err := registry.CheckObservedEvents(
 		scriptSet.ObservedEventNames(), coreversion.Current,
 	); err != nil {
@@ -117,8 +116,7 @@ type starformExecutor struct {
 	maxDuration time.Duration
 }
 
-// Handle handles a single Event, by dispatching it to the Scriptlet associated
-// with the event name, and returning the resulting intents.
+// Handle dispatches an event to its observers and returns the intents.
 func (e *starformExecutor) Handle(ctx context.Context, event domainunitless.Event) ([]scriptlet.Intent, error) {
 	ctx, cancel := context.WithTimeout(ctx, e.maxDuration)
 	defer cancel()

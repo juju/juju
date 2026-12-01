@@ -104,13 +104,10 @@ func (er *EnvRegistry) Validate() {
 	}
 }
 
-// CheckObservedEvents checks that the observed event names are
-// declared in the registry, within the supported version bounds.
-// An event is NotSupported if it is undeclared, or if the given Juju
-// version falls outside its bounds.
+// CheckObservedEvents checks that the observed events are declared in
+// the registry and supported by the given Juju version.
 func (er *EnvRegistry) CheckObservedEvents(events []string, version semversion.Number) error {
-	// A pre-release Juju version supports everything its eventual
-	// release supports; drop the tag and build before comparing.
+	// A pre-release version supports everything its release does.
 	current := version
 	current.Tag = ""
 	current.Build = 0
