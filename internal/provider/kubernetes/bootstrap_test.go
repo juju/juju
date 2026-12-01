@@ -5,6 +5,8 @@ package kubernetes_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"os"
 	"os/exec"
@@ -1172,6 +1174,44 @@ func (s *bootstrapSuite) TestUploadRecoveryArchiveFailurePaths(c *tc.C) {
 	}
 }
 
+// TestUploadRecoveryArchiveInstallsPayload exercises the upload sequence
+// against a temporary data directory standing in for the pod filesystem:
+// real archive bytes are copied in, checksummed against the digest derived
+// from them, and installed with the partial upload cleaned up.
+func (s *bootstrapSuite) TestUploadRecoveryArchiveInstallsPayload(c *tc.C) {
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	s.pcfg.DataDir = c.MkDir()
+	archive := make([]byte, 8192)
+	for i := range archive {
+		archive[i] = byte(i)
+	}
+	archivePath := filepath.Join(c.MkDir(), "backup.tar.gz")
+	c.Assert(os.WriteFile(archivePath, archive, 0o600), tc.ErrorIsNil)
+	sum := sha256.Sum256(archive)
+	s.pcfg.Bootstrap.RecoveryArchivePath = archivePath
+	s.pcfg.Bootstrap.RecoveryArchiveSHA256 = "sha256-" + hex.EncodeToString(sum[:])
+
+	stack := s.controllerStackerGetter()
+	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+		return &hostExec{}, nil
+	})
+
+	c.Assert(stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName()), tc.ErrorIsNil)
+
+	installed := filepath.Join(s.pcfg.DataDir, internalrecovery.ArchiveFile)
+	got, err := os.ReadFile(installed)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, archive)
+	info, err := os.Stat(installed)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.Mode().Perm(), tc.Equals, os.FileMode(0o600))
+	_, statErr := os.Stat(installed + ".partial")
+	c.Check(statErr, tc.ErrorIs, os.ErrNotExist)
+}
+
 func (s *bootstrapSuite) TestEnsureControllerConfigmapAgentConfRecoveryParams(c *tc.C) {
 	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
 	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
@@ -2299,6 +2339,53 @@ func (s *bootstrapSuite) TestBootstrapFailedTimeout(c *tc.C) {
 	case <-time.After(coretesting.LongWait):
 		c.Fatalf("timed out waiting for deploy return")
 	}
+}
+
+// hostExec runs the upload commands and copy against the host filesystem;
+// the configured data directory is a temporary stand-in for the pod
+// filesystem.
+type hostExec struct{}
+
+func (e *hostExec) Status(context.Context, k8sexec.StatusParams) (*k8sexec.Status, error) {
+	return nil, nil
+}
+
+func (e *hostExec) Exec(_ context.Context, params k8sexec.ExecParams, _ <-chan struct{}) error {
+	// The isolated test environment scrubs PATH, so resolve the pod's
+	// coreutils from their standard locations.
+	bin := params.Commands[0]
+	for _, dir := range []string{"/bin", "/usr/bin"} {
+		if _, err := os.Stat(filepath.Join(dir, bin)); err == nil {
+			bin = filepath.Join(dir, bin)
+			break
+		}
+	}
+	cmd := exec.Command(bin, params.Commands[1:]...)
+	cmd.Stdout, cmd.Stderr = params.Stdout, params.Stderr
+	return cmd.Run()
+}
+
+func (e *hostExec) Copy(_ context.Context, params k8sexec.CopyParams, _ <-chan struct{}) error {
+	src, err := os.Open(params.Src.Path)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	dst, err := os.Create(params.Dest.Path)
+	if err != nil {
+		return err
+	}
+	defer dst.Close()
+	_, err = io.Copy(dst, src)
+	return err
+}
+
+func (e *hostExec) RawClient() clientkubernetes.Interface {
+	return nil
+}
+
+func (e *hostExec) NameSpace() string {
+	return "controller-1"
 }
 
 type localControllerCharmExec struct {

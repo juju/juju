@@ -183,6 +183,45 @@ func (s *recoveryMachineSuite) TestRecoverMachineDqliteFailureRefusesReplay(c *t
 	c.Check(calls.dqliteRuns, tc.Equals, 1)
 }
 
+// TestRecoverMachineCompletionMarkerFailureRefusesReplay checks the window
+// after successful Dqlite work: a completion-marker write failure propagates,
+// leaves no completion marker behind, and a rerun is refused without
+// invoking Dqlite again.
+func (s *recoveryMachineSuite) TestRecoverMachineCompletionMarkerFailureRefusesReplay(c *tc.C) {
+	if os.Getuid() == 0 {
+		c.Skip("root ignores directory permissions")
+	}
+	fixture := s.provisionRecovery(c, nil)
+	calls := &recoverCalls{}
+	command := s.newRecoverCommand(c, fixture, nil, calls)
+	recoveryDir := filepath.Dir(filepath.Join(fixture.dataDir, internalrecovery.ParamsFile))
+	inner := command.RecoverDqlite
+	command.RecoverDqlite = func(
+		ctx context.Context, mgr database.BootstrapNodeManager,
+		bindAddress, machineName string, logger corelogger.Logger,
+	) error {
+		c.Assert(inner(ctx, mgr, bindAddress, machineName, logger), tc.ErrorIsNil)
+		// Dqlite succeeded; make the completion-marker write fail by
+		// removing the recovery directory's write permission.
+		c.Assert(os.Chmod(recoveryDir, 0o500), tc.ErrorIsNil)
+		return nil
+	}
+
+	err := command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches, "writing recovery marker:.*permission denied")
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+	_, statErr := os.Stat(filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile))
+	c.Check(errors.Is(statErr, os.ErrNotExist), tc.IsTrue)
+
+	// Restore writability and rerun: the retained start claim means Dqlite
+	// is never replayed against the initialised database.
+	c.Assert(os.Chmod(recoveryDir, 0o700), tc.ErrorIsNil)
+	err = command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches,
+		"recovery initialisation was already started; provision a new replacement")
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+}
+
 // TestRecoverMachineOtherArchiveMarker checks that a marker belonging to
 // a different archive is never adopted: recovery must not mix partial
 // state from another attempt.
@@ -681,6 +720,48 @@ func (s *recoveryK8sSuite) TestRecoverK8sDqliteFailureRefusesReplay(c *tc.C) {
 	_, statErr := os.Stat(filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile))
 	c.Check(statErr, tc.ErrorIs, os.ErrNotExist)
 
+	err = command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches,
+		"recovery initialisation was already started; provision a new replacement")
+	c.Check(k8sOpenCalls, tc.Equals, 1)
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+}
+
+// TestRecoverK8sCompletionMarkerFailureRefusesReplay checks the Kubernetes
+// variant of the post-Dqlite window: a completion-marker write failure
+// propagates, leaves no completion marker behind, and a restart is refused
+// without reopening the provider or invoking Dqlite again.
+func (s *recoveryK8sSuite) TestRecoverK8sCompletionMarkerFailureRefusesReplay(c *tc.C) {
+	if os.Getuid() == 0 {
+		c.Skip("root ignores directory permissions")
+	}
+	fixture := s.provisionK8sRecovery(c, "")
+	calls := &recoverCalls{}
+	var k8sOpenCalls int
+	command := s.newK8sRecoverCommand(c, fixture, nil, calls, &k8sOpenCalls)
+	recoveryDir := filepath.Dir(filepath.Join(fixture.dataDir, internalrecovery.ParamsFile))
+	inner := command.RecoverDqlite
+	command.RecoverDqlite = func(
+		ctx context.Context, mgr database.BootstrapNodeManager,
+		bindAddress, machineName string, logger corelogger.Logger,
+	) error {
+		c.Assert(inner(ctx, mgr, bindAddress, machineName, logger), tc.ErrorIsNil)
+		// Dqlite succeeded; make the completion-marker write fail by
+		// removing the recovery directory's write permission.
+		c.Assert(os.Chmod(recoveryDir, 0o500), tc.ErrorIsNil)
+		return nil
+	}
+
+	err := command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches, "writing recovery marker:.*permission denied")
+	c.Check(k8sOpenCalls, tc.Equals, 1)
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+	_, statErr := os.Stat(filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile))
+	c.Check(errors.Is(statErr, os.ErrNotExist), tc.IsTrue)
+
+	// Restore writability and rerun: the retained start claim means the
+	// provider is not reopened and Dqlite is never replayed.
+	c.Assert(os.Chmod(recoveryDir, 0o700), tc.ErrorIsNil)
 	err = command.Run(cmdtesting.Context(c))
 	c.Check(err, tc.ErrorMatches,
 		"recovery initialisation was already started; provision a new replacement")

@@ -114,6 +114,9 @@ func (s *controllerSuite) TestLoadRebuildsObjectStorePlacement(c *tc.C) {
 	seedBlob(c, s.DB(), "source")
 	before, after := s.roundTripController(c, "replacement", func(dump *recovery.ControllerDump) {
 		c.Check(dump.Present["object_store_placement"], tc.IsFalse)
+		// Direct callers cannot override the exclusion policy through
+		// Present: placements are rebuilt for the target, never replayed.
+		dump.Present["object_store_placement"] = true
 		execSQL(c, s.DB(), `DELETE FROM object_store_placement`)
 	})
 	c.Check(after.ObjectStoreMetadata, tc.DeepEquals, before.ObjectStoreMetadata)
@@ -271,16 +274,29 @@ func (s *modelSuite) TestLoadKeepsTargetSchema(c *tc.C) {
 		c.Check(dump.Present["schema"], tc.IsFalse)
 		// Direct callers cannot override the exclusion policy through Present.
 		dump.Present["schema"] = true
+		// Make the target's applied migrations differ from the archived
+		// ones so keeping the target's schema rows is observable.
+		execSQL(c, s.DB(), `UPDATE schema SET hash = 'target-hash'`)
 	})
-	c.Check(after.Schema, tc.DeepEquals, before.Schema)
+	// The loader keeps the target's applied migration bookkeeping: every
+	// exported row still carries the target's hash.
+	c.Assert(after.Schema, tc.HasLen, len(before.Schema))
+	for _, row := range after.Schema {
+		c.Check(row.Hash, tc.Equals, "target-hash")
+	}
+	checkString(c, s.DB(), `SELECT hash FROM schema`, "target-hash")
 }
 
 func (s *modelSuite) TestLoadRebuildsObjectStorePlacement(c *tc.C) {
 	seedBlob(c, s.DB(), "source")
 	before, after := s.roundTripModel(c, "replacement", func(dump *recovery.ModelDump) {
 		c.Check(dump.Present["object_store_placement"], tc.IsFalse)
-		// No placement exists on a fresh model database. The caller supplies its
-		// target explicitly, without needing a pre-existing blob to infer it.
+		// Direct callers cannot override the exclusion policy through
+		// Present: placements are rebuilt for the target, never replayed.
+		dump.Present["object_store_placement"] = true
+		// No placement exists on a fresh model database. The caller supplies
+		// its target explicitly, without needing a pre-existing blob to
+		// infer it.
 		execSQL(c, s.DB(), `DELETE FROM object_store_placement`)
 	})
 	c.Check(after.ObjectStoreMetadata, tc.DeepEquals, before.ObjectStoreMetadata)
