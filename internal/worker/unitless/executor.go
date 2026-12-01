@@ -14,6 +14,7 @@ import (
 	"github.com/juju/collections/transform"
 
 	coreerrors "github.com/juju/juju/core/errors"
+	coreversion "github.com/juju/juju/core/version"
 	domainunitless "github.com/juju/juju/domain/unitless"
 	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/scriptlet"
@@ -94,6 +95,14 @@ func NewStarformExecutor(ctx context.Context, cfg ExecutorConfig) (Executor, err
 		return s
 	})); err != nil {
 		return nil, errors.Errorf("loading Starform script sources: %w", err)
+	}
+
+	// Events observed by the scriptlet must be declared in the
+	// environment registry, within the supported version bounds.
+	if err := registry.CheckObservedEvents(
+		scriptSet.ObservedEventNames(), coreversion.Current,
+	); err != nil {
+		return nil, errors.Errorf("validating observed events: %w", err)
 	}
 
 	ret := &starformExecutor{
