@@ -710,6 +710,10 @@ func (st *State) Import(ctx context.Context, p *v4_1_0.ModelExport) error {
 	if err != nil {
 		return errors.Errorf("preparing SecretApplicationOwner insert statement: %w", err)
 	}
+	stmtSecretBackendIssuedToken, err := sqlair.Prepare(`INSERT INTO "secret_backend_issued_token" (*) VALUES ($SecretBackendIssuedToken.*)`, v4_1_0.SecretBackendIssuedToken{})
+	if err != nil {
+		return errors.Errorf("preparing SecretBackendIssuedToken insert statement: %w", err)
+	}
 	stmtSecretContent, err := sqlair.Prepare(`INSERT INTO "secret_content" (*) VALUES ($SecretContent.*)`, v4_1_0.SecretContent{})
 	if err != nil {
 		return errors.Errorf("preparing SecretContent insert statement: %w", err)
@@ -1824,6 +1828,11 @@ func (st *State) Import(ctx context.Context, p *v4_1_0.ModelExport) error {
 		if len(p.SecretApplicationOwner) > 0 {
 			if err := tx.Query(ctx, stmtSecretApplicationOwner, p.SecretApplicationOwner).Run(); err != nil {
 				return errors.Errorf("inserting SecretApplicationOwner (table secret_application_owner): %w", err)
+			}
+		}
+		if len(p.SecretBackendIssuedToken) > 0 {
+			if err := tx.Query(ctx, stmtSecretBackendIssuedToken, p.SecretBackendIssuedToken).Run(); err != nil {
+				return errors.Errorf("inserting SecretBackendIssuedToken (table secret_backend_issued_token): %w", err)
 			}
 		}
 		if len(p.SecretContent) > 0 {

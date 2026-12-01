@@ -71,6 +71,8 @@ type Deltas interface {
 	MachineVirtualSshHostKey(ctx context.Context, src *v4_0_17.ModelExport) ([]v4_1_0.MachineVirtualSshHostKey, error)
 	// RelationUnitDeparture: new table in 4.1.0; derive from *v4_0_17.ModelExport.
 	RelationUnitDeparture(ctx context.Context, src *v4_0_17.ModelExport) ([]v4_1_0.RelationUnitDeparture, error)
+	// SecretBackendIssuedToken: new table in 4.1.0; derive from *v4_0_17.ModelExport.
+	SecretBackendIssuedToken(ctx context.Context, src *v4_0_17.ModelExport) ([]v4_1_0.SecretBackendIssuedToken, error)
 	// SshConnectionRequest: new table in 4.1.0; derive from *v4_0_17.ModelExport.
 	SshConnectionRequest(ctx context.Context, src *v4_0_17.ModelExport) ([]v4_1_0.SshConnectionRequest, error)
 	// SshKeyAlgorithmType: new table in 4.1.0; derive from *v4_0_17.ModelExport.
@@ -1295,6 +1297,10 @@ func NewTransform(d Deltas) transformer.TransformationFunc[v4_0_17.ModelExport, 
 
 		if dst.RelationUnitDeparture, err = d.RelationUnitDeparture(ctx, &src); err != nil {
 			return v4_1_0.ModelExport{}, errors.Errorf("RelationUnitDeparture delta: %w", err)
+		}
+
+		if dst.SecretBackendIssuedToken, err = d.SecretBackendIssuedToken(ctx, &src); err != nil {
+			return v4_1_0.ModelExport{}, errors.Errorf("SecretBackendIssuedToken delta: %w", err)
 		}
 
 		if dst.SshConnectionRequest, err = d.SshConnectionRequest(ctx, &src); err != nil {

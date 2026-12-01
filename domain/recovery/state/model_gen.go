@@ -2122,6 +2122,17 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			},
 		})
 	}
+	if dump.Present["secret_backend_issued_token"] {
+		tables = append(tables, replayTable{
+			name:      "secret_backend_issued_token",
+			deleteSQL: `DELETE FROM "secret_backend_issued_token" AS t`,
+			insertSQL: `INSERT INTO "secret_backend_issued_token" ("token_uuid", "backend_uuid", "consumer_kind", "consumer_id", "expire_time", "scope_hash") SELECT $SecretBackendIssuedToken.token_uuid AS "token_uuid", $SecretBackendIssuedToken.backend_uuid AS "backend_uuid", $SecretBackendIssuedToken.consumer_kind AS "consumer_kind", $SecretBackendIssuedToken.consumer_id AS "consumer_id", $SecretBackendIssuedToken.expire_time AS "expire_time", $SecretBackendIssuedToken.scope_hash AS "scope_hash"`,
+			sample:    exporttypes.SecretBackendIssuedToken{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.SecretBackendIssuedToken, nil)
+			},
+		})
+	}
 	if dump.Present["secret_content"] {
 		tables = append(tables, replayTable{
 			name:      "secret_content",

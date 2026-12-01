@@ -1229,6 +1229,15 @@ type SecretApplicationOwner struct {
 	Label           *string `db:"label" json:"label" yaml:"label"`
 }
 
+type SecretBackendIssuedToken struct {
+	TokenUUID    string    `db:"token_uuid" json:"token_uuid" yaml:"token_uuid"`
+	BackendUUID  string    `db:"backend_uuid" json:"backend_uuid" yaml:"backend_uuid"`
+	ConsumerKind string    `db:"consumer_kind" json:"consumer_kind" yaml:"consumer_kind"`
+	ConsumerID   string    `db:"consumer_id" json:"consumer_id" yaml:"consumer_id"`
+	ExpireTime   time.Time `db:"expire_time" json:"expire_time" yaml:"expire_time"`
+	ScopeHash    string    `db:"scope_hash" json:"scope_hash" yaml:"scope_hash"`
+}
+
 type SecretContent struct {
 	RevisionUUID string `db:"revision_uuid" json:"revision_uuid" yaml:"revision_uuid"`
 	Name         string `db:"name" json:"name" yaml:"name"`
@@ -1832,6 +1841,7 @@ type ModelExport struct {
 	Schema                                   []Schema                                   `json:"schema" yaml:"schema"`
 	Secret                                   []Secret                                   `json:"secret" yaml:"secret"`
 	SecretApplicationOwner                   []SecretApplicationOwner                   `json:"secret_application_owner" yaml:"secret_application_owner"`
+	SecretBackendIssuedToken                 []SecretBackendIssuedToken                 `json:"secret_backend_issued_token" yaml:"secret_backend_issued_token"`
 	SecretContent                            []SecretContent                            `json:"secret_content" yaml:"secret_content"`
 	SecretDeletedValueRef                    []SecretDeletedValueRef                    `json:"secret_deleted_value_ref" yaml:"secret_deleted_value_ref"`
 	SecretGrantScopeType                     []SecretGrantScopeType                     `json:"secret_grant_scope_type" yaml:"secret_grant_scope_type"`
