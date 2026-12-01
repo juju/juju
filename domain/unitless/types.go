@@ -20,8 +20,8 @@ type ScriptletApplication struct {
 	Name string
 	Life corelife.Value
 
-	// CharmUUID identifies the charm whose sources are loaded, so consumers can
-	// detect a refresh even when the sources are unchanged.
+	// CharmUUID identifies the loaded charm, so consumers can detect
+	// a refresh even when sources are unchanged.
 	CharmUUID corecharm.ID
 
 	// Sources are the Starform sources to load.
