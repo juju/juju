@@ -498,7 +498,7 @@ func (c *controllerStack) uploadRecoveryArchive(ctx context.Context, podName str
 	fields := strings.Fields(output)
 	expectedSHA256 := strings.TrimPrefix(c.pcfg.Bootstrap.RecoveryArchiveSHA256, "sha256-")
 	if len(fields) == 0 || !strings.EqualFold(fields[0], expectedSHA256) {
-		return errors.NotValidf("recovery archive checksum does not match the archive assertion")
+		return errors.New("recovery archive checksum does not match the archive assertion")
 	}
 
 	if _, err := execCommand([]string{"chmod", "0600", uploadPath}); err != nil {
@@ -1617,6 +1617,9 @@ func (c *controllerStack) buildContainerSpecForController() (*core.PodSpec, erro
 	} else {
 		bootstrapSetup = fmt.Sprintf("test -e %s || %s", agentConfigPath, bootstrapStateCmd)
 	}
+	// The StatefulSet pod template is kept across controller reconciliations,
+	// so non-zero HA replicas added after recovery still wait here for their
+	// introduced agent.conf.
 	setupCmd := fmt.Sprintf(
 		`controller_id="${HOSTNAME##*-}"; if [ "${controller_id}" = "0" ]; then %s; else until test -e "$JUJU_DATA_DIR/agents/controller-${controller_id}/%s"; do sleep 1; done; fi`,
 		bootstrapSetup,
@@ -1817,10 +1820,13 @@ fi
 // startupProbeFailureThreshold allows recovery to import the archive before
 // Pebble starts, followed by the normal grace period for API startup.
 func (c *controllerStack) startupProbeFailureThreshold() int32 {
-	if c.pcfg.Bootstrap == nil || !c.pcfg.Bootstrap.RecoveryMode {
+	if c.pcfg.Bootstrap == nil || !c.pcfg.Bootstrap.RecoveryMode || c.pcfg.Bootstrap.Timeout <= 0 {
 		return apiServerStartupProbeFailure
 	}
 	period := time.Duration(apiServerStartupProbePeriod) * time.Second
-	recoveryAttempts := (c.pcfg.Bootstrap.Timeout + period - 1) / period
+	recoveryAttempts := c.pcfg.Bootstrap.Timeout / period
+	if c.pcfg.Bootstrap.Timeout%period != 0 {
+		recoveryAttempts++
+	}
 	return apiServerStartupProbeFailure + int32(recoveryAttempts)
 }
