@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json/v2"
 	"fmt"
 	"strings"
 
@@ -2458,10 +2459,8 @@ SET sha256 = excluded.sha256, revision = excluded.revision
 func hashSettings(settings []relationSetting) (string, error) {
 	h := sha256.New()
 
-	for _, s := range settings {
-		if _, err := h.Write([]byte(s.Key() + " " + s.Value() + " ")); err != nil {
-			return "", errors.Errorf("writing relation setting: %w", err)
-		}
+	if err := json.MarshalWrite(h, settings, json.DefaultOptionsV2()); err != nil {
+		return "", errors.Errorf("encoding relation settings: %w", err)
 	}
 
 	return hex.EncodeToString(h.Sum(nil)), nil

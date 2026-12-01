@@ -5,7 +5,9 @@ package state
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 
 	"github.com/canonical/sqlair"
 	"github.com/juju/tc"
@@ -55,6 +57,92 @@ func (s *commitHookSuite) TestCommitHookSettingsRevisionsABA(c *tc.C) {
 	c.Check(current.applicationHash, tc.Equals, a.applicationHash)
 
 	write("A")
+	c.Check(s.settingsRevisionSnapshot(c, relationUnitUUID, endpointUUID), tc.DeepEquals, current)
+}
+
+func (s *commitHookSuite) TestHashSettings(c *tc.C) {
+	// Keep these vectors in sync with the relation state tests so both
+	// writers agree on the persisted hash format.
+	for _, test := range []struct {
+		settings []relationSetting
+		encoded  string
+	}{
+		{settings: nil, encoded: `[]`},
+		{settings: []relationSetting{}, encoded: `[]`},
+		{
+			settings: []relationSetting{{SettingKey: "x", SettingValue: "one y two"}},
+			encoded:  `[{"SettingKey":"x","SettingValue":"one y two"}]`,
+		},
+		{
+			settings: []relationSetting{
+				{SettingKey: "x", SettingValue: "one"},
+				{SettingKey: "y", SettingValue: "two"},
+			},
+			encoded: `[{"SettingKey":"x","SettingValue":"one"},{"SettingKey":"y","SettingValue":"two"}]`,
+		},
+		{
+			settings: []relationSetting{{SettingKey: "x one", SettingValue: "y two"}},
+			encoded:  `[{"SettingKey":"x one","SettingValue":"y two"}]`,
+		},
+		{
+			settings: []relationSetting{{SettingKey: "", SettingValue: ""}},
+			encoded:  `[{"SettingKey":"","SettingValue":""}]`,
+		},
+		{
+			settings: []relationSetting{{SettingKey: "x\"\\", SettingValue: "ä\n\t\x00<>&"}},
+			encoded:  `[{"SettingKey":"x\"\\","SettingValue":"ä\n\t\u0000<>&"}]`,
+		},
+	} {
+		expected := sha256.Sum256([]byte(test.encoded))
+		for range 2 {
+			hash, err := hashSettings(test.settings)
+			c.Assert(err, tc.ErrorIsNil)
+			c.Check(hash, tc.Equals, hex.EncodeToString(expected[:]), tc.Commentf("settings: %#v", test.settings))
+		}
+	}
+}
+
+func (s *commitHookSuite) TestHashSettingsInvalidUTF8(c *tc.C) {
+	for _, setting := range []relationSetting{
+		{SettingKey: "\xff", SettingValue: "value"},
+		{SettingKey: "key", SettingValue: "\xff"},
+	} {
+		hash, err := hashSettings([]relationSetting{setting})
+		c.Assert(err, tc.ErrorMatches, `(?s)encoding relation settings: .*invalid UTF-8.*`)
+		c.Check(hash, tc.Equals, "")
+	}
+}
+
+func (s *commitHookSuite) TestSettingsHashDistinguishesKeyBoundaries(c *tc.C) {
+	applicationEndpointUUID := s.addApplicationEndpoint(c, s.fakeApplicationUUID1, s.fakeCharmRelationProvidesUUID)
+	relationUUID := s.addRelation(c)
+	endpointUUID := s.addRelationEndpoint(c, relationUUID, applicationEndpointUUID)
+	unitUUID := s.addUnitAndNetNode(c, "source/0", s.fakeApplicationUUID1, s.fakeCharmUUID1)
+	relationUnitUUID := s.addRelationUnit(c, unitUUID, endpointUUID)
+	write := func(settings map[string]string) {
+		err := s.state.CommitHookChanges(c.Context(), internal.CommitHookChangesArg{
+			UnitUUID: unitUUID.String(),
+			RelationSettings: []internal.RelationSettings{{
+				RelationUUID:   relationUUID,
+				UnitSet:        settings,
+				ApplicationSet: settings,
+			}},
+		})
+		c.Assert(err, tc.ErrorIsNil)
+	}
+
+	write(map[string]string{"x": "one y two"})
+	initial := s.settingsRevisionSnapshot(c, relationUnitUUID, endpointUUID)
+	c.Check(initial.unitHash, tc.Equals, initial.applicationHash)
+	write(map[string]string{"x": "one", "y": "two"})
+	current := s.settingsRevisionSnapshot(c, relationUnitUUID, endpointUUID)
+	c.Check(current.unitHash, tc.Not(tc.Equals), initial.unitHash)
+	c.Check(current.applicationHash, tc.Not(tc.Equals), initial.applicationHash)
+	c.Check(current.unitHash, tc.Equals, current.applicationHash)
+	c.Check(current.unitRevision, tc.GreaterThan, initial.unitRevision)
+	c.Check(current.applicationRevision, tc.GreaterThan, initial.applicationRevision)
+
+	write(map[string]string{"x": "one", "y": "two"})
 	c.Check(s.settingsRevisionSnapshot(c, relationUnitUUID, endpointUUID), tc.DeepEquals, current)
 }
 
