@@ -126,10 +126,10 @@ def on_config_changed(event):
 		},
 	})
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(scriptlet.IntentCollector[*scriptlet.StatusCollector](collectors), tc.DeepEquals, &scriptlet.StatusCollector{
-		Status:  "active",
-		Message: "updated",
-	})
+	statusCollector := scriptlet.IntentCollector[*scriptlet.StatusCollector](collectors)
+	c.Check(statusCollector.Set, tc.IsTrue)
+	c.Check(statusCollector.Status, tc.Equals, "active")
+	c.Check(statusCollector.Message, tc.Equals, "updated")
 }
 
 // TestHandleYieldsFreshCollectorsPerEvent asserts that each event gets
@@ -167,16 +167,18 @@ def on_update_status(event):
 
 	// The status set while handling the first event reaches its own
 	// collectors, and the second event's collectors start from zero.
-	c.Check(scriptlet.IntentCollector[*scriptlet.StatusCollector](first), tc.DeepEquals, &scriptlet.StatusCollector{
-		Status:  "active",
-		Message: "updated",
-	})
-	c.Check(scriptlet.IntentCollector[*scriptlet.StatusCollector](second), tc.DeepEquals, &scriptlet.StatusCollector{})
+	firstCollector := scriptlet.IntentCollector[*scriptlet.StatusCollector](first)
+	c.Check(firstCollector.Set, tc.IsTrue)
+	c.Check(firstCollector.Status, tc.Equals, "active")
+	c.Check(firstCollector.Message, tc.Equals, "updated")
+	secondCollector := scriptlet.IntentCollector[*scriptlet.StatusCollector](second)
+	c.Check(secondCollector.Set, tc.IsFalse)
+	c.Check(secondCollector.Status, tc.Equals, "")
+	c.Check(secondCollector.Message, tc.Equals, "")
 	// Minting the second event's collectors left the first's untouched.
-	c.Check(scriptlet.IntentCollector[*scriptlet.StatusCollector](first), tc.DeepEquals, &scriptlet.StatusCollector{
-		Status:  "active",
-		Message: "updated",
-	})
+	c.Check(firstCollector.Set, tc.IsTrue)
+	c.Check(firstCollector.Status, tc.Equals, "active")
+	c.Check(firstCollector.Message, tc.Equals, "updated")
 }
 
 func (s *starformSuite) TestHandleScriptErrorDiscardsCollectors(c *tc.C) {

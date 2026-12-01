@@ -51,10 +51,14 @@ func (s *scriptletSuite) TestRegistryIntentCollectors(c *tc.C) {
 
 	collectors := registry.IntentCollectors()
 	statusCollector := IntentCollector[*StatusCollector](collectors)
+	statusCollector.Set = true
 	statusCollector.Status = "active"
 
 	// Each call yields fresh, independent collectors.
-	c.Check(IntentCollector[*StatusCollector](registry.IntentCollectors()), tc.DeepEquals, &StatusCollector{})
+	fresh := IntentCollector[*StatusCollector](registry.IntentCollectors())
+	c.Check(fresh.Set, tc.IsFalse)
+	c.Check(fresh.Status, tc.Equals, "")
+	c.Check(fresh.Message, tc.Equals, "")
 }
 
 func (s *scriptletSuite) TestRegistryAddIntentCollectorFunc(c *tc.C) {
@@ -105,8 +109,9 @@ func (s *scriptletSuite) TestRegistryAddIntentCollectorPanics(c *tc.C) {
 	registry := &EnvRegistry{}
 	c.Check(func() { registry.AddIntentCollector(&StatusCollector{}) },
 		tc.PanicMatches, ".*must be a struct.*")
-	c.Check(func() { registry.AddIntentCollector(StatusCollector{Status: "active"}) },
-		tc.PanicMatches, ".*must have zero value.*")
+	c.Check(func() {
+		registry.AddIntentCollector(StatusCollector{Set: true, Status: "active"})
+	}, tc.PanicMatches, ".*must have zero value.*")
 }
 
 type testCollector struct {

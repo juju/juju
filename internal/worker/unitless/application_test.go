@@ -462,6 +462,7 @@ func (s *applicationRunnerSuite) TestDispatchesEventsInOrderAndLogsIntents(c *tc
 	registry := globalEnv()
 	fixture.executor.collectors = registry.IntentCollectors()
 	statusCollector := scriptlet.IntentCollector[*scriptlet.StatusCollector](fixture.executor.collectors)
+	statusCollector.Set = true
 	statusCollector.Status = "active"
 	statusCollector.Message = "updated"
 	first := domainunitless.Event{
@@ -822,6 +823,7 @@ func (s *applicationRunnerSuite) TestSetStatusIntentFailureContinues(c *tc.C) {
 	registry := globalEnv()
 	fixture.executor.collectors = registry.IntentCollectors()
 	statusCollector := scriptlet.IntentCollector[*scriptlet.StatusCollector](fixture.executor.collectors)
+	statusCollector.Set = true
 	statusCollector.Status = "invalid"
 	expectedErr := errors.New("status oh no")
 	s.statusService.EXPECT().SetApplicationStatusByUUID(gomock.Any(), s.application.UUID, gomock.Any()).
