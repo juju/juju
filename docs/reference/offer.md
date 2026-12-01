@@ -76,7 +76,7 @@ See also: {ref}`Juju CLI | View an offer’s details <view-an-offers-details>`, 
 
 Viewing an offer by its exact {ref}`URL <offer-urls>` (without an endpoint) returns its description, offered endpoints and the access entries visible to the caller. Each endpoint has a name, interface and role. A user with at least model `read` on the offering model can view the offer without a grant on the offer itself. The {ref}`visibility rules <offer-access>` also determine whether the offer is visible and whose access entries the caller sees.
 
-The offering controller returns the offer's own description if it has one. Otherwise it returns the description from the offered application's charm metadata, not the charm's README.
+The offering controller returns the offer's own description if it has one. Otherwise it returns the description from the offered application's charm metadata.
 
 **Who can do this:** Any user who can log in to the offering controller.
 
