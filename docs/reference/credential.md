@@ -54,14 +54,9 @@ A controller credential is **invalid** when Juju has marked it invalid, for exam
 See also: {ref}`Juju CLI | Add a credential <add-a-credential>`, [Terraform Provider for Juju | Define a credential](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-credentials/#define-a-credential)
 ```
 
-Registering a credential stores its authentication type and attributes on the controller. Direct registration with an existing cloud, owner and name replaces the stored contents. When registering multiple credentials, check the {ref}`write results <updating-a-credential>` before retrying.
+Registering a credential stores an authentication type supported by the registered cloud and its attributes on the controller. Direct registration with an existing cloud, owner and name replaces the stored contents. When registering multiple credentials, check the {ref}`write results <updating-a-credential>` before retrying.
 
 **Who can do this:** The credential owner or a {ref}`controller superuser <user-access-controller-superuser>`.
-
-**Errors:** Registration can fail with these errors:
-
-- *Error message:* `permission denied`. *Trigger:* The credential names a different owner and the caller isn't a controller superuser. *What to do:* Register it under your account or ask a controller superuser to register it.
-- *Error message:* contains `supported auth-types`. *Trigger:* The credential specifies an authentication type the registered cloud doesn't support. *What to do:* Choose a type listed for that cloud and supply its attributes.
 
 (listing-credential-names)=
 ## Listing credential names
@@ -70,21 +65,12 @@ A client can request credential identifiers for one user on one cloud. No matche
 
 **Who can do this:** A user for their own credentials, or a {ref}`controller superuser <user-access-controller-superuser>` for another user.
 
-**Errors:** Listing credential names can fail with this error:
-
-- *Error message:* `permission denied`. *Trigger:* The caller lacks access to list another owner's credentials. *What to do:* Request your own records or ask a controller superuser.
-
 (reading-a-named-credential)=
 ## Reading a named credential
 
 A client that knows a credential's tag (the API identifier for its cloud, owner and name) can read its authentication type and attributes. This read leaves out the provider's hidden fields and identifies them by name. To request hidden values for a credential you own, use {ref}`inspecting your credential contents <inspecting-your-credential-contents>`.
 
 **Who can do this:** The credential owner or a {ref}`controller superuser <user-access-controller-superuser>`.
-
-**Errors:** Reading a named credential can fail with these errors:
-
-- *Error message:* `permission denied`. *Trigger:* The caller cannot inspect this owner's tag. *What to do:* Ask the owner to check the record.
-- *Error message:* `credential "<name>" not found`. *Trigger:* An authorized lookup did not find that name. *What to do:* Check the cloud and owner as well as the credential name.
 
 (inspecting-your-credential-contents)=
 ## Inspecting your credential contents
@@ -93,17 +79,11 @@ A client that knows a credential's tag (the API identifier for its cloud, owner 
 See also: {ref}`Juju CLI | View details about a credential <view-details-about-a-credential>`
 ```
 
-A user can inspect all their controller credentials or select one by cloud and name. Each result includes the authentication type, provider-defined attributes and stored {ref}`credential validity <credential-validity>`. Hidden attributes are omitted unless the caller explicitly requests their values.
+A user with stored credentials on the controller can inspect all their controller credentials or select one by a non-empty cloud and credential name. Each result includes the authentication type, provider-defined attributes and stored {ref}`credential validity <credential-validity>`. Hidden attributes are omitted unless the caller explicitly requests their values.
 
 The result also identifies active models using the credential for which the owner has a model access grant, together with that access level. An empty model list does **not** establish that the credential is unused.
 
 **Who can do this:** The authenticated user, for their own credentials. This restriction also applies to a {ref}`controller superuser <user-access-controller-superuser>`.
-
-**Errors:** Inspecting credential contents can return these errors:
-
-- *Error message:* `cloud credential ID "<key>" not valid`. *Trigger:* The cloud or credential name is empty. *What to do:* Supply both names for named inspection.
-- *Error message:* `cloud credential "<key>" not found`. *Trigger:* The account has stored credentials, but none matches the requested cloud and name. *What to do:* Check the account and both names.
-- *Error message:* `cloud credentials for "<user>" not found`. *Trigger:* The account has no stored credentials, so the whole request fails before any named inspection. *What to do:* Verify which account is signed in.
 
 (checking-a-credential)=
 ## Checking a credential
@@ -111,11 +91,6 @@ The result also identifies active models using the credential for which the owne
 A client can submit proposed credential material for checking without storing it. The controller checks whether the cloud supports the proposed authentication type, then reports the models that refer to this credential's name. The check does not contact the cloud to verify that the proposed material grants access to those models' resources.
 
 **Who can do this:** The credential owner or a {ref}`controller superuser <user-access-controller-superuser>`.
-
-**Errors:** Checking a credential can fail with these errors:
-
-- *Error message:* `permission denied`. *Trigger:* The caller lacks access to another owner's credential. *What to do:* Check your own credential or ask a controller superuser.
-- *Error message:* contains `supported auth-types`. *Trigger:* The registered cloud doesn't support the proposed authentication type. *What to do:* Choose a type listed for that cloud and check again.
 
 (updating-a-credential)=
 ## Updating a credential
@@ -130,13 +105,7 @@ For requests to register, list by user and cloud, read by tag, check, update or 
 
 A forced update can omit a write error from its reply. Inspect the stored credential before relying on the result.
 
-**Who can do this:** The credential owner or a {ref}`controller superuser <user-access-controller-superuser>` can update a credential. Only a controller superuser may force the update.
-
-**Errors:** Updating a credential can fail with these errors:
-
-- *Error message:* contains `supported auth-types`. *Trigger:* An ordinary update specifies an authentication type the cloud doesn't support. *What to do:* Supply a supported type and its attributes.
-- *Error message:* `unexpected force specified: invalid request`. *Trigger:* The caller requests a forced update without controller superuser access. The controller refuses the whole request. *What to do:* Retry with an ordinary update.
-- *Error message:* `permission denied`. *Trigger:* The caller lacks access to another owner's credential. *What to do:* Update your own credential or ask a controller superuser.
+**Who can do this:** The credential owner or a {ref}`controller superuser <user-access-controller-superuser>` can update a credential (an ordinary update requires an authentication type supported by the cloud). Only a controller superuser may force the update; requesting a forced update without controller superuser access refuses the entire request.
 
 (revoking-a-credential)=
 ## Revoking a credential
@@ -159,9 +128,3 @@ Forced revocation clears the credential association from **every model** that st
 ```
 
 **Who can do this:** The credential owner or a {ref}`controller superuser <user-access-controller-superuser>`, including for forced revocation.
-
-**Errors:** Revocation can fail with these errors:
-
-- *Error message:* contains `it is still used by`. *Trigger:* Ordinary (non-forced) revocation was requested while at least one model still refers to the credential. *What to do:* Arrange to {ref}`switch each dependent model to a replacement <changing-a-models-credential>` for the same cloud, or destroy the model, then retry ordinary revocation.
-- *Error message:* ends with `not found`. *Trigger:* The named credential is absent from this controller. *What to do:* Check its cloud, owner and name.
-- *Error message:* `permission denied`. *Trigger:* The caller lacks access to another owner's credential. *What to do:* Ask the owner or a controller superuser to revoke it.

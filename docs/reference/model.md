@@ -80,14 +80,9 @@ Detailed model information includes the model's built-in {ref}`secret backend <s
 See also: {ref}`Juju CLI | Add a model <add-a-model>`, [Terraform Provider for Juju | Add a credential to a model](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-credentials/#add-a-credential-to-a-model)
 ```
 
-When a client omits the credential identifier, the controller looks for the signed-in user's sole {ref}`valid <credential-validity>`, non-revoked credential on the target cloud. With no unique match, the controller can create the model without a credential if the cloud supports empty authentication.
+When a client omits the credential identifier, the controller looks for the signed-in user's sole {ref}`valid <credential-validity>`, non-revoked credential on the target cloud. With no unique match, the controller can create the model without a credential if the cloud supports empty authentication; otherwise model creation fails unless a valid credential identifier for the target cloud is supplied.
 
 **Who can do this:** A user with at least {ref}`cloud add-model access <user-access-cloud-add-model>` on the target cloud or a {ref}`controller superuser <user-access-controller-superuser>`.
-
-**Errors:** Model creation can fail with these errors:
-
-- *Error message:* `permission denied`. *Trigger:* The caller lacks access to add a model on the target cloud. *What to do:* Ask for cloud `add-model` access.
-- *Error message:* `cloud credential for new model is not valid` (or `opening provider for new model ...` if provider preflight fails first). *Trigger:* The cloud requires authentication and the controller found no unique credential, or the supplied credential is invalid. *What to do:* Supply a valid credential identifier for the target cloud.
 
 (changing-a-models-credential)=
 ## Changing a model's credential
@@ -96,13 +91,6 @@ When a client omits the credential identifier, the controller looks for the sign
 See also: {ref}`Juju CLI | Change the credential a model uses <change-the-credential-a-model-uses>`, [Terraform Provider for Juju | Add a credential to a model](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-credentials/#add-a-credential-to-a-model)
 ```
 
-Changing a model's credential binds that model to another credential on the same cloud. {ref}`Updating a credential's material <updating-a-credential>` changes what all models bound to that credential use.
+Changing a model's credential binds that model to another existing credential on the controller for the same cloud, provided changes are not blocked on the model (the controller checks the block before model access). {ref}`Updating a credential's material <updating-a-credential>` changes what all models bound to that credential use.
 
 **Who can do this:** A {ref}`model admin <user-access-model-admin>` on this model or a {ref}`controller superuser <user-access-controller-superuser>`.
-
-**Errors:** The controller can refuse a model credential change with these errors:
-
-- *Error message:* `the operation has been blocked` or the configured block message. *Trigger:* A change block is active. The controller checks the block before model access. *What to do:* Have the change block lifted before retrying.
-- *Error message:* `permission denied`. *Trigger:* The caller lacks access to make the switch. *What to do:* Ask a model admin or controller superuser to switch the model.
-- *Error message:* contains `has different cloud to credential`. *Trigger:* The replacement belongs to another cloud. *What to do:* Choose a credential for the model's cloud.
-- *Error message:* contains `not found` and `cloud credential`. *Trigger:* The replacement is absent from the controller. *What to do:* Check its cloud, owner and name.
