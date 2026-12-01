@@ -32,13 +32,9 @@ The authenticated user who creates a model receives model admin. Only a controll
 See also: {ref}`Juju CLI | List users of a model <list-users-of-a-model>`
 ```
 
-The model user list reports enabled users with direct grants and their last recorded connections to that model. A model admin or controller superuser receives the roster. Other callers receive their own direct entry. An external user with {ref}`shared access on this model <shared-access-for-external-users>` can read it without appearing in the roster.
+The model user list reports enabled users with direct grants and their last recorded connections to that model. A model admin or controller superuser receives the roster. Other callers receive their own direct entry, so an external user with only {ref}`shared access on this model <shared-access-for-external-users>` has no direct entry to retrieve and does not appear in the roster.
 
 **Who can do this:** A signed-in user with at least {ref}`model read access <user-access-model-read>` or {ref}`controller superuser access <user-access-controller-superuser>`.
-
-**Errors:** Listing users with model access can fail with this error:
-
-- *Error message:* ends with `user not found on model`. *Trigger:* The caller can read the model but has no direct entry to return. *What to do:* Ask a model admin to check the roster.
 
 (changing-model-access)=
 ### Changing model access
@@ -50,10 +46,6 @@ See also: {ref}`Juju CLI | Change a user's model access <change-a-users-model-ac
 Changing the grant updates the user's direct access to this model. An external user can retain {ref}`shared access on the same model <shared-access-for-external-users>` after their direct grant is removed. Revocation is subject to the {ref}`model administrator requirement <keeping-an-active-model-administrator>`.
 
 **Who can do this:** A {ref}`model admin <user-access-model-admin>` on this model or a {ref}`controller superuser <user-access-controller-superuser>`.
-
-**Errors:** Changing model access can fail with this error:
-
-- *Error message:* ends with `model would be left without an admin user`. *Trigger:* Revocation would leave the model without an enabled user with an explicit `admin` grant. *What to do:* Grant another enabled user model `admin` on this model before retrying.
 
 (keeping-an-active-model-administrator)=
 ### Keeping an active model administrator

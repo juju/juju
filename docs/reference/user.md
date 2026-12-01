@@ -147,15 +147,9 @@ The user may {ref}`change other users' access to this offer <changing-access-to-
 See also: {ref}`Juju CLI | Add a user <add-a-user>`; [Terraform Provider for Juju | Add a user](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-users/#add-a-user)
 ```
 
-Adding a local user creates a controller account with {ref}`controller login access <user-access-controller-login>`. The administrator may supply a password, or leave it to the new user: in that case the controller returns an activation key for an invitation. Neither form grants access to a model.
+Adding a local user creates a controller account with {ref}`controller login access <user-access-controller-login>`. The name must be a valid local {ref}`username <user-names>` (not an external username) and must not already belong to an active or disabled user on the controller. The administrator may supply a password, or leave it to the new user: in that case the controller returns an activation key for an invitation. Neither form grants access to a model.
 
 **Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
-
-**Errors:** Adding a local user can fail with these errors:
-
-- *Error message:* ends with `user already exists`. *Trigger:* An active or disabled user has that name. *What to do:* Look up the existing user before choosing whether to enable it, reset its password or use a different name.
-- *Error message:* ends with `creating user: user name "<name>" not valid`. *Trigger:* The name doesn't meet the controller's {ref}`username requirements <user-names>`. *What to do:* Choose a valid local username.
-- *Error message:* ends with `cannot add external user "<name>": username not valid`. *Trigger:* The administrator supplied an external name when adding a local user. *What to do:* Use the external identity provider for sign-in and grant that identity access to the intended resource.
 
 (activating-a-local-user)=
 ## Activating a local user
@@ -171,15 +165,9 @@ See also: {ref}`Juju CLI | Activate a local user <activate-a-local-user>`
 :alt: An administrator hands an invitation to the user. The user chooses a password, the controller consumes the activation key, and the user's client saves the account.
 ```
 
-Activation lets the invited user set a password on the controller. The invitation contains a one-use activation key. The controller consumes that key when it accepts the recipient's password, even if saving the account on the client fails later.
+Activation lets the invited user set a password on the controller for an enabled account using a current, matching one-use activation key. The controller consumes that key when it accepts the recipient's password, even if saving the account on the client fails later. If the controller refuses activation — whether because no current key exists, the data does not match the latest invitation, or the account is disabled — the {ref}`Juju CLI <activate-a-local-user>` reports a single expired-token message without distinguishing those causes.
 
 **Who can do this:** The recipient of a valid invitation for that local user.
-
-**Errors:** When the controller refuses activation, the {ref}`Juju CLI <activate-a-local-user>` reports `Provided registration token may have expired.` This message does not prove the invitation expired or distinguish the following controller errors:
-
-- *Error message:* `activation key not found`. *Trigger:* No current key exists for this user. *What to do:* If the controller already accepted your password, sign in with it. Otherwise, ask a controller superuser to reset the password and issue a fresh invitation.
-- *Error message:* `activation key not valid`. *Trigger:* The activation data doesn't match the current key. *What to do:* Use the latest invitation for the intended controller and user.
-- *Error message:* ends with `user authentication disabled`. *Trigger:* The account is disabled. *What to do:* Ask a controller superuser whether the account should be re-enabled before retrying.
 
 (listing-users-on-a-controller)=
 ## Listing users on a controller
@@ -199,14 +187,9 @@ A {ref}`controller superuser <user-access-controller-superuser>` receives the di
 See also: {ref}`Juju CLI | View details about a user <view-details-about-a-user>`
 ```
 
-Looking up a known username returns its record even if the user is disabled. The controller reports the username, display name, creator, creation time, disabled status and controller access. A disabled record has no current controller access. The last-connection time, when available, is the latest recorded connection to a model on this controller; a model-specific read reports the time for that model.
+Looking up a known username returns its record even if the user is disabled; a removed user no longer has a visible record. The controller reports the username, display name, creator, creation time, disabled status and controller access. A disabled record has no current controller access. The last-connection time, when available, is the latest recorded connection to a model on this controller; a model-specific read reports the time for that model.
 
 **Who can do this:** A signed-in user for their own record; a {ref}`controller superuser <user-access-controller-superuser>` for another user.
-
-**Errors:** Looking up a controller user can fail with these errors:
-
-- *Error message:* `permission denied`. *Trigger:* The caller asked for another user's record without controller superuser access. *What to do:* Look up your own name or ask a controller superuser to look up the other user.
-- *Error message:* `user "<name>" not found`. *Trigger:* An authorized lookup found no current user by that name on this controller. *What to do:* Check the spelling, domain and controller. A removed user no longer has a visible record.
 
 (changing-a-local-users-password)=
 ## Changing a local user's password
@@ -219,12 +202,6 @@ Changing a password sets the chosen password for an enabled local user. The new 
 
 **Who can do this:** The user changing their own password, or a {ref}`controller superuser <user-access-controller-superuser>` setting one for another local user.
 
-**Errors:** Changing a local user's password can fail with these errors:
-
-- *Error message:* `cannot use an empty password`. *Trigger:* The supplied password is empty or consists only of whitespace. *What to do:* Supply a password with at least one non-whitespace character.
-- *Error message:* ends with `password not valid, size must be less then 1024 bytes`. *Trigger:* The password exceeds 1,024 bytes. *What to do:* Use at most 1,024 bytes.
-- *Error message:* ends with `user authentication disabled`. *Trigger:* The target user is disabled. *What to do:* Ask a controller superuser to re-enable the user before setting its password.
-
 (resetting-a-local-users-password)=
 ## Resetting a local user's password
 
@@ -236,11 +213,6 @@ Resetting a local user's password discards the current password and replaces any
 
 **Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>` acting for a different, enabled local user.
 
-**Errors:** Resetting a local user's password can fail with these errors:
-
-- *Error message:* `permission denied`. *Trigger:* The caller isn't a controller superuser or is trying to reset their own account. *What to do:* Change your own password, or ask a different controller superuser to reset it.
-- *Error message:* ends with `user authentication disabled`. *Trigger:* The target user is disabled. *What to do:* Decide whether to re-enable the account before issuing a new invitation.
-
 (disabling-and-re-enabling-a-user)=
 ## Disabling and re-enabling a user
 
@@ -248,14 +220,9 @@ Resetting a local user's password discards the current password and replaces any
 See also: {ref}`Juju CLI | Disable a user <disable-a-user>`; {ref}`Juju CLI | Re-enable a user <re-enable-a-user>`
 ```
 
-Disabling a user stops new sign-ins to this controller and preserves the account and its grants. Re-enabling the user allows sign-in again with the grants that remain. Disabling a user is subject to the {ref}`model administrator requirement <keeping-an-active-model-administrator>`.
+Disabling an existing user stops new sign-ins to this controller and preserves the account and its grants. Re-enabling the user allows sign-in again with the grants that remain; a removed account cannot be re-enabled. Disabling a user is subject to the {ref}`model administrator requirement <keeping-an-active-model-administrator>`.
 
 **Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
-
-**Errors:** Changing a user's enabled status can fail with these errors:
-
-- *Error message:* ends with `model(s) would be left without an admin user`. *Trigger:* Disabling the user would leave a model without an {ref}`enabled model administrator <keeping-an-active-model-administrator>`. *What to do:* Grant another enabled user model `admin` on each affected model before retrying.
-- *Error message:* ends with `user not found`. *Trigger:* The user does not exist on this controller or was removed. *What to do:* Verify the controller and username. A removed account cannot be re-enabled.
 
 (removing-a-user)=
 ## Removing a user
@@ -264,12 +231,6 @@ Disabling a user stops new sign-ins to this controller and preserves the account
 See also: {ref}`Juju CLI | Remove a user <remove-a-user>`; [Terraform Provider for Juju | Remove a user](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-users/#remove-a-user)
 ```
 
-Removal permanently retires the user's identity on this controller. The controller clears the user's sign-in material, direct grants and registered {ref}`SSH keys <ssh-key>`, including their model associations. Removal neither revokes cloud credentials nor switches models to replacements. If the departing user's credentials are to be retired, {ref}`arrange the handover before removing the account <remove-a-user>`. Adding the same username later creates a new identity without the old grants or keys.
+Removal permanently retires an existing user's identity on this controller, subject to the {ref}`model administrator requirement <keeping-an-active-model-administrator>`. The built-in controller owner `admin` cannot be removed. The controller clears the user's sign-in material, direct grants and registered {ref}`SSH keys <ssh-key>`, including their model associations. Removal neither revokes cloud credentials nor switches models to replacements. If the departing user's credentials are to be retired, {ref}`arrange the handover before removing the account <remove-a-user>`. Adding the same username later creates a new identity without the old grants or keys.
 
 **Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
-
-**Errors:** Removing a user can fail with these errors:
-
-- *Error message:* `cannot delete controller owner "admin"`. *Trigger:* The target is the built-in controller owner. *What to do:* Keep that account. To withdraw a grant on a particular resource, change access to that resource instead.
-- *Error message:* ends with `model(s) would be left without an admin user`. *Trigger:* Removing the user would leave a model without an {ref}`enabled model administrator <keeping-an-active-model-administrator>`. *What to do:* Grant another enabled user model `admin` on each affected model before retrying.
-- *Error message:* ends with `user not found`. *Trigger:* No current user matches the name. *What to do:* Verify the controller and username before treating removal as successful.
