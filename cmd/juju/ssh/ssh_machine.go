@@ -41,7 +41,7 @@ type sshMachine struct {
 	leaderResolver
 
 	// modelName is the model identifier resolved by the model command.
-	// It may be owner-qualified (admin/m).
+	// It may include a qualifier (e.g. admin/m).
 	modelName string
 	// controllerName is the local name of the resolved controller,
 	// used to qualify modelName for the SSH proxy command. It is a

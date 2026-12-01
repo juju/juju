@@ -6,8 +6,6 @@ run_ssh_proxy_cross_controller() (
 	target_model="${original%%:*}:ssh-proxy-target-${suffix}"
 	other_controller="ssh-proxy-other-${suffix}"
 
-	# A name in the client store is not proof that this run created it.
-	# Arm cleanup before setup, but destroy only after successful creation.
 	# shellcheck disable=SC2329 # Invoked by the EXIT trap.
 	cleanup_ssh_proxy() {
 		local status=$? cleanup_failed=0
@@ -41,9 +39,7 @@ run_ssh_proxy_cross_controller() (
 )
 
 # test_ssh_proxy_cross_controller checks that `juju ssh --proxy` works
-# for a model on a controller which is not the current controller. The
-# nested proxy command must resolve the model with the controller given
-# in -m, not with the current one.
+# for a model on a controller which is not the current controller.
 test_ssh_proxy_cross_controller() {
 	if [ "$(skip 'test_ssh_proxy_cross_controller')" ]; then
 		echo "==> TEST SKIPPED: ssh proxy cross controller"
