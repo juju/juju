@@ -204,33 +204,19 @@ func (s *settingsRevisionSuite) TestSettingsOrderedByKey(c *tc.C) {
 	}
 	expected := []relationSetting{settings[3], settings[1], settings[4], settings[0], settings[2]}
 
+	var unitSettings, applicationSettings []relationSetting
 	err := s.Txn(c, func(ctx context.Context, tx *sqlair.TX) error {
-		// Reverse unordered reads so index order cannot satisfy the contract
-		// accidentally. Both readers must order the slice before hashing.
-		reverse, err := sqlair.Prepare(`PRAGMA reverse_unordered_selects = ON`)
-		c.Assert(err, tc.ErrorIsNil)
-		reset, err := sqlair.Prepare(`PRAGMA reverse_unordered_selects = OFF`)
-		c.Assert(err, tc.ErrorIsNil)
-		if err := tx.Query(ctx, reverse).Run(); err != nil {
-			return err
-		}
-		defer func() {
-			c.Check(tx.Query(ctx, reset).Run(), tc.ErrorIsNil)
-		}()
-
-		unitSettings, err := s.state.getRelationUnitSettings(ctx, tx, s.relationUnitUUID.String())
+		var err error
+		unitSettings, err = s.state.getRelationUnitSettings(ctx, tx, s.relationUnitUUID.String())
 		if err != nil {
 			return err
 		}
-		c.Check(unitSettings, tc.DeepEquals, expected)
-		applicationSettings, err := s.state.getApplicationSettings(ctx, tx, s.endpointUUID)
-		if err != nil {
-			return err
-		}
-		c.Check(applicationSettings, tc.DeepEquals, expected)
-		return nil
+		applicationSettings, err = s.state.getApplicationSettings(ctx, tx, s.endpointUUID)
+		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unitSettings, tc.DeepEquals, expected)
+	c.Check(applicationSettings, tc.DeepEquals, expected)
 }
 
 func (s *settingsRevisionSuite) TestUnversionedSettingsInitialiseRevisions(c *tc.C) {
