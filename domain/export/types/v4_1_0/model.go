@@ -703,6 +703,7 @@ type Machine struct {
 type MachineAgentPresence struct {
 	MachineUUID string     `db:"machine_uuid" json:"machine_uuid" yaml:"machine_uuid"`
 	LastSeen    *time.Time `db:"last_seen" json:"last_seen" yaml:"last_seen"`
+	Token       *string    `db:"token" json:"token" yaml:"token"`
 }
 
 type MachineAgentVersion struct {
@@ -1545,6 +1546,7 @@ type Unit struct {
 type UnitAgentPresence struct {
 	UnitUUID string     `db:"unit_uuid" json:"unit_uuid" yaml:"unit_uuid"`
 	LastSeen *time.Time `db:"last_seen" json:"last_seen" yaml:"last_seen"`
+	Token    *string    `db:"token" json:"token" yaml:"token"`
 }
 
 type UnitAgentStatus struct {
