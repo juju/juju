@@ -1127,17 +1127,28 @@ func (api *APIBase) DestroyApplication(ctx context.Context, args params.DestroyA
 		}
 
 		// The controller application lives in the controller model and
-		// cannot be destroyed through the API. The name pair identifies
-		// it exactly: bootstrap creates the model and the application
-		// together, a second application can never take the name,
-		// because creation fails if the name already exists in the
-		// model, and this guard ensures the application itself is never
-		// destroyed. Within the controller model the name therefore
-		// always refers to the controller application; the model-name
-		// check keeps the guard from firing for unrelated applications
-		// named "controller" in other models.
+		// cannot be destroyed through the API. The name pair narrows the
+		// check to the plausible candidates: bootstrap creates the model
+		// and the application together, and creation fails if the name
+		// already exists in a model. The durable controller-application
+		// marker arbitrates, so an unmarked application named
+		// "controller" in a model named "controller" remains
+		// destroyable, and applications named "controller" in other
+		// models never reach this check.
 		if tag.Id() == bootstrap.ControllerApplicationName && api.modelName == bootstrap.ControllerModelName {
-			return nil, errors.NotSupportedf("removing the controller application")
+			appUUID, err := api.applicationService.GetApplicationUUIDByName(ctx, tag.Id())
+			if errors.Is(err, applicationerrors.ApplicationNotFound) {
+				return nil, errors.NotFoundf("application %q", tag.Id())
+			} else if err != nil {
+				return nil, errors.Annotatef(err, "getting application UUID %q", tag.Id())
+			}
+			isController, err := api.applicationService.IsControllerApplication(ctx, appUUID)
+			if err != nil {
+				return nil, errors.Annotatef(err, "checking controller application %q", tag.Id())
+			}
+			if isController {
+				return nil, errors.NotSupportedf("removing the controller application")
+			}
 		}
 
 		units, err := api.applicationService.GetUnitNamesAndUUIDsForApplication(ctx, tag.Id())

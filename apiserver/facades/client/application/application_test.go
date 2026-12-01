@@ -491,6 +491,13 @@ func (s *applicationSuite) TestDestroyApplicationController(c *tc.C) {
 	s.modelName = bootstrap.ControllerModelName
 	s.setupAPI(c)
 
+	// The durable controller-application marker confirms the candidate.
+	appUUID := application.UUID("app-controller")
+	s.applicationService.EXPECT().GetApplicationUUIDByName(gomock.Any(), "controller").
+		Return(appUUID, nil)
+	s.applicationService.EXPECT().IsControllerApplication(gomock.Any(), appUUID).
+		Return(true, nil)
+
 	// Act:
 	res, err := s.api.DestroyApplication(c.Context(), params.DestroyApplicationsParams{
 		Applications: []params.DestroyApplicationParams{{
@@ -502,6 +509,37 @@ func (s *applicationSuite) TestDestroyApplicationController(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(res.Results, tc.HasLen, 1)
 	c.Assert(res.Results[0].Error, tc.Satisfies, params.IsCodeNotSupported)
+}
+
+func (s *applicationSuite) TestDestroyApplicationControllerNameUnmarked(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// Arrange: an application named "controller" in a model named
+	// "controller" that does not carry the durable controller-application
+	// marker is not the controller application; the marker arbitrates
+	// and destruction proceeds.
+	s.modelName = bootstrap.ControllerModelName
+	s.setupAPI(c)
+
+	appUUID := application.UUID("app-controller")
+	s.applicationService.EXPECT().GetApplicationUUIDByName(gomock.Any(), "controller").
+		Return(appUUID, nil)
+	s.applicationService.EXPECT().IsControllerApplication(gomock.Any(), appUUID).
+		Return(false, nil)
+	s.applicationService.EXPECT().GetUnitNamesAndUUIDsForApplication(gomock.Any(), "controller").
+		Return(nil, applicationerrors.ApplicationNotFound)
+
+	// Act:
+	res, err := s.api.DestroyApplication(c.Context(), params.DestroyApplicationsParams{
+		Applications: []params.DestroyApplicationParams{{
+			ApplicationTag: names.NewApplicationTag("controller").String(),
+		}},
+	})
+
+	// Assert:
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(res.Results, tc.HasLen, 1)
+	c.Assert(res.Results[0].Error, tc.Satisfies, params.IsCodeNotFound)
 }
 
 func (s *applicationSuite) TestDestroyApplicationControllerNameInOtherModel(c *tc.C) {

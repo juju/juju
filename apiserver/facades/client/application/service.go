@@ -276,6 +276,13 @@ type ApplicationService interface {
 	// not found.
 	GetApplicationUUIDByName(ctx context.Context, name string) (coreapplication.UUID, error)
 
+	// IsControllerApplication returns true when the application is the
+	// controller application.
+	//
+	// Returns [applicationerrors.ApplicationNotFound] if the application
+	// does not exist.
+	IsControllerApplication(ctx context.Context, appUUID coreapplication.UUID) (bool, error)
+
 	// GetApplicationDetailsByName returns the application details for the given
 	// application name. This includes the UUID, life status, name, and whether
 	// the application is synthetic.

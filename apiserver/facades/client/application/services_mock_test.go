@@ -373,6 +373,7 @@ type MockApplicationServiceMockRecorder struct {
 	getUnitWorkloadVersionExpects              []*gomock.Call2_2[context.Context, unit.Name, string, error]
 	isApplicationExposedExpects                []*gomock.Call2_2[context.Context, string, bool, error]
 	isCharmAvailableExpects                    []*gomock.Call2_2[context.Context, charm0.CharmLocator, bool, error]
+	isControllerApplicationExpects             []*gomock.Call2_2[context.Context, application.UUID, bool, error]
 	isSubordinateApplicationExpects            []*gomock.Call2_2[context.Context, application.UUID, bool, error]
 	isSubordinateApplicationByNameExpects      []*gomock.Call2_2[context.Context, string, bool, error]
 	mergeApplicationEndpointBindingsExpects    []*gomock.Call4_1[context.Context, application.UUID, map[string]network.SpaceName, bool, error]
@@ -904,6 +905,24 @@ func (mr *MockApplicationServiceMockRecorder) IsCharmAvailable(ctx, locator any)
 
 // MockApplicationServiceIsCharmAvailableCall is the typed call wrapper for IsCharmAvailable.
 type MockApplicationServiceIsCharmAvailableCall = gomock.Call2_2[context.Context, charm0.CharmLocator, bool, error]
+
+// IsControllerApplication mocks base method.
+func (m *MockApplicationService) IsControllerApplication(ctx context.Context, appUUID application.UUID) (bool, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_2(&m.recorder.isControllerApplicationExpects, m.ctrl, m, "IsControllerApplication", ctx, appUUID)
+}
+
+// IsControllerApplication indicates an expected call of IsControllerApplication.
+func (mr *MockApplicationServiceMockRecorder) IsControllerApplication(ctx, appUUID any) *MockApplicationServiceIsControllerApplicationCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_2[context.Context, application.UUID, bool, error](mr.mock.ctrl.T, mr.mock, "IsControllerApplication", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appUUID))
+	mr.isControllerApplicationExpects = append(mr.isControllerApplicationExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockApplicationServiceIsControllerApplicationCall is the typed call wrapper for IsControllerApplication.
+type MockApplicationServiceIsControllerApplicationCall = gomock.Call2_2[context.Context, application.UUID, bool, error]
 
 // IsSubordinateApplication mocks base method.
 func (m *MockApplicationService) IsSubordinateApplication(arg0 context.Context, arg1 application.UUID) (bool, error) {
