@@ -42,7 +42,8 @@ func IntentCollector[T any](collectors *IntentCollectors) T {
 // intentCollectorForThread returns the T collector of the given thread's
 // event state, or starform.ErrUnavailable without an observed event.
 func intentCollectorForThread[T any](thread *starlark.Thread) (T, error) {
-	collectors, ok := starform.Event(thread).State.(*IntentCollectors)
+	event := starform.Event(thread)
+	collectors, ok := event.State.(*IntentCollectors)
 	if !ok || collectors == nil {
 		var zero T
 		return zero, starform.ErrUnavailable
