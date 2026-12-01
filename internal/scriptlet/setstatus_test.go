@@ -37,10 +37,10 @@ func (s *scriptletSuite) TestSetStatusCollectsIntent(c *tc.C) {
 			juju.set_status("updated", kind="active")
 	`)
 
-	c.Check(IntentCollector[*StatusCollector](collectors), tc.DeepEquals, &StatusCollector{
-		Status:  "active",
-		Message: "updated",
-	})
+	statusCollector := IntentCollector[*StatusCollector](collectors)
+	c.Check(statusCollector.Set, tc.IsTrue)
+	c.Check(statusCollector.Status, tc.Equals, "active")
+	c.Check(statusCollector.Message, tc.Equals, "updated")
 }
 
 func (s *scriptletSuite) TestSetStatusDefaultKind(c *tc.C) {
@@ -157,7 +157,10 @@ func (s *scriptletSuite) TestSetStatusUnobservedEventHasNoIntent(c *tc.C) {
 			juju.set_status("busy")
 	`)
 
-	c.Check(IntentCollector[*StatusCollector](collectors), tc.DeepEquals, &StatusCollector{})
+	statusCollector := IntentCollector[*StatusCollector](collectors)
+	c.Check(statusCollector.Set, tc.IsFalse)
+	c.Check(statusCollector.Status, tc.Equals, "")
+	c.Check(statusCollector.Message, tc.Equals, "")
 }
 
 func (s *scriptletSuite) TestSetStatusWithoutCollectors(c *tc.C) {

@@ -34,6 +34,7 @@ var setStatusBuiltin = starlark.NewBuiltinWithSafety("set_status", setStatusSafe
 
 // StatusCollector retains the last status set during an event.
 type StatusCollector struct {
+	Set     bool
 	Status  string
 	Message string
 }
@@ -56,6 +57,7 @@ func setStatus(
 	if err != nil {
 		return nil, errors.Errorf("getting status collector from thread: %w", err)
 	}
+	statusCollector.Set = true
 	statusCollector.Status = kind
 	statusCollector.Message = message
 	return starlark.None, nil

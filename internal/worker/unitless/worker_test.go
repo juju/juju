@@ -184,6 +184,7 @@ func (s *workerSuite) TestWorkerDispatchesEventAndLogsIntents(c *tc.C) {
 		collectors: registry.IntentCollectors(),
 	}
 	statusCollector := scriptlet.IntentCollector[*scriptlet.StatusCollector](executor.collectors)
+	statusCollector.Set = true
 	statusCollector.Status = "active"
 	statusCollector.Message = "updated"
 	executorConfigs := make(chan ExecutorConfig, 1)
