@@ -74,6 +74,25 @@ func (s *starformSuite) TestNewStarformExecutorRejectsInvalidConfig(c *tc.C) {
 	c.Check(executor, tc.IsNil)
 }
 
+func (s *starformSuite) TestNewStarformExecutorRejectsUnsupportedObservedEvents(c *tc.C) {
+	config := validExecutorConfig()
+	config.Scriptlet.Sources = []domainunitless.ScriptSource{{
+		LoadPath: "hooks.star",
+		Source: `
+def init():
+    juju.observe("non_existent_event", on_non_existent_event)
+
+def on_non_existent_event(event):
+    pass
+`,
+	}}
+
+	executor, err := NewStarformExecutor(c.Context(), config)
+	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
+	c.Check(err, tc.ErrorMatches, `validating observed events: event "non_existent_event" not supported`)
+	c.Check(executor, tc.IsNil)
+}
+
 func (s *starformSuite) TestNewStarformExecutorTimesOutLongRunningInit(c *tc.C) {
 	executor, err := NewStarformExecutor(c.Context(), ExecutorConfig{
 		Scriptlet: domainunitless.ScriptletApplication{

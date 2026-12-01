@@ -9,6 +9,10 @@ import (
 
 	"github.com/canonical/starform/starform"
 	"github.com/canonical/starlark/starlark"
+
+	coreerrors "github.com/juju/juju/core/errors"
+	"github.com/juju/juju/core/semversion"
+	"github.com/juju/juju/internal/errors"
 )
 
 // RegisterEnv registers the common scriptlet environment features.
@@ -22,6 +26,16 @@ type EnvRegistry struct {
 	frozen          atomic.Bool
 	jujuMethods     []*starlark.Builtin
 	jujuMethodNames map[string]struct{}
+	events          map[string]*eventRegistration
+}
+
+// eventRegistration is an event declaration returned by AddEvent; its
+// version bounds are set with SetMinVersion and SetMaxVersion.
+type eventRegistration struct {
+	name   string
+	min    semversion.Number
+	max    semversion.Number
+	hasMax bool
 }
 
 // AddAppMethod registers the given app method. It is not thread-safe and
@@ -41,6 +55,82 @@ func (er *EnvRegistry) AddAppMethod(method *starlark.Builtin) {
 	}
 	er.jujuMethodNames[name] = struct{}{}
 	er.jujuMethods = append(er.jujuMethods, method)
+}
+
+// AddEvent registers an event and returns its registration. It is
+// not thread-safe and cannot be called on a frozen registry.
+func (er *EnvRegistry) AddEvent(name string) *eventRegistration {
+	if er.frozen.Load() {
+		panic("internal error: environment frozen")
+	}
+	if name == "" {
+		panic("internal error: event name missing")
+	}
+	if _, ok := er.events[name]; ok {
+		panic(fmt.Sprintf("internal error: event '%s' added twice", name))
+	}
+	if er.events == nil {
+		er.events = make(map[string]*eventRegistration)
+	}
+	event := &eventRegistration{name: name}
+	er.events[name] = event
+	return event
+}
+
+// SetMinVersion sets the minimum Juju version supporting the event;
+// it panics if the version string is invalid.
+func (e *eventRegistration) SetMinVersion(version string) *eventRegistration {
+	e.min = semversion.MustParse(version)
+	return e
+}
+
+// SetMaxVersion sets the maximum Juju version supporting the event;
+// it panics if the version string is invalid.
+func (e *eventRegistration) SetMaxVersion(version string) *eventRegistration {
+	e.max = semversion.MustParse(version)
+	e.hasMax = true
+	return e
+}
+
+// Validate checks the registry's event declarations, panicking if any
+// event is missing its minimum version or has inconsistent bounds.
+func (er *EnvRegistry) Validate() {
+	for name, event := range er.events {
+		if event.min.IsZero() {
+			panic(fmt.Sprintf("internal error: event '%s' missing MinVersion", name))
+		}
+		if event.hasMax && event.max.Compare(event.min) < 0 {
+			panic(fmt.Sprintf("internal error: event '%s' MaxVersion before MinVersion", name))
+		}
+	}
+}
+
+// CheckObservedEvents checks that the observed event names are
+// declared in the registry, within the supported version bounds.
+// An event is NotSupported if it is undeclared, or if the given Juju
+// version falls outside its bounds.
+func (er *EnvRegistry) CheckObservedEvents(events []string, version semversion.Number) error {
+	// A pre-release Juju version supports everything its eventual
+	// release supports; drop the tag and build before comparing.
+	current := version
+	current.Tag = ""
+	current.Build = 0
+
+	for _, name := range events {
+		event, ok := er.events[name]
+		if !ok {
+			return errors.Errorf("event %q not supported", name).Add(coreerrors.NotSupported)
+		}
+		if event.min.Compare(current) > 0 {
+			return errors.Errorf("event %q not supported before Juju %s, got %s",
+				name, event.min, current).Add(coreerrors.NotSupported)
+		}
+		if event.hasMax && event.max.Compare(current) < 0 {
+			return errors.Errorf("event %q no longer supported as of Juju %s, got %s",
+				name, event.max, current).Add(coreerrors.NotSupported)
+		}
+	}
+	return nil
 }
 
 // App constructs an app object and freezes this registry.
