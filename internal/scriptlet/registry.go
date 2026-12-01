@@ -46,14 +46,14 @@ func (er *EnvRegistry) AddAppMethod(method *starlark.Builtin) {
 	er.jujuMethods = append(er.jujuMethods, method)
 }
 
-// AddIntentCollector registers the given zero-value struct collector,
-// instantiated fresh for each event.
+// AddIntentCollector registers the given collector, instantiated fresh for
+// each event. The passed collector must be a zero-value struct.
 func (er *EnvRegistry) AddIntentCollector(collector any) {
 	collectorValue := reflect.ValueOf(collector)
 	if collectorValue.Kind() != reflect.Struct {
 		panic("internal error: intent collector must be a struct")
 	}
-	// Forbid sharing.
+	// Forbid state-sharing.
 	if !collectorValue.IsZero() {
 		panic("internal error: intent collector must have zero value")
 	}

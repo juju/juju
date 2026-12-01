@@ -34,6 +34,7 @@ var setStatusBuiltin = starlark.NewBuiltinWithSafety("set_status", setStatusSafe
 
 // StatusCollector retains the last status set during an event.
 type StatusCollector struct {
+	// Indicates whether any call to setStatus has been made.
 	Set     bool
 	Status  string
 	Message string
