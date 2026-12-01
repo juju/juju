@@ -31,9 +31,9 @@ func (ic *IntentCollectors) add(collector any) {
 // IntentCollector returns the collector for T from the given collectors.
 // It panics if none is registered.
 func IntentCollector[T any](collectors *IntentCollectors) T {
-	var zero T
 	intentCollector, ok := collectors.collectorByType[reflect.TypeFor[T]()]
 	if !ok {
+		var zero T
 		panic(fmt.Sprintf("internal error: intent collector %T not registered", zero))
 	}
 	return intentCollector.(T)
