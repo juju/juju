@@ -151,17 +151,9 @@ If the model's selection is `auto`, see {ref}`secret-backend-active`. If the sel
 See also: {ref}`Juju CLI | Add a secret backend <add-a-secret-backend>`, [Terraform Provider for Juju | Add a secret backend](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-secret-backends/#add-a-secret-backend)
 ```
 
-The controller validates the provider settings and checks the proposed store before recording the registration. Unless the client supplies an ID, the controller allocates a UUID. Reusing a mutable registration's ID can update its name and rotation interval instead of creating a second backend; it does not change its type. {ref}`Preparing a model migration <migrate-a-model>` does not normally require copying an ID.
+The controller validates the provider settings and checks the proposed store before recording the registration. The registration name must be unique on the controller and not {ref}`reserved <secret-backend-configuration-options>`. Unless the client supplies an ID, the controller allocates a UUID. Reusing a mutable registration's ID can update its name and rotation interval instead of creating a second backend; it does not change its type. {ref}`Preparing a model migration <migrate-a-model>` does not normally require copying an ID.
 
 **Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
-
-**Errors:** Registering a backend can fail with these errors:
-
-- *Error message:* `secret backend "<name>" already exists`. *Trigger:* Another registration on this controller has the requested name. *What to do:* Inspect that registration. If you need a separate backend, choose a different name.
-- *Error message:* ends with `reserved name "<name>"`. *Trigger:* The requested registration name is reserved. *What to do:* Choose a nonreserved {ref}`backend name <secret-backend-configuration-options>`.
-- *Error message:* depends on the provider and setting; for example, it ends with `vault config missing client key not valid`. *Trigger:* The settings fail provider validation. In this example, the Vault configuration supplies a client certificate without its key. *What to do:* Correct the setting identified by the message. For Vault client-certificate authentication, supply the matching key with the certificate.
-- *Error message:* depends on the store; for example, `vault is sealed`. *Trigger:* The controller cannot use the proposed connection; in this example it reached Vault, but Vault is sealed. *What to do:* Have the Vault operator unseal it before retrying. For a connection or authentication error instead, check the endpoint, trust settings and credentials.
-- *Error message:* `permission denied`. *Trigger:* The caller lacks controller superuser access. *What to do:* Ask a superuser on the intended controller to register the backend.
 
 (secret-backend-inspection)=
 ## Listing and inspecting secret backends
@@ -178,10 +170,6 @@ An inspection probes Vault. A failed check returns status `error` and a message,
 
 **Who can do this:** An authenticated controller user. Only a {ref}`controller superuser <user-access-controller-superuser>` can request sensitive configuration fields. Even that result contains backend settings, not the secret values in the store.
 
-**Errors:** Requesting sensitive backend settings can fail with this error:
-
-- *Error message:* `permission denied`. *Trigger:* The caller requests sensitive settings without controller superuser access. *What to do:* Inspect the registration without requesting sensitive fields, or ask an authorized controller superuser to inspect them.
-
 (secret-backend-check-selection)=
 ## Checking a model's selected secret backend
 
@@ -193,10 +181,6 @@ The model reports the registered name or `auto` for its platform default. This i
 
 **Who can do this:** A user with at least {ref}`model read access <user-access-model-read>` to that model.
 
-**Errors:** Reading a model's selection can fail with this error:
-
-- *Error message:* `permission denied`. *Trigger:* The caller lacks read access to the target model. *What to do:* Check the target model and ask its administrator for model read access.
-
 (secret-backend-select)=
 ## Selecting a secret backend for a model
 
@@ -204,15 +188,9 @@ The model reports the registered name or `auto` for its platform default. This i
 See also: {ref}`Juju CLI | Select a backend for a model <check-model-secret-backend>`, [Terraform Provider for Juju | Set the secret backend for a model](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-secret-backends/#set-the-secret-backend-for-a-model)
 ```
 
-A model writer can select an existing registration by name, or restore the platform default with `auto`. Success changes only that model's selection. The controller does not check provider health or wait for any values to move before accepting the selection.
+A model writer can select an existing user-added registration by name, or restore the platform default with `auto`; explicitly selecting `internal`, `kubernetes`, or a model-local display name ending in `-local` is refused. Success changes only that model's selection. The controller does not check provider health or wait for any values to move before accepting the selection.
 
 **Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` to that model.
-
-**Errors:** Selecting a backend can fail with these errors:
-
-- *Error message:* `secret backend "<name>" not found`. *Trigger:* The model's controller has no registration with that name. *What to do:* Check the controller and registration name. If the store is not registered, ask a controller superuser to register it first.
-- *Error message:* `secret backend "<name>" not valid`. *Trigger:* The caller explicitly selected `internal`, `kubernetes` or a model-local display name ending in `-local`. *What to do:* Select `auto` for the model's platform default, or give the name of a user-added backend.
-- *Error message:* `permission denied`. *Trigger:* The caller lacks write access to the model. *What to do:* Ask a user with model write access to change the selection.
 
 (secret-backend-movement)=
 ## Automatic revision movement after a secret backend change
@@ -241,17 +219,9 @@ See also: {ref}`Juju CLI | Update a secret backend <update-a-secret-backend>`, [
 
 An update identifies an existing registration by its current name. Juju overlays supplied settings on the existing configuration, then removes keys requested for reset, restoring provider defaults where defined. Juju validates the result and normally checks the connection. Skipping that check does not bypass validation, built-in protection, access checks or name conflicts.
 
-A rename preserves the registration's ID, type and model selections. To connect to a different immutable endpoint, register a separate backend and select it for the intended models instead.
+A rename requires a unique, non-reserved name and preserves the registration's ID, type and model selections. Built-in registrations cannot be updated. To connect to a different immutable endpoint, register a separate backend and select it for the intended models instead.
 
 **Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
-
-**Errors:** Updating a backend can fail with these errors:
-
-- *Error message:* `secret backend "<name>" not found`. *Trigger:* No registration on this controller has the current name supplied in the update. *What to do:* List the controller's backends and retry with the current name.
-- *Error message:* ends with `secret backend already exists: name "<new-name>"`. *Trigger:* Another registration already uses the requested new name. *What to do:* Choose an unused, nonreserved name.
-- *Error message:* ends with `cannot change immutable field "<field>"`. *Trigger:* The proposed settings change an immutable provider field, such as the Vault endpoint. *What to do:* Keep the existing value. To use a different endpoint, register another backend and select it for the intended models.
-- *Error message:* ends with `secret backend "<id>" is immutable`. *Trigger:* The update targets a {ref}`built-in registration <secret-backend-built-ins>`. *What to do:* Leave the built-in unchanged. Register a separate backend if you need different settings.
-- *Error message:* `permission denied`. *Trigger:* The caller lacks controller superuser access. *What to do:* Ask a superuser on the registration's controller to make the change.
 
 (secret-backend-rotation)=
 ## Rotating a secret backend token
@@ -262,17 +232,11 @@ See also: {ref}`Juju CLI | Configure token rotation <update-a-secret-backend>`
 
 For a Vault or Kubernetes secret backend, Juju can refresh the token it uses to connect to the store. For a Vault backend, Juju requests a new Vault token. For a Kubernetes backend, it requests a token for the configured {ref}`service account <secret-backend-kubernetes-settings>`. Neither operation changes any secret value in the store.
 
-The refresh interval specifies the token lifetime Juju requests. For a positive interval, Juju schedules its first refresh attempt at three quarters of that interval or after 24 hours, whichever comes first. On success, Juju saves the new token in the backend configuration. The configured interval is not confirmation that a refresh succeeded.
+The refresh interval specifies the token lifetime Juju requests, and applies only to providers that support token refresh (Vault and Kubernetes). A positive interval must be at least one hour. For a positive interval, Juju schedules its first refresh attempt at three quarters of that interval or after 24 hours, whichever comes first. On success, Juju saves the new token in the backend configuration. The configured interval is not confirmation that a refresh succeeded.
 
 Omitting the interval on update keeps the current setting; setting it to zero disables refresh. A Kubernetes secret backend requires the service account whenever an interval is supplied, including zero.
 
 **Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>` configures the interval; Juju attempts the refresh.
-
-**Errors:** Configuring token refresh can fail with these errors:
-
-- *Error message:* `token rotate interval "<duration>" less than 1h not valid`. *Trigger:* The requested interval is positive but shorter than one hour. *What to do:* Set an interval of at least one hour, or set it to zero on update to disable refresh.
-- *Error message:* contains `token refresh on secret backend of type "<type>"`. *Trigger:* The caller requested a positive interval on a backend whose provider does not support refreshing its token. *What to do:* Omit the interval for that backend.
-- *Error message:* ends with `k8s config missing service account not valid`. *Trigger:* The Kubernetes backend configuration specifies an interval without a service account. *What to do:* Supply the existing service account that Juju should use to request tokens.
 
 (secret-backend-remove)=
 ## Removing a secret backend
@@ -283,12 +247,6 @@ See also: {ref}`Juju CLI | Remove a secret backend <remove-a-secret-backend>`, [
 
 Ordinary removal refuses a registration while any revision on the controller references it. A model selecting an otherwise empty backend does not block removal. On success Juju removes the registration, its configuration and its token refresh schedule. **All** models selecting it revert to their own platform defaults.
 
-Forced removal skips the revision-reference check, not {ref}`built-in protection <secret-backend-built-ins>`. It discards tracking references without moving or deleting remote values. User and charm revisions still dependent on the registration can become unreadable through Juju.
+Forced removal skips the revision-reference check, not {ref}`built-in protection <secret-backend-built-ins>` (attempting to remove a built-in returns the same in-use refusal, which by itself does not prove the store holds values). Forced removal discards tracking references without moving or deleting remote values. User and charm revisions still dependent on the registration can become unreadable through Juju.
 
 **Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
-
-**Errors:** Removing a backend can fail with these errors:
-
-- *Error message:* `deleting in use secret backend not supported` (the Juju CLI reports `backend "<name>" still contains secret content`). *Trigger:* The registration is built in, or ordinary removal found a revision that still references a user-added backend. The message alone does not establish that the store contains values. *What to do:* Leave a built-in in place. For a user-added backend, {ref}`check the revision locations and controller-wide count <check-secret-backend-movement>` and retry ordinary removal once no references remain.
-- *Error message:* `secret backend "<name>" not found`. *Trigger:* No registration on this controller has that name. *What to do:* Check the controller and list its registrations for the current name.
-- *Error message:* `permission denied`. *Trigger:* The caller lacks controller superuser access. *What to do:* Ask a superuser on that controller to retire the registration.
