@@ -39,7 +39,6 @@ import (
 	"github.com/juju/juju/controller"
 	k8sannotations "github.com/juju/juju/core/annotations"
 	"github.com/juju/juju/core/constraints"
-	coreerrors "github.com/juju/juju/core/errors"
 	jujuversion "github.com/juju/juju/core/version"
 	"github.com/juju/juju/environs/bootstrap"
 	"github.com/juju/juju/environs/config"
@@ -365,6 +364,27 @@ func (s *bootstrapSuite) TestControllerSpecRecoveryMode(c *tc.C) {
 	testRecoveryContainerRestarts(c, startup)
 	c.Assert(apiServer.StartupProbe, tc.NotNil)
 	c.Check(apiServer.StartupProbe.FailureThreshold, tc.Equals, int32(400))
+
+	for _, tcThreshold := range []struct {
+		timeout time.Duration
+		want    int32
+	}{
+		{timeout: 10 * time.Second, want: 204},
+		{timeout: 0, want: 200},
+	} {
+		s.pcfg.Bootstrap.Timeout = tcThreshold.timeout
+		probeSpec := s.controllerStackerGetter().BuildContainerSpecForController(c)
+		var probeAPIServer *core.Container
+		for i := range probeSpec.Containers {
+			if probeSpec.Containers[i].Name == "api-server" {
+				probeAPIServer = &probeSpec.Containers[i]
+				break
+			}
+		}
+		c.Assert(probeAPIServer, tc.NotNil)
+		c.Assert(probeAPIServer.StartupProbe, tc.NotNil)
+		c.Check(probeAPIServer.StartupProbe.FailureThreshold, tc.Equals, tcThreshold.want)
+	}
 	paramsData, err := s.pcfg.Bootstrap.StateInitializationParams.Marshal()
 	c.Assert(err, tc.ErrorIsNil)
 	var params instancecfg.StateInitializationParams
@@ -843,7 +863,7 @@ func (s *bootstrapSuite) TestUploadLocalControllerCharmWithRetryDoesNotRetryNotV
 	c.Check(attempts, tc.Equals, 1)
 }
 
-func (s *bootstrapSuite) TestUploadRecoveryArchiveVerifiesPrefixedDigestAndAbortsMismatch(c *tc.C) {
+func (s *bootstrapSuite) TestUploadRecoveryArchiveVerifiesPrefixedDigestAndRetriesMismatch(c *tc.C) {
 	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
 	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
 	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
@@ -853,11 +873,14 @@ func (s *bootstrapSuite) TestUploadRecoveryArchiveVerifiesPrefixedDigestAndAbort
 	s.pcfg.Bootstrap.RecoveryArchiveSHA256 = "sha256-" + digest
 
 	stack := s.controllerStackerGetter()
-	execClient := &localControllerCharmExec{
-		stdoutByCmd: map[string]string{
-			"sha256sum": digest + "  /var/lib/juju/recovery/archive.tar.gz.partial\n",
-		},
+	goodStdout := map[string]string{
+		"sha256sum": digest + "  /var/lib/juju/recovery/archive.tar.gz.partial\n",
 	}
+	badStdout := map[string]string{
+		"sha256sum": "0000000000000000000000000000000000000000000000000000000000000000  /var/lib/juju/recovery/archive.tar.gz.partial\n",
+	}
+
+	execClient := &localControllerCharmExec{stdoutByCmd: goodStdout}
 	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
 		return execClient, nil
 	})
@@ -871,19 +894,56 @@ func (s *bootstrapSuite) TestUploadRecoveryArchiveVerifiesPrefixedDigestAndAbort
 		{"mv", "-f", "/var/lib/juju/recovery/archive.tar.gz.partial", "/var/lib/juju/recovery/archive.tar.gz"},
 	})
 
-	badExec := &localControllerCharmExec{
-		stdoutByCmd: map[string]string{
-			"sha256sum": "0000000000000000000000000000000000000000000000000000000000000000  /var/lib/juju/recovery/archive.tar.gz.partial\n",
-		},
-	}
+	badExec := &localControllerCharmExec{stdoutByCmd: badStdout}
 	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
 		return badExec, nil
 	})
-	err = stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName())
-	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+	err = stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName())
+	c.Check(err, tc.ErrorMatches, "recovery archive checksum does not match the archive assertion")
 	c.Check(badExec.execCommands, tc.DeepEquals, [][]string{
 		{"mkdir", "-p", "/var/lib/juju/recovery"},
 		{"sha256sum", "/var/lib/juju/recovery/archive.tar.gz.partial"},
+	})
+
+	attempts := 0
+	var firstAttempt *localControllerCharmExec
+	var secondAttempt *localControllerCharmExec
+	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+		attempts++
+		if attempts == 1 {
+			firstAttempt = &localControllerCharmExec{stdoutByCmd: badStdout}
+			return firstAttempt, nil
+		}
+		secondAttempt = &localControllerCharmExec{stdoutByCmd: goodStdout}
+		return secondAttempt, nil
+	})
+
+	errChan := make(chan error, 1)
+	go func() {
+		errChan <- stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName())
+	}()
+
+	err = s.clock.WaitAdvance(time.Second, coretesting.ShortWait, 1)
+	c.Assert(err, tc.ErrorIsNil)
+
+	select {
+	case err := <-errChan:
+		c.Assert(err, tc.ErrorIsNil)
+	case <-c.Context().Done():
+		c.Fatal(c.Context().Err())
+	}
+	c.Check(attempts, tc.Equals, 2)
+	c.Assert(firstAttempt, tc.NotNil)
+	c.Check(firstAttempt.execCommands, tc.DeepEquals, [][]string{
+		{"mkdir", "-p", "/var/lib/juju/recovery"},
+		{"sha256sum", "/var/lib/juju/recovery/archive.tar.gz.partial"},
+	})
+	c.Assert(secondAttempt, tc.NotNil)
+	c.Check(secondAttempt.execCommands, tc.DeepEquals, [][]string{
+		{"mkdir", "-p", "/var/lib/juju/recovery"},
+		{"sha256sum", "/var/lib/juju/recovery/archive.tar.gz.partial"},
+		{"chmod", "0600", "/var/lib/juju/recovery/archive.tar.gz.partial"},
+		{"mv", "-f", "/var/lib/juju/recovery/archive.tar.gz.partial", "/var/lib/juju/recovery/archive.tar.gz"},
 	})
 }
 

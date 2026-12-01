@@ -4,10 +4,7 @@
 package agent
 
 import (
-	"bytes"
 	"context"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/juju/gnuflag"
@@ -93,15 +90,8 @@ func (c *RecoverCommand) Run(ctx *cmd.Context) error {
 		return errors.New("agent data directory holds no recovery marker")
 	}
 
-	paramsData, err := os.ReadFile(filepath.Join(c.DataDir(), internalrecovery.ParamsFile))
+	params, err := internalrecovery.ReadParams(c.DataDir())
 	if err != nil {
-		return errors.Errorf("reading recovery parameters: %w", err)
-	}
-	if len(bytes.TrimSpace(paramsData)) == 0 {
-		return errors.New("incomplete recovery parameters")
-	}
-	var params internalrecovery.Params
-	if err := params.Unmarshal(paramsData); err != nil {
 		return errors.Capture(err)
 	}
 	if !params.Node.RecoveryMode {
