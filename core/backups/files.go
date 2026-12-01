@@ -40,9 +40,25 @@ func BackupDirToUse(configuredDir string) string {
 	return os.TempDir()
 }
 
+// errSnapNotStored reports that the controller does not store the jujud
+// snap, so a backup archive cannot embed it: recovery could not
+// bootstrap the replacement controller from an archive without the
+// snap.
+//
+// TODO(recovery): store the snap as a controller resource, include it
+// in the backup archive, and remove this check.
+var errSnapNotStored = errors.New(
+	"the jujud snap is not stored in the controller: the backup cannot " +
+		"include it, so recovery cannot bootstrap the replacement controller",
+)
+
 // GetFilesToBackUp returns the paths that should be included in the
 // backup archive. It is a variable so tests can replace the filesystem
 // walk with a deterministic list, mirroring [SSHDir].
+//
+// While the controller does not store its own jujud snap, the walk
+// completes but every call fails with errSnapNotStored: an archive
+// without the snap could never be recovered.
 var GetFilesToBackUp = func(rootDir string, paths *Paths) ([]string, error) {
 	agentDataDir := paths.AgentDataDir
 	if agentDataDir == "" {
@@ -140,5 +156,9 @@ var GetFilesToBackUp = func(rootDir string, paths *Paths) ([]string, error) {
 			return nil, errors.Errorf("cannot walk %q: %w", file, err)
 		}
 	}
-	return finalBackupFiles, nil
+	// The backup archive must embed the jujud snap so recovery can
+	// install it on the replacement controller. The controller does
+	// not store its own snap yet, so fail the backup here rather than
+	// produce an archive that could never be recovered.
+	return nil, errSnapNotStored
 }
