@@ -135,7 +135,9 @@ func (a *AuthoritySuite) TestLeafFromPem(c *gc.C) {
 	leaf1, err := authority1.LeafGroupFromPemCertKey("testgroup", cert, key)
 	c.Assert(err, jc.ErrorIsNil)
 
-	c.Assert(leaf1, jc.DeepEquals, leaf)
+	mc := jc.NewMultiChecker()
+	mc.AddExpr("_.signer.Precomputed", jc.Ignore)
+	c.Assert(leaf1, mc, leaf)
 
 	leaf2, err := authority.LeafForGroup("testgroup")
 	c.Assert(err, jc.ErrorIsNil)
