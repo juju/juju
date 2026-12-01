@@ -1299,3 +1299,140 @@ func (c *Client) UpdateApplicationStorage(applicationStorageUpdate ApplicationSt
 	}
 	return nil
 }
+
+// ApplicationStorageDirective describes a persisted storage directive for a
+// named storage definition on an application's current charm.
+type ApplicationStorageDirective struct {
+	// Name is the storage name declared in the charm's metadata.
+	Name storage.Name
+
+	// Pool is the name of the storage pool used by the directive.
+	Pool string
+
+	// SizeMiB is the minimum size of each storage instance, in MiB.
+	SizeMiB uint64
+
+	// Count is the desired number of storage instances per unit. Zero is valid
+	// when the charm storage definition allows zero instances.
+	Count uint32
+}
+
+// GetApplicationStorageDirectives retrieves the persisted storage directives
+// for the named application, ordered by storage name.
+func (c *Client) GetApplicationStorageDirectives(
+	ctx context.Context,
+	applicationName string,
+) ([]ApplicationStorageDirective, error) {
+	if c.BestAPIVersion() < 23 {
+		return nil, errors.NotSupportedf(
+			"getting application storage directives on this version of Juju",
+		)
+	}
+	if !names.IsValidApplication(applicationName) {
+		return nil, errors.NotValidf("application name %q", applicationName)
+	}
+
+	return c.getApplicationStorageDirectives(
+		ctx,
+		params.ApplicationStorageDirectivesQuery{
+			ApplicationName: applicationName,
+		},
+	)
+}
+
+// GetApplicationStorageDirectiveByName retrieves the persisted storage
+// directive for a single named storage on the named application.
+func (c *Client) GetApplicationStorageDirectiveByName(
+	ctx context.Context,
+	applicationName string,
+	storageName storage.Name,
+) (ApplicationStorageDirective, error) {
+	if c.BestAPIVersion() < 23 {
+		return ApplicationStorageDirective{}, errors.NotSupportedf(
+			"getting application storage directives on this version of Juju",
+		)
+	}
+	if !names.IsValidApplication(applicationName) {
+		return ApplicationStorageDirective{},
+			errors.NotValidf("application name %q", applicationName)
+	}
+	if err := storageName.Validate(); err != nil {
+		return ApplicationStorageDirective{},
+			errors.NotValidf("storage name %q", storageName)
+	}
+
+	directives, err := c.getApplicationStorageDirectives(
+		ctx,
+		params.ApplicationStorageDirectivesQuery{
+			ApplicationName: applicationName,
+			StorageName:     storageName.String(),
+		},
+	)
+	if err != nil {
+		return ApplicationStorageDirective{}, err
+	}
+	if len(directives) != 1 {
+		return ApplicationStorageDirective{}, errors.Errorf(
+			"expected 1 storage directive, got %d", len(directives),
+		)
+	}
+
+	return directives[0], nil
+}
+
+func (c *Client) getApplicationStorageDirectives(
+	ctx context.Context,
+	query params.ApplicationStorageDirectivesQuery,
+) ([]ApplicationStorageDirective, error) {
+	in := params.ApplicationStorageDirectivesArgs{
+		Args: []params.ApplicationStorageDirectivesQuery{query},
+	}
+	var out params.ApplicationStorageDirectivesResults
+	if err := c.facade.FacadeCall(
+		ctx, "GetApplicationStorageDirectives", in, &out,
+	); err != nil {
+		return nil, errors.Trace(params.TranslateWellKnownError(err))
+	}
+	if len(out.Results) != 1 {
+		return nil, errors.Errorf(
+			"expected 1 result, got %d", len(out.Results),
+		)
+	}
+	res := out.Results[0]
+	if res.Error != nil {
+		return nil, params.TranslateWellKnownError(res.Error)
+	}
+
+	return decodeApplicationStorageDirectives(res.Directives)
+}
+
+func decodeApplicationStorageDirectives(
+	in []params.ApplicationStorageDirective,
+) ([]ApplicationStorageDirective, error) {
+	if len(in) == 0 {
+		return []ApplicationStorageDirective{}, nil
+	}
+
+	out := make([]ApplicationStorageDirective, len(in))
+	for i, directive := range in {
+		name, err := storage.ParseName(directive.Name)
+		if err != nil {
+			return nil, errors.NotValidf(
+				"storage directive name %q", directive.Name,
+			)
+		}
+		if directive.Pool == "" {
+			return nil, errors.NotValidf(
+				"storage directive %q has empty pool name", directive.Name,
+			)
+		}
+		out[i] = ApplicationStorageDirective{
+			Name:    name,
+			Pool:    directive.Pool,
+			SizeMiB: directive.SizeMiB,
+			Count:   directive.Count,
+		}
+	}
+
+	return out, nil
+}

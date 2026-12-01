@@ -730,3 +730,38 @@ type ApplicationStorageUpdate struct {
 	// Holds the application storage constraints where the key is the storage name.
 	StorageDirectives map[string]StorageDirectives `json:"storage-constraints"`
 }
+
+// ApplicationStorageDirectivesQuery specifies an application, and an optional
+// storage name, whose persisted storage directives should be retrieved.
+type ApplicationStorageDirectivesQuery struct {
+	ApplicationName string `json:"application"`
+	StorageName     string `json:"storage-name,omitempty"`
+}
+
+// ApplicationStorageDirectivesArgs holds bulk queries for reading application
+// storage directives.
+type ApplicationStorageDirectivesArgs struct {
+	Args []ApplicationStorageDirectivesQuery `json:"args"`
+}
+
+// ApplicationStorageDirective describes a persisted storage directive for a
+// named storage definition on an application's current charm.
+type ApplicationStorageDirective struct {
+	Name    string `json:"name"`
+	Pool    string `json:"pool"`
+	SizeMiB uint64 `json:"size"`
+	Count   uint32 `json:"count"`
+}
+
+// ApplicationStorageDirectivesResult holds the storage directives or error for
+// a single query.
+type ApplicationStorageDirectivesResult struct {
+	Directives []ApplicationStorageDirective `json:"directives,omitempty"`
+	Error      *Error                        `json:"error,omitzero"`
+}
+
+// ApplicationStorageDirectivesResults aggregates per-query results in input
+// order.
+type ApplicationStorageDirectivesResults struct {
+	Results []ApplicationStorageDirectivesResult `json:"results"`
+}
