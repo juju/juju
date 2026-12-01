@@ -15,7 +15,7 @@ See also: {ref}`Juju CLI | Manage secret backends <manage-secret-backends>`, {re
 :file: ../juju.ggarch
 :view: Secret backend selection
 :alt: Two models on one controller use different registrations: Payments selects myvault, which points to Vault; Ledger uses internal, which points to its model database.
-:caption: A secret backend lets a model use a store by name. Here the Payments and Ledger models share a controller but not a choice of store.
+:caption: Each model selects a secret backend. On the same controller, Payments uses Vault and Ledger uses its model database.
 ```
 
 In Juju, a **secret backend** is a {ref}`controller <controller>` registration that tells Juju where to store the value of a {ref}`secret <secret>` revision. Registering a backend makes it available to the controller's {ref}`models <model>`; it does not select it for any of them. A model's {ref}`selection <secret-backend-active>` determines where new values go. An existing revision can {ref}`remain on its previous backend <secret-backend-movement>` after that selection changes.
@@ -232,7 +232,7 @@ See also: {ref}`Juju CLI | Configure token rotation <update-a-secret-backend>`
 
 For a Vault or Kubernetes secret backend, Juju can refresh the token it uses to connect to the store. For a Vault backend, Juju requests a new Vault token. For a Kubernetes backend, it requests a token for the configured {ref}`service account <secret-backend-kubernetes-settings>`. Neither operation changes any secret value in the store.
 
-The refresh interval specifies the token lifetime Juju requests, and applies only to providers that support token refresh (Vault and Kubernetes). A positive interval must be at least one hour. For a positive interval, Juju schedules its first refresh attempt at three quarters of that interval or after 24 hours, whichever comes first. On success, Juju saves the new token in the backend configuration. The configured interval is not confirmation that a refresh succeeded.
+The refresh interval specifies the token lifetime Juju requests, and applies only to providers that support token refresh (Vault and Kubernetes). A positive interval must be at least one hour. For a positive interval, Juju schedules its first refresh attempt at three quarters of that interval or after 24 hours, whichever comes first. On success, Juju saves the new token in the backend configuration.
 
 Omitting the interval on update keeps the current setting; setting it to zero disables refresh. A Kubernetes secret backend requires the service account whenever an interval is supplied, including zero.
 
