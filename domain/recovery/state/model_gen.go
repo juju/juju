@@ -1167,7 +1167,7 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 		tables = append(tables, replayTable{
 			name:      "machine_agent_presence",
 			deleteSQL: `DELETE FROM "machine_agent_presence" AS t`,
-			insertSQL: `INSERT INTO "machine_agent_presence" ("machine_uuid", "last_seen") SELECT $MachineAgentPresence.machine_uuid AS "machine_uuid", $MachineAgentPresence.last_seen AS "last_seen"`,
+			insertSQL: `INSERT INTO "machine_agent_presence" ("machine_uuid", "last_seen", "token") SELECT $MachineAgentPresence.machine_uuid AS "machine_uuid", $MachineAgentPresence.last_seen AS "last_seen", $MachineAgentPresence.token AS "token"`,
 			sample:    exporttypes.MachineAgentPresence{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.MachineAgentPresence, nil)
@@ -2641,7 +2641,7 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 		tables = append(tables, replayTable{
 			name:      "unit_agent_presence",
 			deleteSQL: `DELETE FROM "unit_agent_presence" AS t`,
-			insertSQL: `INSERT INTO "unit_agent_presence" ("unit_uuid", "last_seen") SELECT $UnitAgentPresence.unit_uuid AS "unit_uuid", $UnitAgentPresence.last_seen AS "last_seen"`,
+			insertSQL: `INSERT INTO "unit_agent_presence" ("unit_uuid", "last_seen", "token") SELECT $UnitAgentPresence.unit_uuid AS "unit_uuid", $UnitAgentPresence.last_seen AS "last_seen", $UnitAgentPresence.token AS "token"`,
 			sample:    exporttypes.UnitAgentPresence{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.UnitAgentPresence, nil)
