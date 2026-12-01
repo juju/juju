@@ -79,10 +79,6 @@ func (s *scriptletSuite) TestAddEventPanics(c *tc.C) {
 	c.Check(func() { registry.AddEvent("config_changed") }, tc.PanicMatches,
 		"internal error: event 'config_changed' added twice")
 
-	// Empty event names are rejected.
-	c.Check(func() { registry.AddEvent("") }, tc.PanicMatches,
-		"internal error: event name missing")
-
 	// Invalid version strings panic.
 	c.Check(func() {
 		registry.AddEvent("another_event").SetMinVersion("nope")

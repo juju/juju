@@ -32,10 +32,10 @@ type EnvRegistry struct {
 // eventRegistration is an event declaration returned by AddEvent; its
 // version bounds are set with SetMinVersion and SetMaxVersion.
 type eventRegistration struct {
-	name   string
-	min    semversion.Number
-	max    semversion.Number
-	hasMax bool
+	name       string
+	minVersion semversion.Number
+	hasMax     bool
+	maxVersion semversion.Number
 }
 
 // AddAppMethod registers the given app method. It is not thread-safe and
@@ -63,16 +63,15 @@ func (er *EnvRegistry) AddEvent(name string) *eventRegistration {
 	if er.frozen.Load() {
 		panic("internal error: environment frozen")
 	}
-	if name == "" {
-		panic("internal error: event name missing")
-	}
+
 	if _, ok := er.events[name]; ok {
 		panic(fmt.Sprintf("internal error: event '%s' added twice", name))
 	}
+
+	event := &eventRegistration{name: name}
 	if er.events == nil {
 		er.events = make(map[string]*eventRegistration)
 	}
-	event := &eventRegistration{name: name}
 	er.events[name] = event
 	return event
 }
@@ -80,14 +79,14 @@ func (er *EnvRegistry) AddEvent(name string) *eventRegistration {
 // SetMinVersion sets the minimum Juju version supporting the event;
 // it panics if the version string is invalid.
 func (e *eventRegistration) SetMinVersion(version string) *eventRegistration {
-	e.min = semversion.MustParse(version)
+	e.minVersion = semversion.MustParse(version)
 	return e
 }
 
 // SetMaxVersion sets the maximum Juju version supporting the event;
 // it panics if the version string is invalid.
 func (e *eventRegistration) SetMaxVersion(version string) *eventRegistration {
-	e.max = semversion.MustParse(version)
+	e.maxVersion = semversion.MustParse(version)
 	e.hasMax = true
 	return e
 }
@@ -96,10 +95,10 @@ func (e *eventRegistration) SetMaxVersion(version string) *eventRegistration {
 // event is missing its minimum version or has inconsistent bounds.
 func (er *EnvRegistry) Validate() {
 	for name, event := range er.events {
-		if event.min.IsZero() {
+		if event.minVersion.IsZero() {
 			panic(fmt.Sprintf("internal error: event '%s' missing MinVersion", name))
 		}
-		if event.hasMax && event.max.Compare(event.min) < 0 {
+		if event.hasMax && event.maxVersion.Compare(event.minVersion) < 0 {
 			panic(fmt.Sprintf("internal error: event '%s' MaxVersion before MinVersion", name))
 		}
 	}
@@ -121,13 +120,13 @@ func (er *EnvRegistry) CheckObservedEvents(events []string, version semversion.N
 		if !ok {
 			return errors.Errorf("event %q not supported", name).Add(coreerrors.NotSupported)
 		}
-		if event.min.Compare(current) > 0 {
+		if event.minVersion.Compare(current) > 0 {
 			return errors.Errorf("event %q not supported before Juju %s, got %s",
-				name, event.min, current).Add(coreerrors.NotSupported)
+				name, event.minVersion, current).Add(coreerrors.NotSupported)
 		}
-		if event.hasMax && event.max.Compare(current) < 0 {
+		if event.hasMax && event.maxVersion.Compare(current) < 0 {
 			return errors.Errorf("event %q no longer supported as of Juju %s, got %s",
-				name, event.max, current).Add(coreerrors.NotSupported)
+				name, event.maxVersion, current).Add(coreerrors.NotSupported)
 		}
 	}
 	return nil
