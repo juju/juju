@@ -1603,7 +1603,9 @@ func (c *controllerStack) buildContainerSpecForController() (*core.PodSpec, erro
 	})
 	agentConfigPath := path.Join("$JUJU_DATA_DIR", agentConfigRelativePath)
 	var bootstrapSetup string
-	if isLocalControllerCharmPath(c.pcfg.Bootstrap.ControllerCharmPath) {
+	if c.pcfg.Bootstrap.RecoveryMode {
+		bootstrapSetup = recoveryPodSetup(bootstrapStateCmd)
+	} else if isLocalControllerCharmPath(c.pcfg.Bootstrap.ControllerCharmPath) {
 		charmArchivePath := path.Join("$JUJU_DATA_DIR", "charms", environsbootstrap.ControllerCharmArchive)
 		bootstrapSetup = fmt.Sprintf(
 			"if ! test -e %s; then mkdir -p %s; until test -e %s; do sleep 1; done; %s; fi",
@@ -1620,15 +1622,6 @@ func (c *controllerStack) buildContainerSpecForController() (*core.PodSpec, erro
 		bootstrapSetup,
 		agentconstants.AgentConfigFilename,
 	)
-	if c.pcfg.Bootstrap.RecoveryMode {
-		setupCmd = fmt.Sprintf(
-			`controller_id="${HOSTNAME##*-}"; if [ "${controller_id}" = "0" ]; then if ! test -e "$JUJU_DATA_DIR/%s"; then until test -e "$JUJU_DATA_DIR/%s"; do sleep 1; done; %s || exit 1; fi; else until test -e "$JUJU_DATA_DIR/agents/controller-${controller_id}/%s"; do sleep 1; done; fi`,
-			internalrecovery.StartedFile,
-			internalrecovery.ArchiveFile,
-			bootstrapStateCmd,
-			agentconstants.AgentConfigFilename,
-		)
-	}
 
 	machineCmd := fmt.Sprintf(
 		`/bin/sh -c 'controller_id="${HOSTNAME##*-}"; exec %s machine --data-dir "$JUJU_DATA_DIR" --controller-id "${controller_id}" --log-to-stderr %s'`,
