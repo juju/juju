@@ -130,10 +130,10 @@ github.com/canonical/pebble v1.32.1 h1:J8cA+zReABq9SYPzZsrHquFyxqqeCnHS/luIMdjBU
 github.com/canonical/pebble v1.32.1/go.mod h1:XNeECUG0ice6CeSrd+Pr5NrP4T/E72z2HrT2eb/vOrw=
 github.com/canonical/sqlair v0.0.0-20260218132926-bd54c4999dea h1:m9TQ00PXBFNgp11bl7CFz7vnywKEcmWd+o325Ff7PfY=
 github.com/canonical/sqlair v0.0.0-20260218132926-bd54c4999dea/go.mod h1:odcb8D8AbEICcCVrHjzQg9i2rmWoFMyRTd0bt2dOGUQ=
-github.com/canonical/starform v0.0.0-20260521120235-5b4249f3efd2 h1:Z+B2YCDOtO9RhfITtJT788h75ZpN8HCkD0n5DvI519g=
-github.com/canonical/starform v0.0.0-20260521120235-5b4249f3efd2/go.mod h1:D0n/xpvuBbdMTygtdnratUr8kzXWo+FIayINJ/cOln8=
-github.com/canonical/starlark v0.0.0-20250127110116-8c33ed2b410b h1:ISGADlD3LiriT0n29QC1yeh3bhVhSeaa0/sxfv28JSo=
-github.com/canonical/starlark v0.0.0-20250127110116-8c33ed2b410b/go.mod h1:fbhY9i7ZAcza52PfUCd9PDIBFJJMYsAj22/3Q3sU6IY=
+github.com/canonical/starform v0.0.0-20261013120004-91a93f2b0bd5 h1:0t5UVPw9jUcfxzoEly1emADnryJLqyGMhnDioCrR46g=
+github.com/canonical/starform v0.0.0-20261013120004-91a93f2b0bd5/go.mod h1:7KR1+HE24Y3Oeff+lFMqF3/CAh1sR91UFppkt1XyuQg=
+github.com/canonical/starlark v0.0.0-20260428155828-9a81051fac39 h1:w+h16FZeT8sn7ASXZX4BtutzUF6keiuBYb/CEKwWfOQ=
+github.com/canonical/starlark v0.0.0-20260428155828-9a81051fac39/go.mod h1:fbhY9i7ZAcza52PfUCd9PDIBFJJMYsAj22/3Q3sU6IY=
 github.com/canonical/x-go v0.0.0-20260311223936-01c5ac21aa25 h1:khdqCWEjOL2bSSkwyCmyp24mx2VvOlfis4xLDeT9JYs=
 github.com/canonical/x-go v0.0.0-20260311223936-01c5ac21aa25/go.mod h1:zd8CqOj91jT65pVoPFfw79nsh33diH2e+L13n39Ic8g=
 github.com/cenkalti/backoff/v4 v4.3.0 h1:MyRJ/UdXutAwSAT+s3wNd7MfTIcy71VQueUuFK343L8=
