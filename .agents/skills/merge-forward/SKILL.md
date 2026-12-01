@@ -75,6 +75,35 @@ git rev-parse --short upstream/SOURCE
 git rev-parse --short upstream/TARGET
 ```
 
+## Fail On Workflow File Changes
+
+The merge-forward GitHub App token has no `workflows` permission, so
+GitHub rejects any push that changes files under `.github/workflows/`.
+After fetching and before creating the merge branch, check whether the
+source branch changes workflow files:
+
+```bash
+git diff --name-only upstream/TARGET...upstream/SOURCE -- .github/workflows/
+```
+
+If the output is non-empty, stop and fail the run with a clear error:
+
+```text
+error: the merge changes .github/workflows/ (<list of files>) and the
+merge-forward GitHub App token has no workflows permission to push
+those changes. A developer must perform this merge-forward manually
+from their own fork.
+```
+
+Never merge anyway, never exclude the workflow changes, and never keep
+the target side to avoid them: merging produces a branch the bot cannot
+publish, and excluding the changes silently drops source-branch work.
+
+Precedent: PR #24010 kept the target's workflow files instead of
+merging the source's `actions/setup-go` bump across 16 workflows,
+because the App token cannot push workflow changes. That silently
+dropped a source-branch change from the merge.
+
 ## Create The Merge Branch
 
 Branch off the target tip, not the current `HEAD`.
@@ -610,6 +639,9 @@ instead.
   merged or closed)
 - Merge commit message: `chore: merge SOURCE into TARGET`
 - `upstream` remote: `github.com/juju/juju`
+- A merge that would change `.github/workflows/` fails the run: the
+  App token has no `workflows` permission, so a developer performs
+  that merge-forward manually from their fork
 - Reviewers: up to 3, preferably at least 2 when enough eligible
   candidates exist, chosen by merge involvement (authors of
   conflict-causing PRs first, then authors of the largest changes);
