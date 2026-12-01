@@ -51,7 +51,7 @@ const (
 	NonceFile = "nonce.txt"
 
 	// FileNameBootstrapParams is the name of bootstrap params file.
-	FileNameBootstrapParams = "bootstrap-params"
+	FileNameBootstrapParams = instancecfg.FileNameBootstrapParams
 
 	// curlCommand is the base curl command used to download tools.
 	curlCommand = "curl -sSf"

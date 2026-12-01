@@ -6,7 +6,6 @@ package bootstrap
 import (
 	"context"
 	stderrors "errors"
-	"path"
 
 	"github.com/juju/names/v6"
 
@@ -42,6 +41,10 @@ type ControllerRecoveryParams struct {
 	// CAPrivateKey is the archived CA key used for the replacement certificate.
 	CAPrivateKey string
 
+	// SystemIdentity is the archived controller's private SSH identity,
+	// if recorded by the archive.
+	SystemIdentity string
+
 	// AdminSecret is used until state import reconciles it.
 	AdminSecret string
 
@@ -71,9 +74,6 @@ type MachineRecoveryParams struct {
 	// directly (for example in tests). When empty, recovery searches packaged
 	// tools matching AgentVersion before using the agent in the backup.
 	AvailableTools coretools.List
-
-	// SystemIdentity is the archived controller's private SSH identity.
-	SystemIdentity string
 
 	// BootstrapSSHAuthorizedKeys are installed on the replacement.
 	BootstrapSSHAuthorizedKeys []string
@@ -433,19 +433,9 @@ func RecoverK8s(
 	}
 	podConfig.Bootstrap.StateInitializationParams.AgentVersion = args.AgentVersion
 	podConfig.Bootstrap.StateInitializationParams.RecoveryMode = true
+	podConfig.Bootstrap.ControllerAgentInfo.SystemIdentity = args.SystemIdentity
 	podConfig.Bootstrap.RecoveryArchivePath = args.ArchivePath
 	podConfig.Bootstrap.RecoveryArchiveSHA256 = args.ArchiveSHA256
-	paramsData, err := (internalrecovery.Params{
-		ArchivePath:  path.Join(podConfig.DataDir, internalrecovery.ArchiveFile),
-		SHA256:       args.ArchiveSHA256,
-		AgentVersion: args.AgentVersion,
-		MachineName:  "0",
-		Node:         podConfig.Bootstrap.StateInitializationParams,
-	}).Marshal()
-	if err != nil {
-		return "", errors.Capture(err)
-	}
-	podConfig.Bootstrap.RecoveryParams = string(paramsData)
 	err = result.CaasBootstrapFinalizer(ctx, podConfig, args.DialOpts)
 
 	namespace := target.Namespace()

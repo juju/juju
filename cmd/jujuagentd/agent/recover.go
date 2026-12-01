@@ -103,11 +103,22 @@ func (c *RecoverCommand) Run(ctx *cmd.Context) error {
 // initialiseRecoveryDatabase validates the uploaded archive and initialises
 // the replacement Dqlite controller database with its controller node row.
 func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params internalrecovery.Params) error {
-	if started, err := internalrecovery.HasMarker(
-		c.DataDir(), internalrecovery.StartedFile, params.SHA256,
-	); err != nil {
+	initialised, err := internalrecovery.HasMarker(
+		c.DataDir(), internalrecovery.InitialisedFile, params.SHA256,
+	)
+	if err != nil {
 		return errors.Capture(err)
-	} else if started {
+	}
+	started, err := internalrecovery.HasMarker(
+		c.DataDir(), internalrecovery.StartedFile, params.SHA256,
+	)
+	if err != nil {
+		return errors.Capture(err)
+	}
+	if initialised {
+		return nil
+	}
+	if started {
 		return errors.New("recovery initialisation was already started; provision a new replacement")
 	}
 
@@ -187,6 +198,11 @@ func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params int
 		ControllerPrivateKey: certs.PrivateKey,
 	}, logger, coredatabase.NoopSlowQueryLogger{})
 	if err := c.RecoverDqlite(stdCtx, mgr, bindAddress, params.MachineName, logger); err != nil {
+		return errors.Capture(err)
+	}
+	if err := internalrecovery.WriteMarker(
+		c.DataDir(), internalrecovery.InitialisedFile, params.SHA256,
+	); err != nil {
 		return errors.Capture(err)
 	}
 
