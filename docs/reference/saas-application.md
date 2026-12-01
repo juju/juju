@@ -24,7 +24,7 @@ In Juju, a **SAAS application** is a local stand-in for an {ref}`application <ap
 ## SAAS application names
 
 ```{ibnote}
-See also: {ref}`Juju CLI | Rename a SAAS application <rename-a-saas-application>`
+See also: {ref}`Juju CLI | Change the local name of a SAAS application <change-the-local-name-of-a-saas-application>`
 ```
 
 The first time a user consumes an offer in a model, the SAAS application takes the offer's name unless the user chooses another. Consuming the same offer again in that model does not rename the existing SAAS application. The name must be a valid application name, and must not be the name of another application in the consuming model, including another SAAS application. Giving another name at first consumption lets a user avoid a name already in use.

@@ -1,7 +1,7 @@
 ---
 myst:
   html_meta:
-    description: "Inspect, rename, and remove SAAS applications in a consuming Juju model."
+    description: "Inspect, change the local name of, and remove SAAS applications in a consuming Juju model."
 ---
 
 (manage-saas-applications)=
@@ -41,7 +41,7 @@ application-endpoints:
 See more: {ref}`command-juju-status`
 ```
 
-(rename-a-saas-application)=
+(change-the-local-name-of-a-saas-application)=
 ## Change the local name of a SAAS application
 
 ```{ibnote}

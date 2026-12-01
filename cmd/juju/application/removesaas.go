@@ -99,7 +99,7 @@ func (c *removeSaasCommand) Init(args []string) error {
 func (c *removeSaasCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.ModelCommandBase.SetFlags(f)
 	f.BoolVar(&c.Force, "force", false, "Force the removal of the SAAS applications' relations")
-	f.BoolVar(&c.NoWait, "no-wait", false, "Do not wait for forced relation removal to complete; requires --force")
+	f.BoolVar(&c.NoWait, "no-wait", false, "Has no effect; accepted for compatibility, requires --force")
 	c.fs = f
 }
 

@@ -137,7 +137,7 @@ juju grant bob consume admin/default.hosted-mysql
    ```
 
 ```{note}
-Revoking `read` from a named user does not hide the offer from everyone: every offer also grants `read` to `everyone@external` (every externally authenticated user), and a user with model `read` on the offering model sees every offer in it regardless of their offer access.
+Revoking `read` from a named user does not hide the offer from everyone: every offer also grants `read` to `everyone@external` (every externally authenticated user), and a user with model `read` on the offering model sees every offer in it regardless of their offer access. See {ref}`offer access <offer-access>`.
 ```
 
 ```{ibnote}
@@ -185,7 +185,6 @@ See more: {ref}`command-juju-offers`
 
 (suspend-resume-or-remove-a-relation-to-an-offer)=
 ### Suspend, resume, or remove a relation to an offer
-> Who: User with model `write` access on the offering model.
 
 **Find the relation ID.** Several applications can relate to the same offer, so you identify a relation by its ID. Run `juju offers` for the offer and read the `Relation ID` column:
 
@@ -233,7 +232,6 @@ See more: {ref}`command-juju-suspend-relation`, {ref}`command-juju-resume-relati
 
 (limit-ingress-on-the-offering-side)=
 ### Limit ingress on the offering side
-> Who: User with model `write` access on the offering model.
 
 To limit the ingress that consumers can request, run the `set-firewall-rule` command in the offering model, for the `juju-application-offer` rule, followed by `--whitelist` and the allowed subnets. A relation that requests ingress outside these subnets fails and is marked as in error. For example:
 
@@ -433,7 +431,6 @@ See more: {ref}`command-juju-integrate`
 
 (set-egress-subnets-on-the-consuming-side)=
 ### Set egress subnets on the consuming side
-> Who: User with model `write` access on the consuming model.
 
 When the consuming model is behind NAT, its traffic leaves the network from a translated address or network. To have the offering side open its firewall to that traffic, run the `integrate` command with `--via`, followed by the translated subnets in CIDR notation, separated by commas (a single address is a `/32`). For example:
 

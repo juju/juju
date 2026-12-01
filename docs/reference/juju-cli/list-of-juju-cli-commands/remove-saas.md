@@ -16,7 +16,7 @@ juju remove-saas [options] <saas-application-name> [<saas-application-name>...]
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
 | `--force` | false | Force the removal of the SAAS applications' relations |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
-| `--no-wait` | false | Do not wait for forced relation removal to complete; requires --force |
+| `--no-wait` | false | Has no effect; accepted for compatibility, requires --force |
 
 ## Examples
 
