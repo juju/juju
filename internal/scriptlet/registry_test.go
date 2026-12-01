@@ -127,14 +127,19 @@ func (s *scriptletSuite) TestCheckObservedEvents(c *tc.C) {
 	err = registry.CheckObservedEvents([]string{"config_changed"}, semversion.MustParse("4.1.5"))
 	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
 	c.Check(err, tc.ErrorMatches,
-		`event "config_changed" not supported before Juju 4\.2\.0, got 4\.1\.5`)
+		`event "config_changed" not available before Juju 4\.2\.0 \(current version 4\.1\.5\)`)
 
-	// Versions after the event's maximum version no longer support it.
+	// Versions at or after the event's exclusive maximum version
+	// no longer support it.
 	err = registry.CheckObservedEvents([]string{"config_changed"}, semversion.MustParse("5.1.0"))
 	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
 	c.Check(err, tc.ErrorMatches,
-		`event "config_changed" no longer supported as of Juju 5\.0\.0, got 5\.1\.0`)
+		`event "config_changed" not available as of Juju 5\.0\.0 \(current version 5\.1\.0\)`)
 
+	// The maximum version is exclusive: the version itself is
+	// not supported.
+	err = registry.CheckObservedEvents([]string{"config_changed"}, semversion.MustParse("5.0.0"))
+	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
 	// Observed events are checked individually.
 	err = registry.CheckObservedEvents([]string{
 		"config_changed", "non_existent_event",

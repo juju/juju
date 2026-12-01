@@ -76,15 +76,15 @@ func (er *EnvRegistry) AddEvent(name string) *eventRegistration {
 	return event
 }
 
-// SetMinVersion sets the minimum Juju version supporting the event;
-// it panics if the version string is invalid.
+// SetMinVersion sets the minimum Juju version supporting the event
+// (inclusive); it panics if the version string is invalid.
 func (e *eventRegistration) SetMinVersion(version string) *eventRegistration {
 	e.minVersion = semversion.MustParse(version)
 	return e
 }
 
-// SetMaxVersion sets the maximum Juju version supporting the event;
-// it panics if the version string is invalid.
+// SetMaxVersion sets the maximum Juju version supporting the event
+// (exclusive); it panics if the version string is invalid.
 func (e *eventRegistration) SetMaxVersion(version string) *eventRegistration {
 	e.maxVersion = semversion.MustParse(version)
 	e.hasMax = true
@@ -118,11 +118,11 @@ func (er *EnvRegistry) CheckObservedEvents(events []string, version semversion.N
 			return errors.Errorf("event %q not supported", name).Add(coreerrors.NotSupported)
 		}
 		if event.minVersion.Compare(current) > 0 {
-			return errors.Errorf("event %q not supported before Juju %s, got %s",
+			return errors.Errorf("event %q not available before Juju %s (current version %s)",
 				name, event.minVersion, current).Add(coreerrors.NotSupported)
 		}
-		if event.hasMax && event.maxVersion.Compare(current) < 0 {
-			return errors.Errorf("event %q no longer supported as of Juju %s, got %s",
+		if event.hasMax && event.maxVersion.Compare(current) <= 0 {
+			return errors.Errorf("event %q not available as of Juju %s (current version %s)",
 				name, event.maxVersion, current).Add(coreerrors.NotSupported)
 		}
 	}
