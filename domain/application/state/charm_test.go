@@ -629,32 +629,6 @@ func (s *charmStateSuite) TestGetCharmMetadata(c *tc.C) {
 	})
 }
 
-func (s *charmStateSuite) TestGetCharmMetadataName(c *tc.C) {
-	st := NewState(s.TxnRunnerFactory(), s.modelUUID, clock.WallClock, loggertesting.WrapCheckLog(c))
-
-	id := charmtesting.GenCharmID(c)
-	uuid := id.String()
-
-	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := insertCharmMetadata(ctx, c, tx, uuid)
-		return err
-	})
-	c.Assert(err, tc.ErrorIsNil)
-
-	name, err := st.GetCharmMetadataName(c.Context(), id)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(name, tc.DeepEquals, "ubuntu")
-}
-
-func (s *charmStateSuite) TestGetCharmMetadataNameNotFound(c *tc.C) {
-	st := NewState(s.TxnRunnerFactory(), s.modelUUID, clock.WallClock, loggertesting.WrapCheckLog(c))
-
-	id := charmtesting.GenCharmID(c)
-
-	_, err := st.GetCharmMetadataName(c.Context(), id)
-	c.Assert(err, tc.ErrorIs, applicationerrors.CharmNotFound)
-}
-
 func (s *charmStateSuite) TestGetCharmMetadataDescription(c *tc.C) {
 	st := NewState(s.TxnRunnerFactory(), s.modelUUID, clock.WallClock, loggertesting.WrapCheckLog(c))
 

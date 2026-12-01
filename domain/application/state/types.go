@@ -302,11 +302,6 @@ type charmUUID struct {
 	UUID string `db:"charm_uuid"`
 }
 
-// charmName is used to pass the name to the query.
-type charmName struct {
-	Name string `db:"name"`
-}
-
 // charmReferenceNameRevisionSource is used to pass the reference name,
 // revision and source to the query.
 type charmReferenceNameRevisionSource struct {

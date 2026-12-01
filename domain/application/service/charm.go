@@ -52,9 +52,6 @@ type CharmState interface {
 	// returned.
 	GetCharmMetadata(context.Context, corecharm.ID) (charm.Metadata, error)
 
-	// GetCharmMetadataName returns the name for the charm using the charm ID.
-	GetCharmMetadataName(context.Context, corecharm.ID) (string, error)
-
 	// GetCharmMetadataDescription returns the description for the charm using
 	// the charm ID.
 	GetCharmMetadataDescription(context.Context, corecharm.ID) (string, error)
@@ -346,27 +343,6 @@ func (s *Service) GetCharmMetadata(ctx context.Context, locator charm.CharmLocat
 		return internalcharm.Meta{}, errors.Capture(err)
 	}
 	return decoded, nil
-}
-
-// GetCharmMetadataName returns the name for the charm using the
-// charm name, source and revision.
-//
-// If the charm does not exist, a [applicationerrors.CharmNotFound] error is
-// returned.
-func (s *Service) GetCharmMetadataName(ctx context.Context, locator charm.CharmLocator) (string, error) {
-	ctx, span := trace.Start(ctx, trace.NameFromFunc())
-	defer span.End()
-
-	args := argsFromLocator(locator)
-	id, err := s.getCharmID(ctx, args)
-	if err != nil {
-		return "", errors.Capture(err)
-	}
-	name, err := s.st.GetCharmMetadataName(ctx, id)
-	if err != nil {
-		return "", errors.Capture(err)
-	}
-	return name, nil
 }
 
 // GetCharmMetadataDescription returns the description for the charm using the

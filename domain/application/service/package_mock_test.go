@@ -422,7 +422,6 @@ type MockStateMockRecorder struct {
 	getCharmManifestExpects                                   []*gomock.Call2_2[context.Context, charm.ID, charm0.Manifest, error]
 	getCharmMetadataExpects                                   []*gomock.Call2_2[context.Context, charm.ID, charm0.Metadata, error]
 	getCharmMetadataDescriptionExpects                        []*gomock.Call2_2[context.Context, charm.ID, string, error]
-	getCharmMetadataNameExpects                               []*gomock.Call2_2[context.Context, charm.ID, string, error]
 	getCharmMetadataResourcesExpects                          []*gomock.Call2_2[context.Context, charm.ID, map[string]charm0.Resource, error]
 	getCharmMetadataStorageExpects                            []*gomock.Call2_2[context.Context, charm.ID, map[string]charm0.Storage, error]
 	getCharmModifiedVersionExpects                            []*gomock.Call2_2[context.Context, application.UUID, int, error]
@@ -1551,24 +1550,6 @@ func (mr *MockStateMockRecorder) GetCharmMetadataDescription(arg0, arg1 any) *Mo
 
 // MockStateGetCharmMetadataDescriptionCall is the typed call wrapper for GetCharmMetadataDescription.
 type MockStateGetCharmMetadataDescriptionCall = gomock.Call2_2[context.Context, charm.ID, string, error]
-
-// GetCharmMetadataName mocks base method.
-func (m *MockState) GetCharmMetadataName(arg0 context.Context, arg1 charm.ID) (string, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch2_2(&m.recorder.getCharmMetadataNameExpects, m.ctrl, m, "GetCharmMetadataName", arg0, arg1)
-}
-
-// GetCharmMetadataName indicates an expected call of GetCharmMetadataName.
-func (mr *MockStateMockRecorder) GetCharmMetadataName(arg0, arg1 any) *MockStateGetCharmMetadataNameCall {
-	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, charm.ID, string, error](mr.mock.ctrl.T, mr.mock, "GetCharmMetadataName", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1))
-	mr.getCharmMetadataNameExpects = append(mr.getCharmMetadataNameExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockStateGetCharmMetadataNameCall is the typed call wrapper for GetCharmMetadataName.
-type MockStateGetCharmMetadataNameCall = gomock.Call2_2[context.Context, charm.ID, string, error]
 
 // GetCharmMetadataResources mocks base method.
 func (m *MockState) GetCharmMetadataResources(ctx context.Context, id charm.ID) (map[string]charm0.Resource, error) {

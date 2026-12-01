@@ -325,61 +325,6 @@ func (s *State) GetCharmMetadata(ctx context.Context, id corecharm.ID) (charm.Me
 	return charmMetadata, nil
 }
 
-// GetCharmMetadataName returns the name from the metadata for the charm using
-// the charm UUID.
-//
-// The following errors may be expected:
-// - [errors.CharmNotFound] when the the charm does not exist
-func (s *State) GetCharmMetadataName(ctx context.Context, uuid corecharm.ID) (string, error) {
-	db, err := s.DB(ctx)
-	if err != nil {
-		return "", errors.Capture(err)
-	}
-
-	var name string
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
-		var err error
-		name, err = s.getCharmMetadataName(ctx, tx, uuid)
-		return err
-	})
-	if err != nil {
-		return "", errors.Capture(err)
-	}
-
-	return name, nil
-}
-
-// getCharmMetadataName returns the name from the metadata for the charm using
-// the charm UUID.
-//
-// The following errors may be expected:
-// - [errors.CharmNotFound] when the the charm does not exist
-func (s *State) getCharmMetadataName(
-	ctx context.Context, tx *sqlair.TX, uuid corecharm.ID,
-) (string, error) {
-	ident := entityUUID{UUID: uuid.String()}
-
-	query := `
-SELECT &charmName.*
-FROM   charm_metadata
-WHERE  charm_uuid = $entityUUID.uuid;`
-
-	var dbVal charmName
-	stmt, err := s.Prepare(query, dbVal, ident)
-	if err != nil {
-		return "", errors.Errorf("preparing query: %w", err)
-	}
-
-	err = tx.Query(ctx, stmt, ident).Get(&dbVal)
-	if errors.Is(err, sqlair.ErrNoRows) {
-		return "", applicationerrors.CharmNotFound
-	} else if err != nil {
-		return "", errors.Capture(err)
-	}
-
-	return dbVal.Name, nil
-}
-
 // GetCharmMetadataDescription returns the description for the metadata for the
 // charm using the charm ID. If the charm does not exist, a
 // [errors.CharmNotFound] error is returned.

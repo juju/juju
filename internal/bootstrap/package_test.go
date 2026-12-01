@@ -217,8 +217,8 @@ func (s *baseSuite) expectResolveControllerCharmDownload(c *tc.C, result *charmd
 // The local controller charm archive written by ensureControllerCharm has
 // deterministic contents, so its hashes are stable across runs.
 const (
-	localControllerCharmSHA256 = "7efe541c8c298451f10897bb3ee8820fb0e33772bb763e973f3c66723c3a36f8"
-	localControllerCharmSHA384 = "c23e0e69b538d2ad42faf510549922ecfa2693a1ddf195833ade5976f22c9aacd05402d9258937b1407146b9b75c57c8"
+	localControllerCharmSHA256 = "f40ef5ca6198e9ab205654b17d4b058a29361656232712227809d03811a2d64f"
+	localControllerCharmSHA384 = "8ca348a2cde5a711bfd991966568ae0d45bae29c529c852402bff69420918c24f9414975c0901a1cf2698517f2a379c2"
 )
 
 // ensureControllerCharm places the most basic charm archive (no hooks, no
@@ -226,7 +226,7 @@ const (
 // tested, and returns its path and size.
 func (s *baseSuite) ensureControllerCharm(c *tc.C, dataDir string) (string, int64) {
 	metadata := `
-name: juju-controller
+name: controller
 summary: Juju controller
 description: Juju controller
 `
