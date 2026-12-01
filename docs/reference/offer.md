@@ -61,21 +61,11 @@ See also: {ref}`Juju CLI | Create an offer <create-an-offer>`, [Terraform Provid
 
 Creating an offer shares endpoints of an application in the offering model with other models. A user gives the application and at least one of its endpoints, and may give the offer a name; an offer without a name is named after the application. Every endpoint must have global scope. The offering controller refuses an endpoint with container scope, which a subordinate application uses to attach to its principal.
 
-The user who creates the offer owns it, unless they name another user as the owner. That user must also have model `admin` on the offering model or controller `superuser` on the offering controller.
+The user who creates the offer owns it, unless they name another existing user as the owner. That user must also have model `admin` on the offering model or controller `superuser` on the offering controller.
 
 An offer cannot be updated. If the offering model already has an offer with the requested name, the offering controller compares the two by application and endpoints. If they match, the request succeeds and changes nothing, even if other details, such as the owner, differ; if they do not, the offering controller refuses the request. To change an offer, a user removes it and creates it again.
 
 **Who can do this:** A user with {ref}`model admin access <user-access-model-admin>` on the offering model, or with {ref}`controller superuser access <user-access-controller-superuser>` on the offering controller.
-
-**Errors:**
-
-- *Error message:* `checking user "user-<name>" has admin permission on model "<model-uuid>": permission denied`. *Trigger:* The user who creates the offer, or the user named as its owner, has neither model `admin` on the offering model nor controller `superuser` on the offering controller, or the named owner does not exist. *What to do:* If the owner's name is wrong, correct it, or omit it to own the offer yourself. If the creator or the intended owner lacks access, ask a model admin of the offering model to grant that user model `admin` or choose a creator or owner who already has the required access.
-- *Error message:* `application name cannot be empty`. *Trigger:* The user gives no application. *What to do:* Give the name of an application in the offering model.
-- *Error message:* `endpoints cannot be empty`. *Trigger:* The user gives no endpoint. *What to do:* Give at least one of the application's endpoints.
-- *Error message:* `application "<application>" not found in model "<model-uuid>"`. *Trigger:* The offering model has no application with that name. *What to do:* Give the name of an application in the offering model.
-- *Error message:* ends with `endpoint not found`, or with `not all endpoints found "<endpoints>" for application "<application-uuid>"`. *Trigger:* An endpoint is not one of the application's endpoints. *What to do:* Give only endpoints that the application has.
-- *Error message:* ends with `can only offer endpoints with global scope, provided scope "container"`. *Trigger:* An endpoint has container scope. *What to do:* Offer only endpoints with global scope.
-- *Error message:* `offer "<offer>" already exists, updating offers is not supported`. *Trigger:* The offering model has an offer with that name for another application or other endpoints. *What to do:* Use another name, or remove the existing offer and create it again.
 
 (viewing-an-offer)=
 ### Viewing an offer
@@ -84,16 +74,11 @@ An offer cannot be updated. If the offering model already has an offer with the 
 See also: {ref}`Juju CLI | View an offer’s details <view-an-offers-details>`, [Terraform Provider for Juju | Look up an offer by URL](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-offers/#reference-an-externally-managed-offer)
 ```
 
-Viewing an offer by its exact {ref}`URL <offer-urls>` returns its description, offered endpoints and the access entries visible to the caller. Each endpoint has a name, interface and role. A user with at least model `read` on the offering model can view the offer without a grant on the offer itself. The {ref}`visibility rules <offer-access>` also determine whose access entries the caller sees.
+Viewing an offer by its exact {ref}`URL <offer-urls>` (without an endpoint) returns its description, offered endpoints and the access entries visible to the caller. Each endpoint has a name, interface and role. A user with at least model `read` on the offering model can view the offer without a grant on the offer itself. The {ref}`visibility rules <offer-access>` also determine whether the offer is visible and whose access entries the caller sees.
 
 The offering controller returns the offer's own description if it has one. Otherwise it returns the description from the offered application's charm metadata, not the charm's README.
 
 **Who can do this:** Any user who can log in to the offering controller.
-
-**Errors:**
-
-- *Error message:* `application offer "<qualifier>/<model>.<offer>" not found`. *Trigger:* The offer does not exist, or the user cannot see it. *What to do:* Check the offer URL, or ask the offer's admin for `read` access.
-- *Error message:* `saas application "<url>" shouldn't include endpoint`. *Trigger:* The URL identifies an endpoint rather than the offer alone. *What to do:* Omit the endpoint from the offer URL.
 
 (changing-access-to-an-offer)=
 ### Changing access to an offer
@@ -102,19 +87,11 @@ The offering controller returns the offer's own description if it has one. Other
 See also: {ref}`Juju CLI | Control access to an offer <control-access-to-an-offer>`, {ref}`Terraform Provider for Juju | Manage access to an offer <tfjuju:manage-access-to-an-offer>`
 ```
 
-Changing access to an offer grants a user an offer access level or revokes one. A user gives the other user's name, the level and the offer URL; the other user must be a user of the offering controller.
+Changing access to an offer grants a user an offer access level or revokes one. A user gives the other user's name, the level and the offer URL. The offer must exist, and the other user must exist and be enabled on the offering controller. Granting a level the user already holds or a lower level is refused; revoke access instead to lower it.
 
 If a user relies on an offer grant to consume the offer, revoking `consume` or `read` takes away that ability. Before lowering the user's access, the offering controller suspends each of their relations to the offer with the message `offer access revoked`. If the user can still consume the offer as a model `admin` on the offering model or a controller `superuser` on the offering controller, their relations stay as they are. Granting access again does not resume a suspended relation; each one stays suspended until a user resumes it.
 
 **Who can do this:** A user with {ref}`offer admin access <user-access-offer-admin>` on the offer, with {ref}`model admin access <user-access-model-admin>` on the offering model, or with {ref}`controller superuser access <user-access-controller-superuser>` on the offering controller.
-
-**Errors:**
-
-- *Error message:* `offer "<qualifier>/<model>.<offer>" not found`. *Trigger:* The offer does not exist. *What to do:* Check the offer URL.
-- *Error message:* `permission denied`. *Trigger:* The user has neither offer `admin` on the offer, model `admin` on the offering model, nor controller `superuser` on the offering controller. *What to do:* Ask the offer's admin to change the access.
-- *Error message:* ends with `user not found`. *Trigger:* The offering controller has no user with that name. *What to do:* Ask a controller admin of the offering controller to add the user, or give the name of a user it has.
-- *Error message:* ends with `user authentication disabled`. *Trigger:* The user is disabled on the offering controller. *What to do:* Ask a controller admin of the offering controller to enable the user.
-- *Error message:* ends with `access or greater`. *Trigger:* A grant gives a level that the user already has, or a lower one. *What to do:* If the user needs at least the requested level, no change is needed. To lower their access, revoke the access they no longer need.
 
 (listing-offers-and-their-connections)=
 ### Listing offers and their connections
@@ -129,12 +106,7 @@ An offer name matches names containing that text, and an application name must m
 
 If no offer in the selected models matches, the list is empty. To look up one known offer instead, {ref}`view it by URL <viewing-an-offer>`.
 
-**Who can do this:** A user with {ref}`model admin access <user-access-model-admin>` on each offering model that the filters name, or with {ref}`controller superuser access <user-access-controller-superuser>` on the offering controller.
-
-**Errors:**
-
-- *Error message:* `permission denied`. *Trigger:* The user has neither model `admin` on an offering model that the filters name nor controller `superuser` on the offering controller, whatever their access to its offers. *What to do:* Ask a model admin of that offering model to list the offers.
-- *Error message:* `application offer filter must specify a model name`. *Trigger:* A filter names no model. *What to do:* Name an offering model in each filter.
+**Who can do this:** A user with {ref}`model admin access <user-access-model-admin>` on each offering model that the filters name, or with {ref}`controller superuser access <user-access-controller-superuser>` on the offering controller. Access to individual offers alone is not enough.
 
 (removing-an-offer)=
 ### Removing an offer
@@ -150,19 +122,13 @@ See also: {ref}`Juju CLI | Remove an offer <remove-an-offer>`, [Terraform Provid
 :alt: A sequence with four lifelines: Offering model's admin, Client, Offering model's controller and Consuming model's controller. The admin runs juju remove-offer; the client asks the offering model's controller to remove the offer; that controller deletes the offer and returns "removed"; the client returns "done" to the admin. Only after that, a watcher tells the consuming model's controller that the offer is terminated, and it removes the SAAS application.
 ```
 
-Removing an offer deletes it from the offering model at once. A user gives the offer URL and may ask for a forced removal. Forced removal also removes the offer's {ref}`connections <offer-connections>` and the relations to the offer in the offering model. A consuming model keeps both its SAAS application and that application's relations until its controller detects that the offer is gone and {ref}`removes them <removing-a-saas-application>`. A consuming model can therefore still show the SAAS application after a successful removal.
+Removing an offer deletes an existing offer from the offering model at once. A user gives the offer URL and may ask for a forced removal. Ordinary removal is refused while the offer still has {ref}`connections <offer-connections>`; forced removal also removes those connections and the relations to the offer in the offering model. A consuming model keeps both its SAAS application and that application's relations until its controller detects that the offer is gone and {ref}`removes them <removing-a-saas-application>`. A consuming model can therefore still show the SAAS application after a successful removal.
 
 If a request names several offers, the offering controller reports success or failure for each. Failure to remove one does not undo the removal of another.
 
 When the offering controller deletes an application, it also deletes the application's offers.
 
-**Who can do this:** A user with {ref}`model admin access <user-access-model-admin>` on the offering model, or with {ref}`controller superuser access <user-access-controller-superuser>` on the offering controller.
-
-**Errors:**
-
-- *Error message:* `permission denied`. *Trigger:* The user has neither model `admin` on the offering model nor controller `superuser` on the offering controller, whatever their access to the offer. *What to do:* Ask a model admin of the offering model to remove the offer.
-- *Error message:* ends with `offer not found`. *Trigger:* The offering model has no offer with that name. *What to do:* Check the offer URL.
-- *Error message:* ends with `it has <count> connections`. *Trigger:* The offer has {ref}`connections <offer-connections>` and the removal is not forced. *What to do:* Remove the relations to the offer, then remove the offer.
+**Who can do this:** A user with {ref}`model admin access <user-access-model-admin>` on the offering model, or with {ref}`controller superuser access <user-access-controller-superuser>` on the offering controller. Offer access alone is not enough.
 
 (using-an-offer-on-the-consuming-side)=
 ## Using an offer on the consuming side
@@ -174,17 +140,13 @@ When the offering controller deletes an application, it also deletes the applica
 See also: {ref}`Juju CLI | Find an offer to use <find-an-offer-to-use>`
 ```
 
-Finding offers shows the offers that match a filter on their offering model, name, application or endpoints. A user gives one or more filters. A single filter that names no model searches every model on the controller that receives the request. Results include only {ref}`visible offers <offer-access>`. A user with at least model `read` on an offering model sees every matching offer in it, even without a grant on the offer itself.
+Finding offers shows the offers that match a filter on their offering model, name, application or endpoints. A user gives one or more filters. A single filter that names no model searches every model on the controller that receives the request; when a request gives more than one filter, every filter must name an offering model. Results include only {ref}`visible offers <offer-access>`. A user with at least model `read` on an offering model sees every matching offer in it, even without a grant on the offer itself.
 
 Within the models searched, an offer name matches names containing that text. A search with both a name and an interface returns any offer matching either one, not only offers matching both.
 
 If no visible offer matches, the result is empty. Use the {ref}`URL of a matching offer <offer-urls>` to {ref}`view that offer's details <viewing-an-offer>`.
 
 **Who can do this:** Any user who can log in to the controller that receives the request.
-
-**Errors:**
-
-- *Error message:* `application offer filter must specify a model name`. *Trigger:* The user gives more than one filter, and one of them names no model. *What to do:* Name an offering model in each filter, or give a single filter.
 
 (consuming-an-offer)=
 ### Consuming an offer
@@ -200,7 +162,7 @@ See also: {ref}`Juju CLI | Consume an offer <consume-an-offer>`, {ref}`Juju CLI 
 :alt: A user runs juju consume. The client gets the offer details and permission from the offering model's controller, then passes them to the consuming model's controller. That controller creates a SAAS application with status unknown and returns success to the client.
 ```
 
-When a user consumes an offer, the offering model's controller first authorizes access to the offer. On first use in the consuming model, the consuming model's controller creates a {ref}`SAAS application <saas-application>` with the offer's endpoints and the chosen {ref}`local name <saas-application-names>`. If the models are on different controllers, the consuming model's controller also records how to reach the offering model's controller. Applications in the consuming model can then integrate with the SAAS application in a {ref}`cross-model relation <cross-model-relation>`.
+When a user consumes an offer, the offering model's controller first authorizes access to the offer. On first use in the consuming model, provided changes are not blocked in that model (having model `write` does not bypass a block), the consuming model's controller creates a {ref}`SAAS application <saas-application>` with the offer's endpoints and a valid, unused {ref}`local name <saas-application-names>`. If the models are on different controllers, the consuming model's controller also records how to reach the offering model's controller. Applications in the consuming model can then integrate with the SAAS application in a {ref}`cross-model relation <cross-model-relation>`.
 
 If the consuming model already has a SAAS application for the offer, consuming it again succeeds without creating another application or changing the existing name. This also applies while the existing SAAS application is being removed.
 
@@ -208,11 +170,3 @@ If the consuming model already has a SAAS application for the offer, consuming i
 
 - On the offering side: at least {ref}`offer consume access <user-access-offer-consume>` on the offer, {ref}`model admin access <user-access-model-admin>` on the offering model, or {ref}`controller superuser access <user-access-controller-superuser>` on the offering controller. Model `read` or `write` on the offering model alone is not enough.
 - On the consuming side: at least {ref}`model write access <user-access-model-write>` on the consuming model.
-
-**Errors:**
-
-- *Error message:* `application offer "<qualifier>/<model>.<offer>" not found`. *Trigger:* The offer does not exist. *What to do:* Check the offer URL.
-- *Error message:* `permission denied`. *Trigger:* The offering controller refuses access to the offer, or the consuming controller refuses the change to the consuming model. *What to do:* The message alone does not identify the side that refused. Check both access requirements above. If offering-side access is missing, ask an offer admin to grant `consume` on the offer. If consuming-side access is missing, ask a model admin of the consuming model to grant `write`.
-- *Error message:* the message given when changes were blocked, or `the operation has been blocked`. *Trigger:* Changes are blocked in the consuming model. *What to do:* If changes should be enabled again, a user with at least model `write` on the consuming model can lift the block. Having `write` does not bypass it.
-- *Error message:* ends with `application name not valid`. *Trigger:* The chosen local name is not a valid application name. *What to do:* Choose an unused application name such as `remote-db`.
-- *Error message:* `application "<name>" already exists`. *Trigger:* Another application in the consuming model already has the requested name. *What to do:* Choose an unused name.

@@ -49,7 +49,7 @@ Model status lists each SAAS application with its status, its message and its of
 See also: {ref}`Juju CLI | Remove a SAAS application <remove-a-saas-application>`
 ```
 
-Removing a SAAS application removes both the application and its relations from the consuming model. A user gives the names of one or more SAAS applications and may ask for a forced removal. The consuming model's controller skips any name that does not identify a SAAS application there, without reporting an error.
+Removing a SAAS application removes both the application and its relations from the consuming model, provided removals and changes are not blocked in that model (having model `write` does not bypass a block). A user gives the names of one or more SAAS applications and may ask for a forced removal. The consuming model's controller skips any name that does not identify a SAAS application there, without reporting an error.
 
 For each SAAS application, the consuming model's controller marks the SAAS application and each of its relations as dying, schedules their removal, and returns. It deletes the SAAS application once each of those relations has been removed, which waits for the consuming model's units to leave the relation. Until then, model status still shows the SAAS application.
 
@@ -58,8 +58,3 @@ A forced removal removes the relations at once, without waiting for the consumin
 If the offering model loses the offer (for example, when a user deletes the offered application), the consuming model's controller also removes the SAAS application and its relations. It gives the consuming model's units one minute to leave each relation and then forces the relation's removal.
 
 **Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` on the consuming model.
-
-**Errors:**
-
-- *Error message:* `permission denied`. *Trigger:* The user does not have model `write` or `admin` on the consuming model. *What to do:* Ask a model admin of the consuming model to remove the SAAS application, or to grant `write`.
-- *Error message:* the message given when removals or changes were blocked, or `the operation has been blocked`. *Trigger:* Removals or changes are blocked in the consuming model (in the Juju CLI, with `juju disable-command remove-object` or `juju disable-command all`). *What to do:* If removals should be enabled again, a user with at least model `write` on the consuming model can lift the applicable block. Having `write` does not bypass it.
