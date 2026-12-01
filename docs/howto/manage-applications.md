@@ -75,7 +75,7 @@ See more: {ref}`command-juju-deploy`
 juju trust kubernetes-control-plane
 ```
 
-On a Kubernetes model, grant trust only if the charm needs cluster-wide access. A Kubernetes trust grant requires `--scope=cluster`.
+On a Kubernetes model, grant trust only if the charm needs cluster-wide access. Running `juju trust` on a Kubernetes model requires `--scope=cluster`.
 
 ```text
 juju trust traefik --scope=cluster

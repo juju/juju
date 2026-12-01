@@ -152,7 +152,7 @@ See also: {ref}`Juju CLI | Remove a credential <remove-a-credential>`, [Terrafor
 :alt: A model administrator switches the last dependent model to another credential before the credential owner revokes the old one.
 ```
 
-Ordinary revocation removes an unused credential from this controller. If a model still uses it, a model administrator must {ref}`switch that model to a replacement <changing-a-models-credential>` before ordinary revocation can succeed. Removing the controller copy does not revoke a provider-issued key or token or remove a client's copy.
+Ordinary revocation removes an unused credential from this controller. If a model still uses it, a model administrator must {ref}`switch that model to a replacement <changing-a-models-credential>` or destroy the model before ordinary revocation can succeed. Removing the controller copy does not revoke a provider-issued key or token or remove a client's copy.
 
 ```{warning}
 Forced revocation clears the credential association from **every model** that still uses it and deletes the credential. The controller does not select replacements.
@@ -162,6 +162,6 @@ Forced revocation clears the credential association from **every model** that st
 
 **Errors:** Revocation can fail with these errors:
 
-- *Error message:* contains `it is still used by`. *Trigger:* At least one model still refers to the credential. *What to do:* Arrange to {ref}`switch each dependent model to a replacement <changing-a-models-credential>` for the same cloud, then retry ordinary revocation.
+- *Error message:* contains `it is still used by`. *Trigger:* Ordinary (non-forced) revocation was requested while at least one model still refers to the credential. *What to do:* Arrange to {ref}`switch each dependent model to a replacement <changing-a-models-credential>` for the same cloud, or destroy the model, then retry ordinary revocation.
 - *Error message:* ends with `not found`. *Trigger:* The named credential is absent from this controller. *What to do:* Check its cloud, owner and name.
 - *Error message:* `permission denied`. *Trigger:* The caller lacks access to another owner's credential. *What to do:* Ask the owner or a controller superuser to revoke it.

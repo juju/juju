@@ -87,7 +87,7 @@ When a client omits the credential identifier, the controller looks for the sign
 **Errors:** Model creation can fail with these errors:
 
 - *Error message:* `permission denied`. *Trigger:* The caller lacks access to add a model on the target cloud. *What to do:* Ask for cloud `add-model` access.
-- *Error message:* ends with `a credential needs to be specified`. *Trigger:* The cloud requires authentication and the controller found no unique credential. *What to do:* Supply a credential identifier for the target cloud.
+- *Error message:* `cloud credential for new model is not valid` (or `opening provider for new model ...` if provider preflight fails first). *Trigger:* The cloud requires authentication and the controller found no unique credential, or the supplied credential is invalid. *What to do:* Supply a valid credential identifier for the target cloud.
 
 (changing-a-models-credential)=
 ## Changing a model's credential
