@@ -46,7 +46,7 @@ func generateTransformPair(from, to string) error {
 
 	// Constraint changes need a delta even when the exported shape is unchanged.
 	var constraintChanges []string
-	if from == "4.0.12" && to == "4.1.0" {
+	if from == "4.0.17" && to == "4.1.0" {
 		constraintChanges = []string{"CharmManifestBase"}
 	}
 	c := classifyFields(srcStructs, tgtStructs, constraintChanges...)

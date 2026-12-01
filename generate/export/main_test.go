@@ -24,7 +24,7 @@ func TestGeneratorSuite(t *testing.T) {
 func (s *generatorSuite) TestConstraintChangeRequiresDelta(c *tc.C) {
 	_, filename, _, ok := runtime.Caller(0)
 	c.Assert(ok, tc.IsTrue)
-	path := filepath.Join(filepath.Dir(filename), "../../domain/export/types/v4_0_12/model.go")
+	path := filepath.Join(filepath.Dir(filename), "../../domain/export/types/v4_0_17/model.go")
 	structs, err := parseModelTypes(path)
 	c.Assert(err, tc.ErrorIsNil)
 	unchanged := classifyFields(structs, structs)

@@ -284,6 +284,9 @@ CREATE TABLE machine_container_type (
 CREATE TABLE machine_agent_presence (
     machine_uuid TEXT NOT NULL PRIMARY KEY,
     last_seen DATETIME,
+    -- token identifies which agent login recorded the presence. A
+    -- connection only removes the presence if it still holds its token.
+    token TEXT,
     CONSTRAINT fk_machine_agent_presence_machine
     FOREIGN KEY (machine_uuid)
     REFERENCES machine (uuid)

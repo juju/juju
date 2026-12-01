@@ -225,6 +225,9 @@ CREATE TABLE k8s_pod_status (
 CREATE TABLE unit_agent_presence (
     unit_uuid TEXT NOT NULL PRIMARY KEY,
     last_seen DATETIME,
+    -- token identifies which agent login recorded the presence. A
+    -- connection only removes the presence if it still holds its token.
+    token TEXT,
     CONSTRAINT fk_unit_agent_presence_unit
     FOREIGN KEY (unit_uuid)
     REFERENCES unit (uuid)

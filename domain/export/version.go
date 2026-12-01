@@ -48,7 +48,7 @@ import (
 // vendor domain/export/types/v<prev>/ from the previous-minor branch and
 // delete the superseded types directory when a non-own entry moves.
 var exportVersionStrings = []string{
-	"4.0.12",
+	"4.0.17",
 	"4.1.0", // mutable, not released
 }
 
