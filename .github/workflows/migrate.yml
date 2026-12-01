@@ -66,9 +66,10 @@ jobs:
         run: |
           mkdir -p ~/.local/share/juju
           for attempt in 1 2 3; do
-            if sudo snap install juju --channel ${{ matrix.channel }}; then
+            if sudo snap install juju --channel "${{ matrix.channel }}"; then
               break
             fi
+            echo "snap install failed (attempt ${attempt}/3)"
             if [[ "$attempt" -eq 3 ]]; then
               exit 1
             fi
