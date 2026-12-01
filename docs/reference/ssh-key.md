@@ -34,18 +34,9 @@ At bootstrap, Juju registers any public keys supplied for the controller model u
 See also: {ref}`Juju CLI | Add an SSH key <add-an-ssh-key>`, [Terraform Provider for Juju | Add an SSH key](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-ssh-keys/#add-an-ssh-key)
 ```
 
-Adding a key authorizes it for the caller in the selected model. Each entry must contain one public key. Juju adds the keys together: if it refuses any entry, it adds none of them.
+Adding a key authorizes it for the caller in the selected model, provided the caller's user account exists on the controller and changes are not blocked on the model. Each entry must parse as one public key, must not use the reserved comment `juju-system-key`, and must not repeat a fingerprint already authorized for the caller in this model or earlier in the same request. Juju adds the keys together: if it refuses any entry, it adds none of them.
 
 **Who can do this:** A {ref}`model admin <user-access-model-admin>` or a {ref}`controller superuser <user-access-controller-superuser>`.
-
-**Errors:**
-
-- *Error message:* `one or more public keys to be added for user "<user>" is invalid`. *Trigger:* An entry does not parse as one public key. *What to do:* Supply each complete public key as a separate entry.
-- *Error message:* `one or more public keys to be added for user "<user>" contains a restricted comment`. *Trigger:* A key has the reserved comment `juju-system-key`. *What to do:* Change or omit that comment.
-- *Error message:* `one or more public keys to be added for user "<user>" already exist`. *Trigger:* A fingerprint is already authorized for the caller in this model or occurs twice in the request. *What to do:* {ref}`List the fingerprints <listing-ssh-keys>` and submit only new keys, once each.
-- *Error message:* `permission denied`. *Trigger:* The caller lacks permission to add keys. *What to do:* Request model `admin` access for the user who needs the key.
-- *Error message:* The message supplied when changes were blocked, or `the operation has been blocked` if none was supplied. *Trigger:* Changes to the model are blocked. *What to do:* Ask the model administrator about lifting the block.
-- *Error message:* `user "<user>" does not exist`. *Trigger:* Juju cannot find the authenticated user's account. *What to do:* Check which Juju account is signed in on the controller.
 
 (importing-ssh-keys)=
 ## Importing SSH keys
@@ -54,23 +45,11 @@ Adding a key authorizes it for the caller in the selected model. Each entry must
 See also: {ref}`Juju CLI | Import SSH keys <import-an-ssh-key>`, [Terraform Provider for Juju | Add keys from GitHub or Launchpad](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-ssh-keys/#add-an-ssh-key)
 ```
 
-An import authorizes public keys fetched from an external account for a Juju user in the selected model. Juju skips keys already authorized for that user. Later changes to the external account do not update the model.
+An import authorizes public keys fetched from an external account for an existing Juju user in the selected model, provided changes are not blocked on the model. Each source must be a valid URI for a supported importer — GitHub (`gh:<account>`) or Launchpad (`lp:<account>`) — naming an existing account on that service. Every fetched entry must parse as one public key and must not use the reserved comment `juju-system-key`. Juju skips keys already authorized for that user. Later changes to the external account do not update the model.
 
-Juju processes each source separately. A failure at one source does not undo a successful import from another.
+Juju processes each source separately. A failure at one source does not undo a successful import from another. The {ref}`Juju CLI import command <import-an-ssh-key>` always names the Juju user `admin` as the recipient; to authorize keys for another user, sign in as that user and {ref}`add the public key <add-an-ssh-key>`.
 
 **Who can do this:** A {ref}`model admin <user-access-model-admin>` or a {ref}`controller superuser <user-access-controller-superuser>`.
-
-**Errors:**
-
-- *Error message:* `parsing key source url "<source>" for public key importing on user "<user>"`. *Trigger:* The source is not a valid URI. *What to do:* Supply a source such as `gh:<account>` or `lp:<account>`.
-- *Error message:* `cannot import from key source "<source>" for user "<user>", unknown source`. *Trigger:* Juju has no importer for that source. *What to do:* Select GitHub (`gh:`) or Launchpad (`lp:`).
-- *Error message:* ends with `subject cannot be empty`. *Trigger:* The source names a service but no account. *What to do:* Include the external account name after the colon.
-- *Error message:* `cannot import from key source "<source>" for user "<user>", subject not found`. *Trigger:* The external service did not find the account. *What to do:* Check the account name on that service, not the Juju username.
-- *Error message:* `one or more public keys to be imported from "<source>" for user "<user>" is invalid`. *Trigger:* The source returned an entry that does not parse as one public key. *What to do:* Correct the entry at the source before importing again.
-- *Error message:* `one or more public keys to be imported from "<source>" for user "<user>" contains a restricted comment`. *Trigger:* An imported key has the reserved comment `juju-system-key`. *What to do:* Change or omit the comment at the source before importing again.
-- *Error message:* `invalid user name: "<user>"` or `user "<user>" does not exist`. *Trigger:* The destination Juju username is invalid or the account does not exist on the controller. *What to do:* Check the Juju account meant to receive the keys.
-- *Error message:* `permission denied`. *Trigger:* The caller lacks permission to import keys. *What to do:* If the keys are for your own Juju account, request `admin` access to the destination model and {ref}`add the public key while signed in as yourself <add-an-ssh-key>`. The {ref}`Juju CLI import command <import-an-ssh-key>` always names the Juju user `admin` as the recipient; it cannot import keys for a different user.
-- *Error message:* The message supplied when changes were blocked, or `the operation has been blocked` if none was supplied. *Trigger:* Changes to the model are blocked. *What to do:* Ask the model administrator about lifting the block.
 
 (listing-ssh-keys)=
 ## Listing SSH keys
@@ -83,11 +62,6 @@ The list contains only the caller's keys in the selected model, even when the ca
 
 **Who can do this:** A user with at least {ref}`model read access <user-access-model-read>` to the model, or a {ref}`controller superuser <user-access-controller-superuser>`.
 
-**Errors:**
-
-- *Error message:* `permission denied`, or `access permissions required: …` for token-based access. *Trigger:* The caller lacks permission to read the model. *What to do:* Request model `read` access, or a token that includes it.
-- *Error message:* `user "<user>" does not exist`. *Trigger:* Juju cannot find the authenticated user's account. *What to do:* Check which Juju account is signed in on the controller.
-
 (removing-an-ssh-key)=
 ## Removing an SSH key
 
@@ -95,14 +69,8 @@ The list contains only the caller's keys in the selected model, even when the ca
 See also: {ref}`Juju CLI | Remove an SSH key <remove-an-ssh-key>`, [Terraform Provider for Juju | Remove an SSH key](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-ssh-keys/#remove-an-ssh-key)
 ```
 
-Removal withdraws the caller's key authorization in the selected model. The same key remains authorized in any other model where the user registered it.
+Removal withdraws the caller's key authorization in the selected model, provided removals and changes are not blocked on the model. The same key remains authorized in any other model where the user registered it.
 
 Juju matches the exact fingerprint, full public key, or comment. A comment shared by several of the caller's keys matches all of them; an identifier that matches nothing leaves the model unchanged and does not produce an error.
 
 **Who can do this:** A {ref}`model admin <user-access-model-admin>` or a {ref}`controller superuser <user-access-controller-superuser>`.
-
-**Errors:**
-
-- *Error message:* `permission denied`. *Trigger:* The caller lacks permission to remove keys. *What to do:* Request model `admin` access for the user whose keys these are.
-- *Error message:* The message supplied when removals or changes were blocked, or `the operation has been blocked` if none was supplied. *Trigger:* Removals or changes are blocked on the model. *What to do:* Ask the model administrator about lifting the block.
-- *Error message:* `user "<user>" does not exist`. *Trigger:* Juju cannot find the authenticated user's account. *What to do:* Check which Juju account is signed in on the controller.

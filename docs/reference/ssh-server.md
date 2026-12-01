@@ -50,11 +50,7 @@ To connect to the controller's SSH jump server, a client must reach a controller
 
 Reaching the listener does not establish that a session can start. For a machine target, the controller asks the machine agent to open a connection back to it. Check that {ref}`the agent can reach the controller node that made the request <ssh-server-machine-sessions>`. For a pod target, check the {ref}`Kubernetes API and container readiness <ssh-server-kubernetes-sessions>`. If the machine agent cannot run, use {ref}`agent-independent recovery <recover-access-to-a-machine>`.
 
-When the charm that manages the controller supplies a new SSH port in the range 1–65535, the controller records it before restarting the listener. Controller-model status can display the default port if it cannot read the current value. Neither a successful update nor a status listing proves that the port is reachable. Changing {ref}`ssh-max-concurrent-connections <controller-config-ssh-max-concurrent-connections>` also restarts the listener. SSH connections {ref}`forwarded through the controller API <ssh-server-connections>` count against a separate limit of the same size; they do not use up slots on this listener.
-
-**Errors:** The listener can refuse a new connection before login:
-
-- *Error message:* `too many connections.` *Trigger:* The jump listener on that node has reached its connection limit. *What to do:* Retry after another connection closes.
+When the charm that manages the controller supplies a new SSH port in the range 1–65535, the controller records it before restarting the listener. Controller-model status can display the default port if it cannot read the current value. Neither a successful update nor a status listing proves that the port is reachable. Changing {ref}`ssh-max-concurrent-connections <controller-config-ssh-max-concurrent-connections>` also restarts the listener; when the jump listener on a node reaches that limit, it refuses new connections before login until an existing connection closes. SSH connections {ref}`forwarded through the controller API <ssh-server-connections>` count against a separate limit of the same size; they do not use up slots on this listener.
 
 (kubernetes-vs-machine-targets)=
 (juju-ssh-kubernetes-vs-machines)=
@@ -69,12 +65,7 @@ The controller routes a session by its *virtual hostname*, not by the workload's
 | Top-level machine, or a unit assigned to a machine | On the {ref}`machine <ssh-server-machine-sessions>` | {ref}`Supported <ssh-server-file-transfer>` | {ref}`Supported <ssh-server-port-forwarding>` |
 | Container in a unit in a Kubernetes model | In that {ref}`container in the unit's pod <ssh-server-kubernetes-sessions>` | {ref}`Not supported <ssh-server-file-transfer>` | {ref}`Not supported <ssh-server-port-forwarding>` |
 
-For Kubernetes exec, a client must request a virtual hostname that includes the container. A bare unit virtual hostname selects the machine handler instead. With {ref}`juju ssh <command-juju-ssh>`, give the unit name: the CLI supplies the container name unless you choose another.
-
-**Errors:** When requesting a target for a connection through the controller's SSH server, a client can encounter these refusals:
-
-- *Error message:* ends with `cannot SSH directly to nested machine "<machine>", connect to parent machine "<parent>" instead`. *Trigger:* The target is a nested machine ID. *What to do:* Connect to the named parent.
-- *Error message:* `cannot SSH to machine "<machine>" in a Kubernetes model; specify a unit name, such as <app>/0`. *Trigger:* The target is a machine number in a Kubernetes model. *What to do:* Use a unit name with the Juju CLI. If requesting the virtual hostname yourself, specify both the unit and its container.
+The server refuses nested machine IDs (connect to the parent machine instead) and machine numbers in a Kubernetes model (use a unit target instead). For Kubernetes exec, a client must request a virtual hostname that includes the container. A bare unit virtual hostname selects the machine handler instead. With {ref}`juju ssh <command-juju-ssh>`, give the unit name: the CLI supplies the container name unless you choose another.
 
 (ssh-server-host-keys)=
 ## SSH server host keys
@@ -83,11 +74,7 @@ When a client connects through the controller's SSH jump server, two endpoints p
 
 The virtual host presents a **virtual host key** for the target. A machine and the units it hosts share the machine's virtual key, which is distinct from the key presented by the machine's own SSH daemon. On Kubernetes the virtual key belongs to the unit, so two containers in the same unit present the same key. A {ref}`destination-model admin <user-access-model-admin>` or {ref}`controller superuser <user-access-controller-superuser>` can read the virtual host's public key from the model API.
 
-For the Juju client's default checks, see {ref}`juju ssh <command-juju-ssh>`. When using OpenSSH yourself, {ref}`compare each fingerprint with the one for that hop <verify-ssh-host-fingerprints>` before accepting it.
-
-**Errors:**
-
-- *Error message:* The controller API error ends with `controller SSH host key not found`. *Trigger:* The API could not find the jump server's public host key. *What to do:* Ask the controller operator to investigate before trusting the endpoint. Replacing your user key will not establish the server's identity.
+For the Juju client's default checks, see {ref}`juju ssh <command-juju-ssh>`. When using OpenSSH yourself, {ref}`compare each fingerprint with the one for that hop <verify-ssh-host-fingerprints>` before accepting it. If the controller API cannot return the jump server's public host key, have the controller operator investigate before trusting the endpoint; replacing your user key does not establish the server's identity.
 
 (authentication-and-authorization)=
 (juju-ssh-proxy-authentication)=
@@ -103,12 +90,6 @@ The jump server authenticates a Juju user before it authorizes a target. It firs
 The Juju CLI first asks the model API for the target's virtual hostname. If the API denies that lookup, check the account's model or controller grant; the CLI has not yet offered a key to the jump server.
 
 **Who can do this:** A {ref}`destination-model admin <user-access-model-admin>` or {ref}`controller superuser <user-access-controller-superuser>` using an {ref}`SSH key authorized for that user in the destination model <ssh-key-authorization>`. Model `write` alone is insufficient. Controller `superuser` does not waive the key requirement.
-
-**Errors:** The jump server can refuse login or access to a target:
-
-- *Error message:* The SSH client reports a public-key authentication failure before opening a target. *Trigger:* The jump server did not accept the offered key for the supplied Juju username. *What to do:* Check the account and {ref}`select its registered key <use-an-ssh-key>`.
-- *Error message:* SSH channel refused: `unauthorized`. *Trigger:* The authenticated user lacks the grant for the destination. *What to do:* Use an account with destination-model `admin` or controller `superuser` access, or ask a model administrator to grant model `admin`.
-- *Error message:* The refusal contains `public key "<key comment>" used to authenticate is not associated with model "<model UUID>"`. *Trigger:* The key accepted at login is not registered for this user in the destination model. *What to do:* {ref}`Register the corresponding public key <add-an-ssh-key>` in that model, not the comment printed in the error, or {ref}`select a key already registered there <use-an-ssh-key>`.
 
 (machines)=
 (ssh-server-machine-destinations)=
@@ -128,12 +109,7 @@ See also: {ref}`Juju CLI | Access a machine via SSH <access-a-machine-with-the-j
 
 When a controller node requests a tunnel, the machine agent opens a connection back to that node (a reverse tunnel). The controller uses this connection to log in to the machine's SSH daemon as `ubuntu`, regardless of the user's Juju account. The session runs the requested command, or opens a shell if none was requested, with or without a pseudo-terminal. When the target is a unit, the controller must be able to resolve it to its backing machine. A missing, dead or unassigned unit cannot start a machine session.
 
-The machine agent must be running and able to reach the originating controller's API. If the agent cannot start, use a {ref}`recovery route independent of the agent <recover-access-to-a-machine>`.
-
-**Errors:** The controller can time out waiting for the agent to connect back or, once the tunnel is open, waiting for the machine's SSH host keys:
-
-- *Error message:* ends with `waiting for tunnel: context deadline exceeded`. *Trigger:* The controller did not receive the agent's callback in time. *What to do:* Check the machine agent and its network route to the originating controller's API.
-- *Error message:* ends with `waiting for machine SSH host keys: context deadline exceeded`. *Trigger:* The tunnel opened, but the controller did not receive the machine daemon's host keys in time. *What to do:* Check that the machine's SSH daemon has host keys and that the agent can report them. The {ref}`host key the controller presents to your client for this target <ssh-server-host-keys>` is a different key; it cannot identify the machine's daemon.
+The machine agent must be running and able to reach the originating controller's API, and the machine's SSH daemon must have host keys the agent can report (distinct from the {ref}`virtual host key <ssh-server-host-keys>` the controller presents to the client). The controller times out if the agent does not open the reverse tunnel or report those host keys in time. If the agent cannot start, use a {ref}`recovery route independent of the agent <recover-access-to-a-machine>`.
 
 (kubernetes)=
 (ssh-server-kubernetes-destinations)=
@@ -144,15 +120,9 @@ The machine agent must be running and able to reach the originating controller's
 See also: {ref}`Juju CLI | Open a shell in a workload container <debug-a-k8s-charm-with-a-workload>`
 ```
 
-For a Kubernetes unit, the controller looks up the unit's pod and asks the Kubernetes API to run the command in the selected container. The unit must exist, not be dead, and have an assigned pod. The controller must be able to reach the Kubernetes API. The container must be running and have `sh` to execute the command; it needs no SSH daemon.
+For a Kubernetes unit, the controller looks up the unit's pod and asks the Kubernetes API to run the command in the selected container. The unit must exist, not be dead, and have an assigned pod. The controller must be able to reach the Kubernetes API. The named container must exist in that pod, be running, and have `sh` to execute the command; it needs no SSH daemon.
 
 If the client sends no command, the server requests `/bin/sh`. A client can request a different shell; see {ref}`juju ssh <command-juju-ssh>` for the Juju client's default. When a command exits, the server passes its exit status back to the client.
-
-**Errors:** The session can fail before the command runs:
-
-- *Error message:* contains `unit "<unit>" has no k8s pod`. *Trigger:* The unit has no assigned pod. *What to do:* Check the unit's status and retry once a pod is assigned.
-- *Error message:* contains `container "<name>" not found`. *Trigger:* The unit's pod has no container with that name. *What to do:* Select a container that exists in that pod.
-- *Error message:* contains `container "<name>" not running`. *Trigger:* The selected container exists but is not running. *What to do:* Check its status and retry when it is running.
 
 (ssh-server-file-transfer)=
 ## SSH server file transfer
@@ -161,17 +131,9 @@ If the client sends no command, the server requests `/bin/sh`. A client can requ
 See also: {ref}`Juju CLI | Copy files securely between machines <copy-files-between-machines>`
 ```
 
-For a machine or a machine-backed unit, the SSH server forwards SFTP requests to the SFTP subsystem on the machine. It does not support SFTP for Kubernetes targets.
-
-**Errors:** The server refuses an SFTP request for a Kubernetes target:
-
-- *Error message:* `SFTP is not supported for Kubernetes targets` (exit status `1`). *Trigger:* The client requests the SFTP subsystem for a Kubernetes target. *What to do:* Use {ref}`juju scp <command-juju-scp>` to copy between your computer and a container instead.
+For a machine or a machine-backed unit, the SSH server forwards SFTP requests to the SFTP subsystem on the machine. It does not support SFTP for Kubernetes targets; use {ref}`juju scp <command-juju-scp>` to copy between your computer and a container instead.
 
 (ssh-server-port-forwarding)=
 ## SSH server port forwarding
 
-For a machine or a machine-backed unit, local TCP forwarding carries a connection from the client through the session. The **machine** opens the connection to the requested host and port, so the destination must be reachable from that machine.
-
-**Errors:** The controller's SSH server refuses local forwarding for Kubernetes targets:
-
-- *Error message:* `local forwarding is not supported for Kubernetes targets` (SSH channel refused). *Trigger:* The client requests local TCP forwarding for a Kubernetes target. *What to do:* Use a machine target from which the destination is reachable. Choosing another container does not enable forwarding.
+For a machine or a machine-backed unit, local TCP forwarding carries a connection from the client through the session. The **machine** opens the connection to the requested host and port, so the destination must be reachable from that machine. The controller's SSH server does not support local forwarding for Kubernetes targets; choosing another container does not enable it.
