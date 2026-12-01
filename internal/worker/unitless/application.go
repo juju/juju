@@ -266,7 +266,7 @@ func (r *applicationRunner) handleEvent(ctx context.Context, eventName string) e
 // the errors of any intents that failed to apply.
 func (r *applicationRunner) applyIntents(ctx context.Context, eventName string, collectors *scriptlet.IntentCollectors) error {
 	statusCollector := scriptlet.IntentCollector[*scriptlet.StatusCollector](collectors)
-	if statusCollector.Status == "" {
+	if !statusCollector.Set {
 		return nil
 	}
 	r.config.Logger.Infof(
