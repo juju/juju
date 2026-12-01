@@ -155,7 +155,7 @@ func (p *Pollster) EnterPassword(valueName string) (string, error) {
 	return p.EnterPasswordWithSuffix(valueName, "")
 }
 
-// EnterPassword works like Enter except that if the pollster's input wraps a
+// EnterPasswordWithSuffix works like Enter except that if the pollster's input wraps a
 // terminal, the user's input will be read without local echo.
 func (p *Pollster) EnterPasswordWithSuffix(valueName string, suffix string) (string, error) {
 	var display string
