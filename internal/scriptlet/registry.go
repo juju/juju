@@ -62,7 +62,8 @@ func (er *EnvRegistry) AddIntentCollector(collector any) {
 	})
 }
 
-// AddIntentCollectorFunc registers the given collector constructor.
+// AddIntentCollectorFunc registers the given collector constructor. The
+// returned collector must be independent of all other collectors.
 func (er *EnvRegistry) AddIntentCollectorFunc(collectorFunc func() any) {
 	if er.frozen.Load() {
 		panic("internal error: environment frozen")
