@@ -4,6 +4,9 @@
 package scriptlet
 
 import (
+	"fmt"
+	"testing"
+
 	"github.com/canonical/starform/formtest"
 	"github.com/canonical/starform/starform"
 	"github.com/canonical/starlark/starlark"
@@ -23,20 +26,16 @@ func (s *scriptletSuite) TestSetStatusCollectsIntent(c *tc.C) {
 	ft := formtest.From(c)
 	ft.SetApp(app())
 	ft.SetEvent(&starform.EventObject{
-		Name: "config_changed",
-		Attrs: starlark.StringDict{
-			"message": starlark.String("updated"),
-		},
+		Name:  "config_changed",
 		State: collector,
 	})
-
 	ft.RunString(`
-def init():
-    juju.observe("config_changed", on_config_changed)
+		def init():
+			juju.observe("config_changed", on_config_changed)
 
-def on_config_changed(event):
-    juju.set_status("active", message=event.message)
-`)
+		def on_config_changed(event):
+			juju.set_status("updated", kind="active")
+	`)
 
 	assertStatusIntents(c, collector.Intents(), Intent{
 		Type: IntentSetStatus,
@@ -47,6 +46,113 @@ def on_config_changed(event):
 	})
 }
 
+func (s *scriptletSuite) TestSetStatusDefaultKind(c *tc.C) {
+	collector := &IntentCollector{}
+	ft := formtest.From(c)
+	ft.SetApp(app())
+	ft.SetEvent(&starform.EventObject{
+		Name:  "config_changed",
+		State: collector,
+	})
+	ft.RunString(`
+		def init():
+			juju.observe("config_changed", on_config_changed)
+
+		def on_config_changed(event):
+			juju.set_status("updated")
+	`)
+
+	assertStatusIntents(c, collector.Intents(), Intent{
+		Type: IntentSetStatus,
+		Args: map[string]any{
+			"status":  "active",
+			"message": "updated",
+		},
+	})
+}
+
+func (s *scriptletSuite) TestSetStatusKinds(c *tc.C) {
+	tests := []struct {
+		name      string
+		kind      starlark.Value
+		expectErr bool
+	}{{
+		name: "active",
+		kind: starlark.String("active"),
+	}, {
+		name: "blocked",
+		kind: starlark.String("blocked"),
+	}, {
+		name: "maintenance",
+		kind: starlark.String("maintenance"),
+	}, {
+		name: "waiting",
+		kind: starlark.String("waiting"),
+	}, {
+		name:      "unknown",
+		kind:      starlark.String("unknown"),
+		expectErr: true,
+	}, {
+		name:      "terminated",
+		kind:      starlark.String("terminated"),
+		expectErr: true,
+	}, {
+		name:      "invalid-name",
+		kind:      starlark.String("asdf"),
+		expectErr: true,
+	}, {
+		name:      "empty",
+		kind:      starlark.String(""),
+		expectErr: true,
+	}, {
+		name:      "wrong-kind",
+		kind:      starlark.None,
+		expectErr: true,
+	}}
+	for _, testCase := range tests {
+		c.Run(testCase.name, func(t *testing.T) {
+			collector := &IntentCollector{}
+			ft := formtest.From(t)
+			ft.SetApp(app())
+			ft.SetEvent(&starform.EventObject{
+				Name:  "config_changed",
+				State: collector,
+			})
+
+			var err error
+			ft.RunThread(func(thread *starlark.Thread) {
+				_, err = starlark.Call(thread, setStatusBuiltin,
+					starlark.Tuple{starlark.String("message")},
+					[]starlark.Tuple{{starlark.String("kind"), testCase.kind}},
+				)
+			})
+
+			if testCase.expectErr {
+				tc.Assert(t, err, tc.NotNil)
+				if kind, ok := testCase.kind.(starlark.String); ok {
+					tc.Check(t, err.Error(), tc.Contains,
+						fmt.Sprintf("invalid status kind %q", string(kind)))
+				} else {
+					tc.Check(t, err.Error(), tc.Contains, `for parameter "kind"`)
+				}
+				tc.Check(t, collector.Intents(), tc.HasLen, 0)
+				return
+			}
+			tc.Check(t, err, tc.ErrorIsNil)
+			expected := Intent{
+				Type: IntentSetStatus,
+				Args: map[string]any{
+					"status":  string(testCase.kind.(starlark.String)),
+					"message": "message",
+				},
+			}
+			for _, intent := range collector.Intents() {
+				tc.Check(t, intent, tc.DeepEquals, expected)
+			}
+		})
+	}
+}
+
 func (s *scriptletSuite) TestSetStatusUnobservedEventHasNoIntent(c *tc.C) {
 	collector := &IntentCollector{}
 	ft := formtest.From(c)
@@ -55,16 +161,15 @@ func (s *scriptletSuite) TestSetStatusUnobservedEventHasNoIntent(c *tc.C) {
 		Name:  "update_status",
 		State: collector,
 	})
-
 	ft.RunString(`
-def init():
-    juju.observe("config_changed", on_config_changed)
+		def init():
+			juju.observe("config_changed", on_config_changed)
 
-def on_config_changed(event):
-    juju.set_status("active")
-`)
+		def on_config_changed(event):
+			juju.set_status("busy")
+	`)
 
-	c.Check(collector.Intents(), tc.DeepEquals, []Intent{})
+	c.Check(collector.Intents(), tc.HasLen, 0)
 }
 
 func (s *scriptletSuite) TestSetStatusCPUSafe(c *tc.C) {
@@ -111,10 +216,10 @@ func assertSetStatusSafety(c *tc.C, safety starlark.SafetyFlags, configure func(
 		configure(st)
 	}
 
-	args := starlark.Tuple{starlark.String("active")}
+	args := starlark.Tuple{starlark.String("updated")}
 	kwargs := []starlark.Tuple{{
-		starlark.String("message"),
-		starlark.String("updated"),
+		starlark.String("kind"),
+		starlark.String("active"),
 	}}
 	st.RunThread(func(thread *starlark.Thread) {
 		previousNumIntents := len(collector.intents)
