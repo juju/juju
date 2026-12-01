@@ -41,6 +41,8 @@ func (al *acceptLeadership) Commit(ctx context.Context, state State) (*State, er
 	if err := al.checkState(state); err != nil {
 		return nil, err
 	}
+	// If stop replaces a pending leader-elected hook, Leader stays true.
+	// Queue the hook again if this election is still unacknowledged.
 	if state.Leader && state.LeaderAcknowledged {
 		return nil, nil
 	}
