@@ -8,10 +8,10 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json/v2"
 	"fmt"
 	"strings"
 
+	"encoding/json/v2"
 	"github.com/canonical/sqlair"
 	"github.com/juju/clock"
 	"github.com/juju/collections/set"
@@ -2454,8 +2454,8 @@ SET sha256 = excluded.sha256, revision = excluded.revision
 	return nil
 }
 
-// hashSettings hashes the settings. The slice MUST be ordered by key in
-// ascending order to produce a stable hash.
+// hashSettings hashes settings returned in ascending key order by the SQL
+// queries in getApplicationSettings and getRelationUnitSettings.
 func hashSettings(settings []relationSetting) (string, error) {
 	h := sha256.New()
 

@@ -156,9 +156,12 @@ type relationSettingsHash struct {
 	Revision     int64  `db:"revision"`
 }
 
+// relationSetting holds a relation setting. Its JSON tags fix the field names
+// used by hashSettings so renaming Go fields does not change persisted hashes.
+// Keep the tags in sync with relationSetting in domain/relation/state.
 type relationSetting struct {
-	SettingKey   string `db:"key"`
-	SettingValue string `db:"value"`
+	SettingKey   string `db:"key" json:"SettingKey"`
+	SettingValue string `db:"value" json:"SettingValue"`
 }
 
 // Key returns the setting key.
