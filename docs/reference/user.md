@@ -18,7 +18,7 @@ See also: {ref}`Juju CLI | Manage users <manage-users>`; {ref}`Terraform Provide
 :alt: A client contains a saved account that refers to a user inside a controller.
 ```
 
-In Juju, a **user** is an identity a {ref}`controller <controller>` recognizes. The account saved on a {ref}`client <client>` identifies which user signs in on that controller. A user's {ref}`access on each resource <user-access-levels>` determines what they may do there. Signing out on a client leaves the controller user in place; {ref}`removing the user <removing-a-user>` is permanent.
+In Juju, a **user** is an identity a {ref}`controller <controller>` recognizes, separate from the account a {ref}`client <client>` saves locally to sign that identity in. Signing out discards only the saved account; the controller still recognizes the user until {ref}`removal <removing-a-user>`, which is permanent.
 
 (user-names)=
 ## User names
