@@ -31,33 +31,27 @@ Lists Juju credentials for a cloud.`[1:]
 var usageListCredentialsDetails = `
 List credentials saved on this client, controller credentials belonging to
 your current account, or both. A cloud argument filters the local list, not
-the controller list. The asterisk marks this client's default for a cloud;
+the controller list. The asterisk ` + "`*`" + ` marks this client's default for a cloud;
 it does not identify a controller default.
 
-Tabular output does not show secret material. Requesting secrets in YAML
-or JSON can disclose cloud account credentials. Protect the output.
+Actual authentication material is exposed with the ` + "`--show-secrets`" + `
+option in json or yaml formats. Secrets are not shown in tabular format.
+
+Use the ` + "`--controller`" + ` option to list credentials from a controller.
+
+Use ` + "`--client`" + ` option to list credentials known locally on this client.
 
 Further reading:
 
 - https://canonical.com/juju/docs/juju-cli/latest/reference/credential/
-
 `
 
 const usageListCredentialsExamples = `
-List credentials from the available stores:
-
     juju credentials
-
-List local credentials for AWS:
-
+    juju credentials aws
     juju credentials aws --client
-
-List your credentials on a controller:
-
+    juju credentials --format yaml --show-secrets
     juju credentials --controller mycontroller
-
-Include the local list alongside a named controller:
-
     juju credentials --controller mycontroller --client
 `
 

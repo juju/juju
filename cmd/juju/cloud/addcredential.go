@@ -30,49 +30,44 @@ var usageAddCredentialSummary = `
 Adds cloud credentials to this client, a controller, or both.`[1:]
 
 var usageAddCredentialDetails = `
-Run ` + "`juju add-credential CLOUD`" + ` to enter material at prompts.
-Use ` + "`--file`" + ` to read credential material for the named cloud from YAML.
-For an unattended file import, also specify ` + "`--client`" + `,
-` + "`--controller NAME`" + `, or both. Use ` + "`--region`" + ` to select
-the region for credential preparation.
+When called with only the ` + "`<cloud name>`" + ` argument, ` + "`juju add-credential`" + ` prompts
+interactively to add a credential specific to the cloud provider.
 
-A credentials file maps cloud names to named entries, each with an
-authentication type and its provider-specific attributes. For example,
-if you have an EC2 instance profile named juju-production:
+Use ` + "`-f <credentials.yaml>`" + ` (` + "`--file`" + `) to read credential entries for the
+named cloud from a YAML file. For non-interactive import, also specify
+` + "`--client`" + `, ` + "`--controller`" + `, or both. Use ` + "`--region`" + ` to select the region
+for credential preparation.
+
+A credentials file maps cloud names to named entries:
 
     credentials:
       aws:
-        production-deploy:
-          auth-type: instance-role
-          instance-profile-name: juju-production
+        <credential-name>:
+          auth-type: access-key
+          access-key: <key>
+          secret-key: <key>
 
-Names must be unique within a cloud in the file. File import skips an
-existing local name. If you also select a controller, uploading the
-entry can replace shared material under that name. Use
-` + "`juju update-credential`" + ` to replace a local entry deliberately.
+Each ` + "`<credential-name>`" + ` must be unique within ` + "`<cloud-name>`" + `. File import skips
+an existing local credential name (use ` + "`juju update-credential`" + ` to replace a
+local entry), whereas uploading with ` + "`--controller`" + ` replaces any existing
+controller credential under that name for all models bound to it.
+
+This command does not set default regions nor default credentials for the
+cloud. The commands ` + "`juju default-region`" + ` and ` + "`juju default-credential`" + `
+provide that functionality.
 
 Further reading:
 
 - https://canonical.com/juju/docs/juju-cli/latest/reference/credential/
-
 `
 
 const usageAddCredentialExamples = `
-Enter a Google Cloud credential and save it on this client:
-
+    juju add-credential google
     juju add-credential google --client
-
-Enter a Google Cloud credential and upload it to mycontroller:
-
-    juju add-credential google --controller mycontroller
-
-Import the AWS entries from a YAML file to this client:
-
-    juju add-credential aws --file credentials.yaml --client
-
-Import the AWS entries from a YAML file and upload them to mycontroller:
-
-    juju add-credential aws --file credentials.yaml --controller mycontroller
+    juju add-credential google -c mycontroller
+    juju add-credential aws -f ~/credentials.yaml -c mycontroller
+    juju add-credential aws -f ~/credentials.yaml
+    juju add-credential aws -f ~/credentials.yaml --client
 `
 
 type addCredentialCommand struct {

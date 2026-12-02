@@ -19,29 +19,15 @@ juju add-model [options] <model name> [cloud|region|(cloud/region)]
 | `--credential` |  | Specify the credential to be used by the model |
 | `--no-switch` | false | Choose not to switch to the newly created model |
 | `--owner` |  | Select the user qualifier for the model name (controller superuser for another user) |
-| `--target-controller` |  | Select a managed controller when using the JAAS plugin |
+| `--target-controller` |  | The name of a JAAS managed controller to add a model to |
 
 ## Examples
 
-Create and switch to a model when one cloud is available:
-
     juju add-model mymodel
-
-Select a region when AWS is the only available cloud:
-
     juju add-model mymodel us-east-1
-
-Select a cloud and region:
-
     juju add-model mymodel aws/us-east-1
-
-Configure a model on AWS from a file and override one setting:
-
-    juju add-model mymodel aws --config my-config.yaml --config image-stream=daily
-
-Choose a named credential:
-
-    juju add-model mymodel aws --credential production
+    juju add-model mymodel --config my-config.yaml --config image-stream=daily
+    juju add-model mymodel --credential credential_name --config authorized-keys="ssh-rsa ..."
 
 
 ## Details

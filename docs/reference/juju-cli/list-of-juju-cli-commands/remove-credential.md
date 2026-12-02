@@ -20,13 +20,10 @@ juju remove-credential [options] <cloud name> <credential name>
 
 ## Examples
 
-Remove a credential on this client:
-
-    juju remove-credential google production --client
-
-Remove an unused credential on the controller:
-
-    juju remove-credential google production -c mycontroller
+    juju remove-credential google credential_name
+    juju remove-credential google credential_name --client
+    juju remove-credential google credential_name -c mycontroller
+    juju remove-credential google credential_name -c mycontroller --force
 
 
 
@@ -39,12 +36,12 @@ Use `--controller` to remove the credential under the account signed in
 to that controller. The credential name does not select another owner.
 
 A controller refuses ordinary removal while a model uses the credential.
-Switch those models to a replacement with juju set-credential, then retry.
-Forcing removal clears all remaining model bindings without replacing them.
-Removing the credential in Juju does not revoke the key at the provider.
+Switch those models to a replacement with `juju set-credential`, then retry.
+Forcing removal (`--force`) is permitted for the credential owner and clears
+all remaining model bindings without replacing them. Removing the credential
+in Juju does not revoke the key at the provider.
 
-Use `--client` to remove the local copy. Supply both store flags
-to remove both copies.
+Use the `--client` option to remove credentials from the current client.
 
 Further reading:
 

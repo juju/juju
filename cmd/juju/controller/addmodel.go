@@ -107,25 +107,11 @@ Further reading:
 `
 
 const addModelHelpExamples = `
-Create and switch to a model when one cloud is available:
-
     juju add-model mymodel
-
-Select a region when AWS is the only available cloud:
-
     juju add-model mymodel us-east-1
-
-Select a cloud and region:
-
     juju add-model mymodel aws/us-east-1
-
-Configure a model on AWS from a file and override one setting:
-
-    juju add-model mymodel aws --config my-config.yaml --config image-stream=daily
-
-Choose a named credential:
-
-    juju add-model mymodel aws --credential production
+    juju add-model mymodel --config my-config.yaml --config image-stream=daily
+    juju add-model mymodel --credential credential_name --config authorized-keys="ssh-rsa ..."
 `
 
 func (c *addModelCommand) Info() *cmd.Info {
@@ -150,7 +136,7 @@ func (c *addModelCommand) SetFlags(f *gnuflag.FlagSet) {
 	f.StringVar(&c.CredentialName, "credential", "", "Specify the credential to be used by the model")
 	f.Var(&c.Config, "config", "Specify the path to a YAML model configuration file or individual configuration options (`--config config.yaml [--config key=value ...]`)")
 	f.BoolVar(&c.noSwitch, "no-switch", false, "Choose not to switch to the newly created model")
-	f.StringVar(&c.targetController, "target-controller", "", "Select a managed controller when using the JAAS plugin")
+	f.StringVar(&c.targetController, "target-controller", "", "The name of a JAAS managed controller to add a model to")
 }
 
 func (c *addModelCommand) Init(args []string) error {

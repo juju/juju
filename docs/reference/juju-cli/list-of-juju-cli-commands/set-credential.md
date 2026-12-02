@@ -18,7 +18,7 @@ juju set-credential [options] <cloud name> <credential name>
 
 ## Examples
 
-Switch the model trinity to the AWS credential named bob:
+For cloud `aws`, set credential `bob` on model `trinity`:
 
     juju set-credential -m trinity aws bob
 
@@ -30,13 +30,10 @@ The CLI uses a matching controller copy first. If the lookup fails or
 finds no match, it tries to upload the local copy before requesting
 the switch. A failed lookup does not mean the name is unused: the upload
 can replace the material for every model using that cloud, owner and name,
-even if the controller refuses the switch. Check both copies before
-running this command. To change only one model, use a separately named
-credential whose contents you have verified.
+even if the controller refuses the switch.
 
-The controller requires model admin or controller superuser access and
-refuses the switch while model changes are blocked. Use
-`juju update-credential` to replace material shared by several models.
+Use `juju show-credential` to inspect the client and controller copies first,
+or `juju update-credential` to replace material shared by several models.
 
 Further reading:
 

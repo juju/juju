@@ -24,21 +24,12 @@ juju update-credential [options] [<cloud-name> [<credential-name>]]
 
 ## Examples
 
-Upload the cached material for one credential:
-
-    juju update-credential aws production --controller mycontroller
-
-Update the local AWS entry named production where AWS already has local credentials:
-
-    juju update-credential aws production --file mine.yaml --client
-
-Update the controller credentials for AWS from a file:
-
-    juju update-credential aws --file mine.yaml --controller mycontroller
-
-Update the Azure entry named production using the Brazil South region for preparation:
-
-    juju update-credential azure production --region brazilsouth --file mine.yaml --controller mycontroller
+    juju update-credential aws mysecrets
+    juju update-credential -f mine.yaml
+    juju update-credential -f mine.yaml --client
+    juju update-credential aws -f mine.yaml
+    juju update-credential azure --region brazilsouth -f mine.yaml
+    juju update-credential -f mine.yaml --controller mycontroller --force
 
 
 ## Details
@@ -55,12 +46,11 @@ local update requires existing local credentials for the cloud. Use
 
 Use `--region` to select the region for credential preparation.
 A controller update replaces the material used by all models bound to
-that credential. Verify the cloud operation those models need. To
-switch one model, use `juju set-credential`.
+that credential. To switch one model, use `juju set-credential`.
 
-Only a controller superuser can force a controller update. After a
-forced update, inspect the stored credential before relying on it.
-Check the result for each credential before retrying.
+Only a controller superuser can force a controller update; a forced
+update can omit write errors from its reply, so inspect the stored
+credential before relying on it.
 
 Further reading:
 

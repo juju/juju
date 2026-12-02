@@ -38,7 +38,7 @@ On Microsoft Windows, the directory is in a different place (usually `C:\Users\{
 
 The client stores named credentials and its per-cloud default in `credentials.yaml` in its data directory. The default applies only to that client. Selecting a different local default neither changes another workstation nor switches an existing model.
 
-For credential commands that accept both destinations, `--client` targets the local store and `--controller NAME` targets that controller; the two flags together select both. Specify the destination for a non-interactive write. To compare independent copies, {ref}`inspect the credential in each store <view-details-about-a-credential>`.
+For credential commands that accept both destinations, `--client` targets the local store and `--controller NAME` targets that controller; the two flags together select both. Specify the destination for a non-interactive write. To compare independent copies, {ref}`inspect the credential in each store <command-juju-show-credential>`.
 
 The lookup order depends on the command. {ref}`Creating a model <command-juju-add-model>` and {ref}`switching a model's credential <command-juju-set-credential>` use different lookup rules.
 
