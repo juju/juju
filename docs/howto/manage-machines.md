@@ -294,7 +294,7 @@ Before starting OpenSSH, display the two expected {ref}`host key fingerprints <s
 juju ssh --print-keys 0
 ```
 
-Then print the OpenSSH command for the same target. If you use a specific private key, pass `--ssh-key <path>` so the printed command includes it:
+Then print the OpenSSH command for the same target. To use a specific private key, pass `--ssh-key <path>` so the printed command includes it:
 
 ```text
 juju ssh --show-command 0
