@@ -633,7 +633,7 @@ def init():
     juju.observe("config_changed", on_config_changed)
 
 def on_config_changed(event):
-    juju.set_status("active", message="updated")
+    juju.set_status("updated", kind="active")
 `,
 	}}
 	fixture := s.expectRunningApplication(c)

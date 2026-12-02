@@ -5,6 +5,7 @@
 package cloudinit
 
 import (
+	"slices"
 	"strings"
 )
 
@@ -56,31 +57,39 @@ func renderScriptCommon(cfg CloudConfig) (string, error) {
 		return "", err
 	}
 
-	// Runcmds come last.
-	runcmds := cfg.RunCmds()
-
-	// We prepend "set -xe". This is already in runcmds,
-	// but added here to avoid relying on that to be
-	// invariant.
-	script := []string{"#!/bin/bash", "set -e"}
+	setup := slices.Concat(bootcmds, pkgcmds, cfg.RunCmds())
 	// We must initialise progress reporting before entering
 	// the subshell and redirecting stderr.
-	script = append(script, InitProgressCmd())
+	script := []string{"#!/bin/bash", "set -e", InitProgressCmd()}
 	stdout, stderr := cfg.Output(OutAll)
-	script = append(script, "(")
 	if stderr != "" {
-		script = append(script, "(")
-	}
-	script = append(script, bootcmds...)
-	script = append(script, pkgcmds...)
-	script = append(script, runcmds...)
-	if stderr != "" {
-		script = append(script, ") "+stdout)
-		script = append(script, ") "+stderr)
+		setup = redirectScriptOutput(setup, stdout)
+		setup = redirectScriptOutput(setup, stderr)
 	} else {
-		script = append(script, ") "+stdout+" 2>&1")
+		setup = redirectScriptOutput(setup, stdout+" 2>&1")
 	}
-	return strings.Join(script, "\n"), nil
+	return strings.Join(append(script, setup...), "\n"), nil
+}
+
+func redirectScriptOutput(commands []string, output string) []string {
+	logger, piped := strings.CutPrefix(strings.TrimLeft(output, " \t"), "|")
+	if !piped {
+		return slices.Concat([]string{"("}, commands, []string{") " + output})
+	}
+	pipe := "|"
+	if strings.HasPrefix(logger, "&") {
+		pipe = "|&"
+		logger = logger[1:]
+	}
+
+	// Group the logger so its own shell operators stay on the right of the
+	// pipe. The subshell's EXIT trap sees both statuses even under set -e.
+	// A setup error takes precedence over a logging error.
+	return slices.Concat([]string{
+		"(",
+		`trap 'exit "$(( PIPESTATUS[0] ? PIPESTATUS[0] : PIPESTATUS[1] ))"' EXIT`,
+		"(",
+	}, commands, []string{") " + pipe + " (", logger, ")", ")"})
 }
 
 func copyStringSlice(s []string) []string {

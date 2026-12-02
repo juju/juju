@@ -5,7 +5,12 @@ package kubernetes_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -30,17 +35,22 @@ import (
 	clientkubernetes "k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/tools/cache"
+	k8sclientexec "k8s.io/client-go/util/exec"
 	"k8s.io/utils/pointer"
 
 	"github.com/juju/juju/agent"
 	"github.com/juju/juju/api"
 	"github.com/juju/juju/caas"
+	"github.com/juju/juju/cloud"
 	"github.com/juju/juju/controller"
 	k8sannotations "github.com/juju/juju/core/annotations"
 	"github.com/juju/juju/core/constraints"
+	"github.com/juju/juju/core/semversion"
 	jujuversion "github.com/juju/juju/core/version"
+	"github.com/juju/juju/environs/bootstrap"
 	"github.com/juju/juju/environs/config"
 	envtesting "github.com/juju/juju/environs/testing"
+	"github.com/juju/juju/internal/cloudconfig"
 	"github.com/juju/juju/internal/cloudconfig/podcfg"
 	"github.com/juju/juju/internal/controllerruntimeconfig"
 	"github.com/juju/juju/internal/docker"
@@ -50,6 +60,7 @@ import (
 	"github.com/juju/juju/internal/provider/kubernetes/mocks"
 	k8swatcher "github.com/juju/juju/internal/provider/kubernetes/watcher"
 	k8swatchertest "github.com/juju/juju/internal/provider/kubernetes/watcher/test"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 	coretesting "github.com/juju/juju/internal/testing"
 	"github.com/juju/juju/juju/osenv"
 )
@@ -630,6 +641,350 @@ func (s *bootstrapSuite) TestUploadLocalControllerCharmWithRetryDoesNotRetryNotV
 	err := stack.UploadLocalControllerCharmWithRetry(c.Context(), s.pcfg.GetPodName())
 	c.Assert(err, tc.ErrorIs, errors.NotValid)
 	c.Check(attempts, tc.Equals, 1)
+}
+
+func (s *bootstrapSuite) TestUploadRecoveryArchiveVerifiesPrefixedDigestAndRetriesMismatch(c *tc.C) {
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	payload := []byte("complete archive")
+	s.setRecoveryArchive(c, payload)
+	s.pcfg.DataDir = c.MkDir()
+	source := s.pcfg.Bootstrap.RecoveryArchivePath
+	c.Assert(os.WriteFile(source, []byte("short archive"), 0600), tc.ErrorIsNil)
+
+	stack := s.controllerStackerGetter()
+	attempts := 0
+	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+		attempts++
+		return &hostExec{}, nil
+	})
+
+	err := stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName())
+	c.Assert(err, tc.ErrorMatches, "recovery archive checksum does not match the archive assertion: exit status 1")
+	attempts = 0
+	done := make(chan error, 1)
+	go func() {
+		done <- stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName())
+	}()
+	// The first attempt has rejected the bytes and is waiting to retry.
+	c.Assert(s.clock.WaitAdvance(0, coretesting.LongWait, 1), tc.ErrorIsNil)
+	installed := filepath.Join(s.pcfg.DataDir, internalrecovery.ArchiveFile)
+	entries, err := os.ReadDir(filepath.Dir(installed))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(entries, tc.HasLen, 0)
+	c.Assert(os.WriteFile(source, payload, 0600), tc.ErrorIsNil)
+	s.clock.Advance(time.Second)
+
+	c.Assert(<-done, tc.ErrorIsNil)
+	c.Check(attempts, tc.Equals, 2)
+	got, err := os.ReadFile(installed)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, payload)
+}
+
+func (s *bootstrapSuite) TestUploadRecoveryArchiveSkipsEmptyPath(c *tc.C) {
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	stack := s.controllerStackerGetter()
+	called := false
+	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+		called = true
+		return &localControllerCharmExec{}, nil
+	})
+
+	c.Assert(stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName()), tc.ErrorIsNil)
+	c.Assert(stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName()), tc.ErrorIsNil)
+	c.Check(called, tc.IsFalse)
+}
+
+func (s *bootstrapSuite) TestUploadRecoveryArchiveFailurePaths(c *tc.C) {
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	s.setRecoveryArchive(c, []byte("candidate archive"))
+	s.pcfg.DataDir = c.MkDir()
+	stack := s.controllerStackerGetter()
+
+	attempts := 0
+	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+		attempts++
+		return nil, errors.NotValidf("empty kubernetes rest config")
+	})
+	err := stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName())
+	c.Assert(err, tc.ErrorIs, errors.NotValid)
+	c.Check(attempts, tc.Equals, 1)
+
+	installed := filepath.Join(s.pcfg.DataDir, internalrecovery.ArchiveFile)
+	dir := filepath.Dir(installed)
+	c.Assert(os.MkdirAll(dir, 0700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(installed, []byte("previous archive"), 0600), tc.ErrorIsNil)
+	for _, command := range []string{"mkdir", "mktemp", "cat", "sha256sum", "mv"} {
+		binDir := c.MkDir()
+		// When cat fails, some of the stream has already reached the file.
+		script := "#!/bin/sh\nprintf partial\necho '" + command + " failed' >&2\nexit 23\n"
+		c.Assert(os.WriteFile(filepath.Join(binDir, command), []byte(script), 0700), tc.ErrorIsNil)
+		stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+			return &hostExec{binDir: binDir}, nil
+		})
+		err := stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName())
+		c.Check(err, tc.ErrorMatches, command+" failed: exit status 23")
+		entries, err := os.ReadDir(dir)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(entries, tc.HasLen, 1, tc.Commentf("after %s failed", command))
+		got, err := os.ReadFile(installed)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(string(got), tc.Equals, "previous archive")
+	}
+
+	c.Assert(os.Remove(s.pcfg.Bootstrap.RecoveryArchivePath), tc.ErrorIsNil)
+	err = stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName())
+	c.Assert(err, tc.ErrorIs, errors.NotValid)
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
+}
+
+// TestUploadRecoveryArchiveInstallsPayload exercises the upload sequence
+// against a temporary data directory standing in for the pod filesystem:
+// real archive bytes are copied in, checksummed against the digest derived
+// from them, and installed with the partial upload cleaned up.
+func (s *bootstrapSuite) TestUploadRecoveryArchiveInstallsPayload(c *tc.C) {
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	s.pcfg.DataDir = filepath.Join(c.MkDir(), "pod's data")
+	archive := make([]byte, 8192)
+	for i := range archive {
+		archive[i] = byte(i)
+	}
+	s.setRecoveryArchive(c, archive)
+	// A bare, uppercase digest is also accepted by recovery preflight.
+	s.pcfg.Bootstrap.RecoveryArchiveSHA256 = strings.ToUpper(strings.TrimPrefix(s.pcfg.Bootstrap.RecoveryArchiveSHA256, "sha256-"))
+	plain := s.pcfg.Bootstrap.RecoveryArchivePath
+	dir := filepath.Dir(plain)
+	link := filepath.Join(dir, "latest.tar.gz")
+	c.Assert(os.Symlink(filepath.Base(plain), link), tc.ErrorIsNil)
+	brackets := filepath.Join(dir, "backup[1].tar.gz")
+	c.Assert(os.WriteFile(brackets, archive, 0644), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(filepath.Join(dir, "backup1.tar.gz"), []byte("other archive"), 0644), tc.ErrorIsNil)
+
+	stack := s.controllerStackerGetter()
+	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+		return &hostExec{}, nil
+	})
+
+	installed := filepath.Join(s.pcfg.DataDir, internalrecovery.ArchiveFile)
+	for _, source := range []string{plain, link, brackets} {
+		c.Logf("uploading %s", source)
+		s.pcfg.Bootstrap.RecoveryArchivePath = source
+		c.Assert(stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName()), tc.ErrorIsNil)
+		got, err := os.ReadFile(installed)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(got, tc.DeepEquals, archive)
+		info, err := os.Stat(installed)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(info.Mode().Perm(), tc.Equals, os.FileMode(0600))
+		c.Assert(os.Remove(installed), tc.ErrorIsNil)
+		entries, err := os.ReadDir(filepath.Dir(installed))
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(entries, tc.HasLen, 0)
+	}
+}
+
+func (s *bootstrapSuite) setRecoveryArchive(c *tc.C, payload []byte) {
+	source := filepath.Join(c.MkDir(), "backup.tar.gz")
+	c.Assert(os.WriteFile(source, payload, 0644), tc.ErrorIsNil)
+	sum := sha256.Sum256(payload)
+	s.pcfg.Bootstrap.RecoveryArchivePath = source
+	s.pcfg.Bootstrap.RecoveryArchiveSHA256 = "sha256-" + hex.EncodeToString(sum[:])
+}
+
+func (s *bootstrapSuite) TestEnsureControllerConfigmapAgentConfRecoveryParams(c *tc.C) {
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	// Fresh bootstrap omits the recovery-params key.
+	stack := s.controllerStackerGetter()
+	c.Assert(stack.EnsureControllerConfigmapAgentConf(c.Context()), tc.ErrorIsNil)
+	cm, err := s.mockConfigMaps.Get(c.Context(), "juju-controller-test-configmap", v1.GetOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+	_, hasRecovery := cm.Data["recovery-params"]
+	c.Check(hasRecovery, tc.IsFalse)
+
+	// Recovery mode marshals slim recovery-params without embedding
+	// StateInitializationParams (which carries live credentials and SSH host
+	// keys), leaving Node to bootstrap-params on api-server's read-only mount.
+	const digest = "a93ed2e75c922864dddbce6857353e4394ec60fd50c6a0cb1f2f131f0a10f449"
+	cred := cloud.NewCredential(cloud.OAuth2AuthType, map[string]string{
+		"Token": "live-cloud-secret-token",
+	})
+	s.pcfg.Bootstrap.RecoveryMode = true
+	s.pcfg.Bootstrap.RecoveryArchivePath = "/tmp/backup.tar.gz"
+	s.pcfg.Bootstrap.RecoveryArchiveSHA256 = "sha256-" + digest
+	s.pcfg.Bootstrap.StateInitializationParams.AgentVersion = s.pcfg.JujuVersion
+	s.pcfg.Bootstrap.StateInitializationParams.ControllerCloudCredential = &cred
+	s.pcfg.Bootstrap.StateInitializationParams.SSHServerHostKey = "live-ssh-host-key"
+	recoveryStack := s.controllerStackerGetter()
+	s.pcfg.Bootstrap.StateInitializationParams.ControllerCloudRegion = "finalised-region"
+
+	c.Assert(recoveryStack.EnsureControllerConfigmapBootstrapParams(c.Context()), tc.ErrorIsNil)
+	c.Assert(recoveryStack.EnsureControllerConfigmapAgentConf(c.Context()), tc.ErrorIsNil)
+	cm, err = s.mockConfigMaps.Get(c.Context(), "juju-controller-test-configmap", v1.GetOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+	rawParams, hasRecovery := cm.Data["recovery-params"]
+	c.Assert(hasRecovery, tc.IsTrue)
+	c.Check(rawParams, tc.Not(tc.Contains), "node-config")
+	c.Check(rawParams, tc.Not(tc.Contains), "live-cloud-secret-token")
+	c.Check(rawParams, tc.Not(tc.Contains), "live-ssh-host-key")
+
+	rawBootstrapParams, hasBootstrap := cm.Data[cloudconfig.FileNameBootstrapParams]
+	c.Assert(hasBootstrap, tc.IsTrue)
+
+	paramsDir := c.MkDir()
+	paramsPath := filepath.Join(paramsDir, internalrecovery.ParamsFile)
+	c.Assert(os.MkdirAll(filepath.Dir(paramsPath), 0o700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(paramsPath, []byte(rawParams), 0o600), tc.ErrorIsNil)
+	c.Assert(
+		os.WriteFile(filepath.Join(paramsDir, cloudconfig.FileNameBootstrapParams), []byte(rawBootstrapParams), 0o600),
+		tc.ErrorIsNil,
+	)
+	readBack, err := internalrecovery.ReadParams(paramsDir)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(readBack.ArchivePath, tc.Equals, "/var/lib/juju/recovery/archive.tar.gz")
+	c.Check(readBack.SHA256, tc.Equals, "sha256-"+digest)
+	c.Check(readBack.AgentVersion, tc.Equals, s.pcfg.JujuVersion)
+	c.Check(readBack.MachineName, tc.Equals, "0")
+	c.Check(readBack.Node.RecoveryMode, tc.IsTrue)
+	c.Check(readBack.Node.ControllerCloudRegion, tc.Equals, "finalised-region")
+	c.Assert(readBack.Node.ControllerCloudCredential, tc.NotNil)
+	c.Check(readBack.Node.ControllerCloudCredential.Attributes()["Token"], tc.Equals, "live-cloud-secret-token")
+	// Incomplete recovery inputs fail validation rather than writing invalid
+	// recovery parameters to the ConfigMap.
+	for _, tcInvalid := range []struct {
+		name   string
+		mutate func(*podcfg.ControllerPodConfig)
+		match  string
+	}{{
+		name:   "missing archive path",
+		mutate: func(p *podcfg.ControllerPodConfig) { p.Bootstrap.RecoveryArchivePath = "" },
+		match:  "recovery mode without recovery archive path not valid",
+	}, {
+		name:   "missing archive checksum",
+		mutate: func(p *podcfg.ControllerPodConfig) { p.Bootstrap.RecoveryArchiveSHA256 = "" },
+		match:  "recovery mode without recovery archive checksum not valid",
+	}, {
+		name:   "missing agent version",
+		mutate: func(p *podcfg.ControllerPodConfig) { p.Bootstrap.AgentVersion = semversion.Zero },
+		match:  "recovery mode without agent version not valid",
+	}} {
+		c.Logf("case: %s", tcInvalid.name)
+		savedPath := s.pcfg.Bootstrap.RecoveryArchivePath
+		savedSHA := s.pcfg.Bootstrap.RecoveryArchiveSHA256
+		savedVer := s.pcfg.Bootstrap.AgentVersion
+		tcInvalid.mutate(s.pcfg)
+		err := recoveryStack.EnsureControllerConfigmapAgentConf(c.Context())
+		c.Check(err, tc.ErrorIs, errors.NotValid)
+		c.Check(err, tc.ErrorMatches, tcInvalid.match)
+		s.pcfg.Bootstrap.RecoveryArchivePath = savedPath
+		s.pcfg.Bootstrap.RecoveryArchiveSHA256 = savedSHA
+		s.pcfg.Bootstrap.AgentVersion = savedVer
+	}
+}
+
+func (s *bootstrapSuite) TestCreateControllerStatefulsetRecoveryUpload(c *tc.C) {
+	execClient := &localControllerCharmExec{}
+	err := s.runCreateControllerStatefulsetRecovery(c, func() (k8sexec.Executor, error) {
+		return execClient, nil
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(execClient.execCommands, tc.HasLen, 1)
+	c.Check(execClient.execPod, tc.Equals, s.pcfg.GetPodName())
+	c.Check(execClient.execContainer, tc.Equals, "api-server")
+}
+
+func (s *bootstrapSuite) TestCreateControllerStatefulsetRecoveryUploadError(c *tc.C) {
+	err := s.runCreateControllerStatefulsetRecovery(c, func() (k8sexec.Executor, error) {
+		return nil, errors.NotValidf("empty kubernetes rest config")
+	})
+	c.Assert(err, tc.ErrorIs, errors.NotValid)
+	c.Check(err, tc.ErrorMatches, "uploading recovery archive: empty kubernetes rest config not valid")
+}
+
+func (s *bootstrapSuite) runCreateControllerStatefulsetRecovery(
+	c *tc.C,
+	execFactory func() (k8sexec.Executor, error),
+) error {
+	podWatcher, podFirer := k8swatchertest.NewKubernetesTestWatcher()
+	eventWatcher, _ := k8swatchertest.NewKubernetesTestWatcher()
+	<-podWatcher.Changes()
+	<-eventWatcher.Changes()
+	watchers := []k8swatcher.KubernetesNotifyWatcher{podWatcher, eventWatcher}
+	watchCallCount := 0
+	s.k8sWatcherFn = func(_ cache.SharedIndexInformer, _ string, _ jujuclock.Clock) (k8swatcher.KubernetesNotifyWatcher, error) {
+		if watchCallCount >= len(watchers) {
+			return nil, errors.NotFoundf("no watcher available for index %d", watchCallCount)
+		}
+		w := watchers[watchCallCount]
+		watchCallCount++
+		return w, nil
+	}
+
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	s.pcfg.Bootstrap.Timeout = 10 * time.Minute
+	s.pcfg.Bootstrap.RecoveryMode = true
+	s.setRecoveryArchive(c, []byte("recovery archive"))
+	s.pcfg.Bootstrap.StateInitializationParams.AgentVersion = s.pcfg.JujuVersion
+
+	_, err := s.mockStorageClass.Create(c.Context(), &k8sstorage.StorageClass{
+		ObjectMeta: v1.ObjectMeta{Name: "some-storage"},
+	}, v1.CreateOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+
+	statefulsetWatcher, err := s.mockStatefulSets.Watch(c.Context(), v1.ListOptions{
+		LabelSelector: "app.kubernetes.io/name=juju-controller-test",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	defer statefulsetWatcher.Stop()
+
+	stack := s.controllerStackerGetter()
+	stack.SetControllerExecClientFactory(execFactory)
+
+	done := make(chan struct{})
+	podCreated := make(chan error, 1)
+	go func() {
+		defer close(podCreated)
+		select {
+		case <-done:
+			return
+		case <-c.Context().Done():
+			return
+		case <-statefulsetWatcher.ResultChan():
+			podName := s.pcfg.GetPodName()
+			_, err := s.mockPods.Create(c.Context(), &core.Pod{
+				ObjectMeta: v1.ObjectMeta{Name: podName},
+				Status:     core.PodStatus{Phase: core.PodRunning},
+			}, v1.CreateOptions{})
+			podCreated <- err
+			if err == nil {
+				podFirer()
+			}
+		}
+	}()
+
+	err = stack.CreateControllerStatefulset(c.Context())
+	close(done)
+	if createErr, ok := <-podCreated; ok {
+		c.Assert(createErr, tc.ErrorIsNil)
+	}
+	return err
 }
 
 func (s *bootstrapSuite) TestBootstrap(c *tc.C) {
@@ -1239,6 +1594,12 @@ if [ "${controller_id}" = "0" ]; then
     if [ -e "/var/lib/juju/bootstrap-params" ]; then
         cp "/var/lib/juju/bootstrap-params" "${controller_conf_dir}/bootstrap-params"
     fi
+    recovery_params="/var/lib/juju/recovery/params"
+    if [ -e "/var/lib/juju-controller-bootstrap/recovery-params" ] && [ ! -e "${recovery_params}" ]; then
+        mkdir -p "/var/lib/juju/recovery"
+        install -m 600 "/var/lib/juju-controller-bootstrap/recovery-params" "${recovery_params}.tmp"
+        mv -f "${recovery_params}.tmp" "${recovery_params}"
+    fi
 fi
 seed_nonce="/var/lib/juju-controller-bootstrap/controller-nonce-${controller_id}"
 if [ -e "${seed_nonce}" ]; then
@@ -1625,14 +1986,35 @@ func (s *bootstrapSuite) TestBootstrapFailedTimeout(c *tc.C) {
 	}
 }
 
+// hostExec runs the same shell commands as the pod exec client, with the
+// test's temporary data directory standing in for the pod's filesystem.
+type hostExec struct {
+	k8sexec.Executor
+	binDir string
+}
+
+func (e *hostExec) Exec(ctx context.Context, params k8sexec.ExecParams, _ <-chan struct{}) error {
+	searchPath := "/usr/bin:/bin"
+	if e.binDir != "" {
+		searchPath = e.binDir + ":" + searchPath
+	}
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", strings.Join(params.Commands, " "))
+	cmd.Env = append(cmd.Environ(), "PATH="+searchPath)
+	cmd.Env = append(cmd.Env, params.Env...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = params.Stdin, params.Stdout, params.Stderr
+	return cmd.Run()
+}
+
 type localControllerCharmExec struct {
 	execErrAt int
 	execErr   error
 	stderr    string
 	copyErr   error
 
-	execCommands [][]string
-	copyParams   []k8sexec.CopyParams
+	execCommands  [][]string
+	execPod       string
+	execContainer string
+	copyParams    []k8sexec.CopyParams
 }
 
 func (e *localControllerCharmExec) Status(context.Context, k8sexec.StatusParams) (*k8sexec.Status, error) {
@@ -1640,6 +2022,7 @@ func (e *localControllerCharmExec) Status(context.Context, k8sexec.StatusParams)
 }
 
 func (e *localControllerCharmExec) Exec(_ context.Context, params k8sexec.ExecParams, _ <-chan struct{}) error {
+	e.execPod, e.execContainer = params.PodName, params.ContainerName
 	e.execCommands = append(e.execCommands, params.Commands)
 	if e.execErrAt != len(e.execCommands) {
 		return nil
@@ -1661,4 +2044,72 @@ func (e *localControllerCharmExec) RawClient() clientkubernetes.Interface {
 
 func (e *localControllerCharmExec) NameSpace() string {
 	return "controller-1"
+}
+
+func (s *bootstrapSuite) TestWaitForPodCanCancelWithoutWatcherChanges(c *tc.C) {
+	pods, _ := k8swatchertest.NewKubernetesTestWatcher()
+	defer pods.Kill()
+	events, _ := k8swatchertest.NewKubernetesTestWatcher()
+	<-pods.Changes()
+	<-events.Changes()
+	s.k8sWatcherFn = k8swatchertest.NewKubernetesTestWatcherFunc(events)
+	client, rest := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	s.setupBroker(c, client, rest, nil)
+	s.pcfg.Bootstrap.Timeout = time.Minute
+
+	ctx, cancel := context.WithCancel(c.Context())
+	cancel()
+	err := s.controllerStackerGetter().WaitForPod(ctx, pods, s.pcfg.GetPodName())
+	c.Check(err, tc.ErrorIs, bootstrap.Cancelled())
+}
+func (s *bootstrapSuite) TestWaitForRecoveryAgent(c *tc.C) {
+	s.pcfg.Bootstrap.Timeout = time.Minute
+	client := &localControllerCharmExec{
+		execErrAt: 1,
+		execErr:   errors.Trace(k8sclientexec.CodeExitError{Err: errors.New("marker absent"), Code: 1}),
+	}
+	err := kubernetes.WaitForRecoveryAgent(c.Context(), client, s.pcfg)
+	c.Assert(err, tc.ErrorIsNil)
+	probe := []string{"test", "-f", "/var/lib/juju/recovery/params",
+		"&&", "test", "-f", "/var/lib/juju/recovery/agent-waiting"}
+	c.Check(client.execCommands, tc.DeepEquals, [][]string{probe, probe})
+	c.Check(client.execPod, tc.Equals, "controller-0")
+	c.Check(client.execContainer, tc.Equals, "api-server")
+}
+func (s *bootstrapSuite) TestWaitForRecoveryAgentRetriesContainerNotRunning(c *tc.C) {
+	s.pcfg.Bootstrap.Timeout = time.Minute
+	client := &localControllerCharmExec{
+		execErrAt: 1,
+		execErr:   errors.Trace(&k8sexec.ContainerNotRunningError{}),
+	}
+	err := kubernetes.WaitForRecoveryAgent(c.Context(), client, s.pcfg)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(client.execCommands, tc.HasLen, 2)
+}
+func (s *bootstrapSuite) TestWaitForRecoveryAgentReportsExecFailure(c *tc.C) {
+	s.pcfg.Bootstrap.Timeout = time.Minute
+	client := &localControllerCharmExec{execErrAt: 1, execErr: errors.New("forbidden")}
+	err := kubernetes.WaitForRecoveryAgent(c.Context(), client, s.pcfg)
+	c.Check(err, tc.ErrorIs, client.execErr)
+	c.Check(client.execCommands, tc.HasLen, 1)
+}
+func (s *bootstrapSuite) TestWaitForRecoveryAgentDeadline(c *tc.C) {
+	s.pcfg.Bootstrap.Timeout = 0
+	client := &localControllerCharmExec{
+		execErrAt: 1,
+		execErr:   k8sclientexec.CodeExitError{Err: errors.New("marker absent"), Code: 1},
+	}
+	err := kubernetes.WaitForRecoveryAgent(c.Context(), client, s.pcfg)
+	c.Check(err, tc.ErrorIs, context.DeadlineExceeded)
+}
+func (s *bootstrapSuite) TestWaitForRecoveryAgentCancelled(c *tc.C) {
+	s.pcfg.Bootstrap.Timeout = time.Minute
+	ctx, cancel := context.WithCancel(c.Context())
+	cancel()
+	client := &localControllerCharmExec{
+		execErrAt: 1,
+		execErr:   k8sclientexec.CodeExitError{Err: errors.New("marker absent"), Code: 1},
+	}
+	err := kubernetes.WaitForRecoveryAgent(ctx, client, s.pcfg)
+	c.Check(err, tc.ErrorIs, context.Canceled)
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/juju/clock"
 	"github.com/juju/clock/testclock"
 	"github.com/juju/tc"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/juju/juju/domain/life"
 	domainrelation "github.com/juju/juju/domain/relation"
 	relationerrors "github.com/juju/juju/domain/relation/errors"
+	relationstate "github.com/juju/juju/domain/relation/state"
 	removalerrors "github.com/juju/juju/domain/removal/errors"
 	"github.com/juju/juju/domain/removal/internal"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
@@ -276,7 +278,7 @@ func (s *relationSuite) TestDeleteRelationUnitsSuccess(c *tc.C) {
 
 func (s *relationSuite) TestDeleteRelationUnitsInScopeFails(c *tc.C) {
 	rel, unitUUID, _ := s.addAppUnitRelationScope(c, domaincharm.CharmHubSource)
-	s.addUnitRelationState(c, unitUUID, "42", "checkpoint")
+	s.addUnitRelationState(c, unitUUID, 42, "checkpoint")
 
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
 
@@ -285,7 +287,7 @@ func (s *relationSuite) TestDeleteRelationUnitsInScopeFails(c *tc.C) {
 	c.Check(err, tc.ErrorIs, removalerrors.RemovalJobIncomplete)
 
 	var checkpoint string
-	err = s.DB().QueryRow(`SELECT value FROM unit_state_relation WHERE unit_uuid = ? AND "key" = '42'`,
+	err = s.DB().QueryRow(`SELECT value FROM unit_state_relation WHERE unit_uuid = ? AND "key" = 42`,
 		unitUUID).Scan(&checkpoint)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(checkpoint, tc.Equals, "checkpoint")
@@ -340,8 +342,8 @@ VALUES ('other-relation-uuid', 0, 43, 0)`)
 	c.Assert(err, tc.ErrorIsNil)
 
 	for _, u := range []string{unitUUID, otherUnitUUID} {
-		s.addUnitRelationState(c, u, "42", "removed checkpoint")
-		s.addUnitRelationState(c, u, "43", "retained checkpoint for "+u)
+		s.addUnitRelationState(c, u, 42, "removed checkpoint")
+		s.addUnitRelationState(c, u, 43, "retained checkpoint for "+u)
 	}
 
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
@@ -357,9 +359,10 @@ VALUES ('other-relation-uuid', 0, 43, 0)`)
 	defer rows.Close()
 	checkpoints := make(map[string]string)
 	for rows.Next() {
-		var u, key, value string
+		var u, value string
+		var key int
 		c.Assert(rows.Scan(&u, &key, &value), tc.ErrorIsNil)
-		c.Check(key, tc.Equals, "43")
+		c.Check(key, tc.Equals, 43)
 		checkpoints[u] = value
 	}
 	c.Assert(rows.Err(), tc.ErrorIsNil)
@@ -376,10 +379,12 @@ VALUES ('other-relation-uuid', 0, 43, 0)`)
 
 func (s *relationSuite) TestDeleteRelationRollsBackUnitState(c *tc.C) {
 	rel, unitUUID, _ := s.addAppUnitRelationScope(c, domaincharm.CharmHubSource)
-	s.addUnitRelationState(c, unitUUID, "42", "checkpoint")
+	s.addUnitRelationState(c, unitUUID, 42, "checkpoint")
+	initialSequence, err := s.relationSettingsSequence(c, rel)
+	c.Assert(err, tc.ErrorIsNil)
 
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
-	err := st.DeleteRelationUnits(c.Context(), rel)
+	err = st.DeleteRelationUnits(c.Context(), rel)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Fail the final deletion to check that checkpoint cleanup rolls back.
@@ -394,12 +399,15 @@ END`)
 	c.Assert(err, tc.ErrorMatches, ".*relation deletion failed.*")
 
 	var checkpoint string
-	err = s.DB().QueryRow(`SELECT value FROM unit_state_relation WHERE unit_uuid = ? AND "key" = '42'`,
+	err = s.DB().QueryRow(`SELECT value FROM unit_state_relation WHERE unit_uuid = ? AND "key" = 42`,
 		unitUUID).Scan(&checkpoint)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(checkpoint, tc.Equals, "checkpoint")
 	_, err = st.GetRelationLife(c.Context(), rel)
 	c.Check(err, tc.ErrorIsNil)
+	currentSequence, err := s.relationSettingsSequence(c, rel)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(currentSequence, tc.Equals, initialSequence)
 }
 
 func (s *relationSuite) TestDeleteRelationUnitsInScopeSuccessHasSecretPermission(c *tc.C) {
@@ -815,7 +823,7 @@ func (s *relationSuite) TestIsUnitDyingAndBlockedDead(c *tc.C) {
 	}
 }
 
-func (s *relationSuite) addUnitRelationState(c *tc.C, unitUUID, key, value string) {
+func (s *relationSuite) addUnitRelationState(c *tc.C, unitUUID string, key int, value string) {
 	_, err := s.DB().Exec(`
 INSERT INTO unit_state_relation (unit_uuid, "key", value) VALUES (?, ?, ?)`,
 		unitUUID, key, value)
@@ -880,10 +888,8 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = s.DB().Exec(
-		"INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256) VALUES (?, ?)",
-		relEndpoint, "hash",
-	)
+	relationState := relationstate.NewState(s.TxnRunnerFactory(), clock.WallClock, loggertesting.WrapCheckLog(c), nil)
+	err = relationState.SetRelationApplicationSettings(c.Context(), corerelation.UUID(rel), coreapplication.UUID(app), map[string]string{"key": "value"})
 	c.Assert(err, tc.ErrorIsNil)
 
 	node := "some-net-node-uuid"
@@ -907,9 +913,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = s.DB().Exec("INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES (?, ?)",
-		relUnit, "hash",
-	)
+	err = relationState.SetRelationUnitSettings(c.Context(), corerelation.UnitUUID(relUnit), map[string]string{"key": "value"}, nil)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().Exec(

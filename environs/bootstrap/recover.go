@@ -4,8 +4,8 @@
 package bootstrap
 
 import (
-	"os"
-	"path/filepath"
+	"context"
+	stderrors "errors"
 
 	"github.com/juju/names/v6"
 
@@ -16,20 +16,51 @@ import (
 	"github.com/juju/juju/core/instance"
 	"github.com/juju/juju/core/semversion"
 	"github.com/juju/juju/environs"
-	"github.com/juju/juju/environs/sync"
+	"github.com/juju/juju/internal/cloudconfig/podcfg"
 	"github.com/juju/juju/internal/errors"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 	coretools "github.com/juju/juju/internal/tools"
 	jujunames "github.com/juju/juju/juju/names"
 )
 
-// RecoveryParams contains only the inputs needed to allocate and start a
-// replacement machine controller from a recovery archive. State import and
-// client registration belong to later recovery stages.
-type RecoveryParams struct {
-	AllocationParams
-
+// ControllerRecoveryParams holds the recovery inputs shared by every
+// replacement controller: the archived agent version and archive, and the
+// credentials and connection settings the replacement needs until state
+// import reconciles them. MachineRecoveryParams and K8sRecoveryParams embed
+// it, each adding the inputs its substrate requires.
+type ControllerRecoveryParams struct {
 	// AgentVersion is the exact archived controller agent version.
 	AgentVersion semversion.Number
+
+	// ArchivePath is the local path of the verified recovery archive.
+	ArchivePath string
+
+	// ArchiveSHA256 is the archive digest, verified again on the replacement.
+	ArchiveSHA256 string
+
+	// CAPrivateKey is the archived CA key used for the replacement certificate.
+	CAPrivateKey string
+
+	// SystemIdentity is the archived controller's private SSH identity,
+	// if recorded by the archive.
+	SystemIdentity string
+
+	// AdminSecret is used until state import reconciles it.
+	AdminSecret string
+
+	// CloudCredentialName identifies the credential used for allocation.
+	CloudCredentialName string
+
+	// DialOpts controls the connection during bootstrap configuration.
+	DialOpts environs.BootstrapDialOpts
+}
+
+// MachineRecoveryParams contains only the inputs needed to allocate and start
+// a replacement machine controller from a recovery archive. State import and
+// client registration belong to later recovery stages.
+type MachineRecoveryParams struct {
+	AllocationParams
+	ControllerRecoveryParams
 
 	// Arch is the exact archived controller architecture, enforced on both
 	// the allocation request and the provider result.
@@ -40,49 +71,24 @@ type RecoveryParams struct {
 	MachineID string
 
 	// AvailableTools, when non-empty, supplies pre-resolved agent tools
-	// directly (for example in tests). When empty, recovery resolves packaged
-	// tools matching AgentVersion and falls back to packaging the local
-	// jujuagentd binary via BuildAgentTarball.
+	// directly (for example in tests). When empty, recovery searches packaged
+	// tools matching AgentVersion before using the agent in the backup.
 	AvailableTools coretools.List
 
-	// BuildAgentTarball packages the local jujuagentd binary when no packaged
-	// tools match AgentVersion. It is called with build=false so official
-	// snap/package installs copy the shipped binary instead of trying to
-	// compile from source.
-	BuildAgentTarball sync.BuildAgentTarballFunc
-
-	// CAPrivateKey is the archived CA private key used to mint the
-	// replacement controller certificate.
-	CAPrivateKey string
-
-	// AdminSecret is the administrator password used until state import
-	// reconciles it.
-	AdminSecret string
-
-	// CloudCredentialName is the name of the cloud credential used to
-	// allocate the replacement.
-	CloudCredentialName string
-
-	// BootstrapSSHAuthorizedKeys are installed on the replacement instance so
-	// bootstrap configuration can connect to it.
+	// BootstrapSSHAuthorizedKeys are installed on the replacement.
 	BootstrapSSHAuthorizedKeys []string
-
-	// DialOpts controls the connection to the replacement instance during
-	// bootstrap configuration.
-	DialOpts environs.BootstrapDialOpts
 }
 
-// Validate checks the inputs for replacement machine allocation and agent
-// startup.
-func (p RecoveryParams) Validate() error {
+// Validate checks the inputs for replacement machine allocation.
+func (p MachineRecoveryParams) Validate() error {
 	if cloud.CloudIsCAAS(p.Cloud) {
-		return errors.Errorf("recovery of a Kubernetes controller %w", coreerrors.NotSupported)
+		return errors.Errorf("machine recovery for a Kubernetes cloud %w", coreerrors.NotValid)
 	}
 	if err := p.AllocationParams.validateCommon(); err != nil {
 		return err
 	}
-	if p.AgentVersion == (semversion.Number{}) {
-		return errors.Errorf("recovery without an agent version %w", coreerrors.NotValid)
+	if err := p.ControllerRecoveryParams.validate(); err != nil {
+		return err
 	}
 	if p.BootstrapBase.Empty() {
 		return errors.Errorf("recovery without a controller base %w", coreerrors.NotValid)
@@ -93,15 +99,6 @@ func (p RecoveryParams) Validate() error {
 	if !names.IsValidMachine(p.MachineID) {
 		return errors.Errorf("recovery machine ID %q %w", p.MachineID, coreerrors.NotValid)
 	}
-	if p.CAPrivateKey == "" {
-		return errors.Errorf("recovery without a CA private key %w", coreerrors.NotValid)
-	}
-	if p.AdminSecret == "" {
-		return errors.Errorf("recovery without an admin secret %w", coreerrors.NotValid)
-	}
-	if len(p.AvailableTools) == 0 && p.BuildAgentTarball == nil {
-		return errors.Errorf("recovery without agent tools or builder %w", coreerrors.NotValid)
-	}
 	for _, tool := range p.AvailableTools {
 		if tool == nil {
 			return errors.Errorf("recovery with nil agent tool entry %w", coreerrors.NotValid)
@@ -110,6 +107,10 @@ func (p RecoveryParams) Validate() error {
 			return errors.Errorf(
 				"recovery tool version %q not matching agent version %q %w",
 				tool.Version.Number, p.AgentVersion, coreerrors.NotValid)
+		}
+		if tool.Version.Arch != p.Arch || tool.Version.Release != p.BootstrapBase.OS {
+			return errors.Errorf("recovery tool platform %q does not match %s/%s %w",
+				tool.Version, p.BootstrapBase.OS, p.Arch, coreerrors.NotValid)
 		}
 	}
 	// The archived architecture is authoritative: an explicit constraint
@@ -125,37 +126,100 @@ func (p RecoveryParams) Validate() error {
 
 // bootstrapParams exposes the recovery inputs through the bootstrap
 // configuration view the shared machine finalisation helpers consume.
-func (p RecoveryParams) bootstrapParams() BootstrapParams {
+func (p MachineRecoveryParams) bootstrapParams() BootstrapParams {
+	params := p.ControllerRecoveryParams.bootstrapParams(p.AllocationParams)
+	params.BootstrapSSHAuthorizedKeys = p.BootstrapSSHAuthorizedKeys
+	return params
+}
+
+// K8sRecoveryParams contains only the inputs needed to allocate a replacement
+// Kubernetes controller and start its agent from a recovery archive. State
+// import and client registration belong to later recovery stages.
+type K8sRecoveryParams struct {
+	AllocationParams
+	ControllerRecoveryParams
+}
+
+// Validate checks the inputs for replacement Kubernetes namespace allocation.
+func (p K8sRecoveryParams) Validate() error {
+	if !cloud.CloudIsCAAS(p.Cloud) {
+		return errors.Errorf("Kubernetes recovery for a machine cloud %w", coreerrors.NotValid)
+	}
+	if err := p.AllocationParams.validateCommon(); err != nil {
+		return err
+	}
+	if err := p.ControllerRecoveryParams.validate(); err != nil {
+		return err
+	}
+	if !p.BootstrapBase.Empty() {
+		return errors.Errorf("recovery with a bootstrap base for a Kubernetes controller %w", coreerrors.NotValid)
+	}
+	if p.ControllerName == "" {
+		return errors.Errorf("recovery without a controller name %w", coreerrors.NotValid)
+	}
+	return nil
+}
+
+// bootstrapParams exposes the recovery inputs through the bootstrap
+// configuration view the shared Kubernetes finalisation helpers consume.
+func (p K8sRecoveryParams) bootstrapParams() BootstrapParams {
+	return p.ControllerRecoveryParams.bootstrapParams(p.AllocationParams)
+}
+
+// validate checks the recovery inputs shared by every replacement controller:
+// the archived agent version and archive, and the credentials the replacement
+// needs until state import reconciles them.
+func (p ControllerRecoveryParams) validate() error {
+	if p.AgentVersion == (semversion.Number{}) {
+		return errors.Errorf("recovery without an agent version %w", coreerrors.NotValid)
+	}
+	if p.ArchivePath == "" {
+		return errors.Errorf("recovery without an archive path %w", coreerrors.NotValid)
+	}
+	if p.ArchiveSHA256 == "" {
+		return errors.Errorf("recovery without an archive checksum %w", coreerrors.NotValid)
+	}
+	if p.CAPrivateKey == "" {
+		return errors.Errorf("recovery without a CA private key %w", coreerrors.NotValid)
+	}
+	if p.AdminSecret == "" {
+		return errors.Errorf("recovery without an admin secret %w", coreerrors.NotValid)
+	}
+	return nil
+}
+
+// bootstrapParams exposes the recovery inputs through the bootstrap
+// configuration view the shared finalisation helpers consume.
+func (p ControllerRecoveryParams) bootstrapParams(allocation AllocationParams) BootstrapParams {
 	return BootstrapParams{
-		AllocationParams:           p.AllocationParams,
-		AgentVersion:               &p.AgentVersion,
-		CAPrivateKey:               p.CAPrivateKey,
-		AdminSecret:                p.AdminSecret,
-		CloudCredentialName:        p.CloudCredentialName,
-		BootstrapSSHAuthorizedKeys: p.BootstrapSSHAuthorizedKeys,
-		DialOpts:                   p.DialOpts,
+		AllocationParams:    allocation,
+		AgentVersion:        &p.AgentVersion,
+		CAPrivateKey:        p.CAPrivateKey,
+		AdminSecret:         p.AdminSecret,
+		CloudCredentialName: p.CloudCredentialName,
+		DialOpts:            p.DialOpts,
 	}
 }
 
-// Recover allocates a replacement machine controller instance from a recovery
-// archive through the allocation stages shared with Bootstrap, preserving the
-// archived agent version and base, installs and starts its agent, and stops
-// before importing state. A fresh controller bootstrap is done by Bootstrap.
+// RecoverMachine allocates a replacement machine controller through the stages
+// shared with Bootstrap, preserving the archived identity, agent version and
+// base. It uploads and verifies the archive, then starts the agent to initialise
+// Dqlite with the replacement controller-node row. It does not import state.
 //
-// Recover returns the replacement instance ID whenever the provider reports a
-// successful allocation, even if a later check or finalisation fails. In that
-// case the error also names the instance for manual cleanup. If the provider
-// itself fails, Recover returns an empty ID and preserves the provider's error.
-func Recover(
+// RecoverMachine returns the replacement instance ID whenever the provider
+// reports a successful allocation, even if a later check fails. In that case
+// the error also names the instance for manual cleanup. If the provider itself
+// fails, RecoverMachine returns an empty ID and preserves the provider's error.
+func RecoverMachine(
 	ctx environs.BootstrapContext,
 	environ environs.BootstrapEnviron,
-	args RecoveryParams,
+	args MachineRecoveryParams,
 ) (instance.Id, error) {
 	if err := args.Validate(); err != nil {
 		return "", errors.Errorf("validating recovery parameters: %w", err)
 	}
 
-	allocated, err := recoverIAAS(ctx, environ, args)
+	allocated, err := recoverMachine(ctx, environ, args)
 	if err == nil && IsContextDone(ctx) {
 		err = Cancelled()
 	}
@@ -176,16 +240,13 @@ func Recover(
 	return allocated, nil
 }
 
-// recoverIAAS allocates and starts a replacement IAAS controller agent from
-// the archive, using the exact archived agent version and platform. It returns
-// the ID of the allocated instance, which is empty when the provider reported
-// no valid allocation, and reports the same ID alongside errors detected after
-// a valid allocation, so the caller can name the instance.
-func recoverIAAS(
+// recoverMachine keeps staged tools available through finalisation and returns
+// the replacement instance ID even if finalisation or tool cleanup fails.
+func recoverMachine(
 	ctx environs.BootstrapContext,
 	environ environs.BootstrapEnviron,
-	args RecoveryParams,
-) (instance.Id, error) {
+	args MachineRecoveryParams,
+) (_ instance.Id, resultErr error) {
 	params := providerAllocationParams(args.AllocationParams)
 	// Pass the archived logical machine ID into provider allocation so
 	// StartInstance creates per-machine resources (hostnames, firewall
@@ -214,12 +275,16 @@ func recoverIAAS(
 		return "", errors.Capture(err)
 	}
 
-	availableTools, builtTools, err := discoverRecoveryTools(ctx, environ, prep, args)
+	availableTools, archivedTools, err := discoverRecoveryTools(ctx, environ, prep, args)
 	if err != nil {
 		return "", errors.Capture(err)
 	}
-	if builtTools != nil {
-		defer func() { _ = os.RemoveAll(builtTools.Dir) }()
+	if archivedTools != nil {
+		defer func() {
+			if err := archivedTools.Close(); err != nil {
+				resultErr = stderrors.Join(resultErr, errors.Errorf("cleaning up archived agent: %w", err))
+			}
+		}()
 	}
 	bootstrapParams := prep.params
 	bootstrapParams.AvailableTools = availableTools
@@ -241,37 +306,37 @@ func recoverIAAS(
 	if result.InstanceID == "" {
 		return "", errors.New("recovery provisioning returned no replacement instance")
 	}
-	if err := checkRecoveryBootstrapResult(args, result); err != nil {
-		return result.InstanceID, err
+	allocated := result.InstanceID
+	if err := checkMachineRecoveryResult(args, result); err != nil {
+		return allocated, err
 	}
 	instanceConfig, err := finishMachineBootstrap(
 		ctx, environ, args.bootstrapParams(), bootstrapParams, result, prep.customImageMetadata,
 	)
 	if err != nil {
-		return result.InstanceID, err
+		return allocated, err
 	}
 	instanceConfig.MachineId = args.MachineID
 	instanceConfig.MachineAgentServiceName = jujunames.JujuAgentd + "-" +
 		names.NewMachineTag(args.MachineID).String()
 	instanceConfig.Bootstrap.StateInitializationParams.RecoveryMode = true
-	if err := result.CloudBootstrapFinalizer(ctx, instanceConfig, args.DialOpts); err != nil {
-		return result.InstanceID, err
-	}
-	return result.InstanceID, nil
+	instanceConfig.Bootstrap.ControllerAgentInfo.SystemIdentity = args.SystemIdentity
+	instanceConfig.Bootstrap.RecoveryArchivePath = args.ArchivePath
+	instanceConfig.Bootstrap.RecoveryArchiveSHA256 = args.ArchiveSHA256
+	return allocated, result.CloudBootstrapFinalizer(ctx, instanceConfig, args.DialOpts)
 }
 
 // discoverRecoveryTools resolves the exact archived agent binary for machine
 // recovery. If the caller supplied AvailableTools directly, those are used
 // as-is. Otherwise it searches packaged tools first (matching the exact
-// archived version, OS and architecture) and falls back to packaging the local
-// jujuagentd binary (without building from source) after checking that the
-// client host OS and architecture match the archived controller.
+// archived version, OS and architecture) and falls back to the agent stored
+// in the verified recovery archive.
 func discoverRecoveryTools(
 	ctx environs.BootstrapContext,
 	environ environs.BootstrapEnviron,
 	prep machinePreparation,
-	args RecoveryParams,
-) (coretools.List, *sync.BuiltAgent, error) {
+	args MachineRecoveryParams,
+) (coretools.List, *internalrecovery.StagedAgentTools, error) {
 	if len(args.AvailableTools) > 0 {
 		return args.AvailableTools, nil, nil
 	}
@@ -283,48 +348,134 @@ func discoverRecoveryTools(
 	if err != nil && !errors.Is(err, coreerrors.NotFound) {
 		return nil, nil, errors.Capture(err)
 	}
-	if len(availableTools) > 0 {
-		for _, tool := range availableTools {
+	var matching coretools.List
+	for _, tool := range availableTools {
+		if tool != nil && tool.Version.Number == args.AgentVersion &&
+			tool.Version.Arch == prep.arch && tool.Version.Release == prep.params.BootstrapBase.OS {
+			matching = append(matching, tool)
+		}
+	}
+	if len(matching) > 0 {
+		for _, tool := range matching {
 			ctx.Infof("Located Juju agent version %s at %s", tool.Version, tool.URL)
 		}
-		return availableTools, nil, nil
+		return matching, nil, nil
 	}
 
-	if args.BuildAgentTarball == nil {
-		return nil, nil, errors.New("cannot package local agent binary to upload")
-	}
-	if err := validateUploadAllowed(environ, &prep.arch, &prep.params.BootstrapBase, prep.validator); err != nil {
-		return nil, nil, errors.Capture(err)
-	}
-	// The fallback packages the local jujuagentd binary, so callers must
-	// ensure their own agent version equals args.AgentVersion exactly, as
-	// the recovering client does before allocation.
-	ctx.Infof("No packaged binary found, preparing local Juju agent binary")
-	builtTools, err := args.BuildAgentTarball(
-		false, "bootstrap", func(semversion.Number) semversion.Number {
-			return args.AgentVersion
-		},
-	)
-	if err != nil {
-		return nil, nil, errors.Errorf("cannot package recovery agent binary: %w", err)
-	}
-	return coretools.List{&coretools.Tools{
-		Version: semversion.Binary{
+	ctx.Infof("No packaged binary found, preparing the archived Juju agent")
+	archivedTools, err := internalrecovery.StageAgentTools(
+		ctx, args.ArchivePath, args.ArchiveSHA256, semversion.Binary{
 			Number:  args.AgentVersion,
 			Release: prep.params.BootstrapBase.OS,
 			Arch:    prep.arch,
 		},
-		URL:    "file://" + filepath.Join(builtTools.Dir, builtTools.StorageName),
-		SHA256: builtTools.Sha256Hash,
-		Size:   builtTools.Size,
-	}}, builtTools, nil
+	)
+	if err != nil {
+		return nil, nil, errors.Errorf("preparing archived agent binary: %w", err)
+	}
+	return coretools.List{archivedTools.Tools}, archivedTools, nil
 }
 
-// checkRecoveryBootstrapResult verifies that the provider allocated a
-// replacement controller matching the archived base and architecture. The
-// result is non-nil and identifies an allocated instance.
-func checkRecoveryBootstrapResult(
-	args RecoveryParams,
+// k8sRecoveryEnviron supplies the recovery-specific operations after deployment.
+type k8sRecoveryEnviron interface {
+	Namespace() string
+
+	// WaitForRecoveryAgent returns when the replacement agent has reached its
+	// import fence, or when startup fails, times out or is cancelled.
+	WaitForRecoveryAgent(context.Context, *podcfg.ControllerPodConfig) error
+}
+
+// RecoverK8s prepares the replacement Kubernetes controller allocation inputs
+// and starts its agent, stopping before importing state. A fresh controller
+// bootstrap is done by Bootstrap.
+//
+// The caller must have prepared the environ with PrepareForBootstrap using
+// args.ControllerName so the provider knows the target namespace.
+//
+// RecoverK8s returns the prepared replacement namespace whenever finalisation
+// runs and fails or observes cancellation afterwards, so the caller can name
+// it for manual cleanup. If bootstrap fails before finalisation runs,
+// RecoverK8s returns an empty namespace and preserves the provider's error.
+func RecoverK8s(
+	ctx environs.BootstrapContext,
+	environ environs.BootstrapEnviron,
+	args K8sRecoveryParams,
+) (string, error) {
+	if err := args.Validate(); err != nil {
+		return "", errors.Errorf("validating recovery parameters: %w", err)
+	}
+
+	target, ok := environ.(k8sRecoveryEnviron)
+	if !ok {
+		return "", errors.Errorf("Kubernetes recovery allocation for %T %w", environ, coreerrors.NotSupported)
+	}
+
+	bootstrapParams := providerAllocationParams(args.AllocationParams)
+	bootstrapConstraints, err := prepareK8sConstraints(ctx, environ, args.AllocationParams)
+	if err != nil {
+		return "", errors.Capture(err)
+	}
+	bootstrapParams.BootstrapConstraints = bootstrapConstraints
+
+	result, err := environ.Bootstrap(ctx, bootstrapParams)
+	if err != nil {
+		return "", errors.Capture(err)
+	}
+	if result == nil || result.CaasBootstrapFinalizer == nil {
+		return "", errors.New("provider returned no Kubernetes controller finaliser")
+	}
+
+	podConfig, err := finishK8sBootstrap(
+		ctx, environ, args.bootstrapParams(), result, bootstrapConstraints,
+	)
+	if err != nil {
+		return "", errors.Capture(err)
+	}
+	podConfig.Bootstrap.StateInitializationParams.AgentVersion = args.AgentVersion
+	podConfig.Bootstrap.StateInitializationParams.RecoveryMode = true
+	podConfig.Bootstrap.ControllerAgentInfo.SystemIdentity = args.SystemIdentity
+	podConfig.Bootstrap.RecoveryArchivePath = args.ArchivePath
+	podConfig.Bootstrap.RecoveryArchiveSHA256 = args.ArchiveSHA256
+	err = result.CaasBootstrapFinalizer(ctx, podConfig, args.DialOpts)
+
+	namespace := target.Namespace()
+	if err == nil {
+		if namespace == "" {
+			return "", errors.New("recovery provisioning returned no replacement namespace")
+		}
+		if IsContextDone(ctx) {
+			err = Cancelled()
+		} else {
+			err = target.WaitForRecoveryAgent(ctx, podConfig)
+			switch {
+			case IsContextDone(ctx):
+				err = Cancelled()
+			case err != nil:
+				err = errors.Errorf("waiting for replacement agent: %w", err)
+			}
+		}
+	}
+	if err != nil {
+		if namespace != "" {
+			// Wrapping rather than replacing the error keeps its
+			// classification, including the cancellation sentinel, intact.
+			return namespace, errors.Errorf(
+				"replacement namespace %q may require manual removal: %w",
+				namespace, err,
+			)
+		}
+		return "", errors.Capture(err)
+	}
+
+	ctx.Infof("Replacement agent now started in namespace %q", namespace)
+	return namespace, nil
+}
+
+// checkMachineRecoveryResult verifies that the provider allocated a
+// replacement machine controller matching the archived base and architecture.
+// The result is non-nil and identifies an allocated instance.
+func checkMachineRecoveryResult(
+	args MachineRecoveryParams,
 	result *environs.BootstrapResult,
 ) error {
 	if result.CloudBootstrapFinalizer == nil {
