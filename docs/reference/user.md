@@ -18,7 +18,7 @@ See also: {ref}`Juju CLI | Manage users <manage-users>`; {ref}`Terraform Provide
 :alt: A client contains a saved account that refers to a user inside a controller.
 ```
 
-In Juju, a **user** is an identity a {ref}`controller <controller>` recognizes. The account saved on your {ref}`client <cli-accounts-by-controller>` identifies which user you sign in as on that controller. Your {ref}`access on each resource <user-access-levels>` determines what you may do there. {ref}`Signing out <sign-out-as-a-user>` leaves the controller user in place; {ref}`removing the user <removing-a-user>` is permanent.
+In Juju, a **user** is an identity a {ref}`controller <controller>` recognizes. The account saved on a {ref}`client <client>` identifies which user signs in on that controller. A user's {ref}`access on each resource <user-access-levels>` determines what they may do there. Signing out on a client leaves the controller user in place; {ref}`removing the user <removing-a-user>` is permanent.
 
 (user-names)=
 ## User names
@@ -30,7 +30,7 @@ A local username has no domain. Juju recognizes `alex@local` as `alex`. An exter
 (types-of-users)=
 ## Types of users
 
-- **Local user**: The controller authenticates this user with Juju sign-in details. {ref}`Bootstrapping a controller <bootstrap-a-controller>` creates the local user `admin` and grants it {ref}`controller superuser access <user-access-controller-superuser>` on that controller. Bootstrap also creates `juju-metrics` with controller login access. An administrator can {ref}`add other local users <adding-a-local-user>`.
+- **Local user**: The controller authenticates this user with Juju sign-in details. Bootstrapping a {ref}`controller <controller>` creates the local user `admin` and grants it {ref}`controller superuser access <user-access-controller-superuser>` on that controller. Bootstrap also creates `juju-metrics` with controller login access. An administrator can {ref}`add other local users <adding-a-local-user>`.
 - **External user**: An identity provider authenticates this user. When the controller accepts an external user's first sign-in, it records that identity if it doesn't already have a record. An administrator can also establish the record by {ref}`granting access to a named external user <users-eligible-for-an-access-grant>`. The provider manages the user's sign-in details.
 
 A user's sign-in details identify the user to Juju. A {ref}`cloud credential <credential>` serves a different purpose: Juju uses it to act on a cloud on behalf of a model.
@@ -78,7 +78,7 @@ The {ref}`controller access levels <controller-access-levels>` govern access to 
 (user-access-controller-login)=
 #### `login`
 
-A user with `login` may sign in to the controller and read the port and public host key for its SSH jump server. That information alone does not authorize a {ref}`target session through the jump server <access-a-machine-via-ssh>`. The user must be a {ref}`model admin <user-access-model-admin>` on the destination model or a {ref}`controller superuser <user-access-controller-superuser>`, and present a key registered for that user on that model.
+A user with `login` may sign in to the controller and read the port and public host key for its SSH jump server. That information alone does not authorize a target SSH session. The user must be a {ref}`model admin <user-access-model-admin>` on the destination model or a {ref}`controller superuser <user-access-controller-superuser>`, and present a key registered for that user on that model.
 
 (user-access-controller-superuser)=
 #### `superuser`
@@ -93,7 +93,7 @@ The {ref}`cloud access levels <cloud-access-levels>` apply to the named cloud as
 (user-access-cloud-add-model)=
 #### `add-model`
 
-The user may {ref}`create a model on this cloud <add-a-model>`. The grant supplies permission, not a {ref}`cloud credential <credential>` or authority to grant access on an existing model.
+The user may create a {ref}`model <model>` on this {ref}`cloud <cloud>`. The grant supplies permission, not a {ref}`cloud credential <credential>` or authority to grant access on an existing model.
 
 (user-access-cloud-admin)=
 #### `admin`
@@ -108,17 +108,17 @@ The {ref}`model access levels <model-access-levels>` apply to the named model.
 (user-access-model-read)=
 #### `read`
 
-The user may {ref}`view the model's status <view-the-status-of-a-model>` and {ref}`list visible users of the model <listing-users-with-model-access>`.
+The user may view the {ref}`model's <model>` {ref}`status <status>` and {ref}`list visible users of the model <listing-users-with-model-access>`.
 
 (user-access-model-write)=
 #### `write`
 
-The user may change workloads in this model, for example by {ref}`adding units to an application <command-juju-add-unit>`.
+The user may change workloads in this model, for example by adding {ref}`units <unit>` to an {ref}`application <application>`.
 
 (user-access-model-admin)=
 #### `admin`
 
-The user may do anything possible at this level on the model, including {ref}`changing other users' access to it <changing-model-access>` and authorizing {ref}`SSH access to its machines <access-a-machine-via-ssh>`.
+The user may do anything possible at this level on the model, including {ref}`changing other users' access to it <changing-model-access>` and authorizing SSH access to its {ref}`machines <machine>`.
 
 (valid-access-levels-for-application-offers)=
 ### Valid access levels for application offers
@@ -128,12 +128,12 @@ The {ref}`offer access levels <offer-access-levels>` apply to one offer in the m
 (user-access-offer-read)=
 #### `read`
 
-The user may {ref}`find the offer <find-an-offer-to-use>` and view its details.
+The user may find the {ref}`offer <offer>` and view its details.
 
 (user-access-offer-consume)=
 #### `consume`
 
-The user may obtain the offering controller's details to {ref}`consume the offer <integrate-with-an-offer>`. Adding the offered application to the consuming model also requires at least {ref}`model write access <user-access-model-write>` on that model.
+The user may obtain the offering controller's details to consume the {ref}`offer <offer>`. Adding the offered application to the consuming model also requires at least {ref}`model write access <user-access-model-write>` on that model.
 
 (user-access-offer-admin)=
 #### `admin`
@@ -165,7 +165,7 @@ See also: {ref}`Juju CLI | Activate a local user <activate-a-local-user>`
 :alt: An administrator hands an invitation to the user. The user chooses a password, the controller consumes the activation key, and the user's client saves the account.
 ```
 
-Activation lets the invited user set a password on the controller for an enabled account using a current, matching one-use activation key. The controller consumes that key when it accepts the recipient's password, even if saving the account on the client fails later. If the controller refuses activation — whether because no current key exists, the data does not match the latest invitation, or the account is disabled — the {ref}`Juju CLI <activate-a-local-user>` reports a single expired-token message without distinguishing those causes.
+Activation lets the invited user set a password on the controller for an enabled account using a current, matching one-use activation key. The controller consumes that key when it accepts the recipient's password, even if saving the account on the client fails later. The controller refuses activation if no current key exists, the data does not match the latest invitation, or the account is disabled.
 
 **Who can do this:** The recipient of a valid invitation for that local user.
 
@@ -231,6 +231,6 @@ Disabling an existing user stops new sign-ins to this controller and preserves t
 See also: {ref}`Juju CLI | Remove a user <remove-a-user>`; [Terraform Provider for Juju | Remove a user](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-users/#remove-a-user)
 ```
 
-Removal permanently retires an existing user's identity on this controller, subject to the {ref}`model administrator requirement <keeping-an-active-model-administrator>`. The built-in controller owner `admin` cannot be removed. The controller clears the user's sign-in material, direct grants and registered {ref}`SSH keys <ssh-key>`, including their model associations. Removal neither revokes cloud credentials nor switches models to replacements. If the departing user's credentials are to be retired, {ref}`arrange the handover before removing the account <remove-a-user>`. Adding the same username later creates a new identity without the old grants or keys.
+Removal permanently retires an existing user's identity on this controller, subject to the {ref}`model administrator requirement <keeping-an-active-model-administrator>`. The built-in controller owner `admin` cannot be removed. The controller clears the user's sign-in material, direct grants and registered {ref}`SSH keys <ssh-key>`, including their model associations. Removal neither revokes cloud credentials nor switches models to replacements; any credential handover must happen before removing the account. Adding the same username later creates a new identity without the old grants or keys.
 
 **Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
