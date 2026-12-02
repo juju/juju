@@ -27,10 +27,13 @@ Further reading:
 `[1:]
 
 const usageAddSSHKeyExamples = `
-Add the public key stored in a file:
+Add a public key directly:
 
-    juju add-ssh-key "$(cat ~/.ssh/id_ed25519.pub)"
+    juju add-ssh-key "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAII4GpCvqUUYUJlx6d1kpUO9k/t4VhSYsf0yE0/QTqDzC joe@ubuntu"
 
+Use shell substitution to pass a public key from a file:
+
+    juju add-ssh-key "$(cat ~/mykey.pub)"
 `
 
 // NewAddKeysCommand is used to add a new ssh key to a model.

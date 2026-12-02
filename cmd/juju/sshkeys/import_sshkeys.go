@@ -15,7 +15,7 @@ import (
 )
 
 var usageImportSSHKeySummary = `
-Imports public SSH keys from GitHub or Launchpad into a model.`[1:]
+Adds a public SSH key from a trusted identity source to a model.`[1:]
 
 var usageImportSSHKeyDetails = `
 Specify each external account as gh:USERNAME for GitHub or lp:USERNAME for
@@ -28,9 +28,14 @@ Further reading:
 `[1:]
 
 const usageImportSSHKeyExamples = `
-Import keys from the GitHub user named by ` + "`GITHUB_USER`" + ` for the Juju account ` + "`admin`" + ` in the current model:
+Import all public keys associated with user account 'phamilton' on the
+GitHub service:
 
-    juju import-ssh-key "gh:${GITHUB_USER:?set GITHUB_USER first}"
+    juju import-ssh-key gh:phamilton
+
+Multiple identities may be specified in a space delimited list:
+
+    juju import-ssh-key gh:rheinlein lp:iasmiov gh:hharrison
 `
 
 // NewImportKeysCommand is used to add new authorized ssh keys to a model.

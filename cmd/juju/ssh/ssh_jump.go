@@ -108,7 +108,7 @@ type sshJump struct {
 
 // SetFlags registers flags specific to the SSH jump provider.
 func (p *sshJump) SetFlags(f *gnuflag.FlagSet) {
-	f.BoolVar(&p.showCommand, "show-command", false, "Print the OpenSSH command for the jump route instead of running it")
+	f.BoolVar(&p.showCommand, "show-command", false, "Print the OpenSSH command instead of executing it")
 	f.StringVar(&p.jumpKey, "ssh-key", "", "Private key to offer to the controller's SSH jump server")
 }
 

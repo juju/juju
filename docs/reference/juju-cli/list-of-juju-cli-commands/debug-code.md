@@ -19,9 +19,9 @@ juju debug-code [options] <unit name> [hook or action names]
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
 | `--no-host-key-checks` | false | Skip host key checking (INSECURE) |
 | `--print-keys` | false | Print SHA256 fingerprints of the controller and virtual host keys |
-| `--proxy` | &lt;auto&gt; | Proxy through the controller machine's OpenSSH server (requires `--direct`; defaults to the model's `proxy-ssh` setting) |
+| `--proxy` | &lt;auto&gt; | Proxy through the controller machine's OpenSSH server (requires --direct; defaults to the model's proxy-ssh setting) |
 | `--pty` | &lt;auto&gt; | Enable pseudo-tty allocation |
-| `--show-command` | false | Print the OpenSSH command for the jump route instead of running it |
+| `--show-command` | false | Print the OpenSSH command instead of executing it |
 | `--ssh-key` |  | Private key to offer to the controller's SSH jump server |
 
 ## Examples
@@ -30,7 +30,7 @@ Debug all hooks and actions of unit `mysql/0`:
 
     juju debug-code mysql/0
 
-Debug all hooks and actions of the current `mysql` leader:
+Debug all hooks and actions of the `mysql/leader` unit:
 
     juju debug-code mysql/leader
 
@@ -38,11 +38,11 @@ Debug the `config-changed` hook of unit `mysql/1`:
 
     juju debug-code mysql/1 config-changed
 
-Debug the `pull-site` action and the `update-status` hook of unit `hello-kubecon/0`:
+Debug the `pull-site` action and `update-status` hook of unit `hello-kubecon/0`:
 
     juju debug-code hello-kubecon/0 pull-site update-status
 
-Debug the `leader-elected` hook of unit `mysql/0` with `JUJU_DEBUG_AT` set to `hook`:
+Debug the `leader-elected` hook and set `JUJU_DEBUG_AT` variable to `hook`:
 
     juju debug-code --at=hook mysql/0 leader-elected
 

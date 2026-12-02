@@ -3,7 +3,7 @@
 > See also: [add-ssh-key](#command-juju-add-ssh-key), [ssh-keys](#command-juju-ssh-keys)
 
 ## Summary
-Imports public SSH keys from GitHub or Launchpad into a model.
+Adds a public SSH key from a trusted identity source to a model.
 
 ## Usage
 ```text
@@ -18,9 +18,14 @@ juju import-ssh-key [options] <lp|gh>:<user identity> ...
 
 ## Examples
 
-Import keys from the GitHub user named by `GITHUB_USER` for the Juju account `admin` in the current model:
+Import all public keys associated with user account 'phamilton' on the
+GitHub service:
 
-    juju import-ssh-key "gh:${GITHUB_USER:?set GITHUB_USER first}"
+    juju import-ssh-key gh:phamilton
+
+Multiple identities may be specified in a space delimited list:
+
+    juju import-ssh-key gh:rheinlein lp:iasmiov gh:hharrison
 
 
 ## Details
