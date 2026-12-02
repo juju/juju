@@ -140,13 +140,13 @@ When the offering controller deletes an application, it also deletes the applica
 See also: {ref}`Juju CLI | Find an offer to use <find-an-offer-to-use>`
 ```
 
-Finding offers shows the offers that match a filter on their offering model, name, application or endpoints. A user gives one or more filters. A single filter that names no model searches every model on the controller that receives the request; when a request gives more than one filter, every filter must name an offering model. Results include only {ref}`visible offers <offer-access>`. A user with at least model `read` on an offering model sees every matching offer in it, even without a grant on the offer itself.
+Finding offers shows the offers that match a filter on their offering model, name, application or endpoints. A user gives one or more filters. A single filter that names no model searches every model on the controller that receives the request; when a request gives more than one filter, every filter must name an offering model. Results include only {ref}`visible offers <offer-access>`. A user with at least model `read` on an offering model sees every matching offer in it, even without a grant on the offer itself; without model access, only offers where the user holds at least offer `read` appear.
 
 Within the models searched, an offer name matches names containing that text. A search with both a name and an interface returns any offer matching either one, not only offers matching both.
 
 If no visible offer matches, the result is empty. A matching offer's {ref}`URL <offer-urls>` identifies it for {ref}`viewing its details <viewing-an-offer>`.
 
-**Who can do this:** Any user who can log in to the controller that receives the request.
+**Who can do this:** Any user who can log in to the controller that receives the request; which offers appear depends on the access described above.
 
 (consuming-an-offer)=
 ### Consuming an offer
