@@ -24,8 +24,8 @@ Grant user `joe` `add-model` access to cloud `fluffy`:
 
 
 ## Details
-Grant access on the named clouds registered with the selected controller.
-Ask a different authorized administrator to change your own cloud grant.
+When multiple clouds are given, each cloud is updated independently; a
+failure on one cloud does not roll back changes on the others.
 
 Valid access levels are:
     admin

@@ -27,14 +27,16 @@ import (
 )
 
 const userChangePasswordDoc = `
-Change the password for the local user signed in on the current controller.
-Use ` + "`--controller`" + ` to select a different controller. A controller superuser
-can provide a username to set another local user's password.
+The user is, by default, the current local user. If no controller is
+specified, the current controller is used. Setting a password invalidates
+any registration string previously issued for that user.
 
-Use ` + "`--reset`" + ` as a controller superuser to invalidate another local user's
-password and replace any outstanding invitation. With no username or with
-your own username, the CLI prints guidance and makes no change. Reset reads
-no password from standard input.
+A controller superuser can change the password for another local user by
+providing the username as an argument, or pass ` + "`--reset`" + ` with another local
+user's username to invalidate that user's current password and any prior
+registration string and issue a new registration string for ` + "`juju register`" + `.
+With ` + "`--reset`" + `, omitting the username or passing your own username prints
+guidance and makes no change.
 
 Further reading:
 
@@ -42,25 +44,11 @@ Further reading:
 `
 
 const userChangePasswordExamples = `
-Change your own local password on the current controller:
-
     juju change-user-password
-
-Set Bob's password on the current controller as a controller superuser:
-
     juju change-user-password bob
-
-Issue Bob a fresh registration invitation on the current controller as a controller superuser:
-
-    juju change-user-password --reset bob
-
-Change your own local password on the operations controller:
-
-    juju change-user-password -c operations
-
-Set Bob's local password on the operations controller as a controller superuser:
-
-    juju change-user-password -c operations bob
+    juju change-user-password bob --reset
+    juju change-user-password -c another-known-controller
+    juju change-user-password bob --controller another-known-controller
 `
 
 func NewChangePasswordCommand() cmd.Command {
@@ -88,8 +76,8 @@ type changePasswordCommand struct {
 }
 
 func (c *changePasswordCommand) SetFlags(f *gnuflag.FlagSet) {
-	f.BoolVar(&c.Reset, "reset", false, "Issue a new registration invitation for another named local user")
-	f.BoolVar(&c.noPrompt, "no-prompt", false, "Read a new password from a newline-terminated line on standard input when changing a password")
+	f.BoolVar(&c.Reset, "reset", false, "Reset another local user's password and issue a registration string.")
+	f.BoolVar(&c.noPrompt, "no-prompt", false, "Don't prompt for password; instead, read a line from stdin.")
 }
 
 // Info implements Command.Info.

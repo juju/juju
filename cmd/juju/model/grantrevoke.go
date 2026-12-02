@@ -46,8 +46,10 @@ Valid access levels for application offers are:
 var usageGrantDetails = `
 By default, the controller is the current controller.
 
-With no target, change access on the controller. Otherwise specify model names
-or offer URLs, not both. To change cloud access, use grant-cloud.
+With no target, change access on the controller; otherwise specify model
+names or offer URLs, not both. When multiple models or offers are given,
+each target is updated independently; a failure on one target does not
+roll back changes on the others.
 
 `[1:] + validAccessLevels + `
 
@@ -89,14 +91,19 @@ Revokes access from a Juju user for a model, controller, or application offer.`[
 var usageRevokeDetails = `
 By default, the controller is the current controller.
 
-Omit the target to revoke controller access. To revoke model or offer access,
-list either model names or offer URLs. Use juju revoke-cloud for clouds.
+With no target, revoke access on the controller; otherwise specify model
+names or offer URLs, not both.
 
-Check the user's direct grant on each target and choose the level they hold
-or a lower one: run ` + "`juju users <model>`" + ` for a model, ` + "`juju offers <name> --format yaml`" + `
-for an offer, and ` + "`juju users`" + ` for the controller. Revoking the lowest level removes the direct grant. Before
-lowering offer access below consume, have an admin of the offering model or
-a superuser on its controller check the user's direct grant and connections.
+Revoking a permission sets the user's direct grant to the level immediately
+below the named permission, or removes the direct grant when revoking the
+lowest level (` + "`read`" + ` or ` + "`login`" + `). On a model or offer, revoking ` + "`admin`" + ` sets
+an existing direct grant to ` + "`write`" + ` or ` + "`consume`" + ` even if the user currently
+holds ` + "`read`" + `, so check the user's direct grant first (` + "`juju users <model>`" + `
+for a model, ` + "`juju offers <offer-name> --format yaml`" + ` for an offer, or
+` + "`juju users`" + ` for the controller) and specify a level they hold or lower.
+When multiple models or offers are given, each target is updated
+independently; a failure on one target does not roll back changes on the
+others.
 
 ` + validAccessLevels + `
 
@@ -106,19 +113,19 @@ Further reading:
 `
 
 const usageRevokeExamples = `
-Remove Joe's direct grant on mymodel after checking that Joe holds model access directly:
+Revoke ` + "`read`" + ` (and any higher) access from user ` + "`joe`" + ` for model ` + "`mymodel`" + `:
 
     juju revoke joe read mymodel
 
-Reduce Sam's direct grant to read on model1 and model2, where Sam holds at least write:
+Revoke ` + "`write`" + ` access from user ` + "`sam`" + ` for models ` + "`model1`" + ` and ` + "`model2`" + `:
 
     juju revoke sam write model1 model2
 
-Remove Joe's direct grant on fred/prod.hosted-mysql after checking Joe's grant and relations:
+Revoke ` + "`read`" + ` (and any higher) access from user ` + "`joe`" + ` for application offer ` + "`fred/prod.hosted-mysql`" + `:
 
     juju revoke joe read fred/prod.hosted-mysql
 
-Reduce Sam's direct grant to read on fred/prod.hosted-mysql and mary/test.hosted-mysql, where Sam holds at least consume. Check Sam's relations to both offers first:
+Revoke ` + "`consume`" + ` access from user ` + "`sam`" + ` for application offers ` + "`fred/prod.hosted-mysql`" + ` and ` + "`mary/test.hosted-mysql`" + `:
 
     juju revoke sam consume fred/prod.hosted-mysql mary/test.hosted-mysql
 `

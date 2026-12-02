@@ -21,16 +21,8 @@ juju login [options] [controller host name or alias]
 
 ## Examples
 
-Sign in to a public controller by its directory alias:
-
     juju login somepubliccontroller
-
-Sign in to a public controller by hostname:
-
-    juju login public-controller.example.com
-
-Sign in to the current controller as the local user bob:
-
+    juju login jimm.jujucharms.com
     juju login -u bob
 
 
@@ -47,19 +39,21 @@ if that's not provided.
 On success, the current controller is switched to the logged-in
 controller.
 
-To sign in as a specific local user, pass `--user NAME`. If this client
-has saved a different account for the controller, run `juju logout` there
-first. For a saved OpenID Connect controller, omit `--user` and sign in
-through its identity provider.
+If the user is already logged in with valid credentials, `juju login`
+verifies that login.
 
-For non-interactive local password login, supply `--user NAME` if the CLI
-cannot determine the username. For an unverified public controller CA,
-verify its fingerprint when prompted. The `--trust` option applies only
-with `--no-prompt`.
+If `-u` (`--user`) is provided, `juju login` logs in as that local user; if
+a different account is already saved on this client for the controller, run
+`juju logout` first. Omit `--user` on a saved OpenID Connect controller.
+With `--no-prompt` on a local-user controller, pass `--user` if no saved
+password applies. When logging in to a public controller, `--trust` applies
+only with `--no-prompt`.
 
-For a local password login, the controller issues a token valid for 24 hours.
-If a controller request needs fresh authentication, log in again. Commands
-that only read the client store do not require an active token.
+For a local password login, the controller issues a macaroon valid for
+24 hours (OpenID Connect and external logins use identity-provider tokens
+instead). After expiry, commands that read only the local client store
+still run, while controller requests prompt to re-authenticate or require
+logging in again.
 
 Further reading:
 

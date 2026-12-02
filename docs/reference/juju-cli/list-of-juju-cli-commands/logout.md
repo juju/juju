@@ -19,18 +19,21 @@ juju logout [options]
 
 ## Examples
 
-Clear the saved account for the current controller on this client:
-
     juju logout
 
 
 ## Details
 
-This command clears the saved account for the selected controller on this
-client. It uses the current controller by default. If the client still
-stores a password for the account, logout reports `preventing account loss`.
-Set a password you know before logging out. Use `--force` when you can
-sign in again and intend to clear the saved credentials.
+If another client has logged in as the same user, they remain logged in.
+This command only affects the local client.
+
+The command fails with `preventing account loss` if the local client store
+still holds a password for the account (for example after `juju bootstrap`
+before running `juju change-user-password`, or after logging in to a public
+controller by host name with a local password). This check can be
+overridden with `--force` when you can sign in again.
+
+By default, the controller is the current controller.
 
 Further reading:
 

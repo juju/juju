@@ -68,7 +68,7 @@ For example, suppose an enabled external user has a direct `write` grant on a mo
 
 Granting a higher level raises the direct grant. Granting a level the user already holds or exceeds leaves the grant unchanged.
 
-Before revoking, check the user's direct grant and choose the level they hold or a lower one. Revocation leaves the level immediately below the one you revoke. Revoking the lowest level removes the direct grant. Check the {ref}`model administrator requirement <keeping-an-active-model-administrator>` and the {ref}`effect on offer relations <changing-access-to-an-offer>` before changing those grants.
+Revocation sets an existing direct grant to the level immediately below the revoked level, even if the user currently holds a lower level; revoking the lowest level removes the direct grant. When a request changes access across multiple targets, each target is updated independently. Model and offer revocations are subject to the {ref}`model administrator requirement <keeping-an-active-model-administrator>` and {ref}`offer relation suspension <changing-access-to-an-offer>`.
 
 (valid-access-levels-for-controllers)=
 ### Valid access levels for controllers
@@ -220,7 +220,7 @@ Resetting a local user's password discards the current password and replaces any
 See also: {ref}`Juju CLI | Disable a user <disable-a-user>`; {ref}`Juju CLI | Re-enable a user <re-enable-a-user>`
 ```
 
-Disabling an existing user stops new sign-ins to this controller and preserves the account and its grants. Re-enabling the user allows sign-in again with the grants that remain; a removed account cannot be re-enabled. Disabling a user is subject to the {ref}`model administrator requirement <keeping-an-active-model-administrator>`.
+Disabling an existing user stops new sign-ins to this controller, including those using an unexpired login token, without closing connections already open. The controller preserves the account and its grants (omitting them from active grant listings while disabled); re-enabling the user allows sign-in again with the grants that remain, whereas a removed account cannot be re-enabled. Disabling a user is subject to the {ref}`model administrator requirement <keeping-an-active-model-administrator>`.
 
 **Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
 

@@ -19,20 +19,15 @@ juju remove-user [options] <user name>
 
 ## Examples
 
-Remove Bob from the current controller and verify the name at the prompt:
-
     juju remove-user bob
-
-Remove Bob from the operations controller after verifying the account:
-
-    juju remove-user -c operations bob
+    juju remove-user bob --yes
 
 
 ## Details
-Remove a user permanently as a controller superuser. The command uses the
-current controller by default. Before removing the user, give another
-enabled user explicit model admin access on each model that would lose
-its last enabled administrator. Arrange any credential handover first.
+This removes a user permanently, clearing the user's grants and registered
+SSH keys without transferring cloud credentials used by existing models.
+
+By default, the controller is the current controller.
 
 Further reading:
 

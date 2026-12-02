@@ -18,15 +18,14 @@ juju enable-user [options] <user name>
 
 ## Examples
 
-Restore Bob's sign-in on the current controller:
-
     juju enable-user bob
 
 
 ## Details
-Re-enable an existing user as a controller superuser. Check the user's
-retained grants before restoring sign-in. The command uses the current
-controller by default.
+Re-enabling a disabled user restores login to the selected controller along
+with any access grants preserved when the user was disabled (those grants
+are hidden from user, model, cloud, and offer listings while the user is
+disabled). A removed user cannot be re-enabled.
 
 Further reading:
 

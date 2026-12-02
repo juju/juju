@@ -18,17 +18,15 @@ juju disable-user [options] <user name>
 
 ## Examples
 
-Disable bob on the current controller:
-
     juju disable-user bob
 
 
 ## Details
-Disabling a user prevents new sign-ins to this controller, including with a
-login token that has not yet expired (tokens last 24 hours). This command does
-not close connections the user already has open. Their access grants are
-retained. Give another active user explicit admin access on each model
-where the user is the last active model administrator.
+Disabling a user prevents new logins to the selected controller, including
+with an unexpired 24-hour login token, without closing connections the user
+already has open. This command has no effect on models that the disabled
+user may have created or shared, applications associated with that user, or
+the user's stored access grants.
 
 Further reading:
 

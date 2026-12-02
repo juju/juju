@@ -82,39 +82,34 @@ var usageRegisterSummary = `
 Registers a controller.`[1:]
 
 var usageRegisterDetails = `
-Register a controller to save its connection details on this client.
+The register command adds details of a controller to the local system,
+either from a registration string issued by ` + "`juju add-user`" + ` or
+` + "`juju change-user-password --reset`" + `, or from the DNS host name of a
+public controller.
 
-To activate a local account, use the argument from the administrator's
-` + "`juju register`" + ` command. Choose a password when prompted. The controller
-consumes the invitation when it accepts the password. Ask a model
-administrator for access to an existing model if you need one.
+With a registration string, you are prompted to set a password. The
+controller consumes the registration string as soon as it accepts the
+password, before the client saves the controller locally.
 
-Use ` + "`--replace`" + ` to update a saved controller entry under its existing local
-name. If this client has an account saved for that controller, sign out first.
+Use ` + "`--replace`" + ` to overwrite the saved controller details for a local
+controller name (a UUID match under a different local name is rejected).
+If the controller or its endpoint address is already saved with an active
+login on this client, run ` + "`juju logout`" + ` first; otherwise the update fails,
+even if the controller already consumed the registration string.
 
-For a public controller, give its hostname and follow the sign-in prompts.
-The CLI uses port 443 unless you specify another port. If the public endpoint
-is already saved on this client, use ` + "`juju login -c NAME`" + ` with its saved name.
+For a public controller host name, follow the authentication prompts. The
+CLI uses port 443 unless a port is specified. If the public host name is
+already saved on this client, use ` + "`juju login -c <name>`" + ` instead.
 
 Further reading:
 
 - https://canonical.com/juju/docs/juju-cli/latest/reference/user/
-
-
 `
 
 const usageRegisterExamples = `
-Activate your local account. Set INVITATION to the argument in the
-administrator's juju register command:
+    juju register MFATA3JvZDAnExMxMDQuMTU0LjQyLjQ0OjE3MDcwExAxMC4xMjguMC4yOjE3MDcwBCBEFCaXerhNImkKKabuX5ULWf2Bp4AzPNJEbXVWgraLrAA=
 
-    juju register "$INVITATION"
-
-Update a signed-out controller entry under its existing local name. Set
-INVITATION to the argument in the administrator's new juju register command:
-
-    juju register --replace "$INVITATION"
-
-Register a public controller by hostname:
+    juju register --replace MFATA3JvZDAnExMxMDQuMTU0LjQyLjQ0OjE3MDcwExAxMC4xMjguMC4yOjE3MDcwBCBEFCaXerhNImkKKabuX5ULWf2Bp4AzPNJEbXVWgraLrAA=
 
     juju register public-controller.example.com
 `

@@ -27,16 +27,15 @@ var usageListUsersSummary = `
 Lists Juju users allowed to connect to a controller or model.`[1:]
 
 var usageListUsersDetails = (`
-To list users on the selected controller, omit the model name. A controller
-superuser sees enabled users by default and can include disabled users with
-` + "`--all`" + `. Other users see their own record.
+When used without a model name argument, users on the selected controller
+are printed.
 
-To list visible direct grants on a model, provide its name. A model admin
-or controller superuser sees the model roster. Other users who can read the
-model see their own direct entry. If the CLI reports ` + "`user not found on model`" + `,
-ask a model admin to check the roster. The model listing uses relative
-connection times and shows enabled users regardless of ` + "`--exact-time`" + `
-and ` + "`--all`" + `.
+When used with a model name, enabled users who hold direct grants on the
+specified model are printed; callers without model ` + "`admin`" + ` or controller
+` + "`superuser`" + ` access who can read the model only through ` + "`everyone@external`" + `
+have no direct grant and receive ` + "`user not found on model`" + `. With a model
+name, ` + "`--all`" + ` and ` + "`--exact-time`" + ` have no effect (model listings omit
+disabled users and use relative connection times).
 
 Further reading:
 
@@ -45,15 +44,15 @@ Further reading:
 `)[1:]
 
 const usageListUsersExamples = `
-List the users visible to you on the current controller:
+Print the users relevant to the current controller:
 
     juju users
+    
+Print the users relevant to the controller "another":
 
-Include disabled users on the operations controller as a controller superuser:
+    juju users -c another
 
-    juju users -c operations --all
-
-List the users visible to you on the mymodel model:
+Print the users relevant to the model "mymodel":
 
     juju users mymodel
 `

@@ -26,8 +26,8 @@ var usageGrantCloudSummary = `
 Grants access level to a Juju user for a cloud.`[1:]
 
 var usageGrantCloudDetails = `
-Grant access on the named clouds registered with the selected controller.
-Ask a different authorized administrator to change your own cloud grant.
+When multiple clouds are given, each cloud is updated independently; a
+failure on one cloud does not roll back changes on the others.
 
 `[1:] + validCloudAccessLevels + `
 
@@ -46,11 +46,11 @@ var usageRevokeCloudSummary = `
 Revokes access from a Juju user for a cloud.`[1:]
 
 var usageRevokeCloudDetails = (`
-Check the user's direct grant on each cloud with ` + "`juju show-cloud <cloud> --format yaml`" + `,
-run as a controller superuser or cloud admin, and choose the level they hold
-or a lower one. Revoking ` + "`admin`" + ` from a cloud administrator leaves ` + "`add-model`" + `
-access. Revoking ` + "`add-model`" + ` removes the direct grant. Ask a different
-authorized administrator to change your own cloud grant.
+Revoking ` + "`admin`" + ` access, from a user who has that permission, leaves that
+user with a direct ` + "`add-model`" + ` grant. Revoking ` + "`add-model`" + ` access also
+revokes ` + "`admin`" + ` access, removing the user's direct grant. When multiple
+clouds are given, each cloud is updated independently; a failure on one
+cloud does not roll back changes on the others.
 
 `)[1:] + validCloudAccessLevels + `
 
@@ -60,11 +60,11 @@ Further reading:
 `
 
 const usageRevokeCloudExamples = `
-Remove Joe's direct grant on fluffy after checking that Joe holds cloud access directly:
+Revoke ` + "`add-model`" + ` (and 'admin') access from user ` + "`joe`" + ` for cloud ` + "`fluffy`" + `:
 
     juju revoke-cloud joe add-model fluffy
 
-Reduce Sam's direct grant to add-model on fluffy and rainy, where Sam holds admin on both:
+Revoke ` + "`admin`" + ` access from user ` + "`sam`" + ` for clouds ` + "`fluffy`" + ` and ` + "`rainy`" + `:
 
     juju revoke-cloud sam admin fluffy rainy
 

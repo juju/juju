@@ -47,8 +47,10 @@ Grant user `sam` `read` access to application offers `fred/prod.hosted-mysql` an
 ## Details
 By default, the controller is the current controller.
 
-With no target, change access on the controller. Otherwise specify model names
-or offer URLs, not both. To change cloud access, use grant-cloud.
+With no target, change access on the controller; otherwise specify model
+names or offer URLs, not both. When multiple models or offers are given,
+each target is updated independently; a failure on one target does not
+roll back changes on the others.
 
 Valid access levels for models are:
     read
