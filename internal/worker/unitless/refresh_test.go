@@ -30,6 +30,7 @@ type refreshSuite struct {
 	coretesting.BaseSuite
 
 	scriptletService   *MockScriptletService
+	infoService        *fakeApplicationInfoService
 	statusService      *MockApplicationStatusService
 	application        domainunitless.ScriptletApplication
 	appChanges         chan []string
@@ -52,6 +53,7 @@ func (s *refreshSuite) SetUpTest(c *tc.C) {
 
 	ctrl := gomock.NewController(c)
 	s.scriptletService = NewMockScriptletService(ctrl)
+	s.infoService = defaultApplicationInfoService()
 	s.statusService = NewMockApplicationStatusService(ctrl)
 	s.application = domainunitless.ScriptletApplication{
 		UUID:      tc.Must(c, coreapplication.NewUUID),
@@ -156,13 +158,14 @@ func (s *refreshSuite) startWorker(c *tc.C) *scriptletWorker {
 	w, err := NewWorker(Config{
 		ScriptletService: s.scriptletService,
 		StatusService:    s.statusService,
+		InfoService:      s.infoService,
 		NewExecutor: func(ctx context.Context, config ExecutorConfig) (Executor, error) {
 			select {
 			case s.executorConfigs <- config:
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
-			return applicationExecutorFunc(func(ctx context.Context, event domainunitless.Event) ([]scriptlet.Intent, error) {
+			return applicationExecutorFunc(func(ctx context.Context, event domainunitless.Event, _ scriptlet.ApplicationInfo) ([]scriptlet.Intent, error) {
 				select {
 				case s.handled <- refreshedEvent{charmUUID: config.Scriptlet.CharmUUID, event: event}:
 					return nil, nil

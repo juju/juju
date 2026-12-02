@@ -111,6 +111,25 @@ type CharmOrigin struct {
 	CharmhubIdentifier string
 }
 
+// ApplicationInfo describes a deployed application and the charm it runs.
+type ApplicationInfo struct {
+	// Name is the deployed name of the application.
+	Name string
+
+	// Revision is the revision of the application's charm: the charmhub
+	// revision for charmhub charms, or the local revision for local
+	// charms. It is only meaningful when RevisionPresent is true.
+	Revision int
+
+	// RevisionPresent indicates whether a charm revision is recorded.
+	RevisionPresent bool
+
+	// Channel is the "<track>/<risk>" charmhub channel being followed. It
+	// is empty if the application follows no channel, for example when
+	// running a local charm.
+	Channel string
+}
+
 // ScaleState describes the scale status of a k8s application.
 type ScaleState struct {
 	StartOrdinal int

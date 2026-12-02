@@ -123,6 +123,38 @@ func (s *applicationServiceSuite) TestGetApplicationNameNotFound(c *tc.C) {
 	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
 }
 
+func (s *applicationServiceSuite) TestGetApplicationInfo(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	id := tc.Must(c, coreapplication.NewUUID)
+
+	s.state.EXPECT().GetApplicationInfo(gomock.Any(), id).Return(application.ApplicationInfo{
+		Name:            "foo",
+		Revision:        42,
+		RevisionPresent: true,
+		Channel:         "latest/stable",
+	}, nil)
+
+	info, err := s.service.GetApplicationInfo(c.Context(), id)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.Name, tc.Equals, "foo")
+	c.Check(info.Revision, tc.Equals, 42)
+	c.Check(info.RevisionPresent, tc.IsTrue)
+	c.Check(info.Channel, tc.Equals, "latest/stable")
+}
+
+func (s *applicationServiceSuite) TestGetApplicationInfoNotFound(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	id := tc.Must(c, coreapplication.NewUUID)
+
+	s.state.EXPECT().GetApplicationInfo(gomock.Any(), id).Return(
+		application.ApplicationInfo{}, applicationerrors.ApplicationNotFound)
+
+	_, err := s.service.GetApplicationInfo(c.Context(), id)
+	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
+}
+
 func (s *applicationServiceSuite) TestGetApplicationUUIDByName(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 

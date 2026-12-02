@@ -4,7 +4,6 @@
 package scriptlet
 
 import (
-	"github.com/canonical/starform/starform"
 	"github.com/canonical/starlark/starlark"
 
 	"github.com/juju/juju/internal/errors"
@@ -42,10 +41,9 @@ func (c *IntentCollector) append(thread *starlark.Thread, intent Intent) error {
 }
 
 func intentCollectorForThread(thread *starlark.Thread) (*IntentCollector, error) {
-	event := starform.Event(thread)
-	collector, ok := event.State.(*IntentCollector)
-	if !ok || collector == nil {
-		return nil, starform.ErrUnavailable
+	state, err := eventStateForThread(thread)
+	if err != nil {
+		return nil, errors.Errorf("getting EventState from thread: %w", err)
 	}
-	return collector, nil
+	return state.IntentCollector, nil
 }

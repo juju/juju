@@ -22,6 +22,7 @@ import (
 	"github.com/juju/juju/core/logger"
 	"github.com/juju/juju/core/watcher"
 	"github.com/juju/juju/core/watcher/watchertest"
+	domainapplication "github.com/juju/juju/domain/application"
 	domainunitless "github.com/juju/juju/domain/unitless"
 	"github.com/juju/juju/internal/scriptlet"
 	"github.com/juju/juju/internal/testhelpers"
@@ -54,6 +55,15 @@ func (s *workerSuite) TestConfigValidate(c *tc.C) {
 		StatusService:    statusService,
 	}.Validate()
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+	c.Assert(err, tc.ErrorMatches, "nil InfoService not valid")
+
+	infoService := defaultApplicationInfoService()
+	err = Config{
+		ScriptletService: scriptletService,
+		StatusService:    statusService,
+		InfoService:      infoService,
+	}.Validate()
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 	c.Assert(err, tc.ErrorMatches, "nil NewExecutor not valid")
 
 	newExecutor := func(context.Context, ExecutorConfig) (Executor, error) {
@@ -62,6 +72,7 @@ func (s *workerSuite) TestConfigValidate(c *tc.C) {
 	err = Config{
 		ScriptletService: scriptletService,
 		StatusService:    statusService,
+		InfoService:      infoService,
 		NewExecutor:      newExecutor,
 	}.Validate()
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
@@ -70,6 +81,7 @@ func (s *workerSuite) TestConfigValidate(c *tc.C) {
 	err = Config{
 		ScriptletService: scriptletService,
 		StatusService:    statusService,
+		InfoService:      infoService,
 		NewExecutor:      newExecutor,
 		Clock:            clock.WallClock,
 		MaxDuration:      time.Minute,
@@ -80,6 +92,7 @@ func (s *workerSuite) TestConfigValidate(c *tc.C) {
 	err = Config{
 		ScriptletService: scriptletService,
 		StatusService:    statusService,
+		InfoService:      infoService,
 		NewExecutor:      newExecutor,
 		Clock:            clock.WallClock,
 		Logger:           newRecordingLogger(),
@@ -91,6 +104,7 @@ func (s *workerSuite) TestConfigValidate(c *tc.C) {
 	err = Config{
 		ScriptletService: scriptletService,
 		StatusService:    statusService,
+		InfoService:      infoService,
 		NewExecutor:      newExecutor,
 		Clock:            clock.WallClock,
 		Logger:           newRecordingLogger(),
@@ -102,6 +116,7 @@ func (s *workerSuite) TestConfigValidate(c *tc.C) {
 	err = Config{
 		ScriptletService: scriptletService,
 		StatusService:    statusService,
+		InfoService:      infoService,
 		NewExecutor:      newExecutor,
 		Clock:            clock.WallClock,
 		Logger:           newRecordingLogger(),
@@ -113,6 +128,7 @@ func (s *workerSuite) TestConfigValidate(c *tc.C) {
 	err = Config{
 		ScriptletService: scriptletService,
 		StatusService:    statusService,
+		InfoService:      infoService,
 		NewExecutor:      newExecutor,
 		Clock:            clock.WallClock,
 		Logger:           newRecordingLogger(),
@@ -124,6 +140,7 @@ func (s *workerSuite) TestConfigValidate(c *tc.C) {
 	err = Config{
 		ScriptletService: scriptletService,
 		StatusService:    statusService,
+		InfoService:      infoService,
 		NewExecutor:      newExecutor,
 		Clock:            clock.WallClock,
 		Logger:           newRecordingLogger(),
@@ -137,6 +154,7 @@ func (s *workerSuite) TestWorkerDispatchesEventAndLogsIntents(c *tc.C) {
 	scriptletService := NewMockScriptletService(ctrl)
 	statusService := NewMockApplicationStatusService(ctrl)
 	statusService.EXPECT().SetApplicationStatusByUUID(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	infoService := defaultApplicationInfoService()
 	applicationUUID := coreapplication.UUID("app-uuid-1")
 	scriptletApp := domainunitless.ScriptletApplication{
 		UUID: applicationUUID,
@@ -197,6 +215,7 @@ func (s *workerSuite) TestWorkerDispatchesEventAndLogsIntents(c *tc.C) {
 	w, err := NewWorker(Config{
 		ScriptletService: scriptletService,
 		StatusService:    statusService,
+		InfoService:      infoService,
 		NewExecutor: func(ctx context.Context, config ExecutorConfig) (Executor, error) {
 			executorConfigs <- config
 			return executor, nil
@@ -227,15 +246,54 @@ func (s *workerSuite) TestWorkerDispatchesEventAndLogsIntents(c *tc.C) {
 	workertest.CleanKill(c, w)
 }
 
+// fakeApplicationInfoService is a test double for ApplicationInfoService.
+type fakeApplicationInfoService struct {
+	// getApplicationInfo supplies the lookup result.
+	getApplicationInfo func(context.Context, coreapplication.UUID) (domainapplication.ApplicationInfo, error)
+}
+
+// GetApplicationInfo implements ApplicationInfoService.
+func (s *fakeApplicationInfoService) GetApplicationInfo(
+	ctx context.Context, applicationUUID coreapplication.UUID,
+) (domainapplication.ApplicationInfo, error) {
+	return s.getApplicationInfo(ctx, applicationUUID)
+}
+
+// defaultApplicationInfoService returns an info service reporting the
+// default application info.
+func defaultApplicationInfoService() *fakeApplicationInfoService {
+	return &fakeApplicationInfoService{
+		getApplicationInfo: func(context.Context, coreapplication.UUID) (domainapplication.ApplicationInfo, error) {
+			return defaultApplicationInfo, nil
+		},
+	}
+}
+
 type fakeExecutor struct {
 	handled chan domainunitless.Event
 	intents []scriptlet.Intent
 	err     error
+
+	mu   sync.Mutex
+	info scriptlet.ApplicationInfo
 }
 
-func (e *fakeExecutor) Handle(_ context.Context, event domainunitless.Event) ([]scriptlet.Intent, error) {
+func (e *fakeExecutor) Handle(
+	_ context.Context, event domainunitless.Event, info scriptlet.ApplicationInfo,
+) ([]scriptlet.Intent, error) {
 	e.handled <- event
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.info = info
 	return e.intents, e.err
+}
+
+// lastInfo returns the application information of the most recently handled
+// event.
+func (e *fakeExecutor) lastInfo() scriptlet.ApplicationInfo {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.info
 }
 
 type recordingLogger struct {

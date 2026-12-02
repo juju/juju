@@ -391,6 +391,7 @@ type MockStateMockRecorder struct {
 	getApplicationDetailsByNameExpects                        []*gomock.Call2_2[context.Context, string, application0.ApplicationDetails, error]
 	getApplicationEndpointBindingsExpects                     []*gomock.Call2_2[context.Context, application.UUID, map[string]string, error]
 	getApplicationEndpointNamesExpects                        []*gomock.Call2_2[context.Context, application.UUID, []string, error]
+	getApplicationInfoExpects                                 []*gomock.Call2_2[context.Context, application.UUID, application0.ApplicationInfo, error]
 	getApplicationLifeExpects                                 []*gomock.Call2_2[context.Context, application.UUID, life.Life, error]
 	getApplicationLifeByNameExpects                           []*gomock.Call2_3[context.Context, string, application.UUID, life.Life, error]
 	getApplicationNameExpects                                 []*gomock.Call2_2[context.Context, application.UUID, string, error]
@@ -991,6 +992,24 @@ func (mr *MockStateMockRecorder) GetApplicationEndpointNames(arg0, arg1 any) *Mo
 
 // MockStateGetApplicationEndpointNamesCall is the typed call wrapper for GetApplicationEndpointNames.
 type MockStateGetApplicationEndpointNamesCall = gomock.Call2_2[context.Context, application.UUID, []string, error]
+
+// GetApplicationInfo mocks base method.
+func (m *MockState) GetApplicationInfo(arg0 context.Context, arg1 application.UUID) (application0.ApplicationInfo, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_2(&m.recorder.getApplicationInfoExpects, m.ctrl, m, "GetApplicationInfo", arg0, arg1)
+}
+
+// GetApplicationInfo indicates an expected call of GetApplicationInfo.
+func (mr *MockStateMockRecorder) GetApplicationInfo(arg0, arg1 any) *MockStateGetApplicationInfoCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_2[context.Context, application.UUID, application0.ApplicationInfo, error](mr.mock.ctrl.T, mr.mock, "GetApplicationInfo", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1))
+	mr.getApplicationInfoExpects = append(mr.getApplicationInfoExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateGetApplicationInfoCall is the typed call wrapper for GetApplicationInfo.
+type MockStateGetApplicationInfoCall = gomock.Call2_2[context.Context, application.UUID, application0.ApplicationInfo, error]
 
 // GetApplicationLife mocks base method.
 func (m *MockState) GetApplicationLife(ctx context.Context, appUUID application.UUID) (life.Life, error) {

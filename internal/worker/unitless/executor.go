@@ -63,7 +63,7 @@ func (cfg ExecutorConfig) Validate() error {
 
 // Executor handles event and returns the collected intents.
 type Executor interface {
-	Handle(context.Context, domainunitless.Event) ([]scriptlet.Intent, error)
+	Handle(context.Context, domainunitless.Event, scriptlet.ApplicationInfo) ([]scriptlet.Intent, error)
 }
 
 // ExecutorFactory creates an executor for a loaded application scriptlet.
@@ -109,8 +109,11 @@ type starformExecutor struct {
 }
 
 // Handle handles a single Event, by dispatching it to the Scriptlet associated
-// with the event name, and returning the resulting intents.
-func (e *starformExecutor) Handle(ctx context.Context, event domainunitless.Event) ([]scriptlet.Intent, error) {
+// with the event name, and returning the resulting intents. The application
+// information is exposed to the scriptlet via the juju.app builtin.
+func (e *starformExecutor) Handle(
+	ctx context.Context, event domainunitless.Event, info scriptlet.ApplicationInfo,
+) ([]scriptlet.Intent, error) {
 	ctx, cancel := context.WithTimeout(ctx, e.maxDuration)
 	defer cancel()
 
@@ -122,7 +125,10 @@ func (e *starformExecutor) Handle(ctx context.Context, event domainunitless.Even
 	eo := starform.EventObject{
 		Name:  event.Name.String(),
 		Attrs: attrs,
-		State: &collector,
+		State: &scriptlet.EventState{
+			IntentCollector: &collector,
+			Application:     info,
+		},
 	}
 
 	if err := e.scriptSet.Handle(ctx, &eo); err != nil {
