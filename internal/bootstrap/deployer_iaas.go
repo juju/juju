@@ -26,7 +26,15 @@ type HostBaseFunc func() (corebase.Base, error)
 type IAASDeployerConfig struct {
 	BaseDeployerConfig
 	ApplicationService IAASApplicationService
-	HostBaseFn         HostBaseFunc
+	// CharmService persists the controller charm before its resources are
+	// staged. It is required when the selected charm declares resources and
+	// may be nil otherwise.
+	CharmService CharmService
+	// ResourceService delivers the controller charm's file resources. It is
+	// required when the selected charm declares resources and may be nil
+	// otherwise.
+	ResourceService ResourceService
+	HostBaseFn      HostBaseFunc
 }
 
 // Validate validates the configuration.
@@ -47,6 +55,8 @@ func (c IAASDeployerConfig) Validate() error {
 type IAASDeployer struct {
 	baseDeployer
 	applicationService IAASApplicationService
+	charmService       CharmService
+	resourceService    ResourceService
 	hostBaseFn         HostBaseFunc
 }
 
@@ -66,6 +76,8 @@ func NewIAASDeployer(config IAASDeployerConfig) (*IAASDeployer, error) {
 	return &IAASDeployer{
 		baseDeployer:       makeBaseDeployer(config.BaseDeployerConfig, bootstrap.ControllerCharmName),
 		applicationService: config.ApplicationService,
+		charmService:       config.CharmService,
+		resourceService:    config.ResourceService,
 		hostBaseFn:         config.HostBaseFn,
 	}, nil
 }
@@ -111,6 +123,11 @@ func (d *IAASDeployer) EnsureControllerApplication(ctx context.Context, info Dep
 		return errors.Capture(err)
 	}
 
+	snapResource, err := controllerSnapResource(info.Charm)
+	if err != nil {
+		return errors.Errorf("validating the controller snap resource: %w", err)
+	}
+
 	origin := *info.Origin
 
 	cfg, err := d.createCharmSettings(info.Charm)
@@ -121,6 +138,28 @@ func (d *IAASDeployer) EnsureControllerApplication(ctx context.Context, info Dep
 	downloadInfo, err := d.controllerDownloadInfo(info.URL.Schema, info.DownloadInfo)
 	if err != nil {
 		return errors.Errorf("creating download info: %w", err)
+	}
+
+	// The application and its resource association are created by one
+	// transaction, and provider validation rejects a resource-declaring charm
+	// with no pending resources before state is reached. An existing
+	// application must therefore never be offered to CreateIAASApplication.
+	exists, err := d.controllerApplicationExists(ctx)
+	if err != nil {
+		return errors.Capture(err)
+	}
+	if exists {
+		if snapResource != nil {
+			if err := d.removeUnattachedControllerSnapResource(ctx); err != nil {
+				return errors.Errorf("ensuring the controller snap resource: %w", err)
+			}
+		}
+		return d.ensureControllerApplicationExposed(ctx)
+	}
+
+	pendingResources, err := d.ensureControllerSnapResource(ctx, info, snapResource, downloadInfo)
+	if err != nil {
+		return errors.Errorf("ensuring the controller snap resource: %w", err)
 	}
 
 	if _, err := d.applicationService.CreateIAASApplication(ctx,
@@ -138,6 +177,7 @@ func (d *IAASDeployer) EnsureControllerApplication(ctx context.Context, info Dep
 			CharmStoragePath:     info.ArchivePath,
 			CharmObjectStoreUUID: info.ObjectStoreUUID,
 			DownloadInfo:         downloadInfo,
+			PendingResources:     pendingResources,
 			ApplicationConfig:    cfg,
 			ApplicationSettings: domainapplication.ApplicationSettings{
 				Trust: true,
@@ -152,8 +192,26 @@ func (d *IAASDeployer) EnsureControllerApplication(ctx context.Context, info Dep
 		applicationservice.AddIAASUnitArg{
 			Nonce: new(agent.BootstrapNonce),
 		},
-	); err != nil && !errors.Is(err, applicationerrors.ApplicationAlreadyExists) {
-		return errors.Errorf("creating IAAS controller application: %w", err)
+	); err != nil {
+		if errors.Is(err, applicationerrors.ApplicationAlreadyExists) {
+			// Another creator created the controller application after the
+			// existence check, so the state transaction rolled back and this
+			// attempt's candidate is unattached. Remove it before treating the
+			// result as a successful replay.
+			if len(pendingResources) > 0 {
+				if cleanupErr := d.removeUnattachedControllerSnapResource(ctx); cleanupErr != nil {
+					return errors.Join(errors.Errorf(
+						"controller application %q was created concurrently",
+						bootstrap.ControllerApplicationName), cleanupErr)
+				}
+			}
+			return d.ensureControllerApplicationExposed(ctx)
+		}
+		createErr := errors.Errorf("creating IAAS controller application: %w", err)
+		if len(pendingResources) == 0 {
+			return createErr
+		}
+		return d.compensateControllerSnapResource(ctx, createErr)
 	}
 
 	return d.ensureControllerApplicationExposed(ctx)

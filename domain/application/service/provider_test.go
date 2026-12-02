@@ -1600,6 +1600,104 @@ func (s *providerServiceSuite) TestCreateIAASApplicationWithInvalidResourcesNotA
 		".*create application: charm has resources which have not provided: invalid resource args")
 }
 
+// TestCreateIAASApplicationResourceDeclaringCharmWithoutPendingResources
+// proves that a resource-declaring controller charm cannot be offered to
+// application creation without a pending resource: provider validation rejects
+// it before any state call, so an existing controller application can never be
+// completed by calling CreateIAASApplication with an empty pending list.
+func (s *providerServiceSuite) TestCreateIAASApplicationResourceDeclaringCharmWithoutPendingResources(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
+
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "controller",
+		Resources: map[string]charmresource.Meta{
+			"jujud-snap": {
+				Name: "jujud-snap",
+				Type: charmresource.TypeFile,
+				Path: "jujud-snap.tar",
+			},
+		},
+	}).MinTimes(1)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{
+		Bases: []internalcharm.Base{{
+			Name: "ubuntu",
+			Channel: internalcharm.Channel{
+				Risk: internalcharm.Stable,
+			},
+			Architectures: []string{"arm64"},
+		}},
+	}).MinTimes(1)
+
+	// The design depends on this: an empty pending list must never reach
+	// state.
+	s.state.EXPECT().CreateIAASApplication(
+		gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+	).Times(0)
+
+	_, err := s.service.CreateIAASApplication(c.Context(), "controller", s.charm, corecharm.Origin{
+		Source:   corecharm.Local,
+		Platform: corecharm.MustParsePlatform("arm64/ubuntu/24.04"),
+	},
+		AddApplicationArgs{
+			ReferenceName: "juju-controller",
+			Constraints:   coreconstraints.MustParse("arch=arm64"),
+		})
+	c.Assert(err, tc.ErrorIs, applicationerrors.InvalidResourceArgs)
+	c.Assert(err, tc.ErrorMatches,
+		".*create application: charm has resources which have not provided: invalid resource args")
+}
+
+// TestCreateCAASApplicationResourceDeclaringCharmWithoutPendingResources
+// proves the same ordering on the Kubernetes path: a mis-selected
+// resource-declaring machine charm cannot reach a Kubernetes controller's
+// application creation without a pending resource. CreateCAASApplication's
+// makeCAASApplicationArg calls the same shared validateCreateApplicationArgs,
+// so provider validation rejects it before any state call — the failure is
+// loud, never silent.
+func (s *providerServiceSuite) TestCreateCAASApplicationResourceDeclaringCharmWithoutPendingResources(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
+
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "controller",
+		Resources: map[string]charmresource.Meta{
+			"jujud-snap": {
+				Name: "jujud-snap",
+				Type: charmresource.TypeFile,
+				Path: "jujud-snap.tar",
+			},
+		},
+	}).MinTimes(1)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{
+		Bases: []internalcharm.Base{{
+			Name: "ubuntu",
+			Channel: internalcharm.Channel{
+				Risk: internalcharm.Stable,
+			},
+			Architectures: []string{"arm64"},
+		}},
+	}).MinTimes(1)
+
+	// The design depends on this: an empty pending list must never reach
+	// state, on either topology.
+	s.state.EXPECT().CreateCAASApplication(
+		gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+	).Times(0)
+
+	_, err := s.service.CreateCAASApplication(c.Context(), "controller", s.charm, corecharm.Origin{
+		Source:   corecharm.Local,
+		Platform: corecharm.MustParsePlatform("arm64/ubuntu/24.04"),
+	},
+		AddApplicationArgs{
+			ReferenceName: "juju-controller",
+			Constraints:   coreconstraints.MustParse("arch=arm64"),
+		})
+	c.Assert(err, tc.ErrorIs, applicationerrors.InvalidResourceArgs)
+	c.Assert(err, tc.ErrorMatches,
+		".*create application: charm has resources which have not provided: invalid resource args")
+}
+
 // TestCreateApplicationWithInvalidResourceBothTypes tests that resolved resources and
 // pending resources are mutually exclusive.
 func (s *providerServiceSuite) TestCreateIAASApplicationWithInvalidResourceBothTypes(c *tc.C) {

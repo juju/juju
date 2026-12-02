@@ -9,10 +9,13 @@ import (
 	coreapplication "github.com/juju/juju/core/application"
 	corecharm "github.com/juju/juju/core/charm"
 	"github.com/juju/juju/core/network"
+	coreresource "github.com/juju/juju/core/resource"
 	"github.com/juju/juju/core/unit"
 	"github.com/juju/juju/domain/application"
+	applicationcharm "github.com/juju/juju/domain/application/charm"
 	applicationservice "github.com/juju/juju/domain/application/service"
 	"github.com/juju/juju/domain/deployment/charm"
+	"github.com/juju/juju/domain/resource"
 	"github.com/juju/juju/environs/config"
 )
 
@@ -38,6 +41,11 @@ type ApplicationService interface {
 	// MergeExposeSettings exposes the application and merges endpoint settings.
 	// An empty map exposes all endpoints to all IPv4 and IPv6 networks.
 	MergeExposeSettings(ctx context.Context, appName string, endpoints map[string]application.ExposedEndpoint) error
+
+	// GetApplicationUUIDByName returns the UUID of the named application. It
+	// returns [applicationerrors.ApplicationNotFound] if the application does
+	// not exist.
+	GetApplicationUUIDByName(ctx context.Context, name string) (coreapplication.UUID, error)
 }
 
 // IAASApplicationService instances create an IAAS application.
@@ -48,6 +56,31 @@ type IAASApplicationService interface {
 		context.Context, string, charm.Charm, corecharm.Origin,
 		applicationservice.AddApplicationArgs, ...applicationservice.AddIAASUnitArg,
 	) (coreapplication.UUID, error)
+}
+
+// CharmService persists the controller charm before its resources are staged.
+type CharmService interface {
+	// AddCharm persists the charm metadata, actions, config and manifest,
+	// including its resource declarations. It returns
+	// [applicationerrors.CharmAlreadyExists] when the charm reference name and
+	// revision are already persisted.
+	AddCharm(ctx context.Context, args applicationcharm.AddCharmArgs) (corecharm.ID, []string, error)
+}
+
+// ResourceService delivers the controller charm's file resources before the
+// controller application exists.
+type ResourceService interface {
+	// AddResourcesBeforeApplication stages the given resources for the
+	// application name and returns their UUIDs.
+	AddResourcesBeforeApplication(ctx context.Context, arg resource.AddResourcesBeforeApplicationArgs) ([]coreresource.UUID, error)
+
+	// StoreResource uploads and verifies a resource blob. It is valid before
+	// an application exists.
+	StoreResource(ctx context.Context, args resource.StoreResourceArgs) (coreresource.Resource, error)
+
+	// RemoveUnattachedPendingResources removes resources staged for the
+	// application name that were never attached.
+	RemoveUnattachedPendingResources(ctx context.Context, applicationName string, resourceNames []string) error
 }
 
 // K8sApplicationService creates and configures a Kubernetes application.

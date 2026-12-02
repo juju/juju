@@ -34,6 +34,7 @@ type MockStateMockRecorder struct {
 	addResourcesBeforeApplicationExpects               []*gomock.Call2_2[context.Context, resource1.AddResourcesBeforeApplicationArgs, []resource.UUID, error]
 	deleteApplicationResourcesExpects                  []*gomock.Call2_1[context.Context, application.UUID, error]
 	deleteResourcesAddedBeforeApplicationExpects       []*gomock.Call2_1[context.Context, []resource.UUID, error]
+	deleteUnattachedPendingResourcesExpects            []*gomock.Call3_1[context.Context, string, []string, error]
 	deleteUnitResourcesExpects                         []*gomock.Call2_1[context.Context, unit.UUID, error]
 	getApplicationResourceIDExpects                    []*gomock.Call2_2[context.Context, resource1.GetApplicationResourceIDArgs, resource.UUID, error]
 	getResourceExpects                                 []*gomock.Call2_2[context.Context, resource.UUID, resource.Resource, error]
@@ -118,6 +119,24 @@ func (mr *MockStateMockRecorder) DeleteResourcesAddedBeforeApplication(ctx, resU
 
 // MockStateDeleteResourcesAddedBeforeApplicationCall is the typed call wrapper for DeleteResourcesAddedBeforeApplication.
 type MockStateDeleteResourcesAddedBeforeApplicationCall = gomock.Call2_1[context.Context, []resource.UUID, error]
+
+// DeleteUnattachedPendingResources mocks base method.
+func (m *MockState) DeleteUnattachedPendingResources(ctx context.Context, applicationName string, resourceNames []string) error {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch3_1(&m.recorder.deleteUnattachedPendingResourcesExpects, m.ctrl, m, "DeleteUnattachedPendingResources", ctx, applicationName, resourceNames)
+}
+
+// DeleteUnattachedPendingResources indicates an expected call of DeleteUnattachedPendingResources.
+func (mr *MockStateMockRecorder) DeleteUnattachedPendingResources(ctx, applicationName, resourceNames any) *MockStateDeleteUnattachedPendingResourcesCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall3_1[context.Context, string, []string, error](mr.mock.ctrl.T, mr.mock, "DeleteUnattachedPendingResources", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(applicationName), gomock.EnsureMatcher(resourceNames))
+	mr.deleteUnattachedPendingResourcesExpects = append(mr.deleteUnattachedPendingResourcesExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateDeleteUnattachedPendingResourcesCall is the typed call wrapper for DeleteUnattachedPendingResources.
+type MockStateDeleteUnattachedPendingResourcesCall = gomock.Call3_1[context.Context, string, []string, error]
 
 // DeleteUnitResources mocks base method.
 func (m *MockState) DeleteUnitResources(ctx context.Context, uuid unit.UUID) error {
