@@ -71,6 +71,30 @@ Otherwise, to add a machine cloud credential to Juju:
     See more: {ref}`command-juju-autoload-credentials`
     ```
 
+````{dropdown} Example: Add a MAAS credential from a YAML file
+
+After adding `my-maas` as a cloud, [create a MAAS API key](https://canonical.com/maas/docs/stable/how-to-guides/enhance-maas-security/#manage-api-keys). Save this credential definition as `maas-credentials.yaml`, replacing `<MAAS API key>` with your key. Keep the file private.
+
+```yaml
+credentials:
+  my-maas:
+    maas-admin:
+      auth-type: oauth1
+      maas-oauth: "<MAAS API key>"
+```
+
+Add the credential to your local client:
+
+```text
+juju add-credential --client my-maas -f ./maas-credentials.yaml
+```
+
+```{ibnote}
+See more: {ref}`command-juju-add-credential`
+```
+
+````
+
 (add-a-kubernetes-cloud-credential)=
 ### Add a credential for a Kubernetes cloud
 

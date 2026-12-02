@@ -10,14 +10,16 @@ myst:
 In Juju, [MAAS](https://maas.io/) is a {ref}`machine cloud <machine-cloud>` and works as described below.
 
 ```{note}
-This reference assumes basic familiarity with Juju. If you are new to Juju, start with the {ref}`Tutorial <tutorial>`, then use this page together with the generic materials it links to and/or consult the {ref}`example workflows <maas-appendix-example-workflows>`.
+This reference assumes basic familiarity with Juju. For an introduction, start with the {ref}`Tutorial <tutorial>`.
 ```
 
 (maas-limitations)=
 ## Limitations
 
 - **Pre-existing infrastructure required**: All machines, networks, and storage must exist in MAAS before use. Juju does not provision new hardware.
-- **Spaces inherited from MAAS**: Juju reads MAAS spaces and subnets but does not create or modify them. If spaces or subnets change in MAAS, reload them with `juju reload-spaces`. Note: the `alpha` space does not exist in MAAS, so applications are not connected to any space by default. Use `default-space` in model config or bind applications explicitly to an existing MAAS space.
+
+- **Spaces inherited from MAAS**: Juju reads MAAS spaces and subnets but does not change them in MAAS. {ref}`Space discovery and reload behavior <maas-machine-networking-behavior>` determine which MAAS spaces appear in the model.
+
 - **Static storage only**: The MAAS storage provider cannot dynamically create or release volumes. Storage must exist on machine hardware and can only be requested at deploy time. Juju cannot dissociate a MAAS disk from its machine -- attempting to deploy a unit with storage to an existing MAAS machine returns an error.
 - **Machines released on removal**: When a machine is removed from a Juju model, it is released back to the MAAS inventory rather than destroyed.
 
@@ -40,44 +42,26 @@ The following table shows how MAAS abstractions map to Juju concepts:
 | MAAS spaces/fabrics/subnets | Network spaces and placement targets |
 | MAAS API key (`maas-oauth`) | Cloud credential |
 
+(appendix-example-workflows)=
+(add-cloud-add-credential-bootstrap)=
+(maas-appendix-example-workflows)=
+(maas-appendix-quickstart)=
 (maas-cloud)=
 ## The cloud
 
 ```{ibnote}
-See also: {ref}`cloud`, {ref}`Juju | Manage clouds <manage-clouds>`, {ref}`Terraform Provider for Juju | Manage clouds <tfjuju:manage-clouds>`
+See also: {ref}`cloud`, {ref}`Juju CLI | Add a machine cloud <add-a-machine-cloud>`, {ref}`Terraform Provider for Juju | Manage clouds <tfjuju:manage-clouds>`
 ```
 
-As for all machine clouds, the cloud is registered in Juju via a cloud definition, stored in `clouds.yaml` on the client (on Linux: `~/.local/share/juju/clouds.yaml`) and following this schema:
-
-```yaml
-clouds:
-  <cloud-name>:  # User-defined name
-    type: maas
-    auth-types:
-      - <auth-type>                # See Authentication types below
-    endpoint: <maas-api-url>       # MAAS API endpoint
-    config:                        # Optional: model config defaults
-      <config-key>: <value>        # See Configuration keys below
-```
+A MAAS cloud definition has the type `maas` and requires the MAAS API endpoint. Its only supported authentication type is {ref}`oauth1 <maas-credential-oauth1>`. The definition can also supply defaults for {ref}`model configuration <list-of-model-configuration-keys>`.
 
 
 (maas-credential)=
 ## Credentials
 
 ```{ibnote}
-See also: {ref}`credential`, {ref}`Juju | Manage credentials <manage-credentials>`, {ref}`Terraform Provider for Juju | Manage credentials <tfjuju:manage-credentials>`
+See also: {ref}`credential`, {ref}`Juju CLI | Add a credential for a machine cloud <add-a-machine-cloud-credential>`, {ref}`Terraform Provider for Juju | Manage credentials <tfjuju:manage-credentials>`
 ```
-
-As for all machine clouds, credentials are stored in `credentials.yaml` on the client and follow this schema:
-
-```yaml
-credentials:
-  <your-maas-cloud>           # Cloud name as defined above
-    <credential-name>:             # User-defined credential name
-      auth-type: <auth-type>       # oauth1 (the only type)
-      <attribute>: <value>         # Auth-type-specific attributes (see below)
-```
-
 
 (maas-credential-authentication-types)=
 ### Authentication types
@@ -90,15 +74,11 @@ MAAS supports the following authentication types:
 Attributes:
 - `maas-oauth`: OAuth/API-key credentials for MAAS (required).
 
-```{note}
-`maas-oauth` is your MAAS API key. See more: [MAAS | How to add an API key for a user](https://maas.io/docs/how-to-enhance-maas-security#p-9102-manage-api-keys)
-```
-
 (maas-controller)=
 ## Controllers
 
 ```{ibnote}
-See also: {ref}`controller`, {ref}`Juju | Manage controllers <manage-controllers>`, {ref}`Terraform Provider for Juju | Manage controllers <tfjuju:manage-controllers>`
+See also: {ref}`controller`, {ref}`Juju CLI | Bootstrap a controller <bootstrap-a-controller>`, {ref}`Terraform Provider for Juju | Manage controllers <tfjuju:manage-controllers>`
 ```
 
 (maas-controller-bootstrap-behavior)=
@@ -197,8 +177,12 @@ Applies to all machines, including controller machines. Controller-specific diff
 ### Networking behavior
 
 - **IP addressing**: MAAS allocates IPs from configured subnet pools (static, DHCP, or auto).
-- **Spaces**: Juju reads MAAS spaces and subnets but does not create or modify them. Machines are allocated based on required spaces from endpoint bindings and constraints.
+- **Spaces**: Juju imports MAAS {ref}`spaces <space>` and their subnet assignments, skipping spaces with no subnets. {ref}`Reloading spaces <reloading-spaces>` discovers new spaces and updates subnet assignments. Machines are allocated based on required spaces from endpoint bindings and constraints.
 - **Network topology**: Uses pre-existing MAAS network configuration (VLANs, subnets, spaces). Juju does not provision networks.
+
+A space created through Juju exists only in that Juju model, not in MAAS. Because MAAS does not report the space, reloading can remove it. Reloading can also reset subnet assignments to match MAAS.
+
+Juju's built-in `alpha` space is local to the model. The {ref}`default-space <model-config-default-space>` setting or an {ref}`explicit endpoint binding <spaces-as-constraints-and-bindings>` can select a MAAS space for an application.
 
 (maas-machine-storage-behavior)=
 ### Storage behavior
@@ -234,13 +218,3 @@ The `maas` provider does not supply block or filesystem instances for ordinary d
 **Configuration options:**
 
 - `tags`: A comma-separated list of tags to match on the disks in MAAS. For example, tag some disks as `fast` and create a Juju storage pool that draws from disks with that tag.
-
-(maas-appendix-example-workflows)=
-## Appendix: Example workflows
-
-(maas-appendix-quickstart)=
-### Add cloud, add credential, bootstrap
-
-1. Add the MAAS cloud endpoint with `juju add-cloud`.
-2. Add credentials with `juju add-credential` and choose `oauth1`.
-3. Bootstrap with `juju bootstrap <maas-cloud-name> maas-controller`.
