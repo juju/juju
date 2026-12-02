@@ -6,7 +6,6 @@ package unitless
 import (
 	"sync"
 
-	domainunitless "github.com/juju/juju/domain/unitless"
 	"github.com/juju/juju/internal/scriptlet"
 )
 
@@ -15,6 +14,6 @@ var globalEnv = sync.OnceValue(func() *scriptlet.EnvRegistry {
 	scriptlet.RegisterEnv(env)
 
 	// Events are declared here by the packages that emit them.
-	env.AddEvent(domainunitless.EventConfigChanged.String())
+	env.AddEvent("config_changed")
 	return env
 })
