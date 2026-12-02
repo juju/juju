@@ -10,7 +10,6 @@ import (
 	"github.com/juju/tc"
 
 	coreerrors "github.com/juju/juju/core/errors"
-	"github.com/juju/juju/core/semversion"
 )
 
 func (s *scriptletSuite) TestRegisterEnv(c *tc.C) {
@@ -58,12 +57,11 @@ var sameNameBuiltin = starlark.NewBuiltinWithSafety("builtin", starlark.NotSafe,
 
 func (s *scriptletSuite) TestAddEvent(c *tc.C) {
 	registry := &EnvRegistry{}
-	event := registry.AddEvent("config_changed")
+	registry.AddEvent("config_changed")
 
-	// Setters return the registration, so they may be chained.
-	c.Check(event.SetMinVersion("4.2.0"), tc.Equals, event)
-	c.Check(event.SetMaxVersion("5.0.0"), tc.Equals, event)
-	registry.Validate()
+	// Registered events pass the observed-events check.
+	err := registry.CheckObservedEvents([]string{"config_changed"})
+	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *scriptletSuite) TestAddEventPanics(c *tc.C) {
@@ -78,77 +76,28 @@ func (s *scriptletSuite) TestAddEventPanics(c *tc.C) {
 	registry.AddEvent("config_changed")
 	c.Check(func() { registry.AddEvent("config_changed") }, tc.PanicMatches,
 		"internal error: event 'config_changed' added twice")
-
-	// Invalid version strings panic.
-	c.Check(func() {
-		registry.AddEvent("another_event").SetMinVersion("nope")
-	}, tc.PanicMatches, `invalid version "nope".*`)
-}
-
-func (s *scriptletSuite) TestValidate(c *tc.C) {
-	// Events missing their minimum version fail validation.
-	registry := &EnvRegistry{}
-	registry.AddEvent("config_changed")
-	c.Check(func() { registry.Validate() }, tc.PanicMatches,
-		"internal error: event 'config_changed' missing MinVersion")
-
-	// A maximum version before the minimum version fails validation.
-	registry = &EnvRegistry{}
-	registry.AddEvent("config_changed").
-		SetMinVersion("4.2.0").
-		SetMaxVersion("4.1.0")
-	c.Check(func() { registry.Validate() }, tc.PanicMatches,
-		"internal error: event 'config_changed' MaxVersion before MinVersion")
-
-	// Valid declarations validate without panic.
-	registry = &EnvRegistry{}
-	registry.AddEvent("config_changed").SetMinVersion("4.2.0")
-	registry.Validate()
 }
 
 func (s *scriptletSuite) TestCheckObservedEvents(c *tc.C) {
 	registry := &EnvRegistry{}
-	registry.AddEvent("config_changed").
-		SetMinVersion("4.2.0").
-		SetMaxVersion("5.0.0")
-	registry.Validate()
-	current := semversion.MustParse("4.2.0")
+	registry.AddEvent("config_changed")
 
 	// No observed events is a subset of any supported set.
-	err := registry.CheckObservedEvents(nil, current)
+	err := registry.CheckObservedEvents(nil)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Observed events must be declared in the registry.
-	err = registry.CheckObservedEvents([]string{"non_existent_event"}, current)
+	err = registry.CheckObservedEvents([]string{"config_changed"})
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = registry.CheckObservedEvents([]string{"non_existent_event"})
 	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
 	c.Check(err, tc.ErrorMatches, `event "non_existent_event" not supported`)
 
-	// The running version must meet the event's minimum version.
-	err = registry.CheckObservedEvents([]string{"config_changed"}, semversion.MustParse("4.1.5"))
-	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
-	c.Check(err, tc.ErrorMatches,
-		`event "config_changed" not available before Juju 4\.2\.0 \(current version 4\.1\.5\)`)
-
-	// Versions at or after the event's exclusive maximum version
-	// no longer support it.
-	err = registry.CheckObservedEvents([]string{"config_changed"}, semversion.MustParse("5.1.0"))
-	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
-	c.Check(err, tc.ErrorMatches,
-		`event "config_changed" not available as of Juju 5\.0\.0 \(current version 5\.1\.0\)`)
-
-	// The maximum version is exclusive: the version itself is
-	// not supported.
-	err = registry.CheckObservedEvents([]string{"config_changed"}, semversion.MustParse("5.0.0"))
-	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
 	// Observed events are checked individually.
 	err = registry.CheckObservedEvents([]string{
 		"config_changed", "non_existent_event",
-	}, current)
+	})
 	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
 	c.Check(err, tc.ErrorMatches, `event "non_existent_event" not supported`)
-
-	// Per convention, a pre-release version supports everything its
-	// eventual release supports.
-	err = registry.CheckObservedEvents([]string{"config_changed"}, semversion.MustParse("4.3-beta1"))
-	c.Assert(err, tc.ErrorIsNil)
 }

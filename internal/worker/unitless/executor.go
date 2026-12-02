@@ -14,7 +14,6 @@ import (
 	"github.com/juju/collections/transform"
 
 	coreerrors "github.com/juju/juju/core/errors"
-	coreversion "github.com/juju/juju/core/version"
 	domainunitless "github.com/juju/juju/domain/unitless"
 	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/scriptlet"
@@ -98,9 +97,7 @@ func NewStarformExecutor(ctx context.Context, cfg ExecutorConfig) (Executor, err
 	}
 
 	// Events observed by the scriptlet must be declared in the registry.
-	if err := registry.CheckObservedEvents(
-		scriptSet.ObservedEventNames(), coreversion.Current,
-	); err != nil {
+	if err := registry.CheckObservedEvents(scriptSet.ObservedEventNames()); err != nil {
 		return nil, errors.Errorf("validating observed events: %w", err)
 	}
 
