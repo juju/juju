@@ -33,7 +33,7 @@ A controller identifies a credential by **cloud, owning user and credential name
 (client-vs-controller-credential)=
 ## Client vs. controller credential
 
-A **client credential** is a copy stored by a Juju client. A **controller credential** is a copy held by a specific controller for its owning user. A named client credential used to bootstrap a controller is stored on that controller for the bootstrap administrator. After that, editing the client's copy does not update the controller's copy. Inspect the store that the operation will use.
+A **client credential** is a copy stored by a Juju client. A **controller credential** is a copy held by a specific controller for its owning user. A named client credential used to bootstrap a controller is stored on that controller for the bootstrap administrator. After that, editing the client's copy does not update the controller's copy; which copy an operation reads or writes depends on whether it targets the client store or the controller store.
 
 (model-credentials)=
 ## Model credentials
@@ -105,9 +105,9 @@ See also: {ref}`Juju CLI | Update a credential <update-a-credential>`, [Terrafor
 
 Updating a credential replaces its authentication type and **all** its attributes under the same cloud, owner and name. Omitted attributes are removed. If the credential does not yet exist, the controller can create it. All models bound to that credential use the replacement material. A {ref}`credential check <checking-a-credential>` or update can report model results alongside the credential result.
 
-For requests to register, list by user and cloud, read by tag, check, update or revoke several entries, the controller reports one result per entry in request order. This also applies to named inspection once the account's credentials are loaded. An entry failure leaves successful changes in place and processing continues. Check each result before retrying. A request-level refusal can stop processing before any entry is handled.
+For requests to register, list by user and cloud, read by tag, check, update or revoke several entries, the controller reports one result per entry in request order. This also applies to named inspection once the account's credentials are loaded. An entry failure leaves successful changes in place and processing continues, so a safe retry depends on checking each result first. A request-level refusal can stop processing before any entry is handled.
 
-A forced update can omit a write error from its reply. Inspect the stored credential before relying on the result.
+A forced update can omit a write error from its reply, so relying on the result depends on inspecting the stored credential first.
 
 **Who can do this:** The credential owner or a {ref}`controller superuser <user-access-controller-superuser>` can update a credential (an ordinary update requires an authentication type supported by the cloud). Only a controller superuser may force the update; requesting a forced update without controller superuser access refuses the entire request.
 
