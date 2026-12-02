@@ -645,8 +645,8 @@ type MockCharmService struct {
 
 // MockCharmServiceMockRecorder is the mock recorder for MockCharmService.
 type MockCharmServiceMockRecorder struct {
-	mock            *MockCharmService
-	addCharmExpects []*gomock.Call2_3[context.Context, charm0.AddCharmArgs, charm.ID, []string, error]
+	mock                      *MockCharmService
+	addControllerCharmExpects []*gomock.Call2_3[context.Context, charm0.AddCharmArgs, charm.ID, []string, error]
 }
 
 // NewMockCharmService creates a new mock instance.
@@ -661,23 +661,23 @@ func (m *MockCharmService) EXPECT() *MockCharmServiceMockRecorder {
 	return m.recorder
 }
 
-// AddCharm mocks base method.
-func (m *MockCharmService) AddCharm(ctx context.Context, args charm0.AddCharmArgs) (charm.ID, []string, error) {
+// AddControllerCharm mocks base method.
+func (m *MockCharmService) AddControllerCharm(ctx context.Context, args charm0.AddCharmArgs) (charm.ID, []string, error) {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch2_3(&m.recorder.addCharmExpects, m.ctrl, m, "AddCharm", ctx, args)
+	return gomock.Dispatch2_3(&m.recorder.addControllerCharmExpects, m.ctrl, m, "AddControllerCharm", ctx, args)
 }
 
-// AddCharm indicates an expected call of AddCharm.
-func (mr *MockCharmServiceMockRecorder) AddCharm(ctx, args any) *MockCharmServiceAddCharmCall {
+// AddControllerCharm indicates an expected call of AddControllerCharm.
+func (mr *MockCharmServiceMockRecorder) AddControllerCharm(ctx, args any) *MockCharmServiceAddControllerCharmCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_3[context.Context, charm0.AddCharmArgs, charm.ID, []string, error](mr.mock.ctrl.T, mr.mock, "AddCharm", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(args))
-	mr.addCharmExpects = append(mr.addCharmExpects, call)
+	call := gomock.NewCall2_3[context.Context, charm0.AddCharmArgs, charm.ID, []string, error](mr.mock.ctrl.T, mr.mock, "AddControllerCharm", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(args))
+	mr.addControllerCharmExpects = append(mr.addControllerCharmExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
-// MockCharmServiceAddCharmCall is the typed call wrapper for AddCharm.
-type MockCharmServiceAddCharmCall = gomock.Call2_3[context.Context, charm0.AddCharmArgs, charm.ID, []string, error]
+// MockCharmServiceAddControllerCharmCall is the typed call wrapper for AddControllerCharm.
+type MockCharmServiceAddControllerCharmCall = gomock.Call2_3[context.Context, charm0.AddCharmArgs, charm.ID, []string, error]
 
 // MockResourceService is a mock of ResourceService interface.
 type MockResourceService struct {

@@ -27,12 +27,10 @@ type IAASDeployerConfig struct {
 	BaseDeployerConfig
 	ApplicationService IAASApplicationService
 	// CharmService persists the controller charm before its resources are
-	// staged. It is required when the selected charm declares resources and
-	// may be nil otherwise.
+	// staged. The bootstrap construction chain always supplies it.
 	CharmService CharmService
-	// ResourceService delivers the controller charm's file resources. It is
-	// required when the selected charm declares resources and may be nil
-	// otherwise.
+	// ResourceService delivers the controller charm's file resources. The
+	// bootstrap construction chain always supplies it.
 	ResourceService ResourceService
 	HostBaseFn      HostBaseFunc
 }
@@ -44,6 +42,12 @@ func (c IAASDeployerConfig) Validate() error {
 	}
 	if c.ApplicationService == nil {
 		return errors.Errorf("ApplicationService %w", coreerrors.NotValid)
+	}
+	if c.CharmService == nil {
+		return errors.Errorf("CharmService %w", coreerrors.NotValid)
+	}
+	if c.ResourceService == nil {
+		return errors.Errorf("ResourceService %w", coreerrors.NotValid)
 	}
 	if c.HostBaseFn == nil {
 		return errors.Errorf("HostBaseFn %w", coreerrors.NotValid)

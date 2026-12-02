@@ -326,18 +326,6 @@ func (d *IAASDeployer) controllerApplicationExists(ctx context.Context) (bool, e
 	return true, nil
 }
 
-// requireControllerResourceServices reports an actionable error when the
-// controller charm declares the snap resource but this build cannot deliver
-// it.
-func (d *IAASDeployer) requireControllerResourceServices() error {
-	if d.charmService != nil && d.resourceService != nil {
-		return nil
-	}
-	return errors.Errorf(
-		"the controller charm declares resource %q but this bootstrap build has no controller resource delivery service",
-		controllerSnapResourceName)
-}
-
 // ensureControllerSnapResource persists the controller charm, stages one
 // pending jujud-snap resource, and uploads the verified staged controller snap
 // material as the deterministic bundle. It returns the single pending resource
@@ -353,9 +341,6 @@ func (d *IAASDeployer) ensureControllerSnapResource(
 	if snapResource == nil {
 		return nil, nil
 	}
-	if err := d.requireControllerResourceServices(); err != nil {
-		return nil, errors.Capture(err)
-	}
 
 	locator, err := controllerCharmLocator(info)
 	if err != nil {
@@ -367,7 +352,7 @@ func (d *IAASDeployer) ensureControllerSnapResource(
 		return nil, errors.Capture(err)
 	}
 
-	if _, _, err := d.charmService.AddCharm(ctx, applicationcharm.AddCharmArgs{
+	if _, _, err := d.charmService.AddControllerCharm(ctx, applicationcharm.AddCharmArgs{
 		Charm:              info.Charm,
 		Source:             source,
 		ReferenceName:      locator.Name,
@@ -443,12 +428,8 @@ func (d *IAASDeployer) compensateControllerSnapResource(ctx context.Context, cau
 // attachment checked and idempotent, and it is safe to call when nothing is
 // staged. It runs with a context that survives cancellation of the bootstrap
 // operation, because an application create result is unknown precisely when the
-// caller's context is done. It requires the resource services, so a
-// resource-declaring charm on a build without them fails before writing.
+// caller's context is done.
 func (d *IAASDeployer) removeUnattachedControllerSnapResource(ctx context.Context) error {
-	if err := d.requireControllerResourceServices(); err != nil {
-		return errors.Capture(err)
-	}
 	err := d.resourceService.RemoveUnattachedPendingResources(
 		context.WithoutCancel(ctx),
 		bootstrap.ControllerApplicationName,

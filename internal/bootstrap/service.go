@@ -60,11 +60,10 @@ type IAASApplicationService interface {
 
 // CharmService persists the controller charm before its resources are staged.
 type CharmService interface {
-	// AddCharm persists the charm metadata, actions, config and manifest,
-	// including its resource declarations. It returns
-	// [applicationerrors.CharmAlreadyExists] when the charm reference name and
-	// revision are already persisted.
-	AddCharm(ctx context.Context, args applicationcharm.AddCharmArgs) (corecharm.ID, []string, error)
+	// AddControllerCharm persists the controller application's charm before
+	// the controller application exists. It is exempt from the reserved
+	// relation name checks that the facade's AddCharm applies.
+	AddControllerCharm(ctx context.Context, args applicationcharm.AddCharmArgs) (corecharm.ID, []string, error)
 }
 
 // ResourceService delivers the controller charm's file resources before the

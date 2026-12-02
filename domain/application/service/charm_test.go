@@ -720,6 +720,89 @@ func (s *charmServiceSuite) TestAddCharm(c *tc.C) {
 	c.Check(got, tc.DeepEquals, id)
 }
 
+// TestAddControllerCharm persists the controller charm before the controller
+// application exists, with the reserved relation name checks exempted.
+func (s *charmServiceSuite) TestAddControllerCharm(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	id := charmtesting.GenCharmID(c)
+
+	s.charm.EXPECT().Actions().Return(&internalcharm.Actions{})
+	s.charm.EXPECT().Config().Return(&internalcharm.ConfigSpec{})
+
+	// The controller charm declares the reserved juju-dashboard interface.
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "controller",
+		Provides: map[string]internalcharm.Relation{
+			"dashboard": {
+				Name:      "dashboard",
+				Role:      internalcharm.RoleProvider,
+				Scope:     internalcharm.ScopeGlobal,
+				Interface: "juju-dashboard",
+			},
+		},
+	}).Times(2)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{Bases: []internalcharm.Base{{
+		Name:          "ubuntu",
+		Channel:       internalcharm.Channel{Risk: internalcharm.Stable},
+		Architectures: []string{"amd64"},
+	}}}).MinTimes(1)
+
+	s.state.EXPECT().AddCharm(gomock.Any(), gomock.Any(), nil, false).
+		Return(id, charm.CharmLocator{
+			Name:         "controller",
+			Revision:     1,
+			Source:       charm.LocalSource,
+			Architecture: architecture.AMD64,
+		}, nil)
+
+	got, warnings, err := s.service.AddControllerCharm(c.Context(), charm.AddCharmArgs{
+		Charm:         s.charm,
+		Source:        corecharm.Local,
+		ReferenceName: "controller",
+		Revision:      1,
+		Architecture:  arch.AMD64,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(warnings, tc.HasLen, 0)
+	c.Check(got, tc.DeepEquals, id)
+}
+
+// TestAddCharmRejectsControllerCharmReservedRelationNames proves the facade
+// path keeps the reserved relation name checks in full: only
+// AddControllerCharm is exempt. The rejection happens while encoding the
+// metadata, so the charm's manifest, actions, and config are never read.
+func (s *charmServiceSuite) TestAddCharmRejectsControllerCharmReservedRelationNames(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "controller",
+		Provides: map[string]internalcharm.Relation{
+			"dashboard": {
+				Name:      "dashboard",
+				Role:      internalcharm.RoleProvider,
+				Scope:     internalcharm.ScopeGlobal,
+				Interface: "juju-dashboard",
+			},
+		},
+	}).Times(2)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{Bases: []internalcharm.Base{{
+		Name:          "ubuntu",
+		Channel:       internalcharm.Channel{Risk: internalcharm.Stable},
+		Architectures: []string{"amd64"},
+	}}}).MinTimes(1)
+
+	_, _, err := s.service.AddCharm(c.Context(), charm.AddCharmArgs{
+		Charm:         s.charm,
+		Source:        corecharm.Local,
+		ReferenceName: "controller",
+		Revision:      1,
+		Architecture:  arch.AMD64,
+	})
+	c.Assert(err, tc.ErrorIs, applicationerrors.CharmRelationReservedNameMisuse)
+	c.Assert(err, tc.ErrorMatches, `.*provides relation "dashboard" has reserved interface name "juju-dashboard".*`)
+}
+
 func (s *charmServiceSuite) TestAddCharmWithScriptletsRequiresUnitlessMetadata(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
