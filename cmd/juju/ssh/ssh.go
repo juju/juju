@@ -63,13 +63,17 @@ that exist. Select one private key instead with ` + "`--ssh-key`" + `. To pass
 options to the local OpenSSH client, put them between the target and the
 remote command. An ` + "`-i`" + ` option there does not select the jump identity.
 
-For an older controller without jump support (such as Juju 3), specify
-` + "`--direct`" + `; the client does not switch automatically. On machine models this
-uses ordinary SSH, where ` + "`user@target`" + ` selects a remote account. On
-Kubernetes it uses the Kubernetes API rather than the controller's SSH
-server; targeting a machine number in the controller model (for example, to
-reach its ` + "`api-server`" + ` container) defaults the container to
-` + "`api-server`" + ` instead of ` + "`charm`" + `.
+Direct mode is how Juju SSH connected before 4.1, without the jump
+server. Specify ` + "`--direct`" + ` to use it. The client does not switch to
+it automatically, so give the flag yourself when connecting to an older
+controller without jump support, such as Juju 3.
+
+On machine models, direct mode uses ordinary SSH, where
+` + "`user@target`" + ` selects a remote account. On Kubernetes, it uses the
+Kubernetes API instead of the controller's SSH server. Targeting a
+machine number in the controller model defaults the container to
+` + "`api-server`" + ` instead of ` + "`charm`" + `, for example to reach that
+model's ` + "`api-server`" + ` container.
 
 ` + fmt.Sprintf(directModeProxyParagraph, "connects") + `
 
