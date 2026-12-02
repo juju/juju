@@ -29,10 +29,7 @@ const maxForeignKeyViolations = 10
 // This uses the same deferral as the model import loader; it never switches
 // PRAGMA foreign_keys off. Invalid archives fail without changing the target.
 // All foreign key violations are read; only the error details are bounded.
-func (st *State) loadTables(ctx context.Context, tables []replayTable, nodeID string) error {
-	if nodeID == "" {
-		return errors.Errorf("target object store node ID is required")
-	}
+func (st *State) loadTables(ctx context.Context, tables []replayTable) error {
 	type statements struct {
 		delete, insert *sqlair.Statement
 	}
@@ -52,17 +49,8 @@ func (st *State) loadTables(ctx context.Context, tables []replayTable, nodeID st
 	if err != nil {
 		return errors.Capture(err)
 	}
-	type placement struct {
-		NodeID string `db:"node_id"`
-	}
+	// Target placements are valid only after the blobs have been restored.
 	deletePlacements, err := st.Prepare("DELETE FROM object_store_placement AS osp")
-	if err != nil {
-		return errors.Capture(err)
-	}
-	insertPlacements, err := st.Prepare(`
-INSERT INTO object_store_placement (uuid, node_id)
-SELECT osm.uuid AS uuid, $placement.node_id AS node_id
-FROM object_store_metadata AS osm`, placement{})
 	if err != nil {
 		return errors.Capture(err)
 	}
@@ -89,7 +77,6 @@ FROM pragma_foreign_key_check AS fkc`, violation{})
 		if err := tx.Query(ctx, deferFK).Run(); err != nil {
 			return errors.Capture(err)
 		}
-		node := placement{NodeID: nodeID}
 		if err := tx.Query(ctx, deletePlacements).Run(); err != nil {
 			return errors.Capture(err)
 		}
@@ -102,9 +89,6 @@ FROM pragma_foreign_key_check AS fkc`, violation{})
 			if err := table.insertRows(ctx, tx, prepared[i].insert); err != nil {
 				return errors.Errorf("inserting table %q: %w", table.name, err)
 			}
-		}
-		if err := tx.Query(ctx, insertPlacements, node).Run(); err != nil {
-			return errors.Capture(err)
 		}
 		var violations []violation
 		if err := tx.Query(ctx, checkFK).GetAll(&violations); err != nil && !errors.Is(err, sqlair.ErrNoRows) {

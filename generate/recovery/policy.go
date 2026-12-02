@@ -28,6 +28,8 @@ var recoveryExclusions = map[string]string{
 	"controller_agent_address":      "Keep replacement agent endpoints.",
 	"controller_client_address":     "Keep replacement client endpoints.",
 	"controller_peer_address":       "Keep replacement peer endpoints.",
+	"autocert_cache":                "The replacement maintains its own certificate cache.",
+	"flag":                          "Keep replacement bootstrap progress.",
 
 	// A backup can include its own lease and pins, as well as ownership by
 	// source controllers that no longer exist. Pinned leases cannot expire.
@@ -36,6 +38,16 @@ var recoveryExclusions = map[string]string{
 	"upgrade_info":                 "Keep target upgrade progress.",
 	"upgrade_info_controller_node": "Keep target node upgrade progress.",
 
-	"object_store_placement": "Rebuild placements using the supplied target node.",
-	"log_transfer_progress":  "Controller-local transfer progress is not exported.",
+	"object_store_backend":           "Keep the replacement's file backend.",
+	"object_store_backend_s3_config": "Keep the replacement's backend configuration.",
+	"object_store_drain_info":        "Do not restore source backend drain progress.",
+	"object_store_placement":         "Record target placements after the blobs are restored.",
+	"log_transfer_progress":          "Controller-local transfer progress is not exported.",
+
+	// Kubernetes service rows own the network nodes used by their addresses.
+	// Restore them, while letting the replacement observe pod status and ports.
+	"k8s_pod_port":           "The replacement observes pod ports.",
+	"k8s_pod_status":         "The replacement observes pod status.",
+	"machine_agent_presence": "Machine agents establish presence when they reconnect.",
+	"unit_agent_presence":    "Unit agents establish presence when they reconnect.",
 }

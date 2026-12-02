@@ -19,11 +19,11 @@ func TestDecodeSuite(t *testing.T) { tc.Run(t, &decodeSuite{}) }
 
 func (s *decodeSuite) TestTablePresence(c *tc.C) {
 	for _, value := range []string{"null", "[]"} {
-		controller, err := DecodeControllerDump([]byte("payload:\n  flag: " + value))
+		controller, err := DecodeControllerDump([]byte("payload:\n  controller_config: " + value))
 		c.Assert(err, tc.ErrorIsNil)
-		c.Check(controller.Present["flag"], tc.IsTrue)
+		c.Check(controller.Present["controller_config"], tc.IsTrue)
 		c.Check(controller.Present["user"], tc.IsFalse)
-		c.Check(controller.Flag, tc.HasLen, 0)
+		c.Check(controller.ControllerConfig, tc.HasLen, 0)
 		model, err := DecodeModelDump([]byte("payload:\n  sequence: " + value))
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(model.Present["sequence"], tc.IsTrue)
@@ -37,8 +37,8 @@ func (s *decodeSuite) TestInvalidDumps(c *tc.C) {
 		{"[", "decoding dump:.*"},
 		{"payload: {}", "decoding dump: empty payload"},
 		{"payload: {unknown_table: []}", `unknown recovery table "unknown_table"`},
-		{"payload: {flag: [{name: test, value: false, description: test, unknown_column: true}]}", `(?s)table "flag":.*field unknown_column not found.*`},
-		{"payload: {flag: [{name: test, value: [1, 2], description: test}]}", `(?s)table "flag":.*cannot unmarshal.*`},
+		{"payload: {controller_config: [{key: test, value: test, unknown_column: true}]}", `(?s)table "controller_config":.*field unknown_column not found.*`},
+		{"payload: {controller_config: [{key: test, value: [1, 2]}]}", `(?s)table "controller_config":.*cannot unmarshal.*`},
 		{"payload: {macaroon_root_key: [{id: key, created_at: 2026-01-01, expires_at: 2027-01-01, root_key: [256]}]}", `table "macaroon_root_key": row 0 column "root_key": byte sequence element 0 is not a byte \(int\)`},
 	} {
 		_, err := DecodeControllerDump([]byte(test.data))
@@ -47,19 +47,19 @@ func (s *decodeSuite) TestInvalidDumps(c *tc.C) {
 }
 
 func (s *decodeSuite) TestNullAndBooleanValues(c *tc.C) {
-	dump, err := DecodeControllerDump([]byte(`payload:
-  flag:
-    - {name: explicit-null, value: null, description: test}
-    - {name: explicit-false, value: false, description: test}
-    - {name: explicit-true, value: true, description: test}
+	dump, err := DecodeModelDump([]byte(`payload:
+  application_setting:
+    - {application_uuid: explicit-null, trust: null}
+    - {application_uuid: explicit-false, trust: false}
+    - {application_uuid: explicit-true, trust: true}
 `))
 	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(dump.Flag, tc.HasLen, 3)
-	c.Check(dump.Flag[0].Value, tc.IsNil)
-	c.Assert(dump.Flag[1].Value, tc.NotNil)
-	c.Check(*dump.Flag[1].Value, tc.IsFalse)
-	c.Assert(dump.Flag[2].Value, tc.NotNil)
-	c.Check(*dump.Flag[2].Value, tc.IsTrue)
+	c.Assert(dump.ApplicationSetting, tc.HasLen, 3)
+	c.Check(dump.ApplicationSetting[0].Trust, tc.IsNil)
+	c.Assert(dump.ApplicationSetting[1].Trust, tc.NotNil)
+	c.Check(*dump.ApplicationSetting[1].Trust, tc.IsFalse)
+	c.Assert(dump.ApplicationSetting[2].Trust, tc.NotNil)
+	c.Check(*dump.ApplicationSetting[2].Trust, tc.IsTrue)
 }
 
 func (s *decodeSuite) TestBinaryRepresentations(c *tc.C) {
@@ -88,11 +88,11 @@ func (s *decodeSuite) TestBinaryRepresentations(c *tc.C) {
 
 func (s *decodeSuite) TestMissingAndNullColumns(c *tc.C) {
 	for _, test := range []struct{ data, message string }{
-		{"{name: test, description: test}", `table "flag": row 0 is missing column "value"`},
-		{"{name: test, value: false}", `table "flag": row 0 is missing column "description"`},
-		{"{name: test, value: false, description: null}", `table "flag": row 0 column "description" cannot be null`},
+		{"{key: test}", `table "controller_config": row 0 is missing column "value"`},
+		{"{value: test}", `table "controller_config": row 0 is missing column "key"`},
+		{"{key: null, value: test}", `table "controller_config": row 0 column "key" cannot be null`},
 	} {
-		_, err := DecodeControllerDump([]byte("payload: {flag: [" + test.data + "]}"))
+		_, err := DecodeControllerDump([]byte("payload: {controller_config: [" + test.data + "]}"))
 		c.Check(err, tc.ErrorMatches, test.message)
 	}
 }
@@ -151,6 +151,11 @@ func (s *decodeSuite) TestExcludedTables(c *tc.C) {
   change_log_namespace: []
   change_log_edit_type: []
   object_store_placement: [{uuid: blob, node_id: source}]
+  flag: [{name: bootstrap}]
+  autocert_cache: []
+  object_store_backend: []
+  object_store_backend_s3_config: []
+  object_store_drain_info: []
 `))
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(dump.Present, tc.HasLen, 0)
@@ -162,6 +167,10 @@ func (s *decodeSuite) TestExcludedTables(c *tc.C) {
   change_log_edit_type: []
   object_store_placement: []
   log_transfer_progress: []
+  unit_agent_presence: [{unit_uuid: unit, last_seen: null}]
+  machine_agent_presence: []
+  k8s_pod_port: []
+  k8s_pod_status: []
 `))
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(model.Present, tc.HasLen, 0)

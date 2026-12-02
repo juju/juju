@@ -46,11 +46,8 @@ func decodeControllerDump(dump *dump) (*recovery.ControllerDump, error) {
 			}
 			out.AuthType = decoded
 		case "autocert_cache":
-			decoded, err := decodeRows[exporttypes.AutocertCache](rows)
-			if err != nil {
-				return nil, errors.Errorf("table %q: %w", table, err)
-			}
-			out.AutocertCache = decoded
+			// The replacement maintains its own certificate cache.
+			continue
 		case "autocert_cache_encoding":
 			decoded, err := decodeRows[exporttypes.AutocertCacheEncoding](rows)
 			if err != nil {
@@ -214,11 +211,8 @@ func decodeControllerDump(dump *dump) (*recovery.ControllerDump, error) {
 			}
 			out.ExternalModel = decoded
 		case "flag":
-			decoded, err := decodeRows[exporttypes.Flag](rows)
-			if err != nil {
-				return nil, errors.Errorf("table %q: %w", table, err)
-			}
-			out.Flag = decoded
+			// Keep replacement bootstrap progress.
+			continue
 		case "lease":
 			// Reacquire ownership on the replacement.
 			continue
@@ -376,17 +370,11 @@ func decodeControllerDump(dump *dump) (*recovery.ControllerDump, error) {
 			}
 			out.NamespaceList = decoded
 		case "object_store_backend":
-			decoded, err := decodeRows[exporttypes.ObjectStoreBackend](rows)
-			if err != nil {
-				return nil, errors.Errorf("table %q: %w", table, err)
-			}
-			out.ObjectStoreBackend = decoded
+			// Keep the replacement's file backend.
+			continue
 		case "object_store_backend_s3_config":
-			decoded, err := decodeRows[exporttypes.ObjectStoreBackendS3Config](rows)
-			if err != nil {
-				return nil, errors.Errorf("table %q: %w", table, err)
-			}
-			out.ObjectStoreBackendS3Config = decoded
+			// Keep the replacement's backend configuration.
+			continue
 		case "object_store_backend_type":
 			decoded, err := decodeRows[exporttypes.ObjectStoreBackendType](rows)
 			if err != nil {
@@ -394,11 +382,8 @@ func decodeControllerDump(dump *dump) (*recovery.ControllerDump, error) {
 			}
 			out.ObjectStoreBackendType = decoded
 		case "object_store_drain_info":
-			decoded, err := decodeRows[exporttypes.ObjectStoreDrainInfo](rows)
-			if err != nil {
-				return nil, errors.Errorf("table %q: %w", table, err)
-			}
-			out.ObjectStoreDrainInfo = decoded
+			// Do not restore source backend drain progress.
+			continue
 		case "object_store_drain_phase_type":
 			decoded, err := decodeRows[exporttypes.ObjectStoreDrainPhaseType](rows)
 			if err != nil {
@@ -418,7 +403,7 @@ func decodeControllerDump(dump *dump) (*recovery.ControllerDump, error) {
 			}
 			out.ObjectStoreMetadataPath = decoded
 		case "object_store_placement":
-			// Rebuild placements using the supplied target node.
+			// Record target placements after the blobs are restored.
 			continue
 		case "password_hash_algorithm":
 			decoded, err := decodeRows[exporttypes.PasswordHashAlgorithm](rows)
