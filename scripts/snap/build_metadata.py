@@ -31,6 +31,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 
 EDGE_OCI_NAMESPACE = (
     "us-central1-docker.pkg.dev/gothic-list-89514/juju-testing/juju"
@@ -77,13 +78,17 @@ def git_commit(project_dir, mode):
     try:
         return subprocess.check_output(
             ["git", "-C", project_dir, "rev-parse", "HEAD"],
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
             text=True,
         ).strip()
     except (OSError, subprocess.CalledProcessError) as e:
         if mode in ("edge", "release"):
+            detail = (getattr(e, "stderr", "") or "").strip()
+            msg = f"git rev-parse failed in {project_dir}: {e}"
+            if detail:
+                msg = f"{msg} ({detail})"
             raise SystemExit(
-                f"git rev-parse failed in {project_dir}: {e}"
+                msg
             ) from e
         return ""
 
@@ -94,13 +99,17 @@ def git_tree_state(project_dir, commit, mode):
     try:
         status = subprocess.check_output(
             ["git", "-C", project_dir, "status", "--porcelain"],
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
             text=True,
         )
     except (OSError, subprocess.CalledProcessError) as e:
         if mode in ("edge", "release"):
+            detail = (getattr(e, "stderr", "") or "").strip()
+            msg = f"git status failed in {project_dir}: {e}"
+            if detail:
+                msg = f"{msg} ({detail})"
             raise SystemExit(
-                f"git status failed in {project_dir}: {e}"
+                msg
             ) from e
         return "dirty"
     return "dirty" if status.strip() else "clean"
@@ -140,6 +149,11 @@ def metadata(project_dir):
     base = base_version(project_dir)
     if mode in ("edge", "release") and not commit:
         raise SystemExit(f"{mode} build requires a git checkout")
+    # Double check before slicing commit[:7] for edge versions.
+    if mode == "edge" and len(commit) < 7:
+        raise SystemExit(
+            f"edge build requires at least 7 commit characters, got {commit!r}"
+        )
     build = build_number(info, mode)
     if mode == "edge" and not build:
         raise SystemExit(
@@ -211,15 +225,29 @@ def main():
     else:
         values = metadata(args.project_dir)
         if args.output:
+            tmp_path = None
             try:
-                os.makedirs(
-                    os.path.dirname(os.path.abspath(args.output)),
-                    exist_ok=True,
-                )
-                with open(args.output, "w", encoding="utf-8") as f:
+                output_dir = os.path.dirname(os.path.abspath(args.output))
+                os.makedirs(output_dir, exist_ok=True)
+                with tempfile.NamedTemporaryFile(
+                    "w",
+                    dir=output_dir,
+                    prefix=".build-metadata.",
+                    suffix=".tmp",
+                    encoding="utf-8",
+                    delete=False,
+                ) as f:
+                    tmp_path = f.name
                     json.dump(values, f, sort_keys=True)
                     f.write("\n")
+                os.chmod(tmp_path, 0o644)
+                os.replace(tmp_path, args.output)
             except OSError as e:
+                if tmp_path is not None:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        pass
                 raise SystemExit(
                     f"cannot write build metadata to {args.output}: {e}"
                 ) from e

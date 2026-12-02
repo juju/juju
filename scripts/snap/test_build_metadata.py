@@ -95,6 +95,16 @@ class BuildNumberTest(unittest.TestCase):
 
 
 class ImageInfoTest(unittest.TestCase):
+    def test_unset_returns_empty_dict(self):
+        env = {k: v for k, v in os.environ.items() if k != "SNAPCRAFT_IMAGE_INFO"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(build_metadata.image_info(), {})
+
+    def test_valid_json_object(self):
+        payload = {"build_url": EDGE_URL, "build-request-id": "lp-42"}
+        with mock.patch.dict(os.environ, {"SNAPCRAFT_IMAGE_INFO": json.dumps(payload)}):
+            self.assertEqual(build_metadata.image_info(), payload)
+
     def test_invalid_json_fails(self):
         with mock.patch.dict(
             os.environ, {"SNAPCRAFT_IMAGE_INFO": "{"}
@@ -289,6 +299,38 @@ class MetadataFileTest(unittest.TestCase):
         ), contextlib.redirect_stdout(io.StringIO()):
             build_metadata.main()
         self.assertEqual(json.loads(self.path.read_text()), values)
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o644)
+        self.assertEqual(
+            list(self.path.parent.iterdir()), [self.path]
+        )
+
+    def test_default_json_stdout_format(self):
+        values = self._sample_values()
+        with mock.patch(
+            "sys.argv",
+            ["build_metadata.py", "--input", str(self.path)],
+        ), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.path.write_text(json.dumps(values))
+            build_metadata.main()
+        self.assertEqual(json.loads(out.getvalue()), values)
+
+    def test_output_replace_failure_cleans_up_temp_file(self):
+        self.path.write_text('{"existing": true}\n')
+        with mock.patch(
+            "sys.argv",
+            ["build_metadata.py", "--output", str(self.path)],
+        ), mock.patch.object(
+            build_metadata, "metadata", return_value=self._sample_values()
+        ), mock.patch.object(
+            build_metadata.os, "replace", side_effect=OSError("boom")
+        ), self.assertRaisesRegex(
+            SystemExit, "cannot write build metadata"
+        ):
+            build_metadata.main()
+        self.assertEqual(self.path.read_text(), '{"existing": true}\n')
+        self.assertEqual(
+            list(self.path.parent.iterdir()), [self.path]
+        )
 
     def _run_input(self, values):
         self.path.write_text(json.dumps(values))
@@ -311,6 +353,16 @@ class MetadataFileTest(unittest.TestCase):
     def test_input_non_object_fails(self):
         with self.assertRaisesRegex(SystemExit, "expected a JSON object"):
             self._run_input(["version", "grade"])
+
+    def test_input_invalid_json_fails(self):
+        self.path.write_text("{not-json")
+        with mock.patch(
+            "sys.argv",
+            ["build_metadata.py", "--input", str(self.path)],
+        ), contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(
+            SystemExit, "invalid build metadata file"
+        ):
+            build_metadata.main()
 
 
 class MetadataTest(unittest.TestCase):
@@ -371,6 +423,13 @@ class MetadataTest(unittest.TestCase):
             self._metadata(
                 {"build_url": EDGE_URL, "build-request-id": "lp-42"},
                 commit="",
+            )
+
+    def test_edge_requires_short_commit_length(self):
+        with self.assertRaisesRegex(SystemExit, "at least 7 commit characters"):
+            self._metadata(
+                {"build_url": EDGE_URL, "build-request-id": "lp-42"},
+                commit="abc",
             )
 
     def test_edge_requires_build_number(self):
