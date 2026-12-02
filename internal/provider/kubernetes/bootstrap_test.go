@@ -622,10 +622,8 @@ mkdir -p "${CREATE_ON_SLEEP%/*}"
 	c.Check(out, tc.Equals, "pebble\n")
 }
 
-// testRecoveryConfigSeed executes the generated controller-config-seed init
-// container script across initial recovery boot and post-import pod
-// recreation, verifying recovery/params is seeded once and never re-seeded
-// after controller-0/agent.conf exists and recovery/ is removed.
+// testRecoveryConfigSeed runs the generated init script through an interrupted
+// copy, a retry, and pod recreation after import.
 func testRecoveryConfigSeed(c *tc.C, seedScript string) {
 	dir := c.MkDir()
 	dataDir := filepath.Join(dir, "data")
@@ -634,35 +632,50 @@ func testRecoveryConfigSeed(c *tc.C, seedScript string) {
 	c.Assert(os.MkdirAll(seedDir, 0o700), tc.ErrorIsNil)
 	c.Assert(os.WriteFile(filepath.Join(seedDir, "controller-unit-agent.conf"), []byte("unit-conf"), 0o600), tc.ErrorIsNil)
 	c.Assert(os.WriteFile(filepath.Join(seedDir, "controller-agent.conf"), []byte("agent-conf"), 0o600), tc.ErrorIsNil)
-	c.Assert(os.WriteFile(filepath.Join(seedDir, "recovery-params"), []byte("archive-path: /var/lib/juju/recovery/archive.tar.gz\n"), 0o600), tc.ErrorIsNil)
 
-	runSeed := func() {
+	runSeed := func(prefix string) error {
 		script := strings.NewReplacer(
 			"/var/lib/juju-controller-bootstrap", seedDir,
 			"/var/lib/juju", dataDir,
 		).Replace(seedScript)
-		cmd := exec.CommandContext(c.Context(), "/bin/sh", "-c", script)
+		cmd := exec.CommandContext(c.Context(), "/bin/sh", "-c", prefix+script)
 		cmd.Env = append(cmd.Environ(), "JUJU_K8S_POD_NAME=controller-0")
 		out, err := cmd.CombinedOutput()
-		c.Assert(err, tc.ErrorIsNil, tc.Commentf("output: %s", out))
+		c.Logf("seed output: %s", out)
+		return err
 	}
 
-	// Initial recovery pod creation seeds recovery/params with mode 0600.
-	runSeed()
+	// Seed the templates first so the file size limit interrupts only the
+	// params copy. Ignore SIGXFSZ so the write fails without a core dump.
+	c.Assert(runSeed(""), tc.ErrorIsNil)
+	const params = "archive-path: /var/lib/juju/recovery/archive.tar.gz\n"
+	c.Assert(os.WriteFile(filepath.Join(seedDir, "recovery-params"), []byte(params), 0o644), tc.ErrorIsNil)
 	paramsPath := filepath.Join(dataDir, internalrecovery.ParamsFile)
+	c.Assert(runSeed("trap '' XFSZ; ulimit -f 0\n"), tc.NotNil)
+	_, err := os.Stat(paramsPath)
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
+
+	c.Assert(runSeed(""), tc.ErrorIsNil)
 	got, err := os.ReadFile(paramsPath)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(string(got), tc.Equals, "archive-path: /var/lib/juju/recovery/archive.tar.gz\n")
+	c.Check(string(got), tc.Equals, params)
 	info, err := os.Stat(paramsPath)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(info.Mode().Perm(), tc.Equals, os.FileMode(0o600))
+
+	// A retry also repairs a partial file left by the former direct copy.
+	c.Assert(os.WriteFile(paramsPath, []byte("archive-"), 0o600), tc.ErrorIsNil)
+	c.Assert(runSeed(""), tc.ErrorIsNil)
+	got, err = os.ReadFile(paramsPath)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(string(got), tc.Equals, params)
 
 	// After recovery creates controller-0/agent.conf and state import removes
 	// the recovery directory, pod recreation must not recreate recovery/params.
 	agentConf := filepath.Join(dataDir, "agents", "controller-0", "agent.conf")
 	c.Assert(os.WriteFile(agentConf, []byte("agent-conf"), 0o600), tc.ErrorIsNil)
 	c.Assert(os.RemoveAll(filepath.Join(dataDir, "recovery")), tc.ErrorIsNil)
-	runSeed()
+	c.Assert(runSeed(""), tc.ErrorIsNil)
 	_, statErr := os.Stat(paramsPath)
 	c.Check(statErr, tc.ErrorIs, os.ErrNotExist)
 }
@@ -1987,10 +2000,10 @@ if [ "${controller_id}" = "0" ]; then
         chmod 600 "${controller_template}"
     fi
     recovery_params="/var/lib/juju/recovery/params"
-    if [ -e "/var/lib/juju-controller-bootstrap/recovery-params" ] && [ ! -e "${controller_dir}/agent.conf" ] && [ ! -e "${recovery_params}" ]; then
+    if [ -e "/var/lib/juju-controller-bootstrap/recovery-params" ] && [ ! -e "${controller_dir}/agent.conf" ]; then
         mkdir -p "/var/lib/juju/recovery"
-        cp "/var/lib/juju-controller-bootstrap/recovery-params" "${recovery_params}"
-        chmod 600 "${recovery_params}"
+        install -m 600 "/var/lib/juju-controller-bootstrap/recovery-params" "${recovery_params}.tmp"
+        mv -f "${recovery_params}.tmp" "${recovery_params}"
     fi
 fi
 seed_nonce="/var/lib/juju-controller-bootstrap/controller-nonce-${controller_id}"
