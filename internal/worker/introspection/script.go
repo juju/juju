@@ -147,7 +147,11 @@ juju_heap_profile () {
 }
 
 juju_engine_report () {
-  juju_agent depengine
+  if test -n "$1"; then
+    juju_agent "depengine?timeout=$1"
+  else
+    juju_agent depengine
+  fi
 }
 
 juju_metrics () {
