@@ -71,6 +71,6 @@ See also: {ref}`Juju CLI | Remove an SSH key <remove-an-ssh-key>`, [Terraform Pr
 
 Removing a key withdraws its authorization for your user in the selected model without affecting other models where the same key is registered.
 
-You can match by exact SHA256 fingerprint, full public key, or comment. A shared comment matches every key of yours in that model with that comment; an unmatched identifier makes no changes and is not an error.
+Keys are matched by exact SHA256 fingerprint, full public key, or comment. A shared comment matches every key of the user in that model with that comment; an unmatched identifier makes no changes and is not an error.
 
 **Who can do this:** A {ref}`model admin <user-access-model-admin>` or a {ref}`controller superuser <user-access-controller-superuser>`.

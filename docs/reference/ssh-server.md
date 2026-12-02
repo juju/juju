@@ -56,7 +56,7 @@ Changing the SSH port or {ref}`ssh-max-concurrent-connections <controller-config
 (ssh-server-targets)=
 ## SSH server targets
 
-The server accepts a top-level machine or machine-backed unit on machine models, and a container in a unit on Kubernetes models. It refuses nested machine IDs (connect to the parent machine instead) and machine numbers in a Kubernetes model (use a unit target instead). With {ref}`juju ssh <command-juju-ssh>`, pass a unit name; the CLI selects the `charm` container unless you specify another with `--container`.
+The server accepts a top-level machine or machine-backed unit on machine models, and a container in a unit on Kubernetes models. It refuses nested machine IDs and machine numbers in a Kubernetes model. With {ref}`juju ssh <command-juju-ssh>`, a unit name targets the `charm` container unless another container is specified with `--container`.
 
 | Target | Where a shell or command runs | SFTP | Local TCP forwarding |
 |---|---|---|---|
