@@ -18,7 +18,7 @@ See also: {ref}`Juju CLI | Manage SSH keys <manage-ssh-keys>`, {ref}`Terraform P
 :alt: Two models with their registered public keys. Staging lists Alice's laptop key. Production lists Alice's laptop key and Ben's workstation key.
 ```
 
-In Juju, an **SSH key** is a [public key](https://www.rfc-editor.org/rfc/rfc4252#section-7) that Juju registers for a {ref}`user <user>` in a particular {ref}`model <model>`. For example, when you run {ref}`juju ssh <command-juju-ssh>` with its default settings, your client connects to the {ref}`controller's SSH server <ssh-server-connections>`. Before opening a session, the server checks both that {ref}`your key is registered in the destination model <ssh-key-authorization>` and that {ref}`your user has SSH access to that model <ssh-server-access>`.
+In Juju, an **SSH key** is a [public key](https://www.rfc-editor.org/rfc/rfc4252#section-7) that Juju registers for a {ref}`user <user>` in a particular {ref}`model <model>`. When a client connects to the {ref}`controller's SSH server <ssh-server-connections>`, the server checks both that {ref}`the key is registered in the destination model <ssh-key-authorization>` and that {ref}`the user has SSH access to that model <ssh-server-access>`.
 
 (ssh-key-authorization)=
 ## SSH key authorization
@@ -47,7 +47,7 @@ See also: {ref}`Juju CLI | Import SSH keys <import-an-ssh-key>`, [Terraform Prov
 
 Importing fetches public keys from a GitHub (`gh:<account>`) or Launchpad (`lp:<account>`) account into the selected model, skipping keys already registered for the target user and rejecting keys that use the reserved `juju-system-key` comment. Later changes on GitHub or Launchpad do not sync automatically.
 
-Each source is processed independently, so a failure on one does not undo keys imported from another. The {ref}`Juju CLI import command <import-an-ssh-key>` always imports for the Juju user `admin`; to authorize keys for another user, sign in as that user and {ref}`add the public key <add-an-ssh-key>`.
+Each source is processed independently, so a failure on one does not undo keys imported from another. An import targets the named Juju user (some clients fix the recipient to `admin`).
 
 **Who can do this:** A {ref}`model admin <user-access-model-admin>` or a {ref}`controller superuser <user-access-controller-superuser>`.
 
