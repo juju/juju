@@ -94,11 +94,15 @@ are not supported.
 
 ### Direct mode
 
-For an older controller without jump support (such as Juju 3), specify
-`--direct`; the client does not switch automatically. A machine copy then
-uses ordinary SSH, where `user@target:path` can select a different
-account. A Kubernetes copy uses the Kubernetes API. Neither direct route
-supports `--show-command`.
+Direct mode is how Juju SCP connected before 4.1, without the jump
+server. Specify `--direct` to use it. The client does not switch to
+it automatically, so give the flag yourself when connecting to an older
+controller without jump support, such as Juju 3.
+
+A machine copy in direct mode uses ordinary SSH, where
+`user@target:path` can select a different account. A Kubernetes
+copy uses the Kubernetes API. Neither direct route supports
+`--show-command`.
 
 On machine models, `--direct --proxy` copies through the controller
 machine's OpenSSH server (port 22 by default). If you omit `--proxy` in
