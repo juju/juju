@@ -74,7 +74,7 @@ func (s *starformSuite) TestNewStarformExecutorRejectsInvalidConfig(c *tc.C) {
 	c.Check(executor, tc.IsNil)
 }
 
-func (s *starformSuite) TestNewStarformExecutorRejectsUnsupportedObservedEvents(c *tc.C) {
+func (s *starformSuite) TestNewStarformExecutorRejectsUndeclaredObservedEvents(c *tc.C) {
 	config := validExecutorConfig()
 	config.Scriptlet.Sources = []domainunitless.ScriptSource{{
 		LoadPath: "hooks.star",

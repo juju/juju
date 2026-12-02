@@ -10,7 +10,6 @@ import (
 	"github.com/juju/tc"
 
 	coreerrors "github.com/juju/juju/core/errors"
-	domainunitless "github.com/juju/juju/domain/unitless"
 	"github.com/juju/juju/internal/testhelpers"
 	coretesting "github.com/juju/juju/internal/testing"
 )
@@ -37,10 +36,10 @@ func (s *environmentSuite) TestGlobalEnvContainsCommonBuiltins(c *tc.C) {
 	c.Check(slices.Contains(names, "set_status"), tc.IsTrue)
 }
 
-func (s *environmentSuite) TestGlobalEnvDeclaresEvents(c *tc.C) {
+func (s *environmentSuite) TestGlobalEnvSupportsDeclaredEvents(c *tc.C) {
 	// Events are declared by the packages that emit them.
 	err := globalEnv().CheckObservedEvents(
-		[]string{domainunitless.EventConfigChanged.String()})
+		[]string{"config_changed"})
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Undeclared events are not supported.

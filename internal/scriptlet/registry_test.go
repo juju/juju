@@ -23,7 +23,7 @@ func (s *scriptletSuite) TestRegisterEnv(c *tc.C) {
 	c.Check(names, tc.DeepEquals, []string{"set_status"})
 }
 
-func (s *scriptletSuite) TestRegistryApp(c *tc.C) {
+func (s *scriptletSuite) TestRegistryFreezesAfterApp(c *tc.C) {
 	registry := &EnvRegistry{}
 	registry.AddAppMethod(builtin)
 
@@ -55,7 +55,7 @@ var sameNameBuiltin = starlark.NewBuiltinWithSafety("builtin", starlark.NotSafe,
 	return starlark.None, nil
 })
 
-func (s *scriptletSuite) TestAddEvent(c *tc.C) {
+func (s *scriptletSuite) TestAddEventRegistersObservableEvent(c *tc.C) {
 	registry := &EnvRegistry{}
 	registry.AddEvent("config_changed")
 
@@ -64,7 +64,7 @@ func (s *scriptletSuite) TestAddEvent(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 }
 
-func (s *scriptletSuite) TestAddEventPanics(c *tc.C) {
+func (s *scriptletSuite) TestRegistryRejectsDuplicateEventNames(c *tc.C) {
 	// Additions are rejected once an app object has been exposed.
 	registry := &EnvRegistry{}
 	registry.App()
@@ -78,19 +78,25 @@ func (s *scriptletSuite) TestAddEventPanics(c *tc.C) {
 		"internal error: event 'config_changed' added twice")
 }
 
-func (s *scriptletSuite) TestCheckObservedEvents(c *tc.C) {
+func (s *scriptletSuite) TestCheckObservedEventsAcceptsDeclaredEvents(c *tc.C) {
 	registry := &EnvRegistry{}
 	registry.AddEvent("config_changed")
 
-	// No observed events is a subset of any supported set.
+	// No observed events is a subset of any declared set.
 	err := registry.CheckObservedEvents(nil)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Observed events must be declared in the registry.
 	err = registry.CheckObservedEvents([]string{"config_changed"})
 	c.Assert(err, tc.ErrorIsNil)
+}
 
-	err = registry.CheckObservedEvents([]string{"non_existent_event"})
+func (s *scriptletSuite) TestCheckObservedEventsRejectsUndeclaredEvents(c *tc.C) {
+	registry := &EnvRegistry{}
+	registry.AddEvent("config_changed")
+
+	// Undeclared events are not supported.
+	err := registry.CheckObservedEvents([]string{"non_existent_event"})
 	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
 	c.Check(err, tc.ErrorMatches, `event "non_existent_event" not supported`)
 
