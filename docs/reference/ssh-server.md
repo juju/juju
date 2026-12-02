@@ -104,7 +104,7 @@ See also: {ref}`Juju CLI | Access a machine via SSH <access-a-machine-with-the-j
 :alt: In order, the controller requests a tunnel, the machine agent connects back to that controller and connects to its local SSH daemon, and the controller logs in to the daemon over the tunnel. The agent and daemon are on the same machine.
 ```
 
-For a machine or machine-backed unit, the controller asks the machine agent to open a reverse tunnel back to that controller node and logs in to the machine's SSH daemon as `ubuntu`, regardless of the user's Juju account. A missing, dead or unassigned unit cannot start a machine session.
+For a machine or machine-backed unit, the controller asks the machine agent to open a reverse tunnel back to that controller node and logs in to the machine's SSH daemon as `ubuntu`, regardless of the user's Juju account.
 
 The machine agent must be running and able to reach the controller node, and the machine's SSH daemon must have host keys the agent can report. If the agent cannot start, use a {ref}`recovery route independent of the agent <recover-access-to-a-machine>`.
 
@@ -117,9 +117,9 @@ The machine agent must be running and able to reach the controller node, and the
 See also: {ref}`Juju CLI | Open a shell in a workload container <debug-a-k8s-charm-with-a-workload>`
 ```
 
-For a Kubernetes unit, the controller asks the Kubernetes API to run the command in the selected container. The unit must exist and have a running pod; the container must be running and provide `sh` (no SSH daemon is needed).
+For a Kubernetes unit, the controller asks the Kubernetes API to run the command in the selected container. The container must be running and provide `sh` (no SSH daemon is needed).
 
-If the client sends no command, the server requests `/bin/sh` (see {ref}`juju ssh <command-juju-ssh>` for the Juju CLI default). When a command exits, the server returns its exit status.
+If no command is given, the server starts `/bin/sh` unless the client requests another shell, such as {ref}`juju ssh <command-juju-ssh>`'s default Bash login shell.
 
 (ssh-server-file-transfer)=
 ## SSH server file transfer
@@ -133,4 +133,4 @@ For a machine or a machine-backed unit, the SSH server forwards SFTP requests to
 (ssh-server-port-forwarding)=
 ## SSH server port forwarding
 
-For a machine or a machine-backed unit, local TCP forwarding carries a connection from the client through the session. The **machine** opens the connection to the requested host and port, so the destination must be reachable from that machine. The controller's SSH server does not support local forwarding for Kubernetes targets; choosing another container does not enable it.
+For a machine or a machine-backed unit, local TCP forwarding carries a connection from the client through the session. The **machine** opens the connection to the requested host and port, so the destination must be reachable from that machine. Local forwarding is not supported for Kubernetes targets.

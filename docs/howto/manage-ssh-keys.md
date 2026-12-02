@@ -11,7 +11,7 @@ myst:
 See also: {ref}`ssh-key`
 ```
 
-Use the {ref}`Juju CLI <juju-cli>` to manage {ref}`SSH public keys <ssh-key>` in a {ref}`model <model>`.
+This document shows how to manage the {ref}`SSH public keys <ssh-key>` used to access machines and units in a {ref}`model <model>` with the {ref}`Juju CLI <juju-cli>`.
 
 (add-an-ssh-key)=
 ## Add an SSH key
@@ -20,14 +20,13 @@ Use the {ref}`Juju CLI <juju-cli>` to manage {ref}`SSH public keys <ssh-key>` in
 See also: {ref}`adding-an-ssh-key`
 ```
 
-Sign in as the Juju user who will use the key. Pass the contents of that user's public `.pub` file, not the private key. For example, to register your Ed25519 key in `production` and check the result:
+To add a public SSH key to a model, sign in as the Juju user who will use the key and run `juju add-ssh-key` with the contents of the `.pub` file (not the private key):
 
 ```text
-juju add-ssh-key -m production "$(cat ~/.ssh/id_ed25519.pub)"
-juju ssh-keys -m production
+juju add-ssh-key "$(cat ~/.ssh/id_ed25519.pub)"
 ```
 
-Compare the listed fingerprint with `ssh-keygen -lf ~/.ssh/id_ed25519.pub`. If it isn't listed, check the error from `add-ssh-key` before trying to connect.
+Pass `-m <model>` to target a model other than the current one. You can confirm the registered fingerprint with `juju ssh-keys`.
 
 ```{ibnote}
 See more: {ref}`command-juju-add-ssh-key`
@@ -40,12 +39,14 @@ See more: {ref}`command-juju-add-ssh-key`
 See also: {ref}`importing-ssh-keys`
 ```
 
-`juju import-ssh-key` imports into the Juju account named `admin`, **not** the account named on GitHub or Launchpad. If you want the key for a different Juju user, sign in as that user and {ref}`add the matching public key <add-an-ssh-key>` instead.
-
-To import for `admin`, sign in as `admin`. Set `GITHUB_USER` to the GitHub account whose keys you intend to authorize, then specify the destination model:
+To import public SSH keys from GitHub (`gh:`) or Launchpad (`lp:`) into a model, use `juju import-ssh-key`:
 
 ```text
-juju import-ssh-key -m production "gh:${GITHUB_USER:?set GITHUB_USER first}"
+juju import-ssh-key gh:phamilton
+```
+
+```{note}
+`juju import-ssh-key` always adds the keys to the Juju user named `admin`, regardless of the GitHub or Launchpad username. To authorize a key for another Juju user, sign in as that user and {ref}`add the public key <add-an-ssh-key>` instead.
 ```
 
 ```{ibnote}
@@ -59,13 +60,13 @@ See more: {ref}`command-juju-import-ssh-key`
 See also: {ref}`listing-ssh-keys`
 ```
 
-To see your key fingerprints in the current model, run:
+To list your SSH key fingerprints in the current model, run:
 
 ```text
 juju ssh-keys
 ```
 
-To inspect the full public keys in the `production` model:
+Pass `--full` to show the full public keys, or `-m <model>` to list keys in another model:
 
 ```text
 juju ssh-keys -m production --full
@@ -82,10 +83,10 @@ See more: {ref}`command-juju-ssh-keys`
 See also: {ref}`ssh-server-access`
 ```
 
-Before connecting, {ref}`register your public key <add-an-ssh-key>` for your Juju user in the destination model if it isn't registered there already. Select its matching **private** key with `--ssh-key`. For example, to open a shell on unit `mysql/0` in `production`:
+To connect to a machine or unit using a specific private key, pass it with `--ssh-key` (its matching public key must already be {ref}`added to the model <add-an-ssh-key>`):
 
 ```text
-juju ssh -m production --ssh-key ~/.ssh/id_ed25519 mysql/0
+juju ssh --ssh-key ~/.ssh/id_ed25519 mysql/0
 ```
 
 ```{ibnote}
@@ -95,18 +96,18 @@ See more: {ref}`command-juju-ssh`
 ````{dropdown} Example: Use a FIDO/U2F security key (e.g. YubiKey)
 :color: success
 
-If you installed Juju as a snap, connect the device interface before using the security key:
+If you installed Juju as a snap, connect the `u2f-devices` interface first (it is not auto-connected):
 
 ```text
 sudo snap connect juju:u2f-devices
 ```
 
-Generate a device-backed key, add its public key to the destination model, and select its private key for the connection:
+Generate a device-backed key, add its public key to the model, and pass the private key with `--ssh-key`:
 
 ```text
 ssh-keygen -t ed25519-sk -f ~/.ssh/id_ed25519_sk
-juju add-ssh-key -m production "$(cat ~/.ssh/id_ed25519_sk.pub)"
-juju ssh -m production --ssh-key ~/.ssh/id_ed25519_sk mysql/0
+juju add-ssh-key "$(cat ~/.ssh/id_ed25519_sk.pub)"
+juju ssh --ssh-key ~/.ssh/id_ed25519_sk mysql/0
 ```
 ````
 
@@ -117,19 +118,14 @@ juju ssh -m production --ssh-key ~/.ssh/id_ed25519_sk mysql/0
 See also: {ref}`removing-an-ssh-key`
 ```
 
-To remove your laptop key from `production`, first compare the fingerprint of its public key file with your registered fingerprints **in that model**:
+To remove an SSH key from a model, list your keys with `juju ssh-keys` to find the key's `SHA256:` fingerprint, then pass it to `juju remove-ssh-key`:
 
 ```text
-ssh-keygen -lf ~/.ssh/id_ed25519.pub
 juju ssh-keys -m production
+juju remove-ssh-key -m production SHA256:<fingerprint>
 ```
 
-If there is no exact match, stop. Otherwise set `FINGERPRINT` to the matching `SHA256:...` value. Remove it and check that it no longer appears in the same model:
-
-```text
-juju remove-ssh-key -m production "${FINGERPRINT:?set FINGERPRINT first}"
-juju ssh-keys -m production
-```
+You can also match by full public key or key comment, though matching a comment removes every key of yours in that model that shares the comment.
 
 ```{ibnote}
 See more: {ref}`command-juju-remove-ssh-key`
