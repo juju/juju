@@ -1755,10 +1755,10 @@ if [ "${controller_id}" = "0" ]; then
         chmod 600 "${controller_template}"
     fi
     recovery_params="%s/%s"
-    if [ -e "%s/recovery-params" ] && [ ! -e "${controller_dir}/%s" ] && [ ! -e "${recovery_params}" ]; then
+    if [ -e "%s/recovery-params" ] && [ ! -e "${controller_dir}/%s" ]; then
         mkdir -p "%s"
-        cp "%s/recovery-params" "${recovery_params}"
-        chmod 600 "${recovery_params}"
+        install -m 600 "%s/recovery-params" "${recovery_params}.tmp"
+        mv -f "${recovery_params}.tmp" "${recovery_params}"
     fi
 fi
 seed_nonce="%s-${controller_id}"
