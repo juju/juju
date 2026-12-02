@@ -23,7 +23,7 @@ See also: {ref}`Juju CLI | Access a machine via SSH <access-a-machine-with-the-j
 :alt: Inside the controller's SSH server, the jump server presents the controller host key and forwards the client's inner SSH stream to the virtual host, which presents the target host key. Only one tunnel crosses from the client to the controller.
 ```
 
-In Juju, the **SSH server** is the part of the {ref}`controller <controller>` that lets a client reach a {ref}`machine <machine>` or {ref}`unit <unit>` without a network route from the client to the workload. By default, when you run {ref}`juju ssh <command-juju-ssh>`, your client {ref}`connects to this server first <ssh-server-connections>`. To connect this way, you need a {ref}`public key registered for your Juju user in the destination model <ssh-key-authorization>` and {ref}`either admin access to that model or superuser access to the controller <ssh-server-access>`. The {ref}`target <ssh-server-targets>` determines where the command runs and whether the session supports SFTP or local port forwarding.
+In Juju, the **SSH server** is the part of the {ref}`controller <controller>` that lets a client reach a {ref}`machine <machine>` or {ref}`unit <unit>` without a network route from the client to the workload. By default, SSH clients {ref}`connect to this server first <ssh-server-connections>`. Opening a session requires a {ref}`public key registered for the Juju user in the destination model <ssh-key-authorization>` and {ref}`either admin access to that model or superuser access to the controller <ssh-server-access>`. The {ref}`target <ssh-server-targets>` determines where the command runs and whether the session supports SFTP or local port forwarding.
 
 (ssh-proxy-architecture)=
 (juju-ssh-proxy-architecture)=
@@ -34,7 +34,7 @@ In Juju, the **SSH server** is the part of the {ref}`controller <controller>` th
 See also: {ref}`Juju CLI | Use SSH and file copy when upgrading from 3.6 to 4.1 <juju-ssh-and-juju-scp-go-through-the-controller-by-default>`
 ```
 
-By default, {ref}`juju ssh <command-juju-ssh>` and {ref}`juju scp <command-juju-scp>` connect first to the controller's **jump server** (authenticating as a Juju user) and, through that tunnel, open a second SSH connection to the **virtual host** for the chosen target on the controller. Neither connection opens a shell on the controller itself.
+An SSH client connects first to the controller's **jump server** (authenticating as a Juju user) and, through that tunnel, opens a second SSH connection to the **virtual host** for the chosen target on the controller. Neither connection opens a shell on the controller itself.
 
 External API clients (such as JAAS) can instead relay SSH through the controller API using an API token with {ref}`admin access to the destination model <user-access-model-admin>`, bypassing jump-server SSH key login.
 
@@ -46,7 +46,7 @@ External API clients (such as JAAS) can instead relay SSH through the controller
 
 To connect to the jump server, a client must reach a controller node on its SSH port (TCP 17022 by default, set at bootstrap with {ref}`ssh-server-port <controller-config-ssh-server-port>` or updated by the controller charm).
 
-Reaching the listener does not establish that a session can start. A machine target also requires the machine agent to open a {ref}`reverse tunnel <ssh-server-machine-sessions>` back to the controller; a Kubernetes target requires the {ref}`Kubernetes API and a running container <ssh-server-kubernetes-sessions>`. If the machine agent cannot run, use {ref}`agent-independent recovery <recover-access-to-a-machine>`.
+Reaching the listener does not establish that a session can start. A machine target also requires the machine agent to open a {ref}`reverse tunnel <ssh-server-machine-sessions>` back to the controller; a Kubernetes target requires the {ref}`Kubernetes API and a running container <ssh-server-kubernetes-sessions>`. If the machine agent cannot run, recovery requires a route independent of the agent.
 
 Changing the SSH port or {ref}`ssh-max-concurrent-connections <controller-config-ssh-max-concurrent-connections>` restarts the listener. When the jump listener on a node reaches `ssh-max-concurrent-connections`, it refuses new connections until an existing one closes.
 
@@ -56,24 +56,28 @@ Changing the SSH port or {ref}`ssh-max-concurrent-connections <controller-config
 (ssh-server-targets)=
 ## SSH server targets
 
-The server accepts a top-level machine or machine-backed unit on machine models, and a container in a unit on Kubernetes models. It refuses nested machine IDs and machine numbers in a Kubernetes model. With {ref}`juju ssh <command-juju-ssh>`, a unit name targets the `charm` container unless another container is specified with `--container`.
+The server accepts a top-level machine or machine-backed unit on machine models, and a container in a unit on Kubernetes models. It refuses nested machine IDs and machine numbers in a Kubernetes model.
 
 | Target | Where a shell or command runs | SFTP | Local TCP forwarding |
 |---|---|---|---|
 | Top-level machine, or a unit assigned to a machine | On the {ref}`machine <ssh-server-machine-sessions>` | {ref}`Supported <ssh-server-file-transfer>` | {ref}`Supported <ssh-server-port-forwarding>` |
 | Container in a unit in a Kubernetes model | In that {ref}`container in the unit's pod <ssh-server-kubernetes-sessions>` | {ref}`Not supported <ssh-server-file-transfer>` | {ref}`Not supported <ssh-server-port-forwarding>` |
 
-OpenSSH clients connecting directly to the jump server address targets by a `juju.local` virtual hostname (printed by `juju ssh --show-command`).
+Clients connecting to the jump server address targets by a `juju.local` virtual hostname returned by the controller API.
 
 (ssh-server-host-keys)=
 ## SSH server host keys
+
+```{ibnote}
+See also: {ref}`OpenSSH | Verify SSH host fingerprints <verify-ssh-host-fingerprints>`
+```
 
 A jump-server session involves two host keys:
 
 - **Controller host key:** presented by the jump server and shared across that controller's nodes. After a model moves to another controller, verify this hop against the destination controller.
 - **Virtual host key:** presented by the virtual host for the target. A machine and its units share one virtual key, distinct from the machine's own SSH daemon key; on Kubernetes, containers in the same unit share one virtual key.
 
-By default, {ref}`juju ssh <command-juju-ssh>` verifies both keys against the controller API. When using OpenSSH directly, {ref}`compare each fingerprint <verify-ssh-host-fingerprints>` with `juju ssh --print-keys <target>` before trusting the endpoint.
+Both public host keys are published through the controller API so a client can verify each hop's fingerprint before trusting the endpoint.
 
 (authentication-and-authorization)=
 (juju-ssh-proxy-authentication)=
@@ -94,7 +98,7 @@ The jump server authenticates your Juju user with an SSH public key and verifies
 ## SSH server machine sessions
 
 ```{ibnote}
-See also: {ref}`Juju CLI | Access a machine via SSH <access-a-machine-with-the-juju-cli>`, {ref}`OpenSSH | Access a machine via SSH <verify-ssh-host-fingerprints>`
+See also: {ref}`Juju CLI | Access a machine via SSH <access-a-machine-with-the-juju-cli>`, {ref}`OpenSSH | Access a machine via SSH <verify-ssh-host-fingerprints>`, {ref}`Juju CLI | Recover access to a machine <recover-access-to-a-machine>`
 ```
 
 ```{ggarch}
@@ -106,7 +110,7 @@ See also: {ref}`Juju CLI | Access a machine via SSH <access-a-machine-with-the-j
 
 For a machine or machine-backed unit, the controller asks the machine agent to open a reverse tunnel back to that controller node and logs in to the machine's SSH daemon as `ubuntu`, regardless of the user's Juju account.
 
-The machine agent must be running and able to reach the controller node, and the machine's SSH daemon must have host keys the agent can report. If the agent cannot start, use a {ref}`recovery route independent of the agent <recover-access-to-a-machine>`.
+The machine agent must be running and able to reach the controller node, and the machine's SSH daemon must have host keys the agent can report. If the agent cannot start, access requires a recovery route independent of the agent.
 
 (kubernetes)=
 (ssh-server-kubernetes-destinations)=
@@ -119,7 +123,7 @@ See also: {ref}`Juju CLI | Open a shell in a workload container <debug-a-k8s-cha
 
 For a Kubernetes unit, the controller asks the Kubernetes API to run the command in the selected container. The container must be running and provide `sh` (no SSH daemon is needed).
 
-If no command is given, the server starts `/bin/sh` unless the client requests another shell, such as {ref}`juju ssh <command-juju-ssh>`'s default Bash login shell.
+If no command is given, the server starts `/bin/sh` unless the client requests another shell.
 
 (ssh-server-file-transfer)=
 ## SSH server file transfer
@@ -128,7 +132,7 @@ If no command is given, the server starts `/bin/sh` unless the client requests a
 See also: {ref}`Juju CLI | Copy files securely between machines <copy-files-between-machines>`
 ```
 
-For a machine or a machine-backed unit, the SSH server forwards SFTP requests to the SFTP subsystem on the machine. It does not support SFTP for Kubernetes targets; use {ref}`juju scp <command-juju-scp>` to copy between your computer and a container instead.
+For a machine or a machine-backed unit, the SSH server forwards SFTP requests to the SFTP subsystem on the machine. It does not support SFTP for Kubernetes targets; clients must copy files over container command execution instead.
 
 (ssh-server-port-forwarding)=
 ## SSH server port forwarding
