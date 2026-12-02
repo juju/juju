@@ -33,7 +33,23 @@ run_ssh_proxy_cross_controller() (
 	# must resolve the model on the controller named in -m.
 	bootstrap_alt_controller "${other_controller}"
 	controller_created=true
+
+	# `juju ssh --proxy` logs in twice: first to the controller hosting
+	# ${target_model}, then to its machine 0. Since 4.0 no longer adds
+	# the client key to new models automatically, authorise it on both
+	# hops, otherwise the test fails on authentication and says nothing
+	# about the proxy command.
+	authorize_ssh_key "${target_model%%:*}:controller"
+	authorize_ssh_key "${target_model}"
+
 	juju switch "${other_controller}"
+
+	# The machine agent applies the key asynchronously: retry the proxied
+	# login until machine 0 accepts it.
+	if ! wait_for_or_fail "juju ssh --proxy -m ${target_model} 0 true" 60; then
+		echo "Client key not accepted on ${target_model} machine 0" >&2
+		return 1
+	fi
 	output="$(juju ssh --proxy -m "${target_model}" 0 echo proxy-ok)"
 	check_contains "${output}" "proxy-ok"
 )
@@ -51,4 +67,20 @@ test_ssh_proxy_cross_controller() {
 
 		run "run_ssh_proxy_cross_controller"
 	)
+}
+
+# authorize_ssh_key adds the Juju client SSH key to the given model and
+# fails the test if the key is not actually listed there. add-model does
+# not run the harness hook which normally does this, and a missing key
+# would otherwise surface as an SSH error rather than a setup problem.
+#
+# usage: authorize_ssh_key <controller>:<model>
+authorize_ssh_key() {
+	local model="$1" key_file fingerprint
+
+	key_file="${JUJU_DATA:-${HOME}/.local/share/juju}/ssh/juju_id_ed25519.pub"
+	fingerprint=$(ssh-keygen -lf "${key_file}" | cut -f 2 -d ' ')
+
+	add_client_ssh_key_to_juju_model "${model}"
+	check_contains "$(juju ssh-keys -m "${model}")" "${fingerprint}"
 }
