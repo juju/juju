@@ -134,6 +134,10 @@ Each model selects one backend. With the default selection, `auto`, a machine mo
 (secret-backend-encryption-at-rest)=
 ## Secret backends and encryption at rest
 
+```{ibnote}
+See also: {ref}`Juju CLI | Check which backend holds a revision <check-secret-backend-movement>`
+```
+
 ```{warning}
 Whether a revision's value is encrypted at rest depends on the store that holds it. Base64 is an encoding, not encryption. TLS protects the connection to a backend, not the stored value.
 
@@ -142,16 +146,16 @@ Whether a revision's value is encrypted at rest depends on the store that holds 
 - **Vault:** Juju writes the value to Vault's key/value store. [Vault encrypts it](https://developer.hashicorp.com/vault/docs/internals/architecture) before writing it to persistent storage.
 ```
 
-If the model's selection is `auto`, see {ref}`secret-backend-active`. If the selection has changed, {ref}`check the revision's recorded backend <check-secret-backend-movement>` and see {ref}`what happens to the previous copy <secret-backend-movement>`.
+When the model's selection is `auto`, the {ref}`active backend <secret-backend-active>` depends on the model type. After a selection change, each revision keeps its {ref}`recorded backend <secret-revision-backend>` ({ref}`secret-backend-movement`).
 
 (secret-backend-register)=
 ## Registering a secret backend
 
 ```{ibnote}
-See also: {ref}`Juju CLI | Add a secret backend <add-a-secret-backend>`, [Terraform Provider for Juju | Add a secret backend](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-secret-backends/#add-a-secret-backend)
+See also: {ref}`Juju CLI | Add a secret backend <add-a-secret-backend>`, {ref}`Juju CLI | Migrate a model <migrate-a-model>`, [Terraform Provider for Juju | Add a secret backend](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-secret-backends/#add-a-secret-backend)
 ```
 
-The controller validates the provider settings and checks the proposed store before recording the registration. The registration name must be unique on the controller and not {ref}`reserved <secret-backend-configuration-options>`. Unless the client supplies an ID, the controller allocates a UUID. Reusing a mutable registration's ID can update its name and rotation interval instead of creating a second backend; it does not change its type. {ref}`Preparing a model migration <migrate-a-model>` does not normally require copying an ID.
+The controller validates the provider settings and checks the proposed store before recording the registration. The registration name must be unique on the controller and not {ref}`reserved <secret-backend-configuration-options>`. Unless the client supplies an ID, the controller allocates a UUID. Reusing a mutable registration's ID can update its name and rotation interval instead of creating a second backend; it does not change its type. Preparing a model migration does not normally require copying an ID.
 
 **Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
 

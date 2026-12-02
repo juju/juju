@@ -77,7 +77,11 @@ To find out whether the value is encrypted where it is stored, see {ref}`secret-
 (secret-revision-backend)=
 ### Revision backend
 
-The `backend` field of a revision identifies its recorded location, not the model's current selection. `internal` means Juju holds the value; `<model>-local` identifies the model's built-in Kubernetes store. A named external backend appears under its registration name. If Juju can no longer resolve the registration, the field is `<unknown>`. A model reader can {ref}`inspect revision locations <check-secret-backend-movement>` without revealing any values. This metadata does not test whether a remote copy still exists.
+```{ibnote}
+See also: {ref}`Juju CLI | Check which backend holds a revision <check-secret-backend-movement>`
+```
+
+The `backend` field of a revision identifies its recorded location, not the model's current selection. `internal` means Juju holds the value; `<model>-local` identifies the model's built-in Kubernetes store. A named external backend appears under its registration name. If Juju can no longer resolve the registration, the field is `<unknown>`. A model reader can inspect revision locations without revealing any values. This metadata does not test whether a remote copy still exists.
 
 ## Permissions around secrets
 
