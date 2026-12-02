@@ -18,7 +18,7 @@ See also: {ref}`Juju CLI | Manage users <manage-users>`; {ref}`Terraform Provide
 :alt: A client contains a saved account that refers to a user inside a controller.
 ```
 
-In Juju, a **user** is an identity a {ref}`controller <controller>` recognizes, separate from the account a {ref}`client <client>` saves locally to sign that identity in. Signing out discards only the saved account; the controller still recognizes the user until {ref}`removal <removing-a-user>`, which is permanent.
+In Juju, a **user** is an identity a {ref}`controller <controller>` recognizes. Separately, the account saved on a {ref}`client <client>` identifies which user it {ref}`signs in <command-juju-login>` as on that controller. {ref}`Signing out <command-juju-logout>` removes only that saved account; the controller still recognizes the user until {ref}`removal <removing-a-user>`, which is permanent.
 
 (user-names)=
 ## User names
@@ -147,7 +147,7 @@ The user may {ref}`change other users' access to this offer <changing-access-to-
 See also: {ref}`Juju CLI | Add a user <add-a-user>`; [Terraform Provider for Juju | Add a user](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-users/#add-a-user)
 ```
 
-Adding a local user creates a controller account with {ref}`controller login access <user-access-controller-login>`, under a valid local {ref}`username <user-names>` (not an external username) that must not already belong to an active or disabled user on the controller. The administrator sets this account's password directly or leaves it to the new user, in which case the controller returns an activation key for an invitation; neither form grants access to a model.
+Adding a local user registers it on the controller with {ref}`controller login access <user-access-controller-login>`, under a valid local {ref}`username <user-names>` (not an external username) that must not already belong to an active or disabled user on the controller. The administrator sets this user's password directly or leaves it to the new user, in which case the controller returns an activation key for an invitation; neither form grants access to a model.
 
 **Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
 
@@ -220,7 +220,7 @@ Resetting a local user's password discards the current password and replaces any
 See also: {ref}`Juju CLI | Disable a user <disable-a-user>`; {ref}`Juju CLI | Re-enable a user <re-enable-a-user>`
 ```
 
-Disabling an existing user stops new sign-ins to this controller, including those using an unexpired login token, without closing connections already open. The controller preserves the account and its grants (omitting them from active grant listings while disabled); re-enabling the user allows sign-in again with the grants that remain, whereas a removed account cannot be re-enabled. Disabling a user is subject to the {ref}`model administrator requirement <keeping-an-active-model-administrator>`.
+Disabling an existing user stops new sign-ins to this controller, including those using an unexpired login token, without closing connections already open. The controller preserves the user and its grants (omitting them from active grant listings while disabled); re-enabling the user allows sign-in again with the grants that remain, whereas a removed user cannot be re-enabled. Disabling a user is subject to the {ref}`model administrator requirement <keeping-an-active-model-administrator>`.
 
 **Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
 
@@ -231,6 +231,6 @@ Disabling an existing user stops new sign-ins to this controller, including thos
 See also: {ref}`Juju CLI | Remove a user <remove-a-user>`; [Terraform Provider for Juju | Remove a user](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-users/#remove-a-user)
 ```
 
-Removal permanently retires an existing user's identity on this controller, subject to the {ref}`model administrator requirement <keeping-an-active-model-administrator>`. The built-in controller owner `admin` cannot be removed. The controller clears the user's sign-in material, direct grants and registered {ref}`SSH keys <ssh-key>`, including their model associations. Removal neither revokes cloud credentials nor switches models to replacements; any credential handover must happen before removing the account. Adding the same username later creates a new identity without the old grants or keys.
+Removal permanently retires an existing user's identity on this controller, subject to the {ref}`model administrator requirement <keeping-an-active-model-administrator>`. The built-in controller owner `admin` cannot be removed. The controller clears the user's sign-in material, direct grants and registered {ref}`SSH keys <ssh-key>`, including their model associations. Removal neither revokes cloud credentials nor switches models to replacements; any credential handover must happen before removing the user. Adding the same username later creates a new identity without the old grants or keys.
 
 **Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
