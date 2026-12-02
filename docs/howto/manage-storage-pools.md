@@ -87,23 +87,18 @@ See more: {ref}`command-juju-model-config`, {ref}`model-config-storage-default-b
 See also: {ref}`Updating a storage pool <updating-a-storage-pool>`
 ```
 
-To update a storage pool:
+To update a storage pool, first check its current attributes with `storage-pools --name <name>`, then run `update-storage-pool` with the pool's name and every attribute it should have after the update. Before changing the provider, check that the pool is not {ref}`in use <storage-pools-in-use>` -- a provider change on an in-use pool fails -- then add `type=<provider>`.
 
-1. Check the pool's current attributes with `storage-pools --name <name>`. For example, to check the pool named `workload-storage`:
+```{warning}
+Omitting an attribute clears it -- even when you give only `type=<provider>` to change the provider. List every attribute you want to keep.
+```
 
-   ```text
-   juju storage-pools --name workload-storage
-   ```
+For example, the EBS pool named `scratch-storage` currently uses `volume-type=io1` for provisioned IOPS. To raise its `iops` without losing that, repeat `volume-type`:
 
-2. Run `update-storage-pool` with the pool's name and every attribute the pool should have after the update. To change the provider, first check that the pool is not {ref}`in use <storage-pools-in-use>`, since a provider change on an in-use pool fails, then add `type=<provider>` -- for example, to switch the pool named `scratch-storage` to EBS and set its attributes:
-
-   ```{warning}
-   Omitting an attribute clears it -- even when you give only `type=<provider>` to change the provider. List every attribute you want to keep.
-   ```
-
-   ```text
-   juju update-storage-pool scratch-storage type=ebs volume-type=gp3
-   ```
+```text
+juju storage-pools --name scratch-storage
+juju update-storage-pool scratch-storage volume-type=io1 iops=5000
+```
 
 ```{ibnote}
 See more: {ref}`command-juju-update-storage-pool`
