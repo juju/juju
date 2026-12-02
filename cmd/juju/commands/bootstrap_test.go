@@ -524,6 +524,29 @@ var bootstrapTests = []bootstrapTest{{
 	err:  `--agent-version and --build-snap can't be used together`,
 }}
 
+// TestValidateControllerServiceArgs pins the Kubernetes-only guard for the
+// controller service configuration: Kubernetes controllers accept the
+// service type, external name and external IPs, non-Kubernetes controllers
+// reject them, and an empty configuration is valid everywhere.
+func (s *BootstrapSuite) TestValidateControllerServiceArgs(c *tc.C) {
+	cfg, err := bootstrap.NewConfig(map[string]any{
+		"controller-service-type":  "loadbalancer",
+		"controller-external-name": "controller.example.com",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	c.Check(validateControllerServiceArgs(true, cfg), tc.ErrorIsNil)
+
+	err = validateControllerServiceArgs(false, cfg)
+	c.Check(err, tc.ErrorMatches,
+		`"controller-service-type", "controller-external-name" and "controller-external-ips"\nare only allowed for kubernetes controllers`)
+
+	empty, err := bootstrap.NewConfig(nil)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(validateControllerServiceArgs(true, empty), tc.ErrorIsNil)
+	c.Check(validateControllerServiceArgs(false, empty), tc.ErrorIsNil)
+}
+
 func (s *BootstrapSuite) TestRunCloudNameUnknown(c *tc.C) {
 	_, err := cmdtesting.RunCommand(c, s.newBootstrapCommand(), "unknown", "my-controller")
 	c.Check(err, tc.ErrorMatches, `unknown cloud "unknown", please try "juju update-public-clouds"`)
