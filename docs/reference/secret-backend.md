@@ -30,7 +30,7 @@ Each registration has an ID and a name unique to its controller. A model selects
 (secret-backend-vault-settings)=
 ### Vault secret backend settings
 
-Juju checks that Vault is reachable, initialized and unsealed, and that it can read key status. An endpoint is the only mandatory schema field; the credentials still need to authorize the operations Juju performs. Choose an HTTPS endpoint and trust settings appropriate for the deployment; follow [Vault's production deployment guidance](https://developer.hashicorp.com/vault/docs/concepts/production-hardening) when provisioning the store.
+Juju checks that Vault is reachable, initialized and unsealed, and that it can read key status. An endpoint is the only mandatory schema field; the credentials still need to authorize the operations Juju performs. An HTTPS endpoint with trust settings matching [Vault's production deployment guidance](https://developer.hashicorp.com/vault/docs/concepts/production-hardening) is expected; Juju does not provision or harden the store itself.
 
 | Setting | Meaning |
 | --- | --- |
@@ -56,9 +56,9 @@ For a named Kubernetes backend, Juju checks API discovery, the existing namespac
 | `token` | Bearer token for the API. |
 | `username`, `password` | Credentials for an API that accepts username/password authentication. |
 | `service-account` | Existing account for token refresh. Required when supplying a refresh interval, including zero on update. |
-| `skip-tls-verify` | Disables server certificate verification. Do not use this as a substitute for configuring trust in production. |
+| `skip-tls-verify` | Disables server certificate verification; not a substitute for configuring trust in production. |
 
-Grant the credentials used above no more than they need. Beyond reading and writing secret values directly, Juju creates and later removes a dedicated `ServiceAccount`, `Role` and `RoleBinding` for every unit or model that reads or writes a secret through this backend, named from an internal token ID Juju generates. Kubernetes RBAC cannot restrict `create`, `list` or `delete` to names chosen later, so grant the resource types instead, scoped to this one namespace. This also applies when the backend authenticates with a static `token` instead of `service-account`: the per-accessor service accounts and tokens are Juju-internal and are created either way. A `ClusterRole` bound by a namespaced `RoleBinding` keeps everything but the one-off namespace check out of cluster scope:
+The credentials used above need no more than that access. Beyond reading and writing secret values directly, Juju creates and later removes a dedicated `ServiceAccount`, `Role` and `RoleBinding` for every unit or model that reads or writes a secret through this backend, named from an internal token ID Juju generates. Kubernetes RBAC cannot restrict `create`, `list` or `delete` to names chosen later, so the resource types themselves need those verbs, scoped to this one namespace. This also applies when the backend authenticates with a static `token` instead of `service-account`: the per-accessor service accounts and tokens are Juju-internal and are created either way. A `ClusterRole` bound by a namespaced `RoleBinding` keeps everything but the one-off namespace check out of cluster scope:
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -101,7 +101,7 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
 ```
 
-A backend registered for the **controller model** also manages access across every model's namespace on the same cluster, not just this one. Add these rules to the same `ClusterRole` and bind it cluster-wide with a `ClusterRoleBinding` instead of the `RoleBinding` above:
+A backend registered for the **controller model** also manages access across every model's namespace on the same cluster, not just this one, which needs these same rules on a cluster-wide `ClusterRole` bound by a `ClusterRoleBinding` instead of the namespaced `RoleBinding` above:
 
 ```yaml
   - apiGroups: [""]
@@ -115,7 +115,7 @@ A backend registered for the **controller model** also manages access across eve
     verbs: ["create", "list", "delete"]
 ```
 
-Create the token to register as `token`, or to pass directly if the backend is configured with a bearer token instead of a service account. Either way the token authenticates as the `juju-backend-sa` service account the `RoleBinding` above is bound to:
+The token registered as `token`, or passed directly if the backend is configured with a bearer token instead of a service account, authenticates as the `juju-backend-sa` service account the `RoleBinding` above is bound to:
 
 ```text
 kubectl create token juju-backend-sa --namespace my-secrets-namespace --duration 1h

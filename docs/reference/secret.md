@@ -49,7 +49,7 @@ In short, the same secret may end up being associated with multiple identifiers.
 (secret-uri)=
 ### Secret URI
 
-In both {ref}`user secrets <user-secret>` and {ref}`charm secrets <charm-secret>`, a secret URI is automatically assigned by Juju when the secret is added, either by a user through `juju add-secret` (or its equivalent in other Juju clients) or by a charm via `secret-add`. The URI is returned to the caller so they can then use it in subsequent actions (for example, a charm might grant permission to that secret using the URI and then put the URI in relation data).
+In both {ref}`user secrets <user-secret>` and {ref}`charm secrets <charm-secret>`, a secret URI is automatically assigned by Juju when the secret is added, either by a user through a Juju client or by a charm via `secret-add`. The URI is returned to the caller so they can then use it in subsequent actions (for example, a charm might grant permission to that secret using the URI and then put the URI in relation data).
 
 (secret-name)=
 ### Secret name
@@ -127,12 +127,12 @@ Charms that create secrets should _always_ handle the `secret-remove` event. Tha
 
 A user secret's lifecycle consists of:
 
-1. **Create**: A model admin creates the secret: `juju add-secret <name> <key>=<value>`.
-2. **Grant**: The admin grants access to an application: `juju grant-secret <name> <app-name>` — this does **not** fire a hook on the observing charm.
-3. **Configure**: The admin sets the application's configuration option to the secret URI: `juju config <app-name> <option>=<secret-uri>` — this triggers a `config-changed` hook on the observing charm.
-4. **Update**: The admin updates the secret content: `juju update-secret <name> <key>=<new-value>` — this triggers `secret-changed` on all observing units.
+1. **Create**: A model admin creates the secret.
+2. **Grant**: The admin grants access to an application — this does **not** fire a hook on the observing charm.
+3. **Configure**: The admin sets the application's configuration option to the secret URI — this triggers a `config-changed` hook on the observing charm.
+4. **Update**: The admin updates the secret content — this triggers `secret-changed` on all observing units.
 
 The **only hook** a user-secret observer receives is `secret-changed`. There is no `secret-rotate`, `secret-expired`, or `secret-remove` lifecycle for user secrets.
 
-> See also: {ref}`hook-secret-changed`, {ref}`manage-secrets`
+> See also: {ref}`hook-secret-changed`, {ref}`manage-secrets`, {ref}`Juju CLI | add-secret <command-juju-add-secret>`, {ref}`Juju CLI | grant-secret <command-juju-grant-secret>`, {ref}`Juju CLI | config <command-juju-config>`, {ref}`Juju CLI | update-secret <command-juju-update-secret>`
 
