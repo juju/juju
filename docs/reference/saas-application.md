@@ -40,7 +40,7 @@ A SAAS application's status tells the consuming model how the offered applicatio
 
 The SAAS application can also report `error` instead of the offered application's status. If the consuming model's controller cannot connect to the offering model's controller, the message starts with `cannot connect to external controller`. If the offering controller no longer accepts the consuming model's permission to use the offer, the message is the offering controller's refusal.
 
-Model status lists each SAAS application with its status, its message and its offer's URL. A SAAS application never reports that its offer is gone: when the offer goes away, the consuming model's controller {ref}`removes the SAAS application <removing-a-saas-application>`.
+Model status lists each SAAS application with its status, store and offer's URL; its message is available only with `--format yaml` or `--format json`, not in the default table. A SAAS application never reports that its offer is gone: when the offer goes away, the consuming model's controller {ref}`removes the SAAS application <removing-a-saas-application>`.
 
 (removing-a-saas-application)=
 ## Removing a SAAS application

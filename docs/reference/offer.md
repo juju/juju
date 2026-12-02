@@ -74,11 +74,11 @@ An offer cannot be updated. If the offering model already has an offer with the 
 See also: {ref}`Juju CLI | View an offer’s details <view-an-offers-details>`, [Terraform Provider for Juju | Look up an offer by URL](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-offers/#reference-an-externally-managed-offer)
 ```
 
-Viewing an offer by its exact {ref}`URL <offer-urls>` (without an endpoint) returns its description, offered endpoints and the access entries visible to the caller. Each endpoint has a name, interface and role. A user with at least model `read` on the offering model can view the offer without a grant on the offer itself. The {ref}`visibility rules <offer-access>` also determine whether the offer is visible and whose access entries the caller sees.
+Viewing an offer by its exact {ref}`URL <offer-urls>` (without an endpoint) returns its description, offered endpoints and the access entries visible to the caller. Each endpoint has a name, interface and role. A user with at least model `read` on the offering model can view the offer without a grant on the offer itself; without model access, at least offer `read` on this specific offer is required instead. The {ref}`visibility rules <offer-access>` also determine whether the offer is visible and whose access entries the caller sees.
 
 The offering controller returns the offer's own description if it has one. Otherwise it returns the description from the offered application's charm metadata.
 
-**Who can do this:** Any user who can log in to the offering controller.
+**Who can do this:** A user with at least model `read` on the offering model, or at least offer `read` on this offer without model access.
 
 (changing-access-to-an-offer)=
 ### Changing access to an offer
