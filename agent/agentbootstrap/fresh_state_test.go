@@ -31,6 +31,13 @@ import (
 	jujutesting "github.com/juju/juju/internal/testing"
 )
 
+const (
+	testControllerServiceType  = "external"
+	testControllerExternalName = "controller.example.com"
+)
+
+var testControllerExternalIPs = []string{"1.2.3.4", "5.6.7.8"}
+
 type freshStateSuite struct {
 	schematesting.ControllerModelSuite
 }
@@ -40,7 +47,7 @@ func TestFreshStateSuite(t *testing.T) {
 }
 
 func (s *freshStateSuite) TestPreparationDoesNotChangeConfigOrState(c *tc.C) {
-	b, cfg := s.newBootstrap(c, "lxd")
+	b, cfg := s.newBootstrap(c, "lxd", false)
 	before, err := cfg.Render()
 	c.Assert(err, tc.ErrorIsNil)
 	info, ok := cfg.ControllerAgentInfo()
@@ -63,17 +70,27 @@ func (s *freshStateSuite) TestPreparationDoesNotChangeConfigOrState(c *tc.C) {
 }
 
 func (s *freshStateSuite) TestFreshIAASState(c *tc.C) {
-	s.assertFreshState(c, "lxd", coremodel.IAAS)
+	s.assertFreshState(c, "lxd", coremodel.IAAS, false)
 }
 
 func (s *freshStateSuite) TestFreshK8sState(c *tc.C) {
-	s.assertFreshState(c, cloud.CloudTypeKubernetes, coremodel.CAAS)
+	s.assertFreshState(c, cloud.CloudTypeKubernetes, coremodel.CAAS, true)
 }
 
-func (s *freshStateSuite) assertFreshState(
-	c *tc.C, cloudType string, modelType coremodel.ModelType,
-) {
-	b, cfg := s.newBootstrap(c, cloudType)
+// TestFreshK8sStateDefaults checks that a Kubernetes controller bootstrapped
+// without the service configuration still records its row, with the empty
+// values that mean the provider default service spec.
+func (s *freshStateSuite) TestFreshK8sStateDefaults(c *tc.C) {
+	s.assertFreshState(c, cloud.CloudTypeKubernetes, coremodel.CAAS, false)
+}
+
+// assertFreshState runs a fresh state preparation for a controller of the
+// given cloud and model type and checks the resulting controller database.
+// serviceConfig selects whether the Kubernetes controller Service bootstrap
+// configuration carries test values or is left empty for the provider
+// default.
+func (s *freshStateSuite) assertFreshState(c *tc.C, cloudType string, modelType coremodel.ModelType, serviceConfig bool) {
+	b, cfg := s.newBootstrap(c, cloudType, serviceConfig)
 	info, ok := cfg.ControllerAgentInfo()
 	c.Assert(ok, tc.IsTrue)
 	b.bootstrapDqlite = func(ctx context.Context, _ database.BootstrapNodeManager, _ string, modelUUID coremodel.UUID, _ corelogger.Logger, ops ...database.BootstrapOpt) error {
@@ -99,6 +116,33 @@ func (s *freshStateSuite) assertFreshState(
 		c.Check(gotControllerUUID, tc.Equals, jujutesting.ControllerTag.Id())
 		c.Check(gotType, tc.Equals, modelType.String())
 		c.Check(isController, tc.IsTrue)
+
+		switch modelType {
+		case coremodel.CAAS:
+			var gotServiceControllerUUID, gotServiceType, gotServiceName, gotServiceIPs string
+			err = s.DB().QueryRow(`
+SELECT controller_uuid, service_type, external_name, external_ips
+FROM controller_k8s_service`).Scan(
+				&gotServiceControllerUUID, &gotServiceType, &gotServiceName, &gotServiceIPs,
+			)
+			c.Assert(err, tc.ErrorIsNil)
+			c.Check(gotServiceControllerUUID, tc.Equals, jujutesting.ControllerTag.Id())
+			if serviceConfig {
+				c.Check(gotServiceType, tc.Equals, testControllerServiceType)
+				c.Check(gotServiceName, tc.Equals, testControllerExternalName)
+				c.Check(gotServiceIPs, tc.Equals, "1.2.3.4,5.6.7.8")
+			} else {
+				// Empty values mean the provider default service spec.
+				c.Check(gotServiceType, tc.Equals, "")
+				c.Check(gotServiceName, tc.Equals, "")
+				c.Check(gotServiceIPs, tc.Equals, "")
+			}
+		default:
+			var count int
+			err = s.DB().QueryRow("SELECT COUNT(*) FROM controller_k8s_service").Scan(&count)
+			c.Assert(err, tc.ErrorIsNil)
+			c.Check(count, tc.Equals, 0)
+		}
 		return nil
 	}
 
@@ -127,11 +171,15 @@ WHERE u.name = 'admin'`).Scan(&hash, &salt)
 	c.Check(hash, tc.Equals, expectedHash)
 	apiInfo, ok := cfg.APIInfo()
 	c.Assert(ok, tc.IsTrue)
+	// Initialise never rotates the agent password: the Kubernetes pod
+	// machine agent's credential is the pre-rendered controller-node
+	// password from runtime.conf, and the IAAS snap path must not
+	// desynchronise runtime.conf from agent.conf.
 	c.Check(apiInfo.Password, tc.Equals, "agent-before")
 }
 
 func (s *freshStateSuite) TestDatabaseFailureDoesNotChangeAgentConfig(c *tc.C) {
-	b, cfg := s.newBootstrap(c, "lxd")
+	b, cfg := s.newBootstrap(c, "lxd", false)
 	before, err := cfg.Render()
 	c.Assert(err, tc.ErrorIsNil)
 	expected := errors.New("database failed")
@@ -146,7 +194,7 @@ func (s *freshStateSuite) TestDatabaseFailureDoesNotChangeAgentConfig(c *tc.C) {
 }
 
 func (s *freshStateSuite) TestUnsupportedVersionDoesNotOpenDatabases(c *tc.C) {
-	b, cfg := s.newBootstrap(c, "lxd")
+	b, cfg := s.newBootstrap(c, "lxd", false)
 	before, err := cfg.Render()
 	c.Assert(err, tc.ErrorIsNil)
 	b.stateInitialisationParams.AgentVersion = jujuversion.Current
@@ -158,7 +206,7 @@ func (s *freshStateSuite) TestUnsupportedVersionDoesNotOpenDatabases(c *tc.C) {
 	c.Check(after, tc.DeepEquals, before)
 }
 
-func (s *freshStateSuite) newBootstrap(c *tc.C, cloudType string) (*AgentBootstrap, agent.ConfigSetterWriter) {
+func (s *freshStateSuite) newBootstrap(c *tc.C, cloudType string, serviceConfig bool) (*AgentBootstrap, agent.ConfigSetterWriter) {
 	modelUUID := tc.Must0(c, coremodel.NewUUID)
 	tag := names.Tag(names.NewMachineTag(agent.BootstrapControllerId))
 	if cloudType == cloud.CloudTypeKubernetes {
@@ -181,18 +229,24 @@ func (s *freshStateSuite) newBootstrap(c *tc.C, cloudType string) (*AgentBootstr
 	cfg.SetPassword("agent-before")
 	hostKey, err := pkissh.NewMarshalledED25519()
 	c.Assert(err, tc.ErrorIsNil)
+	stateParams := instancecfg.StateInitializationParams{
+		ControllerConfig: jujutesting.FakeControllerConfig(),
+		ControllerModelConfig: jujutesting.CustomModelConfig(c, jujutesting.Attrs{
+			"name": "controller", "uuid": modelUUID.String(), "type": cloudType,
+			"agent-version": jujuversion.Current.String(),
+		}),
+		ControllerCloud:  cloud.Cloud{Name: "test-cloud", Type: cloudType, AuthTypes: cloud.AuthTypes{cloud.EmptyAuthType}},
+		SSHServerHostKey: string(hostKey),
+	}
+	if serviceConfig {
+		stateParams.ControllerServiceType = testControllerServiceType
+		stateParams.ControllerExternalName = testControllerExternalName
+		stateParams.ControllerExternalIPs = append([]string(nil), testControllerExternalIPs...)
+	}
 	b, err := NewAgentBootstrap(AgentBootstrapArgs{
 		AdminUser: names.NewLocalUserTag("admin"), AgentConfig: cfg,
-		BootstrapEnviron: stubBootstrapEnviron{},
-		StateInitialisationParams: instancecfg.StateInitializationParams{
-			ControllerConfig: jujutesting.FakeControllerConfig(),
-			ControllerModelConfig: jujutesting.CustomModelConfig(c, jujutesting.Attrs{
-				"name": "controller", "uuid": modelUUID.String(), "type": cloudType,
-				"agent-version": jujuversion.Current.String(),
-			}),
-			ControllerCloud:  cloud.Cloud{Name: "test-cloud", Type: cloudType, AuthTypes: cloud.AuthTypes{cloud.EmptyAuthType}},
-			SSHServerHostKey: string(hostKey),
-		},
+		BootstrapEnviron:          stubBootstrapEnviron{},
+		StateInitialisationParams: stateParams,
 		BootstrapDqlite: func(context.Context, database.BootstrapNodeManager, string, coremodel.UUID, corelogger.Logger, ...database.BootstrapOpt) error {
 			c.Fatal("unexpected database initialisation")
 			return nil

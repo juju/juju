@@ -51,6 +51,7 @@ import (
 	"github.com/juju/juju/environs/config"
 	envtesting "github.com/juju/juju/environs/testing"
 	"github.com/juju/juju/internal/cloudconfig"
+	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	"github.com/juju/juju/internal/cloudconfig/podcfg"
 	"github.com/juju/juju/internal/controllerruntimeconfig"
 	"github.com/juju/juju/internal/docker"
@@ -410,6 +411,46 @@ func (s *bootstrapSuite) TestControllerSpecWaitsForLocalControllerCharm(c *tc.C)
 	c.Check(startup, tc.Not(tc.Contains), "test -e $JUJU_CONTROLLER_DIR/agents/controller-0/agent.conf ||")
 	c.Check(startup, tc.Contains, "test -e $JUJU_CONTROLLER_DIR/system-identity")
 	c.Check(startup, tc.Not(tc.Contains), "agents/controller-")
+}
+
+// TestBootstrapParamsControllerService checks that the Kubernetes controller
+// Service bootstrap configuration is carried in the bootstrap-params content
+// the agent reads.
+func (s *bootstrapSuite) TestBootstrapParamsControllerService(c *tc.C) {
+	s.pcfg.Bootstrap.ControllerServiceType = "external"
+	s.pcfg.Bootstrap.ControllerExternalName = "controller.example.com"
+	s.pcfg.Bootstrap.ControllerExternalIPs = []string{"1.2.3.4", "5.6.7.8"}
+
+	paramsData, err := s.pcfg.Bootstrap.StateInitializationParams.Marshal()
+	c.Assert(err, tc.ErrorIsNil)
+	var params instancecfg.StateInitializationParams
+	c.Assert(params.Unmarshal(paramsData), tc.ErrorIsNil)
+	c.Check(params.ControllerServiceType, tc.Equals, "external")
+	c.Check(params.ControllerExternalName, tc.Equals, "controller.example.com")
+	c.Check(params.ControllerExternalIPs, tc.DeepEquals, []string{"1.2.3.4", "5.6.7.8"})
+}
+
+// TestCreateControllerServiceRecoveryMode checks that the controller Service
+// created for a replacement controller keeps the exposure recovered from the
+// archive: recovery mode does not alter the service spec.
+func (s *bootstrapSuite) TestCreateControllerServiceRecoveryMode(c *tc.C) {
+	s.pcfg.Bootstrap.RecoveryMode = true
+	s.pcfg.Bootstrap.ControllerServiceType = "external"
+	s.pcfg.Bootstrap.ControllerExternalName = "controller.example.com"
+	s.pcfg.Bootstrap.ControllerExternalIPs = []string{"1.2.3.4", "5.6.7.8"}
+
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, nil)
+
+	err := s.controllerStackerGetter().CreateControllerService(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+
+	svc, err := s.mockServices.Get(c.Context(), "juju-controller-test-service", v1.GetOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(svc.Spec.Type, tc.Equals, core.ServiceTypeExternalName)
+	c.Check(svc.Spec.ExternalName, tc.Equals, "controller.example.com")
+	c.Check(svc.Spec.ExternalIPs, tc.DeepEquals, []string{"1.2.3.4", "5.6.7.8"})
+	c.Check(svc.Spec.LoadBalancerIP, tc.Equals, "")
 }
 
 func (s *bootstrapSuite) TestIsLocalControllerCharmPath(c *tc.C) {
