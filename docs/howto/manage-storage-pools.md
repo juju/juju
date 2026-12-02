@@ -107,7 +107,7 @@ To update a storage pool:
 2. Run `update-storage-pool` with the pool's name and every attribute the pool should have after the update. To change the provider, add `type=<provider>`; first check that the pool is not {ref}`in use <storage-pools-in-use>`, since a provider change on an in-use pool fails.
 
    ```{warning}
-   Any attribute you omit is cleared, not kept -- including when you give only `type=<provider>` to change the provider.
+   Omitting an attribute clears it -- even when you give only `type=<provider>` to change the provider. List every attribute you want to keep.
    ```
 
    For example, to change the provider of the pool named `scratch-storage` to EBS and set its attributes:
