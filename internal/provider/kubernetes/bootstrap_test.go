@@ -989,95 +989,40 @@ func (s *bootstrapSuite) TestUploadRecoveryArchiveVerifiesPrefixedDigestAndRetri
 	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
 	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
 
-	const digest = "a93ed2e75c922864dddbce6857353e4394ec60fd50c6a0cb1f2f131f0a10f449"
-	s.pcfg.Bootstrap.RecoveryArchivePath = "/tmp/backup.tar.gz"
-	s.pcfg.Bootstrap.RecoveryArchiveSHA256 = "sha256-" + digest
+	payload := []byte("complete archive")
+	s.setRecoveryArchive(c, payload)
+	s.pcfg.DataDir = c.MkDir()
+	source := s.pcfg.Bootstrap.RecoveryArchivePath
+	c.Assert(os.WriteFile(source, []byte("short archive"), 0600), tc.ErrorIsNil)
 
 	stack := s.controllerStackerGetter()
-	goodStdout := map[string]string{
-		"sha256sum": digest + "  /var/lib/juju/recovery/archive.tar.gz.partial\n",
-	}
-	badStdout := map[string]string{
-		"sha256sum": "0000000000000000000000000000000000000000000000000000000000000000  /var/lib/juju/recovery/archive.tar.gz.partial\n",
-	}
-
-	execClient := &localControllerCharmExec{stdoutByCmd: goodStdout}
-	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
-		return execClient, nil
-	})
-
-	assertCopyParams := func(exec *localControllerCharmExec) {
-		c.Assert(exec.copyParams, tc.HasLen, 1)
-		c.Check(exec.copyParams[0].Src.Path, tc.Equals, "/tmp/backup.tar.gz")
-		c.Check(exec.copyParams[0].Dest.Path, tc.Equals, "/var/lib/juju/recovery/archive.tar.gz.partial")
-		c.Check(exec.copyParams[0].Dest.PodName, tc.Equals, s.pcfg.GetPodName())
-		c.Check(exec.copyParams[0].Dest.ContainerName, tc.Equals, "api-server")
-	}
-
-	err := stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName())
-	c.Assert(err, tc.ErrorIsNil)
-	assertCopyParams(execClient)
-	c.Check(execClient.execCommands, tc.DeepEquals, [][]string{
-		{"mkdir", "-p", "/var/lib/juju/recovery"},
-		{"sha256sum", "/var/lib/juju/recovery/archive.tar.gz.partial"},
-		{"chmod", "0600", "/var/lib/juju/recovery/archive.tar.gz.partial"},
-		{"mv", "-f", "/var/lib/juju/recovery/archive.tar.gz.partial", "/var/lib/juju/recovery/archive.tar.gz"},
-	})
-
-	badExec := &localControllerCharmExec{stdoutByCmd: badStdout}
-	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
-		return badExec, nil
-	})
-	err = stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName())
-	c.Check(err, tc.ErrorMatches, "recovery archive checksum does not match the archive assertion")
-	assertCopyParams(badExec)
-	c.Check(badExec.execCommands, tc.DeepEquals, [][]string{
-		{"mkdir", "-p", "/var/lib/juju/recovery"},
-		{"sha256sum", "/var/lib/juju/recovery/archive.tar.gz.partial"},
-	})
-
 	attempts := 0
-	var firstAttempt *localControllerCharmExec
-	var secondAttempt *localControllerCharmExec
 	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
 		attempts++
-		if attempts == 1 {
-			firstAttempt = &localControllerCharmExec{stdoutByCmd: badStdout}
-			return firstAttempt, nil
-		}
-		secondAttempt = &localControllerCharmExec{stdoutByCmd: goodStdout}
-		return secondAttempt, nil
+		return &hostExec{}, nil
 	})
 
-	errChan := make(chan error, 1)
+	err := stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName())
+	c.Assert(err, tc.ErrorMatches, "recovery archive checksum does not match the archive assertion: exit status 1")
+	attempts = 0
+	done := make(chan error, 1)
 	go func() {
-		errChan <- stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName())
+		done <- stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName())
 	}()
-
-	err = s.clock.WaitAdvance(time.Second, coretesting.ShortWait, 1)
+	// The first attempt has rejected the bytes and is waiting to retry.
+	c.Assert(s.clock.WaitAdvance(0, coretesting.LongWait, 1), tc.ErrorIsNil)
+	installed := filepath.Join(s.pcfg.DataDir, internalrecovery.ArchiveFile)
+	entries, err := os.ReadDir(filepath.Dir(installed))
 	c.Assert(err, tc.ErrorIsNil)
+	c.Check(entries, tc.HasLen, 0)
+	c.Assert(os.WriteFile(source, payload, 0600), tc.ErrorIsNil)
+	s.clock.Advance(time.Second)
 
-	select {
-	case err := <-errChan:
-		c.Assert(err, tc.ErrorIsNil)
-	case <-c.Context().Done():
-		c.Fatal(c.Context().Err())
-	}
+	c.Assert(<-done, tc.ErrorIsNil)
 	c.Check(attempts, tc.Equals, 2)
-	c.Assert(firstAttempt, tc.NotNil)
-	assertCopyParams(firstAttempt)
-	c.Check(firstAttempt.execCommands, tc.DeepEquals, [][]string{
-		{"mkdir", "-p", "/var/lib/juju/recovery"},
-		{"sha256sum", "/var/lib/juju/recovery/archive.tar.gz.partial"},
-	})
-	c.Assert(secondAttempt, tc.NotNil)
-	assertCopyParams(secondAttempt)
-	c.Check(secondAttempt.execCommands, tc.DeepEquals, [][]string{
-		{"mkdir", "-p", "/var/lib/juju/recovery"},
-		{"sha256sum", "/var/lib/juju/recovery/archive.tar.gz.partial"},
-		{"chmod", "0600", "/var/lib/juju/recovery/archive.tar.gz.partial"},
-		{"mv", "-f", "/var/lib/juju/recovery/archive.tar.gz.partial", "/var/lib/juju/recovery/archive.tar.gz"},
-	})
+	got, err := os.ReadFile(installed)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, payload)
 }
 
 func (s *bootstrapSuite) TestUploadRecoveryArchiveSkipsEmptyPath(c *tc.C) {
@@ -1102,16 +1047,10 @@ func (s *bootstrapSuite) TestUploadRecoveryArchiveFailurePaths(c *tc.C) {
 	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
 	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
 
-	const digest = "a93ed2e75c922864dddbce6857353e4394ec60fd50c6a0cb1f2f131f0a10f449"
-	s.pcfg.Bootstrap.RecoveryArchivePath = "/tmp/backup.tar.gz"
-	s.pcfg.Bootstrap.RecoveryArchiveSHA256 = "sha256-" + digest
-	goodStdout := map[string]string{
-		"sha256sum": digest + "  /var/lib/juju/recovery/archive.tar.gz.partial\n",
-	}
-
+	s.setRecoveryArchive(c, []byte("candidate archive"))
+	s.pcfg.DataDir = c.MkDir()
 	stack := s.controllerStackerGetter()
 
-	// A NotValid error from the exec client factory fails without retry.
 	attempts := 0
 	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
 		attempts++
@@ -1121,70 +1060,32 @@ func (s *bootstrapSuite) TestUploadRecoveryArchiveFailurePaths(c *tc.C) {
 	c.Assert(err, tc.ErrorIs, errors.NotValid)
 	c.Check(attempts, tc.Equals, 1)
 
-	for _, tcFailure := range []struct {
-		name      string
-		exec      *localControllerCharmExec
-		errMatch  string
-		wantExecs int
-		wantCopy  int
-	}{{
-		name: "mkdir error",
-		exec: &localControllerCharmExec{
-			execErrAt: 1,
-			execErr:   errors.Errorf("mkdir failed"),
-			stderr:    "permission denied\n",
-		},
-		errMatch:  "creating recovery archive directory: permission denied: mkdir failed",
-		wantExecs: 1,
-		wantCopy:  0,
-	}, {
-		name:      "copy error",
-		exec:      &localControllerCharmExec{copyErr: errors.Errorf("copy failed")},
-		errMatch:  "copying recovery archive: copy failed",
-		wantExecs: 1,
-		wantCopy:  1,
-	}, {
-		name: "sha256sum error",
-		exec: &localControllerCharmExec{
-			execErrAt: 2,
-			execErr:   errors.Errorf("sha256sum failed"),
-			stderr:    "io error\n",
-		},
-		errMatch:  "checksumming recovery archive: io error: sha256sum failed",
-		wantExecs: 2,
-		wantCopy:  1,
-	}, {
-		name: "chmod error",
-		exec: &localControllerCharmExec{
-			execErrAt:   3,
-			execErr:     errors.Errorf("chmod failed"),
-			stderr:      "read-only filesystem\n",
-			stdoutByCmd: goodStdout,
-		},
-		errMatch:  "setting recovery archive permissions: read-only filesystem: chmod failed",
-		wantExecs: 3,
-		wantCopy:  1,
-	}, {
-		name: "mv error",
-		exec: &localControllerCharmExec{
-			execErrAt:   4,
-			execErr:     errors.Errorf("mv failed"),
-			stderr:      "no space left on device\n",
-			stdoutByCmd: goodStdout,
-		},
-		errMatch:  "installing recovery archive: no space left on device: mv failed",
-		wantExecs: 4,
-		wantCopy:  1,
-	}} {
-		c.Logf("case: %s", tcFailure.name)
+	installed := filepath.Join(s.pcfg.DataDir, internalrecovery.ArchiveFile)
+	dir := filepath.Dir(installed)
+	c.Assert(os.MkdirAll(dir, 0700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(installed, []byte("previous archive"), 0600), tc.ErrorIsNil)
+	for _, command := range []string{"mkdir", "mktemp", "cat", "sha256sum", "mv"} {
+		binDir := c.MkDir()
+		// When cat fails, some of the stream has already reached the file.
+		script := "#!/bin/sh\nprintf partial\necho '" + command + " failed' >&2\nexit 23\n"
+		c.Assert(os.WriteFile(filepath.Join(binDir, command), []byte(script), 0700), tc.ErrorIsNil)
 		stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
-			return tcFailure.exec, nil
+			return &hostExec{binDir: binDir}, nil
 		})
 		err := stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName())
-		c.Check(err, tc.ErrorMatches, tcFailure.errMatch)
-		c.Check(tcFailure.exec.execCommands, tc.HasLen, tcFailure.wantExecs)
-		c.Check(tcFailure.exec.copyParams, tc.HasLen, tcFailure.wantCopy)
+		c.Check(err, tc.ErrorMatches, command+" failed: exit status 23")
+		entries, err := os.ReadDir(dir)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(entries, tc.HasLen, 1, tc.Commentf("after %s failed", command))
+		got, err := os.ReadFile(installed)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(string(got), tc.Equals, "previous archive")
 	}
+
+	c.Assert(os.Remove(s.pcfg.Bootstrap.RecoveryArchivePath), tc.ErrorIsNil)
+	err = stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName())
+	c.Assert(err, tc.ErrorIs, errors.NotValid)
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
 }
 
 // TestUploadRecoveryArchiveInstallsPayload exercises the upload sequence
@@ -1196,33 +1097,51 @@ func (s *bootstrapSuite) TestUploadRecoveryArchiveInstallsPayload(c *tc.C) {
 	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
 	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
 
-	s.pcfg.DataDir = c.MkDir()
+	s.pcfg.DataDir = filepath.Join(c.MkDir(), "pod's data")
 	archive := make([]byte, 8192)
 	for i := range archive {
 		archive[i] = byte(i)
 	}
-	archivePath := filepath.Join(c.MkDir(), "backup.tar.gz")
-	c.Assert(os.WriteFile(archivePath, archive, 0o600), tc.ErrorIsNil)
-	sum := sha256.Sum256(archive)
-	s.pcfg.Bootstrap.RecoveryArchivePath = archivePath
-	s.pcfg.Bootstrap.RecoveryArchiveSHA256 = "sha256-" + hex.EncodeToString(sum[:])
+	s.setRecoveryArchive(c, archive)
+	// A bare, uppercase digest is also accepted by recovery preflight.
+	s.pcfg.Bootstrap.RecoveryArchiveSHA256 = strings.ToUpper(strings.TrimPrefix(s.pcfg.Bootstrap.RecoveryArchiveSHA256, "sha256-"))
+	plain := s.pcfg.Bootstrap.RecoveryArchivePath
+	dir := filepath.Dir(plain)
+	link := filepath.Join(dir, "latest.tar.gz")
+	c.Assert(os.Symlink(filepath.Base(plain), link), tc.ErrorIsNil)
+	brackets := filepath.Join(dir, "backup[1].tar.gz")
+	c.Assert(os.WriteFile(brackets, archive, 0644), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(filepath.Join(dir, "backup1.tar.gz"), []byte("other archive"), 0644), tc.ErrorIsNil)
 
 	stack := s.controllerStackerGetter()
 	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
 		return &hostExec{}, nil
 	})
 
-	c.Assert(stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName()), tc.ErrorIsNil)
-
 	installed := filepath.Join(s.pcfg.DataDir, internalrecovery.ArchiveFile)
-	got, err := os.ReadFile(installed)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(got, tc.DeepEquals, archive)
-	info, err := os.Stat(installed)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(info.Mode().Perm(), tc.Equals, os.FileMode(0o600))
-	_, statErr := os.Stat(installed + ".partial")
-	c.Check(statErr, tc.ErrorIs, os.ErrNotExist)
+	for _, source := range []string{plain, link, brackets} {
+		c.Logf("uploading %s", source)
+		s.pcfg.Bootstrap.RecoveryArchivePath = source
+		c.Assert(stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName()), tc.ErrorIsNil)
+		got, err := os.ReadFile(installed)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(got, tc.DeepEquals, archive)
+		info, err := os.Stat(installed)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(info.Mode().Perm(), tc.Equals, os.FileMode(0600))
+		c.Assert(os.Remove(installed), tc.ErrorIsNil)
+		entries, err := os.ReadDir(filepath.Dir(installed))
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(entries, tc.HasLen, 0)
+	}
+}
+
+func (s *bootstrapSuite) setRecoveryArchive(c *tc.C, payload []byte) {
+	source := filepath.Join(c.MkDir(), "backup.tar.gz")
+	c.Assert(os.WriteFile(source, payload, 0644), tc.ErrorIsNil)
+	sum := sha256.Sum256(payload)
+	s.pcfg.Bootstrap.RecoveryArchivePath = source
+	s.pcfg.Bootstrap.RecoveryArchiveSHA256 = "sha256-" + hex.EncodeToString(sum[:])
 }
 
 func (s *bootstrapSuite) TestEnsureControllerConfigmapAgentConfRecoveryParams(c *tc.C) {
@@ -1319,32 +1238,18 @@ func (s *bootstrapSuite) TestEnsureControllerConfigmapAgentConfRecoveryParams(c 
 }
 
 func (s *bootstrapSuite) TestCreateControllerStatefulsetRecoveryUpload(c *tc.C) {
-	const digest = "a93ed2e75c922864dddbce6857353e4394ec60fd50c6a0cb1f2f131f0a10f449"
-	execClient := &localControllerCharmExec{
-		stdoutByCmd: map[string]string{
-			"sha256sum": digest + "  /var/lib/juju/recovery/archive.tar.gz.partial\n",
-		},
-	}
-	err := s.runCreateControllerStatefulsetRecovery(c, digest, func() (k8sexec.Executor, error) {
+	execClient := &localControllerCharmExec{}
+	err := s.runCreateControllerStatefulsetRecovery(c, func() (k8sexec.Executor, error) {
 		return execClient, nil
 	})
 	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(execClient.copyParams, tc.HasLen, 1)
-	c.Check(execClient.copyParams[0].Src.Path, tc.Equals, "/tmp/backup.tar.gz")
-	c.Check(execClient.copyParams[0].Dest.Path, tc.Equals, "/var/lib/juju/recovery/archive.tar.gz.partial")
-	c.Check(execClient.copyParams[0].Dest.PodName, tc.Equals, s.pcfg.GetPodName())
-	c.Check(execClient.copyParams[0].Dest.ContainerName, tc.Equals, "api-server")
-	c.Check(execClient.execCommands, tc.DeepEquals, [][]string{
-		{"mkdir", "-p", "/var/lib/juju/recovery"},
-		{"sha256sum", "/var/lib/juju/recovery/archive.tar.gz.partial"},
-		{"chmod", "0600", "/var/lib/juju/recovery/archive.tar.gz.partial"},
-		{"mv", "-f", "/var/lib/juju/recovery/archive.tar.gz.partial", "/var/lib/juju/recovery/archive.tar.gz"},
-	})
+	c.Check(execClient.execCommands, tc.HasLen, 1)
+	c.Check(execClient.execPod, tc.Equals, s.pcfg.GetPodName())
+	c.Check(execClient.execContainer, tc.Equals, "api-server")
 }
 
 func (s *bootstrapSuite) TestCreateControllerStatefulsetRecoveryUploadError(c *tc.C) {
-	const digest = "a93ed2e75c922864dddbce6857353e4394ec60fd50c6a0cb1f2f131f0a10f449"
-	err := s.runCreateControllerStatefulsetRecovery(c, digest, func() (k8sexec.Executor, error) {
+	err := s.runCreateControllerStatefulsetRecovery(c, func() (k8sexec.Executor, error) {
 		return nil, errors.NotValidf("empty kubernetes rest config")
 	})
 	c.Assert(err, tc.ErrorIs, errors.NotValid)
@@ -1353,7 +1258,6 @@ func (s *bootstrapSuite) TestCreateControllerStatefulsetRecoveryUploadError(c *t
 
 func (s *bootstrapSuite) runCreateControllerStatefulsetRecovery(
 	c *tc.C,
-	digest string,
 	execFactory func() (k8sexec.Executor, error),
 ) error {
 	podWatcher, podFirer := k8swatchertest.NewKubernetesTestWatcher()
@@ -1377,8 +1281,7 @@ func (s *bootstrapSuite) runCreateControllerStatefulsetRecovery(
 
 	s.pcfg.Bootstrap.Timeout = 10 * time.Minute
 	s.pcfg.Bootstrap.RecoveryMode = true
-	s.pcfg.Bootstrap.RecoveryArchivePath = "/tmp/backup.tar.gz"
-	s.pcfg.Bootstrap.RecoveryArchiveSHA256 = "sha256-" + digest
+	s.setRecoveryArchive(c, []byte("recovery archive"))
 	s.pcfg.Bootstrap.StateInitializationParams.AgentVersion = s.pcfg.JujuVersion
 
 	_, err := s.mockStorageClass.Create(c.Context(), &k8sstorage.StorageClass{
@@ -2354,59 +2257,30 @@ func (s *bootstrapSuite) TestBootstrapFailedTimeout(c *tc.C) {
 	}
 }
 
-// hostExec runs the upload commands and copy against the host filesystem;
-// the configured data directory is a temporary stand-in for the pod
-// filesystem.
-type hostExec struct{}
-
-func (e *hostExec) Status(context.Context, k8sexec.StatusParams) (*k8sexec.Status, error) {
-	return nil, nil
+// hostExec runs the same shell commands as the pod exec client, with the
+// test's temporary data directory standing in for the pod's filesystem.
+type hostExec struct {
+	k8sexec.Executor
+	binDir string
 }
 
-func (e *hostExec) Exec(_ context.Context, params k8sexec.ExecParams, _ <-chan struct{}) error {
-	// The isolated test environment scrubs PATH, so resolve the pod's
-	// coreutils from their standard locations.
-	bin := params.Commands[0]
-	for _, dir := range []string{"/bin", "/usr/bin"} {
-		if _, err := os.Stat(filepath.Join(dir, bin)); err == nil {
-			bin = filepath.Join(dir, bin)
-			break
-		}
+func (e *hostExec) Exec(ctx context.Context, params k8sexec.ExecParams, _ <-chan struct{}) error {
+	searchPath := "/usr/bin:/bin"
+	if e.binDir != "" {
+		searchPath = e.binDir + ":" + searchPath
 	}
-	cmd := exec.Command(bin, params.Commands[1:]...)
-	cmd.Stdout, cmd.Stderr = params.Stdout, params.Stderr
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", strings.Join(params.Commands, " "))
+	cmd.Env = append(cmd.Environ(), "PATH="+searchPath)
+	cmd.Env = append(cmd.Env, params.Env...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = params.Stdin, params.Stdout, params.Stderr
 	return cmd.Run()
 }
 
-func (e *hostExec) Copy(_ context.Context, params k8sexec.CopyParams, _ <-chan struct{}) error {
-	src, err := os.Open(params.Src.Path)
-	if err != nil {
-		return err
-	}
-	defer src.Close()
-	dst, err := os.Create(params.Dest.Path)
-	if err != nil {
-		return err
-	}
-	defer dst.Close()
-	_, err = io.Copy(dst, src)
-	return err
-}
-
-func (e *hostExec) RawClient() clientkubernetes.Interface {
-	return nil
-}
-
-func (e *hostExec) NameSpace() string {
-	return "controller-1"
-}
-
 type localControllerCharmExec struct {
-	execErrAt   int
-	execErr     error
-	stderr      string
-	copyErr     error
-	stdoutByCmd map[string]string
+	execErrAt int
+	execErr   error
+	stderr    string
+	copyErr   error
 
 	execCommands  [][]string
 	execPod       string
@@ -2421,11 +2295,6 @@ func (e *localControllerCharmExec) Status(context.Context, k8sexec.StatusParams)
 func (e *localControllerCharmExec) Exec(_ context.Context, params k8sexec.ExecParams, _ <-chan struct{}) error {
 	e.execPod, e.execContainer = params.PodName, params.ContainerName
 	e.execCommands = append(e.execCommands, params.Commands)
-	if len(params.Commands) > 0 && params.Stdout != nil {
-		if out, ok := e.stdoutByCmd[params.Commands[0]]; ok {
-			_, _ = io.WriteString(params.Stdout, out)
-		}
-	}
 	if e.execErrAt != len(e.execCommands) {
 		return nil
 	}

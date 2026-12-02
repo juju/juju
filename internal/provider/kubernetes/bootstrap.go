@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -456,59 +457,43 @@ func (c *controllerStack) uploadRecoveryArchive(ctx context.Context, podName str
 		return errors.Trace(err)
 	}
 
-	archivePath := path.Join(c.pcfg.DataDir, internalrecovery.ArchiveFile)
-	uploadPath := archivePath + ".partial"
-	execCommand := func(commands []string) (string, error) {
-		var stdout, stderr bytes.Buffer
-		err := execClient.Exec(ctx, k8sexec.ExecParams{
-			PodName:       podName,
-			ContainerName: apiServerContainerName,
-			Commands:      commands,
-			Stdout:        &stdout,
-			Stderr:        &stderr,
-		}, nil)
-		if err != nil && stderr.Len() > 0 {
-			return "", errors.Annotate(err, strings.TrimSpace(stderr.String()))
-		}
-		if err != nil {
-			return "", err
-		}
-		return strings.TrimSpace(stdout.String()), nil
-	}
-	if _, err := execCommand([]string{"mkdir", "-p", path.Dir(archivePath)}); err != nil {
-		return errors.Annotate(err, "creating recovery archive directory")
-	}
-
-	if err := execClient.Copy(ctx, k8sexec.CopyParams{
-		Src: k8sexec.FileResource{
-			Path: sourcePath,
-		},
-		Dest: k8sexec.FileResource{
-			Path:          uploadPath,
-			PodName:       podName,
-			ContainerName: apiServerContainerName,
-		},
-	}, nil); err != nil {
-		return errors.Annotate(err, "copying recovery archive")
-	}
-
-	output, err := execCommand([]string{"sha256sum", uploadPath})
+	archive, err := os.Open(sourcePath)
 	if err != nil {
-		return errors.Annotate(err, "checksumming recovery archive")
+		return errors.NewNotValid(err, "opening local recovery archive")
 	}
-	fields := strings.Fields(output)
-	expectedSHA256 := strings.TrimPrefix(c.pcfg.Bootstrap.RecoveryArchiveSHA256, "sha256-")
-	if len(fields) == 0 || !strings.EqualFold(fields[0], expectedSHA256) {
-		return errors.New("recovery archive checksum does not match the archive assertion")
-	}
+	defer archive.Close()
 
-	if _, err := execCommand([]string{"chmod", "0600", uploadPath}); err != nil {
-		return errors.Annotate(err, "setting recovery archive permissions")
+	// Keep each attempt's bytes private until the pod verifies the digest.
+	// The temporary file and destination share a directory for atomic rename.
+	const receiveArchive = `set -eu
+umask 077
+mkdir -p -- "${archive%/*}"
+partial=$(mktemp -- "$archive.partial.XXXXXX")
+trap 'rm -f -- "$partial"' EXIT
+trap 'exit 1' HUP INT TERM
+cat > "$partial"
+digest=$(sha256sum < "$partial")
+if [ "${digest%% *}" != "$expected" ]; then
+    echo "recovery archive checksum does not match the archive assertion" >&2
+    exit 1
+fi
+mv -fT -- "$partial" "$archive"`
+	var stderr bytes.Buffer
+	err = execClient.Exec(ctx, k8sexec.ExecParams{
+		PodName:       podName,
+		ContainerName: apiServerContainerName,
+		Commands:      []string{receiveArchive},
+		Env: []string{
+			"archive=" + path.Join(c.pcfg.DataDir, internalrecovery.ArchiveFile),
+			"expected=" + strings.ToLower(strings.TrimPrefix(c.pcfg.Bootstrap.RecoveryArchiveSHA256, "sha256-")),
+		},
+		Stdin:  archive,
+		Stderr: &stderr,
+	}, nil)
+	if err != nil && stderr.Len() > 0 {
+		return errors.Annotate(err, strings.TrimSpace(stderr.String()))
 	}
-	if _, err := execCommand([]string{"mv", "-f", uploadPath, archivePath}); err != nil {
-		return errors.Annotate(err, "installing recovery archive")
-	}
-	return nil
+	return errors.Trace(err)
 }
 
 func (c *controllerStack) uploadRecoveryArchiveWithRetry(ctx context.Context, podName string) error {
