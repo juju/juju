@@ -113,6 +113,19 @@ func RecoverDqlite(
 		})
 }
 
+// WithRecoveryModelDatabase applies the model schema and opens its database
+// for one replay. The runner is valid only during fn.
+func (s *DqliteSession) WithRecoveryModelDatabase(
+	ctx context.Context, modelUUID string, fn func(coredatabase.TxnRunner) error,
+) error {
+	runner, err := s.openDatabase(ctx, modelUUID, schema.ModelDDL())
+	if err != nil {
+		return errors.Capture(err)
+	}
+	defer s.closeDatabase(ctx, runner.db)
+	return fn(runner)
+}
+
 // withControllerDatabase runs fn inside a Dqlite initialisation session,
 // with the controller database open and its schema applied.
 func withControllerDatabase(

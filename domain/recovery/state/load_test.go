@@ -11,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/canonical/sqlair"
 	"github.com/juju/tc"
 	"gopkg.in/yaml.v3"
 
+	"github.com/juju/juju/core/database"
 	exportcontroller "github.com/juju/juju/domain/export/state/controller"
 	exportmodel "github.com/juju/juju/domain/export/state/model"
 	controllertypes "github.com/juju/juju/domain/export/types/controller/v4_1_0"
@@ -22,6 +24,7 @@ import (
 	"github.com/juju/juju/domain/recovery/service"
 	"github.com/juju/juju/domain/recovery/state"
 	schematesting "github.com/juju/juju/domain/schema/testing"
+	"github.com/juju/juju/internal/database/txn"
 )
 
 type controllerSuite struct{ schematesting.ControllerSuite }
@@ -418,6 +421,42 @@ func (s *modelSuite) TestCancellation(c *tc.C) {
 	err = state.NewState(s.TxnRunnerFactory()).LoadModelDump(ctx, dump)
 	c.Check(err, tc.ErrorIs, context.Canceled)
 	checkString(c, s.DB(), `SELECT namespace FROM sequence`, "original")
+}
+
+func (s *modelSuite) TestCancellationBeforeCommit(c *tc.C) {
+	s.DB().SetMaxOpenConns(1)
+	execSQL(c, s.DB(), `INSERT INTO sequence VALUES ('original', 1)`)
+	dump, err := service.DecodeModelDump([]byte(`payload: {sequence: []}`))
+	c.Assert(err, tc.ErrorIsNil)
+
+	ctx, cancel := context.WithCancel(c.Context())
+	defer cancel()
+	var pingErr error
+	s.InjectPostTxnHook(func(context.Context, *sqlair.TX) {
+		cancel()
+		// The only connection becomes available after automatic rollback.
+		pingErr = s.DB().PingContext(c.Context())
+	})
+	runner := &deadlineRecordingRunner{TxnRunner: s.TxnRunner()}
+	st := state.NewState(func(context.Context) (database.TxnRunner, error) {
+		return runner, nil
+	})
+	start := time.Now()
+	err = st.LoadModelDump(ctx, dump)
+	c.Assert(pingErr, tc.ErrorIsNil)
+	c.Check(runner.deadline, tc.TimeBetween(start.Add(txn.DefaultTimeout), time.Now().Add(txn.DefaultTimeout)))
+	c.Check(err, tc.ErrorIs, context.Canceled)
+	checkString(c, s.DB(), `SELECT namespace FROM sequence`, "original")
+}
+
+type deadlineRecordingRunner struct {
+	database.TxnRunner
+	deadline time.Time
+}
+
+func (r *deadlineRecordingRunner) Txn(ctx context.Context, fn func(context.Context, *sqlair.TX) error) error {
+	r.deadline, _ = ctx.Deadline()
+	return r.TxnRunner.Txn(ctx, fn)
 }
 
 func (s *modelSuite) TestAbsentAndEmptyTables(c *tc.C) {

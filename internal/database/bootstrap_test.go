@@ -254,3 +254,22 @@ func (s *bootstrapSuite) TestInsertControllerNodeIDUnsignedRange(c *tc.C) {
 		c.Assert(db.Close(), tc.ErrorIsNil)
 	}
 }
+
+func (s *bootstrapSuite) TestRecoveryModelDatabaseScope(c *tc.C) {
+	ctx := c.Context()
+	app := &testInitialisationApp{c: c}
+	session := &DqliteSession{app: app, logger: loggertesting.WrapCheckLog(c)}
+	defer session.close(ctx)
+
+	for i, replayErr := range []error{nil, errors.New("replay failed")} {
+		modelUUID := tc.Must0(c, coremodel.NewUUID).String()
+		err := session.WithRecoveryModelDatabase(ctx, modelUUID, func(runner database.TxnRunner) error {
+			return runner.StdTxn(ctx, func(context.Context, *sql.Tx) error {
+				return replayErr
+			})
+		})
+		c.Check(err, tc.ErrorIs, replayErr)
+		c.Assert(app.databases, tc.HasLen, i+1)
+		c.Check(app.databases[i].PingContext(ctx), tc.ErrorMatches, "sql: database is closed")
+	}
+}

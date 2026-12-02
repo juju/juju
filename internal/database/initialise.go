@@ -117,32 +117,46 @@ func (s *DqliteSession) BindAddress() string {
 }
 
 // OpenDatabase opens a namespace with foreign keys enabled and applies its
-// schema. It does not insert bootstrap data. The session owns the database and
-// closes it when initialisation finishes, including if schema application fails.
+// schema. The session owns the returned database until initialisation ends.
 func (s *DqliteSession) OpenDatabase(ctx context.Context, namespace string, schema Schema) (coredatabase.TxnRunner, error) {
+	runner, err := s.openDatabase(ctx, namespace, schema)
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
+	s.databases = append(s.databases, runner.db)
+	return runner, nil
+}
+
+func (s *DqliteSession) openDatabase(
+	ctx context.Context, namespace string, schema Schema,
+) (*txnRunner, error) {
 	db, err := s.app.Open(ctx, namespace)
 	if err != nil {
 		return nil, errors.Errorf("opening database for namespace %q: %w", namespace, err)
 	}
-	s.databases = append(s.databases, db)
-
 	if err := pragma.SetPragma(ctx, db, pragma.ForeignKeysPragma, true); err != nil {
+		s.closeDatabase(ctx, db)
 		return nil, errors.Errorf("setting foreign keys pragma for namespace %q: %w", namespace, err)
 	}
 
 	runner := &txnRunner{db: db}
 	migration := NewDBMigration(runner, s.logger, schema)
 	if err := migration.Apply(ctx); err != nil {
+		s.closeDatabase(ctx, db)
 		return nil, errors.Errorf("creating database with namespace %q schema: %w", namespace, err)
 	}
 	return runner, nil
 }
 
+func (s *DqliteSession) closeDatabase(ctx context.Context, db *sql.DB) {
+	if err := db.Close(); err != nil {
+		s.logger.Errorf(ctx, "closing initialisation database: %v", err)
+	}
+}
+
 func (s *DqliteSession) close(ctx context.Context) {
 	for _, db := range s.databases {
-		if err := db.Close(); err != nil {
-			s.logger.Errorf(ctx, "closing initialisation database: %v", err)
-		}
+		s.closeDatabase(ctx, db)
 	}
 	if err := s.app.Close(); err != nil {
 		s.logger.Errorf(ctx, "closing Dqlite: %v", err)

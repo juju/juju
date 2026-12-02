@@ -10,6 +10,7 @@ import (
 
 	"github.com/canonical/sqlair"
 
+	"github.com/juju/juju/internal/database/txn"
 	"github.com/juju/juju/internal/errors"
 )
 
@@ -73,7 +74,11 @@ FROM pragma_foreign_key_check AS fkc`, violation{})
 	if err != nil {
 		return errors.Capture(err)
 	}
-	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+	// Own the deadline so replay can detect a cancellation that the runner
+	// treats as success when the transaction was rolled back before commit.
+	replayCtx, cancel := context.WithTimeout(ctx, txn.DefaultTimeout)
+	defer cancel()
+	err = db.Txn(replayCtx, func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, deferFK).Run(); err != nil {
 			return errors.Capture(err)
 		}
@@ -110,7 +115,11 @@ FROM pragma_foreign_key_check AS fkc`, violation{})
 			return errors.Errorf("loaded database fails foreign key integrity: %s", strings.Join(descriptions, "; "))
 		}
 		return nil
-	}))
+	})
+	if err != nil {
+		return errors.Capture(err)
+	}
+	return errors.Capture(replayCtx.Err())
 }
 
 // insertRows binds native export rows, converting binary fields before they
