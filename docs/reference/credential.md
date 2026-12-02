@@ -61,7 +61,11 @@ Registering a credential stores an authentication type supported by the register
 (listing-credential-names)=
 ## Listing credential names
 
-A client can request credential identifiers for one user on one cloud. No matches produce an empty list for that user and cloud. The {ref}`CLI credential list <command-juju-credentials>` reads the signed-in account's {ref}`controller credential contents <inspecting-your-credential-contents>`.
+```{ibnote}
+See also: {ref}`Juju CLI | View all the known credentials <view-all-the-known-credentials>`
+```
+
+A client can request credential identifiers for one user on one cloud. No matches produce an empty list for that user and cloud. Stored credential attributes and model associations are returned when {ref}`inspecting credential contents <inspecting-your-credential-contents>`.
 
 **Who can do this:** A user for their own credentials, or a {ref}`controller superuser <user-access-controller-superuser>` for another user.
 
