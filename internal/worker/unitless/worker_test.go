@@ -57,7 +57,7 @@ func (s *workerSuite) TestConfigValidate(c *tc.C) {
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 	c.Assert(err, tc.ErrorMatches, "nil InfoService not valid")
 
-	infoService := defaultApplicationInfoService()
+	infoService := &fakeApplicationInfoService{}
 	err = Config{
 		ScriptletService: scriptletService,
 		StatusService:    statusService,
@@ -154,7 +154,11 @@ func (s *workerSuite) TestWorkerDispatchesEventAndLogsIntents(c *tc.C) {
 	scriptletService := NewMockScriptletService(ctrl)
 	statusService := NewMockApplicationStatusService(ctrl)
 	statusService.EXPECT().SetApplicationStatusByUUID(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
-	infoService := defaultApplicationInfoService()
+	infoService := &fakeApplicationInfoService{
+		getApplicationInfo: func(context.Context, coreapplication.UUID) (domainapplication.ApplicationInfo, error) {
+			return domainapplication.ApplicationInfo{Name: "app"}, nil
+		},
+	}
 	applicationUUID := coreapplication.UUID("app-uuid-1")
 	scriptletApp := domainunitless.ScriptletApplication{
 		UUID: applicationUUID,
@@ -248,25 +252,13 @@ func (s *workerSuite) TestWorkerDispatchesEventAndLogsIntents(c *tc.C) {
 
 // fakeApplicationInfoService is a test double for ApplicationInfoService.
 type fakeApplicationInfoService struct {
-	// getApplicationInfo supplies the lookup result.
 	getApplicationInfo func(context.Context, coreapplication.UUID) (domainapplication.ApplicationInfo, error)
 }
 
-// GetApplicationInfo implements ApplicationInfoService.
 func (s *fakeApplicationInfoService) GetApplicationInfo(
 	ctx context.Context, applicationUUID coreapplication.UUID,
 ) (domainapplication.ApplicationInfo, error) {
 	return s.getApplicationInfo(ctx, applicationUUID)
-}
-
-// defaultApplicationInfoService returns an info service reporting the
-// default application info.
-func defaultApplicationInfoService() *fakeApplicationInfoService {
-	return &fakeApplicationInfoService{
-		getApplicationInfo: func(context.Context, coreapplication.UUID) (domainapplication.ApplicationInfo, error) {
-			return defaultApplicationInfo, nil
-		},
-	}
 }
 
 type fakeExecutor struct {

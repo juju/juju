@@ -109,8 +109,8 @@ type starformExecutor struct {
 }
 
 // Handle handles a single Event, by dispatching it to the Scriptlet associated
-// with the event name, and returning the resulting intents. The application
-// information is exposed to the scriptlet via the juju.app builtin.
+// Handle dispatches an event to its observers and returns the intents.
+// The application info is exposed to scriptlets via juju.app.
 func (e *starformExecutor) Handle(
 	ctx context.Context, event domainunitless.Event, info scriptlet.ApplicationInfo,
 ) ([]scriptlet.Intent, error) {
@@ -121,14 +121,14 @@ func (e *starformExecutor) Handle(
 	if err != nil {
 		return nil, errors.Errorf("serialising event attrs: %w", err)
 	}
-	collector := scriptlet.IntentCollector{}
+	state := &scriptlet.EventState{
+		IntentCollector: scriptlet.IntentCollector{},
+		ApplicationInfo: info,
+	}
 	eo := starform.EventObject{
 		Name:  event.Name.String(),
 		Attrs: attrs,
-		State: &scriptlet.EventState{
-			IntentCollector: &collector,
-			Application:     info,
-		},
+		State: state,
 	}
 
 	if err := e.scriptSet.Handle(ctx, &eo); err != nil {
@@ -138,7 +138,7 @@ func (e *starformExecutor) Handle(
 		}
 		return nil, errors.Errorf("handling event %q: %w", event.Name, err)
 	}
-	return collector.Intents(), nil
+	return state.IntentCollector.Intents(), nil
 }
 
 func attrsToStarlark(attrs map[string]any) (starlark.StringDict, error) {

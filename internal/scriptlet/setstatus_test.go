@@ -37,7 +37,7 @@ func (s *scriptletSuite) TestSetStatusCollectsIntent(c *tc.C) {
 			juju.set_status("updated", kind="active")
 	`)
 
-	assertStatusIntents(c, state.Intents(), Intent{
+	assertStatusIntents(c, state.IntentCollector.Intents(), Intent{
 		Type: IntentSetStatus,
 		Args: map[string]any{
 			"status":  "active",
@@ -62,7 +62,7 @@ func (s *scriptletSuite) TestSetStatusDefaultKind(c *tc.C) {
 			juju.set_status("updated")
 	`)
 
-	assertStatusIntents(c, state.Intents(), Intent{
+	assertStatusIntents(c, state.IntentCollector.Intents(), Intent{
 		Type: IntentSetStatus,
 		Args: map[string]any{
 			"status":  "active",
@@ -135,7 +135,7 @@ func (s *scriptletSuite) TestSetStatusKinds(c *tc.C) {
 				} else {
 					tc.Check(t, err.Error(), tc.Contains, `for parameter "kind"`)
 				}
-				tc.Check(t, state.Intents(), tc.HasLen, 0)
+				tc.Check(t, state.IntentCollector.Intents(), tc.HasLen, 0)
 				return
 			}
 			tc.Check(t, err, tc.ErrorIsNil)
@@ -146,7 +146,7 @@ func (s *scriptletSuite) TestSetStatusKinds(c *tc.C) {
 					"message": "message",
 				},
 			}
-			for _, intent := range state.Intents() {
+			for _, intent := range state.IntentCollector.Intents() {
 				tc.Check(t, intent, tc.DeepEquals, expected)
 			}
 		})
@@ -169,7 +169,7 @@ func (s *scriptletSuite) TestSetStatusUnobservedEventHasNoIntent(c *tc.C) {
 			juju.set_status("busy")
 	`)
 
-	c.Check(state.Intents(), tc.HasLen, 0)
+	c.Check(state.IntentCollector.Intents(), tc.HasLen, 0)
 }
 
 func (s *scriptletSuite) TestSetStatusCPUSafe(c *tc.C) {
@@ -222,7 +222,7 @@ func assertSetStatusSafety(c *tc.C, safety starlark.SafetyFlags, configure func(
 		starlark.String("active"),
 	}}
 	st.RunThread(func(thread *starlark.Thread) {
-		previousNumIntents := len(state.Intents())
+		previousNumIntents := len(state.IntentCollector.Intents())
 		for i := 0; i < st.N; i++ {
 			result, err := starlark.Call(thread, setStatusBuiltin, args, kwargs)
 			if err != nil {
@@ -236,7 +236,7 @@ func assertSetStatusSafety(c *tc.C, safety starlark.SafetyFlags, configure func(
 		}
 
 		expectedNumIntents := previousNumIntents + st.N
-		intents := state.Intents()
+		intents := state.IntentCollector.Intents()
 		if len(intents) != expectedNumIntents {
 			st.Errorf("expected %d intents, got %d", expectedNumIntents, len(intents))
 			return

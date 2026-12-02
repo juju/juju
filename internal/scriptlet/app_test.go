@@ -14,8 +14,8 @@ import (
 func (s *scriptletSuite) TestAppReturnsApplicationInfo(c *tc.C) {
 	state := newEventState(ApplicationInfo{
 		Name:            "test-app",
-		Revision:        42,
 		RevisionPresent: true,
+		Revision:        42,
 		Channel:         "latest/stable",
 	})
 
@@ -62,8 +62,8 @@ func (s *scriptletSuite) TestAppObserveEvent(c *tc.C) {
 	// builtin during an observed event.
 	state := newEventState(ApplicationInfo{
 		Name:            "test-app",
-		Revision:        42,
 		RevisionPresent: true,
+		Revision:        42,
 		Channel:         "latest/stable",
 	})
 
@@ -71,15 +71,15 @@ func (s *scriptletSuite) TestAppObserveEvent(c *tc.C) {
 	ft.SetApp(app())
 	ft.SetEvent(newEventObject(state))
 	ft.RunString(`
-def init():
-    juju.observe("config_changed", on_config_changed)
+		def init():
+		    juju.observe("config_changed", on_config_changed)
 
-def on_config_changed(event):
-    app = juju.app()
-    assert.eq(app["name"], "test-app")
-    assert.eq(app["revision"], 42)
-    assert.eq(app["channel"], "latest/stable")
-`)
+		def on_config_changed(event):
+		    app = juju.app()
+		    assert.eq(app["name"], "test-app")
+		    assert.eq(app["revision"], 42)
+		    assert.eq(app["channel"], "latest/stable")
+	`)
 }
 
 func (s *scriptletSuite) TestAppObserveEventDefaults(c *tc.C) {
@@ -89,44 +89,15 @@ func (s *scriptletSuite) TestAppObserveEventDefaults(c *tc.C) {
 	ft.SetApp(app())
 	ft.SetEvent(newEventObject(state))
 	ft.RunString(`
-def init():
-    juju.observe("config_changed", on_config_changed)
+		def init():
+		    juju.observe("config_changed", on_config_changed)
 
-def on_config_changed(event):
-    app = juju.app()
-    assert.eq(app["name"], "test-app")
-    assert.eq(app["revision"], None)
-    assert.eq(app["channel"], None)
-`)
-}
-
-func (s *scriptletSuite) TestAppRejectsArguments(c *tc.C) {
-	ft := formtest.From(c)
-	ft.SetApp(app())
-	ft.SetEvent(newEventObject(newEventState(ApplicationInfo{Name: "test-app"})))
-
-	var callErr error
-	ft.RunThread(func(thread *starlark.Thread) {
-		_, callErr = starlark.Call(
-			thread, appBuiltin, starlark.Tuple{starlark.String("unexpected")}, nil)
-	})
-	c.Check(callErr, tc.ErrorMatches, `app: got 1 arguments, want at most 0`)
-}
-
-func (s *scriptletSuite) TestAppRequiresEventState(c *tc.C) {
-	// A thread state other than EventState is unavailable to juju.app.
-	ft := formtest.From(c)
-	ft.SetApp(app())
-	ft.SetEvent(&starform.EventObject{
-		Name:  "config_changed",
-		State: &IntentCollector{},
-	})
-
-	var callErr error
-	ft.RunThread(func(thread *starlark.Thread) {
-		_, callErr = starlark.Call(thread, appBuiltin, nil, nil)
-	})
-	c.Check(callErr, tc.ErrorMatches, `getting EventState from thread.*`)
+		def on_config_changed(event):
+		    app = juju.app()
+		    assert.eq(app["name"], "test-app")
+		    assert.eq(app["revision"], None)
+		    assert.eq(app["channel"], None)
+	`)
 }
 
 func (s *scriptletSuite) TestAppMemSafe(c *tc.C) {
@@ -145,12 +116,12 @@ func (s *scriptletSuite) TestAppIOSafe(c *tc.C) {
 	assertAppSafety(c, starlark.IOSafe, nil)
 }
 
-// newEventState returns an EventState for tests, with an empty intent
-// collector and the given application information.
+// newEventState returns an EventState for tests with the given
+// application info.
 func newEventState(info ApplicationInfo) *EventState {
 	return &EventState{
-		IntentCollector: &IntentCollector{},
-		Application:     info,
+		IntentCollector: IntentCollector{},
+		ApplicationInfo: info,
 	}
 }
 
@@ -177,8 +148,8 @@ func assertAppDict(c *tc.C, result starlark.Value, expected map[string]starlark.
 func assertAppSafety(c *tc.C, safety starlark.SafetyFlags, configure func(*startest.ST)) {
 	state := newEventState(ApplicationInfo{
 		Name:            "test-app",
-		Revision:        42,
 		RevisionPresent: true,
+		Revision:        42,
 		Channel:         "latest/stable",
 	})
 

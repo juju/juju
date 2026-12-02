@@ -17,6 +17,7 @@ import (
 	corecharm "github.com/juju/juju/core/charm"
 	"github.com/juju/juju/core/life"
 	"github.com/juju/juju/core/watcher/watchertest"
+	domainapplication "github.com/juju/juju/domain/application"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
 	domainunitless "github.com/juju/juju/domain/unitless"
 	"github.com/juju/juju/internal/errors"
@@ -53,7 +54,11 @@ func (s *refreshSuite) SetUpTest(c *tc.C) {
 
 	ctrl := gomock.NewController(c)
 	s.scriptletService = NewMockScriptletService(ctrl)
-	s.infoService = defaultApplicationInfoService()
+	s.infoService = &fakeApplicationInfoService{
+		getApplicationInfo: func(context.Context, coreapplication.UUID) (domainapplication.ApplicationInfo, error) {
+			return domainapplication.ApplicationInfo{Name: s.application.Name}, nil
+		},
+	}
 	s.statusService = NewMockApplicationStatusService(ctrl)
 	s.application = domainunitless.ScriptletApplication{
 		UUID:      tc.Must(c, coreapplication.NewUUID),
