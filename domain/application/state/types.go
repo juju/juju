@@ -1204,6 +1204,16 @@ type applicationOrigin struct {
 	Hash               sql.NullString  `db:"hash"`
 }
 
+// applicationInfo is a result row of the application info query. The
+// channel columns are nullable because they come from a LEFT JOIN onto
+// application_channel, which has no row for channel-less charms.
+type applicationInfo struct {
+	Name         string         `db:"name"`
+	Revision     int            `db:"revision"`
+	ChannelTrack sql.NullString `db:"channel_track"`
+	ChannelRisk  sql.NullString `db:"channel_risk"`
+}
+
 // peerEndpoint represents a structure for defining a peer application endpoint
 // with a UUID and a name.
 type peerEndpoint struct {

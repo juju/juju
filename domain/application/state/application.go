@@ -2582,6 +2582,54 @@ func (st *State) GetApplicationName(ctx context.Context, appID coreapplication.U
 	return name, nil
 }
 
+// GetApplicationInfo returns the deployed name, charm revision and followed
+// channel of the application with the specified UUID.
+// If no application is found, an error satisfying
+// [applicationerrors.ApplicationNotFound] is returned.
+func (st *State) GetApplicationInfo(ctx context.Context, appUUID coreapplication.UUID) (application.ApplicationInfo, error) {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return application.ApplicationInfo{}, errors.Capture(err)
+	}
+
+	ident := entityUUID{UUID: appUUID.String()}
+	stmt, err := st.Prepare(`
+SELECT a.name AS &applicationInfo.name,
+       c.revision AS &applicationInfo.revision,
+       ac.track AS &applicationInfo.channel_track,
+       ac.risk AS &applicationInfo.channel_risk
+FROM   application AS a
+JOIN   charm AS c ON c.uuid = a.charm_uuid
+LEFT JOIN application_channel AS ac ON ac.application_uuid = a.uuid
+WHERE  a.uuid = $entityUUID.uuid;
+`, applicationInfo{}, ident)
+	if err != nil {
+		return application.ApplicationInfo{}, errors.Errorf("preparing application info query: %w", err)
+	}
+
+	var row applicationInfo
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		err := tx.Query(ctx, stmt, ident).Get(&row)
+		if errors.Is(err, sqlair.ErrNoRows) {
+			return errors.Errorf("application %s not found", appUUID).Add(applicationerrors.ApplicationNotFound)
+		}
+		return errors.Capture(err)
+	})
+	if err != nil {
+		return application.ApplicationInfo{}, errors.Errorf("querying application %q info: %w", appUUID, err)
+	}
+
+	info := application.ApplicationInfo{
+		Name:            row.Name,
+		Revision:        row.Revision,
+		RevisionPresent: row.Revision >= 0,
+	}
+	if row.ChannelRisk.Valid {
+		info.Channel = fmt.Sprintf("%s/%s", row.ChannelTrack.String, row.ChannelRisk.String)
+	}
+	return info, nil
+}
+
 // GetApplicationUUIDByName returns the application UUID for the named
 // application.
 // The following errors may be returned:

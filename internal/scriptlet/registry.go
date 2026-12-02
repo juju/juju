@@ -13,6 +13,7 @@ import (
 
 // RegisterEnv registers the common scriptlet environment features.
 func RegisterEnv(env *EnvRegistry) {
+	env.AddAppMethod(appBuiltin)
 	env.AddAppMethod(setStatusBuiltin)
 }
 

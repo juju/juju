@@ -19,7 +19,7 @@ type starformEventObjectStorage = struct {
 }
 
 func (s *scriptletSuite) TestSetStatusCollectsIntent(c *tc.C) {
-	collector := &IntentCollector{}
+	state := newEventState(ApplicationInfo{Name: "test-app"})
 	ft := formtest.From(c)
 	ft.SetApp(app())
 	ft.SetEvent(&starform.EventObject{
@@ -27,7 +27,7 @@ func (s *scriptletSuite) TestSetStatusCollectsIntent(c *tc.C) {
 		Attrs: starlark.StringDict{
 			"message": starlark.String("updated"),
 		},
-		State: collector,
+		State: state,
 	})
 
 	ft.RunString(`
@@ -38,7 +38,7 @@ def on_config_changed(event):
     juju.set_status("active", message=event.message)
 `)
 
-	assertStatusIntents(c, collector.Intents(), Intent{
+	assertStatusIntents(c, state.Intents(), Intent{
 		Type: IntentSetStatus,
 		Args: map[string]any{
 			"status":  "active",
@@ -48,12 +48,12 @@ def on_config_changed(event):
 }
 
 func (s *scriptletSuite) TestSetStatusUnobservedEventHasNoIntent(c *tc.C) {
-	collector := &IntentCollector{}
+	state := newEventState(ApplicationInfo{Name: "test-app"})
 	ft := formtest.From(c)
 	ft.SetApp(app())
 	ft.SetEvent(&starform.EventObject{
 		Name:  "update_status",
-		State: collector,
+		State: state,
 	})
 
 	ft.RunString(`
@@ -64,7 +64,7 @@ def on_config_changed(event):
     juju.set_status("active")
 `)
 
-	c.Check(collector.Intents(), tc.DeepEquals, []Intent{})
+	c.Check(state.Intents(), tc.DeepEquals, []Intent{})
 }
 
 func (s *scriptletSuite) TestSetStatusCPUSafe(c *tc.C) {
@@ -88,7 +88,7 @@ func (s *scriptletSuite) TestSetStatusIOSafe(c *tc.C) {
 func app() *starform.AppObject {
 	return &starform.AppObject{
 		Name:    "juju",
-		Methods: []*starlark.Builtin{setStatusBuiltin},
+		Methods: []*starlark.Builtin{appBuiltin, setStatusBuiltin},
 	}
 }
 
@@ -100,11 +100,11 @@ func assertStatusIntents(c *tc.C, intents []Intent, expected Intent) {
 }
 
 func assertSetStatusSafety(c *tc.C, safety starlark.SafetyFlags, configure func(*startest.ST)) {
-	collector := &IntentCollector{}
+	state := newEventState(ApplicationInfo{Name: "test-app"})
 	st := startest.From(c)
 	st.AddLocal(starformEventObjectLocalKey, &starformEventObjectStorage{Event: &starform.EventObject{
 		Name:  "config_changed",
-		State: collector,
+		State: state,
 	}})
 	st.RequireSafety(safety)
 	if configure != nil {
@@ -117,7 +117,7 @@ func assertSetStatusSafety(c *tc.C, safety starlark.SafetyFlags, configure func(
 		starlark.String("updated"),
 	}}
 	st.RunThread(func(thread *starlark.Thread) {
-		previousNumIntents := len(collector.intents)
+		previousNumIntents := len(state.Intents())
 		for i := 0; i < st.N; i++ {
 			result, err := starlark.Call(thread, setStatusBuiltin, args, kwargs)
 			if err != nil {
@@ -131,14 +131,15 @@ func assertSetStatusSafety(c *tc.C, safety starlark.SafetyFlags, configure func(
 		}
 
 		expectedNumIntents := previousNumIntents + st.N
-		if len(collector.intents) != expectedNumIntents {
-			st.Errorf("expected %d intents, got %d", expectedNumIntents, len(collector.intents))
+		intents := state.Intents()
+		if len(intents) != expectedNumIntents {
+			st.Errorf("expected %d intents, got %d", expectedNumIntents, len(intents))
 			return
 		}
 		if st.N > 0 {
-			assertSetStatusIntent(st, collector.intents[len(collector.intents)-1])
+			assertSetStatusIntent(st, intents[len(intents)-1])
 		}
-		st.KeepAlive(collector.intents)
+		st.KeepAlive(state)
 	})
 }
 
