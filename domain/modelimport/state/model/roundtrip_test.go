@@ -34,11 +34,11 @@ func (s *roundTripSuite) TestUnitlessMetadataRoundTrip(c *tc.C) {
 	payload := &v4_1_0.ModelExport{
 		Charm: []v4_1_0.Charm{
 			{UUID: "ordinary-charm", SourceID: 1, Revision: 1, ReferenceName: "ordinary", CreateTime: now},
-			{UUID: "virtual-charm", SourceID: 1, Revision: 1, ReferenceName: "virtual", CreateTime: now},
+			{UUID: "unitless-charm", SourceID: 1, Revision: 1, ReferenceName: "unitless", CreateTime: now},
 		},
 		CharmMetadata: []v4_1_0.CharmMetadata{
 			{CharmUUID: "ordinary-charm", Name: "ordinary", Unitless: false},
-			{CharmUUID: "virtual-charm", Name: "virtual", Unitless: true},
+			{CharmUUID: "unitless-charm", Name: "unitless", Unitless: true},
 		},
 	}
 

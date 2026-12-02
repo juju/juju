@@ -28,14 +28,14 @@ import (
 	"github.com/juju/juju/rpc/params"
 )
 
-// virtualCharmAssumesTree returns an assumes expression tree that asserts the
-// virtual-charm feature.
-func virtualCharmAssumesTree() *charmassumes.ExpressionTree {
+// unitlessAssumesTree returns an assumes expression tree that asserts the
+// unitless feature.
+func unitlessAssumesTree() *charmassumes.ExpressionTree {
 	return &charmassumes.ExpressionTree{
 		Expression: charmassumes.CompositeExpression{
 			ExprType: charmassumes.AllOfExpression,
 			SubExpressions: []charmassumes.Expression{
-				charmassumes.FeatureExpression{Name: "virtual-charm"},
+				charmassumes.FeatureExpression{Name: "unitless"},
 			},
 		},
 	}
@@ -318,14 +318,14 @@ func (s *deployRepositorySuite) TestModelTypeMismatchConsistent(c *tc.C) {
 
 func (s *deployRepositorySuite) newUnitlessCharmValidator(c *tc.C, ctrl *gomock.Controller) (deployFromRepositoryValidator, *MockCharm) {
 	fs := coreassumes.FeatureSet{}
-	fs.Add(coreassumes.VirtualCharmFeature())
+	fs.Add(coreassumes.UnitlessFeature())
 	s.applicationService.EXPECT().GetSupportedFeatures(gomock.Any()).Return(fs, nil).AnyTimes()
 
 	ch := NewMockCharm(ctrl)
 	ch.EXPECT().Meta().Return(&charm.Meta{
 		Name:     "unitless",
 		Unitless: true,
-		Assumes:  virtualCharmAssumesTree(),
+		Assumes:  unitlessAssumesTree(),
 	}).MinTimes(1)
 
 	return deployFromRepositoryValidator{
@@ -352,17 +352,17 @@ func (s *deployRepositorySuite) TestResolvedCharmValidationUnitlessCharm(c *tc.C
 	c.Check(dt.numUnits, tc.Equals, 0)
 }
 
-func (s *deployRepositorySuite) TestResolvedCharmValidationFeatureCheckDoesNotRequireUnitless(c *tc.C) {
+func (s *deployRepositorySuite) TestResolvedCharmValidationUnitlessFeatureCheckDoesNotRequireUnitlessMetadata(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
 
 	fs := coreassumes.FeatureSet{}
-	fs.Add(coreassumes.VirtualCharmFeature())
+	fs.Add(coreassumes.UnitlessFeature())
 	s.applicationService.EXPECT().GetSupportedFeatures(gomock.Any()).Return(fs, nil)
 	ch := NewMockCharm(ctrl)
 	ch.EXPECT().Meta().Return(&charm.Meta{
 		Name:    "ordinary",
-		Assumes: virtualCharmAssumesTree(),
+		Assumes: unitlessAssumesTree(),
 	}).MinTimes(1)
 	ch.EXPECT().Manifest().Return(&charm.Manifest{Bases: []charm.Base{{Architectures: []string{"amd64"}}}})
 	v := deployFromRepositoryValidator{

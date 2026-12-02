@@ -437,7 +437,7 @@ func (s *providerServiceSuite) TestCreateIAASApplicationUnitlessCharm(c *tc.C) {
 	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
 		Name:     "unitless",
 		Unitless: true,
-		Assumes:  virtualCharmAssumes(),
+		Assumes:  unitlessAssumes(),
 	}).MinTimes(1)
 
 	_, err := s.service.CreateIAASApplication(c.Context(), "unitless", s.charm, corecharm.Origin{
@@ -527,7 +527,7 @@ func (s *providerServiceSuite) TestCreateCAASApplicationUnitlessCharm(c *tc.C) {
 	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
 		Name:     "unitless",
 		Unitless: true,
-		Assumes:  virtualCharmAssumes(),
+		Assumes:  unitlessAssumes(),
 	}).MinTimes(1)
 
 	_, err := s.service.CreateCAASApplication(c.Context(), "unitless", s.charm, corecharm.Origin{
@@ -2628,7 +2628,7 @@ func (s *providerServiceSuite) TestGetSupportedFeatures(c *tc.C) {
 		Name:        "juju",
 		Description: assumes.UserFriendlyFeatureDescriptions["juju"],
 		Version:     &agentVersion,
-	}, assumes.VirtualCharmFeature())
+	}, assumes.UnitlessFeature())
 	c.Check(features, tc.DeepEquals, fs)
 }
 
@@ -2677,7 +2677,7 @@ func (s *providerServiceSuite) TestGetSupportedFeaturesNotSupported(c *tc.C) {
 		Name:        "juju",
 		Description: assumes.UserFriendlyFeatureDescriptions["juju"],
 		Version:     &agentVersion,
-	}, assumes.VirtualCharmFeature())
+	}, assumes.UnitlessFeature())
 	c.Check(features, tc.DeepEquals, fs)
 }
 
