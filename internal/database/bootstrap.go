@@ -92,10 +92,11 @@ type ControllerNodeService interface {
 	AddDqliteNode(ctx context.Context, controllerID string, nodeID uint64, bindAddress string) error
 }
 
-// RecoverDqlite opens the replacement controller database and adds its
-// controller node row. The factory receives the session's runner after schema
-// initialisation, outside any transaction. No model database is opened and
-// no bootstrap seeding runs.
+// ReplayFunc loads the controller and model databases in the recovery session.
+type ReplayFunc func(context.Context, *DqliteSession, coredatabase.TxnRunner) error
+
+// RecoverDqlite opens the replacement controller database, adds its
+// controller node row, then calls replay within the same Dqlite session.
 func RecoverDqlite(
 	ctx context.Context,
 	mgr BootstrapNodeManager,
@@ -103,13 +104,17 @@ func RecoverDqlite(
 	bindAddress string,
 	machineName string,
 	logger logger.Logger,
+	replay ReplayFunc,
 ) error {
 	return withControllerDatabase(ctx, mgr, bindAddress, logger,
 		func(ctx context.Context, session *DqliteSession, controller coredatabase.TxnRunner) error {
 			nodes := newControllerNodeService(controller)
-			return errors.Capture(nodes.AddDqliteNode(
+			if err := nodes.AddDqliteNode(
 				ctx, machineName, session.NodeID(), session.BindAddress(),
-			))
+			); err != nil {
+				return errors.Capture(err)
+			}
+			return replay(ctx, session, controller)
 		})
 }
 

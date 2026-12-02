@@ -118,8 +118,8 @@ func (s *recoverySuite) TestRun(c *tc.C) {
 		archiveName   = "backup.tar.gz"
 		assertionName = "backup.assert"
 		// TODO(recovery): expect success once the controller is finalised.
-		terminalError = "controller recovery database import is not available in this build; " +
-			"initialised replacement database on instance test-instance"
+		terminalError = "controller recovery state reconciliation is not available in this build; " +
+			"replayed database dumps on instance test-instance"
 	)
 	newProvisionedCommand := func() cmd.Command {
 		return newRecoveryCommandWithProvisioner(func(
@@ -838,7 +838,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetes(c *tc.C) {
 
 	err := provisionRecovery(cmdtesting.Context(c), store, archivePath, info)
 	c.Assert(err, tc.ErrorMatches,
-		`controller recovery database import is not available in this build; initialised replacement database in namespace controller-source-ctrl`)
+		`controller recovery state reconciliation is not available in this build; replayed database dumps in namespace controller-source-ctrl`)
 
 	c.Check(openParams.ControllerUUID, tc.Equals, info.ControllerUUID)
 	c.Assert(openParams.Config, tc.NotNil)
