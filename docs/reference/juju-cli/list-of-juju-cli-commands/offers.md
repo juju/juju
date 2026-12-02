@@ -5,7 +5,7 @@
 **Aliases:** list-offers
 
 ## Summary
-List offers in a model and their connections.
+Lists shared endpoints.
 
 ## Usage
 ```text
@@ -16,8 +16,8 @@ juju offers [options] [<offer-name>]
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
-| `--active-only` | false | Show only offers with at least one connection, even if none are joined |
-| `--allowed-consumer` |  | Match offers on which the user has a consume or admin grant |
+| `--active-only` | false | Only return results with at least one connection, even if none are joined |
+| `--allowed-consumer` |  | Return results where the user has a consume or admin grant on the offer |
 | `--application` |  | Return results matching the application |
 | `--connected-user` |  | Currently has no effect; see the User column instead |
 | `--format` | tabular | Specify output format (json&#x7c;summary&#x7c;tabular&#x7c;yaml) |
@@ -27,56 +27,36 @@ juju offers [options] [<offer-name>]
 
 ## Examples
 
-List offers and their connections in the current model:
-
     juju offers
-
-List offers and their connections in the model named `model`:
-
     juju offers -m model
-
-List offers with an endpoint that uses the `db2` interface:
-
     juju offers --interface db2
-
-List offers for endpoints of the `mysql` application:
-
     juju offers --application mysql
-
-Show a summary with one row per offered endpoint and connection counts for its offer:
-
-    juju offers --format summary
-
-List offers on which `mary` has a consume or admin grant:
-
     juju offers --allowed-consumer mary
-
-List offers whose names contain `hosted-mysql`:
-
     juju offers hosted-mysql
-
-List offers whose names contain `hosted-mysql` and that have at least one connection:
-
     juju offers hosted-mysql --active-only
 
 
 ## Details
 
-List offers in the selected model. The optional name matches any offer name
-containing that text. To inspect one exact offer, use `juju show-offer`.
+List information about applications' endpoints that have been shared and who is connected.
 
-The default table shows one row per connection, with its user, relation ID
-and status. An offer without connections has a dash in the User column.
-In `--format summary`, each endpoint has a row. Connected shows joined
-connections over total connections for the offer, not for the endpoint.
-YAML and JSON also include the consuming model UUID for each connection.
+The default tabular output shows each user connected (relating to) the offer, and the
+relation id of the relation.
 
-The name term and --application AND together: when both are given, an
-offer must match both. --interface instead adds any offer with a matching
-endpoint, independent of the name and --application filters, the same way
---allowed-consumer adds any offer the named user can consume or administer.
---connected-user currently has no effect; read the User column in
-the default table. To check an offer's grants, use `--format yaml`.
+The summary output shows one row per offered endpoint, with the offer's
+joined/total connection count on its first row.
+
+The YAML output shows additional information about the source of connections, including
+the source model UUID.
+
+The optional `<offer-name>` matches offer names containing that text, while
+`--application` matches the application name exactly; when both are given,
+an offer must match both. `--interface` instead adds any offer with a
+matching endpoint, and `--allowed-consumer` adds any offer on which the user
+has a `consume` or `admin` grant, independent of the name and
+`--application` filters. `--active-only` restricts the result to offers
+with at least one connection, even if none are joined. `--connected-user`
+currently has no effect.
 
 Further reading:
 

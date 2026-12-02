@@ -7,7 +7,7 @@ Show an offer's endpoints, description and access.
 
 ## Usage
 ```text
-juju show-offer [options] [<controller>:]<offer-name-or-url>
+juju show-offer [options] [<controller>:]<offer-url> | <offer-name>
 ```
 
 ### Options
@@ -20,17 +20,19 @@ juju show-offer [options] [<controller>:]<offer-name-or-url>
 
 ## Examples
 
-Inspect the `hosted-mysql` offer in the current model:
+To show extended information for the offer `prod` in the model `default`
+on the selected Juju controller:
 
-    juju show-offer hosted-mysql
+    juju show-offer default.prod
 
-Inspect the `hosted-mysql` offer in model `staging/default`:
+To show information for the offer `prod` in the model `staging/default`:
 
-    juju show-offer staging/default.hosted-mysql
+    juju show-offer staging/default.prod
 
-Inspect the `hosted-mysql` offer in model `staging/default` on `mycontroller` as YAML:
+To show information for the offer `prod` in the model `default` on an
+accessible controller named `controller`:
 
-    juju show-offer --format yaml mycontroller:staging/default.hosted-mysql
+    juju show-offer controller:default.prod
 
 
 ## Details

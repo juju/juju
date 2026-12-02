@@ -28,17 +28,19 @@ Further reading:
 `
 
 const showCommandExamples = `
-Inspect the ` + "`hosted-mysql`" + ` offer in the current model:
+To show extended information for the offer ` + "`prod`" + ` in the model ` + "`default`" + `
+on the selected Juju controller:
 
-    juju show-offer hosted-mysql
+    juju show-offer default.prod
 
-Inspect the ` + "`hosted-mysql`" + ` offer in model ` + "`staging/default`" + `:
+To show information for the offer ` + "`prod`" + ` in the model ` + "`staging/default`" + `:
 
-    juju show-offer staging/default.hosted-mysql
+    juju show-offer staging/default.prod
 
-Inspect the ` + "`hosted-mysql`" + ` offer in model ` + "`staging/default`" + ` on ` + "`mycontroller`" + ` as YAML:
+To show information for the offer ` + "`prod`" + ` in the model ` + "`default`" + ` on an
+accessible controller named ` + "`controller`" + `:
 
-    juju show-offer --format yaml mycontroller:staging/default.hosted-mysql
+    juju show-offer controller:default.prod
 `
 
 type showCommand struct {
@@ -72,7 +74,7 @@ func (c *showCommand) Init(args []string) (err error) {
 func (c *showCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "show-offer",
-		Args:     "[<controller>:]<offer-name-or-url>",
+		Args:     "[<controller>:]<offer-url> | <offer-name>",
 		Purpose:  "Show an offer's endpoints, description and access.",
 		Doc:      showCommandDoc,
 		Examples: showCommandExamples,

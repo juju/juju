@@ -41,13 +41,18 @@ type removeCommand struct {
 }
 
 const destroyOfferDoc = `
-Give an offer URL without an endpoint, or just its name in the current
-model. To remove offers from different controllers, run the command once
-per controller.
+Remove one or more application offers.
 
-Use ` + "`--force`" + ` to remove an offer with connections. Only forced removal
-prompts for confirmation; the prompt includes the offers and warns that
-their relations will also be removed.
+Without ` + "`--force`" + `, removal fails if an offer still has connections and
+does not prompt for confirmation. If the ` + "`--force`" + ` option is specified, any
+existing relations to the offer will also be removed after a confirmation
+prompt (skipped with ` + "`-y`" + ` or ` + "`--yes`" + `).
+
+Offers to remove are normally specified by their URL (without an endpoint).
+It's also possible to specify just the offer name, in which case the offer
+is considered to reside in the current model on the controller selected with
+` + "`-c`" + ` (this command does not accept ` + "`-m`" + `). All offers in one command must
+use the same controller.
 
 Further reading:
 
@@ -55,16 +60,8 @@ Further reading:
 `
 
 const destroyOfferExamples = `
-Remove the ` + "`hosted-mysql`" + ` offer from model ` + "`staging/mymodel`" + ` if the offer has no connections:
-
     juju remove-offer staging/mymodel.hosted-mysql
-
-Remove the ` + "`hosted-mysql`" + ` offer from model ` + "`staging/mymodel`" + ` even if it has connections, destroying its relations:
-
     juju remove-offer staging/mymodel.hosted-mysql --force
-
-Remove the ` + "`hosted-mysql`" + ` offer from the current model if the offer has no connections:
-
     juju remove-offer hosted-mysql
 `
 

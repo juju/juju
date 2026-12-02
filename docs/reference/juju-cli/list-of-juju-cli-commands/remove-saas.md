@@ -3,7 +3,7 @@
 > See also: [consume](#command-juju-consume), [offer](#command-juju-offer)
 
 ## Summary
-Remove SAAS applications and their relations from the consuming model.
+Remove consumed applications (SAAS) from the model.
 
 ## Usage
 ```text
@@ -20,21 +20,19 @@ juju remove-saas [options] <saas-application-name> [<saas-application-name>...]
 
 ## Examples
 
-Remove the SAAS application `hosted-mysql` and its relations from the current model:
-
     juju remove-saas hosted-mysql
+    juju remove-saas -m test-model hosted-mariadb
 
-Remove the SAAS applications `hosted-mysql` and `orders-db` and their relations from model `frontend`:
-
-    juju remove-saas -m frontend hosted-mysql orders-db
 
 
 ## Details
-Give the local names shown in the SAAS section of `juju status`, not
-the offer URLs. Removing a SAAS application terminates any relations it has,
-which may leave related local applications in a non-functional state. A name
-that does not match a SAAS application in the model is skipped without an
-error, so check the SAAS section of `juju status` to confirm removal.
+Removing a consumed (SAAS) application will terminate any relations that
+application has, potentially leaving any related local applications
+in a non-functional state.
+
+Give each SAAS application's local name from the SAAS section of
+`juju status`. Any name that does not match a SAAS application in the
+model is skipped without an error.
 
 Further reading:
 

@@ -3,7 +3,7 @@
 > See also: [show-offer](#command-juju-show-offer)
 
 ## Summary
-Find offers visible to you on a controller.
+Find offered application endpoints.
 
 ## Usage
 ```text
@@ -18,57 +18,38 @@ juju find-offers [options] [<offer-url-term>]
 | `--interface` |  | Return results matching the interface name |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
 | `-o`, `--output` |  | Specify an output file |
-| `--offer` |  | Match offer names containing this text |
-| `--url` |  | Specify the URL term as a flag; cannot be combined with --offer, unlike a positional URL term (see Details) |
+| `--offer` |  | Return results matching offer names containing this text |
+| `--url` |  | Return results matching the offer URL; cannot be combined with --offer |
 
 ## Examples
 
-Find offers visible to you on the current controller:
-
     juju find-offers
-
-Find offers visible to you on the controller named `mycontroller`:
-
     juju find-offers mycontroller:
-
-Find visible offers in model `staging/mymodel`:
-
     juju find-offers staging/mymodel
-
-Find visible offers with an endpoint that uses the `mysql` interface:
-
     juju find-offers --interface mysql
-
-Find visible offers whose names contain `db2` in model `staging/mymodel` on `mycontroller`:
-
-    juju find-offers mycontroller:staging/mymodel.db2
-
-Find visible offers whose names contain `db2` on the current controller:
-
+    juju find-offers --url staging/mymodel.db2
     juju find-offers --offer db2
 
 
 
 ## Details
 
-Search for offers you can see. Without a URL term, the search covers all
-models on the selected controller, not just the current model: `-m`
-picks the controller through its model, but does not limit the search to
-that model. Use a controller name followed by a colon in the URL term to
-search another controller, or give a model there to limit the search to
-that model.
+Find offered application endpoints visible to the current user. Finding an
+offer does not by itself mean you have permission to consume it.
 
-Use `--offer` without a URL term to search by part of an offer name.
+Without a URL term, the search covers all models on the selected controller:
+`-m` picks the controller through its model, but does not limit the search
+to that model. Use `<controller>:` in the URL term to search another
+controller, or include a model there to limit the search to that model.
+
+Use `--offer` without a URL term to match offer names containing that text.
 With a positional URL term, its offer-name component replaces `--offer`,
-even when that component is empty. To search by name in a particular
-model, include the name in the URL term. If nothing matches, the command
-returns an error.
+even when that component is empty. Combining a name term or `--offer` with
+`--interface` returns offers matching either filter, not only offers
+matching both.
 
-A name term or `--offer` combined with `--interface` adds any offer
-matching either filter, not only offers matching both.
-
-The table lists interfaces as interface:endpoint pairs. Finding an offer
-does not by itself mean you have permission to consume it.
+The table lists interfaces as `interface:endpoint` pairs. If nothing
+matches, the command returns an error.
 
 Further reading:
 

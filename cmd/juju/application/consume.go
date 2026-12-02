@@ -20,23 +20,23 @@ import (
 )
 
 var usageConsumeSummary = `
-Use a remote offer as a SAAS application in the consuming model.`[1:]
+Add a remote offer to the model.`[1:]
 
 var usageConsumeDetails = (`
-The model selected with ` + "`-m`" + ` is the consuming model. Consuming an offer
-does not create a relation. To create one, use ` + "`juju integrate`" + `.
+Adds a remote offer to the model. Relations can be created later using ` + "`juju integrate`" + `.
 
 The path to the remote offer is formatted as follows:
 
     [<controller name>:][<model qualifier>/]<model name>.<offer name>
 
-If you omit the controller, Juju looks for the offer on the consuming
-model's controller. If you omit the model qualifier, Juju uses your user
-name on that controller, even when the offer is on another controller.
+If the controller name is omitted, Juju uses the target model's controller.
+If the model qualifier is omitted, Juju uses the user logged in to that
+controller, even when the offer is on another controller.
 
-The optional local name defaults to the offer name. The command prints
-the name it requested, not the name it found. If the model already
-consumed the offer, check ` + "`juju status`" + ` for the name in use.
+` + "`<local application name>`" + ` defaults to the offer name. If the model has
+already consumed the offer, the command still prints the requested or default
+name without changing the existing SAAS application's name; check ` + "`juju status`" + `
+for the name in use.
 
 Further reading:
 
@@ -44,13 +44,9 @@ Further reading:
 `)[1:]
 
 const usageConsumeExamples = `
-Consume the ` + "`mysql`" + ` offer from ` + "`othermodel`" + ` in the current model:
-
     juju consume othermodel.mysql
-
-Consume the ` + "`mysql`" + ` offer from ` + "`prod/othermodel`" + ` on ` + "`anothercontroller`" + ` in model ` + "`frontend`" + ` under the local name ` + "`orders-db`" + `:
-
-    juju consume -m frontend anothercontroller:prod/othermodel.mysql orders-db
+    juju consume prod/othermodel.mysql
+    juju consume anothercontroller:prod/othermodel.mysql
 `
 
 // NewConsumeCommand returns a command to add remote offers to
@@ -73,7 +69,7 @@ type consumeCommand struct {
 func (c *consumeCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "consume",
-		Args:     "[<controller>:]<offer-url> [<local-application-name>]",
+		Args:     "<remote offer path> [<local application name>]",
 		Purpose:  usageConsumeSummary,
 		Doc:      usageConsumeDetails,
 		Examples: usageConsumeExamples,
