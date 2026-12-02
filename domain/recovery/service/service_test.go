@@ -1,0 +1,198 @@
+// Copyright 2026 Canonical Ltd.
+// Licensed under the AGPLv3, see LICENCE file for details.
+
+package service
+
+import (
+	"context"
+	"testing"
+
+	"github.com/juju/tc"
+
+	coremodel "github.com/juju/juju/core/model"
+	domainrecovery "github.com/juju/juju/domain/recovery"
+	"github.com/juju/juju/internal/errors"
+)
+
+type serviceSuite struct{}
+
+func TestServiceSuite(t *testing.T) { tc.Run(t, &serviceSuite{}) }
+
+// Embedding the contract makes unexpected persistence calls fail the test.
+type recordingState struct {
+	State
+	controller *domainrecovery.ControllerDump
+	model      *domainrecovery.ModelDump
+	loadErr    error
+}
+
+func (st *recordingState) LoadControllerDump(_ context.Context, dump *domainrecovery.ControllerDump) error {
+	st.controller = dump
+	return st.loadErr
+}
+
+func (st *recordingState) LoadModelDump(_ context.Context, dump *domainrecovery.ModelDump) error {
+	st.model = dump
+	return st.loadErr
+}
+
+func (st *recordingState) withModelState(_ context.Context, _ string, load func(State) error) error {
+	return load(st)
+}
+
+const controllerYAML = `version: 4.1.0
+payload:
+  controller:
+  - uuid: source
+    model_uuid: model
+    target_version: 4.1.0
+    api_port: null
+    cert: null
+    ca_cert: null
+    private_key: null
+    ca_private_key: null
+    system_identity: null
+`
+
+func (s *serviceSuite) TestRequiredDependencies(c *tc.C) {
+	_, err := NewService(nil, (&recordingState{}).withModelState)
+	c.Assert(err, tc.ErrorMatches, "recovery requires controller state and a model state factory")
+	_, err = NewService(&recordingState{}, nil)
+	c.Assert(err, tc.ErrorMatches, "recovery requires controller state and a model state factory")
+}
+
+func (s *serviceSuite) TestControllerPolicies(c *tc.C) {
+	st := &recordingState{}
+	svc, err := NewService(st, st.withModelState)
+	c.Assert(err, tc.ErrorIsNil)
+	data := []byte(controllerYAML + `  controller_node: []
+  controller_api_address: []
+  object_store_placement: []
+  flag:
+  - {name: bootstrap, value: true, description: ""}
+`)
+	for range 2 {
+		err := svc.LoadControllerDump(c.Context(), data)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Assert(st.controller, tc.NotNil)
+		c.Check(st.controller.Present["controller_node"], tc.IsFalse)
+		c.Check(st.controller.Present["controller_api_address"], tc.IsFalse)
+		c.Check(st.controller.Present["object_store_placement"], tc.IsFalse)
+		c.Check(st.controller.Present["flag"], tc.IsFalse)
+		c.Check(st.controller.Present["controller"], tc.IsTrue)
+	}
+}
+
+func (s *serviceSuite) TestControllerLoadRequiresControllerRow(c *tc.C) {
+	st := &recordingState{}
+	svc, err := NewService(st, st.withModelState)
+	c.Assert(err, tc.ErrorIsNil)
+	err = svc.LoadControllerDump(c.Context(), []byte(`version: 4.1.0
+payload:
+  flag:
+  - {name: bootstrap, value: true}
+`))
+	c.Check(err, tc.ErrorMatches, "controller dump has no controller row")
+	c.Check(st.controller, tc.IsNil)
+}
+
+func (s *serviceSuite) TestControllerLoadRejectsUnsupportedVersion(c *tc.C) {
+	st := &recordingState{}
+	svc, err := NewService(st, st.withModelState)
+	c.Assert(err, tc.ErrorIsNil)
+	err = svc.LoadControllerDump(c.Context(), []byte(`version: 3.6.0
+payload:
+  controller: []
+`))
+	c.Check(err, tc.ErrorMatches, `controller dump: unsupported dump format version "3.6.0".*`)
+	c.Check(st.controller, tc.IsNil)
+}
+
+func (s *serviceSuite) TestControllerLoadPropagatesFailure(c *tc.C) {
+	loadErr := errors.New("load failed")
+	st := &recordingState{loadErr: loadErr}
+	svc, err := NewService(st, st.withModelState)
+	c.Assert(err, tc.ErrorIsNil)
+	err = svc.LoadControllerDump(c.Context(), []byte(controllerYAML))
+	c.Check(err, tc.ErrorIs, loadErr)
+}
+
+func (s *serviceSuite) TestModelLoadRejectsUnsupportedVersion(c *tc.C) {
+	st := &recordingState{}
+	svc, err := NewService(st, st.withModelState)
+	c.Assert(err, tc.ErrorIsNil)
+	err = svc.LoadModelDump(c.Context(), coremodel.UUID("c0ffee00-aaaa-2222-3333-444455556666"),
+		[]byte(`version: 3.6.0
+payload:
+  machine: []
+`))
+	c.Check(err, tc.ErrorMatches, `model dump: unsupported dump format version "3.6.0".*`)
+	c.Check(st.model, tc.IsNil)
+}
+
+func (s *serviceSuite) TestModelLoadValidatesUUID(c *tc.C) {
+	st := &recordingState{}
+	svc, err := NewService(st, st.withModelState)
+	c.Assert(err, tc.ErrorIsNil)
+	err = svc.LoadModelDump(c.Context(), "", []byte("version: 4.1.0\npayload:\n  machine: []\n"))
+	c.Check(err, tc.ErrorMatches, ".*")
+	c.Check(st.model, tc.IsNil)
+}
+
+const modelUUID coremodel.UUID = "c0ffee00-aaaa-2222-3333-444455556666"
+
+const modelRowYAML = `  - uuid: ` + string(modelUUID) + `
+    controller_uuid: controller
+    name: workload
+    qualifier: admin
+    type: caas
+    cloud: microk8s
+    cloud_type: k8s
+    cloud_region: null
+    credential_owner: null
+    credential_name: null
+    is_controller_model: null
+`
+
+func (s *serviceSuite) TestModelLoadPreservesK8sServiceIdentity(c *tc.C) {
+	st := &recordingState{}
+	svc, err := NewService(st, func(_ context.Context, model string, load func(State) error) error {
+		c.Check(model, tc.Equals, modelUUID.String())
+		return load(st)
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	// Older backups omit the token column from unit agent presence.
+	data := []byte("version: 4.1.0\npayload:\n  model:\n" + modelRowYAML + `  unit_agent_presence:
+  - {unit_uuid: unit, last_seen: null}
+  k8s_service:
+  - {uuid: service, application_uuid: app, net_node_uuid: service-node, provider_id: provider}
+`)
+	err = svc.LoadModelDump(c.Context(), modelUUID, data)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(st.model, tc.NotNil)
+	c.Check(st.model.Present["unit_agent_presence"], tc.IsFalse)
+	c.Check(st.model.Present["k8s_service"], tc.IsTrue)
+	c.Assert(st.model.K8sService, tc.HasLen, 1)
+	c.Check(st.model.K8sService[0].NetNodeUUID, tc.Equals, "service-node")
+}
+
+func (s *serviceSuite) TestModelLoadRejectsWrongIdentityBeforeOpeningDatabase(c *tc.C) {
+	svc, err := NewService(&recordingState{}, func(context.Context, string, func(State) error) error {
+		c.Fatalf("opened a database for an invalid model dump")
+		return nil
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	for _, test := range []struct {
+		rows   string
+		target coremodel.UUID
+		err    string
+	}{
+		{"  model: []", modelUUID, "model dump must contain exactly one model row, found 0"},
+		{"  model:\n" + modelRowYAML + modelRowYAML, modelUUID, "model dump must contain exactly one model row, found 2"},
+		{"  model:\n" + modelRowYAML, "00000000-aaaa-2222-3333-444455556666",
+			`dump contains model "c0ffee00-aaaa-2222-3333-444455556666", expected "00000000-aaaa-2222-3333-444455556666"`},
+	} {
+		err := svc.LoadModelDump(c.Context(), test.target, []byte("version: 4.1.0\npayload:\n"+test.rows))
+		c.Check(err, tc.ErrorMatches, test.err)
+	}
+}
