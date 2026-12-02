@@ -89,7 +89,7 @@ See also: {ref}`Updating a storage pool <updating-a-storage-pool>`
 
 To update a storage pool:
 
-1. Check the pool's current attributes:
+1. Check the pool's current attributes with `storage-pools --name <name>`. For example, to check the pool named `workload-storage`:
 
    ```text
    juju storage-pools --name workload-storage
