@@ -106,17 +106,15 @@ To update a storage pool:
 
 2. Run `update-storage-pool` with the pool's name and every attribute the pool should have after the update. To change the provider, add `type=<provider>`; first check that the pool is not {ref}`in use <storage-pools-in-use>`, since a provider change on an in-use pool fails.
 
-````{dropdown} Example
+   ```{warning}
+   Any attribute you omit is cleared, not kept -- including when you give only `type=<provider>` to change the provider.
+   ```
 
-```text
-# Replace the attributes of an EBS pool on an AWS model:
-juju update-storage-pool workload-storage volume-type=provisioned-iops iops=40
+   For example, to change the provider of the pool named `scratch-storage` to EBS and set its attributes:
 
-# Change the provider of the pool named scratch-storage to EBS and set its attributes:
-juju update-storage-pool scratch-storage type=ebs volume-type=gp3
-```
-
-````
+   ```text
+   juju update-storage-pool scratch-storage type=ebs volume-type=gp3
+   ```
 
 ```{ibnote}
 See more: {ref}`command-juju-update-storage-pool`
