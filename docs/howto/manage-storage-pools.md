@@ -122,7 +122,7 @@ To remove a storage pool:
 
 1. Check that the pool is not {ref}`in use <storage-pools-in-use>`. If the pool is a model default, change that default with {ref}`command-juju-model-config`.
 
-2. Remove the pool:
+2. Remove the pool with `remove-storage-pool <name>`. For example, to remove the pool named `test-pool`:
 
    ```text
    juju remove-storage-pool test-pool
