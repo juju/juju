@@ -26,7 +26,7 @@ First, check if your provider supports any storage configuration attributes. For
 See more: {ref}`storage-provider` > `ebs`, [Wikipedia | IOPS](https://en.wikipedia.org/wiki/IOPS)
 ```
 
-To create an EBS pool on an AWS model, pass the pool name, the provider and the attributes to `juju create-storage-pool`. This pool requests 30 IOPS per GiB:
+Second, to create an EBS pool on an AWS model, pass the pool name, the provider and the attributes to `juju create-storage-pool`. This pool requests 30 IOPS per GiB:
 
 ```text
 juju create-storage-pool iops ebs volume-type=provisioned-iops iops=30
