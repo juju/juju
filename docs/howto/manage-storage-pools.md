@@ -95,7 +95,7 @@ To update a storage pool:
    juju storage-pools --name workload-storage
    ```
 
-2. Run `update-storage-pool` with the pool's name and every attribute the pool should have after the update. To change the provider, first check that the pool is not {ref}`in use <storage-pools-in-use>`, since a provider change on an in-use pool fails, then add `type=<provider>`. For example, to switch the pool named `scratch-storage` to EBS and set its attributes:
+2. Run `update-storage-pool` with the pool's name and every attribute the pool should have after the update. To change the provider, first check that the pool is not {ref}`in use <storage-pools-in-use>`, since a provider change on an in-use pool fails, then add `type=<provider>` -- for example, to switch the pool named `scratch-storage` to EBS and set its attributes:
 
    ```{warning}
    Omitting an attribute clears it -- even when you give only `type=<provider>` to change the provider. List every attribute you want to keep.
