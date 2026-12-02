@@ -15,7 +15,7 @@ juju debug-code [options] <unit name> [hook or action names]
 | --- | --- | --- |
 | `--at` | all | Specify the value that the `JUJU_DEBUG_AT` environment variable will be set to. This variable tells the charm where you want to stop. |
 | `--container` |  | the container name of the target pod |
-| `--direct` | false | Use the legacy machine SSH or Kubernetes API route instead of the SSH jump server |
+| `--direct` | false | Use the legacy Juju 3 machine SSH or Kubernetes API route instead of the SSH jump server |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
 | `--no-host-key-checks` | false | Skip host key checking (INSECURE) |
 | `--print-keys` | false | Print SHA256 fingerprints of the controller and virtual host keys |
