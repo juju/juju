@@ -54,9 +54,8 @@ type ApplicationState interface {
 	GetApplicationName(context.Context, coreapplication.UUID) (string, error)
 
 	// GetApplicationInfo returns the deployed name, charm revision and
-	// followed channel for the specified application.
-	// If no application is found, an error satisfying
-	// [applicationerrors.ApplicationNotFound] is returned.
+	// followed channel of an application, or
+	// [applicationerrors.ApplicationNotFound].
 	GetApplicationInfo(context.Context, coreapplication.UUID) (application.ApplicationInfo, error)
 
 	// GetApplicationUUIDByName returns the application UUID for the named
@@ -734,9 +733,7 @@ func (s *Service) GetApplicationName(ctx context.Context, appUUID coreapplicatio
 }
 
 // GetApplicationInfo returns the deployed name, charm revision and followed
-// channel for the specified application.
-// If no application is found, an error satisfying
-// [applicationerrors.ApplicationNotFound] is returned.
+// channel of an application, or [applicationerrors.ApplicationNotFound].
 func (s *Service) GetApplicationInfo(ctx context.Context, appUUID coreapplication.UUID) (application.ApplicationInfo, error) {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()

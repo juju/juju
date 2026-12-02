@@ -38,7 +38,7 @@ def on_config_changed(event):
     juju.set_status("active", message=event.message)
 `)
 
-	assertStatusIntents(c, state.Intents(), Intent{
+	assertStatusIntents(c, state.IntentCollector.Intents(), Intent{
 		Type: IntentSetStatus,
 		Args: map[string]any{
 			"status":  "active",
@@ -64,7 +64,7 @@ def on_config_changed(event):
     juju.set_status("active")
 `)
 
-	c.Check(state.Intents(), tc.DeepEquals, []Intent{})
+	c.Check(state.IntentCollector.Intents(), tc.DeepEquals, []Intent{})
 }
 
 func (s *scriptletSuite) TestSetStatusCPUSafe(c *tc.C) {
@@ -117,7 +117,7 @@ func assertSetStatusSafety(c *tc.C, safety starlark.SafetyFlags, configure func(
 		starlark.String("updated"),
 	}}
 	st.RunThread(func(thread *starlark.Thread) {
-		previousNumIntents := len(state.Intents())
+		previousNumIntents := len(state.IntentCollector.Intents())
 		for i := 0; i < st.N; i++ {
 			result, err := starlark.Call(thread, setStatusBuiltin, args, kwargs)
 			if err != nil {
@@ -131,7 +131,7 @@ func assertSetStatusSafety(c *tc.C, safety starlark.SafetyFlags, configure func(
 		}
 
 		expectedNumIntents := previousNumIntents + st.N
-		intents := state.Intents()
+		intents := state.IntentCollector.Intents()
 		if len(intents) != expectedNumIntents {
 			st.Errorf("expected %d intents, got %d", expectedNumIntents, len(intents))
 			return

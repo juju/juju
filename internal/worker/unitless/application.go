@@ -42,7 +42,6 @@ type applicationRunner struct {
 	config   applicationRunnerConfig
 
 	charmUUID    corecharm.ID
-	fallbackInfo scriptlet.ApplicationInfo
 	eventWatcher watcher.StringsWatcher
 	executor     Executor
 }
@@ -190,23 +189,6 @@ func (r *applicationRunner) getScriptletApplication(
 	return application, false, nil
 }
 
-// getApplicationInfo returns the application information exposed by the
-// juju.app builtin for the event being handled. When the lookup fails, the
-// info recorded at startup is used; the error is returned for the caller
-// to log.
-func (r *applicationRunner) getApplicationInfo(ctx context.Context) (scriptlet.ApplicationInfo, error) {
-	info, err := r.config.InfoService.GetApplicationInfo(ctx, r.config.ApplicationUUID)
-	if err != nil {
-		return r.fallbackInfo, err
-	}
-	return scriptlet.ApplicationInfo{
-		Name:            info.Name,
-		Revision:        info.Revision,
-		RevisionPresent: info.RevisionPresent,
-		Channel:         info.Channel,
-	}, nil
-}
-
 // startScriptlet creates a fresh executor and event watcher. Restarting the
 // watcher dispatches the initial config event to the refreshed charm.
 func (r *applicationRunner) startScriptlet(
@@ -233,9 +215,6 @@ func (r *applicationRunner) startScriptlet(
 		return internalerrors.Errorf("creating scriptlet executor for application %q: %w", applicationUUID, err)
 	}
 	r.charmUUID = application.CharmUUID
-	// Fallback info, served if the application info lookup fails; the
-	// name cannot be recovered from the UUID once the lookup is failing.
-	r.fallbackInfo = scriptlet.ApplicationInfo{Name: application.Name}
 	r.eventWatcher = eventWatcher
 	r.executor = executor
 	return nil
@@ -253,15 +232,17 @@ func (r *applicationRunner) handleEvent(ctx context.Context, eventName string) e
 		return internalerrors.Errorf("getting event snapshot: %w", err)
 	}
 
-	// Application information is fetched before scriptlet execution, so
-	// juju.app can expose it without I/O.
-	info, infoErr := r.getApplicationInfo(ctx)
-	if infoErr != nil {
-		r.config.Logger.Errorf(
-			ctx, "getting application info for application %q: %v", r.config.ApplicationUUID, infoErr)
+	info, err := r.config.InfoService.GetApplicationInfo(ctx, r.config.ApplicationUUID)
+	if err != nil {
+		return internalerrors.Errorf("getting application info: %w", err)
 	}
 
-	intents, err := r.executor.Handle(ctx, event, info)
+	intents, err := r.executor.Handle(ctx, event, scriptlet.ApplicationInfo{
+		Name:            info.Name,
+		RevisionPresent: info.RevisionPresent,
+		Revision:        info.Revision,
+		Channel:         info.Channel,
+	})
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			select {

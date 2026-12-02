@@ -45,5 +45,5 @@ func intentCollectorForThread(thread *starlark.Thread) (*IntentCollector, error)
 	if err != nil {
 		return nil, errors.Errorf("getting EventState from thread: %w", err)
 	}
-	return state.IntentCollector, nil
+	return &state.IntentCollector, nil
 }

@@ -2583,9 +2583,7 @@ func (st *State) GetApplicationName(ctx context.Context, appID coreapplication.U
 }
 
 // GetApplicationInfo returns the deployed name, charm revision and followed
-// channel of the application with the specified UUID.
-// If no application is found, an error satisfying
-// [applicationerrors.ApplicationNotFound] is returned.
+// channel of an application, or [applicationerrors.ApplicationNotFound].
 func (st *State) GetApplicationInfo(ctx context.Context, appUUID coreapplication.UUID) (application.ApplicationInfo, error) {
 	db, err := st.DB(ctx)
 	if err != nil {
@@ -2621,8 +2619,8 @@ WHERE  a.uuid = $entityUUID.uuid;
 
 	info := application.ApplicationInfo{
 		Name:            row.Name,
-		Revision:        row.Revision,
 		RevisionPresent: row.Revision >= 0,
+		Revision:        row.Revision,
 	}
 	if row.ChannelRisk.Valid {
 		info.Channel = fmt.Sprintf("%s/%s", row.ChannelTrack.String, row.ChannelRisk.String)

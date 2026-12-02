@@ -1205,8 +1205,7 @@ type applicationOrigin struct {
 }
 
 // applicationInfo is a result row of the application info query. The
-// channel columns are nullable because they come from a LEFT JOIN onto
-// application_channel, which has no row for channel-less charms.
+// channel columns are nullable for channel-less charms.
 type applicationInfo struct {
 	Name         string         `db:"name"`
 	Revision     int            `db:"revision"`

@@ -13,30 +13,29 @@ type ApplicationInfo struct {
 	// Name is the deployed application name.
 	Name string
 
-	// Revision is the charmhub revision, or the local revision for local
-	// charms. It is only meaningful when RevisionPresent is true.
-	Revision int
-
 	// RevisionPresent indicates whether a charm revision is recorded.
 	RevisionPresent bool
 
-	// Channel is the "<track>/<risk>" charmhub channel being followed. It
-	// is empty if no channel is available, for example for local charms.
+	// Revision is the charm revision, only meaningful when
+	// RevisionPresent is true.
+	Revision int
+
+	// Channel is the followed "<track>/<risk>" channel. An empty value
+	// is exposed as None on the Starlark side.
 	Channel string
 }
 
-// EventState is the state available to scriptlet builtins while handling one
-// event. It accumulates intents and describes the deployed application
-// receiving the event.
+// EventState is the state available to builtins while handling one event.
 type EventState struct {
-	*IntentCollector
+	// IntentCollector accumulates the intents declared while handling the
+	// event.
+	IntentCollector IntentCollector
 
-	// Application describes the deployed application receiving the event.
-	Application ApplicationInfo
+	// ApplicationInfo describes the deployed application.
+	ApplicationInfo ApplicationInfo
 }
 
-// eventStateForThread returns the EventState for the event being handled on
-// the given thread.
+// eventStateForThread returns the event's EventState from the thread.
 func eventStateForThread(thread *starlark.Thread) (*EventState, error) {
 	event := starform.Event(thread)
 	state, ok := event.State.(*EventState)

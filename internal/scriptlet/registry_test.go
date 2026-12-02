@@ -14,13 +14,12 @@ func (s *scriptletSuite) TestRegisterEnv(c *tc.C) {
 	registry := &EnvRegistry{}
 	RegisterEnv(registry)
 
+	snapshot := []string{"app", "set_status"}
 	var names []string
 	for _, method := range registry.App().Methods {
 		names = append(names, method.Name())
 	}
-	c.Check(names, tc.HasLen, 2)
-	c.Check(names[0], tc.Equals, "app")
-	c.Check(names[1], tc.Equals, "set_status")
+	c.Check(names, tc.DeepEquals, snapshot)
 }
 
 func (s *scriptletSuite) TestRegistryApp(c *tc.C) {
