@@ -374,6 +374,14 @@ func (d deltas) SshConnectionRequest(_ context.Context, _ *v4_0_17.ModelExport) 
 	return nil, nil
 }
 
+// SecretBackendIssuedToken returns no rows for 4.0.17 payloads. The source
+// schema has no secret backend issued token table.
+func (d deltas) SecretBackendIssuedToken(_ context.Context, _ *v4_0_17.ModelExport) ([]v4_1_0.SecretBackendIssuedToken, error) {
+	// The secret_backend_issued_token table was added in 4.1.0, so there are
+	// no rows to transform from 4.0.17.
+	return nil, nil
+}
+
 // SshKeyAlgorithmType synthesises the static lookup table introduced in
 // 4.1.0. The table is schema-owned data, so it is produced unconditionally.
 func (d deltas) SshKeyAlgorithmType(_ context.Context, _ *v4_0_17.ModelExport) ([]v4_1_0.SshKeyAlgorithmType, error) {
