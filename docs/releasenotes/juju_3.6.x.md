@@ -11,12 +11,12 @@ myst:
 ```{note}
 Juju 3.6 series is LTS
 ```
-### 🔸 **Juju 3.6.29**
+## 🔸 **Juju 3.6.29**
 🗓️ 30 September 2026
 
-🚀 **New features**
+### 🚀 New features
 
-### OpenStack root disk storage pools
+#### OpenStack root disk storage pools
 
 OpenStack now supports a named Cinder storage pool as the `root-disk-source`
 constraint. Previously, this constraint accepted only `local` or `volume`.
@@ -36,9 +36,9 @@ Nova compute API microversion 2.67.
 
 * feat(openstack): add support for specifying additional cinder volume attributes by @wallyworld https://github.com/juju/juju/pull/23237
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 
-### Cross-model relation removal and re-consumption
+#### Cross-model relation removal and re-consumption
 
 Several fixes improve the reliability of removing cross-model relations and
 consuming an offer again after removing its SAAS application.
@@ -61,7 +61,7 @@ not guarantee recovery from every forced-removal scenario.
 * fix(cmr): address various cmr model corruption symptoms by @wallyworld https://github.com/juju/juju/pull/23350
 * fix: reliability following CMR teardown by @manadart https://github.com/juju/juju/pull/23394
 
-### Repair cross-model relation records during upgrade
+#### Repair cross-model relation records during upgrade
 
 Upgrading to 3.6.29 includes steps to repair incorrect application relation
 counts and remove orphaned relation references, relation scope and settings
@@ -75,7 +75,7 @@ relation is left for manual repair instead.
 * feat: upgrade steps to repair broken cross model records by @wallyworld https://github.com/juju/juju/pull/23317
 * fix: best-effort data cleanse avoids blocking upgrades by @manadart https://github.com/juju/juju/pull/23375
 
-### Cross-model secret change notifications
+#### Cross-model secret change notifications
 
 Charms consuming secrets through cross-model relations could fail to receive
 secret-changed events when the offering application created a new revision.
@@ -84,7 +84,7 @@ older controllers that omit the source model UUID.
 
 * fix: ensure cross model consumers see secret-changed events by @wallyworld https://github.com/juju/juju/pull/23302
 
-### Controller DNS addresses in offer details
+#### Controller DNS addresses in offer details
 
 Offer consumption details now include the configured `public-dns-address`.
 This fixes cross-controller connections where the offering controller is
@@ -93,14 +93,14 @@ routable from the consuming controller.
 
 * fix: add dns-name if configured to consume details by @SimoneDutto https://github.com/juju/juju/pull/23271
 
-### Model migration with cross-model relations
+#### Model migration with cross-model relations
 
 Model migration now imports offer connection details and restores remote
 application relation counts, which were previously omitted during import.
 
 * fix: import offer connnection details when migrating models by @wallyworld https://github.com/juju/juju/pull/23312
 
-### Goal state with broken relations
+#### Goal state with broken relations
 
 The goal-state hook tool now skips relations whose remote application record
 is missing. This prevents an orphaned cross-model relation from causing calls
@@ -108,7 +108,7 @@ such as a charm's `planned_units()` to fail.
 
 * fix: ignore broken relations for goal state by @wallyworld https://github.com/juju/juju/pull/23313
 
-### Database maintenance tools
+#### Database maintenance tools
 
 A new repository script, `scripts/check-db-orphans.py`, generates transaction
 JSON for cleaning up orphaned MongoDB records. The existing
@@ -122,12 +122,12 @@ not a routine manual step required for every upgrade.
 
 Full changelog: https://github.com/juju/juju/compare/v3.6.28...v3.6.29
 
-### 🔸 **Juju 3.6.28**
+## 🔸 **Juju 3.6.28**
 🗓️ 2 September 2026
 
-🚀 **New features**
+### 🚀 New features
 
-### Google cloud supports additional disk storage types
+#### Google cloud supports additional disk storage types
 
 Additional disk storage types can be specified when creating a storage pool
 to provision Google cloud storage, eg
@@ -145,7 +145,7 @@ The additional storage types include:
 
 * feat(gce): add support for new disk storage types eg hyperdisk by @wallyworld https://github.com/juju/juju/pull/22993
 
-### Google cloud supports image-id constraint
+#### Google cloud supports image-id constraint
 
 When deploying a charm or adding a machine to Google cloud, it is now possible
 to specify an `image-id` constraint to select a specific image to use to
@@ -159,15 +159,15 @@ model config option.
 
 * feat: add support for image-id constraint on google cloud by @wallyworld https://github.com/juju/juju/pull/23012
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 
-### Ubuntu 26.04 support in Azure cloud
+#### Ubuntu 26.04 support in Azure cloud
 
 Charms with a base of Ubuntu 26.04 were not able to be deployed to Azure cloud.
 
 * fix: add 26.04 image support to Azure by @wallyworld https://github.com/juju/juju/pull/23063
 
-### Model migration fixes
+#### Model migration fixes
 
 Issues migrating models with cross model relations were fixed. In one case, after
 migrating a model containing offers, new consumers of those offers could not be
@@ -177,7 +177,7 @@ model contained application offers created on earlier versions of 2.9.
 * fix: migrate application-named offer entities by @jameinel https://github.com/juju/juju/pull/22999
 * fix(migration): ensure external controller records are updated correctly by @wallyworld https://github.com/juju/juju/pull/23079
 
-### Openstack controller and model upgrades failing behind a proxy
+#### Openstack controller and model upgrades failing behind a proxy
 
 When upgrading a controller or model on Openstack behind a proxy, the upgrade
 would fail due to the proxy settings not being preserved.
@@ -194,7 +194,7 @@ would fail due to the proxy settings not being preserved.
 * fix(azure): destroy-controller fails to delete resources in shared resource groups by @iyiguncevik https://github.com/juju/juju/pull/23038
 * fix: allow vault drain token to create secrets when draining from internal backend by @iyiguncevik https://github.com/juju/juju/pull/23084
 
-🗒️ **Docs**
+### 🗒️ Docs
 
 This release contains some documentation improvements.
 
@@ -203,12 +203,12 @@ This release contains some documentation improvements.
 * docs: minimal vsphere permissions by @SimonRichardson https://github.com/juju/juju/pull/23108
 * docs: 3.6 tutorial switch to cloud init and fix watch and dollar sign issue 22069 by @tmihoc https://github.com/juju/juju/pull/22834
 
-### 🔸 **Juju 3.6.27**
+## 🔸 **Juju 3.6.27**
 🗓️ 27 July 2026
 
-🚀 **New features**
+### 🚀 New features
 
-### Package mongo-client script in the Juju snap
+#### Package mongo-client script in the Juju snap
 
 The script to connect to the Juju controller's MongoDB instance is now included in the Juju snap.
 It can be run as follows:
@@ -219,7 +219,7 @@ It can be run as follows:
 
 * feat: add mongo-client script to snap by @nicolasbock in https://github.com/juju/juju/pull/22353
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 
 #### Update sbin symlink
 
@@ -237,7 +237,7 @@ in `/sbin`, but they reside in `/usr/sbin`
 
 * fix: move remove-juju-services script to /usr/sbin for usr-is-merged compatibility by @iyiguncevik in https://github.com/juju/juju/pull/22799
 
-#### Other fixes
+### Other fixes
 
 * fix: update charmhub find featured query by @wallyworld in https://github.com/juju/juju/pull/22587
 * fix(openstack): delete orphaned cinder attachments during volume destroy by @xtrusia in https://github.com/juju/juju/pull/22753
@@ -246,7 +246,7 @@ in `/sbin`, but they reside in `/usr/sbin`
 * fix: catch mongo session Copy() panics and return an error by @wallyworld in https://github.com/juju/juju/pull/22723
 * fix: populate origin hash for local charms by @luci1900 in https://github.com/juju/juju/pull/22880
 
-🗒️ **Docs**
+### 🗒️ Docs
 
 This release contains some documentation improvements.
 
@@ -265,12 +265,12 @@ This release contains some documentation improvements.
 * docs: add resource revision example to refresh help text by @tmihoc in https://github.com/juju/juju/pull/22826
 * docs: 3.6 fix cloud ref update by @tmihoc in https://github.com/juju/juju/pull/22862
 
-### 🔸 **Juju 3.6.25**
+## 🔸 **Juju 3.6.25**
 🗓️ 29 June 2026
 
-🚀 **New features**
+### 🚀 New features
 
-### YubiKey support
+#### YubiKey support
 
 Using a YubiKey-backed SSH key (`ed25519-sk`) with `juju ssh` is now supported.
 The feature is opt-in, so after installing the Juju snap, connect the U2F interface:
@@ -286,7 +286,7 @@ juju ssh -i ~/.ssh/id_ed25519_sk <unit>
 
 * fix(snap): add FIDO/U2F security key support for juju ssh by @iyiguncevik in https://github.com/juju/juju/pull/22661
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 
 #### Incorrect MAAS VM removal
 
@@ -316,12 +316,12 @@ approximately 3x faster.
 
 * perf(status): optimize full status lookups by @xtrusia in https://github.com/juju/juju/pull/22686
 
-### 🔸 **Juju 3.6.24**
+## 🔸 **Juju 3.6.24**
 🗓️ 17 June 2026
 
-🚀 **New features**
+### 🚀 New features
 
-### MAAS VM provisioning with virt-type constraint
+#### MAAS VM provisioning with virt-type constraint
 
 It's now possible for MAAS instances to be explicitly provisioned as VMs when the
 constraints include `virt-type=virtual-machine`; `virt-type` is an existing
@@ -342,7 +342,7 @@ which are just released.
 
 * feat(maas): support explicit VM provisioning via virtual-machine virt-type by @wallyworld in https://github.com/juju/juju/pull/22285
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 
 #### LXD provider fixes
 
@@ -383,7 +383,7 @@ status are forever showing status as "Waiting" "Initialising agent".
 
 * fix: change how k8s unit churn is detected to avoid incorrect status by @wallyworld in https://github.com/juju/juju/pull/22498
 
-#### Other fixes
+### Other fixes
 
 * fix: update charmhub find featured query by @wallyworld in https://github.com/juju/juju/pull/22587
 * fix: handle slow upload of k8s oci image metadata by @wallyworld in https://github.com/juju/juju/pull/22553
@@ -394,7 +394,7 @@ status are forever showing status as "Waiting" "Initialising agent".
 * fix: when upgrading, allow for the controller app to be missing by @wallyworld in https://github.com/juju/juju/pull/22622
 * feat: support adding manual clouds to a controller by @wallyworld in https://github.com/juju/juju/pull/22570
 
-🗒️ **Docs**
+### 🗒️ Docs
 
 This release contains some documentation improvements.
 
@@ -403,12 +403,12 @@ This release contains some documentation improvements.
 * docs: clarify secret uri, name, label by @tmihoc in https://github.com/juju/juju/pull/21689
 * docs: expand the documentation for the implicit juju-info relation by @tonyandrewmeyer in https://github.com/juju/juju/pull/22373
 
-### 🔸 **Juju 3.6.23**
+## 🔸 **Juju 3.6.23**
 🗓️ 21 May 2026
 
-🚀 **New features**
+### 🚀 New features
 
-### Update and view application storage directives
+#### Update and view application storage directives
 
 It is now possible to update (and view) application storage directives. When
 deploying a charm, the `--storage` option can be used to specify storage
@@ -435,7 +435,7 @@ instances created for new units of the application.
 * feat: k8s storage size update by @wallyworld in https://github.com/juju/juju/pull/22388
 * fix: disallow updating storage provider type by @adisazhar123 in https://github.com/juju/juju/pull/22287
 
-### Google cloud supports the `root-disk-source` constraint
+#### Google cloud supports the `root-disk-source` constraint
 
 As is supported already for other clouds, it is now possible to specify a root
 disk source for Google Cloud instances using the `root-disk-source` constraint.
@@ -446,14 +446,14 @@ the root disk of provisioned instances, for example:<br>
 
 * feat: add support for root disk source in gce by @CodingCookieRookie in https://github.com/juju/juju/pull/22041
 
-### Handle proxies when retrieving CA certs
+#### Handle proxies when retrieving CA certs
 
 When logging into a JAAS controller, if the controller is behind a proxy,
 the CA certificate retrieval process now correctly handles the proxy.
 
 * feat: handle proxy in retrieveCACert function by @kian99 in https://github.com/juju/juju/pull/22165
 
-### Mongo DB upgrade script
+#### Mongo DB upgrade script
 
 The juju-db snap channel is read-only. In order to mediate CVE-2025-14847,
 a user must upgrade the Juju controller and refresh the juju-db snap to 4.4.30.
@@ -466,7 +466,7 @@ The script can be found in the Juju repository and is linked below:
 
 * feat: add script to change the juju-db snap channel by @nicolasbock in https://github.com/juju/juju/pull/21868
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 
 #### K8s secrets scalability fix
 
@@ -515,7 +515,7 @@ included in the migration.
 
 * fix: migrate machine hostname by @adisazhar123 in https://github.com/juju/juju/pull/22207
 
-#### Other fixes
+### Other fixes
 
 * fix(bundle): treat compare integral float values as ints by @raineszm in https://github.com/juju/juju/pull/22061
 * feat: add support of '--file' for update-cloud by @Tony-WLB in https://github.com/juju/juju/pull/22191
@@ -526,7 +526,7 @@ included in the migration.
 
 See the full list on the [Github release](https://github.com/juju/juju/releases/tag/v3.6.23).
 
-### 🔸 **Juju 3.6.21**
+## 🔸 **Juju 3.6.21**
 🗓️ 09 Apr 2026
 
 This is a security release for Juju 3.6, which includes fixes for a critical CVE
@@ -534,7 +534,7 @@ which allows the cloud credential for the controller model to be leaked.
 We recommend that all users running Juju 3.6 upgrade to this release as soon
 as possible given the critical nature of the fixes included.
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 
 * fix: [CVE-2026-5412](https://github.com/juju/juju/security/advisories/GHSA-w5fq-8965-c969)
 * fix: [CVE-2026-5774](https://github.com/juju/juju/security/advisories/GHSA-7m55-2hr4-pw78)
@@ -548,7 +548,7 @@ This is a critical security and bug fix release for Juju 3.6.
 We recommend that all users running Juju 3.6 upgrade to this release as soon
 as possible given the critical nature of the fixes included.
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 
 #### Improper TLS authentication and certificate verification on Dqlite cluster
 An attacker with only route-ability to the target Juju controller Dqlite cluster
@@ -573,7 +573,7 @@ IPs should be able to connect to this port.
 * fix: [CVE-2025-68152](https://github.com/juju/juju/security/advisories/GHSA-j6f6-jp3p-53mw)
 * fix: [CVE-2025-68153](https://github.com/juju/juju/security/advisories/GHSA-245v-p8fj-vwm2)
 
-#### Other fixes
+### Other fixes
 * fix: eventual consistency in etcd causing rbac authz failures @hpidcock
 * fix(ssh): revert disable PTY allocation when remote command is provided since it broke some juju ssh use cases
 
@@ -595,9 +595,9 @@ as possible to benefit from the security fixes and critical bug fixes.
 by existing controllers.<br>To benefit from the Mongo Bleed fixes, you will need to
 bootstrap a new controller with this release and migrate your models to it.
 
-🚀 **New features**
+### 🚀 New features
 
-### Better management of Juju controller API port ingress
+#### Better management of Juju controller API port ingress
 
 Previously, the bootstrap process created a hardcoded global firewall rule
 to open the controller API port `17070` to `0.0.0.0/0`.
@@ -611,14 +611,14 @@ eg `juju expose -m controller controller --to-cidrs 10.0.0.0/24`
 
 * feat: limit api port access for the controller using juju expose @adglkh in https://github.com/juju/juju/pull/20682
 
-### Support for Ubuntu 26.04 workloads
+#### Support for Ubuntu 26.04 workloads
 
 Ubuntu 26.04 workloads are now supported for charms with a compatible base.
 This means that when deploying a charm with `--base=ubuntu@26.04` will now succeed.
 
 * chore: add support for ubuntu 26.04 @wallyworld in https://github.com/juju/juju/pull/21875
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 
 #### Mongo Bleed
 * fix: [CVE-2025-14847](https://github.com/juju/juju/security/advisories/GHSA-29v7-rr38-wf32)
@@ -671,7 +671,7 @@ list of users.
 
 * fix(cmr): handle deleted users in show-offer @iyiguncevik in https://github.com/juju/juju/pull/21763
 
-#### Other fixes
+### Other fixes
 * fix: upgrade broken on k8s @wallyworld in https://github.com/juju/juju/issues/21979
 * fix(ssh): disable PTY allocation when remote command is provided @kooltuoehias in https://github.com/juju/juju/pull/21716
 * fix: deduplicate DNS in container fallback path @goldberl in https://github.com/juju/juju/pull/21738
@@ -689,16 +689,16 @@ See the full list on the [Github release](https://github.com/juju/juju/releases/
 This is a point release in the 3.6 LTS series focused on more accurate improving controller 
 database robustness under load and JAAS login errors.
 
-🚀 **New features**
+### 🚀 New features
 
-### Improved JAAS login error reporting
+#### Improved JAAS login error reporting
 
 Practically, `juju login` against JAAS now surfaces the actual failure (for example, OAuth device-flow errors) instead 
 of a misleading legacy error, making debugging login issues significantly easier. 
 
 * feat(fatal-login-error): add fatal login error code and logic to tryinorderloginprovider by @SimoneDutto in https://github.com/juju/juju/pull/21541
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 
 #### dqlite upgrade and optimisation
 
@@ -712,19 +712,19 @@ from the 4.x branch. The fix allows better reuse of pooled database connections 
 ## 🔸 **Juju 3.6.13**
 🗓️ 19 Jan 2026
 
-🚀 **New features**
+### 🚀 New features
 
-### CLI auto-completion
+#### CLI auto-completion
 The transition to a strictly confined snap for the Juju CLI broke auto-completion.
 This releases restores that feature.
 
 * feat: snap terminal auto-completion by @nicolasbock in https://github.com/juju/juju/pull/21032
 
-### Pebble version bump
+#### Pebble version bump
 
 * feat: update Pebble version to v1.26.0 (latest) from v1.19.2 by @benhoyt in https://github.com/juju/juju/pull/21335
 
-### Read/write timeout configuration
+#### Read/write timeout configuration
 Two new controller configuration attributes are available, which control HTTP read and write timeouts for
 Juju agents:
 - `http-server-read-timeout`:  the maximum duration for reading the entire HTTP request, including the body.
@@ -734,13 +734,13 @@ The default values specify no timeouts (wait forever).
 
 * feat: allow read and write timeouts configuration. by @marceloneppel in https://github.com/juju/juju/pull/21434
 
-### Model migration dry run
+#### Model migration dry run
 Using the `--dry-run` argument with model migration will run the pre-checks and stop
 just before migration is initiated.
 
 * feat: enable migrate to be dry run by @ale8k in https://github.com/juju/juju/pull/21552
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 
 #### LXD deployments with multiple network devices
 On LXD VMs, the netplan config omitted the stanza to match on MAC address which
@@ -791,14 +791,15 @@ This could lead to subordinate units being deployed on incompatible bases, poten
 
 * fix: relation incompatible bases issue by @CodingCookieRookie in https://github.com/juju/juju/pull/21419
 
-#### Other fixes
+### Other fixes
 
 * fix: transaction rollback handling by @manadart in https://github.com/juju/juju/pull/21370
 * fix: tighten permissions on netplan config files by @wallyworld in https://github.com/juju/juju/pull/21380
 * fix: enable provisioning check of manual machines to be done by the provisioning user by @ale8k in https://github.com/juju/juju/pull/20937
 * fix(juju): fix silent failure when removing space with model constraints by @kooltuoehias in https://github.com/juju/juju/pull/21554
 
-🗒️ Docs:<br>
+### 🗒️ Docs
+
 This release has many doc improvements and small fixes.<br>
 Besides maintenance tasks such as fixing some broken links, highlights include:
 
@@ -817,9 +818,9 @@ Besides maintenance tasks such as fixing some broken links, highlights include:
 ## 🔸 **Juju 3.6.12**
 🗓️ 26 Nov 2025
 
-🚀 **New features**
+### 🚀 New features
 
-### Support for importing and attaching storage to Kubernetes units
+#### Support for importing and attaching storage to Kubernetes units
 A common use case for Kubernetes is to restore a volume from a backup and attach it to a unit.
 This feature allows that use case to be supported by providing support for:
 - importing a k8s persistent volume into the Juju model as a storage instance
@@ -838,21 +839,21 @@ and `<N>` is the ordinal of the storage instance created by the `juju import-fil
 
 * feat: remove k8s attach storage feature flag by @jneo8 in https://github.com/juju/juju/pull/20634
 
-### Vault secrets backend mount path
+#### Vault secrets backend mount path
 Vault secret backends now support a mount path. If specified, the final path to
 access secrets for a model will be `<mount-path>/<mode-name>-<model-shortuuid>`.
 The mount path is specified using the `mount-path` secret backend config option.
 
 * feat(secrets): add support for vault mount path by @wallyworld in https://github.com/juju/juju/pull/21229
 
-### JAAS - service account login
+#### JAAS - service account login
 For JAAS, a service account login method is added using env vars.
 If the env vars JUJU_CLIENT_ID and JUJU_CLIENT_SECRET are present,
 they will take precedence over all other login providers.
 
 * feat(auth): enable service account login via env vars by @ale8k in https://github.com/juju/juju/pull/20716
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 
 #### File handle leaks
 The default behaviour of the Go HTTP client is to keep all idle connections forever. For Juju controllers
@@ -895,9 +896,9 @@ with 1000s of secret revisions.
 
 For a detailed list of every commit in this release, refer to the [Github 3.6.11 Release Notes](https://github.com/juju/juju/releases/tag/v3.6.11).
 
-🚀 **New features**
+### 🚀 New features
 
-### New Google Cloud provider functionality
+#### New Google Cloud provider functionality
 The Google Cloud provider gains support for various features already available on other clouds like AWS or Azure.
 Specifically, the following features are now available:<br>
 
@@ -949,7 +950,7 @@ eg<br>
 * feat: add spaces and subnet placement for gce by @wallyworld in https://github.com/juju/juju/pull/20568
 * fix: support image-id constraint for charm deployment on gce by @adglkh in https://github.com/juju/juju/pull/20591
 
-### Preview: support for `--attach-storage` on Kubernetes models
+#### Preview: support for `--attach-storage` on Kubernetes models
 For this release, a feature flag needs to be used as the feature is in preview.
 On the client machine used to run the Juju CLI, simply:<br>
 `export JUJU_DEV_FEATURE_FLAGS=k8s-attach-storage`
@@ -973,14 +974,15 @@ existing claim reference will be removed.
 * feat: import filesystem force option by @jneo8 in https://github.com/juju/juju/pull/20247
 * feat: caas scale unit attach storage by @jneo8 in https://github.com/juju/juju/pull/20434
 
-### Removal of charm metrics
+#### Removal of charm metrics
 Charm metrics are no longer supported. This means that the `collect-metrics` and `meter-status-changed` hooks
 will no longer fire and the `add-metrics` hook command becomes a no-op. In addition, the Juju CLI commands
 `metrics`, `collect=metrics`, and `set-meter-status` are removed.
 
 * feat: remove metrics and meterstatus functionality by @adisazhar123 in https://github.com/juju/juju/pull/20520
 
-### Documentation improvements
+### 🗒️ Docs
+
 Many documentation improvements have been done for this release. Highlights include:
 - better support for diagrams in dark mode
 - visual enhancements to tips and notes
@@ -1007,7 +1009,7 @@ Many documentation improvements have been done for this release. Highlights incl
 * docs: add assets and data flows to security doc by @tmihoc in https://github.com/juju/juju/pull/20731
 * docs: stress the importance of secret removal by @manadart in https://github.com/juju/juju/pull/20792
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 
 #### Juju infrastructure
 The commits below fix a regression in 3.6.10 which could in some circumstances cause a deadlock when closing
@@ -1103,21 +1105,22 @@ The new profile names are of the form:<br>
 ## 🔸 **Juju 3.6.9**
 🗓️ 20 Aug 2025
 
-🚀 **New features**
-### New cloud regions
+### 🚀 New features
+
+#### New cloud regions
 * feat: add aws and azure regions by @adisazhar123 in https://github.com/juju/juju/pull/20087
 
-### Increased secret content size
+#### Increased secret content size
 The secret content size limit has been increased from 8KiB to 1MiB.
 * feat(secrets): increase the allowed size for secret content to 1MiB by @wallyworld in https://github.com/juju/juju/pull/20287
 
-### Other features
+#### Other features
 * feat: support import-filesystem for k8s by @jneo8 in https://github.com/juju/juju/pull/19904
 * feat: allow migration minion worker to follow redirects by @kian99 in https://github.com/juju/juju/pull/20133
 * feat: add tags to Openstack security groups by @adisazhar123 in https://github.com/juju/juju/pull/20169
 * feat: allow edge snaps to be used as official builds by @wallyworld in https://github.com/juju/juju/pull/20202
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 
 #### Openstack
 The Openstack Neutron API endpoint was incurring excessive calls due to an inefficient query strategy.<br>
@@ -1158,7 +1161,7 @@ contributing to observed connection / file handle leaks.
 * fix: handle script runner errors and don't ignore them by @wallyworld in https://github.com/juju/juju/pull/20352
 * fix: do not update external controller info unless needed by @wallyworld in https://github.com/juju/juju/pull/20398
 
-#### Other fixes
+### Other fixes
 * fix: don't flush model when we have no machines by @adisazhar123 in https://github.com/juju/juju/pull/20029
 * fix: machine loopback addresses not being accounted by @sombrafam in https://github.com/juju/juju/pull/19998
 * fix: use correct version when bootstrapping from edge snap by @wallyworld in https://github.com/juju/juju/pull/20254
@@ -1177,7 +1180,7 @@ contributing to observed connection / file handle leaks.
 ## 🔸 **Juju 3.6.8**
 🗓️ 7 Jul 2025
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 * Fix [CVE-2025-0928](https://github.com/juju/juju/security/advisories/GHSA-4vc8-wvhw-m5gv)
 * Fix [CVE-2025-53512](https://github.com/juju/juju/security/advisories/GHSA-r64v-82fh-xc63)
 * Fix [CVE-2025-53513](https://github.com/juju/juju/security/advisories/GHSA-24ch-w38v-xmh8)
@@ -1191,17 +1194,18 @@ contributing to observed connection / file handle leaks.
 * fix: add status caching from 2.9 into 3.6 by @jameinel in https://github.com/juju/juju/pull/20012
 * fix: set controller UUID in environ by @adisazhar123 in https://github.com/juju/juju/pull/19973
 
-🚀 **New features**
+### 🚀 New features
 * feat: token auth for migrations by @kian99 in https://github.com/juju/juju/pull/19935
 
-🗒️ Docs:
+### 🗒️ Docs
+
 * docs: remove bundle phase out caveat by @tmihoc in https://github.com/juju/juju/pull/19838
 * docs: combine manage deployment docs into a single doc by @tmihoc in https://github.com/juju/juju/pull/19608
 
 ## 🔸 **Juju 3.6.7**
 🗓️ 9 Jun 2025
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 * fix: use pebble v1.19.1 by @jameinel in https://github.com/juju/juju/pull/19791
 * fix: data race in state pool by @SimonRichardson in https://github.com/juju/juju/pull/19816
 * fix: charm-user path in docs by @nsklikas in https://github.com/juju/juju/pull/19821
@@ -1213,14 +1217,15 @@ contributing to observed connection / file handle leaks.
 
 ## 🔸 **Juju 3.6.6**
 🗓️ 29 May 2025
-🚀 **New features**
+
+### 🚀 New features
 * feat(secrets): handle NotFound errors in secret backend during `RemoveUserSecrets` by @ca-scribner in [#19169](https://github.com/juju/juju/pull/19169)
 * feat: open firewall ports for SSH server  proxy by @kian99 in [#19180](https://github.com/juju/juju/pull/19180)
 * feat(ssh): public key authentication for ssh server by @SimoneDutto in [#18974](https://github.com/juju/juju/pull/18974)
 * feat: sshtunneler package by @kian99 in [#19285](https://github.com/juju/juju/pull/19285)
 * feat: transaction op logging by @manadart in [#19762](https://github.com/juju/juju/pull/19762)
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 * fix: always create K8s unit virtual host key by @kian99 in [#19503](https://github.com/juju/juju/pull/19503)
 * fix: model defaults validation by @manadart in [#19462](https://github.com/juju/juju/pull/19462)
 * fix: detailed health errors for probe by @jameinel in [#19670](https://github.com/juju/juju/pull/19670)
@@ -1235,7 +1240,8 @@ contributing to observed connection / file handle leaks.
 
 ## 🔸 **Juju 3.6.5**
 🗓️ 14 Apr 2025
-🚀 **New features**
+
+### 🚀 New features
 * feat(ssh-server-worker): add feature flag for ssh jump server by @SimoneDutto in [#19364](https://github.com/juju/juju/pull/19364)
 * feat: add facade to resolve virtual hostname by @SimoneDutto in [#18995](https://github.com/juju/juju/pull/18995)
 * feat: retrieve unit host keys by @ale8k in [#18973](https://github.com/juju/juju/pull/18973)
@@ -1245,7 +1251,7 @@ contributing to observed connection / file handle leaks.
 * feat(ssh-conn-req-facades): add controller and client facade to interact with ssh conn requests by @SimoneDutto in [#19301](https://github.com/juju/juju/pull/19301)
 * feat(ssh-server-worker): set unit hostkey for target host by @SimoneDutto in [#19299](https://github.com/juju/juju/pull/19299)
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 * fix(apiserver): avoid splitting untrusted data by @jub0bs in [#18971](https://github.com/juju/juju/pull/18971)
 * fix(charmhub): resolve misleading output for info by @leyao-daily in [#19084](https://github.com/juju/juju/pull/19084)
 * fix: login to jaas controller by @kian99 in [#19136](https://github.com/juju/juju/pull/19136)
@@ -1269,7 +1275,8 @@ contributing to observed connection / file handle leaks.
 
 ## 🔸 **Juju 3.6.4**
 🗓️ 11 Mar 2025
-🚀 **New features**
+
+### 🚀 New features
 * feat(security): add SECURITY.md for reporting security issues by @anvial in [#18245](https://github.com/juju/juju/pull/18245)
 * feat(charmhub): add revision support for info command by @leyao-daily in [#18676](https://github.com/juju/juju/pull/18676)
 * feat: add virtual host keys to state by @kian99 in [#18829](https://github.com/juju/juju/pull/18829)
@@ -1277,7 +1284,7 @@ contributing to observed connection / file handle leaks.
 * feat: virtual host keys upgrade step by @kian99 in [#18941](https://github.com/juju/juju/pull/18941)
 * feat: ssh server facade and plug in by @ale8k in [#19019](https://github.com/juju/juju/pull/19019)
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 * fix: replicaset update after removing a primary controller in HA by @nvinuesa in [#18965](https://github.com/juju/juju/pull/18965)
 * fix: container resource export by @Aflynn50 in [#18898](https://github.com/juju/juju/pull/18898)
 * fix(state/charm.go): fix for AddCharmMetadata buildTxn by @alesstimec in [#18990](https://github.com/juju/juju/pull/18990)
@@ -1297,7 +1304,8 @@ contributing to observed connection / file handle leaks.
 
 ## 🔸 **Juju 3.6.3**
 🗓️ 27 Feb 2025
-🚀 **New features**
+
+### 🚀 New features
 * feat(secrets): add support for using besoke k8s secret backends by @wallyworld in [#18599](https://github.com/juju/juju/pull/18599)
 * feat(secrets): add token refresh support to k8s secret backend by @wallyworld in [#18639](https://github.com/juju/juju/pull/18639)
 * chore: bump Pebble version to v1.18.0 by @james-garner-canonical in [#18752](https://github.com/juju/juju/pull/18752)
@@ -1307,7 +1315,7 @@ contributing to observed connection / file handle leaks.
 * feat: add hostname parsing by @kian99 in [#18821](https://github.com/juju/juju/pull/18821)
 * feat(sshserver worker): adds a base skeleton ssh server worker by @ale8k in [#18627](https://github.com/juju/juju/pull/18627)
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 * fix: juju debug-log --replay and --no-tail by @CodingCookieRookie in [#18601](https://github.com/juju/juju/pull/18601)
 * fix: dangling state trackers by @SimonRichardson in [#18611](https://github.com/juju/juju/pull/18611)
 * fix: close state pool item on release by @SimonRichardson in [#18614](https://github.com/juju/juju/pull/18614)
@@ -1348,10 +1356,11 @@ contributing to observed connection / file handle leaks.
 
 ## 🔸 **Juju 3.6.2**
 🗓️ 21 Jan 2025
-🚀 **New features**
+
+### 🚀 New features
 * feat: add relation-model-get hook command by @wallyworld in [#18444](https://github.com/juju/juju/pull/18444)
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 * fix: poor error message validating constraints by @CodingCookieRookie in [#18447](https://github.com/juju/juju/pull/18447)
 * fix: do not set provider addresses for manually provisioned machines by @manadart in [#18535](https://github.com/juju/juju/pull/18535)
 * fix: juju ssh enforcing port 22 by @CodingCookieRookie in [#18520](https://github.com/juju/juju/pull/18520)
@@ -1361,13 +1370,14 @@ contributing to observed connection / file handle leaks.
 
 ## 🔸 **Juju 3.6.1**
 🗓️ 11 Dec 2024
-🚀 **New features**
+
+### 🚀 New features
 * feat: bump pebble version to v1.17.0 by @benhoyt in [#18462](https://github.com/juju/juju/pull/18462)
 * feat(cmd-register): prevent replacing existing controller if logged in by @ca-scribner in [#18079](https://github.com/juju/juju/pull/18079)
 * feat: remove upgradesteps API client by @manadart in [#18374](https://github.com/juju/juju/pull/18374)
 * feat: do not require upgradesteps API for migrations by @manadart in [#18387](https://github.com/juju/juju/pull/18387)
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 * fix: do not fail probes during controller outage by @hpidcock in [#18468](https://github.com/juju/juju/pull/18468)
 * fix: allow `refresh --base` to pivot a charm by @jameinel in [#18215](https://github.com/juju/juju/pull/18215)
 * fix: fix bootstrap issue on k8s snap by @wallyworld in [#18366](https://github.com/juju/juju/pull/18366)
@@ -1383,13 +1393,14 @@ contributing to observed connection / file handle leaks.
 
 ## 🔸 **Juju 3.6.0**
 🗓️ 26 Nov 2024
-🚀 **New features**
+
+### 🚀 New features
 * Rootless charms on k8s
 * Azure managed identities
 * Idempotent Secrets
 * The default base was bumped up to noble 24.04
 
-🛠️ **Bug fixes**
+### 🛠️ Bug fixes
 See the full list in these milestone pages:
 * [RC2](https://launchpad.net/juju/3.6/3.6-rc2)
 * [RC1](https://launchpad.net/juju/3.6/3.6-rc1)
