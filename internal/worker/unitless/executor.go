@@ -109,8 +109,8 @@ type starformExecutor struct {
 }
 
 // Handle handles a single Event, by dispatching it to the Scriptlet associated
-// with the event name, and returning the collected intents. The application
-// information is exposed to the scriptlet via the juju.app builtin.
+// Handle dispatches an event to its observers and returns the intents.
+// The application info is exposed to scriptlets via juju.app.
 func (e *starformExecutor) Handle(
 	ctx context.Context, event domainunitless.Event, info scriptlet.ApplicationInfo,
 ) (*scriptlet.IntentCollectors, error) {

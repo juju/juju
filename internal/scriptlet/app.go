@@ -13,9 +13,8 @@ const appSafety = starlark.MemSafe | starlark.CPUSafe | starlark.TimeSafe | star
 
 var appBuiltin = starlark.NewBuiltinWithSafety("app", appSafety, appInfo)
 
-// appInfo implements the juju.app builtin. It returns a dict describing
-// the deployed application: its name, charm revision and followed
-// channel.
+// appInfo implements the juju.app builtin, returning a dict of the
+// application's name, charm revision and channel.
 func appInfo(
 	thread *starlark.Thread, fn *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple,
 ) (starlark.Value, error) {
@@ -23,41 +22,33 @@ func appInfo(
 		return nil, err
 	}
 
-	info, err := intentCollectorForThread[ApplicationInfo](thread)
+	appInfo, err := intentCollectorForThread[ApplicationInfo](thread)
 	if err != nil {
 		return nil, errors.Errorf("getting ApplicationInfo from thread: %w", err)
 	}
 	dict := starlark.NewDict(3)
-	if err := setAppValue(dict, "name", starlark.String(info.Name)); err != nil {
-		return nil, errors.Capture(err)
+	if err := dict.SetKey(starlark.String("name"), starlark.String(appInfo.Name)); err != nil {
+		return nil, errors.Errorf("setting name: %w", err)
 	}
 
 	var revision starlark.Value = starlark.None
-	if info.RevisionPresent {
-		revision = starlark.MakeInt(info.Revision)
+	if appInfo.RevisionPresent {
+		revision = starlark.MakeInt(appInfo.Revision)
 	}
-	if err := setAppValue(dict, "revision", revision); err != nil {
-		return nil, errors.Capture(err)
+	if err := dict.SetKey(starlark.String("revision"), revision); err != nil {
+		return nil, errors.Errorf("setting revision: %w", err)
 	}
 
 	var channel starlark.Value = starlark.None
-	if info.Channel != "" {
-		channel = starlark.String(info.Channel)
+	if appInfo.Channel != "" {
+		channel = starlark.String(appInfo.Channel)
 	}
-	if err := setAppValue(dict, "channel", channel); err != nil {
-		return nil, errors.Capture(err)
+	if err := dict.SetKey(starlark.String("channel"), channel); err != nil {
+		return nil, errors.Errorf("setting channel: %w", err)
 	}
 
 	if err := thread.AddAllocs(starlark.EstimateSize(dict)); err != nil {
 		return nil, errors.Errorf("adding allocations for app result: %w", err)
 	}
 	return dict, nil
-}
-
-// setAppValue sets a key of the juju.app result dict.
-func setAppValue(dict *starlark.Dict, key string, value starlark.Value) error {
-	if err := dict.SetKey(starlark.String(key), value); err != nil {
-		return errors.Errorf("setting %q: %w", key, err)
-	}
-	return nil
 }

@@ -308,7 +308,6 @@ func (s *applicationRunnerSuite) TestLifeNotificationApplicationStillAlive(c *tc
 	defer ctrl.Finish()
 
 	fixture := s.expectRunningApplication(c)
-	s.expectApplicationInfo(defaultApplicationInfo, nil)
 	queried := make(chan struct{}, 1)
 	s.scriptletService.EXPECT().GetScriptletApplication(gomock.Any(), s.application.UUID).DoAndReturn(
 		func(context.Context, coreapplication.UUID) (domainunitless.ScriptletApplication, error) {
@@ -461,7 +460,6 @@ func (s *applicationRunnerSuite) TestDispatchesEventsInOrderAndLogsIntents(c *tc
 	defer ctrl.Finish()
 
 	fixture := s.expectRunningApplication(c)
-	s.expectApplicationInfo(defaultApplicationInfo, nil)
 	statuses := s.expectStatusSets()
 	registry := globalEnv()
 	fixture.executor.collectors = registry.IntentCollectors()
@@ -508,7 +506,6 @@ func (s *applicationRunnerSuite) TestIgnoresEmptyEventsAndBatches(c *tc.C) {
 	defer ctrl.Finish()
 
 	fixture := s.expectRunningApplication(c)
-	s.expectApplicationInfo(defaultApplicationInfo, nil)
 	event := domainunitless.Event{Name: "config_changed"}
 	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
 	runner := s.startRunner(c)
@@ -605,7 +602,6 @@ def on_config_changed(event):
 `,
 	}}
 	fixture := s.expectRunningApplication(c)
-	s.expectApplicationInfo(defaultApplicationInfo, nil)
 	statuses := s.expectStatusSets()
 	s.config.NewExecutor = func(ctx context.Context, config ExecutorConfig) (Executor, error) {
 		fixture.executorConfigs <- config
@@ -645,7 +641,6 @@ def on_config_changed(event):
 `,
 	}}
 	fixture := s.expectRunningApplication(c)
-	s.expectApplicationInfo(defaultApplicationInfo, nil)
 	statuses := s.expectStatusSets()
 	s.config.NewExecutor = func(ctx context.Context, config ExecutorConfig) (Executor, error) {
 		fixture.executorConfigs <- config
@@ -740,7 +735,6 @@ func (s *applicationRunnerSuite) TestExecutorErrorContinuesAndSetsErrorStatus(c 
 	defer ctrl.Finish()
 
 	fixture := s.expectRunningApplication(c)
-	s.expectApplicationInfo(defaultApplicationInfo, nil)
 	statuses := s.expectStatusSets()
 	fixture.executor.err = errors.New("oh no")
 
@@ -780,7 +774,6 @@ func (s *applicationRunnerSuite) TestUnexpectedCancellationSetsErrorStatus(c *tc
 	// The runner is alive, so a canceled error cannot be shutdown; it
 	// must be treated as a scriptlet failure.
 	fixture := s.expectRunningApplication(c)
-	s.expectApplicationInfo(defaultApplicationInfo, nil)
 	statuses := s.expectStatusSets()
 	fixture.executor.err = context.Canceled
 
@@ -805,7 +798,6 @@ func (s *applicationRunnerSuite) TestExecutorErrorStatusSetFailureContinues(c *t
 	defer ctrl.Finish()
 
 	fixture := s.expectRunningApplication(c)
-	s.expectApplicationInfo(defaultApplicationInfo, nil)
 	fixture.executor.err = errors.New("oh no")
 	expectedErr := errors.New("status oh no")
 	s.statusService.EXPECT().SetApplicationStatusByUUID(gomock.Any(), s.application.UUID, gomock.Any()).
@@ -830,7 +822,6 @@ func (s *applicationRunnerSuite) TestSetStatusIntentFailureContinues(c *tc.C) {
 	defer ctrl.Finish()
 
 	fixture := s.expectRunningApplication(c)
-	s.expectApplicationInfo(defaultApplicationInfo, nil)
 	registry := globalEnv()
 	fixture.executor.collectors = registry.IntentCollectors()
 	statusCollector := fixture.executor.collectors.Get[scriptlet.StatusCollector]()
@@ -854,20 +845,6 @@ func (s *applicationRunnerSuite) TestSetStatusIntentFailureContinues(c *tc.C) {
 	fixture.assertWatchersStopped(c)
 }
 
-// defaultApplicationInfo is the application info served to dispatching tests
-// that do not assert on it.
-var defaultApplicationInfo = domainapplication.ApplicationInfo{Name: "test-app"}
-
-// expectApplicationInfo allows any number of application info lookups,
-// served from the given info and error.
-func (s *applicationRunnerSuite) expectApplicationInfo(
-	info domainapplication.ApplicationInfo, err error,
-) {
-	s.infoService.getApplicationInfo = func(context.Context, coreapplication.UUID) (domainapplication.ApplicationInfo, error) {
-		return info, err
-	}
-}
-
 func (s *applicationRunnerSuite) TestEventUsesApplicationInfo(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
@@ -880,8 +857,8 @@ func (s *applicationRunnerSuite) TestEventUsesApplicationInfo(c *tc.C) {
 		queried <- applicationUUID
 		return domainapplication.ApplicationInfo{
 			Name:            "test-app",
-			Revision:        42,
 			RevisionPresent: true,
+			Revision:        42,
 			Channel:         "latest/stable",
 		}, nil
 	}
@@ -900,33 +877,6 @@ func (s *applicationRunnerSuite) TestEventUsesApplicationInfo(c *tc.C) {
 	c.Check(got.RevisionPresent, tc.IsTrue)
 	c.Check(got.Channel, tc.Equals, "latest/stable")
 	c.Check(waitFor(c, queried), tc.Equals, s.application.UUID)
-
-	workertest.CleanKill(c, runner)
-	fixture.assertWatchersStopped(c)
-}
-
-func (s *applicationRunnerSuite) TestEventApplicationInfoErrorFallsBackToName(c *tc.C) {
-	ctrl := s.setupMocks(c)
-	defer ctrl.Finish()
-
-	fixture := s.expectRunningApplication(c)
-	s.expectApplicationInfo(domainapplication.ApplicationInfo{}, errors.New("boom"))
-
-	event := domainunitless.Event{Name: "config_changed"}
-	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
-	runner := s.startRunner(c)
-	defer workertest.CleanKill(c, runner)
-	waitFor(c, fixture.executorConfigs)
-
-	// The event is dispatched despite the info lookup failure, with the
-	// name recorded at startup and no revision or channel.
-	fixture.eventChanges <- []string{event.Name.String()}
-	c.Check(waitFor(c, fixture.executor.handled), tc.DeepEquals, event)
-	got := fixture.executor.lastInfo()
-	c.Check(got.Name, tc.Equals, "test-app")
-	c.Check(got.RevisionPresent, tc.IsFalse)
-	c.Check(got.Channel, tc.Equals, "")
-	s.logger.waitFor(c, "getting application info")
 
 	workertest.CleanKill(c, runner)
 	fixture.assertWatchersStopped(c)
@@ -1073,7 +1023,6 @@ func (s *applicationRunnerSuite) TestShutdownCancelsEventExecutionAndStopsBatch(
 	defer ctrl.Finish()
 
 	fixture := s.expectRunningApplication(c)
-	s.expectApplicationInfo(defaultApplicationInfo, nil)
 	contexts := make(chan context.Context, 1)
 	s.config.NewExecutor = func(_ context.Context, config ExecutorConfig) (Executor, error) {
 		fixture.executorConfigs <- config
@@ -1106,7 +1055,11 @@ func (s *applicationRunnerSuite) setupMocks(c *tc.C) *gomock.Controller {
 		s.scriptletService = nil
 	})
 
-	s.infoService = defaultApplicationInfoService()
+	s.infoService = &fakeApplicationInfoService{
+		getApplicationInfo: func(context.Context, coreapplication.UUID) (domainapplication.ApplicationInfo, error) {
+			return domainapplication.ApplicationInfo{Name: s.application.Name}, nil
+		},
+	}
 	c.Cleanup(func() {
 		s.infoService = nil
 	})

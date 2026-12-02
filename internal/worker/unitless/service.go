@@ -41,8 +41,6 @@ type ScriptletService interface {
 // ApplicationInfoService provides information about deployed applications.
 type ApplicationInfoService interface {
 	// GetApplicationInfo returns the deployed name, charm revision and
-	// followed channel for the application with the input UUID.
-	// If no application is found, an error satisfying
-	// [applicationerrors.ApplicationNotFound] is returned.
+	// channel of the application, or [applicationerrors.ApplicationNotFound].
 	GetApplicationInfo(ctx context.Context, applicationUUID coreapplication.UUID) (domainapplication.ApplicationInfo, error)
 }
