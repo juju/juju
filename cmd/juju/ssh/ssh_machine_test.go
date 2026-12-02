@@ -270,41 +270,50 @@ func (s *SSHMachineSuite) TestMaybePopulateTargetViaFieldForContainerMachineTarg
 //
 // The resolved controller (ctrl-b) deliberately differs from the controller
 // the test client store runs on (arthur), so the nested command can only be
-// correct if it carries the resolved controller.
+// correct if it carries the resolved controller. A dotted local alias passes
+// through verbatim.
 func (s *SSHMachineSuite) TestSetProxyCommandQualifiesModelWithResolvedController(c *tc.C) {
 	for i, m := range []struct {
-		about   string
-		modelID string
-		expect  string
+		about      string
+		controller string
+		modelID    string
+		expect     string
 	}{{
-		about:   "bare model name",
-		modelID: "m",
-		expect:  "ctrl-b:m",
+		about:      "bare model name",
+		controller: "ctrl-b",
+		modelID:    "m",
+		expect:     "ctrl-b:m",
 	}, {
-		about:   "owner-qualified model name",
-		modelID: "admin/m",
-		expect:  "ctrl-b:admin/m",
+		about:      "owner-qualified model name",
+		controller: "ctrl-b",
+		modelID:    "admin/m",
+		expect:     "ctrl-b:admin/m",
+	}, {
+		about:      "dotted controller alias",
+		controller: "prod.example.com",
+		modelID:    "admin/m",
+		expect:     "prod.example.com:admin/m",
 	}} {
 		c.Logf("model test %d: %s", i, m.about)
 
 		ctrl := gomock.NewController(c)
 
-		// The model command resolves the model on controller "ctrl-b",
-		// which is not the current controller.
+		// The model command resolves the target model on the named
+		// controller, which is not the current controller.
 		mc := mocks.NewMockModelCommand(ctrl)
 		mc.EXPECT().ModelIdentifier().Return(m.modelID, nil)
-		mc.EXPECT().ControllerName().Return("ctrl-b", nil)
+		mc.EXPECT().ControllerName().Return(m.controller, nil)
 
 		machine := &sshMachine{
-			// Proxying explicitly requested: initRun does not query the API
-			// for the proxy-ssh setting. Pre-setting every API client makes
-			// ensureAPIClient skip opening a connection, so none of their
-			// methods are expected to be called. The API address is supplied
-			// here because ensureAPIClient is skipped.
-			proxy:        true,
-			apiAddr:      &url.URL{Host: "1.2.3.4:17070"},
+			// With proxying explicitly requested, initRun does not query
+			// the API for the proxy-ssh setting.
+			proxy: true,
+			// Pre-set API clients let initRun skip opening a connection;
+			// none of their methods are expected to be called. The API
+			// address is set here because ensureAPIClient is skipped.
 			sshClient:    mocks.NewMockSSHClientAPI(ctrl),
 			statusClient: mocks.NewMockStatusClientAPI(ctrl),
+			apiAddr:      &url.URL{Host: "1.2.3.4:17070"},
 		}
 		machine.setLeaderAPI(c.Context(), mocks.NewMockLeaderAPI(ctrl))
 
@@ -329,6 +338,15 @@ func (s *SSHMachineSuite) TestSetProxyCommandQualifiesModelWithResolvedControlle
 			}},
 			expect: `juju ssh --model=` + m.expect + ` --proxy=true ` +
 				`--no-host-key-checks --pty=false ubuntu@10.0.0.1 ` +
+				`-q "nc %h %p"`,
+		}, {
+			about: "multiple targets cannot share the first target's via host",
+			targets: []*resolvedTarget{{
+				user: "ubuntu", host: "252.66.6.42",
+				via: &resolvedTarget{user: "ubuntu", host: "10.0.0.1"},
+			}, {user: "ubuntu", host: "10.0.0.2"}},
+			expect: `juju ssh --model=` + m.expect + ` --proxy=false ` +
+				`--no-host-key-checks --pty=false ubuntu@1.2.3.4 ` +
 				`-q "nc %h %p"`,
 		}} {
 			c.Logf("test %d.%d: %s", i, j, t.about)
@@ -362,11 +380,12 @@ func (s *SSHMachineSuite) TestInitRunPropagatesControllerNameError(c *tc.C) {
 	c.Assert(err, tc.ErrorIs, boom)
 }
 
-// TestInitRunValidatesControllerName checks that controller names
-// which could escape the proxy command are rejected before being
-// qualified into it, while shell-safe names (including DNS-shaped
-// ones) are accepted.
-func (s *SSHMachineSuite) TestInitRunValidatesControllerName(c *tc.C) {
+// TestSetProxyCommandValidatesControllerAlias checks that local controller
+// names which could escape the proxy command are rejected when the proxy
+// command is built, while shell-safe names (including DNS-shaped ones) are
+// accepted. initRun itself accepts any name: the restriction exists only for
+// the shell command.
+func (s *SSHMachineSuite) TestSetProxyCommandValidatesControllerAlias(c *tc.C) {
 	for i, t := range []struct {
 		about   string
 		name    string
@@ -380,8 +399,21 @@ func (s *SSHMachineSuite) TestInitRunValidatesControllerName(c *tc.C) {
 		name:    "ctrl.example.com",
 		allowed: true,
 	}, {
+		about:   "leading digit",
+		name:    "1ctrl",
+		allowed: true,
+	}, {
+		about: "leading dot",
+		name:  ".ctrl",
+	}, {
+		about: "OpenSSH percent token",
+		name:  "ctrl%h",
+	}, {
 		about: "command substitution",
 		name:  "ctrl`id`",
+	}, {
+		about: "embedded space",
+		name:  "team west",
 	}, {
 		about: "command separator",
 		name:  "ctrl;rm -rf /",
@@ -403,23 +435,72 @@ func (s *SSHMachineSuite) TestInitRunValidatesControllerName(c *tc.C) {
 		mc.EXPECT().ControllerName().Return(t.name, nil)
 
 		machine := &sshMachine{
-			// As above: let initRun skip the API connection and its
-			// proxy-ssh query.
-			proxy:        true,
-			apiAddr:      &url.URL{Host: "1.2.3.4:17070"},
+			// With proxying explicitly requested, initRun does not query
+			// the API for the proxy-ssh setting.
+			proxy: true,
+			// Pre-set API clients let initRun skip opening a connection;
+			// none of their methods are expected to be called.
 			sshClient:    mocks.NewMockSSHClientAPI(ctrl),
 			statusClient: mocks.NewMockStatusClientAPI(ctrl),
+			apiAddr:      &url.URL{Host: "1.2.3.4:17070"},
 		}
 		machine.setLeaderAPI(c.Context(), mocks.NewMockLeaderAPI(ctrl))
 
+		// Resolving the model accepts the alias; building the proxy
+		// command rejects it before any ssh process would run.
 		err := machine.initRun(c.Context(), mc)
+		c.Assert(err, tc.ErrorIsNil)
+
+		var options ssh.Options
+		err = machine.setProxyCommand(&options, []*resolvedTarget{{
+			user: "ubuntu", host: "10.0.0.1",
+		}})
 		if t.allowed {
 			c.Check(err, tc.ErrorIsNil)
 		} else {
-			c.Check(errors.IsNotValid(err), tc.IsTrue)
+			c.Check(err, tc.ErrorIs, errors.NotValid)
 		}
 		ctrl.Finish()
 	}
+}
+
+// TestDirectSSHDoesNotRestrictControllerAlias checks that the proxy
+// command's alias restriction does not reject names on the direct SSH
+// path, where no proxy command is built.
+func (s *SSHMachineSuite) TestDirectSSHDoesNotRestrictControllerAlias(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	mc := mocks.NewMockModelCommand(ctrl)
+	mc.EXPECT().ModelIdentifier().Return("m", nil)
+	mc.EXPECT().ControllerName().Return("team west", nil)
+
+	sshClient := mocks.NewMockSSHClientAPI(ctrl)
+	// Not proxied: initRun queries the proxy-ssh setting, which the
+	// mocked client answers with false.
+	sshClient.EXPECT().Proxy(gomock.Any()).Return(false, nil)
+
+	machine := &sshMachine{
+		sshClient:    sshClient,
+		statusClient: mocks.NewMockStatusClientAPI(ctrl),
+		apiAddr:      &url.URL{Host: "1.2.3.4:17070"},
+	}
+	machine.setLeaderAPI(c.Context(), mocks.NewMockLeaderAPI(ctrl))
+
+	err := machine.initRun(c.Context(), mc)
+	c.Assert(err, tc.ErrorIsNil)
+
+	// The target is not a machine agent, so no host keys are fetched.
+	options, err := machine.getSSHOptions(c.Context(), false, &resolvedTarget{
+		user: "ubuntu", host: "10.0.0.1",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	// The fake ssh echoes its arguments: the rendered command line
+	// must carry no proxy command at all.
+	out, err := ssh.Command("ubuntu@10.0.0.1", nil, options).CombinedOutput()
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(strings.Contains(string(out), "ProxyCommand"), tc.IsFalse)
 }
 
 func (s *SSHMachineSuite) setHostChecker(hostChecker jujussh.ReachableChecker) {
