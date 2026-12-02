@@ -113,15 +113,11 @@ See more: {ref}`command-juju-update-storage-pool`
 See also: {ref}`Removing a storage pool <removing-a-storage-pool>`
 ```
 
-To remove a storage pool:
+To remove a storage pool, first check that it is not {ref}`in use <storage-pools-in-use>` (if it is a model default, change that default with {ref}`command-juju-model-config`), then remove it with `remove-storage-pool <name>`. For example, to remove the pool named `test-pool`:
 
-1. Check that the pool is not {ref}`in use <storage-pools-in-use>`. If the pool is a model default, change that default with {ref}`command-juju-model-config`.
-
-2. Remove the pool with `remove-storage-pool <name>`. For example, to remove the pool named `test-pool`:
-
-   ```text
-   juju remove-storage-pool test-pool
-   ```
+```text
+juju remove-storage-pool test-pool
+```
 
 ```{ibnote}
 See more: {ref}`command-juju-remove-storage-pool`
