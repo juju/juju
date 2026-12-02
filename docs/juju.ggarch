@@ -366,7 +366,6 @@ diagram "Native jump connection" from "Juju" {
     routing: orthogonal
   }
   emphasize {
-    nodes [ssh_server]
     focus [ssh_server]
   }
   positions {
