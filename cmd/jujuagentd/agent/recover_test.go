@@ -23,6 +23,7 @@ import (
 	"github.com/juju/tc"
 
 	"github.com/juju/juju/agent"
+	"github.com/juju/juju/caas"
 	"github.com/juju/juju/cloud"
 	"github.com/juju/juju/cmd/cmd/cmdtesting"
 	"github.com/juju/juju/cmd/internal/agent/agentconf"
@@ -40,6 +41,7 @@ import (
 	"github.com/juju/juju/internal/database"
 	"github.com/juju/juju/internal/errors"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
+	k8sconstants "github.com/juju/juju/internal/provider/kubernetes/constants"
 	internalrecovery "github.com/juju/juju/internal/recovery"
 	"github.com/juju/juju/internal/testhelpers"
 	jujutesting "github.com/juju/juju/internal/testing"
@@ -105,11 +107,17 @@ func (s *recoveryMachineSuite) TestRecoverMachineInitialisesReplacement(c *tc.C)
 	c.Check(calls.bindAddress, tc.Equals, "192.168.1.10")
 	c.Check(calls.machineName, tc.Equals, recoveryArchivedMachine)
 
-	// The claim is retained after success too: completing the import is
-	// a later stage, and until then a rerun is refused, not replayed.
+	// Both the start claim and completion marker are recorded on success; a
+	// rerun for the same archive is idempotent and does not replay Dqlite.
 	marker, err := os.ReadFile(filepath.Join(fixture.dataDir, internalrecovery.StartedFile))
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(string(marker), tc.Equals, fixture.checksum+"\n")
+	initialised, err := os.ReadFile(filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(string(initialised), tc.Equals, fixture.checksum+"\n")
+
+	c.Assert(command.Run(cmdtesting.Context(c)), tc.ErrorIsNil)
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
 }
 
 // TestRecoverMachineWithoutStandaloneBootstrapParams checks that the
@@ -163,10 +171,51 @@ func (s *recoveryMachineSuite) TestRecoverMachineDqliteFailureRefusesReplay(c *t
 	marker, err := os.ReadFile(filepath.Join(fixture.dataDir, internalrecovery.StartedFile))
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(string(marker), tc.Equals, fixture.checksum+"\n")
+	_, statErr := os.Stat(filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile))
+	c.Check(errors.Is(statErr, os.ErrNotExist), tc.IsTrue)
 
 	// Rerunning the same failed replacement is refused: the retained
 	// marker means Dqlite never runs a second time against the partially
 	// initialised database.
+	err = command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches,
+		"recovery initialisation was already started; provision a new replacement")
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+}
+
+// TestRecoverMachineCompletionMarkerFailureRefusesReplay checks the window
+// after successful Dqlite work: a completion-marker write failure propagates,
+// leaves no completion marker behind, and a rerun is refused without
+// invoking Dqlite again.
+func (s *recoveryMachineSuite) TestRecoverMachineCompletionMarkerFailureRefusesReplay(c *tc.C) {
+	if os.Getuid() == 0 {
+		c.Skip("root ignores directory permissions")
+	}
+	fixture := s.provisionRecovery(c, nil)
+	calls := &recoverCalls{}
+	command := s.newRecoverCommand(c, fixture, nil, calls)
+	recoveryDir := filepath.Dir(filepath.Join(fixture.dataDir, internalrecovery.ParamsFile))
+	inner := command.RecoverDqlite
+	command.RecoverDqlite = func(
+		ctx context.Context, mgr database.BootstrapNodeManager,
+		bindAddress, machineName string, logger corelogger.Logger,
+	) error {
+		c.Assert(inner(ctx, mgr, bindAddress, machineName, logger), tc.ErrorIsNil)
+		// Dqlite succeeded; make the completion-marker write fail by
+		// removing the recovery directory's write permission.
+		c.Assert(os.Chmod(recoveryDir, 0o500), tc.ErrorIsNil)
+		return nil
+	}
+
+	err := command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches, "writing recovery marker:.*permission denied")
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+	_, statErr := os.Stat(filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile))
+	c.Check(errors.Is(statErr, os.ErrNotExist), tc.IsTrue)
+
+	// Restore writability and rerun: the retained start claim means Dqlite
+	// is never replayed against the initialised database.
+	c.Assert(os.Chmod(recoveryDir, 0o700), tc.ErrorIsNil)
 	err = command.Run(cmdtesting.Context(c))
 	c.Check(err, tc.ErrorMatches,
 		"recovery initialisation was already started; provision a new replacement")
@@ -185,6 +234,14 @@ func (s *recoveryMachineSuite) TestRecoverMachineOtherArchiveMarker(c *tc.C) {
 	err := command.Run(cmdtesting.Context(c))
 	c.Check(err, tc.ErrorMatches, "recovery marker belongs to another archive")
 	c.Check(calls.dqliteRuns, tc.Equals, 0)
+
+	initFixture := s.provisionRecovery(c, nil)
+	s.writeMarker(c, initFixture.dataDir, internalrecovery.InitialisedFile, "another-attempt-checksum")
+	initCalls := &recoverCalls{}
+	initCmd := s.newRecoverCommand(c, initFixture, nil, initCalls)
+	err = initCmd.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches, "recovery marker belongs to another archive")
+	c.Check(initCalls.dqliteRuns, tc.Equals, 0)
 }
 
 // TestRecoverMachineChecksumMismatch checks that an archive whose
@@ -421,6 +478,12 @@ func (s *recoveryMachineSuite) newRecoverCommand(
 		c.Check(args.ControllerUUID, tc.Equals, jujutesting.ControllerTag.Id())
 		return &freshBootstrapEnviron{cfg: fixture.modelConfig, addresses: addresses}, nil
 	})
+	s.PatchValue(&environsNewK8s, func(
+		_ context.Context, _ environs.OpenParams, _ environs.CredentialInvalidator,
+	) (caas.Broker, error) {
+		c.Fatalf("machine recovery must not call environsNewK8s")
+		return nil, nil
+	})
 	command := NewRecoverCommand()
 	command.AgentConf = agentconf.NewAgentConf(fixture.dataDir)
 	const bindAddress = "192.168.1.10"
@@ -450,7 +513,12 @@ func (s *recoveryMachineSuite) newRecoverCommand(
 // writeStartedMarker writes the initialisation marker as a previous
 // attempt with the given checksum would have left it.
 func (s *recoveryMachineSuite) writeStartedMarker(c *tc.C, dataDir, checksum string) {
-	filename := filepath.Join(dataDir, internalrecovery.StartedFile)
+	s.writeMarker(c, dataDir, internalrecovery.StartedFile, checksum)
+}
+
+// writeMarker writes a recovery marker file with the given checksum.
+func (s *recoveryMachineSuite) writeMarker(c *tc.C, dataDir, name, checksum string) {
+	filename := filepath.Join(dataDir, name)
 	c.Assert(os.MkdirAll(filepath.Dir(filename), 0o700), tc.ErrorIsNil)
 	c.Assert(os.WriteFile(filename, []byte(checksum+"\n"), 0o600), tc.ErrorIsNil)
 }
@@ -556,4 +624,358 @@ func newLoopbackNodeManager(c *tc.C, dataDir string) *database.NodeManager {
 		ControllerCert:       jujutesting.ServerCert,
 		ControllerPrivateKey: jujutesting.ServerKey,
 	}, loggertesting.WrapCheckLog(c), coredatabase.NoopSlowQueryLogger{})
+}
+
+// recoveryK8sSuite exercises the populated parameters path of recover-state
+// for Kubernetes controller replacements.
+type recoveryK8sSuite struct {
+	testhelpers.IsolationSuite
+}
+
+func TestRecoveryK8sSuite(t *testing.T) {
+	tc.Run(t, &recoveryK8sSuite{})
+}
+
+// TestRecoverK8sInitialisesReplacement checks that Kubernetes recovery creates
+// agent.conf from the seeded template via ensureConfigFilesForK8s, opens the
+// provider through environsNewK8s (never environsNewIAAS), runs RecoverDqlite
+// with the resolved bind address, writes both start and completion markers, and
+// is idempotent on rerun.
+func (s *recoveryK8sSuite) TestRecoverK8sInitialisesReplacement(c *tc.C) {
+	for _, tcIdentity := range []struct {
+		name           string
+		systemIdentity string
+	}{
+		{name: "empty system identity", systemIdentity: ""},
+		{name: "archived system identity", systemIdentity: "provided-system-identity"},
+	} {
+		c.Logf("case: %s", tcIdentity.name)
+		fixture := s.provisionK8sRecovery(c, tcIdentity.systemIdentity)
+		calls := &recoverCalls{}
+		var k8sOpenCalls int
+		command := s.newK8sRecoverCommand(c, fixture, nil, calls, &k8sOpenCalls)
+
+		err := command.Run(cmdtesting.Context(c))
+		c.Assert(err, tc.ErrorIsNil)
+
+		c.Check(k8sOpenCalls, tc.Equals, 1)
+		c.Check(calls.dqliteRuns, tc.Equals, 1)
+		c.Check(calls.bindAddress, tc.Equals, "192.168.1.10")
+		c.Check(calls.machineName, tc.Equals, agent.BootstrapControllerId)
+
+		// ensureConfigFilesForK8s created controller-0/agent.conf from the
+		// seeded template, preserving the archived identity and password.
+		tag := names.NewControllerAgentTag(agent.BootstrapControllerId)
+		stored, err := agent.ReadConfig(agent.ConfigPath(fixture.dataDir, tag))
+		c.Assert(err, tc.ErrorIsNil)
+		info, ok := stored.ControllerAgentInfo()
+		c.Assert(ok, tc.IsTrue)
+		c.Check(info.SystemIdentity, tc.Equals, tcIdentity.systemIdentity)
+		apiInfo, ok := stored.APIInfo()
+		c.Assert(ok, tc.IsTrue)
+		c.Check(apiInfo.Password, tc.Equals, "agent-before")
+
+		if tcIdentity.systemIdentity != "" {
+			identity, err := os.ReadFile(stored.SystemIdentityPath())
+			c.Assert(err, tc.ErrorIsNil)
+			c.Check(string(identity), tc.Equals, tcIdentity.systemIdentity)
+		} else {
+			_, statErr := os.Stat(stored.SystemIdentityPath())
+			c.Check(statErr, tc.ErrorIs, os.ErrNotExist)
+		}
+
+		started, err := os.ReadFile(filepath.Join(fixture.dataDir, internalrecovery.StartedFile))
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(string(started), tc.Equals, fixture.checksum+"\n")
+		initialised, err := os.ReadFile(filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile))
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(string(initialised), tc.Equals, fixture.checksum+"\n")
+
+		// A rerun after completion returns without reopening the provider or
+		// replaying Dqlite.
+		c.Assert(command.Run(cmdtesting.Context(c)), tc.ErrorIsNil)
+		c.Check(k8sOpenCalls, tc.Equals, 1)
+		c.Check(calls.dqliteRuns, tc.Equals, 1)
+	}
+}
+
+// TestRecoverK8sDqliteFailureRefusesReplay checks that a Kubernetes Dqlite
+// failure leaves initialisation-started behind without completion, and a
+// restart refuses replay before opening the provider or touching Dqlite again.
+func (s *recoveryK8sSuite) TestRecoverK8sDqliteFailureRefusesReplay(c *tc.C) {
+	fixture := s.provisionK8sRecovery(c, "")
+	expected := errors.New("dqlite failed")
+	calls := &recoverCalls{}
+	var k8sOpenCalls int
+	command := s.newK8sRecoverCommand(c, fixture, expected, calls, &k8sOpenCalls)
+
+	err := command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorIs, expected)
+	c.Check(k8sOpenCalls, tc.Equals, 1)
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+
+	started, err := os.ReadFile(filepath.Join(fixture.dataDir, internalrecovery.StartedFile))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(string(started), tc.Equals, fixture.checksum+"\n")
+	_, statErr := os.Stat(filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile))
+	c.Check(statErr, tc.ErrorIs, os.ErrNotExist)
+
+	err = command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches,
+		"recovery initialisation was already started; provision a new replacement")
+	c.Check(k8sOpenCalls, tc.Equals, 1)
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+}
+
+// TestRecoverK8sCompletionMarkerFailureRefusesReplay checks the Kubernetes
+// variant of the post-Dqlite window: a completion-marker write failure
+// propagates, leaves no completion marker behind, and a restart is refused
+// without reopening the provider or invoking Dqlite again.
+func (s *recoveryK8sSuite) TestRecoverK8sCompletionMarkerFailureRefusesReplay(c *tc.C) {
+	if os.Getuid() == 0 {
+		c.Skip("root ignores directory permissions")
+	}
+	fixture := s.provisionK8sRecovery(c, "")
+	calls := &recoverCalls{}
+	var k8sOpenCalls int
+	command := s.newK8sRecoverCommand(c, fixture, nil, calls, &k8sOpenCalls)
+	recoveryDir := filepath.Dir(filepath.Join(fixture.dataDir, internalrecovery.ParamsFile))
+	inner := command.RecoverDqlite
+	command.RecoverDqlite = func(
+		ctx context.Context, mgr database.BootstrapNodeManager,
+		bindAddress, machineName string, logger corelogger.Logger,
+	) error {
+		c.Assert(inner(ctx, mgr, bindAddress, machineName, logger), tc.ErrorIsNil)
+		// Dqlite succeeded; make the completion-marker write fail by
+		// removing the recovery directory's write permission.
+		c.Assert(os.Chmod(recoveryDir, 0o500), tc.ErrorIsNil)
+		return nil
+	}
+
+	err := command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches, "writing recovery marker:.*permission denied")
+	c.Check(k8sOpenCalls, tc.Equals, 1)
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+	_, statErr := os.Stat(filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile))
+	c.Check(errors.Is(statErr, os.ErrNotExist), tc.IsTrue)
+
+	// Restore writability and rerun: the retained start claim means the
+	// provider is not reopened and Dqlite is never replayed.
+	c.Assert(os.Chmod(recoveryDir, 0o700), tc.ErrorIsNil)
+	err = command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches,
+		"recovery initialisation was already started; provision a new replacement")
+	c.Check(k8sOpenCalls, tc.Equals, 1)
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+}
+
+// TestRecoverK8sMissingTemplateFailsBeforeClaim checks that a missing seeded
+// template fails before the provider is opened or the start claim is written.
+func (s *recoveryK8sSuite) TestRecoverK8sMissingTemplateFailsBeforeClaim(c *tc.C) {
+	fixture := s.provisionK8sRecovery(c, "")
+	template := filepath.Join(
+		agent.Dir(fixture.dataDir, names.NewControllerAgentTag(agent.BootstrapControllerId)),
+		k8sconstants.TemplateFileNameAgentConf,
+	)
+	c.Assert(os.Remove(template), tc.ErrorIsNil)
+
+	calls := &recoverCalls{}
+	var k8sOpenCalls int
+	command := s.newK8sRecoverCommand(c, fixture, nil, calls, &k8sOpenCalls)
+
+	err := command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
+	c.Check(k8sOpenCalls, tc.Equals, 0)
+	c.Check(calls.dqliteRuns, tc.Equals, 0)
+	_, statErr := os.Stat(filepath.Join(fixture.dataDir, internalrecovery.StartedFile))
+	c.Check(statErr, tc.ErrorIs, os.ErrNotExist)
+	_, statErr = os.Stat(filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile))
+	c.Check(statErr, tc.ErrorIs, os.ErrNotExist)
+}
+
+// provisionK8sRecovery creates a replacement Kubernetes controller data
+// directory holding slim recovery parameters alongside bootstrap-params, a
+// valid Kubernetes backup archive, and controller-0's seeded
+// template-agent.conf (with no agent.conf yet).
+func (s *recoveryK8sSuite) provisionK8sRecovery(c *tc.C, systemIdentity string) recoveryFixture {
+	archivePath, checksum := writeK8sRecoveryArchive(c, jujuversion.Current.String())
+
+	dataDir := c.MkDir()
+	modelUUID := tc.Must0(c, coremodel.NewUUID)
+	modelConfig := jujutesting.CustomModelConfig(c, jujutesting.Attrs{
+		"name": "controller", "uuid": modelUUID.String(), "type": cloud.CloudTypeKubernetes,
+		"agent-version": jujuversion.Current.String(),
+	})
+	node := instancecfg.StateInitializationParams{
+		RecoveryMode:          true,
+		AgentVersion:          jujuversion.Current,
+		ControllerConfig:      jujutesting.FakeControllerConfig(),
+		ControllerModelConfig: modelConfig,
+		ControllerCloud: cloud.Cloud{
+			Name: "test-k8s", Type: cloud.CloudTypeKubernetes, AuthTypes: cloud.AuthTypes{cloud.EmptyAuthType},
+		},
+	}
+	bootstrapData, err := node.Marshal()
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(
+		os.WriteFile(filepath.Join(dataDir, cloudconfig.FileNameBootstrapParams), bootstrapData, 0o600),
+		tc.ErrorIsNil,
+	)
+
+	params := internalrecovery.Params{
+		ArchivePath:  archivePath,
+		SHA256:       checksum,
+		AgentVersion: jujuversion.Current,
+		MachineName:  agent.BootstrapControllerId,
+	}
+	paramsData, err := params.MarshalWithoutNode()
+	c.Assert(err, tc.ErrorIsNil)
+	paramsPath := filepath.Join(dataDir, internalrecovery.ParamsFile)
+	c.Assert(os.MkdirAll(filepath.Dir(paramsPath), 0o700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(paramsPath, paramsData, 0o600), tc.ErrorIsNil)
+
+	tag := names.NewControllerAgentTag(agent.BootstrapControllerId)
+	cfg, err := agent.NewStateMachineConfig(agent.AgentConfigParams{
+		Paths:             agent.Paths{DataDir: dataDir},
+		Tag:               tag,
+		UpgradedToVersion: jujuversion.Current, Password: "bootstrap-secret",
+		Controller: jujutesting.ControllerTag, Model: names.NewModelTag(modelUUID.String()),
+		APIAddresses: []string{"127.0.0.1:17070"}, CACert: jujutesting.CACert,
+	}, controller.ControllerAgentInfo{
+		Cert: jujutesting.ServerCert, PrivateKey: jujutesting.ServerKey,
+		CAPrivateKey: jujutesting.CAKey, APIPort: 17070, SystemIdentity: systemIdentity,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	cfg.SetPassword("agent-before")
+	templateData, err := cfg.Render()
+	c.Assert(err, tc.ErrorIsNil)
+	templatePath := filepath.Join(agent.Dir(dataDir, tag), k8sconstants.TemplateFileNameAgentConf)
+	c.Assert(os.MkdirAll(filepath.Dir(templatePath), 0o700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(templatePath, templateData, 0o600), tc.ErrorIsNil)
+
+	return recoveryFixture{
+		dataDir:     dataDir,
+		agentConfig: cfg,
+		modelConfig: modelConfig,
+		checksum:    checksum,
+	}
+}
+
+// newK8sRecoverCommand returns a RecoverCommand configured for Kubernetes
+// recovery, asserting that environsNewK8s is called and environsNewIAAS is not.
+func (s *recoveryK8sSuite) newK8sRecoverCommand(
+	c *tc.C, fixture recoveryFixture, dqliteErr error, calls *recoverCalls, k8sOpenCalls *int,
+) *RecoverCommand {
+	addresses := network.NewMachineAddresses([]string{"10.0.0.1"}).AsProviderAddresses()
+	s.PatchValue(&environsNewIAAS, func(
+		_ context.Context, _ environs.OpenParams, _ environs.CredentialInvalidator,
+	) (environs.Environ, error) {
+		c.Fatalf("Kubernetes recovery must not call environsNewIAAS")
+		return nil, nil
+	})
+	s.PatchValue(&environsNewK8s, func(
+		_ context.Context, args environs.OpenParams, _ environs.CredentialInvalidator,
+	) (caas.Broker, error) {
+		*k8sOpenCalls++
+		c.Check(args.Cloud.IsControllerCloud, tc.IsTrue)
+		c.Check(args.ControllerUUID, tc.Equals, jujutesting.ControllerTag.Id())
+		return &freshBootstrapBroker{cfg: fixture.modelConfig, addresses: addresses}, nil
+	})
+	command := NewRecoverCommand()
+	command.AgentConf = agentconf.NewAgentConf(fixture.dataDir)
+	const bindAddress = "192.168.1.10"
+	command.DqliteBindAddressResolver = func(
+		_ context.Context, gotAddresses network.ProviderAddresses,
+	) (string, error) {
+		c.Check(gotAddresses, tc.DeepEquals, addresses)
+		return bindAddress, nil
+	}
+	command.RecoverDqlite = func(
+		_ context.Context, _ database.BootstrapNodeManager,
+		gotBindAddress, gotMachineName string, _ corelogger.Logger,
+	) error {
+		calls.dqliteRuns++
+		calls.bindAddress = gotBindAddress
+		calls.machineName = gotMachineName
+		marker, err := os.ReadFile(filepath.Join(fixture.dataDir, internalrecovery.StartedFile))
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(string(marker), tc.Equals, fixture.checksum+"\n")
+		return dqliteErr
+	}
+	return command
+}
+
+// writeK8sRecoveryArchive writes a minimal valid Kubernetes recovery archive
+// for agentVersion and returns its path and SHA-256 hex digest.
+func writeK8sRecoveryArchive(c *tc.C, agentVersion string) (string, string) {
+	metadata := `{` +
+		`"ID":"20260930-120000.aabb-ccdd-eeff",` +
+		`"FormatVersion":2,` +
+		`"Checksum":"abc",` +
+		`"ChecksumFormat":"SHA-256",` +
+		`"Size":10,` +
+		`"Stored":"0001-01-01T00:00:00Z",` +
+		`"Started":"2026-09-30T12:00:00Z",` +
+		`"Finished":"2026-09-30T12:00:34Z",` +
+		`"Notes":"",` +
+		`"ModelUUID":"` + recoveryControllerModelUUID + `",` +
+		`"Machine":"0",` +
+		`"Base":"",` +
+		`"Arch":"amd64",` +
+		`"Hostname":"controller-0",` +
+		`"Version":"` + agentVersion + `",` +
+		`"ControllerUUID":"` + recoveryControllerUUID + `",` +
+		`"HANodes":1,` +
+		`"ControllerMachineID":"0",` +
+		`"ControllerMachineInstanceID":"controller-0"` +
+		`}` + "\n"
+	controllerDump := "version: 4.1.0\n" +
+		"payload:\n" +
+		"  controller:\n" +
+		"  - uuid: " + recoveryControllerUUID + "\n" +
+		"    model_uuid: " + recoveryControllerModelUUID + "\n" +
+		"    ca_cert: source-ca-cert\n" +
+		"    ca_private_key: source-ca-key\n" +
+		"    system_identity: source-system-identity\n" +
+		"  cloud:\n" +
+		"  - uuid: cloud-k8s\n    name: test-k8s\n    cloud_type_id: 1\n" +
+		"  cloud_type:\n" +
+		"  - id: 1\n    type: kubernetes\n" +
+		"  model_type:\n" +
+		"  - id: 0\n    type: caas\n" +
+		"  model:\n" +
+		"  - uuid: " + recoveryControllerModelUUID + "\n" +
+		"    name: controller\n" +
+		"    cloud_uuid: cloud-k8s\n" +
+		"    model_type_id: 0\n"
+	files := map[string][]byte{
+		"juju-backup/metadata.json":                                        []byte(metadata),
+		"juju-backup/dump/controller.yaml":                                 []byte(controllerDump),
+		"juju-backup/dump/models/" + recoveryControllerModelUUID + ".yaml": []byte("payload: {}\n"),
+	}
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	entryNames := make([]string, 0, len(files))
+	for name := range files {
+		entryNames = append(entryNames, name)
+	}
+	sort.Strings(entryNames)
+	for _, name := range entryNames {
+		data := files[name]
+		hdr := &tar.Header{
+			Name: name, Mode: 0o600, Size: int64(len(data)), Typeflag: tar.TypeReg,
+		}
+		c.Assert(tw.WriteHeader(hdr), tc.ErrorIsNil)
+		_, err := tw.Write(data)
+		c.Assert(err, tc.ErrorIsNil)
+	}
+	c.Assert(tw.Close(), tc.ErrorIsNil)
+	c.Assert(gz.Close(), tc.ErrorIsNil)
+
+	archive := buf.Bytes()
+	sum := sha256.Sum256(archive)
+	archivePath := filepath.Join(c.MkDir(), "archive.tar.gz")
+	c.Assert(os.WriteFile(archivePath, archive, 0o600), tc.ErrorIsNil)
+	return archivePath, hex.EncodeToString(sum[:])
 }

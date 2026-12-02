@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -40,6 +41,7 @@ import (
 	k8sannotations "github.com/juju/juju/core/annotations"
 	corearch "github.com/juju/juju/core/arch"
 	"github.com/juju/juju/core/paths"
+	"github.com/juju/juju/core/semversion"
 	"github.com/juju/juju/core/version"
 	"github.com/juju/juju/core/watcher"
 	"github.com/juju/juju/domain/deployment/charm"
@@ -58,6 +60,7 @@ import (
 	k8sproxy "github.com/juju/juju/internal/provider/kubernetes/proxy"
 	"github.com/juju/juju/internal/provider/kubernetes/resources"
 	providerutils "github.com/juju/juju/internal/provider/kubernetes/utils"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 	"github.com/juju/juju/internal/service/pebble/plan"
 	"github.com/juju/juju/juju/osenv"
 )
@@ -436,6 +439,80 @@ func (c *controllerStack) uploadLocalControllerCharmWithRetry(ctx context.Contex
 		},
 		NotifyFunc: func(err error, attempt int) {
 			logger.Debugf(ctx, "uploading local controller charm, attempt %d/%d failed: %v", attempt, localControllerCharmUploadRetryAttempts, err)
+		},
+	})
+}
+
+// uploadRecoveryArchive copies the verified recovery archive into the
+// replacement controller pod. The digest is checked inside the pod before
+// the archive is moved into the place recover-state reads.
+func (c *controllerStack) uploadRecoveryArchive(ctx context.Context, podName string) error {
+	sourcePath := c.pcfg.Bootstrap.RecoveryArchivePath
+	if sourcePath == "" {
+		return nil
+	}
+
+	execClient, err := c.controllerExecClientFactory()
+	if err != nil {
+		return errors.Trace(err)
+	}
+
+	archive, err := os.Open(sourcePath)
+	if err != nil {
+		return errors.NewNotValid(err, "opening local recovery archive")
+	}
+	defer archive.Close()
+
+	// Keep each attempt's bytes private until the pod verifies the digest.
+	// The temporary file and destination share a directory for atomic rename.
+	const receiveArchive = `set -eu
+umask 077
+mkdir -p -- "${archive%/*}"
+partial=$(mktemp -- "$archive.partial.XXXXXX")
+trap 'rm -f -- "$partial"' EXIT
+trap 'exit 1' HUP INT TERM
+cat > "$partial"
+digest=$(sha256sum < "$partial")
+if [ "${digest%% *}" != "$expected" ]; then
+    echo "recovery archive checksum does not match the archive assertion" >&2
+    exit 1
+fi
+mv -fT -- "$partial" "$archive"`
+	var stderr bytes.Buffer
+	err = execClient.Exec(ctx, k8sexec.ExecParams{
+		PodName:       podName,
+		ContainerName: apiServerContainerName,
+		Commands:      []string{receiveArchive},
+		Env: []string{
+			"archive=" + path.Join(c.pcfg.DataDir, internalrecovery.ArchiveFile),
+			"expected=" + strings.ToLower(strings.TrimPrefix(c.pcfg.Bootstrap.RecoveryArchiveSHA256, "sha256-")),
+		},
+		Stdin:  archive,
+		Stderr: &stderr,
+	}, nil)
+	if err != nil && stderr.Len() > 0 {
+		return errors.Annotate(err, strings.TrimSpace(stderr.String()))
+	}
+	return errors.Trace(err)
+}
+
+func (c *controllerStack) uploadRecoveryArchiveWithRetry(ctx context.Context, podName string) error {
+	if c.pcfg.Bootstrap.RecoveryArchivePath == "" {
+		return nil
+	}
+	return retry.Call(retry.CallArgs{
+		Attempts: localControllerCharmUploadRetryAttempts,
+		Delay:    localControllerCharmUploadRetryDelay,
+		Stop:     ctx.Done(),
+		Clock:    c.broker.clock,
+		Func: func() error {
+			return c.uploadRecoveryArchive(ctx, podName)
+		},
+		IsFatalError: func(err error) bool {
+			return errors.Is(err, errors.NotValid)
+		},
+		NotifyFunc: func(err error, attempt int) {
+			logger.Debugf(ctx, "uploading recovery archive, attempt %d/%d failed: %v", attempt, localControllerCharmUploadRetryAttempts, err)
 		},
 	})
 }
@@ -902,6 +979,31 @@ func (c *controllerStack) ensureControllerConfigmapAgentConf(ctx context.Context
 	cm.Data[constants.ControllerAgentConfigFilename] = string(agentConfigFileContent)
 	cm.Data[constants.ControllerUnitAgentConfigFilename] = string(unitAgentConfigFileContent)
 	cm.Data[constants.ControllerNonceConfigMapKey(0)] = c.nonce
+	if c.pcfg.Bootstrap.RecoveryMode {
+		if c.pcfg.Bootstrap.RecoveryArchivePath == "" {
+			return errors.NotValidf("recovery mode without recovery archive path")
+		}
+		if c.pcfg.Bootstrap.RecoveryArchiveSHA256 == "" {
+			return errors.NotValidf("recovery mode without recovery archive checksum")
+		}
+		if c.pcfg.Bootstrap.AgentVersion == semversion.Zero {
+			return errors.NotValidf("recovery mode without agent version")
+		}
+		machineName := c.pcfg.ControllerId
+		if machineName == "" {
+			machineName = agent.BootstrapControllerId
+		}
+		paramsData, err := (internalrecovery.Params{
+			ArchivePath:  path.Join(c.pcfg.DataDir, internalrecovery.ArchiveFile),
+			SHA256:       c.pcfg.Bootstrap.RecoveryArchiveSHA256,
+			AgentVersion: c.pcfg.Bootstrap.AgentVersion,
+			MachineName:  machineName,
+		}).MarshalWithoutNode()
+		if err != nil {
+			return errors.Annotate(err, "marshalling recovery params")
+		}
+		cm.Data["recovery-params"] = string(paramsData)
+	}
 
 	logger.Tracef(context.TODO(), "ensuring agent.conf configmap %q", cm.Name)
 	cleanUp, err := c.broker.ensureConfigMap(ctx, cm)
@@ -1074,6 +1176,9 @@ func (c *controllerStack) createControllerStatefulset(ctx context.Context) error
 		}
 		if err = c.uploadLocalControllerCharmWithRetry(ctx, podName); err != nil {
 			return errors.Annotate(err, "uploading local controller charm")
+		}
+		if err = c.uploadRecoveryArchiveWithRetry(ctx, podName); err != nil {
+			return errors.Annotate(err, "uploading recovery archive")
 		}
 	}
 	return nil
@@ -1332,7 +1437,7 @@ func (c *controllerStack) controllerContainers(setupCmd, machineCmd, controllerI
 			TimeoutSeconds:      apiServerStartupProbeTimeout,
 			PeriodSeconds:       apiServerStartupProbePeriod,
 			SuccessThreshold:    apiServerStartupProbeSuccess,
-			FailureThreshold:    apiServerStartupProbeFailure,
+			FailureThreshold:    c.startupProbeFailureThreshold(),
 		},
 		LivenessProbe: &core.Probe{
 			ProbeHandler:        pebble.LivenessHandler(pebble.ApiServerHealthCheckPort),
@@ -1520,6 +1625,9 @@ func (c *controllerStack) buildContainerSpecForController() (*core.PodSpec, erro
 	} else {
 		bootstrapSetup = fmt.Sprintf("test -e %s || %s", agentConfigPath, bootstrapStateCmd)
 	}
+	// The StatefulSet pod template is kept across controller reconciliations,
+	// so non-zero HA replicas added after recovery still wait here for their
+	// introduced agent.conf.
 	setupCmd := fmt.Sprintf(
 		`controller_id="${HOSTNAME##*-}"; if [ "${controller_id}" = "0" ]; then %s; else until test -e "$JUJU_DATA_DIR/agents/controller-${controller_id}/%s"; do sleep 1; done; fi`,
 		bootstrapSetup,
@@ -1631,6 +1739,12 @@ if [ "${controller_id}" = "0" ]; then
         cp "%s/%s" "${controller_template}"
         chmod 600 "${controller_template}"
     fi
+    recovery_params="%s/%s"
+    if [ -e "%s/recovery-params" ] && [ ! -e "${controller_dir}/%s" ]; then
+        mkdir -p "%s"
+        install -m 600 "%s/recovery-params" "${recovery_params}.tmp"
+        mv -f "${recovery_params}.tmp" "${recovery_params}"
+    fi
 fi
 seed_nonce="%s-${controller_id}"
 if [ -e "${seed_nonce}" ]; then
@@ -1648,6 +1762,12 @@ fi
 			constants.TemplateFileNameAgentConf,
 			controllerConfigSeedDir,
 			constants.ControllerAgentConfigFilename,
+			c.pcfg.DataDir,
+			internalrecovery.ParamsFile,
+			controllerConfigSeedDir,
+			agentconstants.AgentConfigFilename,
+			path.Join(c.pcfg.DataDir, path.Dir(internalrecovery.ParamsFile)),
+			controllerConfigSeedDir,
 			controllerConfigSeedDir+"/"+constants.ControllerNonceFilename,
 			constants.ControllerNonceFilePath,
 		)},
@@ -1705,4 +1825,18 @@ fi
 		spec.Containers[i] = ct
 	}
 	return spec, nil
+}
+
+// startupProbeFailureThreshold allows recovery to import the archive before
+// Pebble starts, followed by the normal grace period for API startup.
+func (c *controllerStack) startupProbeFailureThreshold() int32 {
+	if c.pcfg.Bootstrap == nil || !c.pcfg.Bootstrap.RecoveryMode || c.pcfg.Bootstrap.Timeout <= 0 {
+		return apiServerStartupProbeFailure
+	}
+	period := time.Duration(apiServerStartupProbePeriod) * time.Second
+	recoveryAttempts := c.pcfg.Bootstrap.Timeout / period
+	if c.pcfg.Bootstrap.Timeout%period != 0 {
+		recoveryAttempts++
+	}
+	return apiServerStartupProbeFailure + int32(recoveryAttempts)
 }

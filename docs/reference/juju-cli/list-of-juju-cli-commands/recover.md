@@ -24,8 +24,8 @@ cloud with 'juju add-k8s --client', if it is not already available.
 
 On a machine cloud, recovery uploads and verifies the archive on the replacement
 machine, then initialises its Dqlite database with the controller-node row.
-On Kubernetes, recovery validates the archive locally and starts a replacement
-controller agent in the new namespace without initialising the database.
+On Kubernetes, recovery uploads and verifies the archive inside the replacement
+controller pod and initialises its database the same way.
 
 Neither path imports archived state or registers the controller. The command
 leaves the replacement in place for inspection and exits with an error that

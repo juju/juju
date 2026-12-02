@@ -46,6 +46,10 @@ import (
 	jujunames "github.com/juju/juju/juju/names"
 )
 
+// FileNameBootstrapParams is the data-directory-relative name of the
+// bootstrap parameters file.
+const FileNameBootstrapParams = "bootstrap-params"
+
 var logger = internallogger.GetLogger("juju.cloudconfig.instancecfg")
 
 // InstanceConfig represents initialization information for a new juju instance.

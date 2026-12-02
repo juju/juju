@@ -128,6 +128,57 @@ func (s *paramsSuite) TestReadParamsMissingFile(c *tc.C) {
 	c.Check(err, tc.ErrorMatches, "reading recovery parameters: .*")
 }
 
+func (s *paramsSuite) TestUnmarshalAndReadParamsRejectEmptyInput(c *tc.C) {
+	for _, input := range []string{"", "   \n\t  "} {
+		var parsed recovery.Params
+		err := parsed.Unmarshal([]byte(input))
+		c.Check(err, tc.ErrorMatches, "incomplete recovery parameters", tc.Commentf("input %q", input))
+
+		dataDir := c.MkDir()
+		writeRecoveryFile(c, dataDir, recovery.ParamsFile, input)
+		_, err = recovery.ReadParams(dataDir)
+		c.Check(err, tc.ErrorMatches, "incomplete recovery parameters", tc.Commentf("input %q", input))
+	}
+}
+
+func (s *paramsSuite) TestMarshalWithoutNodeLoadsBootstrapParams(c *tc.C) {
+	params := s.validParams(c)
+	params.Node.RecoveryMode = true
+	params.Node.SSHServerHostKey = "secret-ssh-host-key"
+
+	slimData, err := params.MarshalWithoutNode()
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(string(slimData), tc.Not(tc.Contains), "node-config")
+	c.Check(string(slimData), tc.Not(tc.Contains), "secret-ssh-host-key")
+
+	// Missing sibling bootstrap-params fails cleanly.
+	dataDir := c.MkDir()
+	writeRecoveryFile(c, dataDir, recovery.ParamsFile, string(slimData))
+	_, err = recovery.ReadParams(dataDir)
+	c.Check(err, tc.ErrorMatches, "reading recovery bootstrap parameters: .*")
+
+	// Populated sibling bootstrap-params supplies Node.
+	bootstrapData, err := params.Node.Marshal()
+	c.Assert(err, tc.ErrorIsNil)
+	writeRecoveryFile(c, dataDir, instancecfg.FileNameBootstrapParams, string(bootstrapData))
+	got, err := recovery.ReadParams(dataDir)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got.ArchivePath, tc.Equals, params.ArchivePath)
+	c.Check(got.SHA256, tc.Equals, params.SHA256)
+	c.Check(got.AgentVersion, tc.Equals, params.AgentVersion)
+	c.Check(got.MachineName, tc.Equals, params.MachineName)
+	c.Check(got.Node.RecoveryMode, tc.IsTrue)
+	c.Check(got.Node.SSHServerHostKey, tc.Equals, "secret-ssh-host-key")
+
+	// Version disagreement between recovery/params and bootstrap-params is rejected.
+	params.Node.AgentVersion = semversion.MustParse("4.1.1")
+	mismatchedBootstrap, err := params.Node.Marshal()
+	c.Assert(err, tc.ErrorIsNil)
+	writeRecoveryFile(c, dataDir, instancecfg.FileNameBootstrapParams, string(mismatchedBootstrap))
+	_, err = recovery.ReadParams(dataDir)
+	c.Check(err, tc.ErrorMatches, "incomplete recovery parameters")
+}
+
 func (s *paramsSuite) TestHasMarker(c *tc.C) {
 	dataDir := c.MkDir()
 	checksum := s.validParams(c).SHA256
@@ -186,6 +237,36 @@ func (s *paramsSuite) TestMarkerChecksumSpelling(c *tc.C) {
 
 	// A different digest is another archive under any spelling.
 	_, err = recovery.HasMarker(dataDir, recovery.StartedFile, "sha256-"+strings.Repeat("0", 64))
+	c.Check(err, tc.ErrorMatches, "recovery marker belongs to another archive")
+}
+
+func (s *paramsSuite) TestWriteMarker(c *tc.C) {
+	bare := s.validParams(c).SHA256
+	prefixed := "sha256-" + bare
+	dataDir := c.MkDir()
+
+	c.Assert(recovery.WriteMarker(dataDir, recovery.InitialisedFile, prefixed), tc.ErrorIsNil)
+	path := filepath.Join(dataDir, recovery.InitialisedFile)
+	info, err := os.Stat(path)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.Mode().Perm(), tc.Equals, os.FileMode(0o600))
+	contents, err := os.ReadFile(path)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(string(contents), tc.Equals, bare+"\n")
+
+	for _, spelling := range []string{bare, prefixed} {
+		found, err := recovery.HasMarker(dataDir, recovery.InitialisedFile, spelling)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(found, tc.IsTrue, tc.Commentf("spelling %q", spelling))
+	}
+
+	// Rewriting the marker replaces it atomically with the canonical digest.
+	c.Assert(recovery.WriteMarker(dataDir, recovery.InitialisedFile, bare), tc.ErrorIsNil)
+	contents, err = os.ReadFile(path)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(string(contents), tc.Equals, bare+"\n")
+
+	_, err = recovery.HasMarker(dataDir, recovery.InitialisedFile, "sha256-"+strings.Repeat("0", 64))
 	c.Check(err, tc.ErrorMatches, "recovery marker belongs to another archive")
 }
 

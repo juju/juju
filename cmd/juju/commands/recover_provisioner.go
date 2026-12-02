@@ -66,7 +66,7 @@ func provisionRecovery(
 		if err := info.CheckAgentVersion(jujuversion.Current); err != nil {
 			return errors.Capture(err)
 		}
-		return provisionK8sRecovery(ctx, store, info)
+		return provisionK8sRecovery(ctx, store, archivePath, info)
 	}
 	// Machine recovery can use the archived agent, but that agent must
 	// understand the bootstrap parameters written by this client.
@@ -143,6 +143,7 @@ func provisionMachineRecovery(
 func provisionK8sRecovery(
 	ctx *cmd.Context,
 	store jujuclient.ClientStore,
+	archivePath string,
 	info *recovery.ArchiveInfo,
 ) error {
 	params, err := k8sRecoveryParamsFromArchive(info)
@@ -166,12 +167,15 @@ func provisionK8sRecovery(
 	params.CAPrivateKey = info.CAPrivateKey
 	params.AdminSecret = adminSecret
 	params.DialOpts.Timeout = recoveryAllocationTimeout
+	params.ArchivePath = archivePath
+	params.ArchiveSHA256 = info.Checksum
+	params.SystemIdentity = info.SystemIdentity
 
 	namespace, err := bootstrap.RecoverK8s(allocation.ctx, allocation.environ, params)
 	if err != nil {
 		return errors.Capture(err)
 	}
-	return recoveryImportUnavailable("started replacement agent in namespace " + namespace)
+	return recoveryImportUnavailable("initialised replacement database in namespace " + namespace)
 }
 
 // recoveryImportUnavailable reports how far the replacement got before import.
@@ -279,8 +283,10 @@ func recoveryParamsFromArchive(info *recovery.ArchiveInfo) (bootstrap.MachineRec
 			BootstrapBase:           targetBase,
 			SupportedBootstrapBases: []base.Base{targetBase},
 		},
-		AgentVersion: info.AgentVersion,
-		Arch:         targetArch,
+		ControllerRecoveryParams: bootstrap.ControllerRecoveryParams{
+			AgentVersion: info.AgentVersion,
+		},
+		Arch: targetArch,
 	}, nil
 }
 
@@ -298,7 +304,9 @@ func k8sRecoveryParamsFromArchive(info *recovery.ArchiveInfo) (bootstrap.K8sReco
 			StoragePools:            cloneStoragePools(info.StoragePools),
 			SupportedBootstrapBases: base.ControllerBases(),
 		},
-		AgentVersion: info.AgentVersion,
+		ControllerRecoveryParams: bootstrap.ControllerRecoveryParams{
+			AgentVersion: info.AgentVersion,
+		},
 	}, nil
 }
 
