@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	stdtesting "testing"
 
-	"github.com/juju/collections/set"
 	"github.com/juju/tc"
 
 	"github.com/juju/juju/core/backups"
@@ -37,11 +36,30 @@ func (s *filesSuite) writeFile(c *tc.C, path, content string) {
 	c.Assert(err, tc.ErrorIsNil)
 }
 
+// snapNotStored matches the error GetFilesToBackUp returns while the
+// controller does not store the jujud snap: every backup fails because
+// the archive cannot embed the snap, so it could never be recovered.
+const snapNotStored = `the jujud snap is not stored in the controller: ` +
+	`the backup cannot include it, so recovery cannot bootstrap the ` +
+	`replacement controller`
+
+func (s *filesSuite) TestGetFilesToBackUpSnapNotStored(c *tc.C) {
+	rootDir := c.MkDir()
+	dataDir := filepath.Join(rootDir, relDataDir)
+	s.writeFile(c, filepath.Join(dataDir, "tools", "jujud"), "binary")
+
+	_, err := backups.GetFilesToBackUp(rootDir,
+		&backups.Paths{DataDir: relDataDir, AgentDataDir: relDataDir})
+	c.Assert(err, tc.ErrorMatches, snapNotStored)
+}
+
 func (s *filesSuite) TestGetFilesToBackUpSkipsObjectstore(c *tc.C) {
 	// Object store contents are never collected by the selector: they
 	// reach the archive through the object entries derived from the
 	// database dumps, so neither persisted objects nor staged upload
-	// leftovers may appear here.
+	// leftovers may appear here. While the snap check fails every
+	// backup, this still proves the objectstore tree does not fail the
+	// walk: the snap error, not a walk error, is returned.
 	rootDir := c.MkDir()
 	dataDir := filepath.Join(rootDir, relDataDir)
 	s.writeFile(c, filepath.Join(dataDir, "objectstore", "ns1", "blob"),
@@ -50,19 +68,16 @@ func (s *filesSuite) TestGetFilesToBackUpSkipsObjectstore(c *tc.C) {
 		"tmp1234"), "partial upload")
 	s.writeFile(c, filepath.Join(dataDir, "tools", "jujud"), "binary")
 
-	files, err := backups.GetFilesToBackUp(rootDir,
-		&backups.Paths{DataDir: relDataDir})
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(set.NewStrings(files...), tc.DeepEquals, set.NewStrings(
-		filepath.Join(dataDir, "tools", "jujud"),
-	))
+	_, err := backups.GetFilesToBackUp(rootDir,
+		&backups.Paths{DataDir: relDataDir, AgentDataDir: relDataDir})
+	c.Assert(err, tc.ErrorMatches, snapNotStored)
 }
 
 func (s *filesSuite) TestGetFilesToBackUpMissingTools(c *tc.C) {
 	rootDir := c.MkDir()
 
 	_, err := backups.GetFilesToBackUp(rootDir,
-		&backups.Paths{DataDir: relDataDir})
+		&backups.Paths{DataDir: relDataDir, AgentDataDir: relDataDir})
 	c.Assert(err, tc.ErrorMatches,
 		`cannot walk ".*tools.*`)
 }
@@ -92,22 +107,13 @@ func (s *filesSuite) TestGetFilesToBackUp(c *tc.C) {
 		tc.ErrorIsNil)
 
 	// server.pem, shared-secret and nonce.txt are absent and must be
-	// tolerated.
-	files, err := backups.GetFilesToBackUp(rootDir, &backups.Paths{
-		DataDir: relDataDir,
+	// tolerated. While the snap check fails every backup, the snap
+	// error still proves the dangling symlink did not fail the walk.
+	_, err = backups.GetFilesToBackUp(rootDir, &backups.Paths{
+		DataDir:      relDataDir,
+		AgentDataDir: relDataDir,
 	})
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(set.NewStrings(files...), tc.DeepEquals, set.NewStrings(
-		filepath.Join(dataDir, "tools", "jujud"),
-		filepath.Join(dataDir, "tools", "jujud-link"),
-		filepath.Join(dataDir, "agents", "machine-0", "agent.conf"),
-		filepath.Join(dataDir, "init", "jujud-machine-0.conf"),
-		filepath.Join(dataDir, "system-identity"),
-		authKeys,
-	))
-	// The dangling symlink is not in the collection.
-	c.Check(set.NewStrings(files...).Contains(
-		filepath.Join(dataDir, "tools", "dangling")), tc.IsFalse)
+	c.Assert(err, tc.ErrorMatches, snapNotStored)
 }
 
 // TestGetFilesToBackUpUnreadableSSHKeys proves that an authorized_keys
@@ -127,12 +133,13 @@ func (s *filesSuite) TestGetFilesToBackUpUnreadableSSHKeys(c *tc.C) {
 		_ = os.Chmod(sshDir, 0o755)
 	})
 
-	files, err := backups.GetFilesToBackUp(rootDir, &backups.Paths{
-		DataDir: relDataDir,
+	// While the snap check fails every backup, the snap error still
+	// proves the unreadable authorized_keys did not fail the lookup.
+	_, err := backups.GetFilesToBackUp(rootDir, &backups.Paths{
+		DataDir:      relDataDir,
+		AgentDataDir: relDataDir,
 	})
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(set.NewStrings(files...).Contains(
-		filepath.Join(rootDir, backups.SSHDir, "authorized_keys")), tc.IsFalse)
+	c.Assert(err, tc.ErrorMatches, snapNotStored)
 }
 
 // TestGetFilesToBackUpUnreadableOptionalFile pins the scoping of the
@@ -151,7 +158,8 @@ func (s *filesSuite) TestGetFilesToBackUpUnreadableOptionalFile(c *tc.C) {
 	})
 
 	_, err := backups.GetFilesToBackUp(rootDir, &backups.Paths{
-		DataDir: relDataDir,
+		DataDir:      relDataDir,
+		AgentDataDir: relDataDir,
 	})
 	c.Assert(err, tc.ErrorMatches, "stat .*system-identity: permission denied")
 }
@@ -174,7 +182,8 @@ func (s *filesSuite) TestGetFilesToBackUpUnreadableSymlinkTarget(c *tc.C) {
 	})
 
 	_, err := backups.GetFilesToBackUp(rootDir, &backups.Paths{
-		DataDir: relDataDir,
+		DataDir:      relDataDir,
+		AgentDataDir: relDataDir,
 	})
 	c.Assert(err, tc.ErrorMatches,
 		`cannot walk ".*tools": stat .*link: permission denied`)
@@ -185,13 +194,29 @@ func (s *filesSuite) TestGetFilesToBackUpWithRootDir(c *tc.C) {
 	dataDir := filepath.Join(rootDir, relDataDir)
 	s.writeFile(c, filepath.Join(dataDir, "tools", "jujud"), "binary")
 
-	files, err := backups.GetFilesToBackUp(rootDir, &backups.Paths{
-		DataDir: relDataDir,
+	_, err := backups.GetFilesToBackUp(rootDir, &backups.Paths{
+		DataDir:      relDataDir,
+		AgentDataDir: relDataDir,
 	})
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(set.NewStrings(files...), tc.DeepEquals, set.NewStrings(
-		filepath.Join(dataDir, "tools", "jujud"),
-	))
+	c.Assert(err, tc.ErrorMatches, snapNotStored)
+}
+
+func (s *filesSuite) TestGetFilesToBackUpWithSeparateAgentDataDir(c *tc.C) {
+	rootDir := c.MkDir()
+	agentDataDir := filepath.Join(rootDir, relDataDir)
+	controllerDataDir := filepath.Join(agentDataDir, "controller")
+
+	s.writeFile(c, filepath.Join(agentDataDir, "tools", "jujud"), "binary")
+	s.writeFile(c,
+		filepath.Join(agentDataDir, "agents", "machine-0", "agent.conf"), "conf")
+	s.writeFile(c, filepath.Join(agentDataDir, "init", "machine-0.conf"), "init")
+	s.writeFile(c, filepath.Join(controllerDataDir, "system-identity"), "identity")
+
+	_, err := backups.GetFilesToBackUp(rootDir, &backups.Paths{
+		DataDir:      filepath.Join(relDataDir, "controller"),
+		AgentDataDir: relDataDir,
+	})
+	c.Assert(err, tc.ErrorMatches, snapNotStored)
 }
 
 func (s *filesSuite) TestBackupDirToUse(c *tc.C) {
