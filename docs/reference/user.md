@@ -33,7 +33,7 @@ A local username has no domain. Juju recognizes `alex@local` as `alex`. An exter
 - **Local user**: The controller authenticates this user with Juju sign-in details. Bootstrapping a {ref}`controller <controller>` creates the local user `admin` and grants it {ref}`controller superuser access <user-access-controller-superuser>` on that controller. Bootstrap also creates `juju-metrics` with controller login access. An administrator can {ref}`add other local users <adding-a-local-user>`.
 - **External user**: An identity provider authenticates this user. When the controller accepts an external user's first sign-in, it records that identity if it doesn't already have a record. An administrator can also establish the record by {ref}`granting access to a named external user <users-eligible-for-an-access-grant>`. The provider manages the user's sign-in details.
 
-A user's sign-in details identify the user to Juju. A {ref}`cloud credential <credential>` serves a different purpose: Juju uses it to act on a cloud on behalf of a model.
+A user's sign-in details identify the user to Juju, distinct from the {ref}`cloud credential <credential>` Juju uses to act on a cloud on behalf of a model.
 
 (user-access-levels)=
 ## User access levels
@@ -68,7 +68,7 @@ For example, suppose an enabled external user has a direct `write` grant on a mo
 
 Granting a higher level raises the direct grant. Granting a level the user already holds or exceeds leaves the grant unchanged.
 
-Revocation sets an existing direct grant to the level immediately below the revoked level, even if the user currently holds a lower level; revoking the lowest level removes the direct grant. When a request changes access across multiple targets, each target is updated independently. Model and offer revocations are subject to the {ref}`model administrator requirement <keeping-an-active-model-administrator>` and {ref}`offer relation suspension <changing-access-to-an-offer>`.
+Revocation sets an existing direct grant to the level immediately below the revoked level, even if the user currently holds a lower level; revoking the lowest level removes the direct grant. Either a grant or a revocation across multiple targets updates each target independently. Model and offer revocations are subject to the {ref}`model administrator requirement <keeping-an-active-model-administrator>` and {ref}`offer relation suspension <changing-access-to-an-offer>`.
 
 (valid-access-levels-for-controllers)=
 ### Valid access levels for controllers
@@ -147,7 +147,7 @@ The user may {ref}`change other users' access to this offer <changing-access-to-
 See also: {ref}`Juju CLI | Add a user <add-a-user>`; [Terraform Provider for Juju | Add a user](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-users/#add-a-user)
 ```
 
-Adding a local user creates a controller account with {ref}`controller login access <user-access-controller-login>`. The name must be a valid local {ref}`username <user-names>` (not an external username) and must not already belong to an active or disabled user on the controller. The administrator may supply a password, or leave it to the new user: in that case the controller returns an activation key for an invitation. Neither form grants access to a model.
+Adding a local user creates a controller account with {ref}`controller login access <user-access-controller-login>`, under a valid local {ref}`username <user-names>` (not an external username) that must not already belong to an active or disabled user on the controller. The administrator sets this account's password directly or leaves it to the new user, in which case the controller returns an activation key for an invitation; neither form grants access to a model.
 
 **Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
 
