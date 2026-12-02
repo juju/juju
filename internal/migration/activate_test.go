@@ -580,7 +580,7 @@ WHERE  model_uuid = ?`, phase, modelUUID.String())
 
 // sourceVersion stands in for the source controller's version, which the
 // commit hands to the provider when adopting resources.
-var sourceVersion = semversion.MustParse("4.0.12")
+var sourceVersion = semversion.MustParse("4.0.17")
 
 // commitActivation drives the commit half of activation, as the target's
 // AdoptResources call does, returning the source versions the provider was
