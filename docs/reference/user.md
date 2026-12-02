@@ -88,7 +88,7 @@ A controller superuser can administer this controller, including {ref}`adding us
 (valid-access-levels-for-clouds)=
 ### Valid access levels for clouds
 
-The {ref}`cloud access levels <cloud-access-levels>` apply to the named cloud as registered on this controller.
+The {ref}`cloud access levels <cloud-access-levels>` apply to the named cloud as registered on this controller; the cloud's creator receives admin automatically.
 
 (user-access-cloud-add-model)=
 #### `add-model`
@@ -103,7 +103,7 @@ The user may do anything possible at this level on the cloud, including {ref}`ch
 (valid-access-levels-for-models)=
 ### Valid access levels for models
 
-The {ref}`model access levels <model-access-levels>` apply to the named model.
+The {ref}`model access levels <model-access-levels>` apply to the named model; its creator receives admin automatically.
 
 (user-access-model-read)=
 #### `read`
