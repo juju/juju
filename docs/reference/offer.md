@@ -144,7 +144,7 @@ Finding offers shows the offers that match a filter on their offering model, nam
 
 Within the models searched, an offer name matches names containing that text. A search with both a name and an interface returns any offer matching either one, not only offers matching both.
 
-If no visible offer matches, the result is empty. Use the {ref}`URL of a matching offer <offer-urls>` to {ref}`view that offer's details <viewing-an-offer>`.
+If no visible offer matches, the result is empty. A matching offer's {ref}`URL <offer-urls>` identifies it for {ref}`viewing its details <viewing-an-offer>`.
 
 **Who can do this:** Any user who can log in to the controller that receives the request.
 
