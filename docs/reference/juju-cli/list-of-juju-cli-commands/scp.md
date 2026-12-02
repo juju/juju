@@ -14,7 +14,7 @@ juju scp [options] <source> <destination>
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `--container` |  | the container name of the target pod |
-| `--direct` | false | Use the legacy machine SSH or Kubernetes API route instead of the SSH jump server |
+| `--direct` | false | Use the legacy Juju 3 machine SSH or Kubernetes API route instead of the SSH jump server |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
 | `--no-host-key-checks` | false | Skip host key checking (INSECURE) |
 | `--proxy` | &lt;auto&gt; | Proxy through the controller machine's OpenSSH server (requires `--direct`; defaults to the model's `proxy-ssh` setting) |
@@ -64,36 +64,40 @@ in a specific container in a Juju unit running in Kubernetes:
 
 ## Details
 
-By default, this command copies through the controller's SSH jump server.
-Use a local path or a remote path of the form `<target>:<path>`. Choose the
-target from `juju status`; `<application>/leader` selects the leader unit.
+Copy files between the local client and a machine or unit in a model, or
+between machines. Use a local path or a remote path of the form
+`<target>:<path>`. Choose the target from `juju status`;
+`<application>/leader` selects the leader unit. By default, transfers go
+through the controller's SSH jump server.
 
 ### Machine models
 
-Use a top-level machine number or a machine-backed unit. The client runs
-OpenSSH scp; specify one or more sources followed by the destination.
-The machine login is `ubuntu` on the jump route. To pass options to scp,
-put them after `--`, before the paths. Use `-r` for a directory, `-C`
-for compression or `-3` to copy between two remote machines through your
-client. By default the client verifies both jump and virtual host keys. Use
-`--show-command` to print the OpenSSH command for a machine copy instead
-of running it. The printed command uses OpenSSH's own host-key configuration;
-compare trust prompts with `juju ssh --print-keys <target>`.
+Copy one or more sources to a destination, targeting a top-level machine
+number or a machine-backed unit. On the default jump route, the client runs
+OpenSSH scp and logs in to the machine as `ubuntu`. To pass options to
+scp, put them after `--`, before the paths. Use `-r` for a directory,
+`-C` for compression or `-3` to copy between two remote machines through
+your client. By default the client verifies both jump and virtual host keys.
+Use `--show-command` to print the OpenSSH command for a machine copy
+instead of running it. The printed command uses OpenSSH's own host-key
+configuration; compare trust prompts with `juju ssh --print-keys <target>`.
 
 ### Kubernetes models
 
-Specify exactly one local path and one path in a unit, in either order.
-The jump route streams an archive and requires `tar` in the selected
-container. The default container is `charm`; use `--container` to choose
-another in the same pod. Pod-to-pod copies, scp options and
-`--show-command` are not supported on this route.
+Copy files between the local client and a container in a unit by giving one
+local path and one unit path, in either order. The default container is
+`charm`; use `--container` to choose another in the same pod. On the
+default jump route, the transfer streams an archive and requires `tar` in
+the selected container. Pod-to-pod copies, scp options and `--show-command`
+are not supported.
 
 ### Direct mode
 
-For an older controller without jump support, specify `--direct`; the
-client does not switch automatically. A machine copy then uses ordinary SSH,
-where `user@target:path` can select a different account. A Kubernetes copy
-uses the Kubernetes API. Neither direct route supports `--show-command`.
+For an older controller without jump support (such as Juju 3), specify
+`--direct`; the client does not switch automatically. A machine copy then
+uses ordinary SSH, where `user@target:path` can select a different
+account. A Kubernetes copy uses the Kubernetes API. Neither direct route
+supports `--show-command`.
 
 On machine models, `--direct --proxy` copies through the controller
 machine's OpenSSH server (port 22 by default). If you omit `--proxy` in

@@ -14,7 +14,7 @@ juju ssh [options] <[user@]target> [openssh options] [command]
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `--container` |  | the container name of the target pod |
-| `--direct` | false | Use the legacy machine SSH or Kubernetes API route instead of the SSH jump server |
+| `--direct` | false | Use the legacy Juju 3 machine SSH or Kubernetes API route instead of the SSH jump server |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
 | `--no-host-key-checks` | false | Skip host key checking (INSECURE) |
 | `--print-keys` | false | Print SHA256 fingerprints of the controller and virtual host keys |
@@ -88,10 +88,11 @@ Connect directly to the charm container of pod 0 in the Kubernetes controller mo
 
 ## Details
 
-By default, this command connects through the controller's SSH jump server.
-Choose a target from `juju status`: a top-level machine number (e.g. `0`)
-or a unit name (e.g. `mysql/0` or `mysql/leader`). In a Kubernetes model,
-use a unit name, not a machine number.
+Open an interactive shell or run a command on a machine or container in a
+model. Choose a target from `juju status`: a top-level machine number
+(e.g. `0`) or a unit name (e.g. `mysql/0` or `mysql/leader`). In a
+Kubernetes model, use a unit name, not a machine number. By default, the
+session connects through the controller's SSH jump server.
 
 For a machine or machine-backed unit, a command runs as `ubuntu`; omit the
 command to open a shell. A `user@` prefix does not change this backend login.
@@ -110,7 +111,7 @@ Select the private key for the jump server with `--ssh-key`. To pass options
 to the local OpenSSH client, put them between the target and the remote
 command. An `-i` option there does not select the jump identity.
 
-For an older controller that does not support the jump route, specify
+For an older controller without jump support (such as Juju 3), specify
 `--direct`; the client does not switch automatically. On machine models this
 uses ordinary SSH, where `user@target` selects a remote account. On Kubernetes
 it uses the Kubernetes API rather than the controller's SSH server.
