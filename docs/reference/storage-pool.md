@@ -59,7 +59,7 @@ A user cannot remove an in-use pool or change its provider, but can still replac
 See also: {ref}`Juju CLI | Create a storage pool <create-a-storage-pool>`, [Terraform Provider for Juju | Create a storage pool](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-storage-pools/#create-a-storage-pool)
 ```
 
-Creating a pool adds a named set of attributes for a storage provider to the model. The {ref}`name <storage-pool-names>` must be unique and the provider must exist in the model (available providers depend on the {ref}`cloud <cloud>`; machine clouds include `rootfs`, `tmpfs` and `loop`; `kubernetes` accepts attributes such as `storage-class` and `storage-mode`). The provider validates its own attributes; if creation fails with an unknown error, the controller log records the provider's reason. For cloud-specific provider attributes, see {ref}`List of supported clouds <list-of-supported-clouds>` > your cloud > Storage.
+Creating a pool adds a named set of attributes for a storage provider to the model. The {ref}`name <storage-pool-names>` must be unique and the provider must exist in the model (available providers and their attributes depend on the {ref}`cloud <cloud>` — {ref}`List of supported clouds <list-of-supported-clouds>` > your cloud > Storage; machine clouds include `rootfs`, `tmpfs` and `loop`; `kubernetes` accepts attributes such as `storage-class` and `storage-mode`). The provider validates its own attributes; if creation fails with an unknown error, the controller log records the provider's reason.
 
 **Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`.
 
