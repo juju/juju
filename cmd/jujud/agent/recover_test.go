@@ -11,6 +11,7 @@ import (
 	stdtesting "testing"
 	"time"
 
+	"github.com/juju/errors"
 	"github.com/juju/loggo/v3"
 	"github.com/juju/tc"
 	"github.com/juju/worker/v5"
@@ -21,14 +22,18 @@ import (
 	"github.com/juju/juju/cloud"
 	"github.com/juju/juju/cmd/cmd/cmdtesting"
 	"github.com/juju/juju/cmd/internal/agent/agentconf"
+	corelogger "github.com/juju/juju/core/logger"
 	coremodel "github.com/juju/juju/core/model"
+	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/core/semversion"
 	jujuversion "github.com/juju/juju/core/version"
 	"github.com/juju/juju/environs"
 	"github.com/juju/juju/internal/bootstrap"
 	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	"github.com/juju/juju/internal/controllerruntimeconfig"
+	"github.com/juju/juju/internal/database"
 	internalerrors "github.com/juju/juju/internal/errors"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 	"github.com/juju/juju/internal/testhelpers"
 	jujutesting "github.com/juju/juju/internal/testing"
 	internalworker "github.com/juju/juju/internal/worker"
@@ -75,12 +80,28 @@ func (s *recoverySuite) writeRuntimeConf(c *tc.C) string {
 
 // writeRecoveryMarker stages the empty recovery params marker into a fresh
 // $SNAP_COMMON directory, as jujud init would deliver it.
-func (s *recoverySuite) writeRecoveryMarker(c *tc.C) {
+func (s *recoverySuite) writeRecoveryMarker(c *tc.C) string {
 	commonDir := c.MkDir()
+	s.writeRecoveryMarkerDir(c, commonDir)
+	return commonDir
+}
+
+// writeRecoveryMarkerDir stages the empty recovery params marker into the
+// given $SNAP_COMMON directory, as jujud init would deliver it.
+func (s *recoverySuite) writeRecoveryMarkerDir(c *tc.C, commonDir string) {
 	marker := filepath.Join(commonDir, agent.RecoveryParamsFile)
 	c.Assert(os.MkdirAll(filepath.Dir(marker), 0700), tc.ErrorIsNil)
 	c.Assert(os.WriteFile(marker, nil, 0600), tc.ErrorIsNil)
 	s.PatchEnvironment("SNAP_COMMON", commonDir)
+}
+
+// writeRecoveryMarkerFile writes a recovery marker file with the given
+// canonical content into $SNAP_COMMON, as a previous recover-state attempt
+// would have left it.
+func (s *recoverySuite) writeRecoveryMarkerFile(c *tc.C, name, content string) {
+	path := filepath.Join(os.Getenv("SNAP_COMMON"), name)
+	c.Assert(os.MkdirAll(filepath.Dir(path), 0700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(path, []byte(content), 0600), tc.ErrorIsNil)
 }
 
 // recoveryParams returns marshalling-valid params for exercising the recovery
@@ -118,10 +139,11 @@ func (s *recoverySuite) newRecoverCommand(dataDir string) *RecoverCommand {
 
 func (s *recoverySuite) TestRecoverStateRejectsFreshBootstrapParams(c *tc.C) {
 	dataDir := s.writeRuntimeConf(c)
+	s.writeRecoveryMarker(c)
 	s.writeBootstrapParams(c, dataDir, s.recoveryParams(c, false, "lxd"))
 
 	err := s.newRecoverCommand(dataDir).Run(cmdtesting.Context(c))
-	c.Check(err, tc.ErrorMatches, "cannot initialise recovery controller: bootstrap params are not for a recovery allocation")
+	c.Check(err, tc.ErrorMatches, "bootstrap params are not for a recovery allocation")
 }
 
 func (s *recoverySuite) TestRecoverStateRequiresRecoveryMarker(c *tc.C) {
@@ -131,38 +153,109 @@ func (s *recoverySuite) TestRecoverStateRequiresRecoveryMarker(c *tc.C) {
 	s.writeBootstrapParams(c, dataDir, s.recoveryParams(c, true, "lxd"))
 
 	err := s.newRecoverCommand(dataDir).Run(cmdtesting.Context(c))
-	c.Check(err, tc.ErrorMatches, "cannot initialise recovery controller: controller data directories hold no recovery marker")
+	c.Check(err, tc.ErrorMatches, "controller data directories hold no recovery marker")
 }
 
-func (s *recoverySuite) TestRecoverStateRejectsK8sController(c *tc.C) {
-	dataDir := s.writeRuntimeConf(c)
-	s.writeRecoveryMarker(c)
-	s.writeBootstrapParams(c, dataDir, s.recoveryParams(c, true, cloud.CloudTypeKubernetes))
-
-	err := s.newRecoverCommand(dataDir).Run(cmdtesting.Context(c))
-	c.Check(err, tc.ErrorMatches, "cannot initialise recovery controller: Kubernetes controller recovery not supported")
+// recoverCalls records what the stubbed Dqlite initialiser observed.
+type recoverCalls struct {
+	dqliteRuns  int
+	bindAddress string
+	machineName string
 }
 
-func (s *recoverySuite) TestRecoverStatePersistsIdentityWithoutProvider(c *tc.C) {
-	dataDir := s.writeRuntimeConf(c)
-	s.writeRecoveryMarker(c)
-	s.writeBootstrapParams(c, dataDir, s.recoveryParams(c, true, "lxd"))
+// stubRecoveryEnviron satisfies the IAAS environ lookup for recovery runs,
+// recording nothing but returning fixed provider addresses.
+type stubRecoveryEnviron struct {
+	environs.Environ
+	addresses network.ProviderAddresses
+}
 
-	// Recovery never opens the provider: state import is a later stage.
-	s.PatchValue(&environsNewIAAS, func(_ context.Context, _ environs.OpenParams, _ environs.CredentialInvalidator) (environs.Environ, error) {
-		c.Fatalf("recovery must not open the provider")
-		return nil, nil
-	})
-	s.PatchValue(&environsNewCAAS, func(_ context.Context, _ environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
-		c.Fatalf("recovery must not open the provider")
-		return nil, nil
-	})
+func (e *stubRecoveryEnviron) BootstrapControllerAddresses(context.Context) (network.ProviderAddresses, error) {
+	return e.addresses, nil
+}
+
+// stubRecoveryBroker satisfies the CAAS environ lookup for recovery runs,
+// recording nothing but returning fixed provider addresses.
+type stubRecoveryBroker struct {
+	caas.Broker
+	addresses network.ProviderAddresses
+}
+
+func (e *stubRecoveryBroker) BootstrapControllerAddresses(context.Context) (network.ProviderAddresses, error) {
+	return e.addresses, nil
+}
+
+// newDqliteStubbedCommand returns a RecoverCommand whose provider lookup is
+// stubbed for the given cloud type and whose Dqlite initialiser records the
+// inputs recoverDqlite would receive and returns dqliteErr. The stub also
+// asserts the initialisation claim is on disk by the time Dqlite work
+// starts.
+func (s *recoverySuite) newDqliteStubbedCommand(
+	c *tc.C, dataDir, cloudType string, dqliteErr error, calls *recoverCalls,
+) *RecoverCommand {
+	addresses := network.NewMachineAddresses([]string{"10.0.0.1"}).AsProviderAddresses()
+	if cloudType == cloud.CloudTypeKubernetes {
+		s.PatchValue(&environsNewIAAS, func(_ context.Context, _ environs.OpenParams, _ environs.CredentialInvalidator) (environs.Environ, error) {
+			c.Fatalf("Kubernetes recovery must not call environsNewIAAS")
+			return nil, nil
+		})
+		s.PatchValue(&environsNewCAAS, func(_ context.Context, args environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
+			c.Check(args.Cloud.IsControllerCloud, tc.IsTrue)
+			return &stubRecoveryBroker{addresses: addresses}, nil
+		})
+	} else {
+		s.PatchValue(&environsNewIAAS, func(_ context.Context, args environs.OpenParams, _ environs.CredentialInvalidator) (environs.Environ, error) {
+			c.Check(args.Cloud.IsControllerCloud, tc.IsTrue)
+			return &stubRecoveryEnviron{addresses: addresses}, nil
+		})
+		s.PatchValue(&environsNewCAAS, func(_ context.Context, _ environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
+			c.Fatalf("IAAS recovery must not call environsNewCAAS")
+			return nil, nil
+		})
+	}
 	// The replacement gets its own generated system identity.
 	s.PatchValue(&sshGenerateKey, func(string) (string, string, error) {
 		return "fake-system-identity", "fake-public-key", nil
 	})
 
-	err := s.newRecoverCommand(dataDir).Run(cmdtesting.Context(c))
+	command := s.newRecoverCommand(dataDir)
+	const bindAddress = "192.168.1.10"
+	command.DqliteBindAddressResolver = func(
+		_ context.Context, gotAddresses network.ProviderAddresses,
+	) (string, error) {
+		c.Check(gotAddresses, tc.DeepEquals, addresses)
+		return bindAddress, nil
+	}
+	command.RecoverDqlite = func(
+		_ context.Context, _ database.BootstrapNodeManager,
+		gotBindAddress, gotMachineName string, _ corelogger.Logger,
+	) error {
+		calls.dqliteRuns++
+		calls.bindAddress = gotBindAddress
+		calls.machineName = gotMachineName
+		// The exclusive claim precedes the Dqlite work: the marker is
+		// already on disk when initialisation starts.
+		marker, err := os.ReadFile(filepath.Join(os.Getenv("SNAP_COMMON"), internalrecovery.StartedFile))
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(string(marker), tc.Equals, "\n")
+		return dqliteErr
+	}
+	return command
+}
+
+// TestRecoverStateInitialisesDqliteAndPersistsIdentity checks that the
+// replacement controller's identity is persisted to runtime.conf and that
+// Dqlite is initialised with the resolved bind address and controller ID,
+// leaving the completion marker and no agent.conf behind.
+func (s *recoverySuite) TestRecoverStateInitialisesDqliteAndPersistsIdentity(c *tc.C) {
+	dataDir := s.writeRuntimeConf(c)
+	commonDir := s.writeRecoveryMarker(c)
+	s.writeBootstrapParams(c, dataDir, s.recoveryParams(c, true, "lxd"))
+
+	calls := &recoverCalls{}
+	command := s.newDqliteStubbedCommand(c, dataDir, "lxd", nil, calls)
+
+	err := command.Run(cmdtesting.Context(c))
 	c.Assert(err, tc.ErrorIsNil)
 
 	// runtime.conf carries the generated identity; the archived material is
@@ -180,9 +273,102 @@ func (s *recoverySuite) TestRecoverStatePersistsIdentityWithoutProvider(c *tc.C)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(string(identity), tc.Equals, "fake-system-identity")
 
+	// Dqlite was initialised with the resolved bind address and the
+	// replacement controller's ID.
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+	c.Check(calls.bindAddress, tc.Equals, "192.168.1.10")
+	c.Check(calls.machineName, tc.Equals, "0")
+
+	// Both the claim and the completion markers were written.
+	started, err := os.ReadFile(filepath.Join(commonDir, internalrecovery.StartedFile))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(string(started), tc.Equals, "\n")
+	initialised, err := os.ReadFile(filepath.Join(commonDir, internalrecovery.InitialisedFile))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(string(initialised), tc.Equals, "\n")
+
 	// No agent.conf is created for the controller.
 	_, err = os.Stat(filepath.Join(dataDir, "agents", "controller-0", "agent.conf"))
 	c.Check(os.IsNotExist(err), tc.IsTrue)
+}
+
+// TestRecoverStateInitialisesK8sControllerDqlite checks that the Kubernetes
+// controller follows the same recovery path: the CAAS provider is opened,
+// never the IAAS one, and Dqlite is initialised with the resolved bind
+// address.
+func (s *recoverySuite) TestRecoverStateInitialisesK8sControllerDqlite(c *tc.C) {
+	dataDir := s.writeRuntimeConf(c)
+	s.writeRecoveryMarker(c)
+	s.writeBootstrapParams(c, dataDir, s.recoveryParams(c, true, cloud.CloudTypeKubernetes))
+
+	calls := &recoverCalls{}
+	command := s.newDqliteStubbedCommand(c, dataDir, cloud.CloudTypeKubernetes, nil, calls)
+
+	err := command.Run(cmdtesting.Context(c))
+	c.Assert(err, tc.ErrorIsNil)
+
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+	c.Check(calls.bindAddress, tc.Equals, "192.168.1.10")
+	c.Check(calls.machineName, tc.Equals, "0")
+}
+
+// TestRecoverStateSkipsCompletedInitialisation checks that a completed
+// initialisation makes a rerun a no-op: the provider is never opened and
+// Dqlite is never replayed.
+func (s *recoverySuite) TestRecoverStateSkipsCompletedInitialisation(c *tc.C) {
+	dataDir := s.writeRuntimeConf(c)
+	s.writeRecoveryMarker(c)
+	s.writeRecoveryMarkerFile(c, internalrecovery.InitialisedFile, "\n")
+	s.writeBootstrapParams(c, dataDir, s.recoveryParams(c, true, "lxd"))
+
+	s.PatchValue(&environsNewIAAS, func(_ context.Context, _ environs.OpenParams, _ environs.CredentialInvalidator) (environs.Environ, error) {
+		c.Fatalf("a completed initialisation must not reopen the provider")
+		return nil, nil
+	})
+	s.PatchValue(&environsNewCAAS, func(_ context.Context, _ environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
+		c.Fatalf("a completed initialisation must not reopen the provider")
+		return nil, nil
+	})
+
+	err := s.newRecoverCommand(dataDir).Run(cmdtesting.Context(c))
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+// TestRecoverStateRefusesStartedInitialisation checks that an earlier
+// attempt that claimed the initialisation but did not complete it is never
+// replayed: recover-state fails closed and asks for a fresh replacement.
+func (s *recoverySuite) TestRecoverStateRefusesStartedInitialisation(c *tc.C) {
+	dataDir := s.writeRuntimeConf(c)
+	s.writeRecoveryMarker(c)
+	s.writeRecoveryMarkerFile(c, internalrecovery.StartedFile, "\n")
+	s.writeBootstrapParams(c, dataDir, s.recoveryParams(c, true, "lxd"))
+
+	err := s.newRecoverCommand(dataDir).Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches, "recovery initialisation was already started; provision a new replacement")
+}
+
+// TestRecoverStateDqliteFailureRefusesReplay checks that a failed Dqlite
+// initialisation keeps its claim on disk, so a rerun fails closed instead
+// of replaying a partially initialised database.
+func (s *recoverySuite) TestRecoverStateDqliteFailureRefusesReplay(c *tc.C) {
+	dataDir := s.writeRuntimeConf(c)
+	s.writeRecoveryMarker(c)
+	s.writeBootstrapParams(c, dataDir, s.recoveryParams(c, true, "lxd"))
+
+	calls := &recoverCalls{}
+	command := s.newDqliteStubbedCommand(c, dataDir, "lxd", errors.New("dqlite bootstrap failed"), calls)
+
+	err := command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches, "dqlite bootstrap failed")
+
+	// The claim outlives the failure.
+	_, err = os.Stat(filepath.Join(os.Getenv("SNAP_COMMON"), internalrecovery.StartedFile))
+	c.Assert(err, tc.ErrorIsNil)
+
+	// A rerun refuses to replay the partial initialisation.
+	err = command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches, "recovery initialisation was already started; provision a new replacement")
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
 }
 
 func (s *recoverySuite) TestEngineCreatorWaitsForRecoveryImport(c *tc.C) {
