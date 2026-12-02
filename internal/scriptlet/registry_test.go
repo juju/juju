@@ -35,6 +35,9 @@ func (s *scriptletSuite) TestRegistryFreezesAfterApp(c *tc.C) {
 	c.Check(func() {
 		registry.AddAppMethod(builtin)
 	}, tc.PanicMatches, ".*frozen.*")
+	c.Check(func() {
+		registry.AddEvent("config_changed")
+	}, tc.PanicMatches, ".*frozen.*")
 }
 
 func (s *scriptletSuite) TestRegistryRejectsSameNameBuiltins(c *tc.C) {
@@ -65,14 +68,7 @@ func (s *scriptletSuite) TestAddEventRegistersObservableEvent(c *tc.C) {
 }
 
 func (s *scriptletSuite) TestRegistryRejectsDuplicateEventNames(c *tc.C) {
-	// Additions are rejected once an app object has been exposed.
 	registry := &EnvRegistry{}
-	registry.App()
-	c.Check(func() { registry.AddEvent("config_changed") },
-		tc.PanicMatches, ".*frozen.*")
-
-	// Duplicate event names are rejected.
-	registry = &EnvRegistry{}
 	registry.AddEvent("config_changed")
 	c.Check(func() { registry.AddEvent("config_changed") }, tc.PanicMatches,
 		"internal error: event 'config_changed' added twice")

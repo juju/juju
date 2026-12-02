@@ -64,8 +64,8 @@ func (er *EnvRegistry) AddEvent(name string) {
 	er.events[name] = struct{}{}
 }
 
-// CheckObservedEvents checks that the observed events are all declared
-// in the registry.
+// CheckObservedEvents checks that the observed events are all
+// declared in the registry. An undeclared event is NotSupported.
 func (er *EnvRegistry) CheckObservedEvents(observedEvents []string) error {
 	for _, event := range observedEvents {
 		if _, ok := er.events[event]; !ok {

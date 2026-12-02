@@ -36,7 +36,7 @@ func (s *environmentSuite) TestGlobalEnvContainsCommonBuiltins(c *tc.C) {
 	c.Check(slices.Contains(names, "set_status"), tc.IsTrue)
 }
 
-func (s *environmentSuite) TestGlobalEnvSupportsDeclaredEvents(c *tc.C) {
+func (s *environmentSuite) TestGlobalEnvDeclaresConfigChanged(c *tc.C) {
 	// Events are declared by the packages that emit them.
 	err := globalEnv().CheckObservedEvents(
 		[]string{"config_changed"})
