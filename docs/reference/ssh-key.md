@@ -34,7 +34,7 @@ At bootstrap, Juju registers any public keys supplied for the controller model u
 See also: {ref}`Juju CLI | Add an SSH key <add-an-ssh-key>`, [Terraform Provider for Juju | Add an SSH key](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-ssh-keys/#add-an-ssh-key)
 ```
 
-Adding a key authorizes it for the caller in the selected model, provided the caller's user account exists on the controller and changes are not blocked on the model. Each entry must parse as one public key, must not use the reserved comment `juju-system-key`, and must not repeat a fingerprint already authorized for the caller in this model or earlier in the same request. Juju adds the keys together: if it refuses any entry, it adds none of them.
+Adding a key authorizes it for your Juju user in the selected model. Each key must be a valid public key, must not use Juju's reserved `juju-system-key` comment, and must not duplicate a fingerprint already registered for your user in that model. Adding multiple keys is all-or-nothing: if any key is refused, none are added.
 
 **Who can do this:** A {ref}`model admin <user-access-model-admin>` or a {ref}`controller superuser <user-access-controller-superuser>`.
 
@@ -45,9 +45,9 @@ Adding a key authorizes it for the caller in the selected model, provided the ca
 See also: {ref}`Juju CLI | Import SSH keys <import-an-ssh-key>`, [Terraform Provider for Juju | Add keys from GitHub or Launchpad](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-ssh-keys/#add-an-ssh-key)
 ```
 
-An import authorizes public keys fetched from an external account for an existing Juju user in the selected model, provided changes are not blocked on the model. Each source must be a valid URI for a supported importer — GitHub (`gh:<account>`) or Launchpad (`lp:<account>`) — naming an existing account on that service. Every fetched entry must parse as one public key and must not use the reserved comment `juju-system-key`. Juju skips keys already authorized for that user. Later changes to the external account do not update the model.
+Importing fetches public keys from a GitHub (`gh:<account>`) or Launchpad (`lp:<account>`) account into the selected model, skipping keys already registered for the target user and rejecting keys that use the reserved `juju-system-key` comment. Later changes on GitHub or Launchpad do not sync automatically.
 
-Juju processes each source separately. A failure at one source does not undo a successful import from another. The {ref}`Juju CLI import command <import-an-ssh-key>` always names the Juju user `admin` as the recipient; to authorize keys for another user, sign in as that user and {ref}`add the public key <add-an-ssh-key>`.
+Each source is processed independently, so a failure on one does not undo keys imported from another. The {ref}`Juju CLI import command <import-an-ssh-key>` always imports for the Juju user `admin`; to authorize keys for another user, sign in as that user and {ref}`add the public key <add-an-ssh-key>`.
 
 **Who can do this:** A {ref}`model admin <user-access-model-admin>` or a {ref}`controller superuser <user-access-controller-superuser>`.
 
@@ -58,7 +58,7 @@ Juju processes each source separately. A failure at one source does not undo a s
 See also: {ref}`Juju CLI | List SSH keys <view-the-available-ssh-keys>`, [Terraform Provider for Juju | Query SSH keys in a model](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-models/#define-what-you-want-to-query-for)
 ```
 
-The list contains only the caller's keys in the selected model, even when the caller administers the model. A user can request SHA256 fingerprints or the full public keys. Both forms return the same set: to inspect one key, match its fingerprint in the list. A fingerprint identifies the key independently of its comment. If the caller has no keys in the model, the list is empty; this is not an error.
+Listing returns only your own keys in the selected model (even if you are a model admin), as SHA256 fingerprints or full public keys. An empty list means no keys are registered and is not an error.
 
 **Who can do this:** A user with at least {ref}`model read access <user-access-model-read>` to the model, or a {ref}`controller superuser <user-access-controller-superuser>`.
 
@@ -69,8 +69,8 @@ The list contains only the caller's keys in the selected model, even when the ca
 See also: {ref}`Juju CLI | Remove an SSH key <remove-an-ssh-key>`, [Terraform Provider for Juju | Remove an SSH key](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-ssh-keys/#remove-an-ssh-key)
 ```
 
-Removal withdraws the caller's key authorization in the selected model, provided removals and changes are not blocked on the model. The same key remains authorized in any other model where the user registered it.
+Removing a key withdraws its authorization for your user in the selected model without affecting other models where the same key is registered.
 
-Juju matches the exact fingerprint, full public key, or comment. A comment shared by several of the caller's keys matches all of them; an identifier that matches nothing leaves the model unchanged and does not produce an error.
+You can match by exact SHA256 fingerprint, full public key, or comment. A shared comment matches every key of yours in that model with that comment; an unmatched identifier makes no changes and is not an error.
 
 **Who can do this:** A {ref}`model admin <user-access-model-admin>` or a {ref}`controller superuser <user-access-controller-superuser>`.
