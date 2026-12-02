@@ -418,6 +418,7 @@ func commonManifolds(config ManifoldsConfig) dependency.Manifolds {
 			DomainServicesName:          domainServicesName,
 			GetScriptletService:         unitless.GetScriptletService,
 			GetApplicationStatusService: unitless.GetApplicationStatusService,
+			GetApplicationInfoService:   unitless.GetApplicationInfoService,
 			NewWorker:                   unitless.NewWorker,
 			Clock:                       config.Clock,
 			Logger:                      config.LoggingContext.GetLogger("juju.worker.unitless"),

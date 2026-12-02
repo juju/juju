@@ -29,6 +29,9 @@ type Config struct {
 	// StatusService sets the status of unitless applications.
 	StatusService ApplicationStatusService
 
+	// InfoService provides information about deployed applications.
+	InfoService ApplicationInfoService
+
 	// NewExecutor is a factory for creating scriptlet execution environments.
 	NewExecutor ExecutorFactory
 
@@ -58,6 +61,9 @@ func (cfg Config) Validate() error {
 	}
 	if cfg.StatusService == nil {
 		return internalerrors.New("nil StatusService not valid").Add(coreerrors.NotValid)
+	}
+	if cfg.InfoService == nil {
+		return internalerrors.New("nil InfoService not valid").Add(coreerrors.NotValid)
 	}
 	if cfg.NewExecutor == nil {
 		return internalerrors.New("nil NewExecutor not valid").Add(coreerrors.NotValid)
@@ -159,6 +165,7 @@ func (w *scriptletWorker) handleApplicationChanges(ctx context.Context, applicat
 			return newApplicationRunner(applicationRunnerConfig{
 				ApplicationUUID:  coreapplication.UUID(applicationUUID),
 				ScriptletService: w.config.ScriptletService,
+				InfoService:      w.config.InfoService,
 				StatusService:    w.config.StatusService,
 				NewExecutor:      w.config.NewExecutor,
 				MaxAllocs:        w.config.MaxAllocs,
