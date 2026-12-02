@@ -15,8 +15,6 @@ var globalEnv = sync.OnceValue(func() *scriptlet.EnvRegistry {
 	scriptlet.RegisterEnv(env)
 
 	// Events are declared here by the packages that emit them.
-	env.AddEvent(domainunitless.EventConfigChanged.String()).
-		SetMinVersion("4.2.0")
-	env.Validate()
+	env.AddEvent(domainunitless.EventConfigChanged.String())
 	return env
 })

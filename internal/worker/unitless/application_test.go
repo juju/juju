@@ -314,7 +314,7 @@ func (s *applicationRunnerSuite) TestLifeNotificationApplicationStillAlive(c *tc
 		},
 	)
 	event := domainunitless.Event{Name: "config_changed"}
-	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name.String()).Return(event, nil)
+	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
 	runner := s.startRunner(c)
 	defer workertest.CleanKill(c, runner)
 	waitFor(c, fixture.executorConfigs)
@@ -470,8 +470,8 @@ func (s *applicationRunnerSuite) TestDispatchesEventsInOrderAndLogsIntents(c *tc
 	second := domainunitless.Event{Name: "update_status"}
 
 	gomock.InOrder(
-		s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, first.Name.String()).Return(first, nil),
-		s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, second.Name.String()).Return(second, nil),
+		s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, first.Name).Return(first, nil),
+		s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, second.Name).Return(second, nil),
 	)
 	runner := s.startRunner(c)
 	defer workertest.CleanKill(c, runner)
@@ -503,7 +503,7 @@ func (s *applicationRunnerSuite) TestIgnoresEmptyEventsAndBatches(c *tc.C) {
 
 	fixture := s.expectRunningApplication(c)
 	event := domainunitless.Event{Name: "config_changed"}
-	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name.String()).Return(event, nil)
+	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
 	runner := s.startRunner(c)
 	defer workertest.CleanKill(c, runner)
 	waitFor(c, fixture.executorConfigs)
@@ -605,7 +605,7 @@ def on_config_changed(event):
 	}
 
 	event := domainunitless.Event{Name: "config_changed"}
-	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name.String()).Return(event, nil)
+	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
 	runner := s.startRunner(c)
 	defer workertest.CleanKill(c, runner)
 
@@ -647,7 +647,7 @@ def on_config_changed(event):
 	// be unified so that the event payload is populated with the
 	// application's current config.
 	event := domainunitless.Event{Name: "config_changed"}
-	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name.String()).Return(event, nil)
+	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
 	runner := s.startRunner(c)
 	defer workertest.CleanKill(c, runner)
 
@@ -675,8 +675,8 @@ func (s *applicationRunnerSuite) TestExecutorErrorContinuesAndSetsErrorStatus(c 
 	first := domainunitless.Event{Name: "config_changed"}
 	second := domainunitless.Event{Name: "update_status"}
 	gomock.InOrder(
-		s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, first.Name.String()).Return(first, nil),
-		s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, second.Name.String()).Return(second, nil),
+		s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, first.Name).Return(first, nil),
+		s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, second.Name).Return(second, nil),
 	)
 	runner := s.startRunner(c)
 	defer workertest.CleanKill(c, runner)
@@ -712,7 +712,7 @@ func (s *applicationRunnerSuite) TestUnexpectedCancellationSetsErrorStatus(c *tc
 	fixture.executor.err = context.Canceled
 
 	event := domainunitless.Event{Name: "config_changed"}
-	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name.String()).Return(event, nil)
+	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
 	runner := s.startRunner(c)
 	defer workertest.CleanKill(c, runner)
 
@@ -738,7 +738,7 @@ func (s *applicationRunnerSuite) TestExecutorErrorStatusSetFailureContinues(c *t
 		Return(expectedErr)
 
 	event := domainunitless.Event{Name: "config_changed"}
-	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name.String()).Return(event, nil)
+	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
 	runner := s.startRunner(c)
 	defer workertest.CleanKill(c, runner)
 
@@ -763,7 +763,7 @@ func (s *applicationRunnerSuite) TestUnknownIntentTypeIgnored(c *tc.C) {
 	statuses := s.expectStatusSets()
 
 	event := domainunitless.Event{Name: "config_changed"}
-	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name.String()).Return(event, nil)
+	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
 	runner := s.startRunner(c)
 	defer workertest.CleanKill(c, runner)
 
@@ -794,7 +794,7 @@ func (s *applicationRunnerSuite) TestSetStatusIntentFailureContinues(c *tc.C) {
 		Return(expectedErr)
 
 	event := domainunitless.Event{Name: "config_changed"}
-	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name.String()).Return(event, nil)
+	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
 	runner := s.startRunner(c)
 	defer workertest.CleanKill(c, runner)
 

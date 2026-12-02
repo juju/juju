@@ -11,7 +11,6 @@ import (
 	"github.com/canonical/starlark/starlark"
 
 	coreerrors "github.com/juju/juju/core/errors"
-	"github.com/juju/juju/core/semversion"
 	"github.com/juju/juju/internal/errors"
 )
 
@@ -26,16 +25,7 @@ type EnvRegistry struct {
 	frozen          atomic.Bool
 	jujuMethods     []*starlark.Builtin
 	jujuMethodNames map[string]struct{}
-	events          map[string]*eventRegistration
-}
-
-// eventRegistration is an event declaration returned by AddEvent; its
-// version bounds are set with SetMinVersion and SetMaxVersion.
-type eventRegistration struct {
-	name       string
-	minVersion semversion.Number
-	hasMax     bool
-	maxVersion semversion.Number
+	events          map[string]struct{}
 }
 
 // AddAppMethod registers the given app method. It is not thread-safe and
@@ -57,9 +47,9 @@ func (er *EnvRegistry) AddAppMethod(method *starlark.Builtin) {
 	er.jujuMethods = append(er.jujuMethods, method)
 }
 
-// AddEvent registers an event and returns its registration. It is
-// not thread-safe and cannot be called on a frozen registry.
-func (er *EnvRegistry) AddEvent(name string) *eventRegistration {
+// AddEvent registers an event that scriptlets may observe. It is not
+// thread-safe and cannot be called on a frozen registry.
+func (er *EnvRegistry) AddEvent(name string) {
 	if er.frozen.Load() {
 		panic("internal error: environment frozen")
 	}
@@ -68,62 +58,18 @@ func (er *EnvRegistry) AddEvent(name string) *eventRegistration {
 		panic(fmt.Sprintf("internal error: event '%s' added twice", name))
 	}
 
-	event := &eventRegistration{name: name}
 	if er.events == nil {
-		er.events = make(map[string]*eventRegistration)
+		er.events = make(map[string]struct{})
 	}
-	er.events[name] = event
-	return event
+	er.events[name] = struct{}{}
 }
 
-// SetMinVersion sets the minimum Juju version supporting the event
-// (inclusive); it panics if the version string is invalid.
-func (e *eventRegistration) SetMinVersion(version string) *eventRegistration {
-	e.minVersion = semversion.MustParse(version)
-	return e
-}
-
-// SetMaxVersion sets the maximum Juju version supporting the event
-// (exclusive); it panics if the version string is invalid.
-func (e *eventRegistration) SetMaxVersion(version string) *eventRegistration {
-	e.maxVersion = semversion.MustParse(version)
-	e.hasMax = true
-	return e
-}
-
-// Validate checks the registry's event declarations, panicking if any
-// event is missing its minimum version or has inconsistent bounds.
-func (er *EnvRegistry) Validate() {
-	for name, event := range er.events {
-		if event.minVersion.IsZero() {
-			panic(fmt.Sprintf("internal error: event '%s' missing MinVersion", name))
-		}
-		if event.hasMax && event.maxVersion.Compare(event.minVersion) < 0 {
-			panic(fmt.Sprintf("internal error: event '%s' MaxVersion before MinVersion", name))
-		}
-	}
-}
-
-// CheckObservedEvents checks that the observed events are declared in
-// the registry and supported by the given Juju version.
-func (er *EnvRegistry) CheckObservedEvents(events []string, version semversion.Number) error {
-	// A pre-release version supports everything its release does.
-	current := version
-	current.Tag = ""
-	current.Build = 0
-
-	for _, name := range events {
-		event, ok := er.events[name]
-		if !ok {
-			return errors.Errorf("event %q not supported", name).Add(coreerrors.NotSupported)
-		}
-		if event.minVersion.Compare(current) > 0 {
-			return errors.Errorf("event %q not available before Juju %s (current version %s)",
-				name, event.minVersion, current).Add(coreerrors.NotSupported)
-		}
-		if event.hasMax && event.maxVersion.Compare(current) <= 0 {
-			return errors.Errorf("event %q not available as of Juju %s (current version %s)",
-				name, event.maxVersion, current).Add(coreerrors.NotSupported)
+// CheckObservedEvents checks that the observed events are all declared
+// in the registry.
+func (er *EnvRegistry) CheckObservedEvents(observedEvents []string) error {
+	for _, event := range observedEvents {
+		if _, ok := er.events[event]; !ok {
+			return errors.Errorf("event %q not supported", event).Add(coreerrors.NotSupported)
 		}
 	}
 	return nil
