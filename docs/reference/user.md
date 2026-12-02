@@ -8,7 +8,7 @@ myst:
 # User
 
 ```{ibnote}
-See also: {ref}`Juju CLI | Manage users <manage-users>`; {ref}`Terraform Provider for Juju | Manage users <tfjuju:manage-users>`
+See also: {ref}`Juju CLI | Manage users <manage-users>`; {ref}`Juju CLI | Log in <command-juju-login>`; {ref}`Juju CLI | Log out <command-juju-logout>`; {ref}`Terraform Provider for Juju | Manage users <tfjuju:manage-users>`
 ```
 
 ```{ggarch}
@@ -18,14 +18,14 @@ See also: {ref}`Juju CLI | Manage users <manage-users>`; {ref}`Terraform Provide
 :alt: A client contains a saved account that refers to a user inside a controller.
 ```
 
-In Juju, a **user** is an identity a {ref}`controller <controller>` recognizes. Separately, the account saved on a {ref}`client <client>` identifies which user it {ref}`signs in <command-juju-login>` as on that controller. {ref}`Signing out <command-juju-logout>` removes only that saved account; the controller still recognizes the user until {ref}`removal <removing-a-user>`, which is permanent.
+In Juju, a **user** is an identity that a {ref}`controller <controller>` keeps in its own directory. A {ref}`client <client>` never holds that identity itself: it only keeps a locally saved account that names which user it signs in as on that controller. Signing out only discards that local account; the user itself stays in the directory until {ref}`removal <removing-a-user>`, which cannot be undone.
 
 (user-names)=
 ## User names
 
-A username identifies one user on a particular controller. Juju gives the user a unique identifier of its own; an optional display name, such as `Alex Morgan`, is for people reading the user directory. Use the username for lookups and grants.
+A username identifies one user on a particular controller. Juju gives the user a unique identifier of its own; an optional display name, such as `Alex Morgan`, is for people reading the user directory, while lookups and grants use the username.
 
-A local username has no domain. Juju recognizes `alex@local` as `alex`. An external username includes its identity domain, as in `alex@example.com`. The username and any domain must each contain at least two characters and start and end with an ASCII letter or digit. Inside either part, Juju also accepts `.`, `+` and `-`.
+A local username has no domain. Juju drops an explicit `@local` suffix, so `alex@local` and `alex` name the same local user. An external username includes its identity domain, as in `alex@example.com`. The username and any domain must each contain at least two characters and start and end with an ASCII letter or digit. Inside either part, Juju also accepts `.`, `+` and `-`.
 
 (types-of-users)=
 ## Types of users
