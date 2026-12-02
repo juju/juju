@@ -53,7 +53,7 @@ Debug all hooks and actions of unit ` + "`mysql/0`" + `:
 
     juju debug-code mysql/0
 
-Debug all hooks and actions of the current ` + "`mysql`" + ` leader:
+Debug all hooks and actions of the ` + "`mysql/leader`" + ` unit:
 
     juju debug-code mysql/leader
 
@@ -61,11 +61,11 @@ Debug the ` + "`config-changed`" + ` hook of unit ` + "`mysql/1`" + `:
 
     juju debug-code mysql/1 config-changed
 
-Debug the ` + "`pull-site`" + ` action and the ` + "`update-status`" + ` hook of unit ` + "`hello-kubecon/0`" + `:
+Debug the ` + "`pull-site`" + ` action and ` + "`update-status`" + ` hook of unit ` + "`hello-kubecon/0`" + `:
 
     juju debug-code hello-kubecon/0 pull-site update-status
 
-Debug the ` + "`leader-elected`" + ` hook of unit ` + "`mysql/0`" + ` with ` + "`JUJU_DEBUG_AT`" + ` set to ` + "`hook`" + `:
+Debug the ` + "`leader-elected`" + ` hook and set ` + "`JUJU_DEBUG_AT`" + ` variable to ` + "`hook`" + `:
 
     juju debug-code --at=hook mysql/0 leader-elected
 `

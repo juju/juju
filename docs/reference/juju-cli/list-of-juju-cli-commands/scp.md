@@ -17,8 +17,8 @@ juju scp [options] <source> <destination>
 | `--direct` | false | Use the legacy Juju 3 machine SSH or Kubernetes API route instead of the SSH jump server |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
 | `--no-host-key-checks` | false | Skip host key checking (INSECURE) |
-| `--proxy` | &lt;auto&gt; | Proxy through the controller machine's OpenSSH server (requires `--direct`; defaults to the model's `proxy-ssh` setting) |
-| `--show-command` | false | Print the OpenSSH command for the jump route instead of running it |
+| `--proxy` | &lt;auto&gt; | Proxy through the controller machine's OpenSSH server (requires --direct; defaults to the model's proxy-ssh setting) |
+| `--show-command` | false | Print the OpenSSH command instead of executing it |
 | `--ssh-key` |  | Private key to offer to the controller's SSH jump server |
 
 ## Examples

@@ -17,10 +17,12 @@ var usageRemoveSSHKeySummary = `
 Removes a public SSH key (or keys) from a model.`[1:]
 
 var usageRemoveSSHKeyDetails = `
-Pass each fingerprint, key comment, or full public key as a separate argument.
-Quote arguments containing spaces. To select one key, use its fingerprint
-from the output of juju ssh-keys.
-Check standard error for key errors even if the command exits successfully.
+Pass each SHA256 fingerprint, key comment, or full public key as a separate
+argument, quoting arguments that contain spaces. A comment removes every key of
+yours in the model with that comment; to select a single key, use its
+fingerprint from ` + "`juju ssh-keys`" + `. Unmatched identifiers are ignored without
+error, and any reported error is written to standard error without a nonzero
+exit status.
 
 Further reading:
 
@@ -28,9 +30,17 @@ Further reading:
 `[1:]
 
 const usageRemoveSSHKeyExamples = `
-Remove the key that matches the contents of a public key file:
+Remove keys matching the comment ` + "`ubuntu@ubuntu`" + `:
 
-    juju remove-ssh-key "$(cat ~/.ssh/id_ed25519.pub)"
+    juju remove-ssh-key ubuntu@ubuntu
+
+Remove a key by its SHA256 fingerprint:
+
+    juju remove-ssh-key SHA256:KN5wJI+9sAnLyyZWwbfQzjr/EfcrTpsXHc/OSqkYFog
+
+Remove keys matching either of two comments:
+
+    juju remove-ssh-key bob@ubuntu carol@ubuntu
 `
 
 // NewRemoveKeysCommand is used to delete ssk keys for a user.
