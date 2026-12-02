@@ -3,7 +3,7 @@
 > See also: [remove-storage-pool](#command-juju-remove-storage-pool), [update-storage-pool](#command-juju-update-storage-pool), [storage-pools](#command-juju-storage-pools)
 
 ## Summary
-Create a storage pool in the selected model.
+Create or define a storage pool.
 
 ## Usage
 ```text
@@ -18,21 +18,19 @@ juju create-storage-pool [options] <name> [<provider>] [<key>=<value> ...]
 
 ## Examples
 
-Create an EBS pool named `workload-storage` for gp3 volumes on an AWS model:
+Create an EBS pool named `ebsrotary`:
 
-    juju create-storage-pool workload-storage ebs volume-type=gp3
+    juju create-storage-pool ebsrotary ebs volume-type=standard
 
-Create a pool named `fast-storage` using the `fast` storage class on a Kubernetes model:
+Create a pool named `gcepd` using a GCE persistent-disk storage class on a Kubernetes model:
 
-    juju create-storage-pool fast-storage storage-class=fast storage-mode=RWO
+    juju create-storage-pool gcepd storage-class=standard storage-provisioner=kubernetes.io/gce-pd storage-mode=RWO
 
 
 ## Details
 
 On a machine model, give the pool name followed by the storage provider.
 On a Kubernetes model, omit the provider to use `kubernetes`.
-Give each attribute as a separate `key=value` argument. The keys
-`name` and `type` are reserved.
 
 Further reading:
 

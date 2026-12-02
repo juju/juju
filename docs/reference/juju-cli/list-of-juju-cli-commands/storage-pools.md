@@ -24,23 +24,24 @@ juju storage-pools [options]
 
 ## Examples
 
-List the pools in the selected model:
+List all storage pools:
 
     juju storage-pools
 
-Show two pools by name:
+List only pools named `pool1` and `pool2`:
 
-    juju storage-pools --name rootfs --name tmpfs
+    juju storage-pools --name pool1 --name pool2
 
-On an AWS model, show the pools for the EBS and loop providers as YAML:
+List only pools of type kubernetes, azure and ebs:
 
-    juju storage-pools --provider ebs --provider loop --format yaml
+    juju storage-pools --provider kubernetes --provider azure --provider ebs
 
 
 ## Details
 
 Use `--name` to select a pool. To give several names or providers, repeat
-the corresponding flag.
+the corresponding flag. Giving both `--name` and `--provider` lists
+only pools matching both.
 
 The default table shows each pool's name, provider and attributes. In
 JSON and YAML, the pool names are the keys. If no pools match, the

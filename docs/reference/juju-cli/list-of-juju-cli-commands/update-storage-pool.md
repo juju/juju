@@ -31,8 +31,7 @@ set its attributes:
 ## Details
 
 Give the pool name and at least one `key=value` argument. Include every
-attribute you want to keep. To check the current attributes before updating,
-use `juju storage-pools --name <name>`.
+attribute you want to keep.
 
 Use `type=<provider>` to select a provider. If that is the only argument
 after the pool name, the command sends an empty set of attributes, not the

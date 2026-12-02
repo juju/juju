@@ -31,8 +31,6 @@ var disallowedAttrKeys = []string{"name", "type"}
 const poolCreateCommandDoc = `
 On a machine model, give the pool name followed by the storage provider.
 On a Kubernetes model, omit the provider to use ` + "`kubernetes`" + `.
-Give each attribute as a separate ` + "`key=value`" + ` argument. The keys
-` + "`name`" + ` and ` + "`type`" + ` are reserved.
 
 Further reading:
 
@@ -40,13 +38,13 @@ Further reading:
 `
 
 const poolCreateCommandExamples = `
-Create an EBS pool named ` + "`workload-storage`" + ` for gp3 volumes on an AWS model:
+Create an EBS pool named ` + "`ebsrotary`" + `:
 
-    juju create-storage-pool workload-storage ebs volume-type=gp3
+    juju create-storage-pool ebsrotary ebs volume-type=standard
 
-Create a pool named ` + "`fast-storage`" + ` using the ` + "`fast`" + ` storage class on a Kubernetes model:
+Create a pool named ` + "`gcepd`" + ` using a GCE persistent-disk storage class on a Kubernetes model:
 
-    juju create-storage-pool fast-storage storage-class=fast storage-mode=RWO
+    juju create-storage-pool gcepd storage-class=standard storage-provisioner=kubernetes.io/gce-pd storage-mode=RWO
 `
 
 // NewPoolCreateCommand returns a command that creates or defines a storage pool
@@ -126,7 +124,7 @@ func (c *poolCreateCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "create-storage-pool",
 		Args:     "<name> [<provider>] [<key>=<value> ...]",
-		Purpose:  "Create a storage pool in the selected model.",
+		Purpose:  "Create or define a storage pool.",
 		Doc:      poolCreateCommandDoc,
 		Examples: poolCreateCommandExamples,
 		SeeAlso: []string{
