@@ -59,7 +59,7 @@ A user cannot remove an in-use pool or change its provider, but can still replac
 See also: {ref}`Juju CLI | Create a storage pool <create-a-storage-pool>`, [Terraform Provider for Juju | Create a storage pool](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-storage-pools/#create-a-storage-pool)
 ```
 
-Creating a pool adds a set of attributes for a storage provider to the model. A user gives a unique, valid {ref}`pool name <storage-pool-names>` and a storage provider that exists in the model, and may add attributes; for `kubernetes`, these include `storage-class` and `storage-mode`. The available providers depend on the model's {ref}`cloud <cloud>`. On a machine cloud they also include `rootfs`, `tmpfs` and `loop`. The provider defines which attributes it accepts and validates them (if creation fails with an unknown error, the controller log records the provider's reason). For the attributes of a cloud-specific provider, see {ref}`List of supported clouds <list-of-supported-clouds>` > your cloud > Storage.
+Creating a pool adds a named set of attributes for a storage provider to the model. The {ref}`name <storage-pool-names>` must be unique and the provider must exist in the model (available providers depend on the {ref}`cloud <cloud>`; machine clouds include `rootfs`, `tmpfs` and `loop`; `kubernetes` accepts attributes such as `storage-class` and `storage-mode`). The provider validates its own attributes; if creation fails with an unknown error, the controller log records the provider's reason. For cloud-specific provider attributes, see {ref}`List of supported clouds <list-of-supported-clouds>` > your cloud > Storage.
 
 **Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`.
 
@@ -70,11 +70,9 @@ Creating a pool adds a set of attributes for a storage provider to the model. A 
 See also: {ref}`Juju CLI | View the available storage pools <view-the-available-storage-pools>`, [Terraform Provider for Juju | List storage pools](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-storage-pools/#list-storage-pools)
 ```
 
-Listing pools returns each matching pool's name, storage provider and attributes. Without a filter, the list contains every pool in the model, including the default pools of its storage providers.
+Listing pools returns each matching pool's name, storage provider and attributes. Without a filter, the list includes every pool in the model, including provider defaults.
 
-A user may give a filter that names pools, providers, or both. The list includes a pool if its name is any of the names and its provider is any of the providers; a filter that gives only names, or only providers, applies only that condition.
-
-To inspect one pool, select it by its exact name. Every pool name in a filter must be a valid {ref}`pool name <storage-pool-names>`, and every provider must exist in the model. A valid name that matches no pool contributes no result; it does not exclude pools that match other names in the filter. If nothing matches, the list is empty, not an error.
+You can filter by valid {ref}`pool names <storage-pool-names>`, existing providers, or both (when both are given, a pool must match both). Valid names that match no pool are omitted; an empty result is not an error.
 
 **Who can do this:** A user with at least {ref}`model read access <user-access-model-read>`, or with {ref}`controller superuser access <user-access-controller-superuser>`.
 
@@ -85,7 +83,7 @@ To inspect one pool, select it by its exact name. Every pool name in a filter mu
 See also: {ref}`Juju CLI | Update a storage pool <update-a-storage-pool>`, [Terraform Provider for Juju | Update a storage pool](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-storage-pools/#update-a-storage-pool)
 ```
 
-Updating a pool replaces its attributes and can change its provider. A user gives the valid {ref}`name <storage-pool-names>` of an existing pool and the attributes it should have, and may also give a different storage provider (changing the provider is refused while the pool is {ref}`in use <storage-pools-in-use>`). The update replaces the pool's attributes with the attributes the user gives, so the pool keeps no attribute that the user omits; the controller accepts an update that gives none, as long as the provider accepts an empty set. The pool keeps its storage provider unless the user gives a different one. The provider validates the resulting attributes as it does at creation.
+Updating a pool replaces its attributes and can change its provider. Give the {ref}`name <storage-pool-names>` of an existing pool and its new attributes, plus a different storage provider if needed (changing the provider is refused while the pool is {ref}`in use <storage-pools-in-use>`). Any omitted attribute is cleared; the controller accepts an empty attribute set if the provider allows it.
 
 **Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`.
 
@@ -96,6 +94,6 @@ Updating a pool replaces its attributes and can change its provider. A user give
 See also: {ref}`Juju CLI | Remove a storage pool <remove-a-storage-pool>`, [Terraform Provider for Juju | Remove a storage pool](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-storage-pools/#remove-a-storage-pool)
 ```
 
-Removing a pool deletes an existing pool's settings from the model, not the storage provisioned from it. Juju refuses removal while any such storage still exists or the pool is otherwise {ref}`in use <storage-pools-in-use>`. A user gives the pool's name.
+Removing a pool deletes its settings from the model, not any storage provisioned from it. Removal is refused while the pool is {ref}`in use <storage-pools-in-use>`.
 
 **Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`.
