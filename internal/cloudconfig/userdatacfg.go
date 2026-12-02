@@ -519,7 +519,8 @@ const SnapInitStagingDir = snapInitStagingDir
 //     addControllerSnapUpload / addControllerSnapInstall.
 //  2. Connect plugs for all pre-daemon apps.
 //  3. Stop and disable the auto-started service.
-//  4. Stage agent tools and controller charm into snap data.
+//  4. Stage agent tools, the controller charm, and controller snap material
+//     into snap data, then remove staged host sources.
 //  5. Configure the controller: write staged files, copy host os-release,
 //     run jujud.init and jujud.bootstrap-state within a trap-protected
 //     script that guarantees cleanup of the staging directory regardless
@@ -633,6 +634,35 @@ ls -la "$snap_data/charms"
 		))
 	}
 
+	// Stage controller snap material into snap-private storage so the confined
+	// bootstrap worker can create the controller charm's one paired-material
+	// resource. Every supported source mode leaves the snap at
+	// SnapDir()/ControllerSnapArchive; asserted-local and store modes also leave
+	// ControllerSnapAssertArchive there. Do not remove either host source until
+	// every required private copy succeeds.
+	hasControllerSnap := w.icfg.Bootstrap.ControllerSnapPath != "" ||
+		w.icfg.Bootstrap.ControllerSnapRevision != 0
+	if hasControllerSnap {
+		snapSource := path.Join(w.icfg.SnapDir(), bootstrap.ControllerSnapArchive)
+		assertSource := path.Join(w.icfg.SnapDir(), bootstrap.ControllerSnapAssertArchive)
+		snapDataDir := path.Join("/var/snap", bootstrap.ControllerSnapPackageName, "current")
+		snapDestination := bootstrap.ControllerSnapStagingPath(snapDataDir)
+		// Unasserted local material has no host assertion, and its hand-off must
+		// not mention a private assertion destination at all; asserted-local and
+		// store modes have assertion material to stage.
+		var assertDestination string
+		if w.icfg.Bootstrap.ControllerSnapAssertPath != "" ||
+			w.icfg.Bootstrap.ControllerSnapRevision != 0 {
+			assertDestination = bootstrap.ControllerSnapAssertStagingPath(snapDataDir)
+		}
+		w.conf.AddRunCmd(cloudinit.LogProgressCmd("Staging controller snap material into snap data"))
+		// Render one `sh -ec` transaction: install snap; conditionally install
+		// assertion; then rm -f both host sources. Quote every source and
+		// destination with shquote. Do not split cleanup into a later runcmd.
+		w.conf.AddRunCmd(renderSnapMaterialHandoff(
+			snapSource, snapDestination, assertSource, assertDestination))
+	}
+
 	// Step 5: Write the staged files with owner-only permissions, stage host OS
 	// identity, run jujud.init and the state command (bootstrap-state, or
 	// recover-state for recovery allocations) within a single
@@ -697,6 +727,28 @@ snap run %[7]s.%[8]s%[9]s`,
 
 	return nil
 }
+
+// renderSnapMaterialHandoff renders the single fail-fast shell transaction
+// that stages the controller snap material into snap-private storage and then
+// removes both host sources. When assertDestination is non-empty the host
+// assertion is copied too, guarded by its existence at run time; the cleanup
+// always names both host source paths, so removing an absent assertion is
+// harmless. Any failed copy aborts the transaction before the cleanup, so a
+// partial hand-off never deletes host material it failed to stage.
+func renderSnapMaterialHandoff(snapSource, snapDestination, assertSource, assertDestination string) string {
+	script := fmt.Sprintf("install -D -m 0644 %[1]s %[2]s\n", shquote(snapSource), shquote(snapDestination))
+	if assertDestination != "" {
+		script += fmt.Sprintf(`
+if [ -e %[1]s ]; then
+	install -D -m 0644 %[1]s %[2]s
+fi
+`,
+			shquote(assertSource), shquote(assertDestination))
+	}
+	script += fmt.Sprintf("rm -f %[1]s %[2]s", shquote(snapSource), shquote(assertSource))
+	return "sh -ec " + shquote(script)
+}
+
 func (w *userdataConfig) addLocalControllerCharmsUpload() error {
 	if w.icfg.Bootstrap == nil {
 		return nil
@@ -859,7 +911,7 @@ func (w *userdataConfig) addRecoveryArchive() error {
 	checksum = strings.ToLower(checksum)
 	destination := path.Join(w.icfg.DataDir, internalrecovery.ArchiveFile)
 	partial := destination + ".partial"
-	if err := w.addLocalBinaryFile(partial, w.icfg.Bootstrap.RecoveryArchivePath, 0600); err != nil {
+	if err := w.addLocalBinaryFile(partial, w.icfg.Bootstrap.RecoveryArchivePath, 0o600); err != nil {
 		return errors.Annotate(err, "staging recovery archive")
 	}
 
@@ -903,7 +955,7 @@ func (w *userdataConfig) addDownloadToolsCmds() error {
 		source := tools.URL[len(fileSchemePrefix):]
 		destination := path.Join(w.icfg.JujuTools(), "tools.tar.gz")
 		if w.icfg.Bootstrap != nil && w.icfg.Bootstrap.RecoveryMode {
-			if err := w.addLocalBinaryFile(destination, source, 0644); err != nil {
+			if err := w.addLocalBinaryFile(destination, source, 0o644); err != nil {
 				return errors.Annotate(err, "staging recovery agent")
 			}
 		} else {
@@ -911,7 +963,7 @@ func (w *userdataConfig) addDownloadToolsCmds() error {
 			if err != nil {
 				return err
 			}
-			w.conf.AddRunBinaryFile(destination, toolsData, 0644)
+			w.conf.AddRunBinaryFile(destination, toolsData, 0o644)
 		}
 	} else {
 		curlCommand := curlCommand

@@ -7,7 +7,9 @@
 # This exercises the client-side resolution and the unified client/snap
 # version-compatibility check, using --build-agent until task 4.4 pins packaged
 # tools. The test verifies that:
-#   1. The snap and assert files are written to /var/lib/juju/snap/.
+#   1. The snap and assert pair is staged into snap-private storage under
+#      /var/snap/jujud/current/snap/, and neither host source remains under
+#      /var/lib/juju/snap/.
 #   2. The snap is installed and runs as `jujud`.
 run_bootstrap_controller_snap_path() {
   echo
@@ -26,14 +28,24 @@ run_bootstrap_controller_snap_path() {
   # bootstrap/controller machine) and verify the snap files and installation.
   juju switch "${name}:controller"
 
-  echo "==> Verifying snap files were downloaded to the controller machine"
+  echo "==> Verifying snap material was staged into snap-private storage"
 
   # The machine downloads the resolved jujud revision and its assertion to the
-  # snap dir, where cloud-init installs from them.
-  snap_check=$(juju exec -m controller --unit controller/0 -- ls -h /var/lib/juju/snap)
-  echo "${snap_check}"
-  check_contains "${snap_check}" "jujud.snap"
-  check_contains "${snap_check}" "jujud.assert"
+  # snap dir, where cloud-init installs from them, stages the pair into
+  # snap-private storage for the confined bootstrap worker, and then removes
+  # both host sources.
+  staged_check=$(juju exec -m controller --unit controller/0 -- ls -l /var/snap/jujud/current/snap)
+  echo "${staged_check}"
+  check_contains "${staged_check}" "jujud.snap"
+  check_contains "${staged_check}" "jujud.assert"
+
+  echo "==> Verifying the host snap sources were removed"
+
+  # Once the snap-private hand-off completes, neither host source may remain.
+  host_check=$(juju exec -m controller --unit controller/0 -- ls -h /var/lib/juju/snap 2>&1 || true)
+  echo "${host_check}"
+  check_not_contains "${host_check}" "jujud.snap"
+  check_not_contains "${host_check}" "jujud.assert"
 
   echo "==> Verifying snap was installed on the controller machine"
 
