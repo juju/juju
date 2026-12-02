@@ -148,7 +148,7 @@ See also: {ref}`Removing a space <removing-a-space>`
 To remove a space, first check that you are in a machine model where Juju manages spaces and that the name is neither `alpha` nor the controller's {ref}`juju-mgmt-space <controller-config-juju-mgmt-space>`. Juju moves the space's subnets to `alpha` when it removes the space.
 
 ```{warning}
-If Juju reports a constraint or binding that uses the space, resolve that dependency before retrying. A reported binding can come from an application's endpoint exposure. Do not retry with `--force` if Juju reports `juju-mgmt-space`: the CLI can report success without removing the space.
+If Juju reports a constraint or binding that uses the space, resolve that dependency before retrying. A reported binding can come from an application's endpoint exposure.
 ```
 
 Then use the `remove-space` command followed by the space name. For example, to remove `public-space`:

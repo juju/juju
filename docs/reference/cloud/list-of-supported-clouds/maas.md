@@ -177,7 +177,7 @@ Applies to all machines, including controller machines. Controller-specific diff
 ### Networking behavior
 
 - **IP addressing**: MAAS allocates IPs from configured subnet pools (static, DHCP, or auto).
-- **Spaces**: Juju imports MAAS {ref}`spaces <space>` and their subnet assignments, skipping spaces with no subnets. {ref}`Reloading spaces <reloading-spaces>` discovers new spaces and updates subnet assignments. Machines are allocated based on required spaces from endpoint bindings and constraints.
+- **Spaces**: Juju imports MAAS {ref}`spaces <space>` and their subnet assignments. {ref}`Reloading spaces <reloading-spaces>` discovers new spaces and updates subnet assignments. Machines are allocated based on required spaces from endpoint bindings and constraints.
 - **Network topology**: Uses pre-existing MAAS network configuration (VLANs, subnets, spaces). Juju does not provision networks.
 
 A space created through Juju exists only in that Juju model, not in MAAS. Because MAAS does not report the space, reloading can remove it. Reloading can also reset subnet assignments to match MAAS.

@@ -137,7 +137,7 @@ Juju checks the move against the machines in the model. For each space required 
 See also: {ref}`Juju CLI | Remove a space <remove-a-space>`, [Terraform Provider for Juju | Remove a space or subnet assignment](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-spaces/#remove-a-space-or-subnet-assignment)
 ```
 
-In a {ref}`machine model where Juju manages spaces <space-support-by-model-and-cloud>`, you can remove a space, except for `alpha` or a space whose name matches the controller's {ref}`juju-mgmt-space <controller-config-juju-mgmt-space>` setting. The management-space check uses the requested name in the selected model, even if that model does not contain a space by that name. A normal request reports the setting. A forced request can return without reporting it, but does not delete the space.
+In a {ref}`machine model where Juju manages spaces <space-support-by-model-and-cloud>`, you can remove a space except for `alpha` or a space whose name matches the controller's {ref}`juju-mgmt-space <controller-config-juju-mgmt-space>` setting. Forcing removal does not override either protection.
 
 For other spaces, Juju reports the dependencies that prevent ordinary removal: model or application space constraints, application default bindings, explicit endpoint bindings and endpoint exposure settings. Forcing removal bypasses these dependency checks. A dry run checks dependencies without changing the model.
 

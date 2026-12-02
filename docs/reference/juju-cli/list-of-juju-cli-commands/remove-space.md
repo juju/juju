@@ -39,9 +39,8 @@ its constraints.
 With `--force`, the command previews dependencies and asks for
 confirmation. `--yes` skips both the preview and the prompt.
 
-Do not use `--force` on a space whose name matches the controller's
-`juju-mgmt-space` setting. The command can print a success
-message even though Juju does not remove that space.
+A space whose name matches the controller's `juju-mgmt-space` setting
+cannot be removed, even with `--force`.
 
 Further reading:
 
