@@ -176,7 +176,7 @@ Activation lets the invited user set a password on the controller for an enabled
 See also: {ref}`Juju CLI | List users on a controller <list-users-on-a-controller>`
 ```
 
-A {ref}`controller superuser <user-access-controller-superuser>` receives the directory of enabled users and can include disabled users on request. Other callers see their own record. See {ref}`listing users with model access <listing-users-with-model-access>` for model grants.
+A {ref}`controller superuser <user-access-controller-superuser>` receives the directory of enabled users and can include disabled users on request. Other callers see their own record; {ref}`listing users with model access <listing-users-with-model-access>` covers model grants separately.
 
 **Who can do this:** Any signed-in user. The caller's controller access determines which records the controller returns.
 
