@@ -93,6 +93,10 @@ juju ssh --ssh-key ~/.ssh/id_ed25519 mysql/0
 See more: {ref}`command-juju-ssh`
 ```
 
+```{note}
+A `user@` prefix on the target does not select the login account on the default jump route; a machine session always logs in as `ubuntu`. To connect as a different account, use `--direct` mode instead, where `user@target` does select the account.
+```
+
 ````{dropdown} Example: Use a FIDO/U2F security key (e.g. YubiKey)
 :color: success
 
