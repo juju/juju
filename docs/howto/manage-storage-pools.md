@@ -49,18 +49,9 @@ To view the available storage pools, use the `storage-pools` command:
 juju storage-pools
 ```
 
-````{dropdown} Expand to view a sample output for a newly-added aws model
-
-```text
-Name     Provider  Attributes
-ebs      ebs
-ebs-ssd  ebs       volume-type=ssd
-loop     loop
-rootfs   rootfs
-tmpfs    tmpfs
+```{note}
+A new model already has pools from its storage providers -- see {ref}`default-storage-pools`. Don't be surprised to see entries you didn't create.
 ```
-
-````
 
 To inspect a single pool's provider and attributes, give its name with `--name`. For example:
 
