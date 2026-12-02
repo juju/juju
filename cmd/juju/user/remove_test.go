@@ -77,13 +77,18 @@ func (s *RemoveUserCommandSuite) TestRemove(c *tc.C) {
 
 func (s *RemoveUserCommandSuite) TestRemovePrompts(c *tc.C) {
 	username := "alex"
+	expected := `WARNING! This command will permanently archive the user "alex" on the "testing"
+controller. This action is irreversible. Reusing username "alex" creates a new
+user with a separate identity: it inherits none of the removed user's
+access grants, model visibility or registered SSH keys.
+
+If you wish to temporarily disable the user please use the` + " `juju disable-user`\n" + `command. See
+` + " `juju help disable-user` " + `for more details.
+
+Continue (y/N)? `
 	command, _ := user.NewRemoveCommandForTest(s.mockAPI, s.store)
 	ctx, err := cmdtesting.RunCommand(c, command, username)
 	c.Assert(err, tc.ErrorMatches, "user deletion aborted")
-	stdout := cmdtesting.Stdout(ctx)
-	c.Check(stdout, tc.Matches, `(?s).*"alex".*"testing".*Continue \(y/N\)\? `)
-	c.Check(stdout, tc.Contains, `Reusing username "alex" creates a new`)
-	c.Check(stdout, tc.Contains, `a separate identity: it inherits none of the removed user's`)
-	c.Check(stdout, tc.Not(tc.Contains), "WILL NOT")
+	c.Check(cmdtesting.Stdout(ctx), tc.DeepEquals, expected)
 	c.Check(s.mockAPI.username, tc.Equals, "")
 }

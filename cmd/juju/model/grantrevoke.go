@@ -98,7 +98,7 @@ for an offer, and ` + "`juju users`" + ` for the controller. Revoking the lowest
 lowering offer access below consume, have an admin of the offering model or
 a superuser on its controller check the user's direct grant and connections.
 
-`[1:] + validAccessLevels + `
+` + validAccessLevels + `
 
 Further reading:
 
