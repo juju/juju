@@ -20,10 +20,10 @@ This document shows how to work with storage pools.
 See also: {ref}`Creating a storage pool <creating-a-storage-pool>`, {ref}`Storage pool names <storage-pool-names>`
 ```
 
-First, check if your provider supports any storage configuration attributes. For example, in the case of AWS, the `ebs` storage provider supports several configuration attributes, and among these are `volume-type`, which configures the volume type (`magnetic`, `optimized-hdd`, `cold-storage`, `ssd`, or `provisioned-iops`), and `iops`, which indicates the IOPS per GiB.
+First, check if your provider supports any storage configuration attributes. For example, in the case of AWS, the `ebs` storage provider supports several configuration attributes, including `volume-type`, which selects the volume type, and `iops`, which indicates the IOPS per GiB.
 
 ```{ibnote}
-See more: {ref}`storage-provider` > `ebs`, [Wikipedia | IOPS](https://en.wikipedia.org/wiki/IOPS)
+See more: {ref}`storage-provider-ebs`, [Wikipedia | IOPS](https://en.wikipedia.org/wiki/IOPS)
 ```
 
 Second, to create an EBS pool on an AWS model, pass the pool name, the provider and the attributes to `juju create-storage-pool`. This pool requests 30 IOPS per GiB:
