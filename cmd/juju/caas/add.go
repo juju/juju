@@ -245,7 +245,7 @@ func (c *AddCAASCommand) SetFlags(f *gnuflag.FlagSet) {
 	f.StringVar(&c.hostCloudRegion, "region", "", "Specify the Kubernetes cluster region or cloud/region")
 	f.StringVar(&c.hostCloud, "cloud", "", "Specify the Kubernetes cluster cloud")
 	f.BoolVar(&c.skipStorage, "skip-storage", false, "Skip cluster metadata and workload storage lookup")
-	f.StringVar(&c.credential, "credential", "", "Reserved for GKE discovery; unavailable for kubeconfig imports")
+	f.StringVar(&c.credential, "credential", "", "Reserved for Google Kubernetes Engine (GKE) discovery; unavailable for kubeconfig imports")
 	// TODO(k8s) - support k8s tooling in strict snap
 	// f.StringVar(&c.project, "project", "", "project to which the cluster belongs")
 	// f.StringVar(&c.resourceGroup, "resource-group", "", "the Azure resource group of the AKS cluster")

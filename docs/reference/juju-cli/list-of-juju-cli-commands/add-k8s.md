@@ -19,7 +19,7 @@ juju add-k8s [options] <k8s name>
 | `--cloud` |  | Specify the Kubernetes cluster cloud |
 | `--cluster-name` |  | Specify the Kubernetes cluster to import |
 | `--context-name` |  | Specify the Kubernetes context to import |
-| `--credential` |  | Reserved for GKE discovery; unavailable for kubeconfig imports |
+| `--credential` |  | Reserved for Google Kubernetes Engine (GKE) discovery; unavailable for kubeconfig imports |
 | `--region` |  | Specify the Kubernetes cluster region or cloud/region |
 | `--skip-storage` | false | Skip cluster metadata and workload storage lookup |
 
