@@ -57,14 +57,19 @@ a pseudo-terminal (pty) for the ssh session; otherwise a pty is allocated. This
 behavior can be overridden by explicitly specifying the behavior with
 ` + "`--pty=true`" + ` or ` + "`--pty=false`" + `.
 
-Select the private key for the jump server with ` + "`--ssh-key`" + `. To pass options
-to the local OpenSSH client, put them between the target and the remote
-command. An ` + "`-i`" + ` option there does not select the jump identity.
+Without ` + "`--ssh-key`" + `, the jump route offers Juju's own client keys plus
+any of OpenSSH's standard identity files (such as ` + "`~/.ssh/id_ed25519`" + `)
+that exist. Select one private key instead with ` + "`--ssh-key`" + `. To pass
+options to the local OpenSSH client, put them between the target and the
+remote command. An ` + "`-i`" + ` option there does not select the jump identity.
 
 For an older controller without jump support (such as Juju 3), specify
 ` + "`--direct`" + `; the client does not switch automatically. On machine models this
-uses ordinary SSH, where ` + "`user@target`" + ` selects a remote account. On Kubernetes
-it uses the Kubernetes API rather than the controller's SSH server.
+uses ordinary SSH, where ` + "`user@target`" + ` selects a remote account. On
+Kubernetes it uses the Kubernetes API rather than the controller's SSH
+server; targeting a machine number in the controller model (for example, to
+reach its ` + "`api-server`" + ` container) defaults the container to
+` + "`api-server`" + ` instead of ` + "`charm`" + `.
 
 ` + fmt.Sprintf(directModeProxyParagraph, "connects") + `
 

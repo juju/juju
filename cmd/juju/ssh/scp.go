@@ -35,7 +35,8 @@ number or a machine-backed unit. On the default jump route, the client runs
 OpenSSH scp and logs in to the machine as ` + "`ubuntu`" + `. To pass options to
 scp, put them after ` + "`--`" + `, before the paths. Use ` + "`-r`" + ` for a directory,
 ` + "`-C`" + ` for compression or ` + "`-3`" + ` to copy between two remote machines through
-your client. By default the client verifies both jump and virtual host keys.
+your client. By default the client verifies both jump and virtual host keys;
+disable with ` + "`--no-host-key-checks`" + `.
 Use ` + "`--show-command`" + ` to print the OpenSSH command for a machine copy
 instead of running it. The printed command uses OpenSSH's own host-key
 configuration; compare trust prompts with ` + "`juju ssh --print-keys <target>`" + `.
