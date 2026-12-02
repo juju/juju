@@ -72,7 +72,7 @@ See also: {ref}`Juju CLI | View the available storage pools <view-the-available-
 
 Listing pools returns each matching pool's name, storage provider and attributes. Without a filter, the list includes every pool in the model, including provider defaults.
 
-You can filter by valid {ref}`pool names <storage-pool-names>`, existing providers, or both (when both are given, a pool must match both). Valid names that match no pool are omitted; an empty result is not an error.
+A filter can restrict the list by valid {ref}`pool names <storage-pool-names>`, existing providers, or both (when both are given, a pool must match both). Valid names that match no pool are omitted; an empty result is not an error.
 
 **Who can do this:** A user with at least {ref}`model read access <user-access-model-read>`, or with {ref}`controller superuser access <user-access-controller-superuser>`.
 
@@ -83,7 +83,7 @@ You can filter by valid {ref}`pool names <storage-pool-names>`, existing provide
 See also: {ref}`Juju CLI | Update a storage pool <update-a-storage-pool>`, [Terraform Provider for Juju | Update a storage pool](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-storage-pools/#update-a-storage-pool)
 ```
 
-Updating a pool replaces its attributes and can change its provider. Give the {ref}`name <storage-pool-names>` of an existing pool and its new attributes, plus a different storage provider if needed (changing the provider is refused while the pool is {ref}`in use <storage-pools-in-use>`). Any omitted attribute is cleared; the controller accepts an empty attribute set if the provider allows it.
+Updating an existing pool replaces its attributes and can change its storage provider. The pool is identified by its valid {ref}`name <storage-pool-names>`, and changing the provider is refused while the pool is {ref}`in use <storage-pools-in-use>`. Any omitted attribute is cleared; the controller accepts an empty attribute set if the provider allows it.
 
 **Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`.
 
