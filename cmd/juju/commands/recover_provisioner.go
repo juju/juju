@@ -307,6 +307,9 @@ func k8sRecoveryParamsFromArchive(info *recovery.ArchiveInfo) (bootstrap.K8sReco
 		ControllerRecoveryParams: bootstrap.ControllerRecoveryParams{
 			AgentVersion: info.AgentVersion,
 		},
+		ControllerServiceType:  info.ControllerServiceType,
+		ControllerExternalName: info.ControllerExternalName,
+		ControllerExternalIPs:  append([]string(nil), info.ControllerExternalIPs...),
 	}, nil
 }
 

@@ -242,6 +242,17 @@ func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.Controll
 			},
 		})
 	}
+	if dump.Present["controller_k8s_service"] {
+		tables = append(tables, replayTable{
+			name:      "controller_k8s_service",
+			deleteSQL: `DELETE FROM "controller_k8s_service" AS t`,
+			insertSQL: `INSERT INTO "controller_k8s_service" ("controller_uuid", "service_type", "external_name", "external_ips") SELECT $ControllerK8sService.controller_uuid AS "controller_uuid", $ControllerK8sService.service_type AS "service_type", $ControllerK8sService.external_name AS "external_name", $ControllerK8sService.external_ips AS "external_ips"`,
+			sample:    exporttypes.ControllerK8sService{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.ControllerK8sService, nil)
+			},
+		})
+	}
 	if dump.Present["controller_ssh_host_key"] {
 		tables = append(tables, replayTable{
 			name:      "controller_ssh_host_key",
