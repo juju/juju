@@ -18,26 +18,28 @@ juju secret-backends [options]
 | `-c`, `--controller` |  | Controller to operate in |
 | `--format` | tabular | Specify output format (json&#x7c;tabular&#x7c;yaml) |
 | `-o`, `--output` |  | Specify an output file |
-| `--reveal` | false | Include sensitive backend settings in YAML or JSON (controller superusers only) |
+| `--reveal` | false | Include sensitive backend config content (YAML or JSON only) |
 
 ## Examples
 
-List the current controller's backends and count the distinct secrets that reference each one:
+List the secret backends available on the controller:
 
     juju secret-backends
 
-Inspect each backend's configuration and full status message in YAML:
+List the secret backends in YAML, including configuration and full status messages:
 
     juju secret-backends --format yaml
 
 
 ## Details
 
-Lists registrations on the specified controller. The table shows Name, Type,
-Secrets and Message, ordered by type and name. Use YAML or JSON for configuration
-and full status messages. Only these formats accept `--reveal`; the table ignores
-it with a notice. An empty result prints a notice and no formatted collection.
-To inspect one name, use show-secret-backend instead.
+Displays the secret backends available for storing secret content.
+
+The default table omits configuration and truncates status messages; use
+`--format yaml` or `--format json` for configuration, full status messages, and
+`--reveal` (the table ignores `--reveal` with a notice). If no backends are
+returned, the command prints a notice and writes no table, YAML, or JSON
+output.
 
 Further reading:
 

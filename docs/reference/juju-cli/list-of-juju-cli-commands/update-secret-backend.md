@@ -14,45 +14,53 @@ juju update-secret-backend [options] <backend-name> (--config <file> | <key>=<va
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-c`, `--controller` |  | Controller to operate in |
-| `--config` |  | YAML configuration file, or - for stdin |
+| `--config` |  | Path to yaml-formatted configuration file, or - for stdin |
 | `--force` | false | Force update even if the backend is unreachable |
-| `--reset` |  | Reset one provider configuration key; repeat for each key |
+| `--reset` |  | Reset the provided config key; repeat for each key |
 
 ## Examples
 
-Apply the settings in a private YAML file to the existing Vault backend `myvault`:
+Update the `myvault` backend from a configuration file:
 
-    juju update-secret-backend myvault --config vault_config.yaml
+    juju update-secret-backend myvault --config /path/to/cfg.yaml
 
-Enable token refresh and request a two-hour lifetime for Juju's Vault access token:
+Rename the `myvault` backend to `myvault2`:
 
-    juju update-secret-backend myvault token-rotate=2h
+    juju update-secret-backend myvault name=myvault2
 
-Disable automatic refresh of the Vault access token:
+Update the `myvault` backend from a configuration file and set a one-hour token rotation interval:
+
+    juju update-secret-backend myvault token-rotate=1h --config /path/to/cfg.yaml
+
+Disable automatic token rotation on `myvault`:
 
     juju update-secret-backend myvault token-rotate=0
 
-Clear the configured TLS client certificate and its private key:
+Reset the `ca-cert` and `tls-server-name` config keys on `myvault`:
 
-    juju update-secret-backend myvault --reset client-cert --reset client-key
-
-Rename the registration from `myvault` to `team-vault`:
-
-    juju update-secret-backend myvault name=team-vault
+    juju update-secret-backend myvault --reset ca-cert --reset tls-server-name
 
 
 ## Details
 
-Updates a backend by its current name. Supply a YAML mapping with `--config`
-(use - for stdin), key=value arguments, or `--reset`. Arguments override file
-entries. Repeat `--reset` once per provider key; commas do not separate keys.
-Resets are applied last. To disable backend token refresh, use token-rotate=0,
-not `--reset token-rotate`. Use name=NEW to rename the registration. A `token=` or `password=` key=value
-argument lands in the shell's command history and is visible in the process list
-while the command runs; prefer `--config -` on stdin.
+Updates an existing secret backend for storing secret content.
 
-On success the command prints nothing; use show-secret-backend with the
-resulting name to inspect the change.
+You must specify the current name of the backend to update, followed by a
+config file, `key=value` arguments, or `--reset` flags. Pass `name=<new-name>`
+to rename the backend. Config may be specified as `key=value` arguments or
+read from a file with `--config` (use `--config -` for stdin). Any `key=value`
+arguments override file content if both are specified. A `token=` or
+`password=` argument is recorded in shell history and visible in the process
+list while the command runs; pass credentials with `--config` instead.
+
+Config attributes may be reset to their default values using `--reset`,
+applied after file and `key=value` updates. Repeat `--reset` once per key;
+commas do not separate keys.
+
+To rotate the backend access credential/token (if supported by the provider),
+use `token-rotate` and supply a duration of at least `1h`. To disable an
+existing token rotation interval, supply `token-rotate=0` (`--reset token-rotate`
+has no effect).
 
 Further reading:
 

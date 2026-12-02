@@ -26,15 +26,16 @@ type removeSecretBackendCommand struct {
 }
 
 var removeSecretBackendsDoc = `
-Removes the named registration without a confirmation prompt. For the built-in
-backends (internal and kubernetes), the message that the backend still contains
-secret content means removal is not allowed, even when the backend is empty.
-Leave these backends in place. For a user-added backend, the same message means
-revisions still reference it. Check those references before retrying.
+Removes a secret backend from the controller without a confirmation prompt.
+Ordinary removal fails if any secret revision still references the backend.
+For the built-in backends (` + "`internal`" + ` and ` + "`kubernetes`" + `), the command reports
+that the backend still contains secret content even when it is empty, because
+built-in backends cannot be removed.
 
-With ` + "`--force`" + `, Juju can lose access to user and charm secret revisions without
-moving or erasing the remote values. Force cannot remove a built-in. On success
-this command prints nothing; models selecting the removed backend revert to auto.
+If revisions still reference a user-added backend, ` + "`--force`" + ` removes the
+registration without moving or deleting remote values, so user and charm
+secrets with revisions on that backend can become unreadable. ` + "`--force`" + ` cannot
+remove a built-in backend. Models selecting a removed backend revert to ` + "`auto`" + `.
 
 Further reading:
 
@@ -42,9 +43,13 @@ Further reading:
 `
 
 const removeSecretBackendExamples = `
-Once no secret revisions reference ` + "`myvault`" + `, remove its registration from the controller:
+Remove the ` + "`myvault`" + ` secret backend:
 
     juju remove-secret-backend myvault
+
+Force removal of the user-added ` + "`myvault`" + ` backend even if secret revisions still reference it:
+
+    juju remove-secret-backend myvault --force
 `
 
 // RemoveSecretBackendsAPI is the secrets client API.
@@ -89,7 +94,7 @@ func (c *removeSecretBackendCommand) Info() *cmd.Info {
 
 // SetFlags implements cmd.SetFlags.
 func (c *removeSecretBackendCommand) SetFlags(f *gnuflag.FlagSet) {
-	f.BoolVar(&c.Force, "force", false, "Remove a user-added backend even if revisions still reference it")
+	f.BoolVar(&c.Force, "force", false, "Force removal of a user-added backend even if secret revisions still reference it")
 }
 
 func (c *removeSecretBackendCommand) Init(args []string) error {

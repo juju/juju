@@ -41,20 +41,19 @@ type addSecretBackendCommand struct {
 }
 
 var addSecretBackendsDoc = `
-Registers a store on the controller; it does not select a backend for a model.
-Supply configuration as key=value arguments, a YAML mapping with ` + "`--config`" + `, or
-both. Use ` + "`--config -`" + ` to read stdin. Arguments override keys from the file.
-For a provider that supports token refresh, token-rotate takes a duration
-of at least one hour. Omit it to register without requesting refresh.
+Adds a new secret backend for storing secret content; it does not select the
+backend for a model.
 
-Keep token, password and key credentials out of the shell history and off
-disk where practical: restrict a credential file to its owner (` + "`chmod 600`" + `)
-and delete it once registration succeeds, or pass it with ` + "`--config -`" + ` on
-stdin; a ` + "`token=`" + ` or ` + "`password=`" + ` key=value argument lands in the shell's
-command history and is visible in the process list while the command runs.
+You must specify a name for the backend and its type, followed by any
+necessary backend-specific config values. Config may be specified as
+` + "`key=value`" + ` arguments or read from a file with ` + "`--config`" + ` (use ` + "`--config -`" + `
+for stdin). Any ` + "`key=value`" + ` arguments override file content if both are
+specified. A ` + "`token=`" + ` or ` + "`password=`" + ` argument is recorded in shell history and
+visible in the process list while the command runs; pass credentials with
+` + "`--config`" + ` instead.
 
-The command prints no ID on success. Omit ` + "`--import-id`" + ` for a new registration;
-supplying an existing ID can update that registration instead.
+To rotate the backend access credential/token (if supported by the provider),
+use ` + "`token-rotate`" + ` and supply a duration of at least ` + "`1h`" + `.
 
 Further reading:
 
@@ -62,13 +61,13 @@ Further reading:
 `
 
 const addSecretBackendsExamples = `
-Register a Vault backend named ` + "`myvault`" + ` using the settings in a private YAML file:
+Add a Vault secret backend named ` + "`myvault`" + ` from a configuration file:
 
-    juju add-secret-backend myvault vault --config vault_config.yaml
+    juju add-secret-backend myvault vault --config /path/to/cfg.yaml
 
-Register a Vault backend named ` + "`myvault`" + ` using the settings in a private YAML file and request a two-hour lifetime for Juju's Vault access token:
+Add a Vault secret backend named ` + "`myvault`" + ` with a one-hour token rotation interval:
 
-    juju add-secret-backend myvault vault --config vault_config.yaml token-rotate=2h
+    juju add-secret-backend myvault vault token-rotate=1h --config /path/to/cfg.yaml
 `
 
 // AddSecretBackendsAPI is the secrets client API.
@@ -113,8 +112,8 @@ func (c *addSecretBackendCommand) Info() *cmd.Info {
 
 // SetFlags implements cmd.SetFlags.
 func (c *addSecretBackendCommand) SetFlags(f *gnuflag.FlagSet) {
-	f.Var(&c.ConfigFile, "config", "YAML configuration file, or - for stdin")
-	f.StringVar(&c.ImportID, "import-id", "", "Register with this ID; an existing ID updates that registration instead of creating a new one")
+	f.Var(&c.ConfigFile, "config", "Path to yaml-formatted configuration file, or - for stdin")
+	f.StringVar(&c.ImportID, "import-id", "", "Add the backend with the specified ID; an existing ID updates that backend instead of adding a new one")
 }
 
 func (c *addSecretBackendCommand) Init(args []string) error {

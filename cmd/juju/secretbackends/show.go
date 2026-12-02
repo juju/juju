@@ -26,13 +26,14 @@ type showSecretBackendCommand struct {
 }
 
 var showSecretBackendsDoc = `
-Displays the registration matching the exact name, as YAML by default or JSON.
-The ` + "`id`" + ` field is omitted for any healthy backend whose ID is a UUID
-(built-in or user-added) and is shown only for a non-UUID ` + "`--import-id`" + `
-or an errored backend. Use ` + "`--reveal`" + ` only if you need sensitive backend
-settings (not secret values; it does not show an omitted ` + "`id`" + `). If no name
-matches, the command reports that no backends have been added and succeeds
-without writing formatted output. Other backends can still exist on the controller.
+Displays the specified secret backend, in YAML by default or JSON. The ` + "`id`" + `
+field is omitted whenever the backend's ID is a UUID (built-in or user-added)
+and is shown only for a non-UUID ` + "`--import-id`" + `. ` + "`--reveal`" + ` includes sensitive
+backend config settings (not stored secret values, and not an omitted ` + "`id`" + `).
+
+If no backend matches the given name, the command prints
+` + "`no secret backends have been added to this controller`" + ` and exits without
+formatted output, even when other backends exist on the controller.
 
 Further reading:
 
@@ -40,11 +41,11 @@ Further reading:
 `
 
 const showSecretBackendsExamples = `
-Inspect the ` + "`myvault`" + ` registration without displaying sensitive settings:
+Display the ` + "`myvault`" + ` secret backend:
 
     juju show-secret-backend myvault
 
-Inspect the ` + "`myvault`" + ` registration with sensitive settings visible, including the Vault access token:
+Display the ` + "`myvault`" + ` secret backend with sensitive config content:
 
     juju show-secret-backend myvault --reveal
 `
