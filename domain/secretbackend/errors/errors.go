@@ -26,4 +26,9 @@ const (
 
 	// NotSupported describes an error that occurs when the secret backend is not supported.
 	NotSupported = errors.ConstError("secret backend not supported")
+
+	// SecretBackendIssuedTokenConflict describes an error that occurs when an
+	// existing issued token record is reused for a different consumer,
+	// backend or access scope.
+	SecretBackendIssuedTokenConflict = errors.ConstError("secret backend issued token conflict")
 )

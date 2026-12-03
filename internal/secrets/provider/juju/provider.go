@@ -64,8 +64,8 @@ func BuiltInConfig() provider.BackendConfig {
 	return provider.BackendConfig{BackendType: BackendType}
 }
 
-// IssuesTokens returns false since this provider does not create tokens.
-func (p jujuProvider) IssuesTokens() bool {
+// ShouldIssueTokens returns false since this provider does not create tokens.
+func (p jujuProvider) ShouldIssueTokens() bool {
 	return false
 }
 

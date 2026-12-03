@@ -7,20 +7,24 @@ import (
 	"context"
 	"slices"
 
+	"github.com/juju/collections/set"
 	"github.com/juju/tc"
 	"go.uber.org/mock/gomock"
 
 	coreerrors "github.com/juju/juju/core/errors"
+	"github.com/juju/juju/core/leadership"
 	coremodel "github.com/juju/juju/core/model"
 	coresecrets "github.com/juju/juju/core/secrets"
 	"github.com/juju/juju/domain/secret"
 	"github.com/juju/juju/domain/secretbackend"
 	secretbackenderrors "github.com/juju/juju/domain/secretbackend/errors"
 	"github.com/juju/juju/domain/secretbackend/internal"
+	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/secrets/provider"
 	"github.com/juju/juju/internal/secrets/provider/juju"
 	"github.com/juju/juju/internal/secrets/provider/vault"
 	jujutesting "github.com/juju/juju/internal/testing"
+	"github.com/juju/juju/internal/uuid"
 )
 
 func (s *serviceSuite) newSecretBackendAccessService(
@@ -64,7 +68,7 @@ func (s *serviceSuite) TestGetBackendForUserSecretsIncludesNewSecret(c *tc.C) {
 		},
 	)
 	s.mockRegistry.EXPECT().Initialise(adminCfg).Return(nil)
-	s.mockRegistry.EXPECT().IssuesTokens().Return(false)
+	s.mockRegistry.EXPECT().ShouldIssueTokens().Return(false)
 	s.mockRegistry.EXPECT().RestrictedConfig(
 		gomock.Any(), adminCfg, true, false, "",
 		coresecrets.Accessor{
@@ -176,7 +180,7 @@ func (s *serviceSuite) TestGetDrainBackendConfigQueriesAllBackends(c *tc.C) {
 		},
 	)
 	s.mockRegistry.EXPECT().Initialise(gomock.Any()).Return(nil)
-	s.mockRegistry.EXPECT().IssuesTokens().Return(false)
+	s.mockRegistry.EXPECT().ShouldIssueTokens().Return(false)
 	s.mockRegistry.EXPECT().RestrictedConfig(
 		gomock.Any(), gomock.Any(), true, true, "",
 		coresecrets.Accessor{Kind: coresecrets.ModelAccessor, ID: modelUUID.String()},
@@ -218,6 +222,18 @@ type grantedSecretsModelState struct {
 		ctx context.Context, role coresecrets.SecretRole,
 		consumers ...secret.SecretAccessor,
 	) ([]coresecrets.SecretRevisionRef, error)
+	createIssuedToken func(
+		ctx context.Context, token secretbackend.SecretBackendIssuedToken,
+	) error
+}
+
+func (m *grantedSecretsModelState) CreateSecretBackendIssuedToken(
+	ctx context.Context, token secretbackend.SecretBackendIssuedToken,
+) error {
+	if m.createIssuedToken == nil {
+		return errors.New("unexpected call to CreateSecretBackendIssuedToken")
+	}
+	return m.createIssuedToken(ctx, token)
 }
 
 func (m *grantedSecretsModelState) GetGrantedSecretsForBackend(
@@ -277,7 +293,7 @@ func (s *serviceSuite) TestGetBackendConfigQueriesGrantsByRole(c *tc.C) {
 		},
 	)
 	s.mockRegistry.EXPECT().Initialise(gomock.Any()).Return(nil)
-	s.mockRegistry.EXPECT().IssuesTokens().Return(false)
+	s.mockRegistry.EXPECT().ShouldIssueTokens().Return(false)
 	s.mockRegistry.EXPECT().RestrictedConfig(
 		gomock.Any(), gomock.Any(), true, false, "", gomock.Any(),
 		gomock.Any(), gomock.Any(), gomock.Any(),
@@ -333,7 +349,7 @@ func (s *serviceSuite) TestGetBackendConfigMultipleBackends(c *tc.C) {
 		},
 	)
 	s.mockRegistry.EXPECT().Initialise(gomock.Any()).Return(nil).Times(2)
-	s.mockRegistry.EXPECT().IssuesTokens().Return(false).Times(2)
+	s.mockRegistry.EXPECT().ShouldIssueTokens().Return(false).Times(2)
 
 	accessor := []internal.SecretAccessor{{
 		SubjectType: internal.SecretSubjectModel, SubjectID: modelUUID.String(),
@@ -375,4 +391,251 @@ func (s *serviceSuite) TestGetBackendConfigMultipleBackends(c *tc.C) {
 	c.Assert(info.Configs, tc.HasLen, 2)
 	c.Check(info.Configs[vaultBackendID].Config["secret"], tc.Equals, "secret-a")
 	c.Check(info.Configs[otherBackendID].Config["secret"], tc.Equals, "secret-b")
+}
+
+func (s *serviceSuite) TestGetBackendConfigRecordsIssuedToken(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	var (
+		recorded               secretbackend.SecretBackendIssuedToken
+		recordCalled           bool
+		recordedBeforeHandover bool
+		issuedTokenUUID        string
+	)
+	grants := &grantedSecretsModelState{
+		forBackend: func(
+			_ context.Context, _ string, role coresecrets.SecretRole,
+			_ ...secret.SecretAccessor,
+		) ([]coresecrets.SecretRevisionRef, error) {
+			if role == coresecrets.RoleManage {
+				return []coresecrets.SecretRevisionRef{{
+					URI: &coresecrets.URI{ID: "owned-1"}, RevisionID: "owned-rev-1",
+				}}, nil
+			}
+			return []coresecrets.SecretRevisionRef{{
+				URI: &coresecrets.URI{ID: "read-1"}, RevisionID: "read-rev-1",
+			}}, nil
+		},
+		createIssuedToken: func(
+			_ context.Context, token secretbackend.SecretBackendIssuedToken,
+		) error {
+			recorded = token
+			recordCalled = true
+			return nil
+		},
+	}
+	svc := newSecretBackendAccessService(
+		coremodel.UUID(jujutesting.ModelTag.Id()),
+		s.mockState, grants, s.logger, s.clock,
+		func(string) (provider.SecretBackendProvider, error) {
+			return s.mockRegistry, nil
+		},
+	)
+
+	coreAccessor := coresecrets.Accessor{
+		Kind: coresecrets.UnitAccessor,
+		ID:   "gitlab/0",
+	}
+	token := NewMockToken(ctrl)
+	ownedIDs := []string{"owned-1", "reserved-1"}
+	adminCfg := provider.ModelBackendConfig{
+		ControllerUUID: jujutesting.ControllerTag.Id(),
+		ModelUUID:      jujutesting.ModelTag.Id(),
+		ModelName:      "fred",
+		BackendConfig: provider.BackendConfig{
+			BackendType: "some-backend",
+		},
+	}
+	backendUUID := uuid.MustNewUUID().String()
+	s.expectGetSecretBackendConfigForAdminDefault("iaas",
+		secretbackend.BackendIdentifier{ID: backendUUID, Name: "backend1"},
+		&secretbackend.SecretBackend{
+			ID: backendUUID, Name: "backend1", BackendType: "some-backend",
+		},
+	)
+	s.mockRegistry.EXPECT().Initialise(gomock.Any()).Return(nil)
+	token.EXPECT().Check().Return(nil)
+	s.mockRegistry.EXPECT().ShouldIssueTokens().Return(true)
+
+	// The credential is handed over by RestrictedConfig; by the time it
+	// runs, the record must already have been written.
+	s.mockRegistry.EXPECT().RestrictedConfig(
+		gomock.Any(), &adminCfg, false, false, gomock.Any(), coreAccessor,
+		ownedIDs,
+		provider.SecretRevisions{"owned-1": set.NewStrings("owned-rev-1")},
+		provider.SecretRevisions{"read-1": set.NewStrings("read-rev-1")},
+	).DoAndReturn(func(
+		_ context.Context, _ *provider.ModelBackendConfig, _, _ bool,
+		tokenUUID string, _ coresecrets.Accessor, _ []string,
+		_, _ provider.SecretRevisions,
+	) (*provider.BackendConfig, error) {
+		recordedBeforeHandover = recordCalled
+		issuedTokenUUID = tokenUUID
+		return &adminCfg.BackendConfig, nil
+	})
+
+	_, err := svc.GetBackendConfig(c.Context(), BackendConfigParams{
+		LeaderToken: token,
+		Accessor: secret.SecretAccessor{
+			Kind: secret.UnitAccessor,
+			ID:   coreAccessor.ID,
+		},
+		BackendIDs:        []string{backendUUID},
+		ReservedSecretIDs: []string{"reserved-1"},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	c.Check(recordedBeforeHandover, tc.IsTrue,
+		tc.Commentf("the token record must be written before the credential is handed over"))
+	c.Check(issuedTokenUUID, tc.Not(tc.Equals), "")
+	c.Check(recorded.TokenUUID, tc.Equals, issuedTokenUUID)
+	c.Check(recorded.BackendUUID, tc.Equals, backendUUID)
+	c.Check(recorded.ConsumerKind, tc.Equals, secret.UnitAccessor)
+	c.Check(recorded.ConsumerID, tc.Equals, "gitlab/0")
+	c.Check(recorded.ExpireTime.Sub(s.clock.Now()), tc.Equals, coresecrets.IssuedTokenValidity)
+
+	// The scope hash is deterministic over the request's access scope.
+	expectedHash, err := secretbackend.SecretBackendIssuedTokenScopeHash(
+		false, ownedIDs, []string{"owned-rev-1"}, []string{"read-rev-1"})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(recorded.ScopeHash, tc.Equals, expectedHash)
+}
+
+func (s *serviceSuite) TestGetBackendConfigIssuedTokenRecordFailed(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	grants := &grantedSecretsModelState{
+		forBackend: func(
+			context.Context, string, coresecrets.SecretRole, ...secret.SecretAccessor,
+		) ([]coresecrets.SecretRevisionRef, error) {
+			return nil, nil
+		},
+		createIssuedToken: func(
+			context.Context, secretbackend.SecretBackendIssuedToken,
+		) error {
+			return errors.New("boom")
+		},
+	}
+	svc := newSecretBackendAccessService(
+		coremodel.UUID(jujutesting.ModelTag.Id()),
+		s.mockState, grants, s.logger, s.clock,
+		func(string) (provider.SecretBackendProvider, error) {
+			return s.mockRegistry, nil
+		},
+	)
+
+	token := NewMockToken(ctrl)
+	backendUUID := uuid.MustNewUUID().String()
+	s.expectGetSecretBackendConfigForAdminDefault("iaas",
+		secretbackend.BackendIdentifier{ID: backendUUID, Name: "backend1"},
+		&secretbackend.SecretBackend{
+			ID: backendUUID, Name: "backend1", BackendType: "some-backend",
+		},
+	)
+	s.mockRegistry.EXPECT().Initialise(gomock.Any()).Return(nil)
+	token.EXPECT().Check().Return(nil)
+	s.mockRegistry.EXPECT().ShouldIssueTokens().Return(true)
+	// RestrictedConfig must not be reached when recording fails, so no
+	// expectation is set for it.
+
+	_, err := svc.GetBackendConfig(c.Context(), BackendConfigParams{
+		LeaderToken: token,
+		Accessor:    secret.SecretAccessor{Kind: secret.UnitAccessor, ID: "gitlab/0"},
+		BackendIDs:  []string{backendUUID},
+	})
+	c.Assert(err, tc.ErrorMatches, "recording issued token: boom")
+}
+
+func (s *serviceSuite) TestGetDrainBackendConfigRecordsIssuedToken(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	var recorded secretbackend.SecretBackendIssuedToken
+	grants := &grantedSecretsModelState{
+		forDrain: func(
+			_ context.Context, role coresecrets.SecretRole,
+			_ ...secret.SecretAccessor,
+		) ([]coresecrets.SecretRevisionRef, error) {
+			if role == coresecrets.RoleManage {
+				return []coresecrets.SecretRevisionRef{{
+					URI: &coresecrets.URI{ID: "owned-1"}, RevisionID: "owned-rev-1",
+				}}, nil
+			}
+			return nil, nil
+		},
+		createIssuedToken: func(
+			_ context.Context, token secretbackend.SecretBackendIssuedToken,
+		) error {
+			recorded = token
+			return nil
+		},
+	}
+	svc := newSecretBackendAccessService(
+		coremodel.UUID(jujutesting.ModelTag.Id()),
+		s.mockState, grants, s.logger, s.clock,
+		func(string) (provider.SecretBackendProvider, error) {
+			return s.mockRegistry, nil
+		},
+	)
+
+	coreAccessor := coresecrets.Accessor{
+		Kind: coresecrets.UnitAccessor,
+		ID:   "gitlab/0",
+	}
+	token := NewMockToken(ctrl)
+	ownedIDs := []string{"owned-1"}
+	adminCfg := provider.ModelBackendConfig{
+		ControllerUUID: jujutesting.ControllerTag.Id(),
+		ModelUUID:      jujutesting.ModelTag.Id(),
+		ModelName:      "fred",
+		BackendConfig: provider.BackendConfig{
+			BackendType: "some-backend",
+		},
+	}
+	backendUUID := uuid.MustNewUUID().String()
+	s.expectGetSecretBackendConfigForAdminDefault("iaas",
+		secretbackend.BackendIdentifier{ID: backendUUID, Name: "backend1"},
+		&secretbackend.SecretBackend{
+			ID: backendUUID, Name: "backend1", BackendType: "some-backend",
+		},
+	)
+	s.mockRegistry.EXPECT().Initialise(gomock.Any()).Return(nil)
+	token.EXPECT().Check().Return(leadership.NewNotLeaderError("", ""))
+	s.mockRegistry.EXPECT().ShouldIssueTokens().Return(true)
+
+	// forDrain is true, so the provider is told this is a drain credential.
+	s.mockRegistry.EXPECT().RestrictedConfig(
+		gomock.Any(), &adminCfg, true, true, gomock.Any(), coreAccessor,
+		ownedIDs,
+		provider.SecretRevisions{"owned-1": set.NewStrings("owned-rev-1")},
+		provider.SecretRevisions{},
+	).Return(&adminCfg.BackendConfig, nil)
+
+	_, err := svc.GetDrainBackendConfig(c.Context(), DrainBackendConfigParams{
+		LeaderToken: token,
+		Accessor: secret.SecretAccessor{
+			Kind: secret.UnitAccessor,
+			ID:   coreAccessor.ID,
+		},
+		BackendID: backendUUID,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	c.Check(recorded.ConsumerKind, tc.Equals, secret.UnitAccessor)
+	c.Check(recorded.ConsumerID, tc.Equals, "gitlab/0")
+	c.Check(recorded.BackendUUID, tc.Equals, backendUUID)
+
+	drainHash, err := secretbackend.SecretBackendIssuedTokenScopeHash(
+		true, ownedIDs, []string{"owned-rev-1"}, nil)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(recorded.ScopeHash, tc.Equals, drainHash)
+
+	// The drain flag changes the hash, so a drain credential is not reused
+	// for a normal access scope and vice versa.
+	plainHash, err := secretbackend.SecretBackendIssuedTokenScopeHash(
+		false, ownedIDs, []string{"owned-rev-1"}, nil)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(recorded.ScopeHash, tc.Not(tc.Equals), plainHash)
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/juju/juju/core/trace"
 	"github.com/juju/juju/core/unit"
 	"github.com/juju/juju/domain/secret"
+	"github.com/juju/juju/domain/secretbackend"
 	"github.com/juju/juju/domain/secretbackend/internal"
 	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/secrets/provider"
@@ -259,15 +260,13 @@ func (s *SecretBackendAccessService) restrictedBackendConfig(
 	}
 
 	issuedTokenUUID := ""
-	if p.IssuesTokens() {
-		// TODO(secrets): call state to save an issued token uuid.
-		u, err := uuid.NewUUID()
+	if p.ShouldIssueTokens() {
+		issuedTokenUUID, err = s.recordIssuedToken(
+			ctx, backendID, accessor, forDrain, access,
+		)
 		if err != nil {
-			return nil, errors.Errorf(
-				"generating issued token uuid: %w", err,
-			)
+			return nil, errors.Capture(err)
 		}
-		issuedTokenUUID = u.String()
 	}
 
 	s.backends.logger.Debugf(ctx, "secrets for %s:\nowned: %v\nconsumed:%v",
@@ -286,6 +285,40 @@ func (s *SecretBackendAccessService) restrictedBackendConfig(
 		BackendConfig:  *restrictedConfig,
 	}
 	return info, nil
+}
+
+// recordIssuedToken mints a UUID for a credential issued to the accessor
+// for the backend, and records it with the issued token validity and the
+// hash of the access scope. The record is written before the credential is
+// handed to its consumer, so the consumer can be attributed, and the
+// credential revoked, from the moment it is usable.
+func (s *SecretBackendAccessService) recordIssuedToken(
+	ctx context.Context, backendID string, accessor secret.SecretAccessor,
+	forDrain bool, access secretAccess,
+) (string, error) {
+	scopeHash, err := secretbackend.SecretBackendIssuedTokenScopeHash(
+		forDrain, access.owned.SortedValues(),
+		access.ownedRevisions.RevisionIDs(), access.readRevisions.RevisionIDs(),
+	)
+	if err != nil {
+		return "", errors.Capture(err)
+	}
+	tokenUUID, err := uuid.NewUUID()
+	if err != nil {
+		return "", errors.Errorf("generating issued token uuid: %w", err)
+	}
+	err = s.modelState.CreateSecretBackendIssuedToken(ctx, secretbackend.SecretBackendIssuedToken{
+		TokenUUID:    tokenUUID.String(),
+		BackendUUID:  backendID,
+		ConsumerKind: accessor.Kind,
+		ConsumerID:   accessor.ID,
+		ExpireTime:   s.backends.clock.Now().Add(coresecrets.IssuedTokenValidity),
+		ScopeHash:    scopeHash,
+	})
+	if err != nil {
+		return "", errors.Errorf("recording issued token: %w", err)
+	}
+	return tokenUUID.String(), nil
 }
 
 // secretAccess holds the secrets an accessor owns and the revisions it may
