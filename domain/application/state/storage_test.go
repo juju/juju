@@ -13,11 +13,13 @@ import (
 	"github.com/juju/tc"
 
 	coreapplication "github.com/juju/juju/core/application"
+	coreunit "github.com/juju/juju/core/unit"
 	"github.com/juju/juju/domain/application"
 	"github.com/juju/juju/domain/application/charm"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
 	"github.com/juju/juju/domain/application/internal"
 	"github.com/juju/juju/domain/life"
+	domainnetwork "github.com/juju/juju/domain/network"
 	domainstorage "github.com/juju/juju/domain/storage"
 	storageerrors "github.com/juju/juju/domain/storage/errors"
 	"github.com/juju/juju/internal/errors"
@@ -127,7 +129,7 @@ func (s *applicationStateSuite) TestGetApplicationStorageDirectivesInfo(c *tc.C)
 			Name:     "logs",
 			PoolUUID: rootFsPoolUUID,
 			Size:     20,
-			Count:    1,
+			Count:    0,
 		},
 		{
 			Name:     "cache",
@@ -150,36 +152,311 @@ func (s *applicationStateSuite) TestGetApplicationStorageDirectivesInfo(c *tc.C)
 		nil,
 	)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(appUUID.IsEmpty(), tc.Equals, false)
+	c.Assert(appUUID.IsEmpty(), tc.IsFalse)
 
-	foundDirectives, err := s.state.GetApplicationStorageDirectivesInfo(ctx, appUUID)
+	foundDirectives, err := s.state.GetApplicationStorageDirectivesInfo(
+		ctx, appUUID.String(),
+	)
 	c.Assert(err, tc.ErrorIsNil)
-
-	d0count := uint64(directives[0].Count)
-	d1count := uint64(directives[1].Count)
-	d2count := uint64(directives[2].Count)
-	c.Assert(
+	c.Check(
 		foundDirectives,
 		tc.DeepEquals,
-		map[string]application.ApplicationStorageInfo{
-			"database": {StoragePoolName: "my-ebs", SizeMiB: directives[0].Size, Count: d0count},
-			"logs":     {StoragePoolName: "my-rootfs", SizeMiB: directives[1].Size, Count: d1count},
-			"cache":    {StoragePoolName: "my-fast", SizeMiB: directives[2].Size, Count: d2count},
+		[]internal.ApplicationStorageDirective{
+			{
+				Name:     "cache",
+				PoolUUID: fastPoolUUID.String(),
+				PoolName: "my-fast",
+				SizeMiB:  30,
+				Count:    1,
+			},
+			{
+				Name:     "database",
+				PoolUUID: ebsPoolUUID.String(),
+				PoolName: "my-ebs",
+				SizeMiB:  10,
+				Count:    2,
+			},
+			{
+				Name:     "logs",
+				PoolUUID: rootFsPoolUUID.String(),
+				PoolName: "my-rootfs",
+				SizeMiB:  20,
+				Count:    0,
+			},
 		},
 	)
 }
 
-func (s *applicationStateSuite) TestGetApplicationStorageDirectivesInfo_ApplicationNotFound(c *tc.C) {
+func (s *applicationStateSuite) TestGetApplicationStorageDirectivesInfoEmpty(c *tc.C) {
 	ctx := c.Context()
 
-	_, err := s.state.GetApplicationStorageDirectivesInfo(ctx, "invalid-uuid")
-	tc.Check(c, err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
-
-	randomAppUUID, err := coreapplication.NewUUID()
+	appName := "app-no-storage"
+	appUUID, _, err := s.state.CreateIAASApplication(
+		ctx,
+		appName,
+		s.addIAASApplicationArgForStorage(c, appName, nil, nil),
+		nil,
+	)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = s.state.GetApplicationStorageDirectivesInfo(ctx, randomAppUUID)
-	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
+	foundDirectives, err := s.state.GetApplicationStorageDirectivesInfo(
+		ctx, appUUID.String(),
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(foundDirectives, tc.HasLen, 0)
+
+	_, err = s.state.GetApplicationStorageDirectiveInfoByName(
+		ctx, appUUID.String(), "database",
+	)
+	c.Check(err, tc.ErrorIs, applicationerrors.StorageNameNotSupported)
+}
+
+func (s *applicationStateSuite) TestGetApplicationStorageDirectivesInfoApplicationNotFound(c *tc.C) {
+	ctx := c.Context()
+
+	randomAppUUID := tc.Must(c, coreapplication.NewUUID)
+
+	_, err := s.state.GetApplicationStorageDirectivesInfo(
+		ctx, randomAppUUID.String(),
+	)
+	c.Check(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
+
+	_, err = s.state.GetApplicationStorageDirectiveInfoByName(
+		ctx, randomAppUUID.String(), "database",
+	)
+	c.Check(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
+}
+
+func (s *applicationStateSuite) TestGetApplicationStorageDirectiveInfoByName(c *tc.C) {
+	ctx := c.Context()
+
+	ebsPoolUUID := s.createStoragePool(c, "my-ebs", "ebs")
+	rootFsPoolUUID := s.createStoragePool(c, "my-rootfs", "rootfs")
+
+	chStorage := []charm.Storage{
+		{
+			Name: "database",
+			Type: "block",
+		},
+		{
+			Name: "logs",
+			Type: "filesystem",
+		},
+		{
+			Name:   "shared-fs",
+			Type:   "filesystem",
+			Shared: true,
+		},
+	}
+	directives := []domainstorage.DirectiveArg{
+		{
+			Name:     "database",
+			PoolUUID: ebsPoolUUID,
+			Size:     1024,
+			Count:    2,
+		},
+		{
+			Name:     "logs",
+			PoolUUID: rootFsPoolUUID,
+			Size:     512,
+			Count:    0,
+		},
+	}
+
+	appName := "test-app-by-name"
+	appUUID, _, err := s.state.CreateIAASApplication(
+		ctx,
+		appName,
+		s.addIAASApplicationArgForStorage(c, appName, chStorage, directives),
+		nil,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+
+	// Known directive with non-zero count.
+	dbDirective, err := s.state.GetApplicationStorageDirectiveInfoByName(
+		ctx, appUUID.String(), "database",
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(dbDirective, tc.DeepEquals, internal.ApplicationStorageDirective{
+		Name:     "database",
+		PoolUUID: ebsPoolUUID.String(),
+		PoolName: "my-ebs",
+		SizeMiB:  1024,
+		Count:    2,
+	})
+
+	// Known directive with zero count preserved.
+	logsDirective, err := s.state.GetApplicationStorageDirectiveInfoByName(
+		ctx, appUUID.String(), "logs",
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(logsDirective, tc.DeepEquals, internal.ApplicationStorageDirective{
+		Name:     "logs",
+		PoolUUID: rootFsPoolUUID.String(),
+		PoolName: "my-rootfs",
+		SizeMiB:  512,
+		Count:    0,
+	})
+
+	// Unsupported shared storage has no directive row and is ignored.
+	_, err = s.state.GetApplicationStorageDirectiveInfoByName(
+		ctx, appUUID.String(), "shared-fs",
+	)
+	c.Check(err, tc.ErrorIs, applicationerrors.StorageNameNotSupported)
+
+	// Unknown storage name.
+	_, err = s.state.GetApplicationStorageDirectiveInfoByName(
+		ctx, appUUID.String(), "unknown",
+	)
+	c.Check(err, tc.ErrorIs, applicationerrors.StorageNameNotSupported)
+}
+
+func (s *applicationStateSuite) TestGetApplicationStorageDirectivesInfoIgnoresUnitAllocationsAndStaleCharm(c *tc.C) {
+	ctx := c.Context()
+
+	appPoolUUID := s.createStoragePool(c, "app-pool", "ebs")
+	unitPoolUUID := s.createStoragePool(c, "old-unit-pool", "ebs")
+	stalePoolUUID := s.createStoragePool(c, "stale-charm-pool", "ebs")
+
+	chStorage := []charm.Storage{{
+		Name: "database",
+		Type: "block",
+	}}
+	directives := []domainstorage.DirectiveArg{{
+		Name:     "database",
+		PoolUUID: appPoolUUID,
+		Size:     4096,
+		Count:    2,
+	}}
+
+	appName := "app-isolated"
+	appUUID, _, err := s.state.CreateIAASApplication(
+		ctx,
+		appName,
+		s.addIAASApplicationArgForStorage(c, appName, chStorage, directives),
+		nil,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+
+	var currentCharmUUID string
+	err = s.DB().QueryRowContext(
+		ctx, `SELECT charm_uuid FROM application WHERE uuid = ?`, appUUID,
+	).Scan(&currentCharmUUID)
+	c.Assert(err, tc.ErrorIsNil)
+
+	// Add a unit with a different unit_storage_directive and an allocated
+	// storage_instance to ensure reads never consult per-unit rows.
+	unitUUID := tc.Must(c, coreunit.NewUUID)
+	netNodeUUID := tc.Must(c, domainnetwork.NewNetNodeUUID)
+	storageInstUUID := tc.Must(c, domainstorage.NewStorageInstanceUUID)
+	attachUUID := tc.Must(c, domainstorage.NewStorageAttachmentUUID)
+	_, err = s.DB().ExecContext(ctx, `INSERT INTO net_node (uuid) VALUES (?)`, netNodeUUID)
+	c.Assert(err, tc.ErrorIsNil)
+	_, err = s.DB().ExecContext(ctx, `
+INSERT INTO unit (uuid, name, application_uuid, life_id, charm_uuid, net_node_uuid)
+VALUES (?, ?, ?, ?, ?, ?)`,
+		unitUUID, "app-isolated/0", appUUID, int(life.Alive), currentCharmUUID, netNodeUUID,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	_, err = s.DB().ExecContext(ctx, `
+INSERT INTO unit_storage_directive (unit_uuid, charm_uuid, storage_name, storage_pool_uuid, size_mib, count)
+VALUES (?, ?, 'database', ?, 512, 9)`,
+		unitUUID, currentCharmUUID, unitPoolUUID,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	_, err = s.DB().ExecContext(ctx, `
+INSERT INTO storage_instance (uuid, charm_name, storage_name, storage_kind_id, storage_id, life_id, storage_pool_uuid, requested_size_mib)
+VALUES (?, ?, 'database', 0, 'database/0', ?, ?, 512)`,
+		storageInstUUID, appName, int(life.Alive), unitPoolUUID,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	_, err = s.DB().ExecContext(ctx, `
+INSERT INTO storage_unit_owner (storage_instance_uuid, unit_uuid) VALUES (?, ?)`,
+		storageInstUUID, unitUUID,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	_, err = s.DB().ExecContext(ctx, `
+INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id)
+VALUES (?, ?, ?, ?)`,
+		attachUUID, storageInstUUID, unitUUID, int(life.Alive),
+	)
+	c.Assert(err, tc.ErrorIsNil)
+
+	// Also insert a stale application_storage_directive row for another charm
+	// revision on the same application.
+	otherAppArg := s.addIAASApplicationArgForStorage(c, "other-charm", chStorage, nil)
+	otherCharmID, _, err := s.state.AddCharm(
+		ctx, otherAppArg.Charm, otherAppArg.CharmDownloadInfo, false,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	_, err = s.DB().ExecContext(ctx, `
+INSERT INTO application_storage_directive (application_uuid, charm_uuid, storage_name, storage_pool_uuid, size_mib, count)
+VALUES (?, ?, 'database', ?, 99999, 7)`,
+		appUUID, otherCharmID, stalePoolUUID,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+
+	expected := internal.ApplicationStorageDirective{
+		Name:     "database",
+		PoolUUID: appPoolUUID.String(),
+		PoolName: "app-pool",
+		SizeMiB:  4096,
+		Count:    2,
+	}
+
+	gotAll, err := s.state.GetApplicationStorageDirectivesInfo(
+		ctx, appUUID.String(),
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(gotAll, tc.DeepEquals, []internal.ApplicationStorageDirective{expected})
+
+	gotOne, err := s.state.GetApplicationStorageDirectiveInfoByName(
+		ctx, appUUID.String(), "database",
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(gotOne, tc.DeepEquals, expected)
+
+	gotCharmDirectives, err := s.state.GetApplicationStorageDirectives(
+		ctx, appUUID,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(gotCharmDirectives, tc.DeepEquals, []internal.StorageDirective{{
+		CharmMetadataName: appName,
+		CharmStorageType:  charm.StorageBlock,
+		Name:              "database",
+		PoolUUID:          appPoolUUID,
+		Size:              4096,
+		Count:             2,
+		MaxCount:          0,
+	}})
+
+	// Reading directives must not allocate storage instances, volumes, or
+	// filesystems, nor mutate existing storage instance size requests.
+	var instCount, volCount, fsCount, requestedSizeMiB int
+	err = s.DB().QueryRowContext(
+		ctx, `SELECT COUNT(*) FROM storage_instance`,
+	).Scan(&instCount)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(instCount, tc.Equals, 1)
+
+	err = s.DB().QueryRowContext(
+		ctx, `SELECT requested_size_mib FROM storage_instance WHERE uuid = ?`,
+		storageInstUUID,
+	).Scan(&requestedSizeMiB)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(requestedSizeMiB, tc.Equals, 512)
+
+	err = s.DB().QueryRowContext(
+		ctx, `SELECT COUNT(*) FROM storage_volume`,
+	).Scan(&volCount)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(volCount, tc.Equals, 0)
+
+	err = s.DB().QueryRowContext(
+		ctx, `SELECT COUNT(*) FROM storage_filesystem`,
+	).Scan(&fsCount)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(fsCount, tc.Equals, 0)
 }
 
 // TestCreateApplicationWithResources tests creation of an application with
