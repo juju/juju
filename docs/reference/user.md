@@ -123,22 +123,22 @@ The user may do anything possible at this level on the model, including {ref}`ch
 (valid-access-levels-for-application-offers)=
 ### Valid access levels for application offers
 
-The {ref}`offer access levels <offer-access-levels>` apply to one offer in the model that publishes it.
+The {ref}`offer access levels <offer-access>` apply to one offer in the model that publishes it.
 
 (user-access-offer-read)=
 #### `read`
 
-The user may find the {ref}`offer <offer>` and view its details.
+The user may {ref}`find <finding-offers>` and {ref}`view <viewing-an-offer>` the offer.
 
 (user-access-offer-consume)=
 #### `consume`
 
-The user may obtain the offering controller's details to consume the {ref}`offer <offer>`. Adding the offered application to the consuming model also requires at least {ref}`model write access <user-access-model-write>` on that model.
+The user may also obtain the offering controller's details to {ref}`consume the offer <consuming-an-offer>`. Adding the offered application to the consuming model also requires at least {ref}`model write access <user-access-model-write>` on that model.
 
 (user-access-offer-admin)=
 #### `admin`
 
-The user may {ref}`change other users' access to this offer <changing-access-to-an-offer>`.
+The user may also {ref}`change other users' access to this offer <changing-access-to-an-offer>`.
 
 (adding-a-local-user)=
 ## Adding a local user
