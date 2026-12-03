@@ -30,8 +30,8 @@ qa_operator_image_ref() {
 assert_k8s_operator_image() {
 	local namespace kind name container expected declared
 	namespace=${1:?namespace required}
-	kind=${2}
-	name=${3}
+	kind=${2:?resource kind required}
+	name=${3:?resource name required}
 	container=${4:?container name required}
 	expected="$(qa_operator_image_ref)"
 
