@@ -183,7 +183,7 @@ func (s *workerSuite) TestWorkerDispatchesEventAndLogsIntents(c *tc.C) {
 		handled:    make(chan domainunitless.Event, 1),
 		collectors: registry.IntentCollectors(),
 	}
-	statusCollector := scriptlet.IntentCollector[*scriptlet.StatusCollector](executor.collectors)
+	statusCollector := executor.collectors.Get[scriptlet.StatusCollector]()
 	statusCollector.Set = true
 	statusCollector.Status = "active"
 	statusCollector.Message = "updated"
@@ -221,7 +221,7 @@ func (s *workerSuite) TestWorkerDispatchesEventAndLogsIntents(c *tc.C) {
 	eventChanges <- []string{"config_changed"}
 	handledEvent := waitFor(c, executor.handled)
 	c.Check(handledEvent, tc.DeepEquals, event)
-	log.waitFor(c, `unitless application "app-uuid-1" event "config_changed" intent: set-status`)
+	log.waitFor(c, `scriptlet application "app-uuid-1" event "config_changed" intent: set-status`)
 
 	workertest.CleanKill(c, w)
 }
