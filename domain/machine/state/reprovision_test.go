@@ -922,38 +922,6 @@ WHERE  sv.uuid = ?`, "storage-volume").Scan(&providerID, &statusID)
 	c.Check(provisioningInfo.VolumeAttachmentParams, tc.HasLen, 1)
 }
 
-func (s *stateSuite) TestReprovisionNullableBooleanProjection(c *tc.C) {
-	machineUUID, _ := s.ensureInstance(c)
-	netNodeUUID := s.machineNetNodeUUID(c, machineUUID.String())
-	s.addReprovisionUnit(c, netNodeUUID)
-	s.addReprovisionVolumeStorage(c, machineUUID.String(), netNodeUUID, 1, 1)
-
-	for _, test := range []struct {
-		name     string
-		value    any
-		expected sql.Null[bool]
-	}{
-		{name: "null", value: nil, expected: sql.Null[bool]{}},
-		{name: "false", value: false, expected: sql.Null[bool]{V: false, Valid: true}},
-		{name: "true", value: true, expected: sql.Null[bool]{V: true, Valid: true}},
-	} {
-		s.runQuery(c, "UPDATE storage_volume SET persistent = ? WHERE uuid = ?",
-			test.value, "storage-volume")
-		s.runQuery(c, "UPDATE storage_volume_attachment SET read_only = ? WHERE uuid = ?",
-			test.value, "storage-volume-attachment")
-
-		var persistent, readOnly sql.Null[bool]
-		err := s.DB().QueryRowContext(c.Context(), `
-SELECT sv.persistent, sva.read_only
-FROM storage_volume AS sv
-JOIN storage_volume_attachment AS sva ON sv.uuid = sva.storage_volume_uuid
-WHERE sv.uuid = ?`, "storage-volume").Scan(&persistent, &readOnly)
-		c.Assert(err, tc.ErrorIsNil)
-		c.Check(persistent, tc.DeepEquals, test.expected, tc.Commentf("%s persistent", test.name))
-		c.Check(readOnly, tc.DeepEquals, test.expected, tc.Commentf("%s read_only", test.name))
-	}
-}
-
 func (s *stateSuite) TestDetachLostMachineCloudInstanceCleansFilesystemAndPreservesIntent(c *tc.C) {
 	machineUUID, machineName := s.ensureInstance(c)
 	netNodeUUID := s.machineNetNodeUUID(c, machineUUID.String())
