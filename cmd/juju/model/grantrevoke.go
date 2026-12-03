@@ -46,10 +46,17 @@ Valid access levels for application offers are:
 var usageGrantDetails = `
 By default, the controller is the current controller.
 
-Users with read access are limited in what they can do with models:
-` + "`juju models`, `juju machines`, and `juju status`" + `.
+With no target, change access on the controller; otherwise specify model
+names or offer URLs, not both. When multiple models or offers are given,
+each target is updated independently; a failure on one target does not
+roll back changes on the others.
 
-`[1:] + validAccessLevels
+`[1:] + validAccessLevels + `
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/user/
+`
 
 const usageGrantExamples = `
 Grant user ` + "`joe`" + ` ` + "`read`" + ` access to model ` + "`mymodel`" + `:
@@ -84,14 +91,29 @@ Revokes access from a Juju user for a model, controller, or application offer.`[
 var usageRevokeDetails = `
 By default, the controller is the current controller.
 
-Revoking write access, from a user who has that permission, will leave
-that user with read access. Revoking read access, however, also revokes
-write access.
+With no target, revoke access on the controller; otherwise specify model
+names or offer URLs, not both.
 
-`[1:] + validAccessLevels
+Revoking a permission sets the user's direct grant to the level immediately
+below the named permission, or removes the direct grant when revoking the
+lowest level (` + "`read`" + ` or ` + "`login`" + `). On a model or offer, revoking ` + "`admin`" + ` sets
+an existing direct grant to ` + "`write`" + ` or ` + "`consume`" + ` even if the user currently
+holds ` + "`read`" + `, so check the user's direct grant first (` + "`juju users <model>`" + `
+for a model, ` + "`juju offers <offer-name> --format yaml`" + ` for an offer, or
+` + "`juju users`" + ` for the controller) and specify a level they hold or lower.
+When multiple models or offers are given, each target is updated
+independently; a failure on one target does not roll back changes on the
+others.
+
+` + validAccessLevels + `
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/user/
+`
 
 const usageRevokeExamples = `
-Revoke ` + "`read`" + ` (and ` + "`write`" + `) access from user ` + "`joe`" + ` for model ` + "`mymodel`" + `:
+Revoke ` + "`read`" + ` (and any higher) access from user ` + "`joe`" + ` for model ` + "`mymodel`" + `:
 
     juju revoke joe read mymodel
 
@@ -99,11 +121,11 @@ Revoke ` + "`write`" + ` access from user ` + "`sam`" + ` for models ` + "`model
 
     juju revoke sam write model1 model2
 
-Revoke ` + "`read`" + ` (and ` + "`write`" + `) access from user ` + "`joe`" + ` for application offer ` + "`fred/prod.hosted-mysql`" + `:
+Revoke ` + "`read`" + ` (and any higher) access from user ` + "`joe`" + ` for application offer ` + "`fred/prod.hosted-mysql`" + `:
 
     juju revoke joe read fred/prod.hosted-mysql
 
-Revoke ` + "`consume`" + ` access from user ` + "`sam`" + ` for models ` + "`fred/prod.hosted-mysql`" + ` and ` + "`mary/test.hosted-mysql`" + `:
+Revoke ` + "`consume`" + ` access from user ` + "`sam`" + ` for application offers ` + "`fred/prod.hosted-mysql`" + ` and ` + "`mary/test.hosted-mysql`" + `:
 
     juju revoke sam consume fred/prod.hosted-mysql mary/test.hosted-mysql
 `

@@ -14,7 +14,7 @@ juju show-user [options] [<user name>]
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-c`, `--controller` |  | Controller to operate in |
-| `--exact-time` | false | Use full timestamp for connection times |
+| `--exact-time` | false | Use full timestamps for local user records on the controller |
 | `--format` | yaml | Specify output format (json&#x7c;yaml) |
 | `-o`, `--output` |  | Specify an output file |
 

@@ -22,6 +22,12 @@ juju disable-user [options] <user name>
 
 
 ## Details
-A disabled Juju user is one that cannot log in to any controller.
-This command has no affect on models that the disabled user may have
-created and/or shared nor any applications associated with that user.
+Disabling a user prevents new logins to the selected controller, including
+with an unexpired 24-hour login token, without closing connections the user
+already has open. This command has no effect on models that the disabled
+user may have created or shared, applications associated with that user, or
+the user's stored access grants.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/user/
