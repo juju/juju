@@ -8,14 +8,11 @@ type ApplicationInfo struct {
 	// Name is the deployed application name.
 	Name string
 
-	// RevisionPresent indicates whether a charm revision is recorded.
 	RevisionPresent bool
-
-	// Revision is the charm revision, only meaningful when
-	// RevisionPresent is true.
-	Revision int
+	Revision        int
 
 	// Channel is the followed "<track>/<risk>" channel. An empty value
 	// is exposed as None on the Starlark side.
 	Channel string
 }
+

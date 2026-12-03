@@ -15,8 +15,6 @@ const appSafety = starlark.MemSafe | starlark.CPUSafe | starlark.TimeSafe | star
 
 var appBuiltin = starlark.NewBuiltinWithSafety("app", appSafety, appInfo)
 
-// appInfo implements the juju.app builtin, returning an
-// ApplicationInfoValue describing the application.
 func appInfo(
 	thread *starlark.Thread, fn *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple,
 ) (starlark.Value, error) {
