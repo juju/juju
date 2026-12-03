@@ -267,7 +267,7 @@ func (st *State) ensureUnitOwnedStorageInstancesNotAlive(
 
 	stmt, err := st.Prepare(`
 SELECT si.uuid AS &entityUUID.uuid
-FROM   storage_unit_owner so 
+FROM   storage_unit_owner so
 JOIN   storage_instance si ON so.storage_instance_uuid = si.uuid
 WHERE  so.unit_uuid = $entityUUID.uuid
 AND    si.life_id < 2`, entityUUID{})
@@ -668,6 +668,15 @@ WHERE unit_uuid = $entityAssociationCount.uuid
 		return errors.Capture(err)
 	}
 
+	storageAttachmentCountStmt, err := st.Prepare(`
+SELECT count(*) AS &entityAssociationCount.count
+FROM   storage_attachment
+WHERE  unit_uuid = $entityAssociationCount.uuid
+`, unitUUIDCount)
+	if err != nil {
+		return errors.Capture(err)
+	}
+
 	unitUUIDRec := entityUUID{UUID: unitUUID}
 	deleteUnitStmt, err := st.Prepare(`
 DELETE FROM unit
@@ -699,6 +708,26 @@ WHERE  uuid = $entityUUID.uuid;`, unitUUIDRec)
 		return errors.Errorf("unit %q still has %d relation(s) in scope, waiting for relation removal",
 			unitUUID, numRelationUnits.Count).
 			Add(removalerrors.RemovalJobIncomplete)
+	}
+
+	// Ensure that the unit has no storage attachments. These are removed by
+	// their own removal jobs once the storage provisioner has detached the
+	// unit's filesystems and volumes, which it finds through the unit. Forced
+	// removal does not wait, and deletes them along with the unit.
+	if force {
+		if err := st.deleteUnitStorageAttachments(ctx, tx, unitUUID); err != nil {
+			return errors.Errorf("deleting storage attachments for unit %q: %w", unitUUID, err)
+		}
+	} else {
+		var numStorageAttachments entityAssociationCount
+		err = tx.Query(ctx, storageAttachmentCountStmt, unitUUIDCount).Get(&numStorageAttachments)
+		if err != nil {
+			return errors.Errorf("getting storage attachment count for unit %q: %w", unitUUID, err)
+		} else if numStorageAttachments.Count > 0 {
+			return errors.Errorf("unit %q still has %d storage attachment(s), waiting for storage removal",
+				unitUUID, numStorageAttachments.Count).
+				Add(removalerrors.RemovalJobIncomplete)
+		}
 	}
 
 	// Delete all tasks related to the unit, and eventually removes
@@ -743,6 +772,121 @@ WHERE  uuid = $entityUUID.uuid;`, unitUUIDRec)
 		return errors.Errorf("deleting unit for unit %q: %w", unitUUID, err)
 	}
 
+	return nil
+}
+
+// deleteUnitStorageAttachments deletes the unit's storage attachments, and its
+// ownership of the attached storage, as their removal jobs would. Filesystem
+// and volume attachments on the unit's net node are marked dying, to be
+// removed by their own removal jobs, scheduled when the unit was made dying.
+func (st *State) deleteUnitStorageAttachments(
+	ctx context.Context, tx *sqlair.TX, uUUID string,
+) error {
+	unitUUIDRec := entityUUID{UUID: uUUID}
+
+	deleteOwnerStmt, err := st.Prepare(`
+WITH attached AS (
+    SELECT sa.storage_instance_uuid AS storage_instance_uuid
+    FROM   storage_attachment AS sa
+    WHERE  sa.unit_uuid = $entityUUID.uuid
+)
+DELETE FROM storage_unit_owner
+WHERE  unit_uuid = $entityUUID.uuid
+AND    storage_instance_uuid IN (
+    SELECT a.storage_instance_uuid FROM attached AS a
+)`, unitUUIDRec)
+	if err != nil {
+		return errors.Errorf("preparing unit storage owner deletion: %w", err)
+	}
+
+	// Regular filesystem and volume attachment removal jobs only remove dead
+	// attachments, whereas forced jobs can also remove dying ones (neither
+	// removes alive attachments). A forced storage attachment removal job marks
+	// them dying before deleting the storage attachment, so do the same here.
+	// Otherwise they are left alive, and their filesystems, volumes and storage
+	// instances can never be removed.
+	dyingFilesystemAttachmentStmt, err := st.Prepare(`
+WITH attached AS (
+    SELECT sfa.uuid AS uuid
+    FROM   storage_attachment AS sa
+    JOIN   unit AS u ON sa.unit_uuid = u.uuid
+    JOIN   storage_instance_filesystem AS sif
+           ON sa.storage_instance_uuid = sif.storage_instance_uuid
+    JOIN   storage_filesystem_attachment AS sfa
+           ON  sif.storage_filesystem_uuid = sfa.storage_filesystem_uuid
+           AND u.net_node_uuid = sfa.net_node_uuid
+    WHERE  sa.unit_uuid = $entityUUID.uuid
+)
+UPDATE storage_filesystem_attachment
+SET    life_id = 1
+WHERE  life_id = 0
+AND    uuid IN (SELECT a.uuid FROM attached AS a)`, unitUUIDRec)
+	if err != nil {
+		return errors.Errorf("preparing unit filesystem attachments life update: %w", err)
+	}
+
+	dyingVolumeAttachmentStmt, err := st.Prepare(`
+WITH attached AS (
+    SELECT sva.uuid AS uuid
+    FROM   storage_attachment AS sa
+    JOIN   unit AS u ON sa.unit_uuid = u.uuid
+    JOIN   storage_instance_volume AS siv
+           ON sa.storage_instance_uuid = siv.storage_instance_uuid
+    JOIN   storage_volume_attachment AS sva
+           ON  siv.storage_volume_uuid = sva.storage_volume_uuid
+           AND u.net_node_uuid = sva.net_node_uuid
+    WHERE  sa.unit_uuid = $entityUUID.uuid
+)
+UPDATE storage_volume_attachment
+SET    life_id = 1
+WHERE  life_id = 0
+AND    uuid IN (SELECT a.uuid FROM attached AS a)`, unitUUIDRec)
+	if err != nil {
+		return errors.Errorf("preparing unit volume attachments life update: %w", err)
+	}
+
+	dyingVolumeAttachmentPlanStmt, err := st.Prepare(`
+WITH attached AS (
+    SELECT svap.uuid AS uuid
+    FROM   storage_attachment AS sa
+    JOIN   unit AS u ON sa.unit_uuid = u.uuid
+    JOIN   storage_instance_volume AS siv
+           ON sa.storage_instance_uuid = siv.storage_instance_uuid
+    JOIN   storage_volume_attachment_plan AS svap
+           ON  siv.storage_volume_uuid = svap.storage_volume_uuid
+           AND u.net_node_uuid = svap.net_node_uuid
+    WHERE  sa.unit_uuid = $entityUUID.uuid
+)
+UPDATE storage_volume_attachment_plan
+SET    life_id = 1
+WHERE  life_id = 0
+AND    uuid IN (SELECT a.uuid FROM attached AS a)`, unitUUIDRec)
+	if err != nil {
+		return errors.Errorf("preparing unit volume attachment plans life update: %w", err)
+	}
+
+	deleteAttachmentStmt, err := st.Prepare(`
+DELETE FROM storage_attachment
+WHERE  unit_uuid = $entityUUID.uuid`, unitUUIDRec)
+	if err != nil {
+		return errors.Errorf("preparing unit storage attachment deletion: %w", err)
+	}
+
+	if err := tx.Query(ctx, dyingFilesystemAttachmentStmt, unitUUIDRec).Run(); err != nil {
+		return errors.Errorf("running unit filesystem attachments life update: %w", err)
+	}
+	if err := tx.Query(ctx, dyingVolumeAttachmentStmt, unitUUIDRec).Run(); err != nil {
+		return errors.Errorf("running unit volume attachments life update: %w", err)
+	}
+	if err := tx.Query(ctx, dyingVolumeAttachmentPlanStmt, unitUUIDRec).Run(); err != nil {
+		return errors.Errorf("running unit volume attachment plans life update: %w", err)
+	}
+	if err := tx.Query(ctx, deleteOwnerStmt, unitUUIDRec).Run(); err != nil {
+		return errors.Errorf("running unit storage owner deletion: %w", err)
+	}
+	if err := tx.Query(ctx, deleteAttachmentStmt, unitUUIDRec).Run(); err != nil {
+		return errors.Errorf("running unit storage attachment deletion: %w", err)
+	}
 	return nil
 }
 
