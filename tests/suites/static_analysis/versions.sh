@@ -42,10 +42,10 @@ run_check_juju_version() {
 check_juju_version() {
 	target_version="$(go run version/helper/main.go)"
 
-	snapcraft_juju_version="$(yq -r '.version' snap/snapcraft.yaml)"
+	snapcraft_juju_version="$(python3 scripts/snap/build_metadata.py | yq -r '.version')"
 	echo "${snapcraft_juju_version}" | grep -q "${target_version}"
 	if [ $? -ne 0 ]; then
-		echo "Juju version in version/version.go (${target_version}) does not match snapcraft.yaml (${snapcraft_juju_version}) for juju"
+		echo "Juju version in version/version.go (${target_version}) does not match snap build metadata (${snapcraft_juju_version}) for juju"
 		exit_code=1
 	fi
 
