@@ -7,7 +7,7 @@ Add a remote offer to the model.
 
 ## Usage
 ```text
-juju consume [options] <remote offer path> [<local application name>]
+juju consume [options] [<controller>:]<remote offer path> [<local application name>]
 ```
 
 ### Options
@@ -24,13 +24,21 @@ juju consume [options] <remote offer path> [<local application name>]
 
 
 ## Details
-
-Adds a remote offer to the model. Relations can be created later using `juju integrate`
+Adds a remote offer to the model. Relations can be created later using `juju integrate`.
 
 The path to the remote offer is formatted as follows:
 
-    [<controller name>:][<model qualifier>/]<model name>.<application name>
+    [<controller name>:][<model qualifier>/]<model name>.<offer name>
 
-If the controller name is omitted, Juju will use the currently active
-controller. Similarly, if the model qualifier is omitted, Juju will use the user
-that is currently logged in to the controller providing the offer.
+If the controller name is omitted, Juju uses the target model's controller.
+If the model qualifier is omitted, Juju uses the user logged in to that
+controller, even when the offer is on another controller.
+
+`<local application name>` defaults to the offer name. If the model has
+already consumed the offer, the command still prints the requested or default
+name without changing the existing SAAS application's name; check `juju status`
+for the name in use.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/offer/
