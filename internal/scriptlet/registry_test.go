@@ -9,12 +9,21 @@ import (
 	"github.com/canonical/starlark/starlark"
 	"github.com/juju/tc"
 
+	"github.com/juju/juju/core/assumes"
 	coreerrors "github.com/juju/juju/core/errors"
+	"github.com/juju/juju/core/semversion"
 	corestatus "github.com/juju/juju/core/status"
 )
 
+// featureVersion returns the current unitless feature version,
+// the ladder the environment gates its declarations on.
+func featureVersion() semversion.Number {
+	return *assumes.UnitlessFeature().Version
+}
+
 func (s *scriptletSuite) TestRegisterEnv(c *tc.C) {
 	registry := &EnvRegistry{}
+	registry.SetFeatureVersion(featureVersion())
 	RegisterEnv(registry)
 
 	snapshot := []string{"app", "config", "set_status"}
@@ -45,6 +54,9 @@ func (s *scriptletSuite) TestRegistryFreezesAfterApp(c *tc.C) {
 	}, tc.PanicMatches, ".*frozen.*")
 	c.Check(func() {
 		registry.AddEvent("config_changed")
+	}, tc.PanicMatches, ".*frozen.*")
+	c.Check(func() {
+		registry.SetFeatureVersion(featureVersion())
 	}, tc.PanicMatches, ".*frozen.*")
 }
 
@@ -108,7 +120,12 @@ var sameNameBuiltin = starlark.NewBuiltinWithSafety("builtin", starlark.NotSafe,
 
 func (s *scriptletSuite) TestAddEventRegistersObservableEvent(c *tc.C) {
 	registry := &EnvRegistry{}
-	registry.AddEvent("config_changed")
+	registry.SetFeatureVersion(featureVersion())
+	event := registry.AddEvent("config_changed")
+
+	// Setters return the registration's bounds, so they may be chained.
+	c.Check(event.SetMinVersion("1.0.0"), tc.Equals, &event.versionBounds)
+	registry.Validate()
 
 	// Registered events pass the observed-events check.
 	err := registry.CheckObservedEvents([]string{"config_changed"})
@@ -122,9 +139,89 @@ func (s *scriptletSuite) TestRegistryRejectsDuplicateEventNames(c *tc.C) {
 		"internal error: event 'config_changed' added twice")
 }
 
-func (s *scriptletSuite) TestCheckObservedEventsAcceptsDeclaredEvents(c *tc.C) {
+func (s *scriptletSuite) TestValidate(c *tc.C) {
+	// A missing feature version fails validation.
 	registry := &EnvRegistry{}
+	registry.AddEvent("config_changed").SetMinVersion("1.0.0")
+	c.Check(func() { registry.Validate() }, tc.PanicMatches,
+		"internal error: missing FeatureVersion")
+
+	// Events missing their minimum version fail validation.
+	registry = &EnvRegistry{}
+	registry.SetFeatureVersion(featureVersion())
 	registry.AddEvent("config_changed")
+	c.Check(func() { registry.Validate() }, tc.PanicMatches,
+		"internal error: event 'config_changed' missing MinVersion")
+
+	// A maximum version before the minimum version fails validation.
+	registry = &EnvRegistry{}
+	registry.SetFeatureVersion(featureVersion())
+	registry.AddEvent("config_changed").
+		SetMinVersion("1.0.0").
+		SetMaxVersion("0.9.0")
+	c.Check(func() { registry.Validate() }, tc.PanicMatches,
+		"internal error: event 'config_changed' MaxVersion before MinVersion")
+
+	// Methods are validated the same way as events.
+	registry = &EnvRegistry{}
+	registry.SetFeatureVersion(featureVersion())
+	registry.AddAppMethod(builtin)
+	c.Check(func() { registry.Validate() }, tc.PanicMatches,
+		"internal error: method 'builtin' missing MinVersion")
+
+	// Valid declarations validate without panic.
+	registry = &EnvRegistry{}
+	registry.SetFeatureVersion(featureVersion())
+	registry.AddEvent("config_changed").SetMinVersion("1.0.0")
+	registry.AddAppMethod(builtin).SetMinVersion("1.0.0")
+	registry.Validate()
+}
+
+func (s *scriptletSuite) TestAppFiltersUnavailableMethods(c *tc.C) {
+	// Methods are unavailable before their minimum version.
+	registry := &EnvRegistry{}
+	registry.SetFeatureVersion(semversion.MustParse("1.0.0"))
+	registry.AddAppMethod(builtin).SetMinVersion("2.0.0")
+
+	app := registry.App()
+	c.Check(app.Methods, tc.HasLen, 0)
+
+	// Methods are available from their minimum version.
+	registry = &EnvRegistry{}
+	registry.SetFeatureVersion(semversion.MustParse("2.0.0"))
+	registry.AddAppMethod(builtin).SetMinVersion("2.0.0")
+
+	app = registry.App()
+	c.Check(app.Methods, tc.DeepEquals, []*starlark.Builtin{builtin})
+
+	// Retired methods are unavailable from their exclusive maximum
+	// version.
+	registry = &EnvRegistry{}
+	registry.SetFeatureVersion(semversion.MustParse("1.9.0"))
+	registry.AddAppMethod(builtin).
+		SetMinVersion("1.0.0").
+		SetMaxVersion("2.0.0")
+
+	app = registry.App()
+	c.Check(app.Methods, tc.DeepEquals, []*starlark.Builtin{builtin})
+
+	registry = &EnvRegistry{}
+	registry.SetFeatureVersion(semversion.MustParse("2.0.0"))
+	registry.AddAppMethod(builtin).
+		SetMinVersion("1.0.0").
+		SetMaxVersion("2.0.0")
+
+	app = registry.App()
+	c.Check(app.Methods, tc.HasLen, 0)
+}
+
+func (s *scriptletSuite) TestCheckObservedEvents(c *tc.C) {
+	registry := &EnvRegistry{}
+	registry.SetFeatureVersion(featureVersion())
+	registry.AddEvent("config_changed").
+		SetMinVersion("1.0.0").
+		SetMaxVersion("2.0.0")
+	registry.Validate()
 
 	// No observed events is a subset of any declared set.
 	err := registry.CheckObservedEvents(nil)
@@ -133,18 +230,34 @@ func (s *scriptletSuite) TestCheckObservedEventsAcceptsDeclaredEvents(c *tc.C) {
 	// Observed events must be declared in the registry.
 	err = registry.CheckObservedEvents([]string{"config_changed"})
 	c.Assert(err, tc.ErrorIsNil)
-}
 
-func (s *scriptletSuite) TestCheckObservedEventsRejectsUndeclaredEvents(c *tc.C) {
-	registry := &EnvRegistry{}
-	registry.AddEvent("config_changed")
-
-	// Undeclared events are not supported.
-	err := registry.CheckObservedEvents([]string{"non_existent_event"})
+	err = registry.CheckObservedEvents([]string{"non_existent_event"})
 	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
 	c.Check(err, tc.ErrorMatches, `event "non_existent_event" not supported`)
 
+	// The feature version must meet the event's minimum version.
+	registry.SetFeatureVersion(semversion.MustParse("0.9.0"))
+	err = registry.CheckObservedEvents([]string{"config_changed"})
+	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
+	c.Check(err, tc.ErrorMatches,
+		`event "config_changed" not available before unitless 1\.0\.0 \(current version 0\.9\.0\)`)
+
+	// Versions at or after the event's exclusive maximum version
+	// no longer support it.
+	registry.SetFeatureVersion(semversion.MustParse("2.1.0"))
+	err = registry.CheckObservedEvents([]string{"config_changed"})
+	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
+	c.Check(err, tc.ErrorMatches,
+		`event "config_changed" not available as of unitless 2\.0\.0 \(current version 2\.1\.0\)`)
+
+	// The maximum version is exclusive: the version itself is
+	// not supported.
+	registry.SetFeatureVersion(semversion.MustParse("2.0.0"))
+	err = registry.CheckObservedEvents([]string{"config_changed"})
+	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
+
 	// Observed events are checked individually.
+	registry.SetFeatureVersion(featureVersion())
 	err = registry.CheckObservedEvents([]string{
 		"config_changed", "non_existent_event",
 	})

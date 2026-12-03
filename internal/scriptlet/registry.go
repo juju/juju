@@ -12,14 +12,15 @@ import (
 	"github.com/canonical/starlark/starlark"
 
 	coreerrors "github.com/juju/juju/core/errors"
+	"github.com/juju/juju/core/semversion"
 	"github.com/juju/juju/internal/errors"
 )
 
 // RegisterEnv registers the common scriptlet environment features.
 func RegisterEnv(env *EnvRegistry) {
-	env.AddAppMethod(appBuiltin)
-	env.AddAppMethod(configBuiltin)
-	env.AddAppMethod(setStatusBuiltin)
+	env.AddAppMethod(appBuiltin).SetMinVersion("1.0.0")
+	env.AddAppMethod(configBuiltin).SetMinVersion("1.0.0")
+	env.AddAppMethod(setStatusBuiltin).SetMinVersion("1.0.0")
 	env.AddIntentCollector[ApplicationInfo]()
 	env.AddIntentCollector[ApplicationConfig]()
 	env.AddIntentCollector[StatusCollector]()
@@ -29,15 +30,74 @@ func RegisterEnv(env *EnvRegistry) {
 // It is frozen by its first App or IntentCollectors call.
 type EnvRegistry struct {
 	frozen               atomic.Bool
-	jujuMethods          []*starlark.Builtin
+	featureVersion       semversion.Number
+	jujuMethods          []*methodRegistration
 	jujuMethodNames      map[string]struct{}
+	events               map[string]*eventRegistration
 	intentCollectorFuncs map[reflect.Type]func() any
-	events               map[string]struct{}
 }
 
-// AddAppMethod registers the given app method. It is not thread-safe and
-// cannot be called on a frozen registry.
-func (er *EnvRegistry) AddAppMethod(method *starlark.Builtin) {
+// versionBounds are the unitless feature versions between
+// which a declaration is available.
+type versionBounds struct {
+	minVersion semversion.Number
+	hasMax     bool
+	maxVersion semversion.Number
+}
+
+// methodRegistration is a builtin declaration returned by AddAppMethod;
+// its version bounds are set with SetMinVersion and SetMaxVersion.
+type methodRegistration struct {
+	name   string
+	method *starlark.Builtin
+	versionBounds
+}
+
+// eventRegistration is an event declaration returned by AddEvent; its
+// version bounds are set with SetMinVersion and SetMaxVersion.
+type eventRegistration struct {
+	name string
+	versionBounds
+}
+
+// SetMinVersion sets the minimum unitless feature version at which
+// the declaration is available (inclusive); it panics on invalid input.
+func (b *versionBounds) SetMinVersion(version string) *versionBounds {
+	b.minVersion = semversion.MustParse(version)
+	return b
+}
+
+// SetMaxVersion sets the maximum unitless feature version at which
+// the declaration is available (exclusive); it panics on invalid input.
+func (b *versionBounds) SetMaxVersion(version string) *versionBounds {
+	b.maxVersion = semversion.MustParse(version)
+	b.hasMax = true
+	return b
+}
+
+// available returns whether the declaration is available at the given
+// unitless feature version.
+func (b versionBounds) available(version semversion.Number) bool {
+	if b.minVersion.Compare(version) > 0 {
+		return false
+	}
+	return !b.hasMax || b.maxVersion.Compare(version) > 0
+}
+
+// validate panics if the bounds are missing a minimum version or are
+// inconsistent.
+func (b versionBounds) validate(kind, name string) {
+	if b.minVersion.IsZero() {
+		panic(fmt.Sprintf("internal error: %s '%s' missing MinVersion", kind, name))
+	}
+	if b.hasMax && b.maxVersion.Compare(b.minVersion) < 0 {
+		panic(fmt.Sprintf("internal error: %s '%s' MaxVersion before MinVersion", kind, name))
+	}
+}
+
+// AddAppMethod registers the given builtin and returns its registration.
+// It is not thread-safe and cannot be called on a frozen registry.
+func (er *EnvRegistry) AddAppMethod(method *starlark.Builtin) *methodRegistration {
 	if er.frozen.Load() {
 		panic("internal error: environment frozen")
 	}
@@ -51,7 +111,10 @@ func (er *EnvRegistry) AddAppMethod(method *starlark.Builtin) {
 		panic(fmt.Sprintf("internal error: method '%s' added twice", name))
 	}
 	er.jujuMethodNames[name] = struct{}{}
-	er.jujuMethods = append(er.jujuMethods, method)
+
+	registration := &methodRegistration{name: name, method: method}
+	er.jujuMethods = append(er.jujuMethods, registration)
+	return registration
 }
 
 // AddIntentCollector registers the T collector, instantiated fresh (as
@@ -74,41 +137,83 @@ func (er *EnvRegistry) AddIntentCollector[T any]() {
 	}
 }
 
-// AddEvent registers an event that scriptlets may observe. It is not
-// thread-safe and cannot be called on a frozen registry.
-func (er *EnvRegistry) AddEvent(name string) {
+// AddEvent registers an event that scriptlets may observe, and returns
+// its registration. It is not thread-safe and cannot be called on a
+// frozen registry.
+func (er *EnvRegistry) AddEvent(name string) *eventRegistration {
 	if er.frozen.Load() {
 		panic("internal error: environment frozen")
-	}
-
-	if er.events == nil {
-		er.events = make(map[string]struct{})
 	}
 
 	if _, ok := er.events[name]; ok {
 		panic(fmt.Sprintf("internal error: event '%s' added twice", name))
 	}
-	er.events[name] = struct{}{}
+
+	event := &eventRegistration{name: name}
+	if er.events == nil {
+		er.events = make(map[string]*eventRegistration)
+	}
+	er.events[name] = event
+	return event
 }
 
-// CheckObservedEvents checks that the observed events are all
-// declared in the registry. An undeclared event is NotSupported.
-func (er *EnvRegistry) CheckObservedEvents(observedEvents []string) error {
-	for _, event := range observedEvents {
-		if _, ok := er.events[event]; !ok {
-			return errors.Errorf("event %q not supported", event).Add(coreerrors.NotSupported)
+// SetFeatureVersion sets the unitless feature version that the
+// registry's declarations are gated on. It panics on a frozen registry.
+func (er *EnvRegistry) SetFeatureVersion(version semversion.Number) {
+	if er.frozen.Load() {
+		panic("internal error: environment frozen")
+	}
+	er.featureVersion = version
+}
+
+// Validate panics if the feature version is unset or any declaration
+// is missing a minimum version or has inconsistent bounds.
+func (er *EnvRegistry) Validate() {
+	if er.featureVersion.IsZero() {
+		panic("internal error: missing FeatureVersion")
+	}
+	for name, event := range er.events {
+		event.validate("event", name)
+	}
+	for _, method := range er.jujuMethods {
+		method.validate("method", method.name)
+	}
+}
+
+// CheckObservedEvents checks that the observed events are all declared
+// in the registry and available at the feature version.
+func (er *EnvRegistry) CheckObservedEvents(events []string) error {
+	for _, name := range events {
+		event, ok := er.events[name]
+		if !ok {
+			return errors.Errorf("event %q not supported", name).Add(coreerrors.NotSupported)
+		}
+		if !event.available(er.featureVersion) {
+			if event.minVersion.Compare(er.featureVersion) > 0 {
+				return errors.Errorf("event %q not available before unitless %s (current version %s)",
+					name, event.minVersion, er.featureVersion).Add(coreerrors.NotSupported)
+			}
+			return errors.Errorf("event %q not available as of unitless %s (current version %s)",
+				name, event.maxVersion, er.featureVersion).Add(coreerrors.NotSupported)
 		}
 	}
 	return nil
 }
 
-// App constructs an app object and freezes this registry.
+// App constructs an app object exposing the builtins available at the
+// feature version, and freezes this registry.
 func (er *EnvRegistry) App() *starform.AppObject {
 	er.frozen.Store(true)
 
+	methods := make([]*starlark.Builtin, 0, len(er.jujuMethods))
+	for _, registration := range er.jujuMethods {
+		if registration.available(er.featureVersion) {
+			methods = append(methods, registration.method)
+		}
+	}
 	return &starform.AppObject{
 		Name:    "juju",
-		Methods: er.jujuMethods,
+		Methods: methods,
 	}
 }
 
