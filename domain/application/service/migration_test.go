@@ -604,8 +604,8 @@ func (s *migrationServiceSuite) TestImportIAASApplicationReservedInterfaceName(c
 			ReferenceName: "dashboard-provider",
 		},
 	})
-	c.Assert(err, tc.ErrorIs, applicationerrors.CharmRelationReservedNameMisuse)
-	c.Assert(err, tc.ErrorMatches, `.*provides relation "dashboard" has reserved interface name "juju-dashboard".*`)
+	c.Check(err, tc.ErrorIs, applicationerrors.CharmRelationReservedNameMisuse)
+	c.Check(err, tc.ErrorMatches, `.*provides relation "dashboard" has reserved interface name "juju-dashboard".*`)
 }
 
 func (s *migrationServiceSuite) TestImportCAASApplication(c *tc.C) {

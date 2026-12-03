@@ -58,7 +58,7 @@ func (s *deployerK8sSuite) TestControllerCharmBase(c *tc.C) {
 	deployer := s.newDeployer(c)
 	base, err := deployer.ControllerCharmBase()
 	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(base, tc.DeepEquals, version.DefaultSupportedLTSBase())
+	c.Check(base, tc.DeepEquals, version.DefaultSupportedLTSBase())
 }
 
 func (s *deployerK8sSuite) TestControllerCharmPackageDefault(c *tc.C) {
@@ -116,8 +116,8 @@ func (s *deployerK8sSuite) TestControllerCharmPathRejectsMachinePackage(c *tc.C)
 	cfg.ControllerCharmPath = bootstrap.ControllerCharmName
 
 	_, err := NewK8sDeployer(cfg)
-	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
-	c.Assert(err, tc.ErrorMatches, `.*"juju-controller" is the machine controller charm package; use "juju-controller-k8s" or omit --controller-charm-path`)
+	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+	c.Check(err, tc.ErrorMatches, `.*"juju-controller" is the machine controller charm package; use "juju-controller-k8s" or omit --controller-charm-path`)
 }
 
 func (s *deployerK8sSuite) TestControllerCharmPathRejectsSchemaQualifiedMachinePackage(c *tc.C) {
@@ -130,8 +130,8 @@ func (s *deployerK8sSuite) TestControllerCharmPathRejectsSchemaQualifiedMachineP
 	cfg.ControllerCharmPath = "ch:juju-controller"
 
 	_, err := NewK8sDeployer(cfg)
-	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
-	c.Assert(err, tc.ErrorMatches, `.*"juju-controller" is the machine controller charm package; use "juju-controller-k8s" or omit --controller-charm-path`)
+	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+	c.Check(err, tc.ErrorMatches, `.*"juju-controller" is the machine controller charm package; use "juju-controller-k8s" or omit --controller-charm-path`)
 }
 
 func (s *deployerK8sSuite) TestDeployCharmhubCharmResolvesK8sPackage(c *tc.C) {
@@ -143,7 +143,7 @@ func (s *deployerK8sSuite) TestDeployCharmhubCharmResolvesK8sPackage(c *tc.C) {
 
 	info, err := deployer.DeployCharmhubCharm(c.Context(), "arm64", corebase.MakeDefaultBase("ubuntu", "22.04"))
 	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(info.URL.String(), tc.Equals, "ch:arm64/juju-controller-k8s-1")
+	c.Check(info.URL.String(), tc.Equals, "ch:arm64/juju-controller-k8s-1")
 }
 
 func (s *deployerK8sSuite) TestDeployLocalCharmResolvesK8sPackage(c *tc.C) {
@@ -170,7 +170,7 @@ func (s *deployerK8sSuite) TestDeployLocalCharmResolvesK8sPackage(c *tc.C) {
 
 	info, err := deployer.DeployLocalCharm(c.Context(), "arm64", corebase.MakeDefaultBase("ubuntu", "22.04"))
 	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(info.URL.String(), tc.Equals, "local:juju-controller-k8s-0")
+	c.Check(info.URL.String(), tc.Equals, "local:juju-controller-k8s-0")
 }
 
 func (s *deployerK8sSuite) TestEnsureControllerApplication(c *tc.C) {

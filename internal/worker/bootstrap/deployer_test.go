@@ -7,9 +7,13 @@ import (
 	"testing"
 
 	"github.com/juju/tc"
+
+	"github.com/juju/juju/internal/testhelpers"
 )
 
-type deployerConfigSuite struct{}
+type deployerConfigSuite struct {
+	testhelpers.IsolationSuite
+}
 
 func TestDeployerConfigSuite(t *testing.T) {
 	tc.Run(t, &deployerConfigSuite{})

@@ -336,8 +336,8 @@ func (s *deployRepositorySuite) TestGetCharmFailsWithControllerCharmPackages(c *
 			CharmName: name,
 			Base:      &params.Base{Name: "ubuntu", Channel: "22.04"},
 		})
-		c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
-		c.Assert(err, tc.ErrorMatches, "manual deploy of the controller charm not supported")
+		c.Check(err, tc.ErrorIs, coreerrors.NotSupported)
+		c.Check(err, tc.ErrorMatches, "manual deploy of the controller charm not supported")
 	}
 }
 
@@ -358,7 +358,7 @@ func (s *deployRepositorySuite) TestGetCharmAllowsCharmWithControllerMetadataNam
 		CharmName: "obscura",
 		Base:      &params.Base{Name: "ubuntu", Channel: "22.04"},
 	})
-	c.Assert(err, tc.ErrorIsNil)
+	c.Check(err, tc.ErrorIsNil)
 	c.Check(result.CharmURL.String(), tc.Equals, "ch:amd64/obscura-1")
 	c.Check(result.Charm.Meta().Name, tc.Equals, bootstrap.ControllerApplicationName)
 }

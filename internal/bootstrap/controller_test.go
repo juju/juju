@@ -18,9 +18,7 @@ import (
 	"github.com/juju/juju/environs/bootstrap"
 )
 
-var (
-	defaultBase = base.MustParseBaseFromString("22.04@ubuntu")
-)
+var defaultBase = base.MustParseBaseFromString("22.04@ubuntu")
 
 type ControllerSuite struct {
 	baseSuite
@@ -91,7 +89,7 @@ func (s *ControllerSuite) TestPopulateControllerCharmLocalCharmFailsNotControlle
 
 	err := PopulateControllerCharm(c.Context(), s.deployer)
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
-	c.Assert(err, tc.ErrorMatches, `.*charm .* has metadata name "mysql", expected "controller" for the controller charm`)
+	c.Check(err, tc.ErrorMatches, `.*charm .* has metadata name "mysql", expected "controller" for the controller charm`)
 }
 
 func (s *ControllerSuite) TestPopulateControllerCharmCharmhubCharmFailsNotControllerCharm(c *tc.C) {
@@ -110,8 +108,8 @@ func (s *ControllerSuite) TestPopulateControllerCharmCharmhubCharmFailsNotContro
 	s.expectControllerCharmMetadata("mysql")
 
 	err := PopulateControllerCharm(c.Context(), s.deployer)
-	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
-	c.Assert(err, tc.ErrorMatches, `.*charm .* has metadata name "mysql", expected "controller" for the controller charm`)
+	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+	c.Check(err, tc.ErrorMatches, `.*charm .* has metadata name "mysql", expected "controller" for the controller charm`)
 }
 
 func (s *ControllerSuite) TestPopulateControllerApplicationFails(c *tc.C) {

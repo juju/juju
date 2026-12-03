@@ -539,7 +539,7 @@ func (s *applicationSuite) TestDestroyApplicationControllerNameUnmarked(c *tc.C)
 	// Assert:
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(res.Results, tc.HasLen, 1)
-	c.Assert(res.Results[0].Error, tc.Satisfies, params.IsCodeNotFound)
+	c.Check(res.Results[0].Error, tc.Satisfies, params.IsCodeNotFound)
 }
 
 func (s *applicationSuite) TestDestroyApplicationControllerNameInOtherModel(c *tc.C) {
@@ -563,7 +563,7 @@ func (s *applicationSuite) TestDestroyApplicationControllerNameInOtherModel(c *t
 	// Assert:
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(res.Results, tc.HasLen, 1)
-	c.Assert(res.Results[0].Error, tc.Satisfies, params.IsCodeNotFound)
+	c.Check(res.Results[0].Error, tc.Satisfies, params.IsCodeNotFound)
 }
 
 func (s *applicationSuite) TestDestroyApplicationControllerModelOtherApplication(c *tc.C) {
@@ -588,7 +588,7 @@ func (s *applicationSuite) TestDestroyApplicationControllerModelOtherApplication
 	// Assert:
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(res.Results, tc.HasLen, 1)
-	c.Assert(res.Results[0].Error, tc.Satisfies, params.IsCodeNotFound)
+	c.Check(res.Results[0].Error, tc.Satisfies, params.IsCodeNotFound)
 }
 
 func (s *applicationSuite) TestDeployLocalCharmFailsWithControllerCharmName(c *tc.C) {
@@ -607,8 +607,8 @@ func (s *applicationSuite) TestDeployLocalCharmFailsWithControllerCharmName(c *t
 		ApplicationName: "foo",
 		Charm:           &domainCharm{charm: ch},
 	})
-	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
-	c.Assert(err, tc.ErrorMatches, "manual deploy of the controller charm not supported")
+	c.Check(err, tc.ErrorIs, coreerrors.NotSupported)
+	c.Check(err, tc.ErrorMatches, "manual deploy of the controller charm not supported")
 }
 
 func (s *applicationSuite) TestDeployLocalCharmAllowsOldControllerCharmName(c *tc.C) {
@@ -1171,7 +1171,6 @@ func (s *applicationSuite) TestSetCharm(c *tc.C) {
 		ResourceIDs: map[string]string{"foo": resourceUUID.String()},
 	})
 	c.Assert(err, tc.ErrorIsNil)
-
 }
 
 func (s *applicationSuite) TestSetConfigsYAMLNotImplemented(c *tc.C) {

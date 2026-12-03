@@ -117,8 +117,8 @@ func (s *deployerIAASSuite) TestControllerCharmPathRejectsK8sPackage(c *tc.C) {
 	cfg.ControllerCharmPath = bootstrap.ControllerCharmNameK8s
 
 	_, err := NewIAASDeployer(cfg)
-	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
-	c.Assert(err, tc.ErrorMatches, `.*"juju-controller-k8s" is the Kubernetes controller charm package; use "juju-controller" or omit --controller-charm-path`)
+	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+	c.Check(err, tc.ErrorMatches, `.*"juju-controller-k8s" is the Kubernetes controller charm package; use "juju-controller" or omit --controller-charm-path`)
 }
 
 func (s *deployerIAASSuite) TestControllerCharmPathRejectsSchemaQualifiedK8sPackage(c *tc.C) {
@@ -131,8 +131,8 @@ func (s *deployerIAASSuite) TestControllerCharmPathRejectsSchemaQualifiedK8sPack
 	cfg.ControllerCharmPath = "ch:juju-controller-k8s"
 
 	_, err := NewIAASDeployer(cfg)
-	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
-	c.Assert(err, tc.ErrorMatches, `.*"juju-controller-k8s" is the Kubernetes controller charm package; use "juju-controller" or omit --controller-charm-path`)
+	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+	c.Check(err, tc.ErrorMatches, `.*"juju-controller-k8s" is the Kubernetes controller charm package; use "juju-controller" or omit --controller-charm-path`)
 }
 
 func (s *deployerIAASSuite) TestDeployCharmhubCharmResolvesMachinePackage(c *tc.C) {
@@ -144,7 +144,7 @@ func (s *deployerIAASSuite) TestDeployCharmhubCharmResolvesMachinePackage(c *tc.
 
 	info, err := deployer.DeployCharmhubCharm(c.Context(), "arm64", corebase.MakeDefaultBase("ubuntu", "22.04"))
 	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(info.URL.String(), tc.Equals, "ch:arm64/juju-controller-1")
+	c.Check(info.URL.String(), tc.Equals, "ch:arm64/juju-controller-1")
 }
 
 func (s *deployerIAASSuite) TestDeployLocalCharmResolvesMachinePackage(c *tc.C) {
@@ -172,7 +172,7 @@ func (s *deployerIAASSuite) TestDeployLocalCharmResolvesMachinePackage(c *tc.C) 
 
 	info, err := deployer.DeployLocalCharm(c.Context(), "arm64", corebase.MakeDefaultBase("ubuntu", "22.04"))
 	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(info.URL.String(), tc.Equals, "local:juju-controller-0")
+	c.Check(info.URL.String(), tc.Equals, "local:juju-controller-0")
 }
 
 func (s *deployerIAASSuite) TestEnsureControllerApplication(c *tc.C) {
