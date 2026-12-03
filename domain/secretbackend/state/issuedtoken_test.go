@@ -4,23 +4,34 @@
 package state
 
 import (
+	"context"
+	"database/sql"
 	stdtesting "testing"
 	"time"
 
 	"github.com/juju/tc"
 
 	coreerrors "github.com/juju/juju/core/errors"
+	schematesting "github.com/juju/juju/domain/schema/testing"
 	domainsecret "github.com/juju/juju/domain/secret"
-	secreterrors "github.com/juju/juju/domain/secret/errors"
+	"github.com/juju/juju/domain/secretbackend"
+	secretbackenderrors "github.com/juju/juju/domain/secretbackend/errors"
 	"github.com/juju/juju/internal/uuid"
 )
 
 type issuedTokenSuite struct {
-	baseSuite
+	schematesting.ModelSuite
+
+	state *ModelState
 }
 
 func TestIssuedTokenSuite(t *stdtesting.T) {
 	tc.Run(t, &issuedTokenSuite{})
+}
+
+func (s *issuedTokenSuite) SetUpTest(c *tc.C) {
+	s.ModelSuite.SetUpTest(c)
+	s.state = NewModelState(s.TxnRunnerFactory())
 }
 
 var testBaseTime = time.Date(2026, 6, 7, 8, 9, 10, 0, time.UTC)
@@ -30,8 +41,8 @@ func (s *issuedTokenSuite) newToken(
 	consumerID string,
 	expireTime time.Time,
 	scopeHash string,
-) domainsecret.SecretBackendIssuedToken {
-	return domainsecret.SecretBackendIssuedToken{
+) secretbackend.SecretBackendIssuedToken {
+	return secretbackend.SecretBackendIssuedToken{
 		TokenUUID:    uuid.MustNewUUID().String(),
 		BackendUUID:  uuid.MustNewUUID().String(),
 		ConsumerKind: consumerKind,
@@ -41,7 +52,7 @@ func (s *issuedTokenSuite) newToken(
 	}
 }
 
-func (s *issuedTokenSuite) getAllTokens(c *tc.C) []domainsecret.SecretBackendIssuedToken {
+func (s *issuedTokenSuite) getAllTokens(c *tc.C) []secretbackend.SecretBackendIssuedToken {
 	got, err := s.state.GetSecretBackendIssuedTokens(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 	return got
@@ -53,13 +64,7 @@ func (s *issuedTokenSuite) TestCreateSecretBackendIssuedToken(c *tc.C) {
 	err := s.state.CreateSecretBackendIssuedToken(c.Context(), token)
 	c.Assert(err, tc.ErrorIsNil)
 
-	rows := s.queryRows(c, "SELECT token_uuid, backend_uuid, consumer_kind, consumer_id, expire_time, scope_hash FROM secret_backend_issued_token")
-	c.Assert(rows, tc.HasLen, 1)
-	c.Check(rows[0]["token_uuid"], tc.Equals, token.TokenUUID)
-	c.Check(rows[0]["backend_uuid"], tc.Equals, token.BackendUUID)
-	c.Check(rows[0]["consumer_kind"], tc.Equals, string(domainsecret.UnitAccessor))
-	c.Check(rows[0]["consumer_id"], tc.Equals, "app/0")
-	c.Check(rows[0]["scope_hash"], tc.Equals, "scope-1")
+	c.Check(s.getAllTokens(c), tc.DeepEquals, []secretbackend.SecretBackendIssuedToken{token})
 }
 
 func (s *issuedTokenSuite) TestCreateSecretBackendIssuedTokenValidates(c *tc.C) {
@@ -140,7 +145,7 @@ func (s *issuedTokenSuite) TestCreateSecretBackendIssuedTokenRejectsDifferentCon
 	// The same UUID may not be reused for a different consumer.
 	token.ConsumerID = "app/1"
 	err = s.state.CreateSecretBackendIssuedToken(ctx, token)
-	c.Assert(err, tc.ErrorIs, secreterrors.SecretBackendIssuedTokenConflict)
+	c.Assert(err, tc.ErrorIs, secretbackenderrors.SecretBackendIssuedTokenConflict)
 	c.Check(s.getAllTokens(c), tc.HasLen, 1)
 }
 
@@ -153,7 +158,7 @@ func (s *issuedTokenSuite) TestCreateSecretBackendIssuedTokenRejectsDifferentCon
 
 	token.ConsumerKind = domainsecret.ApplicationAccessor
 	err = s.state.CreateSecretBackendIssuedToken(ctx, token)
-	c.Assert(err, tc.ErrorIs, secreterrors.SecretBackendIssuedTokenConflict)
+	c.Assert(err, tc.ErrorIs, secretbackenderrors.SecretBackendIssuedTokenConflict)
 	c.Check(s.getAllTokens(c), tc.HasLen, 1)
 }
 
@@ -166,7 +171,7 @@ func (s *issuedTokenSuite) TestCreateSecretBackendIssuedTokenRejectsDifferentBac
 
 	token.BackendUUID = uuid.MustNewUUID().String()
 	err = s.state.CreateSecretBackendIssuedToken(ctx, token)
-	c.Assert(err, tc.ErrorIs, secreterrors.SecretBackendIssuedTokenConflict)
+	c.Assert(err, tc.ErrorIs, secretbackenderrors.SecretBackendIssuedTokenConflict)
 	c.Check(s.getAllTokens(c), tc.HasLen, 1)
 }
 
@@ -180,7 +185,7 @@ func (s *issuedTokenSuite) TestCreateSecretBackendIssuedTokenRejectsDifferentSco
 	conflicting := original
 	conflicting.ScopeHash = "scope-2"
 	err = s.state.CreateSecretBackendIssuedToken(ctx, conflicting)
-	c.Assert(err, tc.ErrorIs, secreterrors.SecretBackendIssuedTokenConflict)
+	c.Assert(err, tc.ErrorIs, secretbackenderrors.SecretBackendIssuedTokenConflict)
 	c.Check(s.getAllTokens(c), tc.HasLen, 1)
 }
 
@@ -192,7 +197,7 @@ func (s *issuedTokenSuite) TestGetSecretBackendIssuedTokens(c *tc.C) {
 
 	first := s.newToken(domainsecret.UnitAccessor, "app/0", testBaseTime.Add(10*time.Minute), "scope-1")
 	second := s.newToken(domainsecret.ApplicationAccessor, "app", testBaseTime.Add(-time.Minute), "scope-2")
-	for _, token := range []domainsecret.SecretBackendIssuedToken{first, second} {
+	for _, token := range []secretbackend.SecretBackendIssuedToken{first, second} {
 		c.Assert(s.state.CreateSecretBackendIssuedToken(ctx, token), tc.ErrorIsNil)
 	}
 
@@ -209,7 +214,7 @@ func (s *issuedTokenSuite) TestGetSecretBackendIssuedTokensUntil(c *tc.C) {
 	due := s.newToken(domainsecret.UnitAccessor, "app/0", testBaseTime.Add(-time.Minute), "scope-1")
 	alsoDue := s.newToken(domainsecret.ApplicationAccessor, "app", testBaseTime, "scope-2")
 	notDue := s.newToken(domainsecret.ModelAccessor, s.ModelUUID(), testBaseTime.Add(time.Minute), "scope-3")
-	for _, token := range []domainsecret.SecretBackendIssuedToken{due, alsoDue, notDue} {
+	for _, token := range []secretbackend.SecretBackendIssuedToken{due, alsoDue, notDue} {
 		c.Assert(s.state.CreateSecretBackendIssuedToken(ctx, token), tc.ErrorIsNil)
 	}
 
@@ -229,7 +234,7 @@ func (s *issuedTokenSuite) TestGetSecretBackendIssuedTokensForConsumer(c *tc.C) 
 	otherUnit := s.newToken(domainsecret.UnitAccessor, "app/1", testBaseTime.Add(10*time.Minute), "scope-1")
 	// An application accessor with the same ID is a different consumer.
 	otherKind := s.newToken(domainsecret.ApplicationAccessor, "app/0", testBaseTime.Add(10*time.Minute), "scope-1")
-	for _, token := range []domainsecret.SecretBackendIssuedToken{first, second, otherUnit, otherKind} {
+	for _, token := range []secretbackend.SecretBackendIssuedToken{first, second, otherUnit, otherKind} {
 		c.Assert(s.state.CreateSecretBackendIssuedToken(ctx, token), tc.ErrorIsNil)
 	}
 
@@ -247,7 +252,7 @@ func (s *issuedTokenSuite) TestDeleteSecretBackendIssuedTokens(c *tc.C) {
 	first := s.newToken(domainsecret.UnitAccessor, "app/0", testBaseTime.Add(10*time.Minute), "scope-1")
 	second := s.newToken(domainsecret.UnitAccessor, "app/0", testBaseTime.Add(20*time.Minute), "scope-2")
 	third := s.newToken(domainsecret.UnitAccessor, "app/1", testBaseTime.Add(30*time.Minute), "scope-3")
-	for _, token := range []domainsecret.SecretBackendIssuedToken{first, second, third} {
+	for _, token := range []secretbackend.SecretBackendIssuedToken{first, second, third} {
 		c.Assert(s.state.CreateSecretBackendIssuedToken(ctx, token), tc.ErrorIsNil)
 	}
 
@@ -280,7 +285,7 @@ func (s *issuedTokenSuite) TestGetNextSecretBackendIssuedTokenExpiry(c *tc.C) {
 
 	early := testBaseTime.Add(5 * time.Minute)
 	late := testBaseTime.Add(30 * time.Minute)
-	for _, token := range []domainsecret.SecretBackendIssuedToken{
+	for _, token := range []secretbackend.SecretBackendIssuedToken{
 		s.newToken(domainsecret.UnitAccessor, "app/0", late, "scope-1"),
 		s.newToken(domainsecret.UnitAccessor, "app/1", early, "scope-2"),
 	} {
@@ -301,7 +306,7 @@ func (s *issuedTokenSuite) TestSecretBackendIssuedTokenWatchIsInsertOnly(c *tc.C
 	c.Assert(s.state.CreateSecretBackendIssuedToken(ctx, token), tc.ErrorIsNil)
 	changes := s.watchChanges(c)
 	c.Assert(changes, tc.HasLen, 1)
-	c.Check(changes[0]["changed"], tc.Equals, token.ExpireTime.UTC().Format(time.RFC3339))
+	c.Check(changes[0], tc.Equals, token.ExpireTime.UTC().Format(time.RFC3339))
 
 	// Extending a record is an update, not an insertion, so it does not fire
 	// the insert-only watch.
@@ -343,7 +348,7 @@ func (s *issuedTokenSuite) TestInitialWatchStatementDistinctOrderedExpiries(c *t
 	late := s.newToken(domainsecret.UnitAccessor, "app/0", testBaseTime.Add(20*time.Minute), "scope-1")
 	earlyA := s.newToken(domainsecret.UnitAccessor, "app/1", testBaseTime.Add(5*time.Minute), "scope-2")
 	earlyB := s.newToken(domainsecret.ModelAccessor, s.ModelUUID(), testBaseTime.Add(5*time.Minute), "scope-3")
-	for _, token := range []domainsecret.SecretBackendIssuedToken{late, earlyA, earlyB} {
+	for _, token := range []secretbackend.SecretBackendIssuedToken{late, earlyA, earlyB} {
 		c.Assert(s.state.CreateSecretBackendIssuedToken(ctx, token), tc.ErrorIsNil)
 	}
 
@@ -356,10 +361,30 @@ func (s *issuedTokenSuite) TestInitialWatchStatementDistinctOrderedExpiries(c *t
 	})
 }
 
-func (s *issuedTokenSuite) watchChanges(c *tc.C) []map[string]any {
-	return s.queryRows(c, `
+// watchChanges returns the change log entries for the insert-only issued
+// token namespace.
+func (s *issuedTokenSuite) watchChanges(c *tc.C) []string {
+	var changes []string
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		changes = nil
+		rows, err := tx.QueryContext(ctx, `
 SELECT cl.changed
 FROM   change_log cl
 JOIN   change_log_namespace n ON n.id = cl.namespace_id
 WHERE  n.namespace = ?`, SecretBackendIssuedTokenCreatedNamespace)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var changed string
+			if err := rows.Scan(&changed); err != nil {
+				return err
+			}
+			changes = append(changes, changed)
+		}
+		return rows.Err()
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	return changes
 }

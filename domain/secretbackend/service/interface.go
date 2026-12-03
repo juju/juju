@@ -31,6 +31,14 @@ type ModelState interface {
 		ctx context.Context,
 		accessors []internal.SecretAccessor, roles []internal.SecretRole,
 	) ([]secrets.SecretRevisionRef, error)
+
+	// CreateSecretBackendIssuedToken records a credential issued on
+	// behalf of a workload for an external secret backend, or extends the
+	// expiry of an existing record. Reusing a token UUID for a different
+	// consumer, backend or access scope is refused.
+	CreateSecretBackendIssuedToken(
+		ctx context.Context, token secretbackend.SecretBackendIssuedToken,
+	) error
 }
 
 // State provides methods for working with secret backends.

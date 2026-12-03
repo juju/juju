@@ -12,7 +12,8 @@ import (
 	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/watcher/eventsource"
 	domainsecret "github.com/juju/juju/domain/secret"
-	secreterrors "github.com/juju/juju/domain/secret/errors"
+	"github.com/juju/juju/domain/secretbackend"
+	secretbackenderrors "github.com/juju/juju/domain/secretbackend/errors"
 	"github.com/juju/juju/internal/errors"
 )
 
@@ -27,8 +28,8 @@ type secretBackendIssuedToken struct {
 	ScopeHash    string    `db:"scope_hash"`
 }
 
-func (t secretBackendIssuedToken) toDomain() domainsecret.SecretBackendIssuedToken {
-	return domainsecret.SecretBackendIssuedToken{
+func (t secretBackendIssuedToken) toDomain() secretbackend.SecretBackendIssuedToken {
+	return secretbackend.SecretBackendIssuedToken{
 		TokenUUID:    t.TokenUUID,
 		BackendUUID:  t.BackendUUID,
 		ConsumerKind: domainsecret.SecretAccessorKind(t.ConsumerKind),
@@ -54,14 +55,14 @@ type secretBackendIssuedTokenExpiry struct {
 // The operation is an idempotent upsert keyed on the token UUID. Reusing a
 // token UUID for a different consumer, backend or access scope is refused
 // with an error satisfying
-// [secreterrors.SecretBackendIssuedTokenConflict].
-func (st State) CreateSecretBackendIssuedToken(
-	ctx context.Context, token domainsecret.SecretBackendIssuedToken,
+// [secretbackenderrors.SecretBackendIssuedTokenConflict].
+func (s *ModelState) CreateSecretBackendIssuedToken(
+	ctx context.Context, token secretbackend.SecretBackendIssuedToken,
 ) error {
 	if err := token.Validate(); err != nil {
 		return errors.Capture(err)
 	}
-	db, err := st.DB(ctx)
+	db, err := s.DB(ctx)
 	if err != nil {
 		return errors.Capture(err)
 	}
@@ -75,20 +76,20 @@ func (st State) CreateSecretBackendIssuedToken(
 		ScopeHash:    token.ScopeHash,
 	}
 
-	selectStmt, err := st.Prepare(`
+	selectStmt, err := s.Prepare(`
 SELECT &secretBackendIssuedToken.*
 FROM   secret_backend_issued_token
 WHERE  token_uuid = $secretBackendIssuedToken.token_uuid`, row)
 	if err != nil {
 		return errors.Capture(err)
 	}
-	insertStmt, err := st.Prepare(`
+	insertStmt, err := s.Prepare(`
 INSERT INTO secret_backend_issued_token (*)
 VALUES ($secretBackendIssuedToken.*)`, row)
 	if err != nil {
 		return errors.Capture(err)
 	}
-	extendStmt, err := st.Prepare(`
+	extendStmt, err := s.Prepare(`
 UPDATE secret_backend_issued_token
 SET    expire_time = $secretBackendIssuedToken.expire_time
 WHERE  token_uuid = $secretBackendIssuedToken.token_uuid`, row)
@@ -112,13 +113,13 @@ WHERE  token_uuid = $secretBackendIssuedToken.token_uuid`, row)
 				row.TokenUUID,
 				existing.ConsumerKind, existing.ConsumerID,
 				row.ConsumerKind, row.ConsumerID,
-			).Add(secreterrors.SecretBackendIssuedTokenConflict)
+			).Add(secretbackenderrors.SecretBackendIssuedTokenConflict)
 		}
 		if existing.BackendUUID != row.BackendUUID {
 			return errors.Errorf(
 				"issued token %q already exists on backend %q; cannot reuse it on backend %q",
 				row.TokenUUID, existing.BackendUUID, row.BackendUUID,
-			).Add(secreterrors.SecretBackendIssuedTokenConflict)
+			).Add(secretbackenderrors.SecretBackendIssuedTokenConflict)
 		}
 		if existing.ScopeHash != row.ScopeHash {
 			// Token UUID names one backend permission-object set for one
@@ -127,7 +128,7 @@ WHERE  token_uuid = $secretBackendIssuedToken.token_uuid`, row)
 			return errors.Errorf(
 				"issued token %q already exists for a different access scope; mint a new token",
 				row.TokenUUID,
-			).Add(secreterrors.SecretBackendIssuedTokenConflict)
+			).Add(secretbackenderrors.SecretBackendIssuedTokenConflict)
 		}
 		if !row.ExpireTime.After(existing.ExpireTime) {
 			return nil
@@ -139,13 +140,13 @@ WHERE  token_uuid = $secretBackendIssuedToken.token_uuid`, row)
 // GetSecretBackendIssuedTokens returns every recorded issued token, oldest
 // expiry first. It is used by model teardown, which must revoke unexpired
 // tokens as well as due ones.
-func (st State) GetSecretBackendIssuedTokens(ctx context.Context) ([]domainsecret.SecretBackendIssuedToken, error) {
-	db, err := st.DB(ctx)
+func (s *ModelState) GetSecretBackendIssuedTokens(ctx context.Context) ([]secretbackend.SecretBackendIssuedToken, error) {
+	db, err := s.DB(ctx)
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
 
-	stmt, err := st.Prepare(`
+	stmt, err := s.Prepare(`
 SELECT &secretBackendIssuedToken.*
 FROM   secret_backend_issued_token
 ORDER BY expire_time`, secretBackendIssuedToken{})
@@ -170,16 +171,16 @@ ORDER BY expire_time`, secretBackendIssuedToken{})
 // GetSecretBackendIssuedTokensUntil returns the issued tokens that expire at
 // or before the given time, oldest first. It is used by revocation to find
 // the tokens that are due to be cleaned up.
-func (st State) GetSecretBackendIssuedTokensUntil(
+func (s *ModelState) GetSecretBackendIssuedTokensUntil(
 	ctx context.Context, until time.Time,
-) ([]domainsecret.SecretBackendIssuedToken, error) {
-	db, err := st.DB(ctx)
+) ([]secretbackend.SecretBackendIssuedToken, error) {
+	db, err := s.DB(ctx)
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
 
 	input := secretBackendIssuedToken{ExpireTime: until.UTC()}
-	stmt, err := st.Prepare(`
+	stmt, err := s.Prepare(`
 SELECT &secretBackendIssuedToken.*
 FROM   secret_backend_issued_token
 WHERE  expire_time <= $secretBackendIssuedToken.expire_time
@@ -205,10 +206,10 @@ ORDER BY expire_time`, input)
 // GetSecretBackendIssuedTokensForConsumer returns all issued tokens held by
 // the given consumer, oldest first. It is used to decide whether a request
 // can reuse an existing record.
-func (st State) GetSecretBackendIssuedTokensForConsumer(
+func (s *ModelState) GetSecretBackendIssuedTokensForConsumer(
 	ctx context.Context, consumerKind domainsecret.SecretAccessorKind, consumerID string,
-) ([]domainsecret.SecretBackendIssuedToken, error) {
-	db, err := st.DB(ctx)
+) ([]secretbackend.SecretBackendIssuedToken, error) {
+	db, err := s.DB(ctx)
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
@@ -217,7 +218,7 @@ func (st State) GetSecretBackendIssuedTokensForConsumer(
 		ConsumerKind: string(consumerKind),
 		ConsumerID:   consumerID,
 	}
-	stmt, err := st.Prepare(`
+	stmt, err := s.Prepare(`
 SELECT &secretBackendIssuedToken.*
 FROM   secret_backend_issued_token
 WHERE  consumer_kind = $secretBackendIssuedToken.consumer_kind
@@ -244,17 +245,17 @@ ORDER BY expire_time`, input)
 // DeleteSecretBackendIssuedTokens removes the issued token records with the
 // given UUIDs. It is used after the backend permission objects have been
 // revoked.
-func (st State) DeleteSecretBackendIssuedTokens(ctx context.Context, tokenUUIDs ...string) error {
+func (s *ModelState) DeleteSecretBackendIssuedTokens(ctx context.Context, tokenUUIDs ...string) error {
 	if len(tokenUUIDs) == 0 {
 		return nil
 	}
-	db, err := st.DB(ctx)
+	db, err := s.DB(ctx)
 	if err != nil {
 		return errors.Capture(err)
 	}
 
 	input := secretBackendIssuedTokenUUIDs(tokenUUIDs)
-	stmt, err := st.Prepare(`
+	stmt, err := s.Prepare(`
 DELETE FROM secret_backend_issued_token
 WHERE  token_uuid IN ($secretBackendIssuedTokenUUIDs[:])`, input)
 	if err != nil {
@@ -272,16 +273,15 @@ WHERE  token_uuid IN ($secretBackendIssuedTokenUUIDs[:])`, input)
 
 // GetNextSecretBackendIssuedTokenExpiry returns the earliest expiry time of
 // any recorded issued token as a UTC timestamp, or nil if there are no
-// records. Expiry times are persisted with whole-second precision by
-// [State.CreateSecretBackendIssuedToken], so the returned time carries
-// that precision without further truncation on read.
-func (st State) GetNextSecretBackendIssuedTokenExpiry(ctx context.Context) (*time.Time, error) {
-	db, err := st.DB(ctx)
+// records. Expiry times are persisted with whole-second precision, so the
+// returned time carries that precision without further truncation on read.
+func (s *ModelState) GetNextSecretBackendIssuedTokenExpiry(ctx context.Context) (*time.Time, error) {
+	db, err := s.DB(ctx)
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
 
-	stmt, err := st.Prepare(`
+	stmt, err := s.Prepare(`
 SELECT &secretBackendIssuedToken.expire_time
 FROM   secret_backend_issued_token
 ORDER BY expire_time
@@ -315,17 +315,17 @@ const SecretBackendIssuedTokenCreatedNamespace = "custom_secret_backend_issued_t
 
 // InitialWatchStatementForSecretBackendIssuedTokenExpiry returns the
 // namespace and initial query for watching issued token creation.
-func (st State) InitialWatchStatementForSecretBackendIssuedTokenExpiry() (string, eventsource.NamespaceQuery) {
+func (s *ModelState) InitialWatchStatementForSecretBackendIssuedTokenExpiry() (string, eventsource.NamespaceQuery) {
 	query := func(ctx context.Context, runner coredatabase.TxnRunner) ([]string, error) {
-		return st.getSecretBackendIssuedTokenExpiries(ctx, runner)
+		return s.getSecretBackendIssuedTokenExpiries(ctx, runner)
 	}
 	return SecretBackendIssuedTokenCreatedNamespace, query
 }
 
-func (st State) getSecretBackendIssuedTokenExpiries(
+func (s *ModelState) getSecretBackendIssuedTokenExpiries(
 	ctx context.Context, runner coredatabase.TxnRunner,
 ) ([]string, error) {
-	stmt, err := st.Prepare(`
+	stmt, err := s.Prepare(`
 SELECT DISTINCT expire_time AS &secretBackendIssuedTokenExpiry.expire_time
 FROM   secret_backend_issued_token
 ORDER BY expire_time`, secretBackendIssuedTokenExpiry{})
@@ -351,8 +351,8 @@ ORDER BY expire_time`, secretBackendIssuedTokenExpiry{})
 	return result, nil
 }
 
-func (rows secretBackendIssuedTokens) toDomain() []domainsecret.SecretBackendIssuedToken {
-	result := make([]domainsecret.SecretBackendIssuedToken, len(rows))
+func (rows secretBackendIssuedTokens) toDomain() []secretbackend.SecretBackendIssuedToken {
+	result := make([]secretbackend.SecretBackendIssuedToken, len(rows))
 	for i, row := range rows {
 		result[i] = row.toDomain()
 	}

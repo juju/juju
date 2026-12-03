@@ -882,7 +882,7 @@ func (s *serviceSuite) assertGetRemoteBackendConfigLeaderUnit(c *tc.C, wanted []
 	token.EXPECT().Check().Return(nil)
 
 	issuedTokenUUID := ""
-	s.mockRegistry.EXPECT().IssuesTokens().Return(false)
+	s.mockRegistry.EXPECT().ShouldIssueTokens().Return(false)
 
 	s.mockRegistry.EXPECT().RestrictedConfig(
 		gomock.Any(),
@@ -1024,7 +1024,7 @@ func (s *serviceSuite) assertGetRemoteBackendConfigWithNewSecretIDs(c *tc.C, new
 	token.EXPECT().Check().Return(nil)
 
 	issuedTokenUUID := ""
-	s.mockRegistry.EXPECT().IssuesTokens().Return(false)
+	s.mockRegistry.EXPECT().ShouldIssueTokens().Return(false)
 
 	s.mockRegistry.EXPECT().RestrictedConfig(
 		gomock.Any(),
@@ -1155,7 +1155,7 @@ func (s *serviceSuite) TestGetLocalBackendConfigNonLeaderUnit(c *tc.C) {
 	token.EXPECT().Check().Return(leadership.NewNotLeaderError("", ""))
 
 	issuedTokenUUID := ""
-	s.mockRegistry.EXPECT().IssuesTokens().Return(false)
+	s.mockRegistry.EXPECT().ShouldIssueTokens().Return(false)
 
 	s.mockRegistry.EXPECT().RestrictedConfig(
 		gomock.Any(),
@@ -1287,7 +1287,7 @@ func (s *serviceSuite) TestGetDrainBackendConfig(c *tc.C) {
 	token.EXPECT().Check().Return(leadership.NewNotLeaderError("", ""))
 
 	issuedTokenUUID := ""
-	s.mockRegistry.EXPECT().IssuesTokens().Return(false)
+	s.mockRegistry.EXPECT().ShouldIssueTokens().Return(false)
 
 	s.mockRegistry.EXPECT().RestrictedConfig(
 		gomock.Any(),
@@ -1426,7 +1426,7 @@ func (s *serviceSuite) TestGetRemoteBackendConfigOwnedSecretsNotInReadRevisions(
 	token.EXPECT().Check().Return(leadership.NewNotLeaderError("", ""))
 
 	issuedTokenUUID := ""
-	s.mockRegistry.EXPECT().IssuesTokens().Return(false)
+	s.mockRegistry.EXPECT().ShouldIssueTokens().Return(false)
 
 	s.mockRegistry.EXPECT().RestrictedConfig(
 		gomock.Any(),
@@ -1554,7 +1554,7 @@ func (s *serviceSuite) TestGetRemoteBackendConfigLeaderUnitOwnedSecretsNotInRead
 	token.EXPECT().Check().Return(nil)
 
 	issuedTokenUUID := ""
-	s.mockRegistry.EXPECT().IssuesTokens().Return(false)
+	s.mockRegistry.EXPECT().ShouldIssueTokens().Return(false)
 
 	s.mockRegistry.EXPECT().RestrictedConfig(
 		gomock.Any(),
