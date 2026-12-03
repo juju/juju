@@ -2617,10 +2617,10 @@ WHERE  a.uuid = $entityUUID.uuid;
 		return application.ApplicationInfo{}, errors.Errorf("querying application %q info: %w", appUUID, err)
 	}
 
-	info := application.ApplicationInfo{
-		Name:            row.Name,
-		RevisionPresent: row.Revision >= 0,
-		Revision:        row.Revision,
+	info := application.ApplicationInfo{Name: row.Name}
+	if row.Revision >= 0 {
+		revision := row.Revision
+		info.Revision = &revision
 	}
 	if row.ChannelRisk.Valid {
 		info.Channel = fmt.Sprintf("%s/%s", row.ChannelTrack.String, row.ChannelRisk.String)

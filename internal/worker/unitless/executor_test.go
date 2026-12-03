@@ -160,13 +160,13 @@ def on_config_changed(event):
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
+	revision := 42
 	intents, err := executor.Handle(c.Context(), domainunitless.Event{
 		Name: "config_changed",
 	}, scriptlet.ApplicationInfo{
-		Name:            "app",
-		Revision:        42,
-		RevisionPresent: true,
-		Channel:         "/stable",
+		Name:     "app",
+		Revision: &revision,
+		Channel:  "/stable",
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(intents, tc.DeepEquals, []scriptlet.Intent{{
