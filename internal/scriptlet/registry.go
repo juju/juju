@@ -54,12 +54,12 @@ func (er *EnvRegistry) AddEvent(name string) {
 		panic("internal error: environment frozen")
 	}
 
-	if _, ok := er.events[name]; ok {
-		panic(fmt.Sprintf("internal error: event '%s' added twice", name))
-	}
-
 	if er.events == nil {
 		er.events = make(map[string]struct{})
+	}
+
+	if _, ok := er.events[name]; ok {
+		panic(fmt.Sprintf("internal error: event '%s' added twice", name))
 	}
 	er.events[name] = struct{}{}
 }
