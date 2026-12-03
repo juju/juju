@@ -183,7 +183,8 @@ type CascadedApplicationLives struct {
 	UnitUUIDs []string
 
 	// RelationUUIDs identify relations that this application was participating
-	// in that advanced to dying along with it.
+	// in that advanced to dying along with it. Peer relations are excluded:
+	// they are deleted with the application.
 	RelationUUIDs []string
 }
 

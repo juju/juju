@@ -31,6 +31,8 @@ type ApplicationState interface {
 	// cascading. The affected unit UUIDs are returned. If the units are also
 	// the last ones on their machines, it will cascade and the machines are
 	// also set to dying. The affected machine UUIDs are returned.
+	// The application's relations are set to dying too, but peer relations
+	// are not returned, as they are deleted by DeleteApplication.
 	EnsureApplicationNotAliveCascade(
 		ctx context.Context, appUUID string, destroyStorage bool,
 	) (internal.CascadedApplicationLives, error)
@@ -43,14 +45,16 @@ type ApplicationState interface {
 	// UUID.
 	GetApplicationLife(ctx context.Context, appUUID string) (life.Life, error)
 
-	// DeleteApplication removes a application from the database completely.
+	// DeleteApplication removes a application from the database completely,
+	// along with its dying peer relations.
 	DeleteApplication(ctx context.Context, appUUID string, force bool) error
 
 	// MarkApplicationAsDead marks the application with the input UUID as dead.
 	MarkApplicationAsDead(ctx context.Context, appUUID string) error
 
 	// GetApplicationUnitAndRelationCount returns the number of units and
-	// relations that still reference the application.
+	// relations that still reference the application. Dying peer relations
+	// are not counted, as they are deleted by DeleteApplication.
 	GetApplicationUnitAndRelationCount(ctx context.Context, appUUID string) (int, int, error)
 
 	// IsApplicationK8sResourcesManaged returns true if the provisioner has
