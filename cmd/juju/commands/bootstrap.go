@@ -762,11 +762,8 @@ func (c *bootstrapCommand) Run(ctx *cmd.Context) (resultErr error) {
 		return errors.NotSupportedf("controller-snap flags when bootstrapping a Kubernetes controller")
 	}
 
-	if bootstrapCfg.bootstrap.ControllerServiceType != "" ||
-		bootstrapCfg.bootstrap.ControllerExternalName != "" ||
-		len(bootstrapCfg.bootstrap.ControllerExternalIPs) > 0 {
-		return errors.Errorf("%q, %q and %q\nare only allowed for kubernetes controllers",
-			bootstrap.ControllerServiceType, bootstrap.ControllerExternalName, bootstrap.ControllerExternalIPs)
+	if err := validateControllerServiceArgs(isCAASController, bootstrapCfg.bootstrap); err != nil {
+		return err
 	}
 
 	if !isCAASController {
@@ -1817,6 +1814,24 @@ func (c *bootstrapCommand) runInteractive(ctx *cmd.Context) error {
 	c.setControllerName(name)
 	if err != nil {
 		return errors.Trace(err)
+	}
+	return nil
+}
+
+// validateControllerServiceArgs rejects the Kubernetes-only controller
+// service configuration on non-Kubernetes controllers. The service type,
+// external name and external IPs describe how the controller service is
+// exposed on a Kubernetes cluster; they have no meaning for IAAS
+// controllers.
+func validateControllerServiceArgs(isCAASController bool, cfg bootstrap.Config) error {
+	if isCAASController {
+		return nil
+	}
+	if cfg.ControllerServiceType != "" ||
+		cfg.ControllerExternalName != "" ||
+		len(cfg.ControllerExternalIPs) > 0 {
+		return errors.Errorf("%q, %q and %q\nare only allowed for kubernetes controllers",
+			bootstrap.ControllerServiceType, bootstrap.ControllerExternalName, bootstrap.ControllerExternalIPs)
 	}
 	return nil
 }

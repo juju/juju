@@ -17,15 +17,19 @@ juju recover [options] <backup-file> <assertion-file>
 
 ## Details
 Controller recovery uses a backup archive and its unsigned SHA-256 assertion
-to restore a controller on a replacement machine. The client must be able to
-resolve the cloud named in the archive. On a new workstation, add the cloud
-with 'juju add-cloud --client' if it is not already available.
+to restore a controller on a replacement machine or Kubernetes namespace.
+The client must be able to resolve the cloud named in the archive. On a new
+workstation, add the cloud with 'juju add-cloud --client', or a Kubernetes
+cloud with 'juju add-k8s --client', if it is not already available.
 
-This version validates the archive and installs and starts a replacement
-controller agent only. It leaves the instance for inspection and exits with an
-error reporting its ID.
-Database import and controller initialisation are not available, and the
-controller is not registered.
+On a machine cloud, recovery uploads and verifies the archive on the replacement
+machine, then initialises its Dqlite database with the controller-node row.
+On Kubernetes, recovery uploads and verifies the archive inside the replacement
+controller pod and initialises its database the same way.
+
+Neither path imports archived state or registers the controller. The command
+leaves the replacement in place for inspection and exits with an error that
+identifies the instance or namespace.
 
 The recovering client's Juju SSH public keys are installed on the replacement
 machine so it can be inspected over SSH while recovery is pending. They grant

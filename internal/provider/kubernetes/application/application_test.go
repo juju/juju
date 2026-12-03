@@ -3856,7 +3856,7 @@ func (s *applicationSuite) TestLimits(c *tc.C) {
 }
 
 func (s *applicationSuite) TestEnsureUpdatedConstraints(c *tc.C) {
-	for _, agentVersion := range []string{"3.6.8", "4.0.12"} {
+	for _, agentVersion := range []string{"3.6.8", "4.0.17"} {
 		c.Run(agentVersion, func(t *stdtesting.T) {
 			c := &tc.C{T: t}
 

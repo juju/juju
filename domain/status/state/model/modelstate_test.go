@@ -751,7 +751,7 @@ func (s *modelStateSuite) TestGetUnitAgentStatusPresent(c *tc.C) {
 	err := s.state.SetUnitAgentStatus(c.Context(), unitUUID, status)
 	c.Assert(err, tc.ErrorIsNil)
 
-	err = s.state.SetUnitPresence(c.Context(), coreunit.Name("foo/0"))
+	err = s.state.SetUnitPresence(c.Context(), coreunit.Name("foo/0"), "token")
 	c.Assert(err, tc.ErrorIsNil)
 
 	gotStatus, err := s.state.GetUnitAgentStatus(c.Context(), unitUUID)
@@ -783,7 +783,7 @@ func (s *modelStateSuite) TestGetMachineAgentStatusPresent(c *tc.C) {
 	err := s.state.SetMachineStatus(c.Context(), "0", status)
 	c.Assert(err, tc.ErrorIsNil)
 
-	err = s.state.SetMachinePresence(c.Context(), coremachine.Name("0"))
+	err = s.state.SetMachinePresence(c.Context(), coremachine.Name("0"), "token")
 	c.Assert(err, tc.ErrorIsNil)
 
 	gotStatus, err := s.state.GetMachineStatus(c.Context(), "0")
@@ -802,6 +802,38 @@ func (s *modelStateSuite) TestGetMachineAgentStatusPresent(c *tc.C) {
 	assertStatusInfoEqual(c, gotStatus.StatusInfo, status)
 }
 
+// TestDeleteMachinePresenceWithToken covers a machine agent that logs in
+// again before its previous connection is closed. The old connection leaving
+// must not remove the presence recorded by the new one, but the new one
+// leaving must.
+func (s *modelStateSuite) TestDeleteMachinePresenceWithToken(c *tc.C) {
+	s.createIAASApplicationWithNUnits(c, "foo", 1)
+
+	err := s.state.SetMachinePresence(c.Context(), coremachine.Name("0"), "old-token")
+	c.Assert(err, tc.ErrorIsNil)
+	err = s.state.SetMachinePresence(c.Context(), coremachine.Name("0"), "new-token")
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = s.state.DeleteMachinePresenceWithToken(c.Context(), coremachine.Name("0"), "old-token")
+	c.Assert(err, tc.ErrorIsNil)
+
+	gotStatus, err := s.state.GetMachineStatus(c.Context(), "0")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(gotStatus.Present, tc.IsTrue)
+
+	err = s.state.DeleteMachinePresenceWithToken(c.Context(), coremachine.Name("0"), "new-token")
+	c.Assert(err, tc.ErrorIsNil)
+
+	gotStatus, err = s.state.GetMachineStatus(c.Context(), "0")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(gotStatus.Present, tc.IsFalse)
+}
+
+func (s *modelStateSuite) TestDeleteMachinePresenceWithTokenNotFound(c *tc.C) {
+	err := s.state.DeleteMachinePresenceWithToken(c.Context(), coremachine.Name("666"), "token")
+	c.Assert(err, tc.ErrorIsNil)
+}
+
 func (s *modelStateSuite) TestGetMachineAgentStatusPresentViaChildMachine(c *tc.C) {
 	_, parentName, _, childName := s.createContainerMachine(c)
 
@@ -815,7 +847,7 @@ func (s *modelStateSuite) TestGetMachineAgentStatusPresentViaChildMachine(c *tc.
 	err := s.state.SetMachineStatus(c.Context(), parentName.String(), status)
 	c.Assert(err, tc.ErrorIsNil)
 
-	err = s.state.SetMachinePresence(c.Context(), childName)
+	err = s.state.SetMachinePresence(c.Context(), childName, "token")
 	c.Assert(err, tc.ErrorIsNil)
 
 	gotStatus, err := s.state.GetMachineStatus(c.Context(), parentName.String())
@@ -929,7 +961,7 @@ func (s *modelStateSuite) TestSetWorkloadStatusPresent(c *tc.C) {
 	err := s.state.SetUnitWorkloadStatus(c.Context(), unitUUID, sts)
 	c.Assert(err, tc.ErrorIsNil)
 
-	err = s.state.SetUnitPresence(c.Context(), coreunit.Name("foo/0"))
+	err = s.state.SetUnitPresence(c.Context(), coreunit.Name("foo/0"), "token")
 	c.Assert(err, tc.ErrorIsNil)
 
 	gotStatus, err := s.state.GetUnitWorkloadStatus(c.Context(), unitUUID)
@@ -1103,7 +1135,7 @@ func (s *modelStateSuite) TestGetUnitWorkloadStatusesForApplicationMultipleUnits
 	}
 	err = s.state.SetUnitWorkloadStatus(c.Context(), unitUUID2, status2)
 	c.Assert(err, tc.ErrorIsNil)
-	err = s.state.SetUnitPresence(c.Context(), coreunit.Name("foo/1"))
+	err = s.state.SetUnitPresence(c.Context(), coreunit.Name("foo/1"), "token")
 	c.Assert(err, tc.ErrorIsNil)
 
 	results, err := s.state.GetUnitWorkloadStatusesForApplication(c.Context(), appId)
@@ -1334,7 +1366,7 @@ func (s *modelStateSuite) TestGetAllFullUnitStatuses(c *tc.C) {
 	err = s.state.SetUnitAgentStatus(c.Context(), u1UUID, u1Agent)
 	c.Assert(err, tc.ErrorIsNil)
 
-	err = s.state.SetUnitPresence(c.Context(), "foo/0")
+	err = s.state.SetUnitPresence(c.Context(), "foo/0", "token")
 	c.Assert(err, tc.ErrorIsNil)
 
 	u2Workload := status.StatusInfo[status.WorkloadStatusType]{
@@ -1355,7 +1387,7 @@ func (s *modelStateSuite) TestGetAllFullUnitStatuses(c *tc.C) {
 	err = s.state.SetUnitAgentStatus(c.Context(), u2UUID, u2Agent)
 	c.Assert(err, tc.ErrorIsNil)
 
-	err = s.state.SetUnitPresence(c.Context(), "foo/1")
+	err = s.state.SetUnitPresence(c.Context(), "foo/1", "token")
 	c.Assert(err, tc.ErrorIsNil)
 	err = s.state.DeleteUnitPresence(c.Context(), "foo/1")
 	c.Assert(err, tc.ErrorIsNil)
@@ -1506,7 +1538,7 @@ func (s *modelStateSuite) TestGetAllApplicationStatuses(c *tc.C) {
 func (s *modelStateSuite) TestSetUnitPresence(c *tc.C) {
 	s.createIAASApplicationWithNUnits(c, "foo", 2)
 
-	err := s.state.SetUnitPresence(c.Context(), "foo/0")
+	err := s.state.SetUnitPresence(c.Context(), "foo/0", "token")
 	c.Assert(err, tc.ErrorIsNil)
 
 	var lastSeen time.Time
@@ -1527,7 +1559,7 @@ WHERE  u.name = ?`, "foo/0").Scan(&lastSeen); err != nil {
 }
 
 func (s *modelStateSuite) TestSetUnitPresenceNotFound(c *tc.C) {
-	err := s.state.SetUnitPresence(c.Context(), "foo/665")
+	err := s.state.SetUnitPresence(c.Context(), "foo/665", "token")
 	c.Assert(err, tc.ErrorIs, applicationerrors.UnitNotFound)
 }
 
@@ -1539,7 +1571,7 @@ func (s *modelStateSuite) TestDeleteUnitPresenceNotFound(c *tc.C) {
 func (s *modelStateSuite) TestDeleteUnitPresence(c *tc.C) {
 	s.createIAASApplicationWithNUnits(c, "foo", 2)
 
-	err := s.state.SetUnitPresence(c.Context(), "foo/0")
+	err := s.state.SetUnitPresence(c.Context(), "foo/0", "token")
 	c.Assert(err, tc.ErrorIsNil)
 
 	var lastSeen time.Time
@@ -1574,6 +1606,63 @@ WHERE  u.name = ?`, "foo/0").Scan(&count); err != nil {
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
+}
+
+func (s *modelStateSuite) TestDeleteUnitPresenceWithToken(c *tc.C) {
+	s.createIAASApplicationWithNUnits(c, "foo", 1)
+
+	err := s.state.SetUnitPresence(c.Context(), "foo/0", "token")
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = s.state.DeleteUnitPresenceWithToken(c.Context(), "foo/0", "token")
+	c.Assert(err, tc.ErrorIsNil)
+
+	c.Check(s.countUnitPresence(c, "foo/0"), tc.Equals, 0)
+}
+
+// TestDeleteUnitPresenceWithTokenKeepsNewerPresence covers an agent that logs
+// in again before its previous connection is closed. The old connection
+// leaving must not remove the presence recorded by the new one.
+func (s *modelStateSuite) TestDeleteUnitPresenceWithTokenKeepsNewerPresence(c *tc.C) {
+	s.createIAASApplicationWithNUnits(c, "foo", 1)
+
+	err := s.state.SetUnitPresence(c.Context(), "foo/0", "old-token")
+	c.Assert(err, tc.ErrorIsNil)
+	err = s.state.SetUnitPresence(c.Context(), "foo/0", "new-token")
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = s.state.DeleteUnitPresenceWithToken(c.Context(), "foo/0", "old-token")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(s.countUnitPresence(c, "foo/0"), tc.Equals, 1)
+
+	err = s.state.DeleteUnitPresenceWithToken(c.Context(), "foo/0", "new-token")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(s.countUnitPresence(c, "foo/0"), tc.Equals, 0)
+}
+
+func (s *modelStateSuite) TestDeleteUnitPresenceWithTokenNoPresence(c *tc.C) {
+	s.createIAASApplicationWithNUnits(c, "foo", 1)
+
+	err := s.state.DeleteUnitPresenceWithToken(c.Context(), "foo/0", "token")
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *modelStateSuite) TestDeleteUnitPresenceWithTokenNotFound(c *tc.C) {
+	err := s.state.DeleteUnitPresenceWithToken(c.Context(), "foo/665", "token")
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *modelStateSuite) countUnitPresence(c *tc.C, name coreunit.Name) int {
+	var count int
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `
+SELECT COUNT(*)
+FROM   unit_agent_presence AS uap
+JOIN   unit AS u ON u.uuid = uap.unit_uuid
+WHERE  u.name = ?`, name).Scan(&count)
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	return count
 }
 
 func (s *modelStateSuite) TestGetApplicationAndUnitStatusesNoApplications(c *tc.C) {
@@ -2517,7 +2606,7 @@ func (s *modelStateSuite) TestGetMachineFullStatuses(c *tc.C) {
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
-	err = s.state.SetMachinePresence(c.Context(), mName0)
+	err = s.state.SetMachinePresence(c.Context(), mName0, "token")
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Seed a reported agent version for the first machine.
@@ -2649,6 +2738,126 @@ func (s *modelStateSuite) TestGetMachineFullStatuses(c *tc.C) {
 				VirtType:         new("virtual-machine"),
 			},
 		},
+	})
+}
+
+// TestGetMachineFullStatusesPrefersDefaultRouteSource checks that, with two
+// cloud-local addresses of the same origin, the address on the default route
+// device is returned first even though the other address has a lower value.
+func (s *modelStateSuite) TestGetMachineFullStatusesPrefersDefaultRouteSource(c *tc.C) {
+	// Arrange
+	uuid, name := s.createMachine(c)
+	s.setTwoDeviceNetConfig(c, uuid, true)
+
+	// Act
+	statuses, err := s.state.GetMachineFullStatuses(c.Context())
+
+	// Assert
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(statuses, tc.HasLen, 1)
+	c.Check(statuses[name].DNSName, tc.Equals, "10.0.0.20")
+	c.Check(statuses[name].IPAddresses, tc.DeepEquals, []string{
+		"10.0.0.20", "10.0.0.10",
+	})
+}
+
+// TestGetMachineFullStatusesNoDefaultRouteSource checks that when no device
+// carries the default route, addresses retain value ordering.
+func (s *modelStateSuite) TestGetMachineFullStatusesNoDefaultRouteSource(c *tc.C) {
+	// Arrange
+	uuid, name := s.createMachine(c)
+	s.setTwoDeviceNetConfig(c, uuid, false)
+
+	// Act
+	statuses, err := s.state.GetMachineFullStatuses(c.Context())
+
+	// Assert
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(statuses, tc.HasLen, 1)
+	c.Check(statuses[name].DNSName, tc.Equals, "10.0.0.10")
+	c.Check(statuses[name].IPAddresses, tc.DeepEquals, []string{
+		"10.0.0.10", "10.0.0.20",
+	})
+}
+
+// An IPv4-only route change must not change IPv6 public-address selection in
+// unit, machine or status queries, even when those queries share a view.
+func (s *modelStateSuite) TestPublicAddressesIgnoreIPv4DefaultRouteForIPv6(c *tc.C) {
+	_, units := s.createIAASApplicationWithNUnits(c, "foo", 1)
+	var machineUUID coremachine.UUID
+	var machineName coremachine.Name
+	err := s.DB().QueryRowContext(c.Context(), `
+SELECT m.uuid, m.name
+FROM unit AS u
+JOIN machine AS m ON m.net_node_uuid = u.net_node_uuid
+WHERE u.uuid = ?`, units[0].String()).Scan(&machineUUID, &machineName)
+	c.Assert(err, tc.ErrorIsNil)
+	netService := networkservice.NewService(
+		networkstate.NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c)),
+		loggertesting.WrapCheckLog(c))
+	interfaces := []domainnetwork.NetInterface{
+		{
+			Name:        "eth0",
+			Type:        corenetwork.EthernetDevice,
+			MACAddress:  new("00:11:22:33:44:55"),
+			IsAutoStart: true,
+			IsEnabled:   true,
+			Addrs: []domainnetwork.NetAddr{
+				{
+					InterfaceName: "eth0",
+					AddressValue:  "10.1.0.10/24",
+					AddressType:   corenetwork.IPv4Address,
+					ConfigType:    corenetwork.ConfigStatic,
+					Origin:        corenetwork.OriginMachine,
+					Scope:         corenetwork.ScopeCloudLocal,
+				},
+				{
+					InterfaceName: "eth0",
+					AddressValue:  "2001:db8:2::20/64",
+					AddressType:   corenetwork.IPv6Address,
+					ConfigType:    corenetwork.ConfigStatic,
+					Origin:        corenetwork.OriginMachine,
+					Scope:         corenetwork.ScopePublic,
+				},
+			},
+		},
+		{
+			Name:        "eth1",
+			Type:        corenetwork.EthernetDevice,
+			MACAddress:  new("00:11:22:33:44:66"),
+			IsAutoStart: true,
+			IsEnabled:   true,
+			Addrs: []domainnetwork.NetAddr{{
+				InterfaceName: "eth1",
+				AddressValue:  "2001:db8:1::10/64",
+				AddressType:   corenetwork.IPv6Address,
+				ConfigType:    corenetwork.ConfigStatic,
+				Origin:        corenetwork.OriginMachine,
+				Scope:         corenetwork.ScopePublic,
+			}},
+		},
+	}
+	err = netService.SetMachineNetConfig(c.Context(), machineUUID, interfaces)
+	c.Assert(err, tc.ErrorIsNil)
+	before, err := netService.GetUnitPublicAddress(c.Context(), "foo/0")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(before.Value, tc.Equals, "2001:db8:1::10")
+
+	interfaces[0].IsDefaultGateway = true
+	interfaces[0].GatewayAddress = new("10.1.0.1")
+	err = netService.SetMachineNetConfig(c.Context(), machineUUID, interfaces)
+	c.Assert(err, tc.ErrorIsNil)
+	unitAddress, err := netService.GetUnitPublicAddress(c.Context(), "foo/0")
+	c.Assert(err, tc.ErrorIsNil)
+	machineAddress, err := netService.GetMachinePublicAddress(c.Context(), machineUUID)
+	c.Assert(err, tc.ErrorIsNil)
+	statuses, err := s.state.GetMachineFullStatuses(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unitAddress.Value, tc.Equals, before.Value)
+	c.Check(machineAddress.Value, tc.Equals, before.Value)
+	c.Check(statuses[machineName].DNSName, tc.Equals, before.Value)
+	c.Check(statuses[machineName].IPAddresses, tc.DeepEquals, []string{
+		"2001:db8:1::10", "2001:db8:2::20", "10.1.0.10",
 	})
 }
 
@@ -2944,6 +3153,54 @@ WHERE rst.name = ?
 	})
 	c.Assert(err, tc.ErrorIsNil, tc.Commentf("(Arrange) Failed to insert relation status %s, status %s, message %q",
 		relationUUID, status, message))
+}
+
+// setTwoDeviceNetConfig gives the machine two cloud-local addresses. The
+// higher-valued address on eth1 carries the default route if hasDefaultRoute
+// is true; otherwise, neither device carries it.
+func (s *modelStateSuite) setTwoDeviceNetConfig(
+	c *tc.C, machineUUID coremachine.UUID, hasDefaultRoute bool,
+) {
+	netService := networkservice.NewService(
+		networkstate.NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c)),
+		loggertesting.WrapCheckLog(c),
+	)
+
+	var gateway *string
+	if hasDefaultRoute {
+		gateway = new("10.0.0.1")
+	}
+	newInterface := func(
+		name, mac, address string, isDefaultGateway bool,
+	) domainnetwork.NetInterface {
+		iface := domainnetwork.NetInterface{
+			Name:        name,
+			Type:        corenetwork.EthernetDevice,
+			MACAddress:  new(mac),
+			IsAutoStart: true,
+			IsEnabled:   true,
+			Addrs: []domainnetwork.NetAddr{{
+				InterfaceName: name,
+				AddressValue:  address,
+				AddressType:   corenetwork.IPv4Address,
+				ConfigType:    corenetwork.ConfigDHCP,
+				Origin:        corenetwork.OriginMachine,
+				Scope:         corenetwork.ScopeCloudLocal,
+			}},
+		}
+		if isDefaultGateway {
+			iface.IsDefaultGateway = true
+			iface.GatewayAddress = gateway
+		}
+		return iface
+	}
+
+	err := netService.SetMachineNetConfig(c.Context(), machineUUID,
+		[]domainnetwork.NetInterface{
+			newInterface("eth0", "00:11:22:33:44:55", "10.0.0.10/24", false),
+			newInterface("eth1", "00:11:22:33:44:66", "10.0.0.20/24", hasDefaultRoute),
+		})
+	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *modelStateSuite) createMachine(c *tc.C) (coremachine.UUID, coremachine.Name) {

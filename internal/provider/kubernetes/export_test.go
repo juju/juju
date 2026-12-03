@@ -19,6 +19,7 @@ import (
 	"github.com/juju/juju/agent"
 	"github.com/juju/juju/caas"
 	jujucloud "github.com/juju/juju/cloud"
+	"github.com/juju/juju/core/watcher"
 	"github.com/juju/juju/environs"
 	"github.com/juju/juju/internal/cloudconfig/podcfg"
 	"github.com/juju/juju/internal/controllerruntimeconfig"
@@ -31,6 +32,7 @@ var (
 	GetLocalMicroK8sConfig  = getLocalMicroK8sConfig
 	AttemptMicroK8sCloud    = attemptMicroK8sCloud
 	EnsureMicroK8sSuitable  = ensureMicroK8sSuitable
+	WaitForRecoveryAgent    = waitForRecoveryAgent
 	NewK8sBroker            = newK8sBroker
 	ProcessSecretData       = processSecretData
 
@@ -61,10 +63,17 @@ type ControllerStackerForTest interface {
 	GetControllerNonce() string
 	GetStorageSize() resource.Quantity
 	GetControllerSvcSpec(string, *podcfg.BootstrapConfig) (*controllerServiceSpec, error)
+	CreateControllerService(context.Context) error
 	SetControllerAgentLokiConfig(string, *string, *bool, string)
 	BuildContainerSpecForController(*tc.C) *core.PodSpec
+	WaitForPod(context.Context, watcher.NotifyWatcher, string) error
 	UploadLocalControllerCharm(context.Context, string) error
 	UploadLocalControllerCharmWithRetry(context.Context, string) error
+	UploadRecoveryArchive(context.Context, string) error
+	UploadRecoveryArchiveWithRetry(context.Context, string) error
+	EnsureControllerConfigmapBootstrapParams(context.Context) error
+	EnsureControllerConfigmapAgentConf(context.Context) error
+	CreateControllerStatefulset(context.Context) error
 	ControllerExecClient() (k8sexec.Executor, error)
 	SetControllerExecClientFactory(func() (k8sexec.Executor, error))
 }
@@ -143,6 +152,10 @@ func (cs *controllerStack) GetControllerSvcSpec(cloudType string, cfg *podcfg.Bo
 	return cs.getControllerSvcSpec(cloudType, cfg)
 }
 
+func (cs *controllerStack) CreateControllerService(ctx context.Context) error {
+	return cs.createControllerService(ctx)
+}
+
 func (cs *controllerStack) SetControllerAgentLokiConfig(endpoint string, caCert *string, insecureSkipVerify *bool, orgID string) {
 	cs.agentConfig.SetLokiConfig(endpoint, caCert, insecureSkipVerify, orgID)
 }
@@ -153,6 +166,10 @@ func (cs *controllerStack) BuildContainerSpecForController(c *tc.C) *core.PodSpe
 	return spec
 }
 
+func (cs *controllerStack) WaitForPod(ctx context.Context, w watcher.NotifyWatcher, name string) error {
+	return cs.waitForPod(ctx, w, name)
+}
+
 func (cs *controllerStack) UploadLocalControllerCharm(ctx context.Context, podName string) error {
 	return cs.uploadLocalControllerCharm(ctx, podName)
 }
@@ -161,8 +178,28 @@ func (cs *controllerStack) UploadLocalControllerCharmWithRetry(ctx context.Conte
 	return cs.uploadLocalControllerCharmWithRetry(ctx, podName)
 }
 
+func (cs *controllerStack) UploadRecoveryArchive(ctx context.Context, podName string) error {
+	return cs.uploadRecoveryArchive(ctx, podName)
+}
+
+func (cs *controllerStack) UploadRecoveryArchiveWithRetry(ctx context.Context, podName string) error {
+	return cs.uploadRecoveryArchiveWithRetry(ctx, podName)
+}
+
+func (cs *controllerStack) EnsureControllerConfigmapBootstrapParams(ctx context.Context) error {
+	return cs.ensureControllerConfigmapBootstrapParams(ctx)
+}
+
+func (cs *controllerStack) EnsureControllerConfigmapAgentConf(ctx context.Context) error {
+	return cs.ensureControllerConfigmapAgentConf(ctx)
+}
+
+func (cs *controllerStack) CreateControllerStatefulset(ctx context.Context) error {
+	return cs.createControllerStatefulset(ctx)
+}
+
 func (cs *controllerStack) ControllerExecClient() (k8sexec.Executor, error) {
-	return cs.controllerExecClient()
+	return cs.broker.controllerExecClient()
 }
 
 func (cs *controllerStack) SetControllerExecClientFactory(factory func() (k8sexec.Executor, error)) {
