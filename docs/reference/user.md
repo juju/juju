@@ -108,7 +108,7 @@ The {ref}`model access levels <model-access-levels>` apply to the named model; i
 (user-access-model-read)=
 #### `read`
 
-The user may view the {ref}`model's <model>` {ref}`status <status>` and {ref}`list visible users of the model <listing-users-with-model-access>`.
+The user may view the {ref}`model's <model>` {ref}`status <status>`. This level also meets the access requirement for requesting the {ref}`model user list <listing-users-with-model-access>`; the list applies separate rules to determine whose entries the caller can see.
 
 (user-access-model-write)=
 #### `write`

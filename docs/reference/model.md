@@ -32,9 +32,9 @@ The authenticated user who creates a model receives model admin. Only a controll
 See also: {ref}`Juju CLI | List users of a model <list-users-of-a-model>`
 ```
 
-The model user list reports enabled users with direct grants and their last recorded connections to that model. A model admin or controller superuser receives the roster. Other callers receive their own direct entry, so an external user with only {ref}`shared access on this model <shared-access-for-external-users>` has no direct entry to retrieve and does not appear in the roster.
+The model user list reports enabled users with direct grants and their last recorded connections to that model. After meeting the model read requirement, a model admin or controller superuser sees the full roster. Other callers can retrieve only their own direct entry. If a caller can request the list through {ref}`shared access <shared-access-for-external-users>` but has no direct entry and cannot see the full roster, the lookup reports that the user was not found on the model.
 
-**Who can do this:** A signed-in user with at least {ref}`model read access <user-access-model-read>` or {ref}`controller superuser access <user-access-controller-superuser>`.
+**Who can do this:** A signed-in user with at least {ref}`model read access <user-access-model-read>` on that model. {ref}`Controller superuser access <user-access-controller-superuser>` alone does not meet this requirement.
 
 (changing-model-access)=
 ### Changing model access
