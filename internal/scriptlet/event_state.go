@@ -13,12 +13,8 @@ type ApplicationInfo struct {
 	// Name is the deployed application name.
 	Name string
 
-	// RevisionPresent indicates whether a charm revision is recorded.
 	RevisionPresent bool
-
-	// Revision is the charm revision, only meaningful when
-	// RevisionPresent is true.
-	Revision int
+	Revision        int
 
 	// Channel is the followed "<track>/<risk>" channel. An empty value
 	// is exposed as None on the Starlark side.
@@ -27,11 +23,7 @@ type ApplicationInfo struct {
 
 // EventState is the state available to builtins while handling one event.
 type EventState struct {
-	// IntentCollector accumulates the intents declared while handling the
-	// event.
 	IntentCollector IntentCollector
-
-	// ApplicationInfo describes the deployed application.
 	ApplicationInfo ApplicationInfo
 }
 

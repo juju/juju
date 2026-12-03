@@ -127,8 +127,6 @@ func assertAppSafety(c *tc.C, safety starlark.SafetyFlags, configure func(*start
 				ft.Error(err)
 				return
 			}
-			// The result must stay alive so its allocations remain
-			// accounted for.
 			ft.KeepAlive(result)
 		}
 	})
