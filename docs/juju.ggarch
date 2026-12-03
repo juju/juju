@@ -388,6 +388,15 @@ model "Juju" {
       agent_foo  -> controller: call "fetch state, run relation hooks"
       agent_bar  -> controller: call "fetch state, run relation hooks"
     }
+    behaviour "download a charmhub archive" {
+      controller -> charmhub: call "resolve the charm"
+      charmhub -> controller: return "revision and metadata"
+      controller -> controller: self "record the revision"
+      controller -> controller: self "select it for the application"
+      controller -> charmhub: call "fetch the archive"
+      charmhub -> controller: return "charm archive"
+      controller -> controller: self "mark the archive available"
+    }
   }
 
   style {
@@ -634,4 +643,22 @@ diagram "Secret backend selection" from "Juju" {
 
 sequence "Moving a secret revision" from "Juju" {
   select { behaviour: "move revision" }
+}
+
+diagram "Charm on a unit" from "Juju" {
+  select {
+    nodes: unit_agent charm workload
+    edges: type control
+  }
+  emphasize { focus [charm] }
+  positions {
+    unit_agent left-of charm gap: 65
+    unit_agent align-middle charm
+    workload right-of charm gap: 65
+    workload align-middle charm
+  }
+}
+
+sequence "Downloading a Charmhub charm" from "Juju" {
+  select { behaviour: "download a charmhub archive" }
 }

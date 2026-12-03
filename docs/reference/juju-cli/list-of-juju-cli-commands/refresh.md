@@ -52,21 +52,12 @@ Where `bar` and `baz` are resources named in the metadata for the `foo` charm.
 
 ## Details
 
-When no options are set, the application's charm will be refreshed to the latest revision
-in its current channel. An explicit revision can be chosen with the --revision option.
+With no options, refresh a Charmhub charm to the latest revision in the
+application's current channel. An explicit revision can be chosen with the --revision option.
 
-Refreshing a local packaged charm will require a path to be supplied to allow an
-updated copy of the charm.
-
-Deploying from a path is intended to suit the workflow of a charm author working
-on a single client machine; use of this deployment method from multiple clients
-is not supported and may lead to confusing behaviour. Each local packaged charm
-gets uploaded with the revision specified in the charm, if possible, otherwise
-it gets a unique revision (highest in state + 1).
-
-When deploying from a path, the `--path` option is used to specify the location
-of the packaged charm. Note that the charm must match what was originally used
-to deploy the charm as a superficial check that the updated charm is compatible.
+To refresh from a local archive, pass the path to the packaged .charm file
+with --path. The archive must declare the name of the current charm. To
+switch to a different charm, pass a Charmhub charm name with --switch.
 
 Resources may be uploaded at upgrade time by specifying the `--resource` option.
 The format is
@@ -123,25 +114,9 @@ Charm settings may be added or updated at upgrade time by specifying the
 
     juju refresh foo --config config.yaml
 
-If the new version of a charm does not explicitly support the application's base, the
-upgrade is disallowed unless the --force-base option is used. This option should be
-used with caution since using a charm on a machine running an unsupported base may
-cause unexpected behavior.
-
-The `--switch` option allows you to replace the charm with an entirely different one.
-The new charm's URL and revision are inferred as they would be when running a
-deploy command.
-
-Please note that `--switch` is dangerous, because juju only has limited
-information with which to determine compatibility; the operation will succeed,
-regardless of potential havoc, so long as the following conditions hold:
-
-- The new charm must declare all relations that the application is currently
-  participating in.
-- All config settings shared by the old and new charms must
-  have the same types.
-
-The new charm may add new relations and configuration settings.
+The --force-base option skips base compatibility checks. It cannot make an
+unavailable Charmhub release resolvable. A charm can still fail on an
+unsupported base.
 
 The new charm may also need to be granted access to trusted credentials.
 Use `--trust` to grant such access.
@@ -149,8 +124,7 @@ Or use `--trust=false` to revoke such access.
 
 `--switch` and `--path` are mutually exclusive.
 
-`--path` and `--revision` are mutually exclusive. The revision of the updated charm
-is determined by the contents of the charm at the specified path.
+`--path` and `--revision` are mutually exclusive.
 
 `--switch` and `--revision` are mutually exclusive.
 
@@ -163,3 +137,7 @@ cause unexpected behavior.
 On machines, charm upgrades happen at the same time on all units of an application.
 However, on Kubernetes, because Juju deploys applications as `StatefulSets`
 with rolling updates, charm upgrades happen sequentially, unit by unit.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/charm/

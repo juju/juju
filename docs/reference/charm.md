@@ -1,19 +1,69 @@
 ---
 myst:
   html_meta:
-    description: "Complete Juju charm reference: operators for deploying applications. Learn charm taxonomy, structure, lifecycle, and Charmhub integration."
+    description: "Juju charm reference: identify a charm by source, revision and channel, and understand how Juju registers, deploys, inspects, updates and removes charm revisions."
 ---
 
 (charm)=
 # Charm
 
 ```{ibnote}
-See also: {ref}`manage-charms`
+See also: {ref}`Juju CLI | Manage charms <manage-charms>`, {ref}`Terraform Provider for Juju | Manage charms <tfjuju:manage-charms>`
 ```
 
-In Juju, a **charm** is an operator -- software that wraps an {ref}`application <application>` and that contains all of the instructions necessary for deploying, configuring, scaling, integrating, etc., the application on any {ref}`Juju-supported cloud <list-of-supported-clouds>`.
+```{ggarch}
+:file: ../juju.ggarch
+:view: Charm on a unit
+:caption: A charm supplies the code Juju runs to manage an application. On this unit, the unit agent runs that code to operate a separately supplied workload.
+:alt: The unit agent runs the charm, which operates the workload. The charm and workload are shown as separate parts.
+```
 
-Charms are often published on [Charmhub](https://charmhub.io/).
+In Juju, a charm is a {ref}`package of code and metadata <charm-anatomy>` that Juju uses to {ref}`deploy <deploying-a-charm>` and operate an {ref}`application <application>`. The application runs as {ref}`units <unit>`, each with a {ref}`unit agent <unit-agent>` that runs the charm's code. That code can manage a separately supplied workload, such as a database service packaged as a container image.
+
+The charm code an application uses comes from its selected {ref}`charm revision <charm-revision>`. For a revision from [Charmhub](https://charmhub.io/), the application's tracked {ref}`channel <charm-channel>` tells Juju where to look for a replacement. When Juju selects a replacement, the application can report the new revision {ref}`before its units adopt it <changing-a-deployed-charm>`.
+
+(charm-anatomy)=
+## Charm anatomy
+
+A charm archive contains the code and metadata Juju uses to manage the application. The source of the workload software depends on the charm. For example, a {ref}`sidecar charm <sidecar-charm>` names an image resource for each workload container in its metadata. Juju uses those images to create the workload containers alongside the charm's own container.
+
+(charm-url)=
+### Charm URL
+
+A charm URL identifies the source, reference name and revision of a charm recorded in a {ref}`model <model>`. A URL can also carry the architecture. For example, `ch:amd64/postgresql-365` names Charmhub revision `365` of `postgresql` on `amd64`. A URL starting with `local:` names a locally uploaded charm in the model.
+
+(charm-revision)=
+### Charm revision
+
+A charm revision is the number assigned to a version of a charm. For a Charmhub charm, Charmhub assigns the revision when the author uploads it. For a local archive uploaded directly to a model, the {ref}`controller <controller>` assigns the next revision for that charm name in the model.
+
+The revision number identifies the charm package, not the version of the workload it operates. The controller assigns the local revision independently of any revision embedded in the archive.
+
+Charmhub publishes revisions by releasing them into a {ref}`channel <charm-channel>`.
+
+(charm-channel)=
+### Charm channel
+
+A charm channel groups Charmhub releases under a track and risk, with an optional branch: `<track>/<risk>[/<branch>]`. For example, `3/stable` is the stable risk of track `3`.
+
+The application's tracked channel and its selected revision are separate. A channel can receive another release without changing the revision the application uses.
+
+(charm-channel-track)=
+#### Track
+
+A track groups related releases of a charm, such as releases for a major version of the workload.
+
+(charm-channel-track-guardrail)=
+##### Track guardrail
+
+A charm author can ask Charmhub to set a track guardrail. When a charm has a guardrail, new track names must match its pattern.
+
+#### Risk
+
+The risk names, from most to least stable, are `stable`, `candidate`, `beta` and `edge`.
+
+#### Branch
+The `<branch>` is an optional subdivision of a channel for short-lived releases such as fixes or experiments. The full name of a branch includes its track and risk.
 
 (charm-taxonomy)=
 ## Charm taxonomy
@@ -194,46 +244,89 @@ Examples:
 - [Mediawiki](https://charmhub.io/mediawiki)
 - [Nrpe](https://charmhub.io/nrpe)
 
-(charm-anatomy)=
-## Charm anatomy
+(charm-archive-availability)=
+## Charm archive availability
 
-(charm-revision)=
-### Charm revision
-
-A **charm revision** is a number that uniquely identifies the version of the charm that a charm author has uploaded to Charmhub.
-
-```{caution}
-The revision increases with every new version of the charm being uploaded to Charmhub. This can lead to situations of mismatch between the semantic version of a charm and its revision number. That is, whether the changes are for a semantically newer or older version, the revision number always goes up.
+```{ggarch}
+:file: ../juju.ggarch
+:view: Downloading a Charmhub charm
+:caption: Juju can record a Charmhub revision before its archive is ready. Here, the controller records the revision and its metadata. After an application selects the revision, the controller downloads the archive and marks it available in the model.
+:alt: Charmhub returns the revision and metadata to the controller. The controller records them, then fetches the archive after selection and marks it available.
 ```
 
-A revision only becomes available for consumption once it's been released into a {ref}`channel <charm-channel>`. At that point, charm users will be able to see the revision at `charmhub.io/<charm/channel>` or access it via `juju info <charm>` or `juju deploy <charm> --channel`. And to inspect a specific revision of a charm, use the `--revision` flag. The syntax is `juju info <charm> --revision <revision>`.
+Juju can read the stored metadata of a Charmhub revision while its archive is still pending. When an application selects a pending revision, Juju fetches its archive in the background. The revision is available for use after that download succeeds and Juju stores the archive.
 
-An API client with at least {ref}`model read access <user-access-model-read>` can retrieve an installed revision's metadata with `Charms.CharmInfo` and the exact charm URL. This includes its declared {ref}`storage names <storage-names-and-instance-ids>`, even if no instances have been created.
+(registering-a-charm)=
+## Registering a charm in a model
 
-(charm-channel)=
-### Charm channel
+A client can register a charm in the model without creating an application. Uploading a local charm stores the archive, {ref}`assigns a revision <charm-revision>`, and returns its local charm URL.
 
-A **charm channel** is a charm release identifier built on the pattern `<track>/<risk>/<branch>` (e.g., `juju deploy kafka --channel 3/stable`).
+A client can also register a Charmhub charm. The request names a base, and Juju returns the resolved origin after recording the revision's metadata. A registered revision can still be {ref}`waiting for its archive <charm-archive-availability>`.
 
-(charm-channel-track)=
-#### Track
+**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`, or a {ref}`controller superuser <user-access-controller-superuser>`.
 
-A `<track>` is a way to collect multiple supported releases of your charm under the same name.
-When deploying a charm, specifying a track is optional; if none is specified, the default option is the `latest`.
-To ensure consistency between tracks of the same charm, tracks must comply with a guardrail.
+(deploying-a-charm)=
+## Deploying a charm
 
-(charm-channel-track-guardrail)=
-##### Track guardrail
+```{ibnote}
+See also: {ref}`Juju CLI | Deploy a charm <deploy-a-charm>`, {ref}`Terraform Provider for Juju | Deploy a Charmhub charm <tfjuju:deploy-a-charm>`
+```
 
-A **track guardrail** is a regex generated by a Charmhub admin at the request of a charm author whose purpose is to ensure that any new track of the charm complies with the specific pattern selected by the charm author for the charm, usually in conformity with the pattern established by the upstream workload (e.g., no numbers, cf, e.g., [OpenStack](https://docs.openstack.org/charm-guide/latest/project/charm-delivery.html); numbers in the major.minor format; just integers; etc.)
+Deploying a charm creates an {ref}`application <application>` with a selected charm revision. For a local charm, the selection can use the URL returned by an upload or the URL of a revision already recorded in the target model.
 
-#### Risk
-The `<risk>` refers to one of the following risk levels:
-- **stable**: (default) This is the latest, tested, working stable version of the charm.
-- **candidate**: A release candidate. There is high confidence this will work fine, but there may be minor bugs.
-- **beta**: A beta testing milestone release.
-- **edge**: The very latest version - expect bugs!
+For a Charmhub charm, Juju resolves the name for the requested channel, {ref}`base <machine-base>` and architecture. The request can name a specific revision. If the request omits the channel, Juju asks for `stable`; the track can come from Charmhub's resolution. Juju records the application's tracked channel separately from its selected revision. The selected revision's archive can still be {ref}`pending <charm-archive-availability>`.
 
-#### Branch
-Finally, the `<branch>` is an optional finer subdivision of a channel for a published charm that allows for the creation of short-lived sequences of charms (guaranteed for only 30 days without modification) that can be pushed on demand by charm authors to help with fixes or temporary experimentation. Note that, if you use `--channel` to specify a branch (e.g., during `juju deploy` or `juju refresh`), you must specify a track and a risk level as well.
+Juju refuses direct deployment of its controller charm. It also refuses a charm that requires a newer Juju version than the controller's. If the charm's declared feature requirements aren't met, a client can request an override for the unsupported features.
 
+For deployment from Charmhub, Juju refuses a charm that declares workload containers on a machine model unless the client requests an override for the mismatch. The override does not make workload containers run there. On a Kubernetes model, a principal charm that declares no containers produces a warning rather than a refusal for that reason.
+
+**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`.
+
+(listing-recorded-charms)=
+## Listing recorded charms
+
+The charm list returns recorded URLs in the model, including records that are not assigned to an application. A client can filter the list by exact charm reference names. An unmatched name adds no URLs to the result.
+
+**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>`.
+
+(inspecting-a-deployed-charm)=
+## Inspecting a deployed charm
+
+```{ibnote}
+See also: {ref}`Juju CLI | Inspect a deployed charm <inspect-a-deployed-charm>`
+```
+
+Model status shows an application's name and the charm it uses. Status can also include a candidate Charmhub revision. Juju matches the charm's name and architecture to a pending revision that no application has selected. The candidate need not be newer or be in the application's tracked channel.
+
+An API client can retrieve an application's selected charm URL and origin by application name. To inspect a known revision instead, the client can query `Charms.CharmInfo` with its exact {ref}`charm URL <charm-url>`. The result includes the revision's metadata, such as its declared {ref}`storage names <storage-names-and-instance-ids>`, before any storage instances exist. Juju reports a missing application or revision as not found.
+
+**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>`.
+
+(changing-a-deployed-charm)=
+## Updating a deployed charm
+
+```{ibnote}
+See also: {ref}`Juju CLI | Update a charm <update-a-charm>`, {ref}`Terraform Provider for Juju | Update a charm <tfjuju:update-a-charm>`
+```
+
+Changing the charm selects a replacement for the existing application. When the current and requested {ref}`bases <machine-base>` are known, the controller rejects an incompatible base change unless the client asks it to override that check. The override does not skip the checks for relations or storage:
+
+- The replacement must keep the endpoints used by existing {ref}`relations <relation>`, with the same role and interface. An endpoint cannot narrow its scope from global to container or impose a positive limit below the number of existing relations on that endpoint.
+- On Kubernetes, the replacement must keep the charm's storage definitions unchanged. On machines, Juju checks changes to the replacement's storage definitions against the existing ones before reconciling the application's {ref}`storage directives <storage-directive>`.
+
+Juju retains stored application configuration values that the replacement charm accepts. An option with the same name can drop its old value if the new definition does not accept that value.
+
+A successful change records the application's selected charm. The application can show the new revision while some units still use the previous one. When controller status reports such a unit, its own charm URL identifies the revision it uses.
+
+**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`.
+
+(removing-unused-charm-revisions)=
+## Removing unused charm revisions
+
+```{ibnote}
+See also: {ref}`Juju CLI | Remove a charm or bundle <remove-a-charm-bundle>`
+```
+
+Juju attempts to remove unused charm records when an application is removed or when an application and its units move off a previous revision. An application or unit that still refers to the revision keeps its record in the model. Scheduled cleanup also waits for references to the charm's resources to clear. An old {ref}`charm URL <listing-recorded-charms>` can therefore remain in the model after an application is removed or updated.
+
+This cleanup affects the record in the model. The release published on Charmhub is unchanged.

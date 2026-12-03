@@ -70,12 +70,11 @@ See more: {ref}`command-juju-download`
 (deploy-a-charm)=
 ## Deploy a charm / bundle
 
-To deploy a charm / bundle from [Charmhub](https://charmhub.io/) / your local filesystem, use the `deploy` command followed by the name of the charm / bundle / the path to the local `<charm>.charm` / `<bundle>.yaml` file:
-
-
-``` text
-juju deploy <charm | charm bundle> | <path to the local charm or bundle>
+```{ibnote}
+See also: {ref}`Deploying a charm <deploying-a-charm>`
 ```
+
+To deploy a charm with `juju deploy`, choose the example below for a Charmhub charm, a packaged local `.charm` archive, or a revision already recorded in the model. For a bundle, use its Charmhub name or the path to its `.yaml` file.
 
 The command also allows you to add another argument to specify a custom name (alias) for your deployed application(s). You can also take advantage of the rich set of flags to specify a charm channel or revision, a resource and resource revision, a machine base, a machine constraint (e.g., availability zone), the number of application units you want (clusterised), a space binding, a placement directive (e.g., to deploy to a LXD container), a specific storage instance, a specific machine, etc., and even to trust the application with the current credential -- in case the application requires access to the backing cloud in order to fulfil its purpose (e.g., storage-related tasks).
 
@@ -109,6 +108,20 @@ juju deploy kubeflow
 ```text
 juju deploy ./mini_ubuntu-20.04-amd64.charm
 ```
+````
+
+````{dropdown} Example: Reuse a local charm revision
+
+If Juju recorded the local charm in the target model as `local:amd64/postgresql-1`, pass that exact URL:
+
+```text
+juju deploy local:amd64/postgresql-1
+```
+
+```{ibnote}
+See more: {ref}`command-juju-deploy`
+```
+
 ````
 
 ````{dropdown} Example: Deploy a local charm with a resource
@@ -499,123 +512,121 @@ That's it. In your editor you can locally make any change you like to the tester
 ````
 `````
 
+(inspect-a-deployed-charm)=
+## Inspect a deployed charm
+
+```{ibnote}
+See also: {ref}`Inspecting a deployed charm <inspecting-a-deployed-charm>`
+```
+
+To identify the charm used by an application, pass the application name to `juju status`. For example, if you deployed the `postgresql` charm as `orders-db`:
+
+```text
+juju status orders-db
+```
+
+In the `App` table, read `Charm`, `Channel` and `Rev` on the `orders-db` row.
+
+For the application's base and revision details, request YAML:
+
+```text
+juju status orders-db --format=yaml
+```
+
+In the application entry, read `base` and, if present, the revision candidate in `can-upgrade-to`. During an update, a unit still on a different revision reports its charm URL in `upgrading-from`.
+
+```{ibnote}
+See more: {ref}`command-juju-status`
+```
+
 (update-a-charm)=
 ## Update a charm
 
-Updating a charm to the latest revision always involves the `refresh` command, but the exact way to use it differs a little bit depending on whether you are dealing with a Charmhub charm or rather a local charm.
-
-
-### Update a Charmhub charm
-
-```{important}
-Because of the way charm {ref}`channels <charm-channel>` work, 'updating' doesn't have to mean 'upgrading' -- you can switch to any charm revision, no matter if it's newer or older. The instructions below reflect this.
-
-However, as newer versions typically contain improvements, Juju will notify you if a new version exists: Juju polls Charmhub once a day to check for updates and, if an update is found, the poll will cause `juju status` to indicate that a newer charm version is available.
-```
-
-
-1. **If you don't know your current channel:** Run `status` and check the App > Channel column.
-
-1. **If you don't know which channel you want to update to / would like to find out all the available channels:** Run `info` followed by the charm name.
-
-1. Run `refresh` followed by the charm name and the desired new `channel`.
-
-````{dropdown} Example workflow
-
-```text
-# Find out the current channel (see App > Channel):
-$  juju status
-Model        Controller  Cloud/Region         Version  SLA          Timestamp
-welcome-lxd  lxd         localhost/localhost  4.0.15   unsupported  14:58:37+01:00
-
-App          Version        Status   Scale  Charm           Channel    Rev  Exposed  Message
-postgresql                  waiting    0/1  postgresql      14/stable  351  no       agent initialising
-
-Unit            Workload  Agent       Machine  Public address  Ports  Message
-postgresql/0*   waiting   allocating  2        10.122.219.3           agent initialising
-
-Machine  State    Address         Inst id        Base          AZ  Message
-2        started  10.122.219.3    juju-f25b73-2  ubuntu@22.04      Running
-
-# Find out all the available channels:
-$ juju info postgresql
-name: postgresql
-publisher: Canonical Data Platform
-summary: Charmed PostgreSQL VM operator
-description: |
-  Charm to operate the PostgreSQL database on machines.
-store-url: https://charmhub.io/postgresql
-charm-id: ChgcZB3RhaDOnhkAv9cgRg52LhjBbDt8
-supports: ubuntu@22.04
-tags: databases
-subordinate: false
-relations:
-  provides:
-    cos-agent: cos_agent
-    database: postgresql_client
-    db: pgsql
-    db-admin: pgsql
-  requires:
-    certificates: tls-certificates
-    s3-parameters: s3
-channels: |
-  14/stable:         351                            2024-01-03  (351)  29MB  amd64  ubuntu@22.04
-  14/candidate:      363                            2024-01-31  (363)  33MB  amd64  ubuntu@22.04
-  14/beta:           363                            2024-01-31  (363)  33MB  amd64  ubuntu@22.04
-  14/edge:           365                            2024-02-02  (365)  33MB  amd64  ubuntu@22.04
-  latest/stable:     initial-reactive-278-ge3f064a  2023-11-09  (345)  7MB   amd64  ubuntu@16.04, ubuntu@18.04, ubuntu@20.04, ubuntu@22.04
-  latest/candidate:  ↑
-  latest/beta:       ↑
-  latest/edge:       ↑
-
-# Update the charm to revision `365` by switching to the `14/edge` channel:
-$ juju refresh postgresql --channel 14/edge
-Added charm-hub charm "postgresql", revision 365 in channel 14/edge, to the model
-no change to endpoints in space "alpha": certificates, cos-agent, database, database-peers, db, db-admin, restart, s3-parameters, upgrade
-
-# Verify that the charm has been updated (see App > Channel):
-
-$ juju status
-Model        Controller  Cloud/Region         Version  SLA          Timestamp
-welcome-lxd  lxd         localhost/localhost  4.0.15   unsupported  15:05:16+01:00
-
-App          Version        Status  Scale  Charm           Channel  Rev  Exposed  Message
-postgresql   14.9           active      1  postgresql      14/edge  365  no
-
-Unit            Workload  Agent      Machine  Public address  Ports     Message
-postgresql/0*   active    executing  2        10.122.219.3    5432/tcp  (config-changed)
-
-Machine  State    Address         Inst id        Base          AZ  Message
-2        started  10.122.219.3    juju-f25b73-2  ubuntu@22.04      Running
-
-```
-
-
-````
-
 ```{ibnote}
-See more: {ref}`command-juju-status`, {ref}`command-juju-info`, {ref}`command-juju-refresh`
+See also: {ref}`Updating a deployed charm <changing-a-deployed-charm>`
 ```
 
-### Update a local charm
+First, {ref}`inspect the deployed charm <inspect-a-deployed-charm>` to find the application's charm name, revision and base. Before running a refresh, check that the replacement fits the base and the application's existing relations and storage. Choose the matching procedure below and pass the application name to `juju refresh`.
 
-To update a local charm, run the `refresh` command followed by the name of the charm and the local path to the charm:
+### Update within the current Charmhub channel
 
+To update to the latest revision in the current channel, refresh without a selector. For example, if you deployed `postgresql` as `orders-db`:
 
 ```text
-juju refresh juju-test --path ./path/to/juju-test
+juju refresh orders-db
 ```
-
-The command offers many other options, for example, the possibility to replace a charm completely with another charm by using the `--switch` option followed by a different path (a process known as 'crossgrading'). (Note: `--path` and `--switch` are mutually exclusive. Use `--switch` if you want to replace your existing charm with  a completely new charm.)
 
 ```{ibnote}
 See more: {ref}`command-juju-refresh`
 ```
 
-## Remove a charm / bundle
+### Change the tracked Charmhub channel
 
-As a charm / bundle is just the *means* by which (an) application(s) are deployed, there is no way to remove the *charm* / *bundle*. What you *can* do, however, is remove the *application* / *model*.
+To choose a different channel, first check which releases Charmhub offers for the application's base. For example, if `orders-db` uses the `postgresql` charm on Ubuntu 22.04:
+
+```text
+juju info postgresql --base ubuntu@22.04
+```
 
 ```{ibnote}
-See more: {ref}`manage-applications`, {ref}`manage-models`
+See more: {ref}`command-juju-info`
 ```
+
+If `14/edge` has the release you want, pass the full channel and the application name:
+
+```text
+juju refresh orders-db --channel 14/edge
+```
+
+```{ibnote}
+See more: {ref}`command-juju-refresh`
+```
+
+### Choose a specific Charmhub revision
+
+To select a specific revision of the current Charmhub charm, choose one available for the application's base. The revision can be lower than the installed one. For example, if revision `365` is available for `orders-db`:
+
+```text
+juju refresh orders-db --revision 365
+```
+
+```{ibnote}
+See more: {ref}`command-juju-refresh`
+```
+
+### Update from a local charm archive
+
+Choose a packaged `.charm` archive that declares the same charm name as the application's current charm. Pass the application name and the path to the archive:
+
+```text
+juju refresh orders-db --path ./postgresql.charm
+```
+
+```{ibnote}
+See more: {ref}`command-juju-refresh`
+```
+
+### Switch to a different Charmhub charm
+
+To replace the current charm with a different one, choose a compatible Charmhub charm and pass its name with `--switch`. For example, if the compatible charm's name is `replacement-charm`:
+
+```text
+juju refresh orders-db --switch replacement-charm
+```
+
+```{ibnote}
+See more: {ref}`command-juju-refresh`
+```
+
+### Verify the selected charm
+
+After the refresh, {ref}`inspect the deployed charm <inspect-a-deployed-charm>` again. Verify the application's selected revision and check which units still report the earlier revision.
+
+(remove-a-charm-bundle)=
+## Remove a charm / bundle
+
+```{ibnote}
+See also: {ref}`Removing unused charm revisions <removing-unused-charm-revisions>`
+```
+
+To stop using a charm, {ref}`remove the application that uses it <remove-an-application>`. For a bundle, remove each application deployed from that bundle. {ref}`Destroy the model <destroy-a-model>` only if you intend to remove everything in it.
