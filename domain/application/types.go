@@ -116,11 +116,8 @@ type ApplicationInfo struct {
 	// Name is the deployed name of the application.
 	Name string
 
-	// RevisionPresent indicates whether a charm revision is recorded.
-	RevisionPresent bool
-
 	// Revision is the revision of the application's charm.
-	Revision int
+	Revision *int
 
 	// Channel is the followed "<track>/<risk>" channel, empty if none.
 	Channel string

@@ -4002,8 +4002,8 @@ func (s *applicationStateSuite) TestGetApplicationInfo(c *tc.C) {
 	info, err := s.state.GetApplicationInfo(c.Context(), id)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(info.Name, tc.Equals, "foo")
-	c.Check(info.Revision, tc.Equals, 42)
-	c.Check(info.RevisionPresent, tc.IsTrue)
+	c.Assert(info.Revision, tc.NotNil)
+	c.Check(*info.Revision, tc.Equals, 42)
 	// The branch is not part of the "<track>/<risk>" channel.
 	c.Check(info.Channel, tc.Equals, "track/stable")
 }
@@ -4027,8 +4027,8 @@ func (s *applicationStateSuite) TestGetApplicationInfoNoChannel(c *tc.C) {
 	info, err := s.state.GetApplicationInfo(c.Context(), id)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(info.Name, tc.Equals, "foo")
-	c.Check(info.Revision, tc.Equals, 42)
-	c.Check(info.RevisionPresent, tc.IsTrue)
+	c.Assert(info.Revision, tc.NotNil)
+	c.Check(*info.Revision, tc.Equals, 42)
 	c.Check(info.Channel, tc.Equals, "")
 }
 
@@ -4044,8 +4044,8 @@ func (s *applicationStateSuite) TestGetApplicationInfoRiskOnlyChannel(c *tc.C) {
 	info, err := s.state.GetApplicationInfo(c.Context(), id)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(info.Name, tc.Equals, "foo")
-	c.Check(info.Revision, tc.Equals, 42)
-	c.Check(info.RevisionPresent, tc.IsTrue)
+	c.Assert(info.Revision, tc.NotNil)
+	c.Check(*info.Revision, tc.Equals, 42)
 	// A risk-only channel is formatted as "<track>/<risk>" with an
 	// empty track.
 	c.Check(info.Channel, tc.Equals, "/stable")
@@ -4066,8 +4066,7 @@ func (s *applicationStateSuite) TestGetApplicationInfoNoRevision(c *tc.C) {
 	info, err := s.state.GetApplicationInfo(c.Context(), id)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(info.Name, tc.Equals, "foo")
-	c.Check(info.Revision, tc.Equals, -1)
-	c.Check(info.RevisionPresent, tc.IsFalse)
+	c.Check(info.Revision, tc.IsNil)
 	c.Check(info.Channel, tc.Equals, "track/stable")
 }
 

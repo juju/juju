@@ -25,16 +25,16 @@ import (
 )
 
 type applicationRunnerConfig struct {
-	ApplicationUUID  coreapplication.UUID
-	ScriptletService ScriptletService
-	InfoService      ApplicationInfoService
-	StatusService    ApplicationStatusService
-	NewExecutor      ExecutorFactory
-	MaxAllocs        int64
-	MaxSteps         int64
-	MaxDuration      time.Duration
-	Clock            clock.Clock
-	Logger           logger.Logger
+	ApplicationUUID        coreapplication.UUID
+	ScriptletService       ScriptletService
+	ApplicationInfoService ApplicationInfoService
+	StatusService          ApplicationStatusService
+	NewExecutor            ExecutorFactory
+	MaxAllocs              int64
+	MaxSteps               int64
+	MaxDuration            time.Duration
+	Clock                  clock.Clock
+	Logger                 logger.Logger
 }
 
 type applicationRunner struct {
@@ -232,16 +232,15 @@ func (r *applicationRunner) handleEvent(ctx context.Context, eventName string) e
 		return internalerrors.Errorf("getting event snapshot: %w", err)
 	}
 
-	info, err := r.config.InfoService.GetApplicationInfo(ctx, r.config.ApplicationUUID)
+	info, err := r.config.ApplicationInfoService.GetApplicationInfo(ctx, r.config.ApplicationUUID)
 	if err != nil {
 		return internalerrors.Errorf("getting application info: %w", err)
 	}
 
 	intents, err := r.executor.Handle(ctx, event, scriptlet.ApplicationInfo{
-		Name:            info.Name,
-		RevisionPresent: info.RevisionPresent,
-		Revision:        info.Revision,
-		Channel:         info.Channel,
+		Name:     info.Name,
+		Revision: info.Revision,
+		Channel:  info.Channel,
 	})
 	if err != nil {
 		if errors.Is(err, context.Canceled) {

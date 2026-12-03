@@ -161,9 +161,9 @@ func (s *refreshSuite) TestScriptletCharmToNormal(c *tc.C) {
 func (s *refreshSuite) startWorker(c *tc.C) *scriptletWorker {
 	log := loggertesting.WrapCheckLog(c)
 	w, err := NewWorker(Config{
-		ScriptletService: s.scriptletService,
-		StatusService:    s.statusService,
-		InfoService:      s.infoService,
+		ScriptletService:       s.scriptletService,
+		StatusService:          s.statusService,
+		ApplicationInfoService: s.infoService,
 		NewExecutor: func(ctx context.Context, config ExecutorConfig) (Executor, error) {
 			select {
 			case s.executorConfigs <- config:

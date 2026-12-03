@@ -13,8 +13,7 @@ type ApplicationInfo struct {
 	// Name is the deployed application name.
 	Name string
 
-	RevisionPresent bool
-	Revision        int
+	Revision *int
 
 	// Channel is the followed "<track>/<risk>" channel. An empty value
 	// is exposed as None on the Starlark side.

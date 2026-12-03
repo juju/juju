@@ -50,8 +50,8 @@ var _ starlark.HasSafeAttrs = (*ApplicationInfoValue)(nil)
 // Value returns the Starlark value exposing the application.
 func (app ApplicationInfo) Value() *ApplicationInfoValue {
 	var revision starlark.Value = starlark.None
-	if app.RevisionPresent {
-		revision = starlark.MakeInt(app.Revision)
+	if app.Revision != nil {
+		revision = starlark.MakeInt(*app.Revision)
 	}
 	var channel starlark.Value = starlark.None
 	if app.Channel != "" {
@@ -65,20 +65,27 @@ func (app ApplicationInfo) Value() *ApplicationInfoValue {
 	}
 }
 
+// String returns the string representation of the value.
 func (info *ApplicationInfoValue) String() string {
 	return fmt.Sprintf("<application %s>", string(info.name))
 }
 
+// Type returns the Starlark-side type name of the value.
 func (info *ApplicationInfoValue) Type() string { return "ApplicationInfo" }
 
+// Freeze prevents further modification of the value.
 func (info *ApplicationInfoValue) Freeze() {}
 
+// Truth reports that the value is truthy.
 func (info *ApplicationInfoValue) Truth() starlark.Bool { return true }
 
+// Hash returns a hash of the value, used only by dictionaries.
 func (info *ApplicationInfoValue) Hash() (uint32, error) {
 	return 0, fmt.Errorf("unhashable type: %s", info.Type())
 }
 
+// SafeString safely writes the string representation to the given
+// builder.
 func (info *ApplicationInfoValue) SafeString(thread *starlark.Thread, sb starlark.StringBuilder) error {
 	const safety = starlark.MemSafe | starlark.CPUSafe | starlark.TimeSafe | starlark.IOSafe
 	if err := starlark.CheckSafety(thread, safety); err != nil {
@@ -88,14 +95,18 @@ func (info *ApplicationInfoValue) SafeString(thread *starlark.Thread, sb starlar
 	return err
 }
 
+// AttrNames returns the value's attribute names; callers must not
+// modify the result.
 func (info *ApplicationInfoValue) AttrNames() []string {
 	return info.attrNames
 }
 
+// Attr returns the value of the attribute read by a dot expression.
 func (info *ApplicationInfoValue) Attr(name string) (starlark.Value, error) {
 	return info.SafeAttr(nil, name)
 }
 
+// SafeAttr returns the attribute read by a dot expression.
 func (info *ApplicationInfoValue) SafeAttr(thread *starlark.Thread, name string) (starlark.Value, error) {
 	if thread != nil {
 		const safety = starlark.MemSafe | starlark.CPUSafe | starlark.TimeSafe | starlark.IOSafe

@@ -128,18 +128,18 @@ func (s *applicationServiceSuite) TestGetApplicationInfo(c *tc.C) {
 
 	id := tc.Must(c, coreapplication.NewUUID)
 
+	revision := 42
 	s.state.EXPECT().GetApplicationInfo(gomock.Any(), id).Return(application.ApplicationInfo{
-		Name:            "foo",
-		Revision:        42,
-		RevisionPresent: true,
-		Channel:         "latest/stable",
+		Name:     "foo",
+		Revision: &revision,
+		Channel:  "latest/stable",
 	}, nil)
 
 	info, err := s.service.GetApplicationInfo(c.Context(), id)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(info.Name, tc.Equals, "foo")
-	c.Check(info.Revision, tc.Equals, 42)
-	c.Check(info.RevisionPresent, tc.IsTrue)
+	c.Assert(info.Revision, tc.NotNil)
+	c.Check(*info.Revision, tc.Equals, 42)
 	c.Check(info.Channel, tc.Equals, "latest/stable")
 }
 

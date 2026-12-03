@@ -12,11 +12,11 @@ import (
 )
 
 func (s *scriptletSuite) TestAppTypical(c *tc.C) {
+	revision := 42
 	state := newEventState(ApplicationInfo{
-		Name:            "test-app",
-		RevisionPresent: true,
-		Revision:        42,
-		Channel:         "latest/stable",
+		Name:     "test-app",
+		Revision: &revision,
+		Channel:  "latest/stable",
 	})
 
 	ft := formtest.From(c)
@@ -106,11 +106,11 @@ func newEventObject(state *EventState) *starform.EventObject {
 }
 
 func assertAppSafety(c *tc.C, safety starlark.SafetyFlags, configure func(*startest.ST)) {
+	revision := 42
 	state := newEventState(ApplicationInfo{
-		Name:            "test-app",
-		RevisionPresent: true,
-		Revision:        42,
-		Channel:         "latest/stable",
+		Name:     "test-app",
+		Revision: &revision,
+		Channel:  "latest/stable",
 	})
 
 	ft := formtest.From(c)

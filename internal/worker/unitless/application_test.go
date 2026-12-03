@@ -814,16 +814,16 @@ func (s *applicationRunnerSuite) TestEventUsesApplicationInfo(c *tc.C) {
 	defer ctrl.Finish()
 
 	fixture := s.expectRunningApplication(c)
+	revision := 42
 	queried := make(chan coreapplication.UUID, 1)
 	s.infoService.getApplicationInfo = func(
 		_ context.Context, applicationUUID coreapplication.UUID,
 	) (domainapplication.ApplicationInfo, error) {
 		queried <- applicationUUID
 		return domainapplication.ApplicationInfo{
-			Name:            "test-app",
-			RevisionPresent: true,
-			Revision:        42,
-			Channel:         "latest/stable",
+			Name:     "test-app",
+			Revision: &revision,
+			Channel:  "latest/stable",
 		}, nil
 	}
 
@@ -837,8 +837,8 @@ func (s *applicationRunnerSuite) TestEventUsesApplicationInfo(c *tc.C) {
 	c.Check(waitFor(c, fixture.executor.handled), tc.DeepEquals, event)
 	got := fixture.executor.lastInfo()
 	c.Check(got.Name, tc.Equals, "test-app")
-	c.Check(got.Revision, tc.Equals, 42)
-	c.Check(got.RevisionPresent, tc.IsTrue)
+	c.Assert(got.Revision, tc.NotNil)
+	c.Check(*got.Revision, tc.Equals, 42)
 	c.Check(got.Channel, tc.Equals, "latest/stable")
 	c.Check(waitFor(c, queried), tc.Equals, s.application.UUID)
 
@@ -1045,10 +1045,10 @@ func (s *applicationRunnerSuite) setupMocks(c *tc.C) *gomock.Controller {
 	}
 	s.logger = newRecordingLogger()
 	s.config = applicationRunnerConfig{
-		ApplicationUUID:  s.application.UUID,
-		ScriptletService: s.scriptletService,
-		InfoService:      s.infoService,
-		StatusService:    s.statusService,
+		ApplicationUUID:        s.application.UUID,
+		ScriptletService:       s.scriptletService,
+		ApplicationInfoService: s.infoService,
+		StatusService:          s.statusService,
 		NewExecutor: func(context.Context, ExecutorConfig) (Executor, error) {
 			return nil, errors.New("unexpected executor creation")
 		},
