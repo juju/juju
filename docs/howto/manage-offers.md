@@ -233,30 +233,26 @@ See more: {ref}`command-juju-suspend-relation`, {ref}`command-juju-resume-relati
 (limit-ingress-on-the-offering-side)=
 ### Limit ingress on the offering side
 
-To limit the ingress that consumers can request, run the `set-firewall-rule` command in the offering model, for the `juju-application-offer` rule, followed by `--whitelist` and the allowed subnets. A relation that requests ingress outside these subnets fails and is marked as in error. For example:
+To limit the ingress that consumers can request, set {ref}`model-config-saas-ingress-allow` on the offering model. Changing this setting requires at least {ref}`model write access <user-access-model-write>` on that model.
 
 ```text
-juju set-firewall-rule juju-application-offer --whitelist 103.37.0.0/16
+juju model-config saas-ingress-allow=103.37.0.0/16
+```
+
+Juju rejects a request for ingress outside the configured ranges. It checks the allowlist when a consuming model publishes its requested networks, including when those networks change for an existing relation.
+
+To read the current setting:
+
+```text
+juju model-config saas-ingress-allow
 ```
 
 ```{note}
-The `juju set-firewall-rule` command only affects subsequently created relations, not existing ones. Only new relations will be rejected if the changed firewall rules preclude the requested ingress.
-```
-
-To view the firewall rules, run the `firewall-rules` command:
-
-```text
-juju firewall-rules
-Service                 Whitelist subnets
-juju-application-offer  103.37.0.0/16
-```
-
-```{note}
-Beyond a certain number of firewall rules, which have been dynamically created to allow access from individual relations, Juju will revert to using the whitelist subnets as the access rules. The number of rules at which this cutover applies is cloud specific.
+For a machine application that is not exposed, Juju uses the configured allowlist for cross-model relation firewall rules if more than 20 requested CIDRs remain after merging ranges.
 ```
 
 ```{ibnote}
-See more: {ref}`command-juju-set-firewall-rule`, {ref}`command-juju-firewall-rules`
+See more: {ref}`command-juju-model-config`
 ```
 
 (remove-an-offer)=

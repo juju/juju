@@ -7,7 +7,7 @@ Add a remote offer to the model.
 
 ## Usage
 ```text
-juju consume [options] <remote offer path> [<local application name>]
+juju consume [options] [<controller>:]<remote offer path> [<local application name>]
 ```
 
 ### Options
