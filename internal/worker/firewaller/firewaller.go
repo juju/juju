@@ -5,6 +5,7 @@ package firewaller
 
 import (
 	stdcontext "context"
+	"fmt"
 	"sort"
 	"time"
 
@@ -33,6 +34,37 @@ import (
 	"github.com/juju/juju/internal/worker/common"
 	"github.com/juju/juju/rpc/params"
 )
+
+var (
+	// errInstanceNotReady is a sentinel used to indicate that an instance is
+	// not yet ready to have its firewall rules reconciled.
+	errInstanceNotReady = errors.New("instance not ready")
+
+	// errMachineGone is a sentinel used to indicate that a machine no longer
+	// exists in the model.
+	errMachineGone = errors.New("machine no longer exists")
+)
+
+const (
+	// machineRetryInitialInterval is the initial delay before retrying a
+	// machine that is not yet ready to have its firewall rules reconciled.
+	machineRetryInitialInterval = 5 * time.Second
+	// machineRetryMaxInterval is the maximum delay between retries for a
+	// pending machine.
+	machineRetryMaxInterval = 30 * time.Second
+)
+
+// pendingMachine tracks retry backoff and deadline state for a machine whose
+// instance or security group is not yet ready for firewall reconciliation.
+type pendingMachine struct {
+	nextRetry time.Time
+	delay     time.Duration
+	// retries is the number of retries scheduled since the machine first
+	// became pending.
+	retries int
+	// maxDelayRetries is the number of retries scheduled at the maximum delay.
+	maxDelayRetries int
+}
 
 type newCrossModelFacadeFunc func(*api.Info) (CrossModelFirewallerFacadeCloser, error)
 
@@ -129,6 +161,11 @@ type Firewaller struct {
 	envIPV6CIDRSupport bool
 	needsToFlushModel  bool
 
+	// pendingMachines is a set of machines that have been
+	// created but are not yet fully available.
+	pendingMachines    map[names.MachineTag]*pendingMachine
+	retryMachinesTimer clock.Timer
+
 	modelUUID                  string
 	newRemoteFirewallerAPIFunc newCrossModelFacadeFunc
 	remoteRelationsWatcher     watcher.StringsWatcher
@@ -167,6 +204,7 @@ func NewFirewaller(cfg Config) (worker.Worker, error) {
 		newRemoteFirewallerAPIFunc: cfg.NewCrossModelFacadeFunc,
 		modelUUID:                  cfg.ModelUUID,
 		machineds:                  make(map[names.MachineTag]*machineData),
+		pendingMachines:            make(map[names.MachineTag]*pendingMachine),
 		unitsChange:                make(chan *unitsChange),
 		unitds:                     make(map[names.UnitTag]*unitData),
 		applicationids:             make(map[names.ApplicationTag]*applicationData),
@@ -266,6 +304,7 @@ func (fw *Firewaller) setUp() error {
 }
 
 func (fw *Firewaller) loop() error {
+	defer fw.stopRetryTimer()
 	if err := fw.setUp(); err != nil {
 		return errors.Trace(err)
 	}
@@ -293,6 +332,10 @@ func (fw *Firewaller) loop() error {
 				return err
 			} else {
 				ensureModelFirewalls = nil
+			}
+		case <-fw.retryTimerChan():
+			if err := fw.retryPendingMachines(); err != nil {
+				return errors.Trace(err)
 			}
 		case _, ok := <-modelFirewallChanges:
 			if !ok {
@@ -628,63 +671,21 @@ func (fw *Firewaller) reconcileGlobal() error {
 // opens and closes the appropriate ports for each instance.
 func (fw *Firewaller) reconcileInstances() error {
 	for _, machined := range fw.machineds {
-		m, err := machined.machine()
-		if params.IsCodeNotFound(err) {
-			if err := fw.forgetMachine(machined); err != nil {
-				return err
+		if err := fw.reconcileMachine(machined); err != nil {
+			if errors.Is(err, errMachineGone) {
+				if err := fw.forgetMachine(machined); err != nil {
+					return err
+				}
+				continue
 			}
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		instanceId, err := m.InstanceId()
-		if errors.IsNotProvisioned(err) {
-			fw.logger.Errorf("Machine not yet provisioned: %v", err)
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		ctx := stdcontext.Background()
-		envInstances, err := fw.environInstances.Instances(fw.cloudCallContextFunc(ctx), []instance.Id{instanceId})
-		if err == environs.ErrNoInstances {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		machineId := machined.tag.Id()
-
-		fwInstance, ok := envInstances[0].(instances.InstanceFirewaller)
-		if !ok {
-			return nil
-		}
-
-		initialRules, err := fwInstance.IngressRules(fw.cloudCallContextFunc(ctx), machineId)
-		if err != nil {
-			return err
-		}
-
-		// Check which ports to open or to close.
-		toOpen, toClose := initialRules.Diff(machined.ingressRules)
-		if len(toOpen) > 0 {
-			fw.logger.Infof("opening instance port ranges %v for %q",
-				toOpen, machined.tag)
-			if err := fwInstance.OpenPorts(fw.cloudCallContextFunc(ctx), machineId, toOpen); err != nil {
-				// TODO(mue) Add local retry logic.
-				return errors.Annotatef(err, "failed to open instance ports %v for %q", toOpen, machined.tag)
+			if errors.Is(err, errInstanceNotReady) {
+				fw.scheduleMachineRetry(machined.tag, err)
+				continue
 			}
-		}
-		if len(toClose) > 0 {
-			fw.logger.Infof("closing instance port ranges %v for %q",
-				toClose, machined.tag)
-			if err := fwInstance.ClosePorts(fw.cloudCallContextFunc(ctx), machineId, toClose); err != nil {
-				// TODO(mue) Add local retry logic.
-				return errors.Annotatef(err, "failed to close instance ports %v for %q", toOpen, machined.tag)
-			}
+			return err
 		}
 	}
+	fw.resetRetryTimer()
 	return nil
 }
 
@@ -775,7 +776,10 @@ func (fw *Firewaller) openedPortsChanged(machineTag names.MachineTag) (err error
 	}
 
 	machined.openedPortRangesByEndpoint = opendPortRangesByEndpoint
-	return fw.flushMachine(machined)
+	if err := fw.flushMachine(machined); err != nil && !errors.Is(err, errMachineGone) {
+		return err
+	}
+	return nil
 }
 
 func equalGroupedPortRanges(a, b map[names.UnitTag]network.GroupedPortRanges) bool {
@@ -798,7 +802,7 @@ func (fw *Firewaller) flushUnits(unitds []*unitData) error {
 		machineds[unitd.machined.tag] = unitd.machined
 	}
 	for _, machined := range machineds {
-		if err := fw.flushMachine(machined); err != nil {
+		if err := fw.flushMachine(machined); err != nil && !errors.Is(err, errMachineGone) {
 			return err
 		}
 	}
@@ -820,16 +824,166 @@ func (fw *Firewaller) flushMachine(machined *machineData) error {
 		}
 	}
 
+	if !fw.globalMode {
+		if _, pending := fw.pendingMachines[machined.tag]; pending {
+			if err := fw.reconcileMachine(machined); err != nil {
+				if errors.Is(err, errInstanceNotReady) {
+					fw.scheduleMachineRetry(machined.tag, err)
+					return nil
+				}
+				return err
+			}
+			fw.resetRetryTimer()
+			return nil
+		}
+	}
+
 	want, err := fw.gatherIngressRules(machined)
 	if err != nil {
 		return errors.Trace(err)
 	}
 	toOpen, toClose := machined.ingressRules.Diff(want)
-	machined.ingressRules = want
 	if fw.globalMode {
-		return fw.flushGlobalPorts(toOpen, toClose)
+		// Global mode flushes the model-wide firewall directly.
+		// Note: retries are only used with instance mode.
+		if err := fw.flushGlobalPorts(toOpen, toClose); err != nil {
+			return err
+		}
+		machined.ingressRules = want
+		return nil
 	}
-	return fw.flushInstancePorts(machined, toOpen, toClose)
+	if err := fw.flushInstancePorts(machined, toOpen, toClose); err != nil {
+		if errors.Is(err, errInstanceNotReady) {
+			fw.scheduleMachineRetry(machined.tag, err)
+			return nil
+		}
+		return err
+	}
+	machined.ingressRules = want
+	delete(fw.pendingMachines, machined.tag)
+	fw.resetRetryTimer()
+	return nil
+}
+
+func (fw *Firewaller) scheduleMachineRetry(tag names.MachineTag, cause error) {
+	now := fw.clk.Now()
+	if p, exists := fw.pendingMachines[tag]; exists {
+		// Ignore any flushes caused by watcher events arriving before
+		// the scheduled deadline so they do not advance the backoff or
+		// push out nextRetry.
+		if now.Before(p.nextRetry) {
+			return
+		}
+		p.retries++
+		p.delay = min(p.delay*2, machineRetryMaxInterval)
+		p.nextRetry = now.Add(p.delay)
+		fw.logMachineRetry(tag, p, cause)
+	} else {
+		fw.pendingMachines[tag] = &pendingMachine{
+			nextRetry: now.Add(machineRetryInitialInterval),
+			delay:     machineRetryInitialInterval,
+		}
+	}
+	fw.resetRetryTimer()
+}
+
+// logMachineRetry logs a machine that remains pending at info level, once
+// when the delay first reaches the maximum and then every tenth retry after
+// the maximum retry interval has been reached.
+func (fw *Firewaller) logMachineRetry(tag names.MachineTag, p *pendingMachine, cause error) {
+	if p.delay != machineRetryMaxInterval {
+		return
+	}
+	p.maxDelayRetries++
+	if p.maxDelayRetries != 1 && p.maxDelayRetries%10 != 0 {
+		return
+	}
+	fw.logger.Infof(
+		"machine %q still not ready after %d retries, will retry in %s: %v",
+		tag, p.retries, p.delay, cause)
+}
+
+// stopRetryTimer stops and clears the retry timer if one is armed.
+func (fw *Firewaller) stopRetryTimer() {
+	if fw.retryMachinesTimer != nil {
+		fw.retryMachinesTimer.Stop()
+		fw.retryMachinesTimer = nil
+	}
+}
+
+func (fw *Firewaller) resetRetryTimer() {
+	if len(fw.pendingMachines) == 0 {
+		fw.stopRetryTimer()
+		return
+	}
+	var earliest time.Time
+	for _, p := range fw.pendingMachines {
+		if earliest.IsZero() || p.nextRetry.Before(earliest) {
+			earliest = p.nextRetry
+		}
+	}
+	wait := max(earliest.Sub(fw.clk.Now()), 0)
+	if fw.retryMachinesTimer == nil {
+		fw.retryMachinesTimer = fw.clk.NewTimer(wait)
+		return
+	}
+	// Drain a value from a timer that has fired but whose select case has
+	// not run yet, so Reset starts from a clean channel.
+	select {
+	case <-fw.retryMachinesTimer.Chan():
+	default:
+	}
+	fw.retryMachinesTimer.Reset(wait)
+}
+
+// retryTimerChan returns the retry timer's channel, or nil if no timer is
+// armed.
+func (fw *Firewaller) retryTimerChan() <-chan time.Time {
+	if fw.retryMachinesTimer == nil {
+		return nil
+	}
+	return fw.retryMachinesTimer.Chan()
+}
+
+// retryPendingMachines attempts to flush any machines that have been
+// created but were originally not yet fully available but which may have
+// since become provisioned.
+func (fw *Firewaller) retryPendingMachines() error {
+	// Should never happen.
+	if len(fw.pendingMachines) == 0 {
+		fw.resetRetryTimer()
+		return nil
+	}
+	now := fw.clk.Now()
+	tags := make([]names.MachineTag, 0, len(fw.pendingMachines))
+	for tag, p := range fw.pendingMachines {
+		if !now.Before(p.nextRetry) {
+			tags = append(tags, tag)
+		}
+	}
+	var deleted bool
+	for _, tag := range tags {
+		machined, ok := fw.machineds[tag]
+		if !ok {
+			// Machine has since been deleted.
+			delete(fw.pendingMachines, tag)
+			deleted = true
+			continue
+		}
+		if err := fw.flushMachine(machined); err != nil {
+			if errors.Is(err, errMachineGone) {
+				fw.logger.Debugf("machine %q no longer exists, removing from pending retries", tag)
+				delete(fw.pendingMachines, tag)
+				deleted = true
+				continue
+			}
+			return errors.Trace(err)
+		}
+	}
+	if deleted {
+		fw.resetRetryTimer()
+	}
+	return nil
 }
 
 // gatherIngressRules returns the ingress rules to open and close
@@ -1118,14 +1272,59 @@ func (fw *Firewaller) flushModel() error {
 	return nil
 }
 
-// flushInstancePorts opens and closes ports global on the machine.
-func (fw *Firewaller) flushInstancePorts(machined *machineData, toOpen, toClose firewall.IngressRules) (err error) {
-	defer func() {
-		if params.IsCodeNotFound(err) {
-			err = nil
+// reconcileMachine queries the provider's current ingress rules for machined
+// and opens or closes ports to match the desired rules. It returns
+// errMachineGone if the machine no longer exists in the model, or an error
+// wrapping errInstanceNotReady if the instance or security group is not ready.
+func (fw *Firewaller) reconcileMachine(machined *machineData) error {
+	m, err := machined.machine()
+	if err != nil {
+		if isNotFound(err) {
+			return errMachineGone
 		}
-	}()
+		return err
+	}
+	ctx := stdcontext.Background()
+	fwInstance, err := fw.instanceFirewaller(ctx, machined, m)
+	if err != nil {
+		return err
+	}
+	// Instance does not support firewalling, so skip it and clear any pending
+	// retry.
+	if fwInstance == nil {
+		delete(fw.pendingMachines, machined.tag)
+		return nil
+	}
+	machineId := machined.tag.Id()
 
+	initialRules, err := fwInstance.IngressRules(fw.cloudCallContextFunc(ctx), machineId)
+	if errors.Is(err, errors.NotFound) {
+		fw.logger.Debugf("security group for %q not yet ready, deferring reconciliation: %v", machined.tag, err)
+		return fmt.Errorf("%w: %v", errInstanceNotReady, err)
+	}
+	if err != nil {
+		return err
+	}
+
+	// Check which ports to open or to close.
+	want, err := fw.gatherIngressRules(machined)
+	if err != nil {
+		return errors.Trace(err)
+	}
+	toOpen, toClose := initialRules.Diff(want)
+	if err := fw.applyInstancePorts(ctx, fwInstance, machined.tag, toOpen, toClose); err != nil {
+		if errors.Is(err, errInstanceNotReady) {
+			return err
+		}
+		return errors.Annotatef(err, "failed to reconcile instance ports for %q", machined.tag)
+	}
+	machined.ingressRules = want
+	delete(fw.pendingMachines, machined.tag)
+	return nil
+}
+
+// flushInstancePorts opens and closes ports global on the machine.
+func (fw *Firewaller) flushInstancePorts(machined *machineData, toOpen, toClose firewall.IngressRules) error {
 	// If there's nothing to do, do nothing.
 	// This is important because when a machine is first created,
 	// it will have no instance id but also no open ports -
@@ -1136,45 +1335,102 @@ func (fw *Firewaller) flushInstancePorts(machined *machineData, toOpen, toClose 
 	}
 	m, err := machined.machine()
 	if err != nil {
-		return err
-	}
-	machineId := machined.tag.Id()
-	instanceId, err := m.InstanceId()
-	if errors.IsNotProvisioned(err) {
-		// Not provisioned yet, so nothing to do for this instance
-		return nil
-	}
-	if err != nil {
+		if isNotFound(err) {
+			return errMachineGone
+		}
 		return err
 	}
 	ctx := stdcontext.Background()
-	envInstances, err := fw.environInstances.Instances(fw.cloudCallContextFunc(ctx), []instance.Id{instanceId})
+	fwInstance, err := fw.instanceFirewaller(ctx, machined, m)
 	if err != nil {
 		return err
 	}
-	fwInstance, ok := envInstances[0].(instances.InstanceFirewaller)
-	if !ok {
-		fw.logger.Infof("flushInstancePorts called on an instance of type %T which doesn't support firewall.",
-			envInstances[0])
+	// Instance does not support firewalling, so skip it.
+	if fwInstance == nil {
 		return nil
 	}
 
-	// Open and close the ports.
+	return fw.applyInstancePorts(ctx, fwInstance, machined.tag, toOpen, toClose)
+}
+
+// instanceFirewaller resolves the InstanceFirewaller for m. The return
+// contract is:
+//   - (instance, nil): the instance is ready for firewall operations.
+//   - (nil, nil): the instance does not support firewalling; the caller
+//     should skip it.
+//   - (nil, error wrapping errInstanceNotReady): the machine or cloud
+//     instance is not yet available; the caller should defer and retry.
+//   - (nil, err): any other error should be propagated.
+func (fw *Firewaller) instanceFirewaller(
+	ctx stdcontext.Context,
+	machined *machineData,
+	m Machine,
+) (instances.InstanceFirewaller, error) {
+	instanceId, err := m.InstanceId()
+	if errors.IsNotProvisioned(err) {
+		fw.logger.Debugf("machine %q not yet provisioned, deferring firewall operation", machined.tag)
+		return nil, fmt.Errorf("%w: %v", errInstanceNotReady, err)
+	}
+	if isNotFound(err) {
+		return nil, errMachineGone
+	}
+	if err != nil {
+		return nil, err
+	}
+	envInstances, err := fw.environInstances.Instances(fw.cloudCallContextFunc(ctx), []instance.Id{instanceId})
+	if errors.Is(err, environs.ErrNoInstances) ||
+		errors.Is(err, environs.ErrPartialInstances) ||
+		errors.Is(err, errors.NotFound) {
+		fw.logger.Debugf("instance %q for %q not available, deferring firewall operation", instanceId, machined.tag)
+		return nil, fmt.Errorf("%w: %v", errInstanceNotReady, err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(envInstances) == 0 || envInstances[0] == nil {
+		fw.logger.Debugf("instance %q for %q not yet returned, deferring firewall operation", instanceId, machined.tag)
+		return nil, fmt.Errorf("%w: instance %q for %q not yet returned", errInstanceNotReady, instanceId, machined.tag)
+	}
+	fwInstance, ok := envInstances[0].(instances.InstanceFirewaller)
+	if !ok {
+		fw.logger.Infof("instance %q for %q of type %T doesn't support firewall.",
+			instanceId, machined.tag, envInstances[0])
+		return nil, nil
+	}
+	return fwInstance, nil
+}
+
+// applyInstancePorts opens and closes the given ingress rules on fwInstance,
+// returning an error wrapping errInstanceNotReady if the instance's security
+// group is not yet available.
+func (fw *Firewaller) applyInstancePorts(
+	ctx stdcontext.Context,
+	fwInstance instances.InstanceFirewaller,
+	machineTag names.MachineTag,
+	toOpen, toClose firewall.IngressRules,
+) error {
+	machineId := machineTag.Id()
 	if len(toOpen) > 0 {
 		toOpen.Sort()
 		if err := fwInstance.OpenPorts(fw.cloudCallContextFunc(ctx), machineId, toOpen); err != nil {
-			// TODO(mue) Add local retry logic.
+			if errors.Is(err, errors.NotFound) {
+				fw.logger.Debugf("security group for %q not yet ready, deferring port open: %v", machineTag, err)
+				return fmt.Errorf("%w: %v", errInstanceNotReady, err)
+			}
 			return err
 		}
-		fw.logger.Infof("opened port ranges %v on %q", toOpen, machined.tag)
+		fw.logger.Infof("opened port ranges %v on %q", toOpen, machineTag)
 	}
 	if len(toClose) > 0 {
 		toClose.Sort()
 		if err := fwInstance.ClosePorts(fw.cloudCallContextFunc(ctx), machineId, toClose); err != nil {
-			// TODO(mue) Add local retry logic.
+			if errors.Is(err, errors.NotFound) {
+				fw.logger.Debugf("security group for %q not yet ready, deferring port close: %v", machineTag, err)
+				return fmt.Errorf("%w: %v", errInstanceNotReady, err)
+			}
 			return err
 		}
-		fw.logger.Infof("closed port ranges %v on %q", toClose, machined.tag)
+		fw.logger.Infof("closed port ranges %v on %q", toClose, machineTag)
 	}
 	return nil
 }
@@ -1207,8 +1463,16 @@ func (fw *Firewaller) forgetMachine(machined *machineData) error {
 	for _, unitd := range machined.unitds {
 		fw.forgetUnit(unitd)
 	}
-	if err := fw.flushMachine(machined); err != nil {
+	if err := fw.flushMachine(machined); err != nil && !errors.Is(err, errMachineGone) {
 		return errors.Trace(err)
+	}
+	if _, pending := fw.pendingMachines[machined.tag]; pending {
+		// The port close was deferred because the instance or security group
+		// is not ready. The machine is about to be removed, so the deferred
+		// close will not be retried.
+		fw.logger.Warningf(
+			"machine %q removed before its ports could be reconciled, abandoning deferred port close",
+			machined.tag)
 	}
 
 	// Unusually, it's fine to ignore this error, because we know the machined
@@ -1216,6 +1480,8 @@ func (fw *Firewaller) forgetMachine(machined *machineData) error {
 	// watch loop has stopped before we nuke the last data and return.
 	_ = worker.Stop(machined)
 	delete(fw.machineds, machined.tag)
+	delete(fw.pendingMachines, machined.tag)
+	fw.resetRetryTimer()
 	fw.logger.Debugf("stopped watching %q", machined.tag)
 	return nil
 }
