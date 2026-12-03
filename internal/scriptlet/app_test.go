@@ -11,7 +11,7 @@ import (
 	"github.com/juju/tc"
 )
 
-func (s *scriptletSuite) TestAppAvailableValues(c *tc.C) {
+func (s *scriptletSuite) TestAppTypical(c *tc.C) {
 	state := newEventState(ApplicationInfo{
 		Name:            "test-app",
 		RevisionPresent: true,
@@ -28,10 +28,13 @@ func (s *scriptletSuite) TestAppAvailableValues(c *tc.C) {
 
 		def on_config_changed(event):
 		    app = juju.app()
-		    assert.eq(dir(app), ["channel", "name", "revision"])
+		    dir_snapshot = ["channel", "name", "revision"]
+		    assert.eq(dir(app), dir_snapshot)
 		    assert.eq(app.name, "test-app")
 		    assert.eq(app.revision, 42)
 		    assert.eq(app.channel, "latest/stable")
+		    assert.eq(str(app), "<application test-app>")
+		    assert.eq(repr(app), "<application test-app>")
 	`)
 }
 
