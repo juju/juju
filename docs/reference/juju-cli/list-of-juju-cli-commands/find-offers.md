@@ -26,6 +26,7 @@ juju find-offers [options] [<offer-url-term>]
     juju find-offers
     juju find-offers mycontroller:
     juju find-offers staging/mymodel
+    juju find-offers mycontroller:staging/mymodel
     juju find-offers --interface mysql
     juju find-offers --url staging/mymodel.db2
     juju find-offers --offer db2
@@ -37,10 +38,15 @@ juju find-offers [options] [<offer-url-term>]
 Find offered application endpoints visible to the current user. Finding an
 offer does not by itself mean you have permission to consume it.
 
-Without a URL term, the search covers all models on the selected controller:
-`-m` picks the controller through its model, but does not limit the search
-to that model. Use `<controller>:` in the URL term to search another
-controller, or include a model there to limit the search to that model.
+Without a model in the URL term, the search is controller-wide. The
+`-m` option selects a controller through a model but does not limit
+the search to that model. Use `<controller>:` to search another
+controller. To search one model, give `<qualifier>/<model>`, with the
+controller prefix if the model is on another controller.
+
+A controller-wide search can omit models that share a name under different
+qualifiers. To search each of those models, give its qualifier and name in
+a separate invocation.
 
 Use `--offer` without a URL term to match offer names containing that text.
 With a positional URL term, its offer-name component replaces `--offer`,

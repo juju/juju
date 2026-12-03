@@ -22,6 +22,10 @@ in the selected model. The table shows the offer's description, access
 and endpoints. Use YAML or JSON for the full description and the user
 access entries visible to you.
 
+Include the model qualifier in an offer URL on another controller. If you
+omit it, Juju uses the username on the controller selected by ` + "`-m`" + `
+or the current model.
+
 Further reading:
 
 - ` + furtherReadingOfferURL + `
@@ -37,10 +41,10 @@ To show information for the offer ` + "`prod`" + ` in the model ` + "`staging/de
 
     juju show-offer staging/default.prod
 
-To show information for the offer ` + "`prod`" + ` in the model ` + "`default`" + ` on an
+To show information for the offer ` + "`prod`" + ` in the model ` + "`staging/default`" + ` on an
 accessible controller named ` + "`controller`" + `:
 
-    juju show-offer controller:default.prod
+    juju show-offer controller:staging/default.prod
 `
 
 type showCommand struct {

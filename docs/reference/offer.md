@@ -140,7 +140,9 @@ When the offering controller deletes an application, it also deletes the applica
 See also: {ref}`Juju CLI | Find an offer to use <find-an-offer-to-use>`
 ```
 
-Finding offers shows the offers that match a filter on their offering model, name, application or endpoints. A user gives one or more filters. A single filter that names no model searches every model on the controller that receives the request; when a request gives more than one filter, every filter must name an offering model. Results include only {ref}`visible offers <offer-access>`.
+Finding offers shows {ref}`visible offers <offer-access>` that match a filter on their offering model, name, application or endpoints. A single filter can omit the offering model to search across models on the controller that receives the request. When a request gives more than one filter, every filter must name an offering model.
+
+A search across models uses only one of any models that share a name under different qualifiers. To search all of them, send a separate request for each model, specifying its qualifier and name.
 
 Within the models searched, an offer name matches names containing that text. A search with both a name and an interface returns any offer matching either one, not only offers matching both.
 
