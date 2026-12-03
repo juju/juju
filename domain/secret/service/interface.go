@@ -38,6 +38,12 @@ type State interface {
 	// for IDs the requesting unit actually reserved.
 	ReserveSecretURIs(ctx context.Context, unitUUID coreunit.UUID, secretIDs []string) error
 
+	// CreateSecretBackendIssuedToken records a credential issued on
+	// behalf of a workload for an external secret backend, or extends
+	// the expiry of an existing record. Reusing a token UUID for a
+	// different consumer, backend or access scope is refused.
+	CreateSecretBackendIssuedToken(ctx context.Context, token domainsecret.SecretBackendIssuedToken) error
+
 	// GetUnitReservedSecretIDs returns the IDs of all secrets reserved
 	// by the given unit that have not yet been persisted.
 	GetUnitReservedSecretIDs(ctx context.Context, unitUUID coreunit.UUID) ([]string, error)

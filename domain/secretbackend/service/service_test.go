@@ -194,7 +194,6 @@ func (s *serviceSuite) TestGetSecretBackendConfigForAdmin(c *tc.C) {
 			return s.mockRegistry, nil
 		},
 	)
-
 	modelUUID := coremodel.UUID(jujutesting.ModelTag.Id())
 	s.mockState.EXPECT().ListSecretBackendsForModel(gomock.Any(), modelUUID, true).Return([]*secretbackend.SecretBackend{
 		{
@@ -656,6 +655,225 @@ func (s *serviceSuite) TestBackendConfigInfoLeaderUnit(c *tc.C) {
 
 func (s *serviceSuite) TestBackendConfigInfoDefaultAdmin(c *tc.C) {
 	s.assertBackendConfigInfoLeaderUnit(c, nil)
+}
+
+func (s *serviceSuite) TestBackendConfigInfoRecordsIssuedToken(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	svc := newService(
+		s.mockState, s.logger, s.clock,
+		func(backendType string) (provider.SecretBackendProvider, error) {
+			if backendType != vault.BackendType {
+				return s.mockRegistry, nil
+			}
+			return providerWithConfig{
+				SecretBackendProvider: s.mockRegistry,
+			}, nil
+		},
+	)
+	tokenUUID := uuid.MustNewUUID()
+	svc.uuidGenerator = func() (uuid.UUID, error) {
+		return tokenUUID, nil
+	}
+
+	coreAccessor := coresecrets.Accessor{
+		Kind: coresecrets.UnitAccessor,
+		ID:   "gitlab/0",
+	}
+	token := NewMockToken(ctrl)
+
+	owned := []*coresecrets.SecretRevisionRef{
+		{URI: &coresecrets.URI{ID: "owned-1"}, RevisionID: "owned-rev-1"},
+	}
+	ownedIDs := []string{"owned-1", "reserved-1"}
+	ownedRevs := provider.SecretRevisions{
+		"owned-1": set.NewStrings("owned-rev-1"),
+	}
+	read := []*coresecrets.SecretRevisionRef{
+		{URI: &coresecrets.URI{ID: "read-1"}, RevisionID: "read-rev-1"},
+	}
+	readRevs := provider.SecretRevisions{
+		"read-1": set.NewStrings("read-rev-1"),
+	}
+
+	adminCfg := provider.ModelBackendConfig{
+		ControllerUUID: jujutesting.ControllerTag.Id(),
+		ModelUUID:      jujutesting.ModelTag.Id(),
+		ModelName:      "fred",
+		BackendConfig: provider.BackendConfig{
+			BackendType: "some-backend",
+		},
+	}
+	backend := secretbackend.BackendIdentifier{
+		ID:   "backend-id",
+		Name: "backend1",
+	}
+	s.expectGetSecretBackendConfigForAdminDefault("iaas", backend, []*secretbackend.SecretBackend{{
+		ID:          "backend-id",
+		Name:        "backend1",
+		BackendType: "some-backend",
+	}}...)
+	s.mockRegistry.EXPECT().Initialise(gomock.Any()).Return(nil)
+	token.EXPECT().Check().Return(nil)
+	s.mockRegistry.EXPECT().IssuesTokens().Return(true)
+
+	var recorded secret.SecretBackendIssuedToken
+	recorder := NewMockSecretBackendIssuedTokenRecorder(ctrl)
+	recorder.EXPECT().CreateSecretBackendIssuedToken(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, tok secret.SecretBackendIssuedToken) error {
+			recorded = tok
+			return nil
+		})
+
+	// The credential is handed over by RestrictedConfig; by the time it runs,
+	// the record must already have been written.
+	var recordedBeforeHandover bool
+	var issuedTokenUUID string
+	s.mockRegistry.EXPECT().RestrictedConfig(
+		gomock.Any(),
+		&adminCfg,
+		false, false,
+		gomock.Any(),
+		coreAccessor,
+		ownedIDs,
+		ownedRevs,
+		readRevs,
+	).DoAndReturn(func(
+		_ context.Context, _ *provider.ModelBackendConfig, _, _ bool,
+		uuid string, _ coresecrets.Accessor, _ []string, _, _ provider.SecretRevisions,
+	) (*provider.BackendConfig, error) {
+		recordedBeforeHandover = recorded.TokenUUID != ""
+		issuedTokenUUID = uuid
+		return &adminCfg.BackendConfig, nil
+	})
+
+	listGranted := func(
+		ctx context.Context, backendID string, role coresecrets.SecretRole, consumers ...secret.SecretAccessor,
+	) ([]*coresecrets.SecretRevisionRef, error) {
+		if role == coresecrets.RoleManage {
+			return owned, nil
+		}
+		return read, nil
+	}
+
+	_, err := svc.BackendConfigInfo(c.Context(), BackendConfigParams{
+		GrantedSecretsGetter: listGranted,
+		LeaderToken:          token,
+		Accessor: secret.SecretAccessor{
+			Kind: secret.UnitAccessor,
+			ID:   coreAccessor.ID,
+		},
+		ModelUUID:           coremodel.UUID(jujutesting.ModelTag.Id()),
+		BackendIDs:          []string{"backend-id"},
+		SameController:      false,
+		ReservedSecretIDs:   []string{"reserved-1"},
+		IssuedTokenRecorder: recorder,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	c.Assert(recordedBeforeHandover, tc.IsTrue,
+		tc.Commentf("the token record must be written before the credential is handed over"))
+	c.Assert(recorded.TokenUUID, tc.Equals, tokenUUID.String())
+	c.Assert(recorded.TokenUUID, tc.Equals, issuedTokenUUID)
+	c.Assert(recorded.BackendUUID, tc.Equals, "backend-id")
+	c.Assert(recorded.ConsumerKind, tc.Equals, secret.UnitAccessor)
+	c.Assert(recorded.ConsumerID, tc.Equals, "gitlab/0")
+	c.Assert(recorded.ExpireTime.Sub(s.clock.Now()), tc.Equals, coresecrets.IssuedTokenValidity)
+
+	// The scope hash is deterministic over the request's access scope.
+	expectedHash := secret.SecretBackendIssuedTokenScopeHash(
+		false, ownedIDs, []string{"owned-rev-1"}, []string{"read-rev-1"})
+	c.Assert(recorded.ScopeHash, tc.Equals, expectedHash)
+}
+
+func (s *serviceSuite) TestBackendConfigInfoIssuesTokensRequiresRecorder(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	svc := newService(
+		s.mockState, s.logger, s.clock,
+		func(backendType string) (provider.SecretBackendProvider, error) {
+			return s.mockRegistry, nil
+		},
+	)
+
+	token := NewMockToken(ctrl)
+	s.expectGetSecretBackendConfigForAdminDefault("iaas",
+		secretbackend.BackendIdentifier{ID: "backend-id", Name: "backend1"},
+		[]*secretbackend.SecretBackend{{
+			ID:          "backend-id",
+			Name:        "backend1",
+			BackendType: "some-backend",
+		}}...)
+	s.mockRegistry.EXPECT().Initialise(gomock.Any()).Return(nil)
+	token.EXPECT().Check().Return(nil)
+	s.mockRegistry.EXPECT().IssuesTokens().Return(true)
+	// RestrictedConfig must not be reached without a record.
+	s.mockRegistry.EXPECT().RestrictedConfig(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+		gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+
+	listGranted := func(
+		ctx context.Context, backendID string, role coresecrets.SecretRole, consumers ...secret.SecretAccessor,
+	) ([]*coresecrets.SecretRevisionRef, error) {
+		return nil, nil
+	}
+
+	_, err := svc.BackendConfigInfo(c.Context(), BackendConfigParams{
+		GrantedSecretsGetter: listGranted,
+		LeaderToken:          token,
+		Accessor:             secret.SecretAccessor{Kind: secret.UnitAccessor, ID: "gitlab/0"},
+		ModelUUID:            coremodel.UUID(jujutesting.ModelTag.Id()),
+		BackendIDs:           []string{"backend-id"},
+	})
+	c.Assert(err, tc.ErrorMatches, ".*unexpected nil value for IssuedTokenRecorder")
+}
+
+func (s *serviceSuite) TestBackendConfigInfoIssuedTokenRecordFailed(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	svc := newService(
+		s.mockState, s.logger, s.clock,
+		func(backendType string) (provider.SecretBackendProvider, error) {
+			return s.mockRegistry, nil
+		},
+	)
+
+	token := NewMockToken(ctrl)
+	s.expectGetSecretBackendConfigForAdminDefault("iaas",
+		secretbackend.BackendIdentifier{ID: "backend-id", Name: "backend1"},
+		[]*secretbackend.SecretBackend{{
+			ID:          "backend-id",
+			Name:        "backend1",
+			BackendType: "some-backend",
+		}}...)
+	s.mockRegistry.EXPECT().Initialise(gomock.Any()).Return(nil)
+	token.EXPECT().Check().Return(nil)
+	s.mockRegistry.EXPECT().IssuesTokens().Return(true)
+	// RestrictedConfig must not be reached when recording fails.
+	s.mockRegistry.EXPECT().RestrictedConfig(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+		gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+
+	recorder := NewMockSecretBackendIssuedTokenRecorder(ctrl)
+	recorder.EXPECT().CreateSecretBackendIssuedToken(gomock.Any(), gomock.Any()).
+		Return(errors.New("boom"))
+
+	listGranted := func(
+		ctx context.Context, backendID string, role coresecrets.SecretRole, consumers ...secret.SecretAccessor,
+	) ([]*coresecrets.SecretRevisionRef, error) {
+		return nil, nil
+	}
+
+	_, err := svc.BackendConfigInfo(c.Context(), BackendConfigParams{
+		GrantedSecretsGetter: listGranted,
+		LeaderToken:          token,
+		Accessor:             secret.SecretAccessor{Kind: secret.UnitAccessor, ID: "gitlab/0"},
+		ModelUUID:            coremodel.UUID(jujutesting.ModelTag.Id()),
+		BackendIDs:           []string{"backend-id"},
+		IssuedTokenRecorder:  recorder,
+	})
+	c.Assert(err, tc.ErrorMatches, ".*recording issued token .*boom")
 }
 
 func (s *serviceSuite) assertBackendConfigInfoLeaderUnit(c *tc.C, wanted []string) {
@@ -1185,6 +1403,115 @@ func (s *serviceSuite) TestDrainBackendConfigInfo(c *tc.C) {
 			},
 		},
 	})
+}
+
+func (s *serviceSuite) TestDrainBackendConfigInfoRecordsIssuedToken(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	svc := newService(
+		s.mockState, s.logger, s.clock,
+		func(backendType string) (provider.SecretBackendProvider, error) {
+			if backendType != vault.BackendType {
+				return s.mockRegistry, nil
+			}
+			return providerWithConfig{
+				SecretBackendProvider: s.mockRegistry,
+			}, nil
+		},
+	)
+
+	coreAccessor := coresecrets.Accessor{
+		Kind: coresecrets.UnitAccessor,
+		ID:   "gitlab/0",
+	}
+	token := NewMockToken(ctrl)
+
+	owned := []*coresecrets.SecretRevisionRef{
+		{URI: &coresecrets.URI{ID: "owned-1"}, RevisionID: "owned-rev-1"},
+	}
+	ownedIDs := []string{"owned-1"}
+	ownedRevs := provider.SecretRevisions{
+		"owned-1": set.NewStrings("owned-rev-1"),
+	}
+	readRevs := provider.SecretRevisions{}
+
+	adminCfg := provider.ModelBackendConfig{
+		ControllerUUID: jujutesting.ControllerTag.Id(),
+		ModelUUID:      jujutesting.ModelTag.Id(),
+		ModelName:      "fred",
+		BackendConfig: provider.BackendConfig{
+			BackendType: "some-backend",
+		},
+	}
+	backend := secretbackend.BackendIdentifier{
+		ID:   "backend-id",
+		Name: "backend1",
+	}
+	s.expectGetSecretBackendConfigForAdminDefault("iaas", backend, []*secretbackend.SecretBackend{{
+		ID:          "backend-id",
+		Name:        "backend1",
+		BackendType: "some-backend",
+	}}...)
+	s.mockRegistry.EXPECT().Initialise(gomock.Any()).Return(nil)
+	token.EXPECT().Check().Return(leadership.NewNotLeaderError("", ""))
+	s.mockRegistry.EXPECT().IssuesTokens().Return(true)
+
+	var recorded secret.SecretBackendIssuedToken
+	recorder := NewMockSecretBackendIssuedTokenRecorder(ctrl)
+	recorder.EXPECT().CreateSecretBackendIssuedToken(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, tok secret.SecretBackendIssuedToken) error {
+			recorded = tok
+			return nil
+		})
+
+	// forDrain is true, so the provider is told this is a drain credential.
+	s.mockRegistry.EXPECT().RestrictedConfig(
+		gomock.Any(),
+		&adminCfg,
+		true, true,
+		gomock.Any(),
+		coreAccessor,
+		ownedIDs,
+		ownedRevs,
+		readRevs,
+	).Return(&adminCfg.BackendConfig, nil)
+
+	listGranted := func(
+		ctx context.Context, role coresecrets.SecretRole, consumers ...secret.SecretAccessor,
+	) ([]*coresecrets.SecretRevisionRef, error) {
+		if role == coresecrets.RoleManage {
+			return owned, nil
+		}
+		return nil, nil
+	}
+
+	_, err := svc.DrainBackendConfigInfo(c.Context(), DrainBackendConfigParams{
+		GrantedSecretsForDrainGetter: listGranted,
+		LeaderToken:                  token,
+		Accessor: secret.SecretAccessor{
+			Kind: secret.UnitAccessor,
+			ID:   coreAccessor.ID,
+		},
+		ModelUUID:           coremodel.UUID(jujutesting.ModelTag.Id()),
+		BackendID:           "backend-id",
+		IssuedTokenRecorder: recorder,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	c.Assert(recorded.ConsumerKind, tc.Equals, secret.UnitAccessor)
+	c.Assert(recorded.ConsumerID, tc.Equals, "gitlab/0")
+	c.Assert(recorded.BackendUUID, tc.Equals, "backend-id")
+
+	drainHash := secret.SecretBackendIssuedTokenScopeHash(
+		true, ownedIDs, []string{"owned-rev-1"}, nil)
+	c.Assert(recorded.ScopeHash, tc.Equals, drainHash)
+
+	// The drain flag changes the hash, so a drain credential is not reused for
+	// a normal access scope and vice versa.
+	plainHash := secret.SecretBackendIssuedTokenScopeHash(
+		false, ownedIDs, []string{"owned-rev-1"}, nil)
+	c.Assert(recorded.ScopeHash, tc.Not(tc.Equals), plainHash)
 }
 
 // TestBackendConfigInfoOwnedSecretsNotInReadRevisions is a regression test

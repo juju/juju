@@ -38,10 +38,11 @@ import (
 type SecretProviderRegistry func(backendType string) (provider.SecretBackendProvider, error)
 
 type Service struct {
-	st       State
-	logger   logger.Logger
-	clock    clock.Clock
-	registry SecretProviderRegistry
+	st            State
+	logger        logger.Logger
+	clock         clock.Clock
+	registry      SecretProviderRegistry
+	uuidGenerator secret.IssuedTokenUUIDGenerator
 }
 
 // NewService creates a new Service for interacting with the secret backend state.
@@ -59,10 +60,11 @@ func newService(
 	registry SecretProviderRegistry,
 ) *Service {
 	return &Service{
-		st:       st,
-		logger:   logger,
-		clock:    clk,
-		registry: registry,
+		st:            st,
+		logger:        logger,
+		clock:         clk,
+		registry:      registry,
+		uuidGenerator: uuid.NewUUID,
 	}
 }
 
@@ -139,7 +141,8 @@ func (s *Service) DrainBackendConfigInfo(
 		return nil, errors.Errorf("unexpected nil value for GrantedSecretsForDrainGetter")
 	}
 	backendCfg, err := s.backendConfigInfo(ctx,
-		p.GrantedSecretsForDrainGetter, &cfg, p.Accessor, p.LeaderToken, true, true, nil)
+		p.GrantedSecretsForDrainGetter, &cfg, p.BackendID, p.IssuedTokenRecorder,
+		p.Accessor, p.LeaderToken, true, true, nil)
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
@@ -188,7 +191,8 @@ func (s *Service) BackendConfigInfo(
 			return p.GrantedSecretsGetter(ctx, backendID, role, consumers...)
 		}
 		backendCfg, err := s.backendConfigInfo(ctx,
-			getter, &cfg, p.Accessor, p.LeaderToken, p.SameController, false, p.ReservedSecretIDs)
+			getter, &cfg, backendID, p.IssuedTokenRecorder,
+			p.Accessor, p.LeaderToken, p.SameController, false, p.ReservedSecretIDs)
 		if err != nil {
 			return nil, errors.Capture(err)
 		}
@@ -201,6 +205,8 @@ func (s *Service) backendConfigInfo(
 	ctx context.Context,
 	grantedSecretsGetter secretservice.GrantedSecretsForDrainGetter,
 	cfg *provider.ModelBackendConfig,
+	backendID string,
+	issuedTokenRecorder SecretBackendIssuedTokenRecorder,
 	accessor secret.SecretAccessor, token leadership.Token, sameController, forDrain bool,
 	reservedSecretIDs []string,
 ) (*provider.ModelBackendConfig, error) {
@@ -339,14 +345,25 @@ func (s *Service) backendConfigInfo(
 
 	issuedTokenUUID := ""
 	if p.IssuesTokens() {
-		// TODO(secrets): call state to save an issued token uuid.
-		u, err := uuid.NewUUID()
-		if err != nil {
-			return nil, errors.Errorf(
-				"generating issued token uuid: %w", err,
-			)
+		if issuedTokenRecorder == nil {
+			return nil, errors.Errorf("unexpected nil value for IssuedTokenRecorder")
 		}
-		issuedTokenUUID = u.String()
+		issuedTokenUUID, err = secret.RecordNewSecretBackendIssuedToken(
+			ctx, issuedTokenRecorder, secret.RecordNewSecretBackendIssuedTokenParams{
+				BackendUUID:      backendID,
+				ConsumerKind:     accessor.Kind,
+				ConsumerID:       accessor.ID,
+				ExpireTime:       s.clock.Now().Add(coresecrets.IssuedTokenValidity),
+				ForDrain:         forDrain,
+				OwnedSecretIDs:   owned.SortedValues(),
+				OwnedRevisionIDs: ownedRevisions.RevisionIDs(),
+				ReadRevisionIDs:  readRevisions.RevisionIDs(),
+				UUIDGenerator:    s.uuidGenerator,
+			},
+		)
+		if err != nil {
+			return nil, errors.Capture(err)
+		}
 	}
 
 	s.logger.Debugf(ctx, "secrets for %s:\nowned: %v\nconsumed:%v", accessor, ownedRevisions, readRevisions)

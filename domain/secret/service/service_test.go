@@ -320,6 +320,130 @@ func (s *serviceSuite) assertCreateUserSecret(c *tc.C, isInternal, finalStepFail
 	}
 }
 
+func (s *serviceSuite) TestCreateUserSecretRecordsIssuedToken(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	uri := coresecrets.NewURI()
+
+	mBackendConfig := &provider.ModelBackendConfig{
+		ControllerUUID: coretesting.ControllerTag.Id(),
+		ModelUUID:      s.modelID.String(),
+		ModelName:      "some-model",
+		BackendConfig: provider.BackendConfig{
+			BackendType: "active-type",
+			Config:      map[string]any{"foo": "active-type"},
+		},
+	}
+	s.secretBackendState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelID).Return(
+		"backend-id", mBackendConfig, nil,
+	)
+	s.secretsBackendProvider.EXPECT().Initialise(mBackendConfig).Return(nil)
+	s.state.EXPECT().ListGrantedSecretsForBackend(gomock.Any(), "backend-id", gomock.Any(), gomock.Any()).Return(nil, nil)
+	s.secretsBackendProvider.EXPECT().IssuesTokens().Return(true)
+
+	var recorded domainsecret.SecretBackendIssuedToken
+	s.state.EXPECT().CreateSecretBackendIssuedToken(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, tok domainsecret.SecretBackendIssuedToken) error {
+			recorded = tok
+			return nil
+		})
+
+	// The credential is handed over by RestrictedConfig; by the time it runs,
+	// the record must already have been written.
+	var recordedBeforeHandover bool
+	s.secretsBackendProvider.EXPECT().RestrictedConfig(
+		gomock.Any(),
+		mBackendConfig,
+		true, false,
+		s.fakeUUID.String(),
+		coresecrets.Accessor{
+			Kind: coresecrets.ModelAccessor,
+			ID:   s.modelID.String(),
+		},
+		gomock.Any(), gomock.Any(), gomock.Any(),
+	).DoAndReturn(func(
+		_ context.Context, _ *provider.ModelBackendConfig, _, _ bool,
+		_ string, _ coresecrets.Accessor, _ []string, _, _ provider.SecretRevisions,
+	) (*provider.BackendConfig, error) {
+		recordedBeforeHandover = recorded.TokenUUID != ""
+		return &mBackendConfig.BackendConfig, nil
+	})
+	s.secretsBackendProvider.EXPECT().NewBackend(gomock.Any()).Return(s.secretsBackend, nil)
+	s.secretsBackend.EXPECT().SaveContent(gomock.Any(), uri, 1, gomock.Any()).Return("rev-id", nil)
+
+	s.state.EXPECT().GetModelUUID(gomock.Any()).Return(s.modelID, nil).AnyTimes()
+	s.secretBackendState.EXPECT().AddSecretBackendReference(gomock.Any(), gomock.Any(), s.modelID, gomock.Any(), uri.ID).
+		Return(func() error { return nil }, nil)
+	s.state.EXPECT().CreateUserSecret(gomock.Any(), 1, uri, gomock.Any()).Return(nil)
+
+	err := s.service.CreateUserSecret(c.Context(), uri, CreateUserSecretParams{
+		UpdateUserSecretParams: UpdateUserSecretParams{
+			Accessor: domainsecret.SecretAccessor{
+				Kind: domainsecret.ModelAccessor,
+				ID:   s.modelID.String(),
+			},
+			Data:     map[string]string{"foo": "bar"},
+			Checksum: "checksum-1234",
+		},
+		Version: 1,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	c.Assert(recordedBeforeHandover, tc.IsTrue,
+		tc.Commentf("the token record must be written before the credential is handed over"))
+	c.Assert(recorded.TokenUUID, tc.Equals, s.fakeUUID.String())
+	c.Assert(recorded.BackendUUID, tc.Equals, "backend-id")
+	c.Assert(recorded.ConsumerKind, tc.Equals, domainsecret.ModelAccessor)
+	c.Assert(recorded.ConsumerID, tc.Equals, s.modelID.String())
+	c.Assert(recorded.ExpireTime, tc.Equals, s.clock.Now().Add(coresecrets.IssuedTokenValidity))
+
+	// The scope hash covers the new secret being created.
+	expectedHash := domainsecret.SecretBackendIssuedTokenScopeHash(
+		false, []string{uri.ID}, nil, nil)
+	c.Assert(recorded.ScopeHash, tc.Equals, expectedHash)
+}
+
+func (s *serviceSuite) TestCreateUserSecretIssuedTokenRecordFailed(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	uri := coresecrets.NewURI()
+
+	mBackendConfig := &provider.ModelBackendConfig{
+		ControllerUUID: coretesting.ControllerTag.Id(),
+		ModelUUID:      s.modelID.String(),
+		ModelName:      "some-model",
+		BackendConfig: provider.BackendConfig{
+			BackendType: "active-type",
+			Config:      map[string]any{"foo": "active-type"},
+		},
+	}
+	s.state.EXPECT().GetModelUUID(gomock.Any()).Return(s.modelID, nil).AnyTimes()
+	s.secretBackendState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelID).Return(
+		"backend-id", mBackendConfig, nil,
+	)
+	s.secretsBackendProvider.EXPECT().Initialise(mBackendConfig).Return(nil)
+	s.state.EXPECT().ListGrantedSecretsForBackend(gomock.Any(), "backend-id", gomock.Any(), gomock.Any()).Return(nil, nil)
+	s.secretsBackendProvider.EXPECT().IssuesTokens().Return(true)
+	s.state.EXPECT().CreateSecretBackendIssuedToken(gomock.Any(), gomock.Any()).
+		Return(errors.New("boom"))
+	// RestrictedConfig must not be reached when recording fails.
+	s.secretsBackendProvider.EXPECT().RestrictedConfig(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+		gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+
+	err := s.service.CreateUserSecret(c.Context(), uri, CreateUserSecretParams{
+		UpdateUserSecretParams: UpdateUserSecretParams{
+			Accessor: domainsecret.SecretAccessor{
+				Kind: domainsecret.ModelAccessor,
+				ID:   s.modelID.String(),
+			},
+			Data:     map[string]string{"foo": "bar"},
+			Checksum: "checksum-1234",
+		},
+		Version: 1,
+	})
+	c.Assert(err, tc.ErrorMatches, ".*recording issued token .*boom")
+}
+
 // TestCreateUserSecretNoExistingSecrets is a regression test for
 // https://github.com/juju/juju/issues/22485 - when creating the very first
 // secret for a model (no existing secrets), the K8s backend must still receive
