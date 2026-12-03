@@ -148,7 +148,7 @@ def on_config_changed(event):
     app = juju.app()
     juju.set_status(
         "active",
-        message="%s|%s|%s" % (app["name"], app["revision"], app["channel"]),
+        message="%s|%s|%s" % (app.name, app.revision, app.channel),
     )
 `,
 			}},

@@ -4,6 +4,8 @@
 package scriptlet
 
 import (
+	"fmt"
+
 	"github.com/canonical/starlark/starlark"
 
 	"github.com/juju/juju/internal/errors"
@@ -13,8 +15,8 @@ const appSafety = starlark.MemSafe | starlark.CPUSafe | starlark.TimeSafe | star
 
 var appBuiltin = starlark.NewBuiltinWithSafety("app", appSafety, appInfo)
 
-// appInfo implements the juju.app builtin, returning a dict of the
-// application's name, charm revision and channel.
+// appInfo implements the juju.app builtin, returning an
+// ApplicationInfoValue describing the application.
 func appInfo(
 	thread *starlark.Thread, fn *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple,
 ) (starlark.Value, error) {
@@ -27,30 +29,89 @@ func appInfo(
 		return nil, errors.Errorf("getting EventState from thread: %w", err)
 	}
 
-	appInfo := state.ApplicationInfo
-	dict := starlark.NewDict(3)
-	if err := dict.SetKey(starlark.String("name"), starlark.String(appInfo.Name)); err != nil {
-		return nil, errors.Errorf("setting name: %w", err)
-	}
-
-	var revision starlark.Value = starlark.None
-	if appInfo.RevisionPresent {
-		revision = starlark.MakeInt(appInfo.Revision)
-	}
-	if err := dict.SetKey(starlark.String("revision"), revision); err != nil {
-		return nil, errors.Errorf("setting revision: %w", err)
-	}
-
-	var channel starlark.Value = starlark.None
-	if appInfo.Channel != "" {
-		channel = starlark.String(appInfo.Channel)
-	}
-	if err := dict.SetKey(starlark.String("channel"), channel); err != nil {
-		return nil, errors.Errorf("setting channel: %w", err)
-	}
-
-	if err := thread.AddAllocs(starlark.EstimateSize(dict)); err != nil {
+	result := state.ApplicationInfo.Value()
+	if err := thread.AddAllocs(starlark.EstimateSize(result)); err != nil {
 		return nil, errors.Errorf("adding allocations for app result: %w", err)
 	}
-	return dict, nil
+	return result, nil
+}
+
+// ApplicationInfoValue is the Starlark value returned by juju.app,
+// exposing the application's name, charm revision and followed channel.
+type ApplicationInfoValue struct {
+	name      starlark.String
+	revision  starlark.Value
+	channel   starlark.Value
+	attrNames []string
+}
+
+var _ starlark.Value = (*ApplicationInfoValue)(nil)
+var _ starlark.SafeStringer = (*ApplicationInfoValue)(nil)
+var _ starlark.HasSafeAttrs = (*ApplicationInfoValue)(nil)
+
+// Value returns the Starlark value exposing the application.
+func (app ApplicationInfo) Value() *ApplicationInfoValue {
+	var revision starlark.Value = starlark.None
+	if app.RevisionPresent {
+		revision = starlark.MakeInt(app.Revision)
+	}
+	var channel starlark.Value = starlark.None
+	if app.Channel != "" {
+		channel = starlark.String(app.Channel)
+	}
+	return &ApplicationInfoValue{
+		name:      starlark.String(app.Name),
+		revision:  revision,
+		channel:   channel,
+		attrNames: []string{"channel", "name", "revision"},
+	}
+}
+
+func (info *ApplicationInfoValue) String() string {
+	return fmt.Sprintf("<application %s>", info.name)
+}
+
+func (info *ApplicationInfoValue) Type() string { return "ApplicationInfo" }
+
+func (info *ApplicationInfoValue) Freeze() {}
+
+func (info *ApplicationInfoValue) Truth() starlark.Bool { return true }
+
+func (info *ApplicationInfoValue) Hash() (uint32, error) {
+	return 0, fmt.Errorf("unhashable type: %s", info.Type())
+}
+
+func (info *ApplicationInfoValue) SafeString(thread *starlark.Thread, sb starlark.StringBuilder) error {
+	const safety = starlark.MemSafe | starlark.CPUSafe | starlark.TimeSafe | starlark.IOSafe
+	if err := starlark.CheckSafety(thread, safety); err != nil {
+		return err
+	}
+	_, err := sb.WriteString(info.String())
+	return err
+}
+
+func (info *ApplicationInfoValue) AttrNames() []string {
+	return info.attrNames
+}
+
+func (info *ApplicationInfoValue) Attr(name string) (starlark.Value, error) {
+	return info.SafeAttr(nil, name)
+}
+
+func (info *ApplicationInfoValue) SafeAttr(thread *starlark.Thread, name string) (starlark.Value, error) {
+	if thread != nil {
+		const safety = starlark.MemSafe | starlark.CPUSafe | starlark.TimeSafe | starlark.IOSafe
+		if err := starlark.CheckSafety(thread, safety); err != nil {
+			return nil, err
+		}
+	}
+	switch name {
+	case "name":
+		return info.name, nil
+	case "revision":
+		return info.revision, nil
+	case "channel":
+		return info.channel, nil
+	}
+	return nil, starlark.ErrNoAttr
 }
