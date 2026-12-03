@@ -40,6 +40,20 @@ func (m *MockRemoteEntitiesInput) EXPECT() *MockRemoteEntitiesInputMockRecorder 
 	return m.recorder
 }
 
+// ConsumingApplicationNames mocks base method.
+func (m *MockRemoteEntitiesInput) ConsumingApplicationNames() []string {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ConsumingApplicationNames")
+	ret0, _ := ret[0].([]string)
+	return ret0
+}
+
+// ConsumingApplicationNames indicates an expected call of ConsumingApplicationNames.
+func (mr *MockRemoteEntitiesInputMockRecorder) ConsumingApplicationNames() *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConsumingApplicationNames", reflect.TypeOf((*MockRemoteEntitiesInput)(nil).ConsumingApplicationNames))
+}
+
 // DocID mocks base method.
 func (m *MockRemoteEntitiesInput) DocID(arg0 string) string {
 	m.ctrl.T.Helper()

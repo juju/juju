@@ -356,77 +356,150 @@ func (s *MigrationImportTasksSuite) TestImportRemoteEntities(c *gc.C) {
 		},
 	}).Return(nil)
 
+	model.EXPECT().ConsumingApplicationNames().Return(nil)
 	m := ImportRemoteEntities{}
 	err := m.Execute(model, runner)
 	c.Assert(err, jc.ErrorIsNil)
 }
 
-func (s *MigrationImportTasksSuite) TestImportRemoteEntitiesApplicationOfferApplicationName(c *gc.C) {
+func (s *MigrationImportTasksSuite) TestImportRemoteEntitiesKeepsApplicationAndOfferIDsDistinct(c *gc.C) {
+	// The two-pass design in Execute makes this result order-independent,
+	// so try both orderings of the offer and application entities.
+	for i, offerFirst := range []bool{false, true} {
+		c.Logf("test %d: offer entity first = %v", i, offerFirst)
+		ctrl := gomock.NewController(c)
+
+		offerUUID := utils.MustNewUUID().String()
+		applicationEntity := s.remoteEntity(ctrl, "application-app2", "application-token")
+		offerEntity := s.remoteEntity(ctrl, "applicationoffer-"+offerUUID, "offer-token")
+
+		entities := []description.RemoteEntity{applicationEntity, offerEntity}
+		ops := []txn.Op{
+			{
+				C:      remoteEntitiesC,
+				Id:     "doc-application-app2",
+				Assert: txn.DocMissing,
+				Insert: &remoteEntityDoc{
+					DocID: "doc-application-app2",
+					Token: "application-token",
+				},
+			},
+			{
+				C:      remoteEntitiesC,
+				Id:     "doc-applicationoffer",
+				Assert: txn.DocMissing,
+				Insert: &remoteEntityDoc{
+					DocID: "doc-applicationoffer",
+					Token: "offer-token",
+				},
+			},
+		}
+		if offerFirst {
+			entities = []description.RemoteEntity{offerEntity, applicationEntity}
+			ops = []txn.Op{ops[1], ops[0]}
+		}
+
+		model := NewMockRemoteEntitiesInput(ctrl)
+		model.EXPECT().RemoteEntities().Return(entities)
+		model.EXPECT().OfferUUIDForApp("app2").Return(offerUUID, nil)
+		model.EXPECT().DocID("application-app2").Return("doc-application-app2")
+		model.EXPECT().DocID("applicationoffer-" + offerUUID).Return("doc-applicationoffer")
+		model.EXPECT().ConsumingApplicationNames().Return(nil)
+
+		runner := NewMockTransactionRunner(ctrl)
+		runner.EXPECT().RunTransaction(ops).Return(nil)
+
+		m := ImportRemoteEntities{}
+		err := m.Execute(model, runner)
+		c.Check(err, jc.ErrorIsNil)
+		ctrl.Finish()
+	}
+}
+
+func (s *MigrationImportTasksSuite) TestImportRemoteEntitiesKeepsBothWhenOfferPresentAndConsuming(c *gc.C) {
 	ctrl := gomock.NewController(c)
 	defer ctrl.Finish()
 
-	entity := s.remoteEntity(ctrl, "applicationoffer-app2", "xxx-yyy-ccc")
-	lookup := applicationOffersStateShim{
-		offersByApplicationName: map[string][]applicationOfferDetails{
-			"app2": {{name: "offer2", uuid: "uuid2"}},
-		},
-	}
+	// app2 both consumes a remote offer (consumingApplications) and has
+	// its own offer already consumed by someone else (offerTagsPresent):
+	// both guards apply to the same import simultaneously.
+	offerUUID := utils.MustNewUUID().String()
+	applicationEntity := s.remoteEntity(ctrl, "application-app2", "application-token")
+	offerEntity := s.remoteEntity(ctrl, "applicationoffer-"+offerUUID, "offer-token")
 
 	model := NewMockRemoteEntitiesInput(ctrl)
-	model.EXPECT().RemoteEntities().Return([]description.RemoteEntity{entity})
-	model.EXPECT().OfferUUID("app2").Return("", false)
-	model.EXPECT().OfferUUIDForApp("app2").DoAndReturn(lookup.OfferUUIDForApp)
+	model.EXPECT().RemoteEntities().Return([]description.RemoteEntity{applicationEntity, offerEntity})
+	model.EXPECT().DocID("application-app2").Return("doc-application-app2")
+	model.EXPECT().DocID("applicationoffer-" + offerUUID).Return("doc-applicationoffer")
+	model.EXPECT().ConsumingApplicationNames().Return([]string{"app2"})
+	model.EXPECT().OfferUUIDForApp("app2").Return(offerUUID, nil)
+
+	runner := NewMockTransactionRunner(ctrl)
+	runner.EXPECT().RunTransaction([]txn.Op{
+		{
+			C:      remoteEntitiesC,
+			Id:     "doc-application-app2",
+			Assert: txn.DocMissing,
+			Insert: &remoteEntityDoc{
+				DocID: "doc-application-app2",
+				Token: "application-token",
+			},
+		},
+		{
+			C:      remoteEntitiesC,
+			Id:     "doc-applicationoffer",
+			Assert: txn.DocMissing,
+			Insert: &remoteEntityDoc{
+				DocID: "doc-applicationoffer",
+				Token: "offer-token",
+			},
+		},
+	}).Return(nil)
+
+	m := ImportRemoteEntities{}
+	err := m.Execute(model, runner)
+	c.Assert(err, jc.ErrorIsNil)
+}
+
+func (s *MigrationImportTasksSuite) TestImportRemoteEntitiesLegacyShapeConvertsSoleApplicationEntity(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	// A legacy export holding only "application-app2" for its offer token
+	// must still convert it, absent any signal it's a consumption token.
+	applicationEntity := s.remoteEntity(ctrl, "application-app2", "offer-token")
+
+	model := NewMockRemoteEntitiesInput(ctrl)
+	model.EXPECT().RemoteEntities().Return([]description.RemoteEntity{applicationEntity})
+	model.EXPECT().OfferUUIDForApp("app2").Return("uuid2", nil)
 	model.EXPECT().DocID("applicationoffer-uuid2").Return("doc-uuid2")
 
 	runner := NewMockTransactionRunner(ctrl)
-	runner.EXPECT().RunTransaction([]txn.Op{{
-		C:      remoteEntitiesC,
-		Id:     "doc-uuid2",
-		Assert: txn.DocMissing,
-		Insert: &remoteEntityDoc{
-			DocID: "doc-uuid2",
-			Token: "xxx-yyy-ccc",
+	runner.EXPECT().RunTransaction([]txn.Op{
+		{
+			C:      remoteEntitiesC,
+			Id:     "doc-uuid2",
+			Assert: txn.DocMissing,
+			Insert: &remoteEntityDoc{
+				DocID: "doc-uuid2",
+				Token: "offer-token",
+			},
 		},
-	}}).Return(nil)
+	}).Return(nil)
 
+	model.EXPECT().ConsumingApplicationNames().Return(nil)
 	m := ImportRemoteEntities{}
 	err := m.Execute(model, runner)
 	c.Assert(err, jc.ErrorIsNil)
 }
 
-func (s *MigrationImportTasksSuite) TestImportRemoteEntitiesOfferNameTakesPrecedence(c *gc.C) {
+func (s *MigrationImportTasksSuite) TestImportRemoteEntitiesLegacyAppWithAmbiguousOfferErrors(c *gc.C) {
 	ctrl := gomock.NewController(c)
 	defer ctrl.Finish()
 
-	entity := s.remoteEntity(ctrl, "applicationoffer-shared-name", "xxx-yyy-ccc")
-
-	model := NewMockRemoteEntitiesInput(ctrl)
-	model.EXPECT().RemoteEntities().Return([]description.RemoteEntity{entity})
-	model.EXPECT().OfferUUID("shared-name").Return("offer-uuid", true)
-	model.EXPECT().DocID("applicationoffer-offer-uuid").Return("doc-offer-uuid")
-
-	runner := NewMockTransactionRunner(ctrl)
-	runner.EXPECT().RunTransaction([]txn.Op{{
-		C:      remoteEntitiesC,
-		Id:     "doc-offer-uuid",
-		Assert: txn.DocMissing,
-		Insert: &remoteEntityDoc{
-			DocID: "doc-offer-uuid",
-			Token: "xxx-yyy-ccc",
-		},
-	}}).Return(nil)
-
-	m := ImportRemoteEntities{}
-	err := m.Execute(model, runner)
-	c.Assert(err, jc.ErrorIsNil)
-}
-
-func (s *MigrationImportTasksSuite) TestImportRemoteEntitiesApplicationNameAmbiguous(c *gc.C) {
-	ctrl := gomock.NewController(c)
-	defer ctrl.Finish()
-
-	entity := NewMockRemoteEntity(ctrl)
-	entity.EXPECT().ID().Return("applicationoffer-app2").AnyTimes()
+	// The same ambiguous-offer error as the applicationoffer-tagged case,
+	// but reached through the legacy application-tagged path instead.
+	applicationEntity := s.remoteEntity(ctrl, "application-app2", "offer-token")
 	lookup := applicationOffersStateShim{
 		offersByApplicationName: map[string][]applicationOfferDetails{
 			"app2": {
@@ -437,9 +510,9 @@ func (s *MigrationImportTasksSuite) TestImportRemoteEntitiesApplicationNameAmbig
 	}
 
 	model := NewMockRemoteEntitiesInput(ctrl)
-	model.EXPECT().RemoteEntities().Return([]description.RemoteEntity{entity})
-	model.EXPECT().OfferUUID("app2").Return("", false)
+	model.EXPECT().RemoteEntities().Return([]description.RemoteEntity{applicationEntity})
 	model.EXPECT().OfferUUIDForApp("app2").DoAndReturn(lookup.OfferUUIDForApp)
+	model.EXPECT().ConsumingApplicationNames().Return(nil)
 
 	runner := NewMockTransactionRunner(ctrl)
 	// No call to RunTransaction when the application name is ambiguous.
@@ -450,52 +523,247 @@ func (s *MigrationImportTasksSuite) TestImportRemoteEntitiesApplicationNameAmbig
 		`application "app2" has multiple offers: "offer-a" \(uuid-a\), "offer-z" \(uuid-z\)`)
 }
 
-func (s *MigrationImportTasksSuite) TestImportRemoteEntitiesApplicationOfferNoMatch(c *gc.C) {
+func (s *MigrationImportTasksSuite) TestImportRemoteEntitiesKeepsConsumptionTokenWhenOfferUnconsumed(c *gc.C) {
 	ctrl := gomock.NewController(c)
 	defer ctrl.Finish()
 
-	entity := NewMockRemoteEntity(ctrl)
-	entity.EXPECT().ID().Return("applicationoffer-missing").AnyTimes()
+	// app2 offers something nobody has consumed (no sibling offer entity),
+	// but separately consumes another offer, so relation topology is the
+	// only signal that its "application-app2" entity is a consumption token.
+	applicationEntity := s.remoteEntity(ctrl, "application-app2", "consumption-token")
 
 	model := NewMockRemoteEntitiesInput(ctrl)
-	model.EXPECT().RemoteEntities().Return([]description.RemoteEntity{entity})
-	model.EXPECT().OfferUUID("missing").Return("", false)
-	model.EXPECT().OfferUUIDForApp("missing").Return(
-		"", errors.NotFoundf("offer for app %q", "missing"))
+	model.EXPECT().RemoteEntities().Return([]description.RemoteEntity{applicationEntity})
+	model.EXPECT().DocID("application-app2").Return("doc-application-app2")
+	model.EXPECT().ConsumingApplicationNames().Return([]string{"app2"})
+	model.EXPECT().OfferUUIDForApp("app2").Return("uuid2", nil)
 
 	runner := NewMockTransactionRunner(ctrl)
-	// No call to RunTransaction when no matching offer exists.
-
-	m := ImportRemoteEntities{}
-	err := m.Execute(model, runner)
-	c.Assert(err, gc.ErrorMatches, `offer for app "missing" not found`)
-}
-
-func (s *MigrationImportTasksSuite) TestImportRemoteEntitiesOfferUUID(c *gc.C) {
-	ctrl := gomock.NewController(c)
-	defer ctrl.Finish()
-
-	offerUUID := utils.MustNewUUID().String()
-	entity := s.remoteEntity(ctrl, "applicationoffer-"+offerUUID, "xxx-yyy-ccc")
-
-	model := NewMockRemoteEntitiesInput(ctrl)
-	model.EXPECT().RemoteEntities().Return([]description.RemoteEntity{entity})
-	model.EXPECT().DocID("applicationoffer-" + offerUUID).Return("doc-offer-uuid")
-
-	runner := NewMockTransactionRunner(ctrl)
-	runner.EXPECT().RunTransaction([]txn.Op{{
-		C:      remoteEntitiesC,
-		Id:     "doc-offer-uuid",
-		Assert: txn.DocMissing,
-		Insert: &remoteEntityDoc{
-			DocID: "doc-offer-uuid",
-			Token: "xxx-yyy-ccc",
+	runner.EXPECT().RunTransaction([]txn.Op{
+		{
+			C:      remoteEntitiesC,
+			Id:     "doc-application-app2",
+			Assert: txn.DocMissing,
+			Insert: &remoteEntityDoc{
+				DocID: "doc-application-app2",
+				Token: "consumption-token",
+			},
 		},
-	}}).Return(nil)
+	}).Return(nil)
 
 	m := ImportRemoteEntities{}
 	err := m.Execute(model, runner)
 	c.Assert(err, jc.ErrorIsNil)
+}
+
+func (s *MigrationImportTasksSuite) TestImportRemoteEntitiesDuplicateOfferResolutionErrors(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	offerUUID := utils.MustNewUUID().String()
+	// Two entities for the same offer, spelled differently: one by offer
+	// name, one by offer UUID. Both resolve to the same canonical tag.
+	nameSpelledEntity := s.remoteEntity(ctrl, "applicationoffer-my-offer", "name-token")
+	uuidSpelledEntity := s.remoteEntity(ctrl, "applicationoffer-"+offerUUID, "uuid-token")
+
+	model := NewMockRemoteEntitiesInput(ctrl)
+	model.EXPECT().RemoteEntities().Return([]description.RemoteEntity{nameSpelledEntity, uuidSpelledEntity})
+	model.EXPECT().OfferUUID("my-offer").Return(offerUUID, true)
+
+	runner := NewMockTransactionRunner(ctrl)
+	// No call to RunTransaction: the duplicate is caught before any ops
+	// are built.
+
+	m := ImportRemoteEntities{}
+	err := m.Execute(model, runner)
+	c.Assert(err, gc.ErrorMatches,
+		`remote entities "applicationoffer-my-offer" and "applicationoffer-`+offerUUID+`" both resolve to offer "applicationoffer-`+offerUUID+`"`)
+}
+
+func (s *MigrationImportTasksSuite) TestImportRemoteEntitiesPreservesConsumerProxyEntity(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	// A consumer-proxy entity represents a remote consumer of one of this
+	// model's own offers. Its tag names the proxy, not a local application,
+	// so it must pass through unchanged without ever calling OfferUUIDForApp.
+	proxyEntity := s.remoteEntity(ctrl, "application-remote-aabbccddeeff00112233445566778899", "proxy-token")
+
+	model := NewMockRemoteEntitiesInput(ctrl)
+	model.EXPECT().RemoteEntities().Return([]description.RemoteEntity{proxyEntity})
+	model.EXPECT().DocID("application-remote-aabbccddeeff00112233445566778899").Return("doc-proxy")
+
+	runner := NewMockTransactionRunner(ctrl)
+	runner.EXPECT().RunTransaction([]txn.Op{
+		{
+			C:      remoteEntitiesC,
+			Id:     "doc-proxy",
+			Assert: txn.DocMissing,
+			Insert: &remoteEntityDoc{
+				DocID: "doc-proxy",
+				Token: "proxy-token",
+			},
+		},
+	}).Return(nil)
+
+	model.EXPECT().ConsumingApplicationNames().Return(nil)
+	m := ImportRemoteEntities{}
+	err := m.Execute(model, runner)
+	c.Assert(err, jc.ErrorIsNil)
+}
+
+func (s *MigrationImportTasksSuite) TestImportRemoteEntitiesOfferPresenceIsScopedPerApplication(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	// app1 has a distinct offer entity and is kept unchanged; app2's legacy
+	// entity is for a *different* offer and must still convert -- presence
+	// is checked per offer UUID, not as a single global flag.
+	uuid1 := utils.MustNewUUID().String()
+	app1Entity := s.remoteEntity(ctrl, "application-app1", "app1-consumption-token")
+	offer1Entity := s.remoteEntity(ctrl, "applicationoffer-"+uuid1, "app1-offer-token")
+	app2Entity := s.remoteEntity(ctrl, "application-app2", "app2-legacy-offer-token")
+
+	model := NewMockRemoteEntitiesInput(ctrl)
+	model.EXPECT().RemoteEntities().Return([]description.RemoteEntity{
+		app1Entity,
+		offer1Entity,
+		app2Entity,
+	})
+	model.EXPECT().OfferUUIDForApp("app1").Return(uuid1, nil)
+	model.EXPECT().OfferUUIDForApp("app2").Return("uuid2", nil)
+	model.EXPECT().DocID("application-app1").Return("doc-application-app1")
+	model.EXPECT().DocID("applicationoffer-" + uuid1).Return("doc-offer1")
+	model.EXPECT().DocID("applicationoffer-uuid2").Return("doc-offer2")
+
+	runner := NewMockTransactionRunner(ctrl)
+	runner.EXPECT().RunTransaction([]txn.Op{
+		{
+			C:      remoteEntitiesC,
+			Id:     "doc-application-app1",
+			Assert: txn.DocMissing,
+			Insert: &remoteEntityDoc{
+				DocID: "doc-application-app1",
+				Token: "app1-consumption-token",
+			},
+		},
+		{
+			C:      remoteEntitiesC,
+			Id:     "doc-offer1",
+			Assert: txn.DocMissing,
+			Insert: &remoteEntityDoc{
+				DocID: "doc-offer1",
+				Token: "app1-offer-token",
+			},
+		},
+		{
+			C:      remoteEntitiesC,
+			Id:     "doc-offer2",
+			Assert: txn.DocMissing,
+			Insert: &remoteEntityDoc{
+				DocID: "doc-offer2",
+				Token: "app2-legacy-offer-token",
+			},
+		},
+	}).Return(nil)
+
+	model.EXPECT().ConsumingApplicationNames().Return(nil)
+	m := ImportRemoteEntities{}
+	err := m.Execute(model, runner)
+	c.Assert(err, jc.ErrorIsNil)
+}
+
+func (s *MigrationImportTasksSuite) TestImportRemoteEntitiesApplicationOfferResolution(c *gc.C) {
+	offerUUID := utils.MustNewUUID().String()
+	for i, test := range []struct {
+		about     string
+		id        string
+		setup     func(model *MockRemoteEntitiesInput)
+		wantDocID string // ignored when wantErr is set
+		wantErr   string
+	}{{
+		about:     "suffix is already a valid offer UUID",
+		id:        "applicationoffer-" + offerUUID,
+		setup:     func(*MockRemoteEntitiesInput) {},
+		wantDocID: "applicationoffer-" + offerUUID,
+	}, {
+		about: "suffix resolves via the offered application's name",
+		id:    "applicationoffer-app2",
+		setup: func(model *MockRemoteEntitiesInput) {
+			lookup := applicationOffersStateShim{
+				offersByApplicationName: map[string][]applicationOfferDetails{
+					"app2": {{name: "offer2", uuid: "uuid2"}},
+				},
+			}
+			model.EXPECT().OfferUUID("app2").Return("", false)
+			model.EXPECT().OfferUUIDForApp("app2").DoAndReturn(lookup.OfferUUIDForApp)
+		},
+		wantDocID: "applicationoffer-uuid2",
+	}, {
+		about: "an offer name takes precedence over the application name",
+		id:    "applicationoffer-shared-name",
+		setup: func(model *MockRemoteEntitiesInput) {
+			model.EXPECT().OfferUUID("shared-name").Return("offer-uuid", true)
+		},
+		wantDocID: "applicationoffer-offer-uuid",
+	}, {
+		about: "an ambiguous application name is a hard error",
+		id:    "applicationoffer-app2",
+		setup: func(model *MockRemoteEntitiesInput) {
+			lookup := applicationOffersStateShim{
+				offersByApplicationName: map[string][]applicationOfferDetails{
+					"app2": {
+						{name: "offer-z", uuid: "uuid-z"},
+						{name: "offer-a", uuid: "uuid-a"},
+					},
+				},
+			}
+			model.EXPECT().OfferUUID("app2").Return("", false)
+			model.EXPECT().OfferUUIDForApp("app2").DoAndReturn(lookup.OfferUUIDForApp)
+		},
+		wantErr: `application "app2" has multiple offers: "offer-a" \(uuid-a\), "offer-z" \(uuid-z\)`,
+	}, {
+		about: "an unresolvable suffix is a hard error",
+		id:    "applicationoffer-missing",
+		setup: func(model *MockRemoteEntitiesInput) {
+			model.EXPECT().OfferUUID("missing").Return("", false)
+			model.EXPECT().OfferUUIDForApp("missing").Return(
+				"", errors.NotFoundf("offer for app %q", "missing"))
+		},
+		wantErr: `offer for app "missing" not found`,
+	}} {
+		c.Logf("test %d: %s", i, test.about)
+		ctrl := gomock.NewController(c)
+
+		entity := s.remoteEntity(ctrl, test.id, "xxx-yyy-ccc")
+		model := NewMockRemoteEntitiesInput(ctrl)
+		model.EXPECT().RemoteEntities().Return([]description.RemoteEntity{entity})
+		test.setup(model)
+
+		runner := NewMockTransactionRunner(ctrl)
+		// No call to RunTransaction or ConsumingApplicationNames when
+		// resolution itself errors out (Execute returns before either).
+		if test.wantErr == "" {
+			docID := "doc-" + test.wantDocID
+			model.EXPECT().DocID(test.wantDocID).Return(docID)
+			runner.EXPECT().RunTransaction([]txn.Op{{
+				C:      remoteEntitiesC,
+				Id:     docID,
+				Assert: txn.DocMissing,
+				Insert: &remoteEntityDoc{DocID: docID, Token: "xxx-yyy-ccc"},
+			}}).Return(nil)
+			model.EXPECT().ConsumingApplicationNames().Return(nil)
+		}
+
+		m := ImportRemoteEntities{}
+		err := m.Execute(model, runner)
+		if test.wantErr != "" {
+			c.Check(err, gc.ErrorMatches, test.wantErr)
+		} else {
+			c.Check(err, jc.ErrorIsNil)
+		}
+		ctrl.Finish()
+	}
 }
 
 func (s *MigrationImportTasksSuite) TestImportRemoteEntitiesWithNoEntities(c *gc.C) {
@@ -543,6 +811,7 @@ func (s *MigrationImportTasksSuite) TestImportRemoteEntitiesWithTransactionRunne
 		},
 	}).Return(errors.New("fail"))
 
+	model.EXPECT().ConsumingApplicationNames().Return(nil)
 	m := ImportRemoteEntities{}
 	err := m.Execute(model, runner)
 	c.Assert(err, gc.ErrorMatches, "fail")
@@ -553,6 +822,82 @@ func (s *MigrationImportTasksSuite) remoteEntity(ctrl *gomock.Controller, id, to
 	entity.EXPECT().ID().Return(id).AnyTimes()
 	entity.EXPECT().Token().Return(token)
 	return entity
+}
+
+func (s *MigrationImportTasksSuite) TestConsumingApplicationNames(c *gc.C) {
+	for i, test := range []struct {
+		about  string
+		setup  func(model description.Model)
+		expect []string
+	}{{
+		about: "no applications",
+	}, {
+		about: "no remote applications",
+		setup: func(model description.Model) {
+			model.AddApplication(description.ApplicationArgs{
+				Tag: names.NewApplicationTag("consumer"),
+			})
+		},
+	}, {
+		about: "only consumer-proxy remote applications",
+		setup: func(model description.Model) {
+			model.AddApplication(description.ApplicationArgs{
+				Tag: names.NewApplicationTag("proxy-consumer"),
+			})
+			model.AddRemoteApplication(description.RemoteApplicationArgs{
+				Tag:             names.NewApplicationTag("remote-proxy"),
+				IsConsumerProxy: true,
+			})
+			proxyRelation := model.AddRelation(description.RelationArgs{})
+			proxyRelation.AddEndpoint(description.EndpointArgs{
+				ApplicationName: "proxy-consumer",
+			})
+			proxyRelation.AddEndpoint(description.EndpointArgs{
+				ApplicationName: "remote-proxy",
+			})
+		},
+	}, {
+		about: "excludes consumer proxies, includes genuine consumers",
+		setup: func(model description.Model) {
+			model.AddApplication(description.ApplicationArgs{
+				Tag: names.NewApplicationTag("consumer"),
+			})
+			model.AddApplication(description.ApplicationArgs{
+				Tag: names.NewApplicationTag("proxy-consumer"),
+			})
+			model.AddRemoteApplication(description.RemoteApplicationArgs{
+				Tag: names.NewApplicationTag("remote-offer"),
+			})
+			model.AddRemoteApplication(description.RemoteApplicationArgs{
+				Tag:             names.NewApplicationTag("remote-proxy"),
+				IsConsumerProxy: true,
+			})
+
+			offerRelation := model.AddRelation(description.RelationArgs{})
+			offerRelation.AddEndpoint(description.EndpointArgs{
+				ApplicationName: "consumer",
+			})
+			offerRelation.AddEndpoint(description.EndpointArgs{
+				ApplicationName: "remote-offer",
+			})
+
+			proxyRelation := model.AddRelation(description.RelationArgs{})
+			proxyRelation.AddEndpoint(description.EndpointArgs{
+				ApplicationName: "proxy-consumer",
+			})
+			proxyRelation.AddEndpoint(description.EndpointArgs{
+				ApplicationName: "remote-proxy",
+			})
+		},
+		expect: []string{"consumer"},
+	}} {
+		c.Logf("test %d: %s", i, test.about)
+		model := description.NewModel(description.ModelArgs{})
+		if test.setup != nil {
+			test.setup(model)
+		}
+		c.Check(consumingApplicationNames(model), jc.DeepEquals, test.expect)
+	}
 }
 
 func (s *MigrationImportTasksSuite) TestImportRelationNetworks(c *gc.C) {
