@@ -33,8 +33,8 @@ func Load(ctx context.Context, service RecoveryService, contents *ArchiveContent
 	if service == nil || contents == nil || log == nil {
 		return errors.New("database replay requires a recovery service, staged archive contents and a logger")
 	}
-	if err := loadStagedDump(ctx, "controller", contents.ControllerDumpPath, service.LoadControllerDump); err != nil {
-		return errors.Capture(err)
+	if err := loadStagedDump(ctx, contents.ControllerDumpPath, service.LoadControllerDump); err != nil {
+		return errors.Errorf("loading controller dump: %w", err)
 	}
 
 	modelUUIDs := make([]string, 0, len(contents.ModelDumps))
@@ -47,11 +47,11 @@ func Load(ctx context.Context, service RecoveryService, contents *ArchiveContent
 		if err := ctx.Err(); err != nil {
 			return errors.Capture(err)
 		}
-		err := loadStagedDump(ctx, modelUUID, contents.ModelDumps[modelUUID], func(ctx context.Context, r io.Reader) error {
+		err := loadStagedDump(ctx, contents.ModelDumps[modelUUID], func(ctx context.Context, r io.Reader) error {
 			return service.LoadModelDump(ctx, coremodel.UUID(modelUUID), r)
 		})
 		if err != nil {
-			return errors.Capture(err)
+			return errors.Errorf("loading dump for model %q: %w", modelUUID, err)
 		}
 		log.Tracef(ctx, "loaded database for model %s", modelUUID)
 	}
@@ -59,10 +59,10 @@ func Load(ctx context.Context, service RecoveryService, contents *ArchiveContent
 }
 
 // loadStagedDump owns the file until its synchronous load returns.
-func loadStagedDump(ctx context.Context, namespace, filename string, load func(context.Context, io.Reader) error) error {
+func loadStagedDump(ctx context.Context, filename string, load func(context.Context, io.Reader) error) error {
 	file, err := os.Open(filename)
 	if err != nil {
-		return errors.Errorf("opening dump for database %q: %w", namespace, err)
+		return errors.Capture(err)
 	}
 	defer func() { _ = file.Close() }()
 	return load(ctx, contextReader{ctx: ctx, reader: file})

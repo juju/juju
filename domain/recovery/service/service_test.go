@@ -13,6 +13,7 @@ import (
 
 	"github.com/juju/tc"
 
+	coreerrors "github.com/juju/juju/core/errors"
 	coremodel "github.com/juju/juju/core/model"
 	domainexport "github.com/juju/juju/domain/export"
 	domainrecovery "github.com/juju/juju/domain/recovery"
@@ -178,7 +179,8 @@ func (s *serviceSuite) TestModelLoadValidatesUUID(c *tc.C) {
 	svc, err := NewService(st, st.withModelState)
 	c.Assert(err, tc.ErrorIsNil)
 	err = svc.LoadModelDump(c.Context(), "", strings.NewReader("version: 4.1.0\npayload:\n  machine: []\n"))
-	c.Check(err, tc.ErrorMatches, ".*")
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+	c.Check(err, tc.ErrorMatches, "uuid cannot be empty")
 	c.Check(st.model, tc.IsNil)
 }
 
@@ -233,7 +235,7 @@ func (s *serviceSuite) TestModelLoadRejectsWrongIdentityBeforeOpeningDatabase(c 
 		{"  model: []", modelUUID, "model dump must contain exactly one model row, found 0"},
 		{"  model:\n" + modelRowYAML + modelRowYAML, modelUUID, "model dump must contain exactly one model row, found 2"},
 		{"  model:\n" + modelRowYAML, "00000000-aaaa-2222-3333-444455556666",
-			`dump contains model "c0ffee00-aaaa-2222-3333-444455556666", expected "00000000-aaaa-2222-3333-444455556666"`},
+			`dump contains a different model "c0ffee00-aaaa-2222-3333-444455556666"`},
 	} {
 		err := svc.LoadModelDump(c.Context(), test.target, strings.NewReader("version: 4.1.0\npayload:\n"+test.rows))
 		c.Check(err, tc.ErrorMatches, test.err)

@@ -46,7 +46,7 @@ func decodeControllerDump(dump *dump) (*recovery.ControllerDump, error) {
 			}
 			out.AuthType = decoded
 		case "autocert_cache":
-			// The replacement maintains its own certificate cache.
+			// Obtain a new ACME certificate after DNS cutover.
 			continue
 		case "autocert_cache_encoding":
 			decoded, err := decodeRows[exporttypes.AutocertCacheEncoding](rows)
@@ -211,7 +211,7 @@ func decodeControllerDump(dump *dump) (*recovery.ControllerDump, error) {
 			}
 			out.ExternalModel = decoded
 		case "flag":
-			// Keep replacement bootstrap progress.
+			// Recovery finalisation must set bootstrapped.
 			continue
 		case "lease":
 			// Reacquire ownership on the replacement.
@@ -382,7 +382,7 @@ func decodeControllerDump(dump *dump) (*recovery.ControllerDump, error) {
 			}
 			out.ObjectStoreBackendType = decoded
 		case "object_store_drain_info":
-			// Do not restore source backend drain progress.
+			// Drain progress belongs to the source backend pair.
 			continue
 		case "object_store_drain_phase_type":
 			decoded, err := decodeRows[exporttypes.ObjectStoreDrainPhaseType](rows)

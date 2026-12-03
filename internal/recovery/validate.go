@@ -276,7 +276,7 @@ func buildArchiveInfo(ctx context.Context, logger corelogger.Logger, meta *coreb
 		}
 		apps, err := readModelInventory(ctx, logger, modelDumps[mi.UUID])
 		if err != nil {
-			return nil, errors.Errorf("model %q: %w", mi.Name, err)
+			return nil, errors.Errorf("model %q (%s): %w", mi.Name, mi.UUID, err)
 		}
 		mi.Applications = apps
 	}

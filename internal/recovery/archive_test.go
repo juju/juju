@@ -96,7 +96,7 @@ func (s *validateSuite) TestValidateArchiveCleansUpStaging(c *tc.C) {
 		{name: "checksum", files: validFiles(), checksum: "deadbeef", error: "archive checksum mismatch:.*"},
 		{name: "metadata", files: invalidMetadata, error: "parsing juju-backup/metadata.json:.*"},
 		{name: "model inventory", files: missingModel, error: "archive is missing the database dump.*"},
-		{name: "model decode", files: invalidModel, error: "model .*: decoding dump:.*"},
+		{name: "model decode", files: invalidModel, error: `model "workload-a" \(` + testModelAUUID + `\): decoding dump:.*`},
 		{name: "manifest", files: invalidManifest, error: "juju-backup/manifest.json records.*"},
 		{name: "cancelled", files: validFiles(), cancel: true},
 	} {

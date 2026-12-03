@@ -25,7 +25,6 @@ import (
 	jujuversion "github.com/juju/juju/core/version"
 	controllernodeservice "github.com/juju/juju/domain/controllernode/service"
 	controllernodestate "github.com/juju/juju/domain/controllernode/state"
-	domainrecovery "github.com/juju/juju/domain/recovery"
 	"github.com/juju/juju/environs"
 	environscloudspec "github.com/juju/juju/environs/cloudspec"
 	"github.com/juju/juju/internal/database"
@@ -151,6 +150,21 @@ func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params int
 		defer cancel()
 	}
 
+	if err := c.replayRecoveryArchive(stdCtx, params, stagingDir); err != nil {
+		return errors.Capture(err)
+	}
+	// All dumps have committed and their staged copies are gone. Record
+	// completion even if cancellation has since arrived.
+	if err := internalrecovery.WriteMarker(c.DataDir(), internalrecovery.InitialisedFile, params.SHA256); err != nil {
+		return errors.Capture(err)
+	}
+	logger.Infof(stdCtx, "replayed archived controller and model databases")
+	return nil
+}
+
+func (c *RecoverCommand) replayRecoveryArchive(
+	ctx context.Context, params internalrecovery.Params, stagingDir string,
+) (resultErr error) {
 	if err := os.Mkdir(stagingDir, 0700); err != nil {
 		return errors.Errorf("creating recovery staging directory: %w", err)
 	}
@@ -159,19 +173,10 @@ func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params int
 			resultErr = errors.Join(resultErr, errors.Errorf("cleaning up staged recovery dumps: %w", err))
 		}
 	}()
-	contents, info, err := internalrecovery.ReadArchiveInto(
-		stdCtx, logger, params.ArchivePath, params.SHA256, stagingDir,
-	)
+	contents, info, err := internalrecovery.ReadArchiveInto(ctx, logger, params.ArchivePath, params.SHA256, stagingDir)
 	if err != nil {
 		return errors.Capture(err)
 	}
-	return c.replayRecoveryArchive(stdCtx, params, contents, info)
-}
-
-func (c *RecoverCommand) replayRecoveryArchive(
-	ctx context.Context, params internalrecovery.Params,
-	contents *internalrecovery.ArchiveContents, info *domainrecovery.ArchiveInfo,
-) error {
 	if err := info.CheckAgentVersion(jujuversion.Current); err != nil {
 		return errors.Capture(err)
 	}
@@ -229,21 +234,9 @@ func (c *RecoverCommand) replayRecoveryArchive(
 		return errors.Capture(err)
 	}
 
-	if err := agentrecovery.Initialise(
+	return errors.Capture(agentrecovery.Initialise(
 		ctx, c.CurrentConfig(), contents, params.MachineName, bindAddress, c.RecoverDqlite, logger,
-	); err != nil {
-		return errors.Capture(err)
-	}
-	// All dumps have committed. Record completion even if cancellation has
-	// since arrived so the replacement can be used.
-	if err := internalrecovery.WriteMarker(
-		c.DataDir(), internalrecovery.InitialisedFile, params.SHA256,
-	); err != nil {
-		return errors.Capture(err)
-	}
-
-	logger.Infof(ctx, "replayed archived controller and model databases")
-	return nil
+	))
 }
 
 // recoverDqlite wires the controller node service to the recovery session.

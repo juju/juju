@@ -4,22 +4,18 @@
 package agent
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/canonical/sqlair"
+	"github.com/juju/clock"
 	"github.com/juju/names/v6"
 	"github.com/juju/tc"
 
@@ -31,9 +27,11 @@ import (
 	"github.com/juju/juju/controller"
 	corebackups "github.com/juju/juju/core/backups"
 	coredatabase "github.com/juju/juju/core/database"
+	"github.com/juju/juju/core/flags"
 	corelogger "github.com/juju/juju/core/logger"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/network"
+	"github.com/juju/juju/core/semversion"
 	jujuversion "github.com/juju/juju/core/version"
 	exportservice "github.com/juju/juju/domain/export/service"
 	controllerexport "github.com/juju/juju/domain/export/state/controller"
@@ -66,6 +64,7 @@ const (
 	// recoveryControllerModelUUID is the fixture archive's controller
 	// model.
 	recoveryControllerModelUUID = "c0ffee00-aaaa-2222-3333-444455556666"
+	recoveryWorkloadModelUUID   = "c0ffee00-bbbb-2222-3333-444455556666"
 )
 
 // recoveryMachineSuite exercises the populated parameters path of
@@ -210,40 +209,68 @@ func (s *recoveryMachineSuite) TestCancellationAfterReplayWritesCompletionMarker
 	c.Check(initialised, tc.IsTrue)
 }
 
-// TestRecoverMachineCompletionMarkerFailureRefusesReplay checks the window
-// after successful Dqlite work: a completion-marker write failure propagates,
-// leaves no completion marker behind, and a rerun is refused without
-// invoking Dqlite again.
-func (s *recoveryMachineSuite) TestRecoverMachineCompletionMarkerFailureRefusesReplay(c *tc.C) {
+func (s *recoveryMachineSuite) TestStagingCleanupFailureRefusesReplay(c *tc.C) {
 	if os.Getuid() == 0 {
 		c.Skip("root ignores directory permissions")
 	}
 	fixture := s.provisionRecovery(c, nil)
 	calls := &recoverCalls{}
 	command := s.newRecoverCommand(c, fixture, nil, calls)
-	recoveryDir := filepath.Dir(filepath.Join(fixture.dataDir, internalrecovery.ParamsFile))
+	stagingDir := filepath.Join(fixture.dataDir, "recovery", "staging")
 	inner := command.RecoverDqlite
 	command.RecoverDqlite = func(
 		ctx context.Context, mgr database.BootstrapNodeManager,
 		bindAddress, machineName string, logger corelogger.Logger, replay database.ReplayFunc,
 	) error {
 		c.Assert(inner(ctx, mgr, bindAddress, machineName, logger, replay), tc.ErrorIsNil)
-		// Dqlite succeeded; make the completion-marker write fail by
-		// removing the recovery directory's write permission.
-		c.Assert(os.Chmod(recoveryDir, 0o500), tc.ErrorIsNil)
-		return nil
+		// Keep the marker directory writable.
+		return os.Chmod(stagingDir, 0o500)
 	}
 
 	err := command.Run(cmdtesting.Context(c))
-	c.Check(err, tc.ErrorMatches, "writing recovery marker:.*permission denied\n"+
-		"cleaning up staged recovery dumps:.*permission denied")
-	c.Check(calls.dqliteRuns, tc.Equals, 1)
-	_, statErr := os.Stat(filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile))
-	c.Check(errors.Is(statErr, os.ErrNotExist), tc.IsTrue)
+	c.Assert(os.Chmod(stagingDir, 0o700), tc.ErrorIsNil)
+	c.Check(err, tc.ErrorMatches, "cleaning up staged recovery dumps:.*permission denied")
+	started, err := internalrecovery.HasMarker(fixture.dataDir, internalrecovery.StartedFile, fixture.checksum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(started, tc.IsTrue)
+	completed, err := internalrecovery.HasMarker(fixture.dataDir, internalrecovery.InitialisedFile, fixture.checksum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(completed, tc.IsFalse)
 
-	// Restore writability and rerun: the retained start claim means Dqlite
-	// is never replayed against the initialised database.
-	c.Assert(os.Chmod(recoveryDir, 0o700), tc.ErrorIsNil)
+	err = command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches, "recovery initialisation was already started; provision a new replacement")
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+	_, err = os.Stat(stagingDir)
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
+}
+
+// TestRecoverMachineCompletionMarkerFailureRefusesReplay checks the window
+// after successful Dqlite work: a completion-marker write failure propagates,
+// leaves no completion marker behind, and a rerun is refused without
+// invoking Dqlite again.
+func (s *recoveryMachineSuite) TestRecoverMachineCompletionMarkerFailureRefusesReplay(c *tc.C) {
+	fixture := s.provisionRecovery(c, nil)
+	calls := &recoverCalls{}
+	command := s.newRecoverCommand(c, fixture, nil, calls)
+	markerPath := filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile)
+	inner := command.RecoverDqlite
+	command.RecoverDqlite = func(
+		ctx context.Context, mgr database.BootstrapNodeManager,
+		bindAddress, machineName string, logger corelogger.Logger, replay database.ReplayFunc,
+	) error {
+		c.Assert(inner(ctx, mgr, bindAddress, machineName, logger, replay), tc.ErrorIsNil)
+		// A directory at the marker path prevents the atomic rename.
+		return os.Mkdir(markerPath, 0o700)
+	}
+
+	err := command.Run(cmdtesting.Context(c))
+	c.Assert(err, tc.ErrorIs, os.ErrExist)
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+	_, err = os.Stat(filepath.Join(fixture.dataDir, "recovery", "staging"))
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
+
+	// Clearing the obstruction leaves the start claim in place.
+	c.Assert(os.Remove(markerPath), tc.ErrorIsNil)
 	err = command.Run(cmdtesting.Context(c))
 	c.Check(err, tc.ErrorMatches,
 		"recovery initialisation was already started; provision a new replacement")
@@ -311,7 +338,7 @@ func (s *recoveryMachineSuite) TestRecoverMachineRejectsAnotherControllerModelBe
 // when its checksum matches.
 func (s *recoveryMachineSuite) TestRecoverMachineRefusesCrossVersionArchive(c *tc.C) {
 	fixture := s.provisionRecovery(c, func(setup *recoverySetup) {
-		setup.metadataVersion = "3.43.1"
+		setup.metadataVersion = semversion.MustParse("3.43.1")
 	})
 	calls := &recoverCalls{}
 	command := s.newRecoverCommand(c, fixture, nil, calls)
@@ -354,25 +381,23 @@ func (s *recoveryMachineSuite) TestRecoverMachineReclaimsAbandonedDumpsBeforeSta
 	c.Check(calls.dqliteRuns, tc.Equals, 1)
 }
 
-// The archive is produced by the same services and YAML encoder as backup.
 func (s *recoveryMachineSuite) TestRecoverMachineReplaysArchivedDatabases(c *tc.C) {
-	c.Setenv("SNAP_INSTANCE_NAME", "juju-recovery-test-"+strconv.Itoa(os.Getpid()))
 	fixture := s.provisionRecovery(c, func(setup *recoverySetup) {
-		setup.controllerDump, setup.modelDump = s.exportDatabaseDumps(c)
+		setup.dumps = exportRecoveryDumps(c, coremodel.IAAS)
 	})
 	params, err := internalrecovery.ReadParams(fixture.dataDir)
 	c.Assert(err, tc.ErrorIsNil)
 
-	const bindAddress = "127.0.0.1"
-	mgr := newLoopbackNodeManager(c, fixture.dataDir)
 	command := s.newRecoverCommand(c, fixture, nil, &recoverCalls{})
+	mgr := useLoopbackDqlite(c, command)
 	stagingDir := filepath.Join(fixture.dataDir, "recovery", "staging")
 	command.DqliteBindAddressResolver = func(context.Context, network.ProviderAddresses) (string, error) {
 		entries, err := os.ReadDir(stagingDir)
 		c.Assert(err, tc.ErrorIsNil)
-		c.Assert(entries, tc.HasLen, 2)
+		c.Assert(entries, tc.HasLen, 3)
 		c.Check(entries[0].Name(), tc.Equals, "controller.yaml")
 		c.Check(entries[1].Name(), tc.Equals, "model-0.yaml")
+		c.Check(entries[2].Name(), tc.Equals, "model-1.yaml")
 		// A second recover-state must leave the first one's dumps available
 		// for replay, even before it claims Dqlite initialisation.
 		other := NewRecoverCommand()
@@ -381,13 +406,7 @@ func (s *recoveryMachineSuite) TestRecoverMachineReplaysArchivedDatabases(c *tc.
 		c.Check(err, tc.ErrorMatches, "another recovery attempt is using the staging directory")
 		// Once validation has finished, replay should need only the staged
 		// copy on the target filesystem.
-		return bindAddress, os.Remove(params.ArchivePath)
-	}
-	initialise := NewRecoverCommand().RecoverDqlite
-	command.RecoverDqlite = func(ctx context.Context, _ database.BootstrapNodeManager,
-		bindAddress, machineName string, log corelogger.Logger, replay database.ReplayFunc,
-	) error {
-		return initialise(ctx, mgr, bindAddress, machineName, log, replay)
+		return "127.0.0.1", os.Remove(params.ArchivePath)
 	}
 	err = command.Run(cmdtesting.Context(c))
 	c.Assert(err, tc.ErrorIsNil)
@@ -396,91 +415,162 @@ func (s *recoveryMachineSuite) TestRecoverMachineReplaysArchivedDatabases(c *tc.
 	completed, err := internalrecovery.HasMarker(fixture.dataDir, internalrecovery.InitialisedFile, fixture.checksum)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(completed, tc.IsTrue)
+	c.Check(validateRecoveryEngineStart(fixture.dataDir), tc.ErrorIs, errRecoveryImportPending)
 
-	var controllerUUID, modelUUID, nodeMachine string
-	err = database.WithDqlite(c.Context(), mgr, bindAddress, loggertesting.WrapCheckLog(c),
+	err = database.WithDqlite(c.Context(), mgr, "127.0.0.1", loggertesting.WrapCheckLog(c),
 		func(ctx context.Context, session *database.DqliteSession) error {
 			ctrl, err := session.OpenDatabase(ctx, coredatabase.ControllerNS, schema.ControllerDDL())
-			if err != nil {
-				return err
-			}
+			c.Assert(err, tc.ErrorIsNil)
+			var controllerUUID, machine string
+			var bootstrapFlags int
 			err = ctrl.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-				return tx.QueryRowContext(ctx,
-					"SELECT controller.uuid, controller_node.controller_id FROM controller, controller_node",
-				).Scan(&controllerUUID, &nodeMachine)
+				return tx.QueryRowContext(ctx, `
+SELECT controller.uuid, controller_node.controller_id, (SELECT COUNT(*) FROM flag WHERE name = ?)
+FROM controller, controller_node`, flags.BootstrapFlag).Scan(&controllerUUID, &machine, &bootstrapFlags)
 			})
-			if err != nil {
-				return err
+			c.Assert(err, tc.ErrorIsNil)
+			c.Check(controllerUUID, tc.Equals, recoveryControllerUUID)
+			c.Check(machine, tc.Equals, recoveryArchivedMachine)
+			c.Check(bootstrapFlags, tc.Equals, 0)
+
+			for uuid, name := range map[string]string{
+				recoveryControllerModelUUID: "controller",
+				recoveryWorkloadModelUUID:   "workload",
+			} {
+				var modelName string
+				err := ctrl.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
+					return tx.QueryRowContext(ctx, "SELECT name FROM model WHERE uuid = ?", uuid).Scan(&modelName)
+				})
+				c.Assert(err, tc.ErrorIsNil)
+				c.Check(modelName, tc.Equals, name)
+
+				model, err := session.OpenDatabase(ctx, uuid, schema.ModelDDL())
+				c.Assert(err, tc.ErrorIsNil)
+				var gotUUID, space string
+				err = model.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
+					return tx.QueryRowContext(ctx, `
+SELECT model.uuid, space.name FROM model, space WHERE space.uuid = 'space'`).Scan(&gotUUID, &space)
+				})
+				c.Assert(err, tc.ErrorIsNil)
+				c.Check(gotUUID, tc.Equals, uuid)
+				c.Check(space, tc.Equals, name+"-space")
 			}
-			model, err := session.OpenDatabase(ctx, recoveryControllerModelUUID, schema.ModelDDL())
-			if err != nil {
-				return err
-			}
-			return model.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-				return tx.QueryRowContext(ctx, "SELECT uuid FROM model").Scan(&modelUUID)
-			})
+			return nil
 		})
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(controllerUUID, tc.Equals, recoveryControllerUUID)
-	c.Check(nodeMachine, tc.Equals, recoveryArchivedMachine)
-	c.Check(modelUUID, tc.Equals, recoveryControllerModelUUID)
 }
 
-func (s *recoveryMachineSuite) exportDatabaseDumps(c *tc.C) ([]byte, []byte) {
-	var ctrlDump, modelDump bytes.Buffer
-	err := database.BootstrapDqlite(c.Context(), newLoopbackNodeManager(c, c.MkDir()),
-		"127.0.0.1", recoveryControllerModelUUID, loggertesting.WrapCheckLog(c),
-		func(ctx context.Context, ctrl, model coredatabase.TxnRunner) error {
-			err := ctrl.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-				_, err := tx.ExecContext(ctx, `
+func (s *recoveryMachineSuite) TestRecoverIdentifiesInvalidWorkloadDump(c *tc.C) {
+	fixture := s.provisionRecovery(c, func(setup *recoverySetup) {
+		setup.dumps = exportRecoveryDumps(c, coremodel.IAAS)
+		for i, dump := range setup.dumps {
+			if dump.Name == "models/"+recoveryWorkloadModelUUID+".yaml" {
+				setup.dumps[i].Reader = strings.NewReader("version: 4.1.0\npayload: {model: []}\n")
+			}
+		}
+	})
+	command := s.newRecoverCommand(c, fixture, nil, &recoverCalls{})
+	useLoopbackDqlite(c, command)
+
+	err := command.Run(cmdtesting.Context(c))
+	c.Assert(err, tc.ErrorMatches, `loading dump for model "`+recoveryWorkloadModelUUID+
+		`": model dump must contain exactly one model row, found 0`)
+	completed, err := internalrecovery.HasMarker(fixture.dataDir, internalrecovery.InitialisedFile, fixture.checksum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(completed, tc.IsFalse)
+}
+
+// exportRecoveryDumps creates the controller and both model dumps using the
+// same export services, YAML encoder and staging code as the backup worker.
+func exportRecoveryDumps(c *tc.C, modelType coremodel.ModelType) []corebackups.DumpEntry {
+	cloudName, cloudType := "lxd", "lxd"
+	if modelType == coremodel.CAAS {
+		cloudName, cloudType = "test-k8s", cloud.CloudTypeKubernetes
+	}
+	var dumps []corebackups.NamedDump
+	err := database.WithDqlite(c.Context(), newLoopbackNodeManager(c, c.MkDir()), "127.0.0.1",
+		loggertesting.WrapCheckLog(c), func(ctx context.Context, session *database.DqliteSession) error {
+			ctrl, err := session.OpenDatabase(ctx, coredatabase.ControllerNS, schema.ControllerDDL())
+			c.Assert(err, tc.ErrorIsNil)
+			execRecoverySQL(c, ctrl, `
 INSERT INTO controller (uuid, model_uuid, target_version, ca_cert, ca_private_key, system_identity)
 VALUES (?, ?, ?, 'source-ca-cert', 'source-ca-key', 'source-system-identity')`,
-					recoveryControllerUUID, recoveryControllerModelUUID, jujuversion.Current.String())
-				if err != nil {
-					return err
-				}
-				_, err = tx.ExecContext(ctx, `
+				recoveryControllerUUID, recoveryControllerModelUUID, jujuversion.Current.String())
+			execRecoverySQL(c, ctrl, `INSERT INTO flag (name, value, description) VALUES (?, true, ?)`,
+				flags.BootstrapFlag, flags.BootstrapFlagDescription)
+			execRecoverySQL(c, ctrl, `
 INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
-VALUES ('cloud-lxd', 'lxd', 1, '', false)`)
-				if err != nil {
-					return err
-				}
-				_, err = tx.ExecContext(ctx, `
+SELECT 'cloud', ?, id, '', false FROM cloud_type WHERE type = ?`, cloudName, cloudType)
+			for _, m := range []struct{ uuid, name string }{
+				{recoveryControllerModelUUID, "controller"},
+				{recoveryWorkloadModelUUID, "workload"},
+			} {
+				execRecoverySQL(c, ctrl, `
 INSERT INTO model (uuid, activated, cloud_uuid, model_type_id, life_id, name, qualifier)
-VALUES (?, true, 'cloud-lxd', 0, 0, 'controller', 'admin')`, recoveryControllerModelUUID)
-				return err
-			})
-			if err != nil {
-				return err
-			}
-			err = model.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-				_, err := tx.ExecContext(ctx, `
+SELECT ?, true, 'cloud', id, 0, ?, 'admin' FROM model_type WHERE type = ?`, m.uuid, m.name, modelType)
+				model, err := session.OpenDatabase(ctx, m.uuid, schema.ModelDDL())
+				c.Assert(err, tc.ErrorIsNil)
+				execRecoverySQL(c, model, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type, is_controller_model)
-VALUES (?, ?, 'controller', 'admin', 'iaas', 'lxd', 'lxd', true)`, recoveryControllerModelUUID, recoveryControllerUUID)
-				return err
-			})
-			if err != nil {
-				return err
+VALUES (?, ?, ?, 'admin', ?, ?, ?, ?)`, m.uuid, recoveryControllerUUID, m.name, modelType,
+					cloudName, cloudType, m.uuid == recoveryControllerModelUUID)
+				execRecoverySQL(c, model, `INSERT INTO space (uuid, name) VALUES ('space', ?)`, m.name+"-space")
+				if modelType == coremodel.CAAS && m.uuid == recoveryWorkloadModelUUID {
+					seedRecoveryK8sService(c, model)
+				}
+				svc := exportservice.NewService(modelexport.NewState(
+					func(context.Context) (coredatabase.TxnRunner, error) { return model, nil }), exportservice.ControllerInfoState{})
+				export, err := svc.Export(ctx)
+				c.Assert(err, tc.ErrorIsNil)
+				dumps = append(dumps, corebackups.NamedDump{
+					Name: "models/" + m.uuid + ".yaml", Export: corebackups.YAMLDump(export),
+				})
 			}
-			controllerService := exportservice.NewControllerService(controllerexport.NewState(
+			svc := exportservice.NewControllerService(controllerexport.NewState(
 				func(context.Context) (coredatabase.TxnRunner, error) { return ctrl, nil }))
-			modelService := exportservice.NewService(modelexport.NewState(
-				func(context.Context) (coredatabase.TxnRunner, error) { return model, nil }), exportservice.ControllerInfoState{})
-			controllerExport, err := controllerService.Export(ctx)
-			if err != nil {
-				return err
-			}
-			modelExport, err := modelService.Export(ctx)
-			if err != nil {
-				return err
-			}
-			if err := corebackups.YAMLDump(controllerExport)(ctx, &ctrlDump); err != nil {
-				return err
-			}
-			return corebackups.YAMLDump(modelExport)(ctx, &modelDump)
+			export, err := svc.Export(ctx)
+			c.Assert(err, tc.ErrorIsNil)
+			dumps = append(dumps, corebackups.NamedDump{Name: "controller.yaml", Export: corebackups.YAMLDump(export)})
+			return nil
 		})
 	c.Assert(err, tc.ErrorIsNil)
-	return ctrlDump.Bytes(), modelDump.Bytes()
+	staged, err := corebackups.StageDumps(c.Context(), c.MkDir(), dumps)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Cleanup(func() { c.Check(staged.Close(), tc.ErrorIsNil) })
+	return staged.Entries()
+}
+
+func seedRecoveryK8sService(c *tc.C, model coredatabase.TxnRunner) {
+	// Give the Service and unit different network nodes. The unit can only
+	// resolve this address through the Service branch of the relation view.
+	for _, stmt := range []string{
+		`INSERT INTO net_node (uuid) VALUES ('service-node'), ('unit-node')`,
+		`INSERT INTO charm (uuid, reference_name) VALUES ('charm', 'web')`,
+		`INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid)
+VALUES ('app', 'web', 0, 'charm', 'space')`,
+		`INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid)
+VALUES ('unit', 'web/0', 0, 'app', 'unit-node', 'charm')`,
+		`INSERT INTO k8s_service (uuid, application_uuid, net_node_uuid, provider_id)
+VALUES ('service', 'app', 'service-node', 'service-uid')`,
+		`INSERT INTO link_layer_device (uuid, net_node_uuid, name, device_type_id, virtual_port_type_id)
+VALUES ('device', 'service-node', 'eth0', 1, 0)`,
+		`INSERT INTO ip_address (uuid, net_node_uuid, device_uuid, address_value, type_id, config_type_id, origin_id, scope_id)
+VALUES ('address', 'service-node', 'device', '10.152.183.42/32', 0, 0, 1, 2)`,
+		`INSERT INTO k8s_pod (unit_uuid, provider_id) VALUES ('unit', 'web-0')`,
+		`INSERT INTO k8s_pod_status (unit_uuid, status_id) VALUES ('unit', 3)`,
+		`INSERT INTO k8s_pod_port (unit_uuid, port) VALUES ('unit', '8080')`,
+	} {
+		execRecoverySQL(c, model, stmt)
+	}
+}
+
+func execRecoverySQL(c *tc.C, db coredatabase.TxnRunner, stmt string, args ...any) {
+	c.Helper()
+	err := db.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, stmt, args...)
+		return err
+	})
+	c.Assert(err, tc.ErrorIsNil, tc.Commentf("%s", stmt))
 }
 
 // TestRecoverDqliteAddsNodeRowWithoutSeeding checks recoverDqlite against
@@ -488,10 +578,6 @@ VALUES (?, ?, 'controller', 'admin', 'iaas', 'lxd', 'lxd', true)`, recoveryContr
 // session and is readable from a fresh one, and no fresh bootstrap
 // seeding lands in the database.
 func (s *recoveryMachineSuite) TestRecoverDqliteAddsNodeRowWithoutSeeding(c *tc.C) {
-	// go-dqlite derives its abstract TLS socket name from the initial node
-	// ID, which is fixed even when the TCP port and data dir are unique.
-	// Isolate it from Dqlite sessions in concurrently running test binaries.
-	c.Setenv("SNAP_INSTANCE_NAME", "juju-recovery-test-"+strconv.Itoa(os.Getpid()))
 	dataDir := c.MkDir()
 	mgr := newLoopbackNodeManager(c, dataDir)
 	logger := loggertesting.WrapCheckLog(c)
@@ -573,12 +659,12 @@ FROM controller_node`)
 
 // recoverySetup customises the provisioned replacement before it runs.
 type recoverySetup struct {
-	modelUUID                 string
-	controllerDump, modelDump []byte
+	modelUUID string
+	dumps     []corebackups.DumpEntry
 
 	// metadataVersion is the agent version the archive metadata records.
 	// It defaults to the running version: recovery is exact-version only.
-	metadataVersion string
+	metadataVersion semversion.Number
 
 	// paramsChecksum overrides the checksum recorded in the recovery
 	// parameters, decoupling it from the archive's actual checksum.
@@ -610,15 +696,17 @@ func (s *recoveryMachineSuite) provisionRecovery(
 	c *tc.C, setup func(*recoverySetup),
 ) recoveryFixture {
 	stored := recoverySetup{
-		metadataVersion: jujuversion.Current.String(),
+		metadataVersion: jujuversion.Current,
 		modelUUID:       recoveryControllerModelUUID,
-		controllerDump:  []byte(recoveryControllerDump()),
-		modelDump:       []byte("payload: {}\n"),
+		dumps:           minimalRecoveryDumps("lxd", "lxd", coremodel.IAAS),
 	}
 	if setup != nil {
 		setup(&stored)
 	}
-	archivePath, checksum := s.writeRecoveryArchive(c, stored)
+	archivePath, checksum := writeRecoveryArchive(c, corebackups.Origin{
+		Model: recoveryControllerModelUUID, Machine: recoveryArchivedMachine, Version: stored.metadataVersion,
+		Base: "ubuntu@24.04/stable", Hostname: "myhost", Arch: "amd64",
+	}, stored.dumps)
 
 	dataDir := c.MkDir()
 	modelUUID := stored.modelUUID
@@ -740,95 +828,72 @@ func (s *recoveryMachineSuite) writeMarker(c *tc.C, dataDir, name, checksum stri
 	c.Assert(os.WriteFile(filename, []byte(checksum+"\n"), 0o600), tc.ErrorIsNil)
 }
 
-// writeRecoveryArchive writes a minimal valid recovery archive whose
-// metadata and dumps come from setup, and returns its path and checksum.
-func (s *recoveryMachineSuite) writeRecoveryArchive(c *tc.C, setup recoverySetup) (string, string) {
-	files := map[string][]byte{
-		"juju-backup/metadata.json":                                        []byte(recoveryMetadataJSON(setup.metadataVersion)),
-		"juju-backup/dump/controller.yaml":                                 setup.controllerDump,
-		"juju-backup/dump/models/" + recoveryControllerModelUUID + ".yaml": setup.modelDump,
+// writeRecoveryArchive creates a backup with its production manifest.
+func writeRecoveryArchive(c *tc.C, origin corebackups.Origin, dumps []corebackups.DumpEntry) (string, string) {
+	dataFile := filepath.Join(c.MkDir(), "jujud")
+	c.Assert(os.WriteFile(dataFile, []byte("agent binary"), 0o600), tc.ErrorIsNil)
+	meta := corebackups.NewMetadata(clock.WallClock.Now())
+	meta.Origin = origin
+	meta.Controller = corebackups.ControllerMetadata{
+		UUID: recoveryControllerUUID, MachineID: origin.Machine, HANodes: 1,
 	}
-	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(gz)
-	names := make([]string, 0, len(files))
-	for name := range files {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		data := files[name]
-		hdr := &tar.Header{
-			Name: name, Mode: 0o600, Size: int64(len(data)), Typeflag: tar.TypeReg,
-		}
-		c.Assert(tw.WriteHeader(hdr), tc.ErrorIsNil)
-		_, err := tw.Write(data)
-		c.Assert(err, tc.ErrorIsNil)
-	}
-	c.Assert(tw.Close(), tc.ErrorIsNil)
-	c.Assert(gz.Close(), tc.ErrorIsNil)
-
-	archive := buf.Bytes()
-	sum := sha256.Sum256(archive)
-	path := filepath.Join(c.MkDir(), "archive.tar.gz")
-	c.Assert(os.WriteFile(path, archive, 0o600), tc.ErrorIsNil)
-	return path, hex.EncodeToString(sum[:])
+	path, err := corebackups.Create(c.Context(), meta, corebackups.CreateArgs{
+		DestinationDir: c.MkDir(),
+		Clock:          clock.WallClock,
+		FilesToBackUp:  []string{dataFile},
+		DumpEntries:    dumps,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	return path, strings.TrimPrefix(meta.Checksum(), "sha256-")
 }
 
-// recoveryMetadataJSON renders the archive's provenance record for the
-// given agent version.
-func recoveryMetadataJSON(agentVersion string) string {
-	return `{` +
-		`"ID":"20260930-120000.aabb-ccdd-eeff",` +
-		`"FormatVersion":2,` +
-		`"Checksum":"abc",` +
-		`"ChecksumFormat":"SHA-256",` +
-		`"Size":10,` +
-		`"Stored":"0001-01-01T00:00:00Z",` +
-		`"Started":"2026-09-30T12:00:00Z",` +
-		`"Finished":"2026-09-30T12:00:34Z",` +
-		`"Notes":"",` +
-		`"ModelUUID":"` + recoveryControllerModelUUID + `",` +
-		`"Machine":"` + recoveryArchivedMachine + `",` +
-		`"Base":"ubuntu@24.04/stable",` +
-		`"Arch":"amd64",` +
-		`"Hostname":"myhost",` +
-		`"Version":"` + agentVersion + `",` +
-		`"ControllerUUID":"` + recoveryControllerUUID + `",` +
-		`"HANodes":1,` +
-		`"ControllerMachineID":"` + recoveryArchivedMachine + `",` +
-		`"ControllerMachineInstanceID":"inst-` + recoveryArchivedMachine + `"` +
-		`}` + "\n"
+// minimalRecoveryDumps provides the preflight data for tests that stub Dqlite.
+func minimalRecoveryDumps(cloudName, cloudType string, modelType coremodel.ModelType) []corebackups.DumpEntry {
+	ctrl := fmt.Sprintf(`version: 4.1.0
+payload:
+  controller:
+  - uuid: %s
+    model_uuid: %s
+    ca_cert: source-ca-cert
+    ca_private_key: source-ca-key
+    system_identity: source-system-identity
+  cloud:
+  - {uuid: cloud, name: %s, cloud_type_id: 1}
+  cloud_type:
+  - {id: 1, type: %s}
+  model_type:
+  - {id: 0, type: %s}
+  model:
+  - {uuid: %s, name: controller, cloud_uuid: cloud, model_type_id: 0}
+`, recoveryControllerUUID, recoveryControllerModelUUID, cloudName, cloudType, modelType, recoveryControllerModelUUID)
+	return []corebackups.DumpEntry{
+		{Name: "controller.yaml", Reader: strings.NewReader(ctrl)},
+		{Name: "models/" + recoveryControllerModelUUID + ".yaml", Reader: strings.NewReader("payload: {}\n")},
+	}
 }
 
-// recoveryControllerDump renders a minimal controller database dump: one
-// lxd cloud carrying the controller model.
-func recoveryControllerDump() string {
-	return "version: 4.1.0\n" +
-		"payload:\n" +
-		"  controller:\n" +
-		"  - uuid: " + recoveryControllerUUID + "\n" +
-		"    model_uuid: " + recoveryControllerModelUUID + "\n" +
-		"    ca_cert: source-ca-cert\n" +
-		"    ca_private_key: source-ca-key\n" +
-		"    system_identity: source-system-identity\n" +
-		"  cloud:\n" +
-		"  - uuid: cloud-lxd\n    name: lxd\n    cloud_type_id: 1\n" +
-		"  cloud_type:\n" +
-		"  - id: 1\n    type: lxd\n" +
-		"  model_type:\n" +
-		"  - id: 0\n    type: iaas\n" +
-		"  model:\n" +
-		"  - uuid: " + recoveryControllerModelUUID + "\n" +
-		"    name: controller\n" +
-		"    cloud_uuid: cloud-lxd\n" +
-		"    model_type_id: 0\n"
+// useLoopbackDqlite runs the command's replay with an ephemeral loopback port.
+// The same node manager can reopen the replacement after the command exits.
+func useLoopbackDqlite(c *tc.C, command *RecoverCommand) *database.NodeManager {
+	mgr := newLoopbackNodeManager(c, command.DataDir())
+	command.DqliteBindAddressResolver = func(context.Context, network.ProviderAddresses) (string, error) {
+		return "127.0.0.1", nil
+	}
+	command.RecoverDqlite = func(ctx context.Context, _ database.BootstrapNodeManager,
+		bindAddress, machineName string, log corelogger.Logger, replay database.ReplayFunc,
+	) error {
+		return recoverDqlite(ctx, mgr, bindAddress, machineName, log, replay)
+	}
+	return mgr
 }
 
 // newLoopbackNodeManager returns a real node manager that binds its
 // Dqlite application to an ephemeral loopback port, keeping the node
 // identity stable across the initialisation and readback sessions.
 func newLoopbackNodeManager(c *tc.C, dataDir string) *database.NodeManager {
+	// Dqlite derives its abstract TLS socket name from the initial node ID,
+	// which is shared by concurrent test binaries even with distinct ports.
+	c.Setenv("SNAP_INSTANCE_NAME", "juju-recovery-test-"+strconv.Itoa(os.Getpid()))
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	c.Assert(err, tc.ErrorIsNil)
 	port := listener.Addr().(*net.TCPAddr).Port
@@ -915,6 +980,37 @@ func (s *recoveryK8sSuite) TestRecoverK8sInitialisesReplacement(c *tc.C) {
 	}
 }
 
+func (s *recoveryK8sSuite) TestRecoverK8sReplaysServiceNetwork(c *tc.C) {
+	fixture := s.provisionK8sRecovery(c, "", exportRecoveryDumps(c, coremodel.CAAS)...)
+	var k8sOpenCalls int
+	command := s.newK8sRecoverCommand(c, fixture, nil, &recoverCalls{}, &k8sOpenCalls)
+	mgr := useLoopbackDqlite(c, command)
+
+	err := command.Run(cmdtesting.Context(c))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(k8sOpenCalls, tc.Equals, 1)
+	completed, err := internalrecovery.HasMarker(fixture.dataDir, internalrecovery.InitialisedFile, fixture.checksum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(completed, tc.IsTrue)
+
+	var address string
+	var statuses, ports int
+	err = database.WithDqlite(c.Context(), mgr, "127.0.0.1", loggertesting.WrapCheckLog(c),
+		func(ctx context.Context, session *database.DqliteSession) error {
+			model, err := session.OpenDatabase(ctx, recoveryWorkloadModelUUID, schema.ModelDDL())
+			c.Assert(err, tc.ErrorIsNil)
+			return model.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
+				return tx.QueryRowContext(ctx, `
+SELECT address_value, (SELECT COUNT(*) FROM k8s_pod_status), (SELECT COUNT(*) FROM k8s_pod_port)
+FROM v_unit_relation_network WHERE unit_uuid = 'unit'`).Scan(&address, &statuses, &ports)
+			})
+		})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(address, tc.Equals, "10.152.183.42/32")
+	c.Check(statuses, tc.Equals, 0)
+	c.Check(ports, tc.Equals, 0)
+}
+
 // TestRecoverK8sDqliteFailureRefusesReplay checks that a Kubernetes Dqlite
 // failure leaves initialisation-started behind without completion, and a
 // restart refuses replay before opening the provider or touching Dqlite again.
@@ -948,37 +1044,28 @@ func (s *recoveryK8sSuite) TestRecoverK8sDqliteFailureRefusesReplay(c *tc.C) {
 // propagates, leaves no completion marker behind, and a restart is refused
 // without reopening the provider or invoking Dqlite again.
 func (s *recoveryK8sSuite) TestRecoverK8sCompletionMarkerFailureRefusesReplay(c *tc.C) {
-	if os.Getuid() == 0 {
-		c.Skip("root ignores directory permissions")
-	}
 	fixture := s.provisionK8sRecovery(c, "")
 	calls := &recoverCalls{}
 	var k8sOpenCalls int
 	command := s.newK8sRecoverCommand(c, fixture, nil, calls, &k8sOpenCalls)
-	recoveryDir := filepath.Dir(filepath.Join(fixture.dataDir, internalrecovery.ParamsFile))
+	markerPath := filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile)
 	inner := command.RecoverDqlite
 	command.RecoverDqlite = func(
 		ctx context.Context, mgr database.BootstrapNodeManager,
 		bindAddress, machineName string, logger corelogger.Logger, replay database.ReplayFunc,
 	) error {
 		c.Assert(inner(ctx, mgr, bindAddress, machineName, logger, replay), tc.ErrorIsNil)
-		// Dqlite succeeded; make the completion-marker write fail by
-		// removing the recovery directory's write permission.
-		c.Assert(os.Chmod(recoveryDir, 0o500), tc.ErrorIsNil)
-		return nil
+		return os.Mkdir(markerPath, 0o700)
 	}
 
 	err := command.Run(cmdtesting.Context(c))
-	c.Check(err, tc.ErrorMatches, "writing recovery marker:.*permission denied\n"+
-		"cleaning up staged recovery dumps:.*permission denied")
+	c.Assert(err, tc.ErrorIs, os.ErrExist)
 	c.Check(k8sOpenCalls, tc.Equals, 1)
 	c.Check(calls.dqliteRuns, tc.Equals, 1)
-	_, statErr := os.Stat(filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile))
-	c.Check(errors.Is(statErr, os.ErrNotExist), tc.IsTrue)
+	_, err = os.Stat(filepath.Join(fixture.dataDir, "recovery", "staging"))
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
 
-	// Restore writability and rerun: the retained start claim means the
-	// provider is not reopened and Dqlite is never replayed.
-	c.Assert(os.Chmod(recoveryDir, 0o700), tc.ErrorIsNil)
+	c.Assert(os.Remove(markerPath), tc.ErrorIsNil)
 	err = command.Run(cmdtesting.Context(c))
 	c.Check(err, tc.ErrorMatches,
 		"recovery initialisation was already started; provision a new replacement")
@@ -1014,8 +1101,14 @@ func (s *recoveryK8sSuite) TestRecoverK8sMissingTemplateFailsBeforeClaim(c *tc.C
 // directory holding slim recovery parameters alongside bootstrap-params, a
 // valid Kubernetes backup archive, and controller-0's seeded
 // template-agent.conf (with no agent.conf yet).
-func (s *recoveryK8sSuite) provisionK8sRecovery(c *tc.C, systemIdentity string) recoveryFixture {
-	archivePath, checksum := writeK8sRecoveryArchive(c, jujuversion.Current.String())
+func (s *recoveryK8sSuite) provisionK8sRecovery(c *tc.C, systemIdentity string, dumps ...corebackups.DumpEntry) recoveryFixture {
+	if len(dumps) == 0 {
+		dumps = minimalRecoveryDumps("test-k8s", cloud.CloudTypeKubernetes, coremodel.CAAS)
+	}
+	archivePath, checksum := writeRecoveryArchive(c, corebackups.Origin{
+		Model: recoveryControllerModelUUID, Machine: agent.BootstrapControllerId, Version: jujuversion.Current,
+		Hostname: "controller-0", Arch: "amd64",
+	}, dumps)
 
 	dataDir := c.MkDir()
 	modelConfig := jujutesting.CustomModelConfig(c, jujutesting.Attrs{
@@ -1119,79 +1212,4 @@ func (s *recoveryK8sSuite) newK8sRecoverCommand(
 		return dqliteErr
 	}
 	return command
-}
-
-// writeK8sRecoveryArchive writes a minimal valid Kubernetes recovery archive
-// for agentVersion and returns its path and SHA-256 hex digest.
-func writeK8sRecoveryArchive(c *tc.C, agentVersion string) (string, string) {
-	metadata := `{` +
-		`"ID":"20260930-120000.aabb-ccdd-eeff",` +
-		`"FormatVersion":2,` +
-		`"Checksum":"abc",` +
-		`"ChecksumFormat":"SHA-256",` +
-		`"Size":10,` +
-		`"Stored":"0001-01-01T00:00:00Z",` +
-		`"Started":"2026-09-30T12:00:00Z",` +
-		`"Finished":"2026-09-30T12:00:34Z",` +
-		`"Notes":"",` +
-		`"ModelUUID":"` + recoveryControllerModelUUID + `",` +
-		`"Machine":"0",` +
-		`"Base":"",` +
-		`"Arch":"amd64",` +
-		`"Hostname":"controller-0",` +
-		`"Version":"` + agentVersion + `",` +
-		`"ControllerUUID":"` + recoveryControllerUUID + `",` +
-		`"HANodes":1,` +
-		`"ControllerMachineID":"0",` +
-		`"ControllerMachineInstanceID":"controller-0"` +
-		`}` + "\n"
-	controllerDump := "version: 4.1.0\n" +
-		"payload:\n" +
-		"  controller:\n" +
-		"  - uuid: " + recoveryControllerUUID + "\n" +
-		"    model_uuid: " + recoveryControllerModelUUID + "\n" +
-		"    ca_cert: source-ca-cert\n" +
-		"    ca_private_key: source-ca-key\n" +
-		"    system_identity: source-system-identity\n" +
-		"  cloud:\n" +
-		"  - uuid: cloud-k8s\n    name: test-k8s\n    cloud_type_id: 1\n" +
-		"  cloud_type:\n" +
-		"  - id: 1\n    type: kubernetes\n" +
-		"  model_type:\n" +
-		"  - id: 0\n    type: caas\n" +
-		"  model:\n" +
-		"  - uuid: " + recoveryControllerModelUUID + "\n" +
-		"    name: controller\n" +
-		"    cloud_uuid: cloud-k8s\n" +
-		"    model_type_id: 0\n"
-	files := map[string][]byte{
-		"juju-backup/metadata.json":                                        []byte(metadata),
-		"juju-backup/dump/controller.yaml":                                 []byte(controllerDump),
-		"juju-backup/dump/models/" + recoveryControllerModelUUID + ".yaml": []byte("payload: {}\n"),
-	}
-	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(gz)
-	entryNames := make([]string, 0, len(files))
-	for name := range files {
-		entryNames = append(entryNames, name)
-	}
-	sort.Strings(entryNames)
-	for _, name := range entryNames {
-		data := files[name]
-		hdr := &tar.Header{
-			Name: name, Mode: 0o600, Size: int64(len(data)), Typeflag: tar.TypeReg,
-		}
-		c.Assert(tw.WriteHeader(hdr), tc.ErrorIsNil)
-		_, err := tw.Write(data)
-		c.Assert(err, tc.ErrorIsNil)
-	}
-	c.Assert(tw.Close(), tc.ErrorIsNil)
-	c.Assert(gz.Close(), tc.ErrorIsNil)
-
-	archive := buf.Bytes()
-	sum := sha256.Sum256(archive)
-	archivePath := filepath.Join(c.MkDir(), "archive.tar.gz")
-	c.Assert(os.WriteFile(archivePath, archive, 0o600), tc.ErrorIsNil)
-	return archivePath, hex.EncodeToString(sum[:])
 }

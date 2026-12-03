@@ -65,12 +65,8 @@ func BootstrapDqlite(
 	logger logger.Logger,
 	opts ...BootstrapOpt,
 ) error {
-	return WithDqlite(ctx, mgr, bindAddress, logger,
-		func(ctx context.Context, session *DqliteSession) error {
-			controller, err := session.OpenDatabase(ctx, coredatabase.ControllerNS, schema.ControllerDDL())
-			if err != nil {
-				return errors.Errorf("running controller migration: %w", err)
-			}
+	return withControllerDatabase(ctx, mgr, bindAddress, logger,
+		func(ctx context.Context, session *DqliteSession, controller coredatabase.TxnRunner) error {
 			// The controller node must exist before the seed operations run,
 			// as it is required for referential integrity.
 			if err := InsertControllerNodeID(ctx, controller, session.NodeID(), session.BindAddress()); err != nil {
@@ -141,14 +137,14 @@ func (s *DqliteSession) withRecoveryDatabase(
 ) error {
 	db, err := s.openDatabase(ctx, namespace)
 	if err != nil {
-		return errors.Capture(err)
+		return errors.Errorf("opening recovery database: %w", err)
 	}
 	defer s.closeDatabase(ctx, db)
 
 	runner := &recoveryDatabase{RecoveryRunner: txn.NewRecoveryRunner(db), dying: make(chan struct{})}
 	defer close(runner.dying)
-	if err := s.applySchema(ctx, namespace, schema, runner); err != nil {
-		return errors.Capture(err)
+	if err := NewDBMigration(runner, s.logger, schema).Apply(ctx); err != nil {
+		return errors.Errorf("applying recovery schema: %w", err)
 	}
 	return fn(runner)
 }
@@ -162,6 +158,26 @@ type recoveryDatabase struct {
 
 func (db *recoveryDatabase) Dying() <-chan struct{} {
 	return db.dying
+}
+
+// withControllerDatabase runs fn inside a Dqlite initialisation session,
+// with the controller database open and its schema applied.
+func withControllerDatabase(
+	ctx context.Context,
+	mgr BootstrapNodeManager,
+	bindAddress string,
+	logger logger.Logger,
+	fn func(ctx context.Context, session *DqliteSession, controller coredatabase.TxnRunner) error,
+) error {
+	return errors.Capture(WithDqlite(ctx, mgr, bindAddress, logger,
+		func(ctx context.Context, session *DqliteSession) error {
+			controller, err := session.OpenDatabase(
+				ctx, coredatabase.ControllerNS, schema.ControllerDDL())
+			if err != nil {
+				return errors.Errorf("running controller migration: %w", err)
+			}
+			return fn(ctx, session, controller)
+		}))
 }
 
 // InsertControllerNodeID inserts the node ID of the controller node

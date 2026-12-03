@@ -14,8 +14,10 @@ import (
 )
 
 // RecoveryRunner runs each transaction once on an exclusively owned recovery
-// database. The caller controls the deadline and retains ownership of the
-// database. A nil result means the transaction committed.
+// database. The caller owns the database and supplies the context for starting
+// the transaction and running statements. Dqlite uses a background context for
+// commit and rollback, so finalisation can outlast the caller's deadline.
+// A nil result means the transaction committed.
 type RecoveryRunner struct {
 	db *sqlair.DB
 }

@@ -92,7 +92,7 @@ func (s *stageSuite) TestLoadPropagatesControllerFailure(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = recovery.Load(c.Context(), svc, contents, log)
-	c.Check(err, tc.ErrorMatches, "controller failed")
+	c.Check(err, tc.ErrorMatches, "loading controller dump: controller failed")
 	c.Check(svc.order, tc.DeepEquals, []string{"controller"})
 	svc.checkReadersClosed()
 }
@@ -105,6 +105,7 @@ func (s *stageSuite) TestLoadStopsAndClosesFileOnModelFailure(c *tc.C) {
 	svc := &recordingRecoveryService{c: c, modelErr: errors.New("model failed")}
 	err = recovery.Load(c.Context(), svc, contents, log)
 	c.Check(err, tc.ErrorIs, svc.modelErr)
+	c.Check(err, tc.ErrorMatches, `loading dump for model "`+testControllerModelUUID+`": model failed`)
 	c.Check(svc.order, tc.DeepEquals, []string{"controller", testControllerModelUUID})
 	svc.checkReadersClosed()
 }

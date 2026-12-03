@@ -62,15 +62,11 @@ func (s *Service) LoadModelDump(ctx context.Context, model coremodel.UUID, r io.
 		return errors.Errorf("model dump must contain exactly one model row, found %d", len(decoded.Model))
 	}
 	if decoded.Model[0].UUID != model.String() {
-		return errors.Errorf("dump contains model %q, expected %q", decoded.Model[0].UUID, model)
+		return errors.Errorf("dump contains a different model %q", decoded.Model[0].UUID)
 	}
-	err = s.withModelState(ctx, model.String(), func(st State) error {
+	return errors.Capture(s.withModelState(ctx, model.String(), func(st State) error {
 		return st.LoadModelDump(ctx, decoded)
-	})
-	if err != nil {
-		return errors.Errorf("model %q: %w", model, err)
-	}
-	return nil
+	}))
 }
 
 // checkDumpVersion requires the dump envelope to match the export format this
