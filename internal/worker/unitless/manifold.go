@@ -99,15 +99,15 @@ func (config ManifoldConfig) start(_ context.Context, getter dependency.Getter) 
 	}
 
 	w, err := config.NewWorker(Config{
-		ScriptletService: scriptletService,
-		StatusService:    statusService,
-		InfoService:      infoService,
-		NewExecutor:      NewStarformExecutor,
-		Clock:            config.Clock,
-		MaxAllocs:        defaultMaxAllocs,
-		MaxSteps:         defaultMaxSteps,
-		MaxDuration:      defaultMaxDuration,
-		Logger:           config.Logger,
+		ScriptletService:       scriptletService,
+		StatusService:          statusService,
+		ApplicationInfoService: infoService,
+		NewExecutor:            NewStarformExecutor,
+		Clock:                  config.Clock,
+		MaxAllocs:              defaultMaxAllocs,
+		MaxSteps:               defaultMaxSteps,
+		MaxDuration:            defaultMaxDuration,
+		Logger:                 config.Logger,
 	})
 	if err != nil {
 		return nil, errors.Errorf("creating unitless worker: %w", err)

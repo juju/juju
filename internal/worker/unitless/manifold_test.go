@@ -81,7 +81,7 @@ func (s *manifoldSuite) TestStart(c *tc.C) {
 		NewWorker: func(config Config) (worker.Worker, error) {
 			c.Check(config.ScriptletService, tc.Equals, scriptletService)
 			c.Check(config.StatusService, tc.Equals, statusService)
-			c.Check(config.InfoService, tc.Equals, infoService)
+			c.Check(config.ApplicationInfoService, tc.Equals, infoService)
 			c.Check(config.NewExecutor, tc.NotNil)
 			c.Check(config.Clock, tc.Equals, expectClock)
 			c.Check(config.MaxAllocs, tc.Equals, int64(defaultMaxAllocs))
