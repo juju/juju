@@ -180,9 +180,6 @@ type ApplicationService interface {
 	// AddIAASUnits adds IAAS units to the application.
 	AddIAASUnits(ctx context.Context, name string, units ...applicationservice.AddIAASUnitArg) ([]unit.Name, []machine.Name, error)
 
-	// AddCAASUnits adds CAAS units to the application.
-	AddCAASUnits(ctx context.Context, name string, units ...applicationservice.AddUnitArg) ([]unit.Name, error)
-
 	// SetApplicationCharm sets a new charm for the application, validating that
 	// aspects such as storage are still viable with the new charm.
 	SetApplicationCharm(ctx context.Context, appName string, locator applicationcharm.CharmLocator, params application.SetCharmParams) error

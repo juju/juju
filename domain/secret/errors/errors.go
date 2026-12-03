@@ -41,4 +41,9 @@ const (
 
 	// MissingSecretBackendID describes an error that occurs when importing a secret and the backend doesn't exist.
 	MissingSecretBackendID = errors.ConstError("missing secret backend id")
+
+	// SecretBackendIssuedTokenConflict describes an error that occurs when an
+	// existing issued token record is reused for a different consumer,
+	// backend or access scope.
+	SecretBackendIssuedTokenConflict = errors.ConstError("secret backend issued token conflict")
 )

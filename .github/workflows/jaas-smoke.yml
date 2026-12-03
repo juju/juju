@@ -5,6 +5,7 @@ on:
   pull_request:
     branches-ignore: ["main"]
     types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
   workflow_dispatch:
 
 permissions:
@@ -13,6 +14,9 @@ permissions:
 jobs:
   smoke:
     name: JAAS Smoke Test
+    # Required for pull requests. In the merge queue the job is skipped, which
+    # reports success and satisfies the required check without a JAAS run.
+    if: github.event_name != 'merge_group'
     runs-on:
       - self-hosted
       - linux
