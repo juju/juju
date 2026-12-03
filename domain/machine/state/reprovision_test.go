@@ -822,11 +822,9 @@ VALUES (?, ?, ?, ?, ?, ?)`, "reprovision-unit", "reprovision-charm", "data",
 	var persistent sql.Null[bool]
 	var readOnly sql.Null[bool]
 	var volumeStatus int
-	// Remove these casts when a dqlite release containing
-	// canonical/dqlite#883 is bundled; otherwise NULL BOOLEAN is read as false.
 	err = s.DB().QueryRowContext(c.Context(), `
-SELECT sv.provider_id, sv.size_mib, sv.hardware_id, sv.wwn, CAST(sv.persistent AS INTEGER),
-       sva.provider_id, sva.block_device_uuid, CAST(sva.read_only AS INTEGER), svs.status_id
+SELECT sv.provider_id, sv.size_mib, sv.hardware_id, sv.wwn, sv.persistent,
+       sva.provider_id, sva.block_device_uuid, sva.read_only, svs.status_id
 FROM storage_volume AS sv
 JOIN storage_volume_attachment AS sva ON sv.uuid = sva.storage_volume_uuid
 JOIN storage_volume_status AS svs ON sv.uuid = svs.volume_uuid
@@ -945,9 +943,8 @@ func (s *stateSuite) TestReprovisionNullableBooleanProjection(c *tc.C) {
 			test.value, "storage-volume-attachment")
 
 		var persistent, readOnly sql.Null[bool]
-		// Match the temporary casts in the reprovision assertions.
 		err := s.DB().QueryRowContext(c.Context(), `
-SELECT CAST(sv.persistent AS INTEGER), CAST(sva.read_only AS INTEGER)
+SELECT sv.persistent, sva.read_only
 FROM storage_volume AS sv
 JOIN storage_volume_attachment AS sva ON sv.uuid = sva.storage_volume_uuid
 WHERE sv.uuid = ?`, "storage-volume").Scan(&persistent, &readOnly)
@@ -984,11 +981,9 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceCleansFilesystemAndPreser
 	var sizeMiB sql.Null[int]
 	var readOnly sql.Null[bool]
 	var filesystemStatus int
-	// Remove this cast when a dqlite release containing canonical/dqlite#883
-	// is bundled; otherwise NULL BOOLEAN is read as false.
 	err = s.DB().QueryRowContext(c.Context(), `
 SELECT sf.provider_id, sf.size_mib, sfa.provider_id, sfa.mount_point,
-       CAST(sfa.read_only AS INTEGER), sfs.status_id
+       sfa.read_only, sfs.status_id
 FROM storage_filesystem AS sf
 JOIN storage_filesystem_attachment AS sfa
     ON sf.uuid = sfa.storage_filesystem_uuid
