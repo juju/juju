@@ -8,8 +8,8 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json/v2"
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/canonical/sqlair"
@@ -2454,18 +2454,13 @@ SET sha256 = excluded.sha256, revision = excluded.revision
 	return nil
 }
 
+// hashSettings hashes settings returned in ascending key order by the SQL
+// queries in getApplicationSettings and getRelationUnitSettings.
 func hashSettings(settings []relationSetting) (string, error) {
 	h := sha256.New()
 
-	// Ensure we have a stable order for the keys.
-	sort.Slice(settings, func(i, j int) bool {
-		return settings[i].Key() < settings[j].Key()
-	})
-
-	for _, s := range settings {
-		if _, err := h.Write([]byte(s.Key() + " " + s.Value() + " ")); err != nil {
-			return "", errors.Errorf("writing relation setting: %w", err)
-		}
+	if err := json.MarshalWrite(h, settings, json.DefaultOptionsV2()); err != nil {
+		return "", errors.Errorf("encoding relation settings: %w", err)
 	}
 
 	return hex.EncodeToString(h.Sum(nil)), nil
@@ -2478,9 +2473,10 @@ func (st *State) getApplicationSettings(
 ) ([]relationSetting, error) {
 	id := relationEndpointUUID{UUID: endpointUUID}
 	stmt, err := st.Prepare(`
-SELECT &relationSetting.*
-FROM   relation_application_setting
-WHERE  relation_endpoint_uuid = $relationEndpointUUID.uuid
+SELECT   &relationSetting.*
+FROM     relation_application_setting AS ras
+WHERE    ras.relation_endpoint_uuid = $relationEndpointUUID.uuid
+ORDER BY ras.key ASC
 `, id, relationSetting{})
 	if err != nil {
 		return nil, errors.Capture(err)
@@ -2551,9 +2547,10 @@ func (st *State) getRelationUnitSettings(
 ) ([]relationSetting, error) {
 	id := entityUUID{UUID: relUnitUUID}
 	stmt, err := st.Prepare(`
-SELECT &relationSetting.*
-FROM   relation_unit_setting
-WHERE  relation_unit_uuid = $entityUUID.uuid
+SELECT   &relationSetting.*
+FROM     relation_unit_setting AS rus
+WHERE    rus.relation_unit_uuid = $entityUUID.uuid
+ORDER BY rus.key ASC
 `, id, relationSetting{})
 	if err != nil {
 		return nil, errors.Capture(err)

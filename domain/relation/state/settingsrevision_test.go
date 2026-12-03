@@ -5,6 +5,8 @@ package state
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"testing"
 
 	"github.com/canonical/sqlair"
@@ -96,7 +98,7 @@ func (s *settingsRevisionSuite) TestApplicationSettingsABA(c *tc.C) {
 }
 
 func (s *settingsRevisionSuite) TestNoOpKeepsRevisions(c *tc.C) {
-	a := map[string]string{"token": "foobar"}
+	a := map[string]string{"x": "one", "y": "two"}
 	for range 2 {
 		err := s.state.SetRelationUnitSettings(c.Context(), s.relationUnitUUID, a, nil)
 		c.Assert(err, tc.ErrorIsNil)
@@ -110,6 +112,111 @@ func (s *settingsRevisionSuite) TestNoOpKeepsRevisions(c *tc.C) {
 	err := s.state.SetRelationUnitSettings(c.Context(), s.relationUnitUUID, map[string]string{"token": "other"}, nil)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(s.changes(c).Changed["app/0"], tc.Equals, int64(3))
+}
+
+func (s *settingsRevisionSuite) TestHashSettings(c *tc.C) {
+	// Keep these vectors in sync with the unitstate state tests so both
+	// writers agree on the persisted hash format.
+	for _, test := range []struct {
+		settings []relationSetting
+		encoded  string
+	}{
+		{settings: nil, encoded: `[]`},
+		{settings: []relationSetting{}, encoded: `[]`},
+		{
+			settings: []relationSetting{{SettingKey: "x", SettingValue: "one y two"}},
+			encoded:  `[{"SettingKey":"x","SettingValue":"one y two"}]`,
+		},
+		{
+			settings: []relationSetting{
+				{SettingKey: "x", SettingValue: "one"},
+				{SettingKey: "y", SettingValue: "two"},
+			},
+			encoded: `[{"SettingKey":"x","SettingValue":"one"},{"SettingKey":"y","SettingValue":"two"}]`,
+		},
+		{
+			settings: []relationSetting{{SettingKey: "x one", SettingValue: "y two"}},
+			encoded:  `[{"SettingKey":"x one","SettingValue":"y two"}]`,
+		},
+		{
+			settings: []relationSetting{{SettingKey: "", SettingValue: ""}},
+			encoded:  `[{"SettingKey":"","SettingValue":""}]`,
+		},
+		{
+			settings: []relationSetting{{SettingKey: "x\"\\", SettingValue: "ä\n\t\x00<>&"}},
+			encoded:  `[{"SettingKey":"x\"\\","SettingValue":"ä\n\t\u0000<>&"}]`,
+		},
+	} {
+		expected := sha256.Sum256([]byte(test.encoded))
+		for range 2 {
+			hash, err := hashSettings(test.settings)
+			c.Assert(err, tc.ErrorIsNil)
+			c.Check(hash, tc.Equals, hex.EncodeToString(expected[:]), tc.Commentf("settings: %#v", test.settings))
+		}
+	}
+}
+
+func (s *settingsRevisionSuite) TestHashSettingsInvalidUTF8(c *tc.C) {
+	for _, setting := range []relationSetting{
+		{SettingKey: "\xff", SettingValue: "value"},
+		{SettingKey: "key", SettingValue: "\xff"},
+	} {
+		hash, err := hashSettings([]relationSetting{setting})
+		c.Assert(err, tc.ErrorMatches, `(?s)encoding relation settings: .*invalid UTF-8.*`)
+		c.Check(hash, tc.Equals, "")
+	}
+}
+
+func (s *settingsRevisionSuite) TestSettingsHashDistinguishesKeyBoundaries(c *tc.C) {
+	a := map[string]string{"x": "one y two"}
+	err := s.state.SetRelationUnitSettings(c.Context(), s.relationUnitUUID, a, nil)
+	c.Assert(err, tc.ErrorIsNil)
+	err = s.state.SetRelationApplicationSettings(c.Context(), s.relationUUID, s.applicationUUID, a)
+	c.Assert(err, tc.ErrorIsNil)
+	initial := s.changes(c)
+	unitHash := s.getRelationUnitSettingsHash(c, s.relationUnitUUID)
+	applicationHash := s.getRelationApplicationSettingsHash(c, s.endpointUUID)
+	c.Check(unitHash, tc.Equals, applicationHash)
+
+	b := map[string]string{"x": "one", "y": "two"}
+	err = s.state.SetRelationUnitSettings(c.Context(), s.relationUnitUUID, b, nil)
+	c.Assert(err, tc.ErrorIsNil)
+	err = s.state.SetRelationApplicationSettings(c.Context(), s.relationUUID, s.applicationUUID, b)
+	c.Assert(err, tc.ErrorIsNil)
+	current := s.changes(c)
+	c.Check(current.Changed["app/0"], tc.GreaterThan, initial.Changed["app/0"])
+	c.Check(current.AppChanged["app"], tc.GreaterThan, initial.AppChanged["app"])
+	c.Check(s.getRelationUnitSettingsHash(c, s.relationUnitUUID), tc.Not(tc.Equals), unitHash)
+	c.Check(s.getRelationApplicationSettingsHash(c, s.endpointUUID), tc.Not(tc.Equals), applicationHash)
+}
+
+func (s *settingsRevisionSuite) TestSettingsOrderedByKey(c *tc.C) {
+	settings := []relationSetting{
+		{SettingKey: "z", SettingValue: "first"},
+		{SettingKey: "a", SettingValue: "second"},
+		{SettingKey: "ä", SettingValue: "third"},
+		{SettingKey: "Z", SettingValue: "fourth"},
+		{SettingKey: "aa", SettingValue: "fifth"},
+	}
+	for _, setting := range settings {
+		s.addRelationUnitSetting(c, s.relationUnitUUID, setting.Key(), setting.Value())
+		s.addRelationApplicationSetting(c, s.endpointUUID, setting.Key(), setting.Value())
+	}
+	expected := []relationSetting{settings[3], settings[1], settings[4], settings[0], settings[2]}
+
+	var unitSettings, applicationSettings []relationSetting
+	err := s.Txn(c, func(ctx context.Context, tx *sqlair.TX) error {
+		var err error
+		unitSettings, err = s.state.getRelationUnitSettings(ctx, tx, s.relationUnitUUID.String())
+		if err != nil {
+			return err
+		}
+		applicationSettings, err = s.state.getApplicationSettings(ctx, tx, s.endpointUUID)
+		return err
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unitSettings, tc.DeepEquals, expected)
+	c.Check(applicationSettings, tc.DeepEquals, expected)
 }
 
 func (s *settingsRevisionSuite) TestUnversionedSettingsInitialiseRevisions(c *tc.C) {

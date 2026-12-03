@@ -129,30 +129,40 @@ func (s *controllerImportSuite) TestActivateModelReconcilesLegacySettingsSequenc
 	}
 	checkVersions(unitVersion, applicationVersion)
 
-	// Writing unchanged imported content must retain the legacy versions.
-	err = relationSt.SetRelationUnitSettings(c.Context(), corerelation.UnitUUID("relation-unit"), map[string]string{"token": "A"}, nil)
+	// The first write replaces the legacy hash with a JSON hash and advances
+	// the revision, even for unchanged content. Later identical writes do not.
+	for range 2 {
+		err = relationSt.SetRelationUnitSettings(c.Context(), corerelation.UnitUUID("relation-unit"), map[string]string{"token": "A"}, nil)
+		c.Assert(err, tc.ErrorIsNil)
+		err = relationSt.SetRelationApplicationSettings(c.Context(), corerelation.UUID("relation"), coreapplication.UUID("app"), map[string]string{"token": "B"})
+		c.Assert(err, tc.ErrorIsNil)
+		checkVersions(unitVersion+1, unitVersion+2)
+	}
+	updated, err := exportSt.Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
-	err = relationSt.SetRelationApplicationSettings(c.Context(), corerelation.UUID("relation"), coreapplication.UUID("app"), map[string]string{"token": "B"})
-	c.Assert(err, tc.ErrorIsNil)
-	checkVersions(unitVersion, applicationVersion)
+	c.Assert(updated.RelationUnitSettingsHash, tc.HasLen, 1)
+	c.Assert(updated.RelationApplicationSettingsHash, tc.HasLen, 1)
+	jsonUnitHash := updated.RelationUnitSettingsHash[0].Sha256
+	c.Check(jsonUnitHash, tc.Not(tc.Equals), unitHash)
+	c.Check(updated.RelationApplicationSettingsHash[0].Sha256, tc.Not(tc.Equals), applicationHash)
 
 	err = relationSt.SetRelationUnitSettings(c.Context(), corerelation.UnitUUID("relation-unit"), map[string]string{"token": "B"}, nil)
 	c.Assert(err, tc.ErrorIsNil)
-	checkVersions(unitVersion+1, applicationVersion)
+	checkVersions(unitVersion+3, unitVersion+2)
 	err = relationSt.SetRelationApplicationSettings(c.Context(), corerelation.UUID("relation"), coreapplication.UUID("app"), map[string]string{"token": "A"})
 	c.Assert(err, tc.ErrorIsNil)
-	checkVersions(unitVersion+1, unitVersion+2)
+	checkVersions(unitVersion+3, unitVersion+4)
 	err = relationSt.SetRelationUnitSettings(c.Context(), corerelation.UnitUUID("relation-unit"), map[string]string{"token": "A"}, nil)
 	c.Assert(err, tc.ErrorIsNil)
-	checkVersions(unitVersion+3, unitVersion+2)
+	checkVersions(unitVersion+5, unitVersion+4)
 
 	exported, err := exportSt.Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(exported.RelationUnitSettingsHash, tc.DeepEquals, []v4_1_0.RelationUnitSettingsHash{{
-		RelationUnitUUID: "relation-unit", Sha256: unitHash, Revision: unitVersion + 3,
+		RelationUnitUUID: "relation-unit", Sha256: jsonUnitHash, Revision: unitVersion + 5,
 	}})
 	c.Check(exported.Sequence, tc.DeepEquals, []v4_1_0.Sequence{{
-		Namespace: "relation-settings_relation", Value: unitVersion + 3,
+		Namespace: "relation-settings_relation", Value: unitVersion + 5,
 	}})
 }
 
