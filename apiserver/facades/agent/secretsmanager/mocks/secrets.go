@@ -278,6 +278,7 @@ type MockSecretService struct {
 type MockSecretServiceMockRecorder struct {
 	mock                                   *MockSecretService
 	changeSecretBackendExpects             []*gomock.Call4_1[context.Context, *secrets.URI, int, service.ChangeSecretBackendParams, error]
+	createSecretBackendIssuedTokenExpects  []*gomock.Call2_2[context.Context, service.SecretBackendIssuedToken, string, error]
 	createSecretURIsExpects                []*gomock.Call3_2[context.Context, secret.SecretAccessor, int, []*secrets.URI, error]
 	getReservedSecretIDsExpects            []*gomock.Call2_2[context.Context, secret.SecretAccessor, []string, error]
 	getSecretGrantsExpects                 []*gomock.Call3_2[context.Context, *secrets.URI, secrets.SecretRole, []service.SecretAccess, error]
@@ -317,6 +318,24 @@ func (mr *MockSecretServiceMockRecorder) ChangeSecretBackend(ctx, uri, revision,
 
 // MockSecretServiceChangeSecretBackendCall is the typed call wrapper for ChangeSecretBackend.
 type MockSecretServiceChangeSecretBackendCall = gomock.Call4_1[context.Context, *secrets.URI, int, service.ChangeSecretBackendParams, error]
+
+// CreateSecretBackendIssuedToken mocks base method.
+func (m *MockSecretService) CreateSecretBackendIssuedToken(ctx context.Context, token service.SecretBackendIssuedToken) (string, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_2(&m.recorder.createSecretBackendIssuedTokenExpects, m.ctrl, m, "CreateSecretBackendIssuedToken", ctx, token)
+}
+
+// CreateSecretBackendIssuedToken indicates an expected call of CreateSecretBackendIssuedToken.
+func (mr *MockSecretServiceMockRecorder) CreateSecretBackendIssuedToken(ctx, token any) *MockSecretServiceCreateSecretBackendIssuedTokenCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_2[context.Context, service.SecretBackendIssuedToken, string, error](mr.mock.ctrl.T, mr.mock, "CreateSecretBackendIssuedToken", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(token))
+	mr.createSecretBackendIssuedTokenExpects = append(mr.createSecretBackendIssuedTokenExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockSecretServiceCreateSecretBackendIssuedTokenCall is the typed call wrapper for CreateSecretBackendIssuedToken.
+type MockSecretServiceCreateSecretBackendIssuedTokenCall = gomock.Call2_2[context.Context, service.SecretBackendIssuedToken, string, error]
 
 // CreateSecretURIs mocks base method.
 func (m *MockSecretService) CreateSecretURIs(ctx context.Context, accessor secret.SecretAccessor, count int) ([]*secrets.URI, error) {

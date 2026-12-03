@@ -31,9 +31,9 @@ type MockSecretBackendProviderMockRecorder struct {
 	cleanupModelExpects        []*gomock.Call2_1[context.Context, *provider.ModelBackendConfig, error]
 	cleanupSecretsExpects      []*gomock.Call4_1[context.Context, *provider.ModelBackendConfig, secrets.Accessor, provider.SecretRevisions, error]
 	initialiseExpects          []*gomock.Call1_1[*provider.ModelBackendConfig, error]
-	issuesTokensExpects        []*gomock.Call0_1[bool]
 	newBackendExpects          []*gomock.Call1_2[*provider.ModelBackendConfig, provider.SecretsBackend, error]
 	restrictedConfigExpects    []*gomock.Call9_2[context.Context, *provider.ModelBackendConfig, bool, bool, string, secrets.Accessor, []string, provider.SecretRevisions, provider.SecretRevisions, *provider.BackendConfig, error]
+	shouldIssueTokensExpects   []*gomock.Call0_1[bool]
 	typeExpects                []*gomock.Call0_1[string]
 }
 
@@ -121,24 +121,6 @@ func (mr *MockSecretBackendProviderMockRecorder) Initialise(cfg any) *MockSecret
 // MockSecretBackendProviderInitialiseCall is the typed call wrapper for Initialise.
 type MockSecretBackendProviderInitialiseCall = gomock.Call1_1[*provider.ModelBackendConfig, error]
 
-// IssuesTokens mocks base method.
-func (m *MockSecretBackendProvider) IssuesTokens() bool {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch0_1(&m.recorder.issuesTokensExpects, m.ctrl, m, "IssuesTokens")
-}
-
-// IssuesTokens indicates an expected call of IssuesTokens.
-func (mr *MockSecretBackendProviderMockRecorder) IssuesTokens() *MockSecretBackendProviderIssuesTokensCall {
-	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[bool](mr.mock.ctrl.T, mr.mock, "IssuesTokens")
-	mr.issuesTokensExpects = append(mr.issuesTokensExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockSecretBackendProviderIssuesTokensCall is the typed call wrapper for IssuesTokens.
-type MockSecretBackendProviderIssuesTokensCall = gomock.Call0_1[bool]
-
 // NewBackend mocks base method.
 func (m *MockSecretBackendProvider) NewBackend(cfg *provider.ModelBackendConfig) (provider.SecretsBackend, error) {
 	m.ctrl.T.Helper()
@@ -174,6 +156,24 @@ func (mr *MockSecretBackendProviderMockRecorder) RestrictedConfig(ctx, adminCfg,
 
 // MockSecretBackendProviderRestrictedConfigCall is the typed call wrapper for RestrictedConfig.
 type MockSecretBackendProviderRestrictedConfigCall = gomock.Call9_2[context.Context, *provider.ModelBackendConfig, bool, bool, string, secrets.Accessor, []string, provider.SecretRevisions, provider.SecretRevisions, *provider.BackendConfig, error]
+
+// ShouldIssueTokens mocks base method.
+func (m *MockSecretBackendProvider) ShouldIssueTokens() bool {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch0_1(&m.recorder.shouldIssueTokensExpects, m.ctrl, m, "ShouldIssueTokens")
+}
+
+// ShouldIssueTokens indicates an expected call of ShouldIssueTokens.
+func (mr *MockSecretBackendProviderMockRecorder) ShouldIssueTokens() *MockSecretBackendProviderShouldIssueTokensCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall0_1[bool](mr.mock.ctrl.T, mr.mock, "ShouldIssueTokens")
+	mr.shouldIssueTokensExpects = append(mr.shouldIssueTokensExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockSecretBackendProviderShouldIssueTokensCall is the typed call wrapper for ShouldIssueTokens.
+type MockSecretBackendProviderShouldIssueTokensCall = gomock.Call0_1[bool]
 
 // Type mocks base method.
 func (m *MockSecretBackendProvider) Type() string {

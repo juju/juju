@@ -118,19 +118,42 @@ type modelSecretsDrainFacade struct {
 // secretService is the subset of the domain secret service needed by the
 // model drain facade adapter.
 type secretService interface {
+	// ListUserSecretsToDrain returns user secrets that are ready to be
+	// drained from the old backend.
 	ListUserSecretsToDrain(context.Context) ([]*coresecrets.SecretMetadataForDrain, error)
+	// ChangeSecretBackend migrates a secret revision to a different
+	// backend, replacing content or value reference.
 	ChangeSecretBackend(context.Context, *coresecrets.URI, int, secretservice.ChangeSecretBackendParams) error
+	// GetSecretValue retrieves the value and optional value reference for
+	// the specified secret revision, checking access for the given accessor.
 	GetSecretValue(context.Context, *coresecrets.URI, int, secret.SecretAccessor) (coresecrets.SecretValue, *coresecrets.ValueRef, error)
+	// ListGrantedSecretsForBackend returns all secrets granted to the
+	// given consumers at the specified role for the given backend.
 	ListGrantedSecretsForBackend(context.Context, string, coresecrets.SecretRole, ...secret.SecretAccessor) ([]*coresecrets.SecretRevisionRef, error)
+	// ListGrantedSecretsForDrain returns all secrets granted to the
+	// given consumers at the specified role, regardless of which backend
+	// holds them.
 	ListGrantedSecretsForDrain(context.Context, coresecrets.SecretRole, ...secret.SecretAccessor) ([]*coresecrets.SecretRevisionRef, error)
+	// CreateSecretBackendIssuedToken generates an issued-token UUID and
+	// records a credential issued on behalf of a workload for an external
+	// secret backend, returning the token UUID to embed in the credential.
+	CreateSecretBackendIssuedToken(context.Context, secretservice.SecretBackendIssuedToken) (string, error)
 }
 
 // secretBackendService is the subset of the domain secret backend service
 // needed by the model drain facade adapter.
 type secretBackendService interface {
+	// GetRevisionsToDrain returns the supplied revisions that should be
+	// drained to a different backend for the given model.
 	GetRevisionsToDrain(context.Context, model.UUID, []coresecrets.SecretExternalRevision) ([]secretbackendservice.RevisionInfo, error)
+	// WatchModelSecretBackendChanged returns a watcher that notifies when
+	// the model's secret backend has changed.
 	WatchModelSecretBackendChanged(context.Context, model.UUID) (watcher.NotifyWatcher, error)
+	// DrainBackendConfigInfo returns the backend config for the drain
+	// worker to use.
 	DrainBackendConfigInfo(context.Context, secretbackendservice.DrainBackendConfigParams) (*provider.ModelBackendConfigInfo, error)
+	// BackendConfigInfo returns the backend config for accessing secrets,
+	// minting and recording any issued credential.
 	BackendConfigInfo(context.Context, secretbackendservice.BackendConfigParams) (*provider.ModelBackendConfigInfo, error)
 }
 
@@ -212,6 +235,7 @@ func (c *localJujuAPIClient) GetBackendConfigForDrain(ctx context.Context, backe
 		Accessor:                     accessor,
 		ModelUUID:                    c.modelUUID,
 		BackendID:                    bid,
+		IssuedTokenRecorder:          c.secretSvc.CreateSecretBackendIssuedToken,
 	})
 	if err != nil {
 		return nil, "", errors.Trace(err)
@@ -265,6 +289,7 @@ func (c *localJujuAPIClient) GetSecretBackendConfig(ctx context.Context, backend
 		ModelUUID:            c.modelUUID,
 		BackendIDs:           bids,
 		SameController:       true,
+		IssuedTokenRecorder:  c.secretSvc.CreateSecretBackendIssuedToken,
 	})
 }
 

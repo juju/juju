@@ -342,9 +342,10 @@ func (s *CrossModelSecretsAPI) getBackend(ctx context.Context, modelUUID model.U
 			Kind: secret.UnitAccessor,
 			ID:   consumer.String(),
 		},
-		ModelUUID:      modelUUID,
-		BackendIDs:     []string{backendID},
-		SameController: sameController,
+		ModelUUID:           modelUUID,
+		BackendIDs:          []string{backendID},
+		SameController:      sameController,
+		IssuedTokenRecorder: secretService.CreateSecretBackendIssuedToken,
 	})
 	if err != nil {
 		return nil, errors.Capture(err)

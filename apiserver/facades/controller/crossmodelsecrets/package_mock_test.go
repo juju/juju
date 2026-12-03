@@ -19,7 +19,8 @@ import (
 	unit "github.com/juju/juju/core/unit"
 	crossmodelrelation "github.com/juju/juju/domain/crossmodelrelation"
 	secret "github.com/juju/juju/domain/secret"
-	service "github.com/juju/juju/domain/secretbackend/service"
+	service "github.com/juju/juju/domain/secret/service"
+	service0 "github.com/juju/juju/domain/secretbackend/service"
 	provider "github.com/juju/juju/internal/secrets/provider"
 )
 
@@ -32,8 +33,9 @@ type MockSecretService struct {
 
 // MockSecretServiceMockRecorder is the mock recorder for MockSecretService.
 type MockSecretServiceMockRecorder struct {
-	mock                                *MockSecretService
-	listGrantedSecretsForBackendExpects []*gomock.Call3V_2[context.Context, string, secrets.SecretRole, secret.SecretAccessor, []*secrets.SecretRevisionRef, error]
+	mock                                  *MockSecretService
+	createSecretBackendIssuedTokenExpects []*gomock.Call2_2[context.Context, service.SecretBackendIssuedToken, string, error]
+	listGrantedSecretsForBackendExpects   []*gomock.Call3V_2[context.Context, string, secrets.SecretRole, secret.SecretAccessor, []*secrets.SecretRevisionRef, error]
 }
 
 // NewMockSecretService creates a new mock instance.
@@ -47,6 +49,24 @@ func NewMockSecretService(ctrl *gomock.Controller) *MockSecretService {
 func (m *MockSecretService) EXPECT() *MockSecretServiceMockRecorder {
 	return m.recorder
 }
+
+// CreateSecretBackendIssuedToken mocks base method.
+func (m *MockSecretService) CreateSecretBackendIssuedToken(ctx context.Context, token service.SecretBackendIssuedToken) (string, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_2(&m.recorder.createSecretBackendIssuedTokenExpects, m.ctrl, m, "CreateSecretBackendIssuedToken", ctx, token)
+}
+
+// CreateSecretBackendIssuedToken indicates an expected call of CreateSecretBackendIssuedToken.
+func (mr *MockSecretServiceMockRecorder) CreateSecretBackendIssuedToken(ctx, token any) *MockSecretServiceCreateSecretBackendIssuedTokenCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_2[context.Context, service.SecretBackendIssuedToken, string, error](mr.mock.ctrl.T, mr.mock, "CreateSecretBackendIssuedToken", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(token))
+	mr.createSecretBackendIssuedTokenExpects = append(mr.createSecretBackendIssuedTokenExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockSecretServiceCreateSecretBackendIssuedTokenCall is the typed call wrapper for CreateSecretBackendIssuedToken.
+type MockSecretServiceCreateSecretBackendIssuedTokenCall = gomock.Call2_2[context.Context, service.SecretBackendIssuedToken, string, error]
 
 // ListGrantedSecretsForBackend mocks base method.
 func (m *MockSecretService) ListGrantedSecretsForBackend(ctx context.Context, backendID string, role secrets.SecretRole, consumers ...secret.SecretAccessor) ([]*secrets.SecretRevisionRef, error) {
@@ -77,7 +97,7 @@ type MockSecretBackendService struct {
 // MockSecretBackendServiceMockRecorder is the mock recorder for MockSecretBackendService.
 type MockSecretBackendServiceMockRecorder struct {
 	mock                     *MockSecretBackendService
-	backendConfigInfoExpects []*gomock.Call2_2[context.Context, service.BackendConfigParams, *provider.ModelBackendConfigInfo, error]
+	backendConfigInfoExpects []*gomock.Call2_2[context.Context, service0.BackendConfigParams, *provider.ModelBackendConfigInfo, error]
 }
 
 // NewMockSecretBackendService creates a new mock instance.
@@ -93,7 +113,7 @@ func (m *MockSecretBackendService) EXPECT() *MockSecretBackendServiceMockRecorde
 }
 
 // BackendConfigInfo mocks base method.
-func (m *MockSecretBackendService) BackendConfigInfo(ctx context.Context, p service.BackendConfigParams) (*provider.ModelBackendConfigInfo, error) {
+func (m *MockSecretBackendService) BackendConfigInfo(ctx context.Context, p service0.BackendConfigParams) (*provider.ModelBackendConfigInfo, error) {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch2_2(&m.recorder.backendConfigInfoExpects, m.ctrl, m, "BackendConfigInfo", ctx, p)
 }
@@ -101,14 +121,14 @@ func (m *MockSecretBackendService) BackendConfigInfo(ctx context.Context, p serv
 // BackendConfigInfo indicates an expected call of BackendConfigInfo.
 func (mr *MockSecretBackendServiceMockRecorder) BackendConfigInfo(ctx, p any) *MockSecretBackendServiceBackendConfigInfoCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, service.BackendConfigParams, *provider.ModelBackendConfigInfo, error](mr.mock.ctrl.T, mr.mock, "BackendConfigInfo", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(p))
+	call := gomock.NewCall2_2[context.Context, service0.BackendConfigParams, *provider.ModelBackendConfigInfo, error](mr.mock.ctrl.T, mr.mock, "BackendConfigInfo", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(p))
 	mr.backendConfigInfoExpects = append(mr.backendConfigInfoExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockSecretBackendServiceBackendConfigInfoCall is the typed call wrapper for BackendConfigInfo.
-type MockSecretBackendServiceBackendConfigInfoCall = gomock.Call2_2[context.Context, service.BackendConfigParams, *provider.ModelBackendConfigInfo, error]
+type MockSecretBackendServiceBackendConfigInfoCall = gomock.Call2_2[context.Context, service0.BackendConfigParams, *provider.ModelBackendConfigInfo, error]
 
 // MockCrossModelRelationService is a mock of CrossModelRelationService interface.
 type MockCrossModelRelationService struct {

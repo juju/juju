@@ -189,9 +189,9 @@ func (p vaultProvider) CleanupSecrets(ctx context.Context, cfg *provider.ModelBa
 	return nil
 }
 
-// IssuesTokens returns true if this secret backend provider needs to issue
-// a token to provide a restricted (delegated) config.
-func (p vaultProvider) IssuesTokens() bool {
+// ShouldIssueTokens returns true if this secret backend provider needs to
+// issue a token to provide a restricted (delegated) config.
+func (p vaultProvider) ShouldIssueTokens() bool {
 	return true
 }
 

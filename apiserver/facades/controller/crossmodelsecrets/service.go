@@ -12,6 +12,7 @@ import (
 	"github.com/juju/juju/core/unit"
 	"github.com/juju/juju/domain/crossmodelrelation"
 	"github.com/juju/juju/domain/secret"
+	secretservice "github.com/juju/juju/domain/secret/service"
 	secretbackendservice "github.com/juju/juju/domain/secretbackend/service"
 	"github.com/juju/juju/internal/secrets/provider"
 )
@@ -23,6 +24,11 @@ type SecretService interface {
 	ListGrantedSecretsForBackend(
 		ctx context.Context, backendID string, role secrets.SecretRole, consumers ...secret.SecretAccessor,
 	) ([]*secrets.SecretRevisionRef, error)
+
+	// CreateSecretBackendIssuedToken generates an issued-token UUID and
+	// records a credential issued on behalf of a workload for an external
+	// secret backend, returning the token UUID to embed in the credential.
+	CreateSecretBackendIssuedToken(ctx context.Context, token secretservice.SecretBackendIssuedToken) (string, error)
 }
 
 // SecretBackendService provides access to the secret backend service,

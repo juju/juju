@@ -117,6 +117,36 @@ func (s *SecretService) GetReservedSecretIDs(ctx context.Context, accessor domai
 	return s.secretState.GetUnitReservedSecretIDs(ctx, unitUUID)
 }
 
+// CreateSecretBackendIssuedToken generates an issued-token UUID and records
+// the credential issued on behalf of a workload for an external secret
+// backend, returning the token UUID to embed in the credential. The record is
+// written before the credential is handed to its consumer.
+func (s *SecretService) CreateSecretBackendIssuedToken(
+	ctx context.Context, token SecretBackendIssuedToken,
+) (string, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	if err := token.Validate(); err != nil {
+		return "", errors.Capture(err)
+	}
+	tokenUUID, err := s.uuidGenerator()
+	if err != nil {
+		return "", errors.Errorf("generating issued token uuid: %w", err)
+	}
+	if err := s.secretState.CreateSecretBackendIssuedToken(ctx, domainsecret.SecretBackendIssuedToken{
+		TokenUUID:    tokenUUID.String(),
+		BackendUUID:  token.BackendUUID.String(),
+		ConsumerKind: token.ConsumerKind,
+		ConsumerID:   token.ConsumerID,
+		ExpireTime:   token.ExpireTime,
+		ScopeHash:    token.ScopeHash,
+	}); err != nil {
+		return "", errors.Errorf("recording issued token %q: %w", tokenUUID.String(), err)
+	}
+	return tokenUUID.String(), nil
+}
+
 func (s *SecretService) getBackend(cfg *provider.ModelBackendConfig) (provider.SecretsBackend, error) {
 	p, err := s.providerGetter(cfg.BackendType)
 	if err != nil {
@@ -176,20 +206,32 @@ func (s *SecretService) getBackendForUserSecrets(
 	s.logger.Debugf(ctx, "secrets for %s:\nowned: %v", accessor, ownedRevisions)
 
 	issuedTokenUUID := ""
-	if p.IssuesTokens() {
-		// TODO(secrets): call state to save an issued token uuid.
-		u, err := uuid.NewUUID()
+	if p.ShouldIssueTokens() {
+		backendUUID, err := uuid.UUIDFromString(activeBackendID)
 		if err != nil {
-			return nil, "", errors.Errorf(
-				"generating issued token uuid: %w", err,
-			)
+			return nil, "", errors.Errorf("parsing secret backend id %q: %w", activeBackendID, err)
 		}
-		issuedTokenUUID = u.String()
+		scopeHash, err := domainsecret.SecretBackendIssuedTokenScopeHash(
+			false, owned.SortedValues(), ownedRevisions.RevisionIDs(), nil,
+		)
+		if err != nil {
+			return nil, "", errors.Capture(err)
+		}
+		issuedTokenUUID, err = s.CreateSecretBackendIssuedToken(ctx, SecretBackendIssuedToken{
+			BackendUUID:  backendUUID,
+			ConsumerKind: accessor.Kind,
+			ConsumerID:   accessor.ID,
+			ExpireTime:   s.clock.Now().Add(secrets.IssuedTokenValidity),
+			ScopeHash:    scopeHash,
+		})
+		if err != nil {
+			return nil, "", errors.Capture(err)
+		}
 	}
 
 	// Get the restricted config for the provided accessor.
 	restrictedConfig, err := p.RestrictedConfig(ctx, modelBackendCfg, true, false, issuedTokenUUID, secrets.Accessor{
-		Kind: secrets.ModelAccessor,
+		Kind: secrets.AccessorKind(accessor.Kind),
 		ID:   accessor.ID,
 	}, owned.SortedValues(), ownedRevisions, provider.SecretRevisions{})
 	if err != nil {

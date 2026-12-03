@@ -138,8 +138,12 @@ func (s *Service) DrainBackendConfigInfo(
 	if p.GrantedSecretsForDrainGetter == nil {
 		return nil, errors.Errorf("unexpected nil value for GrantedSecretsForDrainGetter")
 	}
+	if p.IssuedTokenRecorder == nil {
+		return nil, errors.Errorf("unexpected nil value for IssuedTokenRecorder")
+	}
 	backendCfg, err := s.backendConfigInfo(ctx,
-		p.GrantedSecretsForDrainGetter, &cfg, p.Accessor, p.LeaderToken, true, true, nil)
+		p.GrantedSecretsForDrainGetter, &cfg, p.BackendID, p.IssuedTokenRecorder,
+		p.Accessor, p.LeaderToken, true, true, nil)
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
@@ -179,6 +183,9 @@ func (s *Service) BackendConfigInfo(
 	if p.GrantedSecretsGetter == nil {
 		return nil, errors.Errorf("unexpected nil value for GrantedSecretsGetter")
 	}
+	if p.IssuedTokenRecorder == nil {
+		return nil, errors.Errorf("unexpected nil value for IssuedTokenRecorder")
+	}
 	for _, backendID := range p.BackendIDs {
 		cfg, ok := adminModelCfg.Configs[backendID]
 		if !ok {
@@ -188,7 +195,8 @@ func (s *Service) BackendConfigInfo(
 			return p.GrantedSecretsGetter(ctx, backendID, role, consumers...)
 		}
 		backendCfg, err := s.backendConfigInfo(ctx,
-			getter, &cfg, p.Accessor, p.LeaderToken, p.SameController, false, p.ReservedSecretIDs)
+			getter, &cfg, backendID, p.IssuedTokenRecorder,
+			p.Accessor, p.LeaderToken, p.SameController, false, p.ReservedSecretIDs)
 		if err != nil {
 			return nil, errors.Capture(err)
 		}
@@ -201,6 +209,8 @@ func (s *Service) backendConfigInfo(
 	ctx context.Context,
 	grantedSecretsGetter secretservice.GrantedSecretsForDrainGetter,
 	cfg *provider.ModelBackendConfig,
+	backendID string,
+	issuedTokenRecorder secretservice.IssuedTokenRecorder,
 	accessor secret.SecretAccessor, token leadership.Token, sameController, forDrain bool,
 	reservedSecretIDs []string,
 ) (*provider.ModelBackendConfig, error) {
@@ -338,15 +348,28 @@ func (s *Service) backendConfigInfo(
 	}
 
 	issuedTokenUUID := ""
-	if p.IssuesTokens() {
-		// TODO(secrets): call state to save an issued token uuid.
-		u, err := uuid.NewUUID()
+	if p.ShouldIssueTokens() {
+		backendUUID, err := uuid.UUIDFromString(backendID)
 		if err != nil {
-			return nil, errors.Errorf(
-				"generating issued token uuid: %w", err,
-			)
+			return nil, errors.Errorf("parsing secret backend id %q: %w", backendID, err)
 		}
-		issuedTokenUUID = u.String()
+		scopeHash, err := secret.SecretBackendIssuedTokenScopeHash(
+			forDrain, owned.SortedValues(),
+			ownedRevisions.RevisionIDs(), readRevisions.RevisionIDs(),
+		)
+		if err != nil {
+			return nil, errors.Capture(err)
+		}
+		issuedTokenUUID, err = issuedTokenRecorder(ctx, secretservice.SecretBackendIssuedToken{
+			BackendUUID:  backendUUID,
+			ConsumerKind: accessor.Kind,
+			ConsumerID:   accessor.ID,
+			ExpireTime:   s.clock.Now().Add(coresecrets.IssuedTokenValidity),
+			ScopeHash:    scopeHash,
+		})
+		if err != nil {
+			return nil, errors.Capture(err)
+		}
 	}
 
 	s.logger.Debugf(ctx, "secrets for %s:\nowned: %v\nconsumed:%v", accessor, ownedRevisions, readRevisions)

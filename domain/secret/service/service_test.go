@@ -228,7 +228,7 @@ func (s *serviceSuite) assertCreateUserSecret(c *tc.C, isInternal, finalStepFail
 			},
 		}, nil,
 	)
-	s.secretsBackendProvider.EXPECT().IssuesTokens().Return(false)
+	s.secretsBackendProvider.EXPECT().ShouldIssueTokens().Return(false)
 	issuedTokenUUID := ""
 	// The owned list includes both the existing secret and the new one being
 	// created, sorted lexicographically (as returned by set.SortedValues()).
@@ -320,6 +320,230 @@ func (s *serviceSuite) assertCreateUserSecret(c *tc.C, isInternal, finalStepFail
 	}
 }
 
+func (s *serviceSuite) TestCreateUserSecretRecordsIssuedToken(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	uri := coresecrets.NewURI()
+
+	mBackendConfig := &provider.ModelBackendConfig{
+		ControllerUUID: coretesting.ControllerTag.Id(),
+		ModelUUID:      s.modelID.String(),
+		ModelName:      "some-model",
+		BackendConfig: provider.BackendConfig{
+			BackendType: "active-type",
+			Config:      map[string]any{"foo": "active-type"},
+		},
+	}
+	backendUUID := uuid.MustNewUUID()
+	s.secretBackendState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelID).Return(
+		backendUUID.String(), mBackendConfig, nil,
+	)
+	s.secretsBackendProvider.EXPECT().Initialise(mBackendConfig).Return(nil)
+	s.state.EXPECT().ListGrantedSecretsForBackend(gomock.Any(), backendUUID.String(), gomock.Any(), gomock.Any()).Return(nil, nil)
+	s.secretsBackendProvider.EXPECT().ShouldIssueTokens().Return(true)
+
+	var recorded domainsecret.SecretBackendIssuedToken
+	s.state.EXPECT().CreateSecretBackendIssuedToken(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, tok domainsecret.SecretBackendIssuedToken) error {
+			recorded = tok
+			return nil
+		})
+
+	// The credential is handed over by RestrictedConfig; by the time it runs,
+	// the record must already have been written.
+	var recordedBeforeHandover bool
+	s.secretsBackendProvider.EXPECT().RestrictedConfig(
+		gomock.Any(),
+		mBackendConfig,
+		true, false,
+		s.fakeUUID.String(),
+		coresecrets.Accessor{
+			Kind: coresecrets.ModelAccessor,
+			ID:   s.modelID.String(),
+		},
+		gomock.Any(), gomock.Any(), gomock.Any(),
+	).DoAndReturn(func(
+		_ context.Context, _ *provider.ModelBackendConfig, _, _ bool,
+		_ string, _ coresecrets.Accessor, _ []string, _, _ provider.SecretRevisions,
+	) (*provider.BackendConfig, error) {
+		recordedBeforeHandover = recorded.TokenUUID != ""
+		return &mBackendConfig.BackendConfig, nil
+	})
+	s.secretsBackendProvider.EXPECT().NewBackend(gomock.Any()).Return(s.secretsBackend, nil)
+	s.secretsBackend.EXPECT().SaveContent(gomock.Any(), uri, 1, gomock.Any()).Return("rev-id", nil)
+
+	s.state.EXPECT().GetModelUUID(gomock.Any()).Return(s.modelID, nil).AnyTimes()
+	s.secretBackendState.EXPECT().AddSecretBackendReference(gomock.Any(), gomock.Any(), s.modelID, gomock.Any(), uri.ID).
+		Return(func() error { return nil }, nil)
+	s.state.EXPECT().CreateUserSecret(gomock.Any(), 1, uri, gomock.Any()).Return(nil)
+
+	err := s.service.CreateUserSecret(c.Context(), uri, CreateUserSecretParams{
+		UpdateUserSecretParams: UpdateUserSecretParams{
+			Accessor: domainsecret.SecretAccessor{
+				Kind: domainsecret.ModelAccessor,
+				ID:   s.modelID.String(),
+			},
+			Data:     map[string]string{"foo": "bar"},
+			Checksum: "checksum-1234",
+		},
+		Version: 1,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	c.Assert(recordedBeforeHandover, tc.IsTrue,
+		tc.Commentf("the token record must be written before the credential is handed over"))
+	c.Assert(recorded.TokenUUID, tc.Equals, s.fakeUUID.String())
+	c.Assert(recorded.BackendUUID, tc.Equals, backendUUID.String())
+	c.Assert(recorded.ConsumerKind, tc.Equals, domainsecret.ModelAccessor)
+	c.Assert(recorded.ConsumerID, tc.Equals, s.modelID.String())
+	c.Assert(recorded.ExpireTime, tc.Equals, s.clock.Now().Add(coresecrets.IssuedTokenValidity))
+
+	// The scope hash covers the new secret being created.
+	expectedHash, err := domainsecret.SecretBackendIssuedTokenScopeHash(
+		false, []string{uri.ID}, nil, nil)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(recorded.ScopeHash, tc.Equals, expectedHash)
+}
+
+func (s *serviceSuite) TestCreateUserSecretIssuedTokenRecordFailed(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	uri := coresecrets.NewURI()
+
+	mBackendConfig := &provider.ModelBackendConfig{
+		ControllerUUID: coretesting.ControllerTag.Id(),
+		ModelUUID:      s.modelID.String(),
+		ModelName:      "some-model",
+		BackendConfig: provider.BackendConfig{
+			BackendType: "active-type",
+			Config:      map[string]any{"foo": "active-type"},
+		},
+	}
+	s.state.EXPECT().GetModelUUID(gomock.Any()).Return(s.modelID, nil).AnyTimes()
+	backendUUID := uuid.MustNewUUID()
+	s.secretBackendState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelID).Return(
+		backendUUID.String(), mBackendConfig, nil,
+	)
+	s.secretsBackendProvider.EXPECT().Initialise(mBackendConfig).Return(nil)
+	s.state.EXPECT().ListGrantedSecretsForBackend(gomock.Any(), backendUUID.String(), gomock.Any(), gomock.Any()).Return(nil, nil)
+	s.secretsBackendProvider.EXPECT().ShouldIssueTokens().Return(true)
+	s.state.EXPECT().CreateSecretBackendIssuedToken(gomock.Any(), gomock.Any()).
+		Return(errors.New("boom"))
+	// RestrictedConfig must not be reached when recording fails.
+	s.secretsBackendProvider.EXPECT().RestrictedConfig(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+		gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+
+	err := s.service.CreateUserSecret(c.Context(), uri, CreateUserSecretParams{
+		UpdateUserSecretParams: UpdateUserSecretParams{
+			Accessor: domainsecret.SecretAccessor{
+				Kind: domainsecret.ModelAccessor,
+				ID:   s.modelID.String(),
+			},
+			Data:     map[string]string{"foo": "bar"},
+			Checksum: "checksum-1234",
+		},
+		Version: 1,
+	})
+	c.Assert(err, tc.ErrorMatches, ".*recording issued token .*boom")
+}
+
+func (s *serviceSuite) TestCreateSecretBackendIssuedToken(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	backendUUID := uuid.MustNewUUID()
+	expireTime := s.clock.Now().Add(coresecrets.IssuedTokenValidity)
+	token := SecretBackendIssuedToken{
+		BackendUUID:  backendUUID,
+		ConsumerKind: domainsecret.UnitAccessor,
+		ConsumerID:   "wordpress/0",
+		ExpireTime:   expireTime,
+		ScopeHash:    "scope-hash",
+	}
+
+	var recorded domainsecret.SecretBackendIssuedToken
+	s.state.EXPECT().CreateSecretBackendIssuedToken(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, tok domainsecret.SecretBackendIssuedToken) error {
+			recorded = tok
+			return nil
+		})
+
+	got, err := s.service.CreateSecretBackendIssuedToken(c.Context(), token)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.Equals, s.fakeUUID.String())
+	c.Check(recorded, tc.DeepEquals, domainsecret.SecretBackendIssuedToken{
+		TokenUUID:    s.fakeUUID.String(),
+		BackendUUID:  backendUUID.String(),
+		ConsumerKind: domainsecret.UnitAccessor,
+		ConsumerID:   "wordpress/0",
+		ExpireTime:   expireTime,
+		ScopeHash:    "scope-hash",
+	})
+}
+
+func (s *serviceSuite) TestCreateSecretBackendIssuedTokenValidates(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	for _, test := range []struct {
+		name  string
+		token SecretBackendIssuedToken
+	}{
+		{"zero backend UUID", SecretBackendIssuedToken{
+			ConsumerKind: domainsecret.UnitAccessor,
+			ConsumerID:   "wordpress/0",
+			ExpireTime:   s.clock.Now().Add(time.Minute),
+			ScopeHash:    "scope-hash",
+		}},
+		{"unsupported consumer kind", SecretBackendIssuedToken{
+			BackendUUID:  uuid.MustNewUUID(),
+			ConsumerKind: "machine",
+			ConsumerID:   "wordpress/0",
+			ExpireTime:   s.clock.Now().Add(time.Minute),
+			ScopeHash:    "scope-hash",
+		}},
+		{"empty consumer ID", SecretBackendIssuedToken{
+			BackendUUID:  uuid.MustNewUUID(),
+			ConsumerKind: domainsecret.UnitAccessor,
+			ExpireTime:   s.clock.Now().Add(time.Minute),
+			ScopeHash:    "scope-hash",
+		}},
+		{"zero expiry", SecretBackendIssuedToken{
+			BackendUUID:  uuid.MustNewUUID(),
+			ConsumerKind: domainsecret.UnitAccessor,
+			ConsumerID:   "wordpress/0",
+			ScopeHash:    "scope-hash",
+		}},
+		{"empty scope hash", SecretBackendIssuedToken{
+			BackendUUID:  uuid.MustNewUUID(),
+			ConsumerKind: domainsecret.UnitAccessor,
+			ConsumerID:   "wordpress/0",
+			ExpireTime:   s.clock.Now().Add(time.Minute),
+		}},
+	} {
+		got, err := s.service.CreateSecretBackendIssuedToken(c.Context(), test.token)
+		c.Check(err, tc.ErrorIs, coreerrors.NotValid, tc.Commentf("%s", test.name))
+		c.Check(got, tc.Equals, "")
+	}
+	// An invalid token must not reach state.
+	s.state.EXPECT().CreateSecretBackendIssuedToken(gomock.Any(), gomock.Any()).Times(0)
+}
+
+func (s *serviceSuite) TestCreateSecretBackendIssuedTokenRecordFailed(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.state.EXPECT().CreateSecretBackendIssuedToken(gomock.Any(), gomock.Any()).
+		Return(errors.New("boom"))
+
+	got, err := s.service.CreateSecretBackendIssuedToken(c.Context(), SecretBackendIssuedToken{
+		BackendUUID:  uuid.MustNewUUID(),
+		ConsumerKind: domainsecret.UnitAccessor,
+		ConsumerID:   "wordpress/0",
+		ExpireTime:   s.clock.Now().Add(time.Minute),
+		ScopeHash:    "scope-hash",
+	})
+	c.Assert(err, tc.ErrorMatches, `recording issued token "`+s.fakeUUID.String()+`": boom`)
+	c.Check(got, tc.Equals, "")
+}
+
 // TestCreateUserSecretNoExistingSecrets is a regression test for
 // https://github.com/juju/juju/issues/22485 - when creating the very first
 // secret for a model (no existing secrets), the K8s backend must still receive
@@ -377,7 +601,7 @@ func (s *serviceSuite) TestCreateUserSecretNoExistingSecrets(c *tc.C) {
 	}, []domainsecret.Role{domainsecret.RoleManage}).Return(
 		[]*coresecrets.SecretRevisionRef{}, nil,
 	)
-	s.secretsBackendProvider.EXPECT().IssuesTokens().Return(false)
+	s.secretsBackendProvider.EXPECT().ShouldIssueTokens().Return(false)
 
 	// The key assertion: even with no existing secrets, the new secret's ID
 	// must appear in the owned list passed to RestrictedConfig.
@@ -492,7 +716,7 @@ func (s *serviceSuite) assertUpdateUserSecret(c *tc.C, isInternal, finalStepFail
 			},
 		}, nil,
 	)
-	s.secretsBackendProvider.EXPECT().IssuesTokens().Return(false)
+	s.secretsBackendProvider.EXPECT().ShouldIssueTokens().Return(false)
 	issuedTokenUUID := ""
 	owned := []string{existingOwnedURI.ID}
 	ownedRevisions := provider.SecretRevisions{}

@@ -91,9 +91,9 @@ type SecretBackendProvider interface {
 	// associated with the model config.
 	CleanupModel(ctx context.Context, cfg *ModelBackendConfig) error
 
-	// IssuesTokens returns true if this secret backend provider needs to issue
-	// a token to provide a restricted (delegated) config.
-	IssuesTokens() bool
+	// ShouldIssueTokens returns true if this secret backend provider needs
+	// to issue a token to provide a restricted (delegated) config.
+	ShouldIssueTokens() bool
 
 	// CleanupIssuedTokens removes all ACLs/tokens related to the given issued
 	// token UUIDs. It returns, even during error, the list of tokens it revoked

@@ -250,9 +250,9 @@ func IsBuiltInName(backendName string) bool {
 	return strings.HasSuffix(backendName, "-local")
 }
 
-// IssuesTokens returns true if this secret backend provider needs to issue
-// a token to provide a restricted (delegated) config.
-func (p k8sProvider) IssuesTokens() bool {
+// ShouldIssueTokens returns true if this secret backend provider needs to
+// issue a token to provide a restricted (delegated) config.
+func (p k8sProvider) ShouldIssueTokens() bool {
 	return true
 }
 

@@ -115,6 +115,11 @@ type SecretService interface {
 	ListGrantedSecretsForDrain(
 		ctx context.Context, role secrets.SecretRole, consumers ...secret.SecretAccessor,
 	) ([]*secrets.SecretRevisionRef, error)
+
+	// CreateSecretBackendIssuedToken generates an issued-token UUID and
+	// records a credential issued on behalf of a workload for an external
+	// secret backend, returning the token UUID to embed in the credential.
+	CreateSecretBackendIssuedToken(ctx context.Context, token secretservice.SecretBackendIssuedToken) (string, error)
 }
 
 // SecretBackendService provides access to the secret backend service.

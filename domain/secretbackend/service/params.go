@@ -17,6 +17,10 @@ type DrainBackendConfigParams struct {
 	Accessor                     secret.SecretAccessor
 	ModelUUID                    coremodel.UUID
 	BackendID                    string
+
+	// IssuedTokenRecorder mints and records the credentials issued for
+	// the drain worker.
+	IssuedTokenRecorder secretservice.IssuedTokenRecorder
 }
 
 // BackendConfigParams are used to get config for reading secrets from a secret backend.
@@ -38,4 +42,8 @@ type BackendConfigParams struct {
 	// These IDs are derived server-side from the accessor's reservations,
 	// not supplied by the agent.
 	ReservedSecretIDs []string
+
+	// IssuedTokenRecorder mints and records the credentials issued for
+	// the accessor.
+	IssuedTokenRecorder secretservice.IssuedTokenRecorder
 }
