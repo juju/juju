@@ -74,11 +74,11 @@ An offer cannot be updated. If the offering model already has an offer with the 
 See also: {ref}`Juju CLI | View an offer’s details <view-an-offers-details>`, [Terraform Provider for Juju | Look up an offer by URL](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-offers/#reference-an-externally-managed-offer)
 ```
 
-Viewing an offer by its exact {ref}`URL <offer-urls>` (without an endpoint) returns its description, offered endpoints and the access entries visible to the caller. Each endpoint has a name, interface and role. A user with at least model `read` on the offering model can view the offer without a grant on the offer itself; without model access, at least offer `read` on this specific offer is required instead. The {ref}`visibility rules <offer-access>` also determine whether the offer is visible and whose access entries the caller sees.
+Viewing an offer by its exact {ref}`URL <offer-urls>` (without an endpoint) returns its description, offered endpoints and the access entries visible to the caller. Each endpoint has a name, interface and role. The {ref}`offer visibility rules <offer-access>` determine which access entries the caller sees.
 
 The offering controller returns the offer's own description if it has one. Otherwise it returns the description from the offered application's charm metadata.
 
-**Who can do this:** A user with at least model `read` on the offering model, or at least offer `read` on this offer without model access.
+**Who can do this:** A user with {ref}`controller superuser access <user-access-controller-superuser>` on the offering controller, at least {ref}`model read access <user-access-model-read>` on the offering model, or at least {ref}`offer read access <user-access-offer-read>` on this offer.
 
 (changing-access-to-an-offer)=
 ### Changing access to an offer
@@ -140,7 +140,7 @@ When the offering controller deletes an application, it also deletes the applica
 See also: {ref}`Juju CLI | Find an offer to use <find-an-offer-to-use>`
 ```
 
-Finding offers shows the offers that match a filter on their offering model, name, application or endpoints. A user gives one or more filters. A single filter that names no model searches every model on the controller that receives the request; when a request gives more than one filter, every filter must name an offering model. Results include only {ref}`visible offers <offer-access>`. A user with at least model `read` on an offering model sees every matching offer in it, even without a grant on the offer itself; without model access, only offers where the user holds at least offer `read` appear.
+Finding offers shows the offers that match a filter on their offering model, name, application or endpoints. A user gives one or more filters. A single filter that names no model searches every model on the controller that receives the request; when a request gives more than one filter, every filter must name an offering model. Results include only {ref}`visible offers <offer-access>`.
 
 Within the models searched, an offer name matches names containing that text. A search with both a name and an interface returns any offer matching either one, not only offers matching both.
 

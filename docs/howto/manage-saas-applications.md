@@ -29,9 +29,9 @@ application-endpoints:
   dummy-offer:
     url: prod:admin/model-offer.dummy-offer
     endpoints:
-      sink:
+      source:
         interface: dummy-token
-        role: requirer
+        role: provider
     application-status:
       current: active
 ...
@@ -58,10 +58,10 @@ There is no in-place rename. Replacing the SAAS application removes its existing
    juju consume prod:admin/model-offer.dummy-offer renamed-offer
    ```
 
-4. {ref}`Integrate <integrate-with-an-offer>` each application that still needs the offer, using the new local name. For example, to reconnect `dummy-sink` to the offered `sink` endpoint:
+4. {ref}`Integrate <integrate-with-an-offer>` each application that still needs the offer, using the new local name. For example, to reconnect `dummy-source` to the offered `source` endpoint:
 
    ```text
-   juju integrate dummy-sink:source renamed-offer:sink
+   juju integrate dummy-source:sink renamed-offer:source
    ```
 
 ```{ibnote}

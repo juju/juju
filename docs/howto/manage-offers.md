@@ -11,7 +11,7 @@ myst:
 See also: {ref}`offer`
 ```
 
-The examples use a source application in the machine model `model-offer` and a sink application in a separate machine model.
+The examples use `dummy-sink` in the machine model `model-offer` and `dummy-source` in a separate machine model.
 
 (manage-an-offer-on-the-offering-side)=
 ## Manage an offer on the offering side
@@ -23,11 +23,11 @@ The examples use a source application in the machine model `model-offer` and a s
 See also: {ref}`Creating an offer <creating-an-offer>`, {ref}`Offer URLs <offer-urls>`
 ```
 
-To create an offer, give `juju offer` the application and endpoint as `application:endpoint`. You can also give the offer a name. For example, in `model-offer`, deploy the Juju QA source charm and offer its `sink` endpoint as `dummy-offer`:
+To create an offer, give `juju offer` the application and endpoint as `application:endpoint`. You can also give the offer a name. For example, in `model-offer`, deploy the Juju QA sink charm and offer its `source` endpoint as `dummy-offer`:
 
 ```text
-juju deploy juju-qa-dummy-source --base ubuntu@22.04
-juju offer dummy-source:sink dummy-offer
+juju deploy juju-qa-dummy-sink --base ubuntu@22.04
+juju offer dummy-sink:source dummy-offer
 ```
 
 To offer several endpoints of one application, separate the endpoint names with commas: `application:endpoint1,endpoint2`.
@@ -35,13 +35,13 @@ To offer several endpoints of one application, separate the endpoint names with 
 To find an application's endpoints, run the `show-application` command followed by the application, and check the list under `endpoint-bindings`:
 
 ```text
-juju show-application dummy-source
-dummy-source:
-  charm: juju-qa-dummy-source
+juju show-application dummy-sink
+dummy-sink:
+  charm: juju-qa-dummy-sink
   ...
   endpoint-bindings:
     "": alpha
-    sink: alpha
+    source: alpha
     ...
 ```
 
@@ -60,8 +60,6 @@ To view the details of an offer, run the `show-offer` command followed by the of
 
 ```text
 juju show-offer admin/model-offer.dummy-offer
-Store  URL                           Access  Description                                                   Endpoint  Interface    Role
-prod   admin/model-offer.dummy-offer  admin   This dummy charm is used to verify that a relationship ...  sink      dummy-token  requirer
 ```
 
 To see the full description and the access entries visible to you, add `--format yaml`:
@@ -73,9 +71,9 @@ prod:admin/model-offer.dummy-offer:
     This dummy charm is used to verify that a relationship is created correctly
   access: admin
   endpoints:
-    sink:
+    source:
       interface: dummy-token
-      role: requirer
+      role: provider
   users:
     admin:
       display-name: admin
@@ -139,7 +137,7 @@ To view the connections to offers in the current model, run `juju offers`. To fi
 ```text
 juju offers dummy-offer
 Offer        User   Relation ID  Status  Endpoint  Interface    Role      Ingress subnets
-dummy-offer  admin  2            joined  sink      dummy-token  requirer  198.51.100.0/24
+dummy-offer  admin  2            joined  source    dummy-token  provider  198.51.100.0/24
 ```
 
 To see how many connections are joined out of the total for each offer, add `--format summary`. To see the UUID of the consuming model for a connection, use `--format yaml`.
@@ -151,7 +149,7 @@ juju offers --format summary
 To list the offers of one application, use `--application`:
 
 ```text
-juju offers --application dummy-source
+juju offers --application dummy-sink
 ```
 
 To see which offers grant a user `consume` or `admin` access, use `--allowed-consumer` with `--format summary`:
@@ -215,7 +213,7 @@ See more: {ref}`command-juju-suspend-relation`, {ref}`command-juju-resume-relati
 To limit the ingress that consumers can request, set {ref}`model-config-saas-ingress-allow` on the offering model. Changing this setting requires at least {ref}`model write access <user-access-model-write>` on that model.
 
 ```text
-juju model-config saas-ingress-allow=103.37.0.0/16
+juju model-config saas-ingress-allow=198.51.100.0/24
 ```
 
 Juju rejects a request for ingress outside the configured ranges. It checks the allowlist when a consuming model publishes its requested networks, including when those networks change for an existing relation.
@@ -284,7 +282,7 @@ To find offers you can see on the current controller, run `juju find-offers`. To
 ```text
 juju find-offers prod:
 Store  URL                           Access  Interfaces
-prod   admin/model-offer.dummy-offer  admin   dummy-token:sink
+prod   admin/model-offer.dummy-offer  admin   dummy-token:source
 ```
 
 To see the access entries visible to you for each offer, add `--format yaml`:
@@ -294,9 +292,9 @@ juju find-offers --offer dummy-offer --format yaml
 prod:admin/model-offer.dummy-offer:
   access: admin
   endpoints:
-    sink:
+    source:
       interface: dummy-token
-      role: requirer
+      role: provider
   users:
     admin:
       display-name: admin
@@ -376,11 +374,11 @@ See more: {ref}`command-juju-consume`, {ref}`command-juju-status`
 See also: {ref}`Consuming an offer <consuming-an-offer>`, {ref}`Cross-model relation <cross-model-relation>`
 ```
 
-To integrate an application in your model with an offer, run `juju integrate` with the application and the offer URL. For example, in a different machine model from the one offering `dummy-offer`, deploy the Juju QA sink charm and integrate it with the offer:
+To integrate an application in your model with an offer, run `juju integrate` with the application and the offer URL. For example, in a different machine model from the one offering `dummy-offer`, deploy the Juju QA source charm and integrate it with the offer:
 
 ```text
-juju deploy juju-qa-dummy-sink --base ubuntu@22.04
-juju integrate dummy-sink:source admin/model-offer.dummy-offer
+juju deploy juju-qa-dummy-source --base ubuntu@22.04
+juju integrate dummy-source:sink admin/model-offer.dummy-offer
 ```
 
 Given an offer URL, `integrate` first consumes the offer and then adds the relation. If the relation then fails, the SAAS application stays in your model: integrate with it again, or {ref}`remove it <remove-a-saas-application>`.
@@ -388,13 +386,13 @@ Given an offer URL, `integrate` first consumes the offer and then adds the relat
 If you consumed the offer under another name, integrate with that name, not with the offer URL:
 
 ```text
-juju integrate dummy-sink:source renamed-offer
+juju integrate dummy-source:sink renamed-offer
 ```
 
 To select a particular offered endpoint, consume the offer first, then append the endpoint to the local SAAS application name. An offer URL passed directly to `juju integrate` cannot include an endpoint:
 
 ```text
-juju integrate dummy-sink:source renamed-offer:sink
+juju integrate dummy-source:sink renamed-offer:source
 ```
 
 ```{ibnote}
@@ -404,13 +402,13 @@ See more: {ref}`command-juju-integrate`
 (set-egress-subnets-on-the-consuming-side)=
 ### Set egress subnets on the consuming side
 
-When the consuming model is behind NAT, its traffic leaves the network from a translated address or network. To have the offering side open its firewall to that traffic, run the `integrate` command with `--via`, followed by the translated subnets in CIDR notation, separated by commas (a single address is a `/32`). For example:
+When the consuming model is behind NAT, its traffic leaves from a translated address or network. If the offered endpoint provides the relation, pass those translated ranges to `juju integrate --via` so the offering side can allow the traffic. Separate multiple CIDRs with commas; use `/32` for a single IPv4 address:
 
 ```text
-juju integrate dummy-sink:source prod:admin/model-offer.dummy-offer --via 198.51.100.0/24
+juju integrate dummy-source:sink prod:admin/model-offer.dummy-offer --via 198.51.100.0/24
 ```
 
-To use the same subnets for every cross-model relation of the consuming model, set the `egress-subnets` model configuration key in the consuming model instead:
+To set the default egress subnets for cross-model relations that do not specify `--via`, set `egress-subnets` in the consuming model:
 
 ```text
 juju model-config egress-subnets=198.51.100.0/24
