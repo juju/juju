@@ -5,8 +5,11 @@ package agent
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"time"
 
+	"github.com/gofrs/flock"
 	"github.com/juju/gnuflag"
 
 	"github.com/juju/juju/agent"
@@ -101,7 +104,27 @@ func (c *RecoverCommand) Run(ctx *cmd.Context) error {
 
 // initialiseRecoveryDatabase validates the uploaded archive and replays its
 // controller and model databases into the replacement.
-func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params internalrecovery.Params) error {
+func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params internalrecovery.Params) (resultErr error) {
+	stagingDir := filepath.Join(c.DataDir(), "recovery", "staging")
+	// Keep the lock outside stagingDir so clearing an interrupted attempt
+	// cannot unlink the lock held by a live one. Process exit releases it.
+	lock := flock.New(stagingDir + ".lock")
+	locked, err := lock.TryLock()
+	if err != nil {
+		return errors.Errorf("locking recovery staging directory: %w", err)
+	}
+	if !locked {
+		return errors.New("another recovery attempt is using the staging directory")
+	}
+	defer func() {
+		if err := lock.Unlock(); err != nil {
+			resultErr = errors.Join(resultErr, errors.Errorf("unlocking recovery staging directory: %w", err))
+		}
+	}()
+	if err := os.RemoveAll(stagingDir); err != nil {
+		return errors.Errorf("clearing staged recovery dumps: %w", err)
+	}
+
 	initialised, err := internalrecovery.HasMarker(
 		c.DataDir(), internalrecovery.InitialisedFile, params.SHA256,
 	)
@@ -128,17 +151,21 @@ func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params int
 		defer cancel()
 	}
 
-	contents, info, err := internalrecovery.ReadArchiveIn(
-		stdCtx, logger, params.ArchivePath, params.SHA256, c.DataDir(),
+	if err := os.Mkdir(stagingDir, 0700); err != nil {
+		return errors.Errorf("creating recovery staging directory: %w", err)
+	}
+	defer func() {
+		if err := os.RemoveAll(stagingDir); err != nil {
+			resultErr = errors.Join(resultErr, errors.Errorf("cleaning up staged recovery dumps: %w", err))
+		}
+	}()
+	contents, info, err := internalrecovery.ReadArchiveInto(
+		stdCtx, logger, params.ArchivePath, params.SHA256, stagingDir,
 	)
 	if err != nil {
 		return errors.Capture(err)
 	}
-	err = c.replayRecoveryArchive(stdCtx, params, contents, info)
-	if closeErr := contents.Close(); closeErr != nil {
-		return errors.Join(err, errors.Errorf("cleaning up staged recovery dumps: %w", closeErr))
-	}
-	return err
+	return c.replayRecoveryArchive(stdCtx, params, contents, info)
 }
 
 func (c *RecoverCommand) replayRecoveryArchive(

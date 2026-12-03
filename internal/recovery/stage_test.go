@@ -68,9 +68,8 @@ func (s *stageSuite) TestLoadReplaysControllerAndSortedModels(c *tc.C) {
 	svc := &recordingRecoveryService{c: c}
 
 	log := loggertesting.WrapCheckLog(c)
-	contents, _, err := recovery.ReadArchiveIn(c.Context(), log, path, sum, c.MkDir())
+	contents, _, err := recovery.ReadArchiveInto(c.Context(), log, path, sum, c.MkDir())
 	c.Assert(err, tc.ErrorIsNil)
-	c.Cleanup(func() { c.Check(contents.Close(), tc.ErrorIsNil) })
 
 	err = recovery.Load(c.Context(), svc, contents, log)
 	c.Assert(err, tc.ErrorIsNil)
@@ -89,9 +88,8 @@ func (s *stageSuite) TestLoadPropagatesControllerFailure(c *tc.C) {
 	svc := &recordingRecoveryService{c: c, controllerErr: errors.New("controller failed")}
 
 	log := loggertesting.WrapCheckLog(c)
-	contents, _, err := recovery.ReadArchiveIn(c.Context(), log, path, sum, c.MkDir())
+	contents, _, err := recovery.ReadArchiveInto(c.Context(), log, path, sum, c.MkDir())
 	c.Assert(err, tc.ErrorIsNil)
-	c.Cleanup(func() { c.Check(contents.Close(), tc.ErrorIsNil) })
 
 	err = recovery.Load(c.Context(), svc, contents, log)
 	c.Check(err, tc.ErrorMatches, "controller failed")
@@ -102,9 +100,8 @@ func (s *stageSuite) TestLoadPropagatesControllerFailure(c *tc.C) {
 func (s *stageSuite) TestLoadStopsAndClosesFileOnModelFailure(c *tc.C) {
 	path, sum := writeArchive(c, validFiles())
 	log := loggertesting.WrapCheckLog(c)
-	contents, _, err := recovery.ReadArchiveIn(c.Context(), log, path, sum, c.MkDir())
+	contents, _, err := recovery.ReadArchiveInto(c.Context(), log, path, sum, c.MkDir())
 	c.Assert(err, tc.ErrorIsNil)
-	c.Cleanup(func() { c.Check(contents.Close(), tc.ErrorIsNil) })
 	svc := &recordingRecoveryService{c: c, modelErr: errors.New("model failed")}
 	err = recovery.Load(c.Context(), svc, contents, log)
 	c.Check(err, tc.ErrorIs, svc.modelErr)

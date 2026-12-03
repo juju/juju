@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"os"
 	"path"
@@ -59,7 +60,6 @@ var (
 const MaxDumpSize = maxDumpSize
 
 // ArchiveContents holds the metadata and staged database dump paths.
-// Call Close after consuming the dumps to remove their private directory.
 type ArchiveContents struct {
 	// Metadata is the archive's metadata.json provenance record.
 	Metadata []byte
@@ -73,10 +73,10 @@ type ArchiveContents struct {
 	ControllerDumpPath string
 
 	// ModelDumps holds the path of each staged dump, keyed by model UUID.
-	// The files are private to this archive and remain until Close.
 	ModelDumps map[string]string
 
-	stagingDir string
+	// tempDir is the directory owned by ReadArchive.
+	tempDir string
 }
 
 // readArchive streams archivePath once, computing the archive's SHA-256
@@ -91,7 +91,7 @@ type ArchiveContents struct {
 // cannot escape, and rejecting outright would dead-end an archive the
 // operator cannot otherwise fix. When the archive carries a content
 // manifest, it is cross-checked against the entries actually read.
-func readArchive(ctx context.Context, logger corelogger.Logger, archivePath, expectedSHA256, stagingRoot string) (*ArchiveContents, string, int64, error) {
+func readArchive(ctx context.Context, logger corelogger.Logger, archivePath, expectedSHA256, stagingDir string) (*ArchiveContents, string, int64, error) {
 	f, err := os.Open(archivePath)
 	if err != nil {
 		return nil, "", 0, errors.Errorf("opening archive: %w", err)
@@ -105,26 +105,16 @@ func readArchive(ctx context.Context, logger corelogger.Logger, archivePath, exp
 	}
 	defer func() { _ = gz.Close() }()
 
-	stagingDir, err := os.MkdirTemp(stagingRoot, "juju-recovery-dump-")
-	if err != nil {
-		return nil, "", 0, errors.Errorf("creating recovery workspace: %w", err)
-	}
 	contents := &ArchiveContents{
 		ModelDumps: make(map[string]string),
-		stagingDir: stagingDir,
 	}
-	completed := false
-	defer func() {
-		if !completed {
-			_ = contents.Close()
-		}
-	}()
 	reader := &archiveReader{
-		ctx:      ctx,
-		logger:   logger,
-		contents: contents,
-		seen:     make(map[string]struct{}),
-		digests:  make(map[string]entryDigest),
+		ctx:        ctx,
+		logger:     logger,
+		contents:   contents,
+		stagingDir: stagingDir,
+		seen:       make(map[string]struct{}),
+		digests:    make(map[string]entryDigest),
 	}
 	if err := reader.readEntries(tar.NewReader(gz)); err != nil {
 		return nil, "", 0, errors.Capture(err)
@@ -154,7 +144,6 @@ func readArchive(ctx context.Context, logger corelogger.Logger, archivePath, exp
 	if err != nil {
 		return nil, "", 0, errors.Capture(err)
 	}
-	completed = true
 	return contents, checksum, stat.Size(), nil
 }
 
@@ -162,11 +151,12 @@ func readArchive(ctx context.Context, logger corelogger.Logger, archivePath, exp
 // the extracted contents, the entry names seen so far so duplicates
 // are rejected, and each entry's digest for the manifest cross-check.
 type archiveReader struct {
-	ctx      context.Context
-	logger   corelogger.Logger
-	contents *ArchiveContents
-	seen     map[string]struct{}
-	digests  map[string]entryDigest
+	ctx        context.Context
+	logger     corelogger.Logger
+	contents   *ArchiveContents
+	stagingDir string
+	seen       map[string]struct{}
+	digests    map[string]entryDigest
 }
 
 // readEntries walks every tar entry, dispatching each to its
@@ -243,14 +233,17 @@ func (r *archiveReader) readEntry(hdr *tar.Header, tr *tar.Reader) error {
 		if hdr.Size > maxDumpSize {
 			return errors.Errorf("reading %q: file exceeds %d bytes", name, maxDumpSize)
 		}
-		filename, digest, err := stageDump(r.ctx, r.contents.stagingDir, tr)
-		if err != nil {
-			return errors.Errorf("reading %q: %w", name, err)
-		}
+		var filename string
 		if isModelDump {
+			filename = filepath.Join(r.stagingDir, fmt.Sprintf("model-%d.yaml", len(r.contents.ModelDumps)))
 			r.contents.ModelDumps[model] = filename
 		} else {
+			filename = filepath.Join(r.stagingDir, "controller.yaml")
 			r.contents.ControllerDumpPath = filename
+		}
+		digest, err := stageDump(r.ctx, filename, tr)
+		if err != nil {
+			return errors.Errorf("reading %q: %w", name, err)
 		}
 		r.digests[name] = digest
 		return nil
@@ -265,9 +258,13 @@ func (r *archiveReader) readEntry(hdr *tar.Header, tr *tar.Reader) error {
 	return nil
 }
 
-// Close removes the staged database dumps. It is safe to call more than once.
+// Close removes the temporary directory allocated by ReadArchive.
+// The caller of ReadArchiveInto owns its directory.
 func (c *ArchiveContents) Close() error {
-	return errors.Capture(os.RemoveAll(c.stagingDir))
+	if c.tempDir == "" {
+		return nil
+	}
+	return errors.Capture(os.RemoveAll(c.tempDir))
 }
 
 // storeTarget returns the read bound and the destination for the
@@ -286,21 +283,21 @@ func (c *ArchiveContents) storeTarget(name string) (limit int64, store func([]by
 // computing the digest used to check the manifest. It closes the file
 // before returning, so the number of open files is independent of the
 // number of models.
-func stageDump(ctx context.Context, dir string, reader io.Reader) (string, entryDigest, error) {
-	file, err := os.CreateTemp(dir, "dump-*.yaml")
+func stageDump(ctx context.Context, filename string, reader io.Reader) (entryDigest, error) {
+	file, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		return "", entryDigest{}, errors.Capture(err)
+		return entryDigest{}, errors.Capture(err)
 	}
 	defer func() { _ = file.Close() }()
 	hasher := sha256.New()
 	size, err := io.Copy(io.MultiWriter(file, hasher), contextReader{ctx: ctx, reader: reader})
 	if err != nil {
-		return "", entryDigest{}, errors.Capture(err)
+		return entryDigest{}, errors.Capture(err)
 	}
 	if err := file.Close(); err != nil {
-		return "", entryDigest{}, errors.Capture(err)
+		return entryDigest{}, errors.Capture(err)
 	}
-	return file.Name(), entryDigest{
+	return entryDigest{
 		size:   size,
 		sha256: hex.EncodeToString(hasher.Sum(nil)),
 	}, nil

@@ -235,7 +235,8 @@ func (s *recoveryMachineSuite) TestRecoverMachineCompletionMarkerFailureRefusesR
 	}
 
 	err := command.Run(cmdtesting.Context(c))
-	c.Check(err, tc.ErrorMatches, "writing recovery marker:.*permission denied")
+	c.Check(err, tc.ErrorMatches, "writing recovery marker:.*permission denied\n"+
+		"cleaning up staged recovery dumps:.*permission denied")
 	c.Check(calls.dqliteRuns, tc.Equals, 1)
 	_, statErr := os.Stat(filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile))
 	c.Check(errors.Is(statErr, os.ErrNotExist), tc.IsTrue)
@@ -324,6 +325,35 @@ func (s *recoveryMachineSuite) TestRecoverMachineRefusesCrossVersionArchive(c *t
 	c.Check(errors.Is(statErr, os.ErrNotExist), tc.IsTrue)
 }
 
+func (s *recoveryMachineSuite) TestRecoverMachineReclaimsAbandonedDumpsBeforeStaging(c *tc.C) {
+	fixture := s.provisionRecovery(c, nil)
+	params, err := internalrecovery.ReadParams(fixture.dataDir)
+	c.Assert(err, tc.ErrorIsNil)
+	// Leave the files a process would leave if it exited during preflight.
+	root := filepath.Join(fixture.dataDir, "recovery", "staging")
+	c.Assert(os.Mkdir(root, 0700), tc.ErrorIsNil)
+	abandoned, _, err := internalrecovery.ReadArchiveInto(c.Context(), loggertesting.WrapCheckLog(c),
+		params.ArchivePath, params.SHA256, root)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(abandoned.ControllerDumpPath, tc.Equals, filepath.Join(root, "controller.yaml"))
+	c.Check(abandoned.ModelDumps[recoveryControllerModelUUID], tc.Equals, filepath.Join(root, "model-0.yaml"))
+
+	// Even if the next attempt cannot open the archive, it should already
+	// have freed the disk space needed to stage it again.
+	c.Assert(os.Rename(params.ArchivePath, params.ArchivePath+".saved"), tc.ErrorIsNil)
+	calls := &recoverCalls{}
+	command := s.newRecoverCommand(c, fixture, nil, calls)
+	err = command.Run(cmdtesting.Context(c))
+	c.Assert(err, tc.ErrorMatches, "opening archive: .*")
+	_, err = os.Stat(root)
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
+	c.Check(calls.dqliteRuns, tc.Equals, 0)
+
+	c.Assert(os.Rename(params.ArchivePath+".saved", params.ArchivePath), tc.ErrorIsNil)
+	c.Assert(command.Run(cmdtesting.Context(c)), tc.ErrorIsNil)
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+}
+
 // The archive is produced by the same services and YAML encoder as backup.
 func (s *recoveryMachineSuite) TestRecoverMachineReplaysArchivedDatabases(c *tc.C) {
 	c.Setenv("SNAP_INSTANCE_NAME", "juju-recovery-test-"+strconv.Itoa(os.Getpid()))
@@ -336,11 +366,19 @@ func (s *recoveryMachineSuite) TestRecoverMachineReplaysArchivedDatabases(c *tc.
 	const bindAddress = "127.0.0.1"
 	mgr := newLoopbackNodeManager(c, fixture.dataDir)
 	command := s.newRecoverCommand(c, fixture, nil, &recoverCalls{})
-	stagingPattern := filepath.Join(fixture.dataDir, "juju-recovery-dump-*")
+	stagingDir := filepath.Join(fixture.dataDir, "recovery", "staging")
 	command.DqliteBindAddressResolver = func(context.Context, network.ProviderAddresses) (string, error) {
-		dirs, err := filepath.Glob(stagingPattern)
+		entries, err := os.ReadDir(stagingDir)
 		c.Assert(err, tc.ErrorIsNil)
-		c.Check(dirs, tc.HasLen, 1)
+		c.Assert(entries, tc.HasLen, 2)
+		c.Check(entries[0].Name(), tc.Equals, "controller.yaml")
+		c.Check(entries[1].Name(), tc.Equals, "model-0.yaml")
+		// A second recover-state must leave the first one's dumps available
+		// for replay, even before it claims Dqlite initialisation.
+		other := NewRecoverCommand()
+		other.AgentConf = agentconf.NewAgentConf(fixture.dataDir)
+		err = other.Run(cmdtesting.Context(c))
+		c.Check(err, tc.ErrorMatches, "another recovery attempt is using the staging directory")
 		// Once validation has finished, replay should need only the staged
 		// copy on the target filesystem.
 		return bindAddress, os.Remove(params.ArchivePath)
@@ -353,9 +391,8 @@ func (s *recoveryMachineSuite) TestRecoverMachineReplaysArchivedDatabases(c *tc.
 	}
 	err = command.Run(cmdtesting.Context(c))
 	c.Assert(err, tc.ErrorIsNil)
-	dirs, err := filepath.Glob(stagingPattern)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(dirs, tc.HasLen, 0)
+	_, err = os.Stat(stagingDir)
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
 	completed, err := internalrecovery.HasMarker(fixture.dataDir, internalrecovery.InitialisedFile, fixture.checksum)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(completed, tc.IsTrue)
@@ -932,7 +969,8 @@ func (s *recoveryK8sSuite) TestRecoverK8sCompletionMarkerFailureRefusesReplay(c 
 	}
 
 	err := command.Run(cmdtesting.Context(c))
-	c.Check(err, tc.ErrorMatches, "writing recovery marker:.*permission denied")
+	c.Check(err, tc.ErrorMatches, "writing recovery marker:.*permission denied\n"+
+		"cleaning up staged recovery dumps:.*permission denied")
 	c.Check(k8sOpenCalls, tc.Equals, 1)
 	c.Check(calls.dqliteRuns, tc.Equals, 1)
 	_, statErr := os.Stat(filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile))

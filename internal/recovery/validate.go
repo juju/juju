@@ -40,25 +40,34 @@ func ValidateArchive(ctx context.Context, logger corelogger.Logger, archivePath,
 
 // ReadArchive reads and validates the backup archive at archivePath and
 // returns both the extracted contents — metadata and database dumps —
-// and the validated summary. The agent-side recovery stage consumes the
-// contents; the offline preflight consumes the summary alone via
-// [ValidateArchive]. The caller must Close the contents once consumed.
+// and the validated summary. The caller must Close the contents to remove
+// the private temporary directory.
 func ReadArchive(ctx context.Context, logger corelogger.Logger, archivePath, expectedSHA256 string) (*ArchiveContents, *domainrecovery.ArchiveInfo, error) {
-	return ReadArchiveIn(ctx, logger, archivePath, expectedSHA256, "")
+	dir, err := os.MkdirTemp("", "juju-recovery-dump-")
+	if err != nil {
+		return nil, nil, errors.Errorf("creating recovery workspace: %w", err)
+	}
+	contents, info, err := ReadArchiveInto(ctx, logger, archivePath, expectedSHA256, dir)
+	if err != nil {
+		return nil, nil, errors.Join(err, os.RemoveAll(dir))
+	}
+	contents.tempDir = dir
+	return contents, info, nil
 }
 
-// ReadArchiveIn reads and validates the backup archive, staging database dumps
-// under stagingRoot. Target-side callers pass the replacement data directory
-// so dump staging shares the filesystem that will hold the imported
-// databases instead of relying on the system temporary directory.
-func ReadArchiveIn(ctx context.Context, logger corelogger.Logger, archivePath, expectedSHA256, stagingRoot string) (*ArchiveContents, *domainrecovery.ArchiveInfo, error) {
-	contents, checksum, size, err := readArchive(ctx, logger, archivePath, expectedSHA256, stagingRoot)
+// ReadArchiveInto reads and validates the archive, writing its dumps directly
+// into stagingDir. The caller supplies an empty private directory, holds it
+// for exclusive use through replay, and removes it even on error.
+func ReadArchiveInto(ctx context.Context, logger corelogger.Logger, archivePath, expectedSHA256, stagingDir string) (*ArchiveContents, *domainrecovery.ArchiveInfo, error) {
+	if stagingDir == "" {
+		return nil, nil, errors.New("missing recovery staging directory")
+	}
+	contents, checksum, size, err := readArchive(ctx, logger, archivePath, expectedSHA256, stagingDir)
 	if err != nil {
 		return nil, nil, errors.Capture(err)
 	}
 	info, err := parseArchiveInfo(ctx, logger, contents)
 	if err != nil {
-		_ = contents.Close()
 		return nil, nil, errors.Capture(err)
 	}
 	info.Checksum = checksum
