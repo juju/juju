@@ -119,17 +119,20 @@ func (s *DqliteSession) BindAddress() string {
 // OpenDatabase opens a namespace with foreign keys enabled and applies its
 // schema. The session owns the returned database until initialisation ends.
 func (s *DqliteSession) OpenDatabase(ctx context.Context, namespace string, schema Schema) (coredatabase.TxnRunner, error) {
-	runner, err := s.openDatabase(ctx, namespace, schema)
+	db, err := s.openDatabase(ctx, namespace)
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
-	s.databases = append(s.databases, runner.db)
+	runner := &txnRunner{db: db}
+	if err := s.applySchema(ctx, namespace, schema, runner); err != nil {
+		s.closeDatabase(ctx, db)
+		return nil, errors.Capture(err)
+	}
+	s.databases = append(s.databases, db)
 	return runner, nil
 }
 
-func (s *DqliteSession) openDatabase(
-	ctx context.Context, namespace string, schema Schema,
-) (*txnRunner, error) {
+func (s *DqliteSession) openDatabase(ctx context.Context, namespace string) (*sql.DB, error) {
 	db, err := s.app.Open(ctx, namespace)
 	if err != nil {
 		return nil, errors.Errorf("opening database for namespace %q: %w", namespace, err)
@@ -139,13 +142,14 @@ func (s *DqliteSession) openDatabase(
 		return nil, errors.Errorf("setting foreign keys pragma for namespace %q: %w", namespace, err)
 	}
 
-	runner := &txnRunner{db: db}
-	migration := NewDBMigration(runner, s.logger, schema)
-	if err := migration.Apply(ctx); err != nil {
-		s.closeDatabase(ctx, db)
-		return nil, errors.Errorf("creating database with namespace %q schema: %w", namespace, err)
+	return db, nil
+}
+
+func (s *DqliteSession) applySchema(ctx context.Context, namespace string, schema Schema, runner coredatabase.TxnRunner) error {
+	if err := NewDBMigration(runner, s.logger, schema).Apply(ctx); err != nil {
+		return errors.Errorf("creating database with namespace %q schema: %w", namespace, err)
 	}
-	return runner, nil
+	return nil
 }
 
 func (s *DqliteSession) closeDatabase(ctx context.Context, db *sql.DB) {

@@ -11,11 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/canonical/sqlair"
 	"github.com/juju/tc"
 	"gopkg.in/yaml.v3"
 
-	"github.com/juju/juju/core/database"
 	exportcontroller "github.com/juju/juju/domain/export/state/controller"
 	exportmodel "github.com/juju/juju/domain/export/state/model"
 	controllertypes "github.com/juju/juju/domain/export/types/controller/v4_1_0"
@@ -312,7 +310,7 @@ func (s *controllerSuite) TestBinaryYAMLRoundTrip(c *tc.C) {
 		data := "payload:\n  macaroon_root_key:\n    - id: key\n      created_at: 2026-01-01T00:00:00Z\n      expires_at: 2027-01-01T00:00:00Z\n      root_key: " + value
 		dump, err := service.DecodeControllerDump([]byte(data))
 		c.Assert(err, tc.ErrorIsNil)
-		c.Assert(state.NewState(s.TxnRunnerFactory()).LoadControllerDump(c.Context(), dump), tc.ErrorIsNil)
+		c.Assert(state.NewState(txn.NewRecoveryRunner(s.DB())).LoadControllerDump(c.Context(), dump), tc.ErrorIsNil)
 		var got []byte
 		err = s.DB().QueryRowContext(c.Context(), `SELECT root_key FROM macaroon_root_key`).Scan(&got)
 		c.Assert(err, tc.ErrorIsNil)
@@ -333,7 +331,7 @@ func (s *modelSuite) TestForeignKeyFailureRollsBack(c *tc.C) {
   provider_space: [{provider_id: broken, space_uuid: missing}]
 `))
 	c.Assert(err, tc.ErrorIsNil)
-	err = state.NewState(s.TxnRunnerFactory()).LoadModelDump(c.Context(), dump)
+	err = state.NewState(txn.NewRecoveryRunner(s.DB())).LoadModelDump(c.Context(), dump)
 	c.Check(err, tc.ErrorMatches, `loaded database fails foreign key integrity: provider_space row 1 referencing space \(foreign key 0\)`)
 	checkString(c, s.DB(), `SELECT namespace FROM sequence`, "original")
 	checkPlacement(c, s.DB(), "original")
@@ -354,7 +352,7 @@ func (s *modelSuite) TestForeignKeyDeferralResetsAfterCommit(c *tc.C) {
   change_log: [{changed: source-history}]
 `))
 	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(state.NewState(s.TxnRunnerFactory()).LoadModelDump(c.Context(), dump), tc.ErrorIsNil)
+	c.Assert(state.NewState(txn.NewRecoveryRunner(s.DB())).LoadModelDump(c.Context(), dump), tc.ErrorIsNil)
 	checkString(c, s.DB(), `SELECT space_uuid FROM provider_space`, "restored-space")
 	checkString(c, s.DB(), `PRAGMA foreign_keys`, "1")
 	checkString(c, s.DB(), `PRAGMA defer_foreign_keys`, "0")
@@ -380,7 +378,7 @@ func (s *modelSuite) TestForeignKeyDiagnosticsAreBounded(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	dump, err := service.DecodeModelDump(data)
 	c.Assert(err, tc.ErrorIsNil)
-	err = state.NewState(s.TxnRunnerFactory()).LoadModelDump(c.Context(), dump)
+	err = state.NewState(txn.NewRecoveryRunner(s.DB())).LoadModelDump(c.Context(), dump)
 	c.Assert(err, tc.NotNil)
 	c.Check(strings.Count(err.Error(), "provider_space row"), tc.Equals, 10)
 	c.Check(strings.HasSuffix(err.Error(), "; and more"), tc.IsTrue)
@@ -395,7 +393,7 @@ func (s *controllerSuite) TestInsertFailureRollsBack(c *tc.C) {
     - {key: duplicate, value: second}
 `))
 	c.Assert(err, tc.ErrorIsNil)
-	err = state.NewState(s.TxnRunnerFactory()).LoadControllerDump(c.Context(), dump)
+	err = state.NewState(txn.NewRecoveryRunner(s.DB())).LoadControllerDump(c.Context(), dump)
 	c.Check(err, tc.ErrorMatches, `(?s)inserting table "controller_config":.*UNIQUE constraint failed: controller_config.key.*`)
 	checkString(c, s.DB(), `SELECT key FROM controller_config`, "original")
 }
@@ -407,7 +405,7 @@ func (s *controllerSuite) TestNullBinaryDoesNotUseDefault(c *tc.C) {
     - {id: replacement, algorithm_type_id: 0, ssh_key: key, public_key: null}
 `))
 	c.Assert(err, tc.ErrorIsNil)
-	err = state.NewState(s.TxnRunnerFactory()).LoadControllerDump(c.Context(), dump)
+	err = state.NewState(txn.NewRecoveryRunner(s.DB())).LoadControllerDump(c.Context(), dump)
 	c.Check(err, tc.ErrorMatches, `(?s)inserting table "controller_ssh_host_key":.*NOT NULL constraint failed: controller_ssh_host_key.public_key.*`)
 	checkString(c, s.DB(), `SELECT id FROM controller_ssh_host_key`, "original")
 }
@@ -418,45 +416,9 @@ func (s *modelSuite) TestCancellation(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	ctx, cancel := context.WithCancel(c.Context())
 	cancel()
-	err = state.NewState(s.TxnRunnerFactory()).LoadModelDump(ctx, dump)
+	err = state.NewState(txn.NewRecoveryRunner(s.DB())).LoadModelDump(ctx, dump)
 	c.Check(err, tc.ErrorIs, context.Canceled)
 	checkString(c, s.DB(), `SELECT namespace FROM sequence`, "original")
-}
-
-func (s *modelSuite) TestCancellationBeforeCommit(c *tc.C) {
-	s.DB().SetMaxOpenConns(1)
-	execSQL(c, s.DB(), `INSERT INTO sequence VALUES ('original', 1)`)
-	dump, err := service.DecodeModelDump([]byte(`payload: {sequence: []}`))
-	c.Assert(err, tc.ErrorIsNil)
-
-	ctx, cancel := context.WithCancel(c.Context())
-	defer cancel()
-	var pingErr error
-	s.InjectPostTxnHook(func(context.Context, *sqlair.TX) {
-		cancel()
-		// The only connection becomes available after automatic rollback.
-		pingErr = s.DB().PingContext(c.Context())
-	})
-	runner := &deadlineRecordingRunner{TxnRunner: s.TxnRunner()}
-	st := state.NewState(func(context.Context) (database.TxnRunner, error) {
-		return runner, nil
-	})
-	start := time.Now()
-	err = st.LoadModelDump(ctx, dump)
-	c.Assert(pingErr, tc.ErrorIsNil)
-	c.Check(runner.deadline, tc.TimeBetween(start.Add(txn.DefaultTimeout), time.Now().Add(txn.DefaultTimeout)))
-	c.Check(err, tc.ErrorIs, context.Canceled)
-	checkString(c, s.DB(), `SELECT namespace FROM sequence`, "original")
-}
-
-type deadlineRecordingRunner struct {
-	database.TxnRunner
-	deadline time.Time
-}
-
-func (r *deadlineRecordingRunner) Txn(ctx context.Context, fn func(context.Context, *sqlair.TX) error) error {
-	r.deadline, _ = ctx.Deadline()
-	return r.TxnRunner.Txn(ctx, fn)
 }
 
 func (s *modelSuite) TestAbsentAndEmptyTables(c *tc.C) {
@@ -464,7 +426,7 @@ func (s *modelSuite) TestAbsentAndEmptyTables(c *tc.C) {
 		execSQL(c, s.DB(), `INSERT INTO sequence VALUES ('original', 1)`)
 		dump, err := service.DecodeModelDump([]byte("payload: {sequence: " + value + "}"))
 		c.Assert(err, tc.ErrorIsNil)
-		c.Assert(state.NewState(s.TxnRunnerFactory()).LoadModelDump(c.Context(), dump), tc.ErrorIsNil)
+		c.Assert(state.NewState(txn.NewRecoveryRunner(s.DB())).LoadModelDump(c.Context(), dump), tc.ErrorIsNil)
 		var count int
 		err = s.DB().QueryRowContext(c.Context(), `SELECT COUNT(*) FROM sequence`).Scan(&count)
 		c.Assert(err, tc.ErrorIsNil)
@@ -487,7 +449,7 @@ func (s *controllerSuite) roundTripController(
 	if prepareTarget != nil {
 		prepareTarget(dump)
 	}
-	c.Assert(state.NewState(s.TxnRunnerFactory()).LoadControllerDump(c.Context(), dump), tc.ErrorIsNil)
+	c.Assert(state.NewState(txn.NewRecoveryRunner(s.DB())).LoadControllerDump(c.Context(), dump), tc.ErrorIsNil)
 	after, err := exporter.Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 	return before, after
@@ -507,7 +469,7 @@ func (s *modelSuite) roundTripModel(
 	if prepareTarget != nil {
 		prepareTarget(dump)
 	}
-	c.Assert(state.NewState(s.TxnRunnerFactory()).LoadModelDump(c.Context(), dump), tc.ErrorIsNil)
+	c.Assert(state.NewState(txn.NewRecoveryRunner(s.DB())).LoadModelDump(c.Context(), dump), tc.ErrorIsNil)
 	after, err := exporter.Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 	return before, after

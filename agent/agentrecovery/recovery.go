@@ -11,12 +11,14 @@ import (
 	"github.com/juju/juju/core/logger"
 	"github.com/juju/juju/domain/services"
 	"github.com/juju/juju/internal/database"
+	"github.com/juju/juju/internal/database/txn"
 	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/recovery"
 )
 
 // DqliteInitialiserFunc opens the replacement controller's Dqlite database,
 // records its controller node row and replays the dumps in that session.
+// A nil result means all replay transactions committed.
 type DqliteInitialiserFunc func(
 	ctx context.Context,
 	mgr database.BootstrapNodeManager,
@@ -57,7 +59,7 @@ func Initialise(
 		func(
 			ctx context.Context,
 			session *database.DqliteSession,
-			controllerRunner coredatabase.TxnRunner,
+			controllerRunner *txn.RecoveryRunner,
 		) error {
 			svc, err := services.NewRecoveryService(controllerRunner, session.WithRecoveryModelDatabase)
 			if err != nil {

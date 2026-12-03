@@ -44,6 +44,7 @@ import (
 	"github.com/juju/juju/internal/cloudconfig"
 	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	"github.com/juju/juju/internal/database"
+	"github.com/juju/juju/internal/database/txn"
 	"github.com/juju/juju/internal/errors"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	k8sconstants "github.com/juju/juju/internal/provider/kubernetes/constants"
@@ -188,7 +189,7 @@ func (s *recoveryMachineSuite) TestRecoverMachineDqliteFailureRefusesReplay(c *t
 	c.Check(calls.dqliteRuns, tc.Equals, 1)
 }
 
-func (s *recoveryMachineSuite) TestCancellationBeforeCompletionMarker(c *tc.C) {
+func (s *recoveryMachineSuite) TestCancellationAfterReplayWritesCompletionMarker(c *tc.C) {
 	fixture := s.provisionRecovery(c, nil)
 	command := s.newRecoverCommand(c, fixture, nil, &recoverCalls{})
 	ctx := cmdtesting.Context(c)
@@ -203,9 +204,10 @@ func (s *recoveryMachineSuite) TestCancellationBeforeCompletionMarker(c *tc.C) {
 	}
 
 	err := command.Run(ctx)
-	c.Assert(err, tc.ErrorIs, context.Canceled)
-	_, err = os.Stat(filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile))
-	c.Check(err, tc.ErrorIs, os.ErrNotExist)
+	c.Assert(err, tc.ErrorIsNil)
+	initialised, err := internalrecovery.HasMarker(fixture.dataDir, internalrecovery.InitialisedFile, fixture.checksum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(initialised, tc.IsTrue)
 }
 
 // TestRecoverMachineCompletionMarkerFailureRefusesReplay checks the window
@@ -460,7 +462,7 @@ func (s *recoveryMachineSuite) TestRecoverDqliteAddsNodeRowWithoutSeeding(c *tc.
 	nodeAtReplay := sqlair.M{}
 	nodeQuery := sqlair.MustPrepare("SELECT controller_id AS &M.controller_id FROM controller_node", sqlair.M{})
 	err := NewRecoverCommand().RecoverDqlite(c.Context(), mgr, bindAddress, recoveryArchivedMachine, logger,
-		func(ctx context.Context, _ *database.DqliteSession, controller coredatabase.TxnRunner) error {
+		func(ctx context.Context, _ *database.DqliteSession, controller *txn.RecoveryRunner) error {
 			return controller.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
 				return tx.Query(ctx, nodeQuery).Get(&nodeAtReplay)
 			})

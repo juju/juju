@@ -207,9 +207,8 @@ func (c *RecoverCommand) replayRecoveryArchive(
 	); err != nil {
 		return errors.Capture(err)
 	}
-	if err := ctx.Err(); err != nil {
-		return errors.Capture(err)
-	}
+	// All dumps have committed. Record completion even if cancellation has
+	// since arrived so the replacement can be used.
 	if err := internalrecovery.WriteMarker(
 		c.DataDir(), internalrecovery.InitialisedFile, params.SHA256,
 	); err != nil {

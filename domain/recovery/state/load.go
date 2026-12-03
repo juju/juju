@@ -10,7 +10,7 @@ import (
 
 	"github.com/canonical/sqlair"
 
-	"github.com/juju/juju/internal/database/txn"
+	"github.com/juju/juju/domain"
 	"github.com/juju/juju/internal/errors"
 )
 
@@ -37,21 +37,21 @@ func (st *State) loadTables(ctx context.Context, tables []replayTable) error {
 	prepared := make([]statements, len(tables))
 	for i, table := range tables {
 		var err error
-		prepared[i].delete, err = st.Prepare(table.deleteSQL)
+		prepared[i].delete, err = sqlair.Prepare(table.deleteSQL)
 		if err != nil {
 			return errors.Capture(err)
 		}
-		prepared[i].insert, err = st.Prepare(table.insertSQL, table.sample)
+		prepared[i].insert, err = sqlair.Prepare(table.insertSQL, table.sample)
 		if err != nil {
 			return errors.Errorf("preparing table %q: %w", table.name, err)
 		}
 	}
-	deferFK, err := st.Prepare("PRAGMA defer_foreign_keys = 1")
+	deferFK, err := sqlair.Prepare("PRAGMA defer_foreign_keys = 1")
 	if err != nil {
 		return errors.Capture(err)
 	}
 	// Target placements are valid only after the blobs have been restored.
-	deletePlacements, err := st.Prepare("DELETE FROM object_store_placement AS osp")
+	deletePlacements, err := sqlair.Prepare("DELETE FROM object_store_placement AS osp")
 	if err != nil {
 		return errors.Capture(err)
 	}
@@ -61,7 +61,7 @@ func (st *State) loadTables(ctx context.Context, tables []replayTable) error {
 		Parent     string `db:"parent_name"`
 		ForeignKey int    `db:"foreign_key"`
 	}
-	checkFK, err := st.Prepare(`
+	checkFK, err := sqlair.Prepare(`
 SELECT fkc."table" AS &violation.table_name,
        fkc.rowid AS &violation.row_id,
        fkc.parent AS &violation.parent_name,
@@ -70,15 +70,7 @@ FROM pragma_foreign_key_check AS fkc`, violation{})
 	if err != nil {
 		return errors.Capture(err)
 	}
-	db, err := st.DB(ctx)
-	if err != nil {
-		return errors.Capture(err)
-	}
-	// Own the deadline so replay can detect a cancellation that the runner
-	// treats as success when the transaction was rolled back before commit.
-	replayCtx, cancel := context.WithTimeout(ctx, txn.DefaultTimeout)
-	defer cancel()
-	err = db.Txn(replayCtx, func(ctx context.Context, tx *sqlair.TX) error {
+	err = st.runner.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, deferFK).Run(); err != nil {
 			return errors.Capture(err)
 		}
@@ -116,10 +108,7 @@ FROM pragma_foreign_key_check AS fkc`, violation{})
 		}
 		return nil
 	})
-	if err != nil {
-		return errors.Capture(err)
-	}
-	return errors.Capture(replayCtx.Err())
+	return domain.CoerceError(err)
 }
 
 // insertRows binds native export rows, converting binary fields before they
