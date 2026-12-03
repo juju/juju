@@ -47,76 +47,43 @@ func (s *scriptletSuite) TestRegistryRejectsSameNameBuiltins(c *tc.C) {
 
 func (s *scriptletSuite) TestRegistryIntentCollectors(c *tc.C) {
 	registry := &EnvRegistry{}
-	registry.AddIntentCollector(StatusCollector{})
+	registry.AddIntentCollector[StatusCollector]()
 
 	collectors := registry.IntentCollectors()
-	statusCollector := IntentCollector[*StatusCollector](collectors)
+	statusCollector := collectors.Get[StatusCollector]()
 	statusCollector.Set = true
 	statusCollector.Status = "active"
 
 	// Each call yields fresh, independent collectors.
-	fresh := IntentCollector[*StatusCollector](registry.IntentCollectors())
+	fresh := registry.IntentCollectors().Get[StatusCollector]()
 	c.Check(fresh.Set, tc.IsFalse)
 	c.Check(fresh.Status, tc.Equals, "")
 	c.Check(fresh.Message, tc.Equals, "")
 }
 
-func (s *scriptletSuite) TestRegistryAddIntentCollectorFunc(c *tc.C) {
-	registry := &EnvRegistry{}
-	id := 0
-	registry.AddIntentCollectorFunc(func() any {
-		id++
-		return &testCollector{id: id}
-	})
-	registry.AddIntentCollector(StatusCollector{})
-
-	firstCollectors := registry.IntentCollectors()
-	secondCollectors := registry.IntentCollectors()
-
-	// The constructor is called once per event, its result is
-	// registered, and both collector types are retrievable.
-	c.Check(IntentCollector[*testCollector](firstCollectors), tc.DeepEquals, &testCollector{id: 1})
-	c.Check(IntentCollector[*testCollector](secondCollectors), tc.DeepEquals, &testCollector{id: 2})
-	c.Check(IntentCollector[*StatusCollector](firstCollectors), tc.NotNil)
-	c.Check(IntentCollector[*StatusCollector](secondCollectors), tc.NotNil)
-}
-
 func (s *scriptletSuite) TestIntentCollectorDuplicatePanics(c *tc.C) {
 	registry := &EnvRegistry{}
-	registry.AddIntentCollector(testCollector{})
-	registry.AddIntentCollectorFunc(func() any { return &testCollector{} })
+	registry.AddIntentCollector[testCollector]()
+	registry.AddIntentCollector[testCollector]()
 
 	c.Check(func() { registry.IntentCollectors() },
 		tc.PanicMatches, `intent collector already registered \*scriptlet\.testCollector`)
 }
 
 // TestIntentCollectorsFreezes asserts that the first IntentCollectors
-// call freezes the registry against further collector registration
-// through either registration method.
+// call freezes the registry against further collector registration.
 func (s *scriptletSuite) TestIntentCollectorsFreezes(c *tc.C) {
 	registry := &EnvRegistry{}
 	registry.IntentCollectors()
 
 	c.Check(func() {
-		registry.AddIntentCollector(testCollector{})
-	}, tc.PanicMatches, ".*frozen.*")
-	c.Check(func() {
-		registry.AddIntentCollectorFunc(func() any { return &testCollector{} })
+		registry.AddIntentCollector[testCollector]()
 	}, tc.PanicMatches, ".*frozen.*")
 }
 
-func (s *scriptletSuite) TestRegistryAddIntentCollectorPanics(c *tc.C) {
-	registry := &EnvRegistry{}
-	c.Check(func() { registry.AddIntentCollector(&StatusCollector{}) },
-		tc.PanicMatches, ".*must be a struct.*")
-	c.Check(func() {
-		registry.AddIntentCollector(StatusCollector{Set: true, Status: "active"})
-	}, tc.PanicMatches, ".*must have zero value.*")
-}
-
-type testCollector struct {
-	id int
-}
+// testCollector is a second collector type, distinct from StatusCollector,
+// used to exercise registration, duplicate and freezing behaviour.
+type testCollector struct{}
 
 var builtin = starlark.NewBuiltinWithSafety("builtin", starlark.NotSafe, func(_ *starlark.Thread, _ *starlark.Builtin, _ starlark.Tuple, _ []starlark.Tuple) (starlark.Value, error) {
 	return starlark.None, nil

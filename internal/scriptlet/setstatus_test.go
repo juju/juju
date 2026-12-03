@@ -37,7 +37,7 @@ func (s *scriptletSuite) TestSetStatusCollectsIntent(c *tc.C) {
 			juju.set_status("updated", kind="active")
 	`)
 
-	statusCollector := IntentCollector[*StatusCollector](collectors)
+	statusCollector := collectors.Get[StatusCollector]()
 	c.Check(statusCollector.Set, tc.IsTrue)
 	c.Check(statusCollector.Status, tc.Equals, "active")
 	c.Check(statusCollector.Message, tc.Equals, "updated")
@@ -59,7 +59,7 @@ func (s *scriptletSuite) TestSetStatusDefaultKind(c *tc.C) {
 			juju.set_status("updated")
 	`)
 
-	statusCollector := IntentCollector[*StatusCollector](collectors)
+	statusCollector := collectors.Get[StatusCollector]()
 	c.Check(statusCollector.Status, tc.Equals, "active")
 	c.Check(statusCollector.Message, tc.Equals, "updated")
 }
@@ -120,7 +120,7 @@ func (s *scriptletSuite) TestSetStatusKinds(c *tc.C) {
 				)
 			})
 
-			statusCollector := IntentCollector[*StatusCollector](collectors)
+			statusCollector := collectors.Get[StatusCollector]()
 			if testCase.expectErr {
 				tc.Assert(t, err, tc.NotNil)
 				if kind, ok := testCase.kind.(starlark.String); ok {
@@ -157,7 +157,7 @@ func (s *scriptletSuite) TestSetStatusUnobservedEventHasNoIntent(c *tc.C) {
 			juju.set_status("busy")
 	`)
 
-	statusCollector := IntentCollector[*StatusCollector](collectors)
+	statusCollector := collectors.Get[StatusCollector]()
 	c.Check(statusCollector.Set, tc.IsFalse)
 	c.Check(statusCollector.Status, tc.Equals, "")
 	c.Check(statusCollector.Message, tc.Equals, "")
@@ -179,7 +179,7 @@ func (s *scriptletSuite) TestSetStatusWithoutCollectors(c *tc.C) {
 func (s *scriptletSuite) TestCollectorNotRegistered(c *tc.C) {
 	collectors := (&EnvRegistry{}).IntentCollectors()
 	c.Check(func() {
-		IntentCollector[*StatusCollector](collectors)
+		collectors.Get[StatusCollector]()
 	}, tc.PanicMatches, `internal error: intent collector \*scriptlet\.StatusCollector not registered`)
 }
 
@@ -256,7 +256,7 @@ func assertSetStatusSafety(c *tc.C, safety starlark.SafetyFlags, configure func(
 			}
 		}
 
-		statusCollector := IntentCollector[*StatusCollector](collectors)
+		statusCollector := collectors.Get[StatusCollector]()
 		expectedMessage := messages[(st.N-1)%len(messages)]
 		if statusCollector.Status != "active" || statusCollector.Message != expectedMessage {
 			st.Errorf(`expected last status "active"/%q, got %q/%q`,

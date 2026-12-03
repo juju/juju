@@ -5,7 +5,6 @@ package scriptlet
 
 import (
 	"fmt"
-	"reflect"
 	"sync/atomic"
 
 	"github.com/canonical/starform/starform"
@@ -15,7 +14,7 @@ import (
 // RegisterEnv registers the common scriptlet environment features.
 func RegisterEnv(env *EnvRegistry) {
 	env.AddAppMethod(setStatusBuiltin)
-	env.AddIntentCollector(StatusCollector{})
+	env.AddIntentCollector[StatusCollector]()
 }
 
 // EnvRegistry holds declarations which define the scriptlet environment.
@@ -46,30 +45,17 @@ func (er *EnvRegistry) AddAppMethod(method *starlark.Builtin) {
 	er.jujuMethods = append(er.jujuMethods, method)
 }
 
-// AddIntentCollector registers the given collector, instantiated fresh for
-// each event. The passed collector must be a zero-value struct.
-func (er *EnvRegistry) AddIntentCollector(collector any) {
-	collectorValue := reflect.ValueOf(collector)
-	if collectorValue.Kind() != reflect.Struct {
-		panic("internal error: intent collector must be a struct")
-	}
-	// Forbid state-sharing.
-	if !collectorValue.IsZero() {
-		panic("internal error: intent collector must have zero value")
-	}
-	er.AddIntentCollectorFunc(func() any {
-		return reflect.New(collectorValue.Type()).Interface()
-	})
-}
-
-// AddIntentCollectorFunc registers the given collector constructor. The
-// returned collector must be independent of all other collectors.
-func (er *EnvRegistry) AddIntentCollectorFunc(collectorFunc func() any) {
+// AddIntentCollector registers the T collector, instantiated fresh (as
+// *T) for each IntentCollectors call. It cannot be called on a frozen
+// registry. Consumers retrieve the instance with Get[T].
+func (er *EnvRegistry) AddIntentCollector[T any]() {
 	if er.frozen.Load() {
 		panic("internal error: environment frozen")
 	}
 
-	er.intentCollectorFuncs = append(er.intentCollectorFuncs, collectorFunc)
+	er.intentCollectorFuncs = append(er.intentCollectorFuncs, func() any {
+		return new(T)
+	})
 }
 
 // App constructs an app object and freezes this registry.

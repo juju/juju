@@ -54,7 +54,7 @@ func setStatus(
 			kind, allowedStatusKindNames)
 	}
 
-	statusCollector, err := intentCollectorForThread[*StatusCollector](thread)
+	statusCollector, err := intentCollectorForThread[StatusCollector](thread)
 	if err != nil {
 		return nil, errors.Errorf("getting status collector from thread: %w", err)
 	}
