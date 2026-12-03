@@ -26,12 +26,12 @@ To inspect a SAAS application's endpoints and status, run `juju status --format 
 juju status --format yaml
 ...
 application-endpoints:
-  hosted-mysql:
-    url: prod:admin/default.hosted-mysql
+  dummy-offer:
+    url: prod:admin/model-offer.dummy-offer
     endpoints:
-      database:
-        interface: mysql_client
-        role: provider
+      sink:
+        interface: dummy-token
+        role: requirer
     application-status:
       current: active
 ...
@@ -55,13 +55,13 @@ There is no in-place rename. Replacing the SAAS application removes its existing
 3. Consume the same offer under the new name. For example:
 
    ```text
-   juju consume prod:admin/default.hosted-mysql mysql-prod
+   juju consume prod:admin/model-offer.dummy-offer renamed-offer
    ```
 
-4. {ref}`Integrate <integrate-with-an-offer>` each application that still needs the offer, using the new local name. For example:
+4. {ref}`Integrate <integrate-with-an-offer>` each application that still needs the offer, using the new local name. For example, to reconnect `dummy-sink` to the offered `sink` endpoint:
 
    ```text
-   juju integrate mediawiki:db mysql-prod:database
+   juju integrate dummy-sink:source renamed-offer:sink
    ```
 
 ```{ibnote}
@@ -80,7 +80,7 @@ To remove a SAAS application and **all its relations in the consuming model**, w
 1. Run `juju remove-saas` followed by the local application name, not the offer URL. For example:
 
    ```text
-   juju remove-saas hosted-mysql
+   juju remove-saas dummy-offer
    ```
 
 2. In the consuming model, watch the SAAS section refresh:
