@@ -5,11 +5,16 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"io"
+	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/juju/tc"
 
 	coremodel "github.com/juju/juju/core/model"
+	domainexport "github.com/juju/juju/domain/export"
 	domainrecovery "github.com/juju/juju/domain/recovery"
 	"github.com/juju/juju/internal/errors"
 )
@@ -65,14 +70,14 @@ func (s *serviceSuite) TestControllerPolicies(c *tc.C) {
 	st := &recordingState{}
 	svc, err := NewService(st, st.withModelState)
 	c.Assert(err, tc.ErrorIsNil)
-	data := []byte(controllerYAML + `  controller_node: []
+	data := controllerYAML + `  controller_node: []
   controller_api_address: []
   object_store_placement: []
   flag:
   - {name: bootstrap, value: true, description: ""}
-`)
+`
 	for range 2 {
-		err := svc.LoadControllerDump(c.Context(), data)
+		err := svc.LoadControllerDump(c.Context(), strings.NewReader(data))
 		c.Assert(err, tc.ErrorIsNil)
 		c.Assert(st.controller, tc.NotNil)
 		c.Check(st.controller.Present["controller_node"], tc.IsFalse)
@@ -87,7 +92,7 @@ func (s *serviceSuite) TestControllerLoadRequiresControllerRow(c *tc.C) {
 	st := &recordingState{}
 	svc, err := NewService(st, st.withModelState)
 	c.Assert(err, tc.ErrorIsNil)
-	err = svc.LoadControllerDump(c.Context(), []byte(`version: 4.1.0
+	err = svc.LoadControllerDump(c.Context(), strings.NewReader(`version: 4.1.0
 payload:
   flag:
   - {name: bootstrap, value: true}
@@ -100,7 +105,7 @@ func (s *serviceSuite) TestControllerLoadRejectsUnsupportedVersion(c *tc.C) {
 	st := &recordingState{}
 	svc, err := NewService(st, st.withModelState)
 	c.Assert(err, tc.ErrorIsNil)
-	err = svc.LoadControllerDump(c.Context(), []byte(`version: 3.6.0
+	err = svc.LoadControllerDump(c.Context(), strings.NewReader(`version: 3.6.0
 payload:
   controller: []
 `))
@@ -113,28 +118,66 @@ func (s *serviceSuite) TestControllerLoadPropagatesFailure(c *tc.C) {
 	st := &recordingState{loadErr: loadErr}
 	svc, err := NewService(st, st.withModelState)
 	c.Assert(err, tc.ErrorIsNil)
-	err = svc.LoadControllerDump(c.Context(), []byte(controllerYAML))
+	err = svc.LoadControllerDump(c.Context(), strings.NewReader(controllerYAML))
 	c.Check(err, tc.ErrorIs, loadErr)
+}
+
+func (s *serviceSuite) TestLoadRejectsReadErrorsBeforePersistence(c *tc.C) {
+	st := &recordingState{}
+	svc, err := NewService(st, func(context.Context, string, func(State) error) error {
+		c.Fatalf("opened a database for an unreadable model dump")
+		return nil
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	broken := func(data string) io.Reader {
+		return io.MultiReader(strings.NewReader(data), iotest.ErrReader(errors.New("disk read failed")))
+	}
+	err = svc.LoadControllerDump(c.Context(), broken(controllerYAML))
+	c.Check(err, tc.ErrorMatches, ".*disk read failed.*")
+	c.Check(st.controller, tc.IsNil)
+	err = svc.LoadModelDump(c.Context(), modelUUID, broken("version: 4.1.0\npayload:\n  model:\n"+modelRowYAML))
+	c.Check(err, tc.ErrorMatches, ".*disk read failed.*")
+}
+
+func (s *serviceSuite) TestCancellationDuringDumpRead(c *tc.C) {
+	st := &recordingState{}
+	svc, err := NewService(st, st.withModelState)
+	c.Assert(err, tc.ErrorIsNil)
+	ctx, cancel := context.WithCancel(c.Context())
+	defer cancel()
+	err = svc.LoadControllerDump(ctx, cancelOnRead{cancel: cancel})
+	c.Check(err, tc.ErrorIs, context.Canceled)
+	c.Check(st.controller, tc.IsNil)
+}
+
+type cancelOnRead struct {
+	cancel context.CancelFunc
+}
+
+func (r cancelOnRead) Read([]byte) (int, error) {
+	r.cancel()
+	return 0, context.Canceled
 }
 
 func (s *serviceSuite) TestModelLoadRejectsUnsupportedVersion(c *tc.C) {
 	st := &recordingState{}
 	svc, err := NewService(st, st.withModelState)
 	c.Assert(err, tc.ErrorIsNil)
-	err = svc.LoadModelDump(c.Context(), coremodel.UUID("c0ffee00-aaaa-2222-3333-444455556666"),
-		[]byte(`version: 3.6.0
-payload:
-  machine: []
-`))
-	c.Check(err, tc.ErrorMatches, `model dump: unsupported dump format version "3.6.0".*`)
-	c.Check(st.model, tc.IsNil)
+	// Migration accepts 4.0.17, but recovery requires the native format.
+	for _, version := range []string{"3.6.0", "4.0.17"} {
+		data := strings.NewReader("version: " + version + "\npayload:\n  model:\n" + modelRowYAML)
+		err := svc.LoadModelDump(c.Context(), modelUUID, data)
+		c.Check(err, tc.ErrorMatches, fmt.Sprintf("model dump: unsupported dump format version %q: expected %q",
+			version, domainexport.LatestSupportedPayloadVersion()))
+		c.Check(st.model, tc.IsNil)
+	}
 }
 
 func (s *serviceSuite) TestModelLoadValidatesUUID(c *tc.C) {
 	st := &recordingState{}
 	svc, err := NewService(st, st.withModelState)
 	c.Assert(err, tc.ErrorIsNil)
-	err = svc.LoadModelDump(c.Context(), "", []byte("version: 4.1.0\npayload:\n  machine: []\n"))
+	err = svc.LoadModelDump(c.Context(), "", strings.NewReader("version: 4.1.0\npayload:\n  machine: []\n"))
 	c.Check(err, tc.ErrorMatches, ".*")
 	c.Check(st.model, tc.IsNil)
 }
@@ -162,7 +205,7 @@ func (s *serviceSuite) TestModelLoadPreservesK8sServiceIdentity(c *tc.C) {
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	// Older backups omit the token column from unit agent presence.
-	data := []byte("version: 4.1.0\npayload:\n  model:\n" + modelRowYAML + `  unit_agent_presence:
+	data := strings.NewReader("version: 4.1.0\npayload:\n  model:\n" + modelRowYAML + `  unit_agent_presence:
   - {unit_uuid: unit, last_seen: null}
   k8s_service:
   - {uuid: service, application_uuid: app, net_node_uuid: service-node, provider_id: provider}
@@ -192,7 +235,7 @@ func (s *serviceSuite) TestModelLoadRejectsWrongIdentityBeforeOpeningDatabase(c 
 		{"  model:\n" + modelRowYAML, "00000000-aaaa-2222-3333-444455556666",
 			`dump contains model "c0ffee00-aaaa-2222-3333-444455556666", expected "00000000-aaaa-2222-3333-444455556666"`},
 	} {
-		err := svc.LoadModelDump(c.Context(), test.target, []byte("version: 4.1.0\npayload:\n"+test.rows))
+		err := svc.LoadModelDump(c.Context(), test.target, strings.NewReader("version: 4.1.0\npayload:\n"+test.rows))
 		c.Check(err, tc.ErrorMatches, test.err)
 	}
 }

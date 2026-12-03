@@ -62,6 +62,26 @@ func (s *decodeSuite) TestNullAndBooleanValues(c *tc.C) {
 	c.Check(*dump.ApplicationSetting[2].Trust, tc.IsTrue)
 }
 
+func (s *decodeSuite) TestStatusRowScalarConversions(c *tc.C) {
+	dump, err := DecodeModelDump([]byte(`payload:
+  unit_agent_status:
+    - unit_uuid: unit
+      status_id: 0x10
+      message: null
+      data: !!binary AP8=
+      updated_at: "2026-01-02T03:04:05Z"
+`))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(dump.UnitAgentStatus, tc.HasLen, 1)
+	row := dump.UnitAgentStatus[0]
+	c.Check(row.StatusID, tc.Equals, int64(16))
+	c.Check(row.Message, tc.IsNil)
+	c.Assert(row.Data, tc.NotNil)
+	c.Check([]byte(*row.Data), tc.DeepEquals, []byte{0, 255})
+	c.Assert(row.UpdatedAt, tc.NotNil)
+	c.Check(*row.UpdatedAt, tc.DeepEquals, time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
+}
+
 func (s *decodeSuite) TestBinaryRepresentations(c *tc.C) {
 	for _, test := range []struct {
 		value any

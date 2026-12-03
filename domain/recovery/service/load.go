@@ -5,7 +5,7 @@ package service
 
 import (
 	"context"
-	"slices"
+	"io"
 
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/semversion"
@@ -13,17 +13,18 @@ import (
 	"github.com/juju/juju/internal/errors"
 )
 
-// LoadControllerDump validates native YAML before replacing controller data
-// in a single transaction.
-func (s *Service) LoadControllerDump(ctx context.Context, data []byte) error {
+// LoadControllerDump checks the YAML dump's export version and requires at
+// least one controller row. It restores the selected tables in one transaction
+// and preserves the replacement's Dqlite node identity.
+func (s *Service) LoadControllerDump(ctx context.Context, r io.Reader) error {
 	if err := ctx.Err(); err != nil {
 		return errors.Capture(err)
 	}
-	dump, err := decodeDump(data)
+	dump, err := readDump(ctx, r)
 	if err != nil {
 		return errors.Capture(err)
 	}
-	if err := checkDumpVersion(dump, []semversion.Number{domainexport.LatestControllerExportVersion()}); err != nil {
+	if err := checkDumpVersion(dump, domainexport.LatestControllerExportVersion()); err != nil {
 		return errors.Errorf("controller dump: %w", err)
 	}
 	if len(dump.Tables["controller"]) == 0 {
@@ -36,20 +37,21 @@ func (s *Service) LoadControllerDump(ctx context.Context, data []byte) error {
 	return errors.Capture(s.controller.LoadControllerDump(ctx, decoded))
 }
 
-// LoadModelDump validates the native dump and its model identity before
-// opening the target database.
-func (s *Service) LoadModelDump(ctx context.Context, model coremodel.UUID, data []byte) error {
+// LoadModelDump requires a native dump with exactly one model row matching the
+// requested UUID. It validates the dump before opening the model database, then
+// restores the selected tables in one transaction.
+func (s *Service) LoadModelDump(ctx context.Context, model coremodel.UUID, r io.Reader) error {
 	if err := ctx.Err(); err != nil {
 		return errors.Capture(err)
 	}
 	if err := model.Validate(); err != nil {
 		return errors.Capture(err)
 	}
-	dump, err := decodeDump(data)
+	dump, err := readDump(ctx, r)
 	if err != nil {
 		return errors.Capture(err)
 	}
-	if err := checkDumpVersion(dump, []semversion.Number{domainexport.LatestSupportedPayloadVersion()}); err != nil {
+	if err := checkDumpVersion(dump, domainexport.LatestSupportedPayloadVersion()); err != nil {
 		return errors.Errorf("model dump: %w", err)
 	}
 	decoded, err := decodeModelDump(dump)
@@ -71,11 +73,9 @@ func (s *Service) LoadModelDump(ctx context.Context, model coremodel.UUID, data 
 	return nil
 }
 
-// checkDumpVersion enforces the loader's native dump formats: a dump is only
-// ever loaded when its envelope version names an export format this binary
-// produces. The agent-version gate implies matching formats, but the envelope
-// is the actual contract and is checked where the load runs.
-func checkDumpVersion(dump *dump, supported []semversion.Number) error {
+// checkDumpVersion requires the dump envelope to match the export format this
+// binary produces for the database being restored.
+func checkDumpVersion(dump *dump, expected semversion.Number) error {
 	if dump.Version == "" {
 		return errors.Errorf("dump records no format version")
 	}
@@ -83,8 +83,8 @@ func checkDumpVersion(dump *dump, supported []semversion.Number) error {
 	if err != nil {
 		return errors.Errorf("dump records unparseable format version %q", dump.Version)
 	}
-	if !slices.Contains(supported, parsed) {
-		return errors.Errorf("unsupported dump format version %q: this loader reads %v", dump.Version, supported)
+	if parsed != expected {
+		return errors.Errorf("unsupported dump format version %q: expected %q", dump.Version, expected)
 	}
 	return nil
 }

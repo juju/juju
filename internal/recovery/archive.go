@@ -58,11 +58,8 @@ var (
 // archive that no recovery can load.
 const MaxDumpSize = maxDumpSize
 
-// ArchiveContents holds the files extracted while streaming an archive.
-// Model dumps are staged on disk; the data-directory files archive
-// (root.tar) is streamed through the checksum but never stored. Close
-// must be called once the contents have been consumed to remove the
-// staged dumps.
+// ArchiveContents holds the metadata and staged database dump paths.
+// Call Close after consuming the dumps to remove their private directory.
 type ArchiveContents struct {
 	// Metadata is the archive's metadata.json provenance record.
 	Metadata []byte
@@ -72,8 +69,8 @@ type ArchiveContents struct {
 	// manifest is cross-checked when present, never required.
 	Manifest []byte
 
-	// ControllerDump is the controller database dump, YAML.
-	ControllerDump []byte
+	// ControllerDumpPath is the path of the staged controller YAML dump.
+	ControllerDumpPath string
 
 	// ModelDumps holds the path of each staged dump, keyed by model UUID.
 	// The files are private to this archive and remain until Close.
@@ -149,7 +146,7 @@ func readArchive(ctx context.Context, logger corelogger.Logger, archivePath, exp
 	if len(contents.Metadata) == 0 {
 		return nil, "", 0, errors.Errorf("archive is missing %s", metadataPath)
 	}
-	if len(contents.ControllerDump) == 0 {
+	if reader.digests[controllerDumpPath].size == 0 {
 		return nil, "", 0, errors.Errorf("archive is missing %s", controllerDumpPath)
 	}
 
@@ -192,9 +189,8 @@ func (r *archiveReader) readEntries(tr *tar.Reader) error {
 	}
 }
 
-// readEntry handles one tar entry: the metadata, the manifest and the
-// controller dump are held in memory, model dumps are staged on disk,
-// and anything else — root.tar included — is hashed and dropped.
+// readEntry keeps metadata and the manifest in memory, stages database dumps
+// on disk and hashes the remaining entries, including root.tar.
 func (r *archiveReader) readEntry(hdr *tar.Header, tr *tar.Reader) error {
 	// Entries are never extracted under their own name — dumps
 	// are staged under generated names — so an unsafe path cannot
@@ -235,22 +231,27 @@ func (r *archiveReader) readEntry(hdr *tar.Header, tr *tar.Reader) error {
 		store(data)
 		return nil
 	}
-	modelDumpPrefix := modelDumpDir + "/"
-	if strings.HasPrefix(name, modelDumpPrefix) && strings.HasSuffix(name, ".yaml") {
-		model := strings.TrimSuffix(strings.TrimPrefix(name, modelDumpPrefix), ".yaml")
-		if model == "" || strings.Contains(model, "/") {
-			return errors.Errorf("unexpected model dump path %q", name)
-		}
+	model, inModelDir := strings.CutPrefix(name, modelDumpDir+"/")
+	model, isYAML := strings.CutSuffix(model, ".yaml")
+	isModelDump := inModelDir && isYAML
+	if isModelDump && (model == "" || strings.Contains(model, "/")) {
+		return errors.Errorf("unexpected model dump path %q", name)
+	}
+	if name == controllerDumpPath || isModelDump {
 		// Check the declared size before staging. The tar reader
 		// exposes at most this entry's declared number of bytes.
 		if hdr.Size > maxDumpSize {
 			return errors.Errorf("reading %q: file exceeds %d bytes", name, maxDumpSize)
 		}
-		filename, digest, err := stageModelDump(r.ctx, r.contents.stagingDir, tr)
+		filename, digest, err := stageDump(r.ctx, r.contents.stagingDir, tr)
 		if err != nil {
 			return errors.Errorf("reading %q: %w", name, err)
 		}
-		r.contents.ModelDumps[model] = filename
+		if isModelDump {
+			r.contents.ModelDumps[model] = filename
+		} else {
+			r.contents.ControllerDumpPath = filename
+		}
 		r.digests[name] = digest
 		return nil
 	}
@@ -264,32 +265,29 @@ func (r *archiveReader) readEntry(hdr *tar.Header, tr *tar.Reader) error {
 	return nil
 }
 
-// Close removes the staged model dumps. It is safe to call more than once.
+// Close removes the staged database dumps. It is safe to call more than once.
 func (c *ArchiveContents) Close() error {
 	return errors.Capture(os.RemoveAll(c.stagingDir))
 }
 
 // storeTarget returns the read bound and the destination for the
-// entries the reader holds in memory: the metadata, the manifest and
-// the controller dump. ok is false for every other entry.
+// metadata and manifest entries. ok is false for every other entry.
 func (c *ArchiveContents) storeTarget(name string) (limit int64, store func([]byte), ok bool) {
 	switch name {
 	case metadataPath:
 		return maxMetadataSize, func(b []byte) { c.Metadata = b }, true
 	case manifestPath:
 		return maxMetadataSize, func(b []byte) { c.Manifest = b }, true
-	case controllerDumpPath:
-		return maxDumpSize, func(b []byte) { c.ControllerDump = b }, true
 	}
 	return 0, nil, false
 }
 
-// stageModelDump streams one model dump to a private staging file while
+// stageDump streams one database dump to a private staging file while
 // computing the digest used to check the manifest. It closes the file
 // before returning, so the number of open files is independent of the
 // number of models.
-func stageModelDump(ctx context.Context, dir string, reader io.Reader) (string, entryDigest, error) {
-	file, err := os.CreateTemp(dir, "model-*.yaml")
+func stageDump(ctx context.Context, dir string, reader io.Reader) (string, entryDigest, error) {
+	file, err := os.CreateTemp(dir, "dump-*.yaml")
 	if err != nil {
 		return "", entryDigest{}, errors.Capture(err)
 	}

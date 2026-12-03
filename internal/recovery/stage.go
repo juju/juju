@@ -5,6 +5,7 @@ package recovery
 
 import (
 	"context"
+	"io"
 	"os"
 	"sort"
 
@@ -15,14 +16,15 @@ import (
 
 // RecoveryService provides persistence behind the domain service boundary.
 // It operates within an exclusive bootstrap database session. Loads commit
-// independently; a later failure requires discarding the target.
+// independently. A later failure requires discarding the target. Each reader
+// is valid for the duration of its load.
 type RecoveryService interface {
 	// LoadControllerDump validates native YAML before replacing controller
 	// data in a single transaction.
-	LoadControllerDump(context.Context, []byte) error
+	LoadControllerDump(context.Context, io.Reader) error
 
 	// LoadModelDump validates native YAML before opening and replacing model data.
-	LoadModelDump(context.Context, coremodel.UUID, []byte) error
+	LoadModelDump(context.Context, coremodel.UUID, io.Reader) error
 }
 
 // Load replays the validated, staged dumps within the exclusive recovery
@@ -31,7 +33,7 @@ func Load(ctx context.Context, service RecoveryService, contents *ArchiveContent
 	if service == nil || contents == nil || log == nil {
 		return errors.New("database replay requires a recovery service, staged archive contents and a logger")
 	}
-	if err := service.LoadControllerDump(ctx, contents.ControllerDump); err != nil {
+	if err := loadStagedDump(ctx, "controller", contents.ControllerDumpPath, service.LoadControllerDump); err != nil {
 		return errors.Capture(err)
 	}
 
@@ -45,14 +47,23 @@ func Load(ctx context.Context, service RecoveryService, contents *ArchiveContent
 		if err := ctx.Err(); err != nil {
 			return errors.Capture(err)
 		}
-		data, err := os.ReadFile(contents.ModelDumps[modelUUID])
+		err := loadStagedDump(ctx, modelUUID, contents.ModelDumps[modelUUID], func(ctx context.Context, r io.Reader) error {
+			return service.LoadModelDump(ctx, coremodel.UUID(modelUUID), r)
+		})
 		if err != nil {
-			return errors.Errorf("reading dump for model %q: %w", modelUUID, err)
-		}
-		if err := service.LoadModelDump(ctx, coremodel.UUID(modelUUID), data); err != nil {
 			return errors.Capture(err)
 		}
 		log.Tracef(ctx, "loaded database for model %s", modelUUID)
 	}
 	return nil
+}
+
+// loadStagedDump owns the file until its synchronous load returns.
+func loadStagedDump(ctx context.Context, namespace, filename string, load func(context.Context, io.Reader) error) error {
+	file, err := os.Open(filename)
+	if err != nil {
+		return errors.Errorf("opening dump for database %q: %w", namespace, err)
+	}
+	defer func() { _ = file.Close() }()
+	return load(ctx, contextReader{ctx: ctx, reader: file})
 }

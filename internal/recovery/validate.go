@@ -6,6 +6,7 @@ package recovery
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -24,7 +25,7 @@ import (
 // the archive's SHA-256 checksum (hex): the expected value always comes
 // from the operator, never from inside the archive.
 //
-// Validation is offline and runs before anything is provisioned. Model
+// Validation is offline and runs before anything is provisioned. Database
 // dumps are staged in temporary files that are removed before returning.
 func ValidateArchive(ctx context.Context, logger corelogger.Logger, archivePath, expectedSHA256 string) (*domainrecovery.ArchiveInfo, error) {
 	contents, info, err := ReadArchive(ctx, logger, archivePath, expectedSHA256)
@@ -46,7 +47,7 @@ func ReadArchive(ctx context.Context, logger corelogger.Logger, archivePath, exp
 	return ReadArchiveIn(ctx, logger, archivePath, expectedSHA256, "")
 }
 
-// ReadArchiveIn reads and validates the backup archive, staging model dumps
+// ReadArchiveIn reads and validates the backup archive, staging database dumps
 // under stagingRoot. Target-side callers pass the replacement data directory
 // so dump staging shares the filesystem that will hold the imported
 // databases instead of relying on the system temporary directory.
@@ -77,7 +78,7 @@ func parseArchiveInfo(ctx context.Context, logger corelogger.Logger, contents *A
 		return nil, errors.Errorf("%s does not record the source agent version", metadataPath)
 	}
 
-	payload, err := recoveryservice.DecodeControllerPreflight(contents.ControllerDump)
+	payload, err := decodeStagedDump(ctx, contents.ControllerDumpPath, recoveryservice.DecodeControllerPreflight)
 	if err != nil {
 		return nil, errors.Errorf("parsing %s: %w", controllerDumpPath, err)
 	}
@@ -275,7 +276,7 @@ func buildArchiveInfo(ctx context.Context, logger corelogger.Logger, meta *coreb
 	// replacement controller must reuse: its model config (which holds
 	// provider settings such as an LXD project), its constraints and the
 	// storage pools it was bootstrapped with.
-	controllerModel, err := readControllerModelProvisioning(ctx, modelDumps[info.ControllerModelUUID])
+	controllerModel, err := decodeStagedDump(ctx, modelDumps[info.ControllerModelUUID], recoveryservice.DecodeControllerModelProvisioning)
 	if err != nil {
 		return nil, errors.Errorf("controller model %q: %w", info.ControllerModelUUID, err)
 	}
@@ -298,21 +299,18 @@ func buildArchiveInfo(ctx context.Context, logger corelogger.Logger, meta *coreb
 // readModelInventory opens a staged model dump and streams it through the
 // domain service's Kubernetes substrate inventory decoder.
 func readModelInventory(ctx context.Context, logger corelogger.Logger, filename string) ([]domainrecovery.ApplicationInfo, error) {
-	file, err := os.Open(filename)
-	if err != nil {
-		return nil, errors.Errorf("opening dump: %w", err)
-	}
-	defer func() { _ = file.Close() }()
-	return recoveryservice.DecodeModelInventory(ctx, logger, contextReader{ctx: ctx, reader: file})
+	return decodeStagedDump(ctx, filename, func(r io.Reader) ([]domainrecovery.ApplicationInfo, error) {
+		return recoveryservice.DecodeModelInventory(ctx, logger, r)
+	})
 }
 
-// readControllerModelProvisioning opens the staged controller model dump and
-// streams it through the domain service's provisioning-inputs decoder.
-func readControllerModelProvisioning(ctx context.Context, filename string) (recoveryservice.ControllerModelProvisioning, error) {
+// decodeStagedDump closes the file before preflight opens the next dump.
+func decodeStagedDump[T any](ctx context.Context, filename string, decode func(io.Reader) (T, error)) (T, error) {
 	file, err := os.Open(filename)
 	if err != nil {
-		return recoveryservice.ControllerModelProvisioning{}, errors.Errorf("opening dump: %w", err)
+		var zero T
+		return zero, errors.Errorf("opening dump: %w", err)
 	}
 	defer func() { _ = file.Close() }()
-	return recoveryservice.DecodeControllerModelProvisioning(contextReader{ctx: ctx, reader: file})
+	return decode(contextReader{ctx: ctx, reader: file})
 }

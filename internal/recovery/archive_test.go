@@ -18,7 +18,7 @@ import (
 	"github.com/juju/juju/internal/recovery"
 )
 
-func (s *validateSuite) TestReadArchiveStagesModelDumps(c *tc.C) {
+func (s *validateSuite) TestReadArchiveStagesDatabaseDumps(c *tc.C) {
 	files := validFiles()
 	archivePath, sum := writeArchive(c, withManifest(c, files))
 	stagingDir := c.MkDir()
@@ -28,16 +28,19 @@ func (s *validateSuite) TestReadArchiveStagesModelDumps(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	c.Cleanup(func() { c.Check(contents.Close(), tc.ErrorIsNil) })
 	c.Check(info.Checksum, tc.Equals, sum)
-	c.Check(contents.ControllerDump, tc.DeepEquals, files["juju-backup/dump/controller.yaml"])
 	c.Check(contents.ModelDumps, tc.HasLen, 3)
-	for modelUUID, filename := range contents.ModelDumps {
+	checkStaged := func(filename, archiveName string) {
 		c.Check(filepath.Dir(filepath.Dir(filename)), tc.Equals, stagingDir)
 		data, err := os.ReadFile(filename)
 		c.Assert(err, tc.ErrorIsNil)
-		c.Check(data, tc.DeepEquals, files["juju-backup/dump/models/"+modelUUID+".yaml"])
+		c.Check(data, tc.DeepEquals, files[archiveName])
 		stat, err := os.Stat(filename)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(stat.Mode().Perm(), tc.Equals, os.FileMode(0600))
+	}
+	checkStaged(contents.ControllerDumpPath, "juju-backup/dump/controller.yaml")
+	for modelUUID, filename := range contents.ModelDumps {
+		checkStaged(filename, "juju-backup/dump/models/"+modelUUID+".yaml")
 	}
 
 	c.Assert(contents.Close(), tc.ErrorIsNil)
@@ -95,27 +98,28 @@ func (s *validateSuite) TestValidateArchiveCleansUpStaging(c *tc.C) {
 	}
 }
 
-func (s *validateSuite) TestReadArchiveRejectsOversizedModelDump(c *tc.C) {
-	// Write only the header: rejection must precede reading the contents,
-	// so this test needs neither a large allocation nor a large file.
-	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(gz)
-	c.Assert(tw.WriteHeader(&tar.Header{
-		Name:     "juju-backup/dump/models/" + testModelAUUID + ".yaml",
-		Mode:     0600,
-		Size:     recovery.MaxDumpSize + 1,
-		Typeflag: tar.TypeReg,
-	}), tc.ErrorIsNil)
-	c.Assert(gz.Close(), tc.ErrorIsNil)
-	archivePath := filepath.Join(c.MkDir(), "oversized.tar.gz")
-	c.Assert(os.WriteFile(archivePath, buf.Bytes(), 0600), tc.ErrorIsNil)
+func (s *validateSuite) TestReadArchiveRejectsOversizedDatabaseDumps(c *tc.C) {
 	stagingDir := c.MkDir()
 	c.Setenv("TMPDIR", stagingDir)
+	for _, name := range []string{"juju-backup/dump/controller.yaml", "juju-backup/dump/models/" + testModelAUUID + ".yaml"} {
+		// Header validation must fail before reading or staging the contents.
+		var buf bytes.Buffer
+		gz := gzip.NewWriter(&buf)
+		tw := tar.NewWriter(gz)
+		c.Assert(tw.WriteHeader(&tar.Header{
+			Name:     name,
+			Mode:     0600,
+			Size:     recovery.MaxDumpSize + 1,
+			Typeflag: tar.TypeReg,
+		}), tc.ErrorIsNil)
+		c.Assert(gz.Close(), tc.ErrorIsNil)
+		archivePath := filepath.Join(c.MkDir(), "oversized.tar.gz")
+		c.Assert(os.WriteFile(archivePath, buf.Bytes(), 0600), tc.ErrorIsNil)
 
-	_, _, err := recovery.ReadArchive(c.Context(), loggertesting.WrapCheckLog(c), archivePath, "")
-	c.Check(err, tc.ErrorMatches, fmt.Sprintf("reading .*: file exceeds %d bytes", recovery.MaxDumpSize))
-	entries, err := os.ReadDir(stagingDir)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(entries, tc.HasLen, 0)
+		_, _, err := recovery.ReadArchive(c.Context(), loggertesting.WrapCheckLog(c), archivePath, "")
+		c.Check(err, tc.ErrorMatches, fmt.Sprintf("reading %q: file exceeds %d bytes", name, recovery.MaxDumpSize))
+		entries, err := os.ReadDir(stagingDir)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(entries, tc.HasLen, 0)
+	}
 }
