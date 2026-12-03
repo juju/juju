@@ -7,8 +7,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-
 	"encoding/json/v2"
+
 	"github.com/canonical/sqlair"
 	"github.com/juju/collections/transform"
 
