@@ -40,19 +40,18 @@ var usageUpdateCAASSummary = `
 Updates an existing Kubernetes endpoint used by Juju.`[1:]
 
 var usageUpdateCAASDetails = `
-Update Kubernetes cloud information on this client and/or on a controller.
+Use ` + "`--client`" + ` to update the client or
+` + "`--controller <controller>`" + ` to update a named controller. Use
+` + "`-f`" + ` to supply a Juju cloud definition file. Without a file,
+Juju looks up the definition on this client. A built-in cloud such as
+MicroK8s does not accept a replacement file.
 
-The Kubernetes cloud can be a built-in cloud such as MicroK8s.
+For a built-in cloud, the client can also attempt a separate credential
+update on the controller. Check both outcomes if an update fails.
 
-A Kubernetes cloud can also be updated from a file. This requires a ` + "`<cloud name>`" + ` and
-a ` + "`YAML`" + ` file containing the cloud details.
+Further reading:
 
-A Kubernetes cloud on the controller can also be updated just by using a name of a Kubernetes cloud
-from this client.
-
-Use ` + "`--controller`" + ` to update a Kubernetes cloud on a controller.
-
-Use ` + "`--client`" + ` to update a Kubernetes cloud definition on this client.
+- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
 
 `
 

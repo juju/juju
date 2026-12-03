@@ -31,13 +31,15 @@ juju show-cloud [options] <cloud name>
 
 ## Details
 
-Provided information includes `defined` (public, built-in), `type`,
-`auth-type`, `regions`, `endpoints`, and cloud specific configuration
-options.
+The output includes the cloud type, authentication types, regions and endpoints.
+For a client definition, the `defined` field shows its source.
+Use `--include-config` to add available option names, types and
+descriptions from the provider schema, not stored configuration values.
 
-If `--include-config` is used, additional configuration (key, type, and
-description) specific to the cloud are displayed if available.
+Use `--controller <controller>` for a controller definition or
+`--client` for the client definition. With neither flag, the command
+queries the client and the current controller, if one is selected.
 
-Use the `--controller` option to show a cloud from a controller.
+Further reading:
 
-Use the `--client` option to show a cloud known on this client.
+- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/

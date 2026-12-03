@@ -47,6 +47,11 @@ model "Juju" {
     old_store [type: external, label: "Old store"]
     new_store [type: external, label: "New store"]
 
+    cloud_controller [type: juju-software, label: "Controller",
+                      abstracts: "controller", padding: compact] {
+      cloud_definition [type: entity, label: "Cloud definition"]
+    }
+
     ssh_controller [type: juju-software, label: "Controller",
                     abstracts: "controller"] {
       ssh_server [type: entity, label: "SSH server", padding: compact] {
@@ -253,6 +258,9 @@ model "Juju" {
     agent_foo  -> controller [type: stream, label: "watches"]
     agent_bar  -> controller [type: stream, label: "watches"]
 
+    cloud_definition -> cloud [type: control, label: "describes how to reach"]
+    cloud -> model            [type: control, label: "supplies resources for units in"]
+
     client -> ssh_gateway [type: stream, label: "opens an SSH tunnel to"]
     ssh_gateway -> ssh_session [type: ipc, label: "forwards the client's inner SSH stream to"]
     ssh_controller -> ssh_machine_agent [type: api, label: "requests a tunnel from"]
@@ -326,6 +334,13 @@ model "Juju" {
       user   -> client: call "juju add-cloud"
       client -> client: self "save the cloud definition"
       client -> user:   return "cloud added"
+    }
+    behaviour "reject cloud update" {
+      client     -> controller: call "submit new endpoint, omit East"
+      controller -> controller: self "try to remove East, still in use"
+      controller -> client: return "update rejected"
+      client     -> controller: call "look up definition on request"
+      controller -> client: return "old endpoint and East region"
     }
     behaviour "add-credential" {
       user   -> client: call "juju add-credential"
@@ -691,4 +706,24 @@ diagram "Space references and membership" from "Juju" {
     network_space direction: down
   }
   emphasize { focus [network_space] }
+}
+
+diagram "Cloud infrastructure and definition" from "Juju" {
+  select {
+    nodes: cloud_controller cloud model
+    collapse: model
+    edges: type control
+    sizing: natural
+  }
+  positions {
+    cloud_controller left-of cloud gap: 120
+    cloud_definition align-middle cloud
+    model right-of cloud gap: 150
+    model align-middle cloud
+  }
+  emphasize { focus [cloud] }
+}
+
+sequence "Rejected cloud update" from "Juju" {
+  select { behaviour: "reject cloud update" }
 }

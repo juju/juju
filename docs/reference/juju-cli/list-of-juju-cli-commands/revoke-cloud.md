@@ -18,7 +18,7 @@ juju revoke-cloud [options] <user name> <permission> <cloud name> ...
 
 ## Examples
 
-Revoke `add-model` (and 'admin') access from user `joe` for cloud `fluffy`:
+Withdraw joe's direct cloud grant on fluffy:
 
     juju revoke-cloud joe add-model fluffy
 

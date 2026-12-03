@@ -35,27 +35,32 @@ type updateCloudCommand struct {
 }
 
 var updateCloudDoc = `
-Update cloud information on this client and/or on a controller.
+Pass ` + "`--file`" + ` to use a complete cloud definition from a YAML
+file. Use ` + "`--client`" + ` to write it to the client or
+` + "`--controller <controller>`" + ` to replace the controller definition.
+If you target the controller without a file, Juju uses the client's
+existing definition.
 
-A cloud can be updated from a file. This requires a ` + "`<cloud name>`" + ` and a ` + "`YAML`" + ` file
-containing the cloud details.
+With both targets and a file, the client change can succeed even if the
+controller rejects its replacement.
 
-This method can be used for cloud updates on the client side and on a controller.
+Further reading:
 
-A cloud on the controller can also be updated just by using a name of a cloud
-from this client.
-
-Use the ` + "`--controller`" + ` option to update a cloud on a controller.
-
-Use ` + "`--client`" + ` to update cloud definition on this client.
+- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
 `
 
 const updateCloudExamples = `
-    juju update-cloud mymaas -f path/to/maas.yaml
-    juju update-cloud mymaas -f path/to/maas.yaml --controller mycontroller
-    juju update-cloud mymaas --controller mycontroller
-    juju update-cloud mymaas --client --controller mycontroller
-    juju update-cloud mymaas --client -f path/to/maas.yaml
+Replace the controller definition from a file:
+
+    juju update-cloud --controller mycontroller mymaas -f ./maas.yaml
+
+Replace the controller definition from this client's copy:
+
+    juju update-cloud --controller mycontroller mymaas
+
+Write the definition from a file to this client:
+
+    juju update-cloud --client mymaas -f ./maas.yaml
 `
 
 type updateCloudAPI interface {

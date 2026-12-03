@@ -30,3 +30,15 @@ Get the default region for the `azure-china` cloud:
 Unset the default region for the `azure-china` cloud:
 
     juju default-region azure-china --reset
+
+
+## Details
+
+Set a region preference for this client by passing a region from the cloud
+definition. Add a client credential for the cloud before setting a preference
+so the client retains it. Omit the region to read the preference, or use
+`--reset` without a region to clear it.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/

@@ -22,6 +22,13 @@ var validCloudAccessLevels = `
 Valid access levels are:
     `[1:] + strings.Join(filterAccessLevels(permission.AllAccessLevels, permission.ValidateCloudAccess), "\n    ")
 
+const cloudAccessFurtherReading = `
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
+`
+
 var usageGrantCloudSummary = `
 Grants access level to a Juju user for a cloud.`[1:]
 
@@ -29,12 +36,7 @@ var usageGrantCloudDetails = `
 When multiple clouds are given, each cloud is updated independently; a
 failure on one cloud does not roll back changes on the others.
 
-`[1:] + validCloudAccessLevels + `
-
-Further reading:
-
-- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
-`
+`[1:] + validCloudAccessLevels + cloudAccessFurtherReading
 
 const usageGrantCloudExamples = `
 Grant user ` + "`joe`" + ` ` + "`add-model`" + ` access to cloud ` + "`fluffy`" + `:
@@ -52,15 +54,10 @@ revokes ` + "`admin`" + ` access, removing the user's direct grant. When multipl
 clouds are given, each cloud is updated independently; a failure on one
 cloud does not roll back changes on the others.
 
-`)[1:] + validCloudAccessLevels + `
-
-Further reading:
-
-- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
-`
+`)[1:] + validCloudAccessLevels + cloudAccessFurtherReading
 
 const usageRevokeCloudExamples = `
-Revoke ` + "`add-model`" + ` (and 'admin') access from user ` + "`joe`" + ` for cloud ` + "`fluffy`" + `:
+Withdraw joe's direct cloud grant on fluffy:
 
     juju revoke-cloud joe add-model fluffy
 

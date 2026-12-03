@@ -26,9 +26,12 @@ juju remove-k8s [options] <k8s name>
 
 ## Details
 
-Removes the specified Kubernetes cloud from this client.
+Use `--controller <controller>` to remove the cloud from a
+named controller or `--client` to remove its local definition
+and local credentials. Check that the selected name is your Kubernetes cloud.
+When both targets are selected, the CLI attempts to clean up credential
+resources on the cluster before it asks the controller to remove the cloud.
 
-If `--controller` is used, also removes the cloud
-from the specified controller (if it is not in use).
+Further reading:
 
-Use the `--client` option to update your current client.
+- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
