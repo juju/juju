@@ -68,7 +68,7 @@ func (app ApplicationInfo) Value() *ApplicationInfoValue {
 }
 
 func (info *ApplicationInfoValue) String() string {
-	return fmt.Sprintf("<application %s>", info.name)
+	return fmt.Sprintf("<application %s>", string(info.name))
 }
 
 func (info *ApplicationInfoValue) Type() string { return "ApplicationInfo" }
