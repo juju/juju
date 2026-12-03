@@ -43,7 +43,7 @@ func (c *IntentCollector) append(thread *starlark.Thread, intent Intent) error {
 func intentCollectorForThread(thread *starlark.Thread) (*IntentCollector, error) {
 	state, err := eventStateForThread(thread)
 	if err != nil {
-		return nil, errors.Errorf("getting EventState from thread: %w", err)
+		return nil, err
 	}
 	return &state.IntentCollector, nil
 }
