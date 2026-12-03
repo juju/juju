@@ -25,7 +25,7 @@ Users of the offering model's {ref}`controller <controller>` can hold {ref}`offe
 (offer-urls)=
 ## Offer URLs
 
-An offer URL has the form `<qualifier>/<model>.<offer>`. The qualifier and the model name identify the offering model; the qualifier is set when the model is created, and is usually the name of the user who created it. The offer name identifies the offer in the offering model. A client that works with several controllers may let a user put a controller name and a colon in front of the URL to choose the controller it sends the request to (for example, `prod:alice/default.hosted-mysql`); the controller name is not part of the offer's URL.
+An offer URL has the form `<qualifier>/<model>.<offer>`. The qualifier and model name identify the offering model. Juju sets the qualifier when it creates the model. The offer name identifies the offer in that model. A client that works with several controllers may let a user put a controller name and a colon in front of the URL to choose the controller it sends the request to (for example, `prod:alice/default.hosted-mysql`); the controller name is not part of the offer's URL.
 
 (offer-access)=
 ## Offer access
