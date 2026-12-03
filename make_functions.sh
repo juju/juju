@@ -365,7 +365,11 @@ operator_rock_build_dir() {
 # the rock's jujud part stamps with 'craftctl set version': the base Juju
 # version, with the CI build number appended when JUJU_BUILD_NUMBER is set,
 # so the archive filename used by the amd64 QA builder matches the
-# build-numbered rock output.
+# build-numbered rock output. The rock can stamp that build-qualified
+# version only from the generated .ci-build-info payload file, so
+# require_numbered_rock_ci_build_info fails before the pack when a build
+# number is set without the file. 0 counts as unset, matching
+# operator_image_path.
 operator_rock_version() {
     version=$(juju_version)
     case "${JUJU_BUILD_NUMBER:-}" in
@@ -467,10 +471,31 @@ require_native_operator_rock_platform() {
     fi
 }
 
+# require_numbered_rock_ci_build_info fails early when a build number is
+# set without the generated CI metadata file. The managed Rockcraft build
+# does not receive host variables, so without the file the rock stamps the
+# base version while the pack expects the build-qualified archive name.
+# A build number of 0 counts as unset, matching operator_image_path.
+require_numbered_rock_ci_build_info() {
+    case "${JUJU_BUILD_NUMBER:-}" in
+        "" | 0)
+            return 0
+            ;;
+    esac
+    if [ ! -f "$(operator_rock_dir)/.ci-build-info" ]; then
+        echo "operator rock: JUJU_BUILD_NUMBER '${JUJU_BUILD_NUMBER}' is set but $(operator_rock_dir)/.ci-build-info is missing" >&2
+        echo "the managed Rockcraft build does not receive host variables, so a" >&2
+        echo "numbered rock needs the CI payload metadata file; unset" >&2
+        echo "JUJU_BUILD_NUMBER for local builds" >&2
+        exit 1
+    fi
+}
+
 # pack_operator_rock packs the native rock and moves the archive to the
 # build output directory. It never builds a controller snap or stages the
 # payload of the Docker image.
 pack_operator_rock() {
+    require_numbered_rock_ci_build_info
     require_operator_rock_tools
     require_native_operator_rock_platform "${1:-}"
 

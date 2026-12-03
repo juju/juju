@@ -11,6 +11,7 @@ test_static_analysis() {
 	test_doc_go
 	test_versions
 	test_static_analysis_shell
+	test_static_analysis_operator_rock_build_info
 	test_static_analysis_python
 	test_schema
 	test_text_primary_key
