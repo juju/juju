@@ -13,7 +13,8 @@ var globalEnv = sync.OnceValue(func() *scriptlet.EnvRegistry {
 	env := &scriptlet.EnvRegistry{}
 	scriptlet.RegisterEnv(env)
 
-	// Events are declared here by the packages that emit them.
+	// Scriptlet events supported by this Juju version; currently
+	// unversioned.
 	env.AddEvent("config_changed")
 	return env
 })
