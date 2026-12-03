@@ -44,11 +44,11 @@ var addSecretBackendsDoc = `
 Adds a new secret backend for storing secret content; it does not select the
 backend for a model.
 
-You must specify a name for the backend and its type, followed by any
-necessary backend-specific config values. Config may be specified as
-` + "`key=value`" + ` arguments or read from a file with ` + "`--config`" + ` (use ` + "`--config -`" + `
-for stdin). Any ` + "`key=value`" + ` arguments override file content if both are
-specified. A ` + "`token=`" + ` or ` + "`password=`" + ` argument is recorded in shell history and
+Specify the backend name and type. You must also provide ` + "`--config <file>`" + `
+or at least one ` + "`key=value`" + ` argument. You can use both; ` + "`key=value`" + ` arguments
+override values from the file. Use ` + "`--config -`" + ` to read from stdin.
+
+A ` + "`token=`" + ` or ` + "`password=`" + ` argument is recorded in shell history and
 visible in the process list while the command runs; pass credentials with
 ` + "`--config`" + ` instead.
 
@@ -99,7 +99,7 @@ func (c *addSecretBackendCommand) Info() *cmd.Info {
 		Name:     "add-secret-backend",
 		Purpose:  "Add a new secret backend to the controller.",
 		Doc:      addSecretBackendsDoc,
-		Args:     "<backend-name> <backend-type> (--config <file> | <key>=<value> ...) [<key>=<value> ...]",
+		Args:     "<backend-name> <backend-type> [--config <file>] [<key>=<value> ...]",
 		Examples: addSecretBackendsExamples,
 		SeeAlso: []string{
 			"secret-backends",
