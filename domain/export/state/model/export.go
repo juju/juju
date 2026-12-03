@@ -937,6 +937,10 @@ FROM   "resource" AS t`, v4_1_0.Resource{}, nullableResource{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing SecretApplicationOwner statement: %w", err)
 	}
+	stmtSecretBackendIssuedToken, err := sqlair.Prepare(`SELECT &SecretBackendIssuedToken.* FROM "secret_backend_issued_token"`, v4_1_0.SecretBackendIssuedToken{})
+	if err != nil {
+		return nil, fmt.Errorf("preparing SecretBackendIssuedToken statement: %w", err)
+	}
 	stmtSecretContent, err := sqlair.Prepare(`SELECT &SecretContent.* FROM "secret_content"`, v4_1_0.SecretContent{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing SecretContent statement: %w", err)
@@ -1940,6 +1944,9 @@ FROM   "unit_workload_status" AS t`, v4_1_0.UnitWorkloadStatus{}, nullableUnitWo
 		}
 		if err := tx.Query(ctx, stmtSecretApplicationOwner).GetAll(&modelExport.SecretApplicationOwner); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return fmt.Errorf("querying SecretApplicationOwner (table secret_application_owner): %w", err)
+		}
+		if err := tx.Query(ctx, stmtSecretBackendIssuedToken).GetAll(&modelExport.SecretBackendIssuedToken); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+			return fmt.Errorf("querying SecretBackendIssuedToken (table secret_backend_issued_token): %w", err)
 		}
 		if err := tx.Query(ctx, stmtSecretContent).GetAll(&modelExport.SecretContent); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return fmt.Errorf("querying SecretContent (table secret_content): %w", err)

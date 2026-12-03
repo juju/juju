@@ -13,7 +13,7 @@ import (
 	"github.com/juju/juju/core/semversion"
 	ctrlv4_1_0 "github.com/juju/juju/domain/export/types/controller/v4_1_0"
 	"github.com/juju/juju/domain/export/types/latest"
-	v4_0_12 "github.com/juju/juju/domain/export/types/v4_0_12"
+	v4_0_17 "github.com/juju/juju/domain/export/types/v4_0_17"
 	v4_1_0 "github.com/juju/juju/domain/export/types/v4_1_0"
 	"github.com/juju/juju/internal/errors"
 )
@@ -31,7 +31,7 @@ type PayloadDecodeFunc func(data []byte) (any, error)
 // new export version forces this registry to be updated. [ProjectionViewForPayload]
 // does not need a per-version entry: it runs on the transformed latest payload.
 var payloadDecoders = map[semversion.Number]PayloadDecodeFunc{
-	semversion.MustParse("4.0.12"): decodePayload[v4_0_12.ModelExport],
+	semversion.MustParse("4.0.17"): decodePayload[v4_0_17.ModelExport],
 	semversion.MustParse("4.1.0"):  decodeLookupPayload[v4_1_0.ModelExport](modelLookupIDTablesV410),
 }
 

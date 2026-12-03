@@ -23,14 +23,44 @@ import (
 	jujunames "github.com/juju/juju/juju/names"
 )
 
+// ControllerRecoveryParams holds the recovery inputs shared by every
+// replacement controller: the archived agent version and archive, and the
+// credentials and connection settings the replacement needs until state
+// import reconciles them. MachineRecoveryParams and K8sRecoveryParams embed
+// it, each adding the inputs its substrate requires.
+type ControllerRecoveryParams struct {
+	// AgentVersion is the exact archived controller agent version.
+	AgentVersion semversion.Number
+
+	// ArchivePath is the local path of the verified recovery archive.
+	ArchivePath string
+
+	// ArchiveSHA256 is the archive digest, verified again on the replacement.
+	ArchiveSHA256 string
+
+	// CAPrivateKey is the archived CA key used for the replacement certificate.
+	CAPrivateKey string
+
+	// SystemIdentity is the archived controller's private SSH identity,
+	// if recorded by the archive.
+	SystemIdentity string
+
+	// AdminSecret is used until state import reconciles it.
+	AdminSecret string
+
+	// CloudCredentialName identifies the credential used for allocation.
+	CloudCredentialName string
+
+	// DialOpts controls the connection during bootstrap configuration.
+	DialOpts environs.BootstrapDialOpts
+}
+
 // MachineRecoveryParams contains only the inputs needed to allocate and start
 // a replacement machine controller from a recovery archive. State import and
 // client registration belong to later recovery stages.
 type MachineRecoveryParams struct {
 	AllocationParams
-
-	// AgentVersion is the exact archived controller agent version.
-	AgentVersion semversion.Number
+	ControllerRecoveryParams
 
 	// Arch is the exact archived controller architecture, enforced on both
 	// the allocation request and the provider result.
@@ -45,29 +75,8 @@ type MachineRecoveryParams struct {
 	// tools matching AgentVersion before using the agent in the backup.
 	AvailableTools coretools.List
 
-	// ArchivePath is the local path of the verified recovery archive.
-	ArchivePath string
-
-	// ArchiveSHA256 is the archive digest, verified on the replacement.
-	ArchiveSHA256 string
-
-	// SystemIdentity is the archived controller's private SSH identity.
-	SystemIdentity string
-
-	// CAPrivateKey is the archived CA key used for the replacement certificate.
-	CAPrivateKey string
-
-	// AdminSecret is used until state import reconciles it.
-	AdminSecret string
-
-	// CloudCredentialName identifies the credential used for allocation.
-	CloudCredentialName string
-
 	// BootstrapSSHAuthorizedKeys are installed on the replacement.
 	BootstrapSSHAuthorizedKeys []string
-
-	// DialOpts controls the connection during bootstrap configuration.
-	DialOpts environs.BootstrapDialOpts
 }
 
 // Validate checks the inputs for replacement machine allocation.
@@ -75,14 +84,11 @@ func (p MachineRecoveryParams) Validate() error {
 	if cloud.CloudIsCAAS(p.Cloud) {
 		return errors.Errorf("machine recovery for a Kubernetes cloud %w", coreerrors.NotValid)
 	}
-	if err := validateCommonRecoveryParams(p.AllocationParams, p.AgentVersion); err != nil {
+	if err := p.AllocationParams.validateCommon(); err != nil {
 		return err
 	}
-	if p.ArchivePath == "" {
-		return errors.Errorf("recovery without an archive path %w", coreerrors.NotValid)
-	}
-	if p.ArchiveSHA256 == "" {
-		return errors.Errorf("recovery without an archive checksum %w", coreerrors.NotValid)
+	if err := p.ControllerRecoveryParams.validate(); err != nil {
+		return err
 	}
 	if p.BootstrapBase.Empty() {
 		return errors.Errorf("recovery without a controller base %w", coreerrors.NotValid)
@@ -92,12 +98,6 @@ func (p MachineRecoveryParams) Validate() error {
 	}
 	if !names.IsValidMachine(p.MachineID) {
 		return errors.Errorf("recovery machine ID %q %w", p.MachineID, coreerrors.NotValid)
-	}
-	if p.CAPrivateKey == "" {
-		return errors.Errorf("recovery without a CA private key %w", coreerrors.NotValid)
-	}
-	if p.AdminSecret == "" {
-		return errors.Errorf("recovery without an admin secret %w", coreerrors.NotValid)
 	}
 	for _, tool := range p.AvailableTools {
 		if tool == nil {
@@ -127,15 +127,9 @@ func (p MachineRecoveryParams) Validate() error {
 // bootstrapParams exposes the recovery inputs through the bootstrap
 // configuration view the shared machine finalisation helpers consume.
 func (p MachineRecoveryParams) bootstrapParams() BootstrapParams {
-	return BootstrapParams{
-		AllocationParams:           p.AllocationParams,
-		AgentVersion:               &p.AgentVersion,
-		CAPrivateKey:               p.CAPrivateKey,
-		AdminSecret:                p.AdminSecret,
-		CloudCredentialName:        p.CloudCredentialName,
-		BootstrapSSHAuthorizedKeys: p.BootstrapSSHAuthorizedKeys,
-		DialOpts:                   p.DialOpts,
-	}
+	params := p.ControllerRecoveryParams.bootstrapParams(p.AllocationParams)
+	params.BootstrapSSHAuthorizedKeys = p.BootstrapSSHAuthorizedKeys
+	return params
 }
 
 // K8sRecoveryParams contains only the inputs needed to allocate a replacement
@@ -143,24 +137,14 @@ func (p MachineRecoveryParams) bootstrapParams() BootstrapParams {
 // import and client registration belong to later recovery stages.
 type K8sRecoveryParams struct {
 	AllocationParams
+	ControllerRecoveryParams
 
-	// AgentVersion is the exact archived controller agent version.
-	AgentVersion semversion.Number
-
-	// CAPrivateKey is the archived CA private key used to mint the
-	// replacement controller certificate.
-	CAPrivateKey string
-
-	// AdminSecret is the administrator password used until state import
-	// reconciles it.
-	AdminSecret string
-
-	// CloudCredentialName is the name of the cloud credential used to
-	// allocate the replacement.
-	CloudCredentialName string
-
-	// DialOpts carries the timeout for the replacement deployment.
-	DialOpts environs.BootstrapDialOpts
+	// ControllerServiceType, ControllerExternalName and ControllerExternalIPs
+	// are the archived controller Service bootstrap configuration. Empty
+	// values mean the cloud default service spec.
+	ControllerServiceType  string
+	ControllerExternalName string
+	ControllerExternalIPs  []string
 }
 
 // Validate checks the inputs for replacement Kubernetes namespace allocation.
@@ -168,17 +152,14 @@ func (p K8sRecoveryParams) Validate() error {
 	if !cloud.CloudIsCAAS(p.Cloud) {
 		return errors.Errorf("Kubernetes recovery for a machine cloud %w", coreerrors.NotValid)
 	}
-	if err := validateCommonRecoveryParams(p.AllocationParams, p.AgentVersion); err != nil {
+	if err := p.AllocationParams.validateCommon(); err != nil {
+		return err
+	}
+	if err := p.ControllerRecoveryParams.validate(); err != nil {
 		return err
 	}
 	if !p.BootstrapBase.Empty() {
 		return errors.Errorf("recovery with a bootstrap base for a Kubernetes controller %w", coreerrors.NotValid)
-	}
-	if p.CAPrivateKey == "" {
-		return errors.Errorf("recovery without a CA private key %w", coreerrors.NotValid)
-	}
-	if p.AdminSecret == "" {
-		return errors.Errorf("recovery without an admin secret %w", coreerrors.NotValid)
 	}
 	if p.ControllerName == "" {
 		return errors.Errorf("recovery without a controller name %w", coreerrors.NotValid)
@@ -189,24 +170,46 @@ func (p K8sRecoveryParams) Validate() error {
 // bootstrapParams exposes the recovery inputs through the bootstrap
 // configuration view the shared Kubernetes finalisation helpers consume.
 func (p K8sRecoveryParams) bootstrapParams() BootstrapParams {
+	params := p.ControllerRecoveryParams.bootstrapParams(p.AllocationParams)
+	params.ControllerServiceType = p.ControllerServiceType
+	params.ControllerExternalName = p.ControllerExternalName
+	params.ControllerExternalIPs = append([]string(nil), p.ControllerExternalIPs...)
+	return params
+}
+
+// validate checks the recovery inputs shared by every replacement controller:
+// the archived agent version and archive, and the credentials the replacement
+// needs until state import reconciles them.
+func (p ControllerRecoveryParams) validate() error {
+	if p.AgentVersion == (semversion.Number{}) {
+		return errors.Errorf("recovery without an agent version %w", coreerrors.NotValid)
+	}
+	if p.ArchivePath == "" {
+		return errors.Errorf("recovery without an archive path %w", coreerrors.NotValid)
+	}
+	if p.ArchiveSHA256 == "" {
+		return errors.Errorf("recovery without an archive checksum %w", coreerrors.NotValid)
+	}
+	if p.CAPrivateKey == "" {
+		return errors.Errorf("recovery without a CA private key %w", coreerrors.NotValid)
+	}
+	if p.AdminSecret == "" {
+		return errors.Errorf("recovery without an admin secret %w", coreerrors.NotValid)
+	}
+	return nil
+}
+
+// bootstrapParams exposes the recovery inputs through the bootstrap
+// configuration view the shared finalisation helpers consume.
+func (p ControllerRecoveryParams) bootstrapParams(allocation AllocationParams) BootstrapParams {
 	return BootstrapParams{
-		AllocationParams:    p.AllocationParams,
+		AllocationParams:    allocation,
 		AgentVersion:        &p.AgentVersion,
 		CAPrivateKey:        p.CAPrivateKey,
 		AdminSecret:         p.AdminSecret,
 		CloudCredentialName: p.CloudCredentialName,
 		DialOpts:            p.DialOpts,
 	}
-}
-
-func validateCommonRecoveryParams(p AllocationParams, agentVersion semversion.Number) error {
-	if err := p.validateCommon(); err != nil {
-		return err
-	}
-	if agentVersion == (semversion.Number{}) {
-		return errors.Errorf("recovery without an agent version %w", coreerrors.NotValid)
-	}
-	return nil
 }
 
 // RecoverMachine allocates a replacement machine controller through the stages
@@ -439,7 +442,11 @@ func RecoverK8s(
 	if err != nil {
 		return "", errors.Capture(err)
 	}
+	podConfig.Bootstrap.StateInitializationParams.AgentVersion = args.AgentVersion
 	podConfig.Bootstrap.StateInitializationParams.RecoveryMode = true
+	podConfig.Bootstrap.ControllerAgentInfo.SystemIdentity = args.SystemIdentity
+	podConfig.Bootstrap.RecoveryArchivePath = args.ArchivePath
+	podConfig.Bootstrap.RecoveryArchiveSHA256 = args.ArchiveSHA256
 	err = result.CaasBootstrapFinalizer(ctx, podConfig, args.DialOpts)
 
 	namespace := target.Namespace()

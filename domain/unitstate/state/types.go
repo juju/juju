@@ -55,6 +55,16 @@ type createSecretID struct {
 	ID string `db:"id"`
 }
 
+// reservationUnit holds the UUID of the unit that reserved a secret ID.
+type reservationUnit struct {
+	UnitUUID string `db:"unit_uuid"`
+}
+
+// unitApplicationUUID holds the application UUID of a unit.
+type unitApplicationUUID struct {
+	ApplicationUUID string `db:"application_uuid"`
+}
+
 // secretIDs is a sqlair slice type for batch IN queries on secret_id.
 type secretIDs []string
 
@@ -137,11 +147,21 @@ type relationUnitAndApp struct {
 type applicationSettingsHash struct {
 	RelationEndpointUUID string `db:"relation_endpoint_uuid"`
 	Hash                 string `db:"sha256"`
+	Revision             int64  `db:"revision"`
 }
 
+type relationSettingsHash struct {
+	RelationUUID string `db:"relation_uuid"`
+	Hash         string `db:"sha256"`
+	Revision     int64  `db:"revision"`
+}
+
+// relationSetting holds a relation setting. Its JSON tags fix the field names
+// used by hashSettings so renaming Go fields does not change persisted hashes.
+// Keep the tags in sync with relationSetting in domain/relation/state.
 type relationSetting struct {
-	SettingKey   string `db:"key"`
-	SettingValue string `db:"value"`
+	SettingKey   string `db:"key" json:"SettingKey"`
+	SettingValue string `db:"value" json:"SettingValue"`
 }
 
 // Key returns the setting key.
@@ -157,6 +177,7 @@ func (s relationSetting) Value() string {
 type unitSettingsHash struct {
 	RelationUnitUUID string `db:"relation_unit_uuid"`
 	Hash             string `db:"sha256"`
+	Revision         int64  `db:"revision"`
 }
 
 type relationAndApplicationUUID struct {

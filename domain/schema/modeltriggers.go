@@ -140,6 +140,40 @@ func customModelTriggers() []func() schema.Patch {
 		relationLifeSuspended(
 			customNamespaceRelationLifeSuspended,
 		),
+
+		// Setup an insert-only trigger for issued secret backend tokens so the
+		// revoker can be woken when a new credential is recorded. Deletions
+		// and updated are ignored to avoid issues like https://github.com/juju/juju/issues/22384
+		secretBackendIssuedTokenCreated(
+			customNamespaceSecretBackendIssuedTokenCreated,
+		),
+	}
+}
+
+// secretBackendIssuedTokenCreated creates an insert-only change-log trigger
+// for the secret_backend_issued_token table. The change value is the expiry
+// time of the newly created issued token.
+func secretBackendIssuedTokenCreated(namespaceID int) func() schema.Patch {
+	return func() schema.Patch {
+		return schema.MakePatch(fmt.Sprintf(`
+-- insert namespace for record.
+INSERT INTO change_log_namespace
+VALUES (%[1]d,
+        'custom_secret_backend_issued_token_created',
+        'Created secret backend issued tokens');
+
+-- insert trigger for secret_backend_issued_token.
+CREATE TRIGGER trg_log_custom_secret_backend_issued_token_insert
+AFTER INSERT ON secret_backend_issued_token FOR EACH ROW
+BEGIN
+    INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
+    VALUES (
+        1,
+        %[1]d,
+        STRFTIME('%%Y-%%m-%%dT%%H:%%M:%%SZ', NEW.expire_time),
+        DATETIME('now', 'utc')
+    );
+END;`, namespaceID))
 	}
 }
 

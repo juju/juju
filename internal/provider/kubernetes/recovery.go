@@ -14,33 +14,39 @@ import (
 	"github.com/juju/errors"
 
 	"github.com/juju/juju/agent"
-	"github.com/juju/juju/internal/cloudconfig"
 	"github.com/juju/juju/internal/cloudconfig/podcfg"
 	internalerrors "github.com/juju/juju/internal/errors"
 	k8sexec "github.com/juju/juju/internal/provider/kubernetes/exec"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 )
 
 const recoveryAgentPollDelay = 500 * time.Millisecond
 
 // recoveryPodSetup builds the controller-0 startup shell snippet for a
-// recovery allocation. It creates the recovery parameters marker only on
-// initial boot (before agent.conf or the marker exist), runs recover-state
-// until the running agent acknowledges the import fence, and propagates any
-// setup failure so Pebble never starts after an incomplete setup. Once the
-// agent writes the waiting acknowledgement or recovery removes the recovery
-// directory, subsequent pod restarts skip setup and start Pebble directly.
+// recovery allocation. Once recover-state records InitialisedFile, subsequent
+// restarts skip archive waiting and recover-state and start Pebble directly.
+// Before InitialisedFile exists, a retained initialisation-started marker
+// means an earlier initialisation did not complete and fails closed without
+// replaying recover-state or starting Pebble. Once state import completes and
+// removes the recovery directory (leaving agent.conf in place without
+// recovery/params), restarts likewise skip recovery setup and start Pebble
+// directly; otherwise setup waits for the uploaded archive and propagates any
+// recover-state exit status.
 func recoveryPodSetup(agentConfigPath, bootstrapStateCmd string) string {
-	paramsPath := `"` + path.Join("$JUJU_DATA_DIR", agent.RecoveryParamsFile) + `"`
-	waitingPath := `"` + path.Join("$JUJU_DATA_DIR", agent.RecoveryAgentWaitingFile) + `"`
-	quotedConfigPath := `"` + agentConfigPath + `"`
 	return fmt.Sprintf(
-		"if ! test -e %s && ! test -e %s; then %s || exit $?; fi; "+
-			"if test -e %s && ! test -e %s; then %s || exit $?; fi",
-		quotedConfigPath,
-		paramsPath,
-		cloudconfig.RecoveryMarkerCommand(paramsPath),
-		paramsPath,
-		waitingPath,
+		`if test -f "$JUJU_DATA_DIR/%s"; then :; `+
+			`elif test -e "$JUJU_DATA_DIR/%s"; then `+
+			`echo "recovery initialisation was already started; provision a new replacement" >&2; exit 1; `+
+			`elif test -f "%s" && ! test -e "$JUJU_DATA_DIR/%s"; then :; `+
+			`else `+
+			`until test -e "$JUJU_DATA_DIR/%s"; do sleep 1; done; `+
+			`%s || exit $?; `+
+			`fi`,
+		internalrecovery.InitialisedFile,
+		internalrecovery.StartedFile,
+		agentConfigPath,
+		internalrecovery.ParamsFile,
+		internalrecovery.ArchiveFile,
 		bootstrapStateCmd,
 	)
 }

@@ -444,14 +444,16 @@ func validMachineRecoveryParams(archivedVersion semversion.Number) bootstrap.Mac
 			ControllerConfig: coretesting.FakeControllerConfig(),
 			BootstrapBase:    jammyBootstrapBase,
 		},
+		ControllerRecoveryParams: bootstrap.ControllerRecoveryParams{
+			AgentVersion:   archivedVersion,
+			CAPrivateKey:   coretesting.CAKey,
+			SystemIdentity: recoverySystemIdentity,
+			AdminSecret:    "fake-moon-landing",
+			ArchivePath:    recoveryArchivePath,
+			ArchiveSHA256:  recoveryArchiveSHA256,
+		},
 		Arch:                       arch.AMD64,
-		AgentVersion:               archivedVersion,
 		MachineID:                  "7",
-		CAPrivateKey:               coretesting.CAKey,
-		AdminSecret:                "fake-moon-landing",
-		ArchivePath:                recoveryArchivePath,
-		ArchiveSHA256:              recoveryArchiveSHA256,
-		SystemIdentity:             recoverySystemIdentity,
 		AvailableTools:             recoveryTools(archivedVersion, arch.AMD64),
 		BootstrapSSHAuthorizedKeys: []string{"ssh-ed25519 AAAA"},
 	}
@@ -1174,7 +1176,17 @@ func (s *bootstrapSuite) TestBootstrapRecoveryK8s(c *tc.C) {
 	c.Check(env.podConfig.APIInfo.CACert, tc.Equals, coretesting.CACert)
 	c.Check(env.podConfig.APIInfo.ModelTag.Id(), tc.Equals, env.cfg.UUID())
 	c.Check(env.podConfig.JujuVersion, tc.Equals, archivedVersion)
+	c.Check(env.podConfig.Bootstrap.StateInitializationParams.AgentVersion,
+		tc.Equals, archivedVersion)
 	c.Check(env.podConfig.Bootstrap.StateInitializationParams.RecoveryMode, tc.IsTrue)
+	c.Check(env.podConfig.Bootstrap.ControllerAgentInfo.SystemIdentity, tc.Equals, recoverySystemIdentity)
+	c.Check(env.podConfig.Bootstrap.RecoveryArchivePath, tc.Equals, recoveryArchivePath)
+	c.Check(env.podConfig.Bootstrap.RecoveryArchiveSHA256, tc.Equals, recoveryArchiveSHA256)
+	// The archived controller Service bootstrap configuration reaches the
+	// pod configuration the provider finaliser consumes.
+	c.Check(env.podConfig.Bootstrap.ControllerServiceType, tc.Equals, "external")
+	c.Check(env.podConfig.Bootstrap.ControllerExternalName, tc.Equals, "controller.example.com")
+	c.Check(env.podConfig.Bootstrap.ControllerExternalIPs, tc.DeepEquals, []string{"1.2.3.4", "5.6.7.8"})
 }
 
 func (s *bootstrapSuite) TestBootstrapRecoveryK8sAgentWaitFailure(c *tc.C) {
@@ -1352,6 +1364,14 @@ func (s *bootstrapSuite) TestBootstrapRecoveryK8sInvalidParams(c *tc.C) {
 		mutate: func(p *bootstrap.K8sRecoveryParams) { delete(p.ControllerConfig, "ca-cert") },
 		err:    ".*controller configuration has no ca-cert",
 	}, {
+		name:   "no archive path",
+		mutate: func(p *bootstrap.K8sRecoveryParams) { p.ArchivePath = "" },
+		err:    ".*recovery without an archive path not valid",
+	}, {
+		name:   "no archive checksum",
+		mutate: func(p *bootstrap.K8sRecoveryParams) { p.ArchiveSHA256 = "" },
+		err:    ".*recovery without an archive checksum not valid",
+	}, {
 		name:   "machine cloud",
 		mutate: func(p *bootstrap.K8sRecoveryParams) { p.Cloud = cloud.Cloud{Name: "lxd", Type: "lxd"} },
 		err:    ".*Kubernetes recovery for a machine cloud not valid",
@@ -1404,9 +1424,17 @@ func recoveryK8sParams(
 				HostCloudRegion: "microk8s:localhost",
 			},
 		},
-		AgentVersion: archivedVersion,
-		CAPrivateKey: coretesting.CAKey,
-		AdminSecret:  "fake-moon-landing",
+		ControllerRecoveryParams: bootstrap.ControllerRecoveryParams{
+			AgentVersion:   archivedVersion,
+			CAPrivateKey:   coretesting.CAKey,
+			SystemIdentity: recoverySystemIdentity,
+			AdminSecret:    "fake-moon-landing",
+			ArchivePath:    recoveryArchivePath,
+			ArchiveSHA256:  recoveryArchiveSHA256,
+		},
+		ControllerServiceType:  "external",
+		ControllerExternalName: "controller.example.com",
+		ControllerExternalIPs:  []string{"1.2.3.4", "5.6.7.8"},
 	}
 }
 

@@ -7,24 +7,24 @@ import (
 	"context"
 
 	coreerrors "github.com/juju/juju/core/errors"
-	"github.com/juju/juju/domain/export/types/v4_0_12"
+	"github.com/juju/juju/domain/export/types/v4_0_17"
 	"github.com/juju/juju/domain/export/types/v4_1_0"
 	"github.com/juju/juju/internal/errors"
 )
 
 // ChangeLogEditType is target-local schema data, excluded from import. Ignore
 // source rows rather than validating or restoring their IDs on the target.
-func (d deltas) ChangeLogEditType(_ context.Context, _ []v4_0_12.ChangeLogEditType, _ *v4_0_12.ModelExport) ([]v4_1_0.ChangeLogEditType, error) {
+func (d deltas) ChangeLogEditType(_ context.Context, _ []v4_0_17.ChangeLogEditType, _ *v4_0_17.ModelExport) ([]v4_1_0.ChangeLogEditType, error) {
 	return nil, nil
 }
 
 // ChangeLogNamespace is target-local schema data, excluded from import.
-func (d deltas) ChangeLogNamespace(_ context.Context, _ []v4_0_12.ChangeLogNamespace, _ *v4_0_12.ModelExport) ([]v4_1_0.ChangeLogNamespace, error) {
+func (d deltas) ChangeLogNamespace(_ context.Context, _ []v4_0_17.ChangeLogNamespace, _ *v4_0_17.ModelExport) ([]v4_1_0.ChangeLogNamespace, error) {
 	return nil, nil
 }
 
 // AgentStream preserves the legacy row with a required lookup ID.
-func (d deltas) AgentStream(_ context.Context, src []v4_0_12.AgentStream, _ *v4_0_12.ModelExport) ([]v4_1_0.AgentStream, error) {
+func (d deltas) AgentStream(_ context.Context, src []v4_0_17.AgentStream, _ *v4_0_17.ModelExport) ([]v4_1_0.AgentStream, error) {
 	result := make([]v4_1_0.AgentStream, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("agent_stream", i, row.ID)
@@ -40,7 +40,7 @@ func (d deltas) AgentStream(_ context.Context, src []v4_0_12.AgentStream, _ *v4_
 }
 
 // Architecture preserves the legacy row with a required lookup ID.
-func (d deltas) Architecture(_ context.Context, src []v4_0_12.Architecture, _ *v4_0_12.ModelExport) ([]v4_1_0.Architecture, error) {
+func (d deltas) Architecture(_ context.Context, src []v4_0_17.Architecture, _ *v4_0_17.ModelExport) ([]v4_1_0.Architecture, error) {
 	result := make([]v4_1_0.Architecture, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("architecture", i, row.ID)
@@ -56,7 +56,7 @@ func (d deltas) Architecture(_ context.Context, src []v4_0_12.Architecture, _ *v
 }
 
 // BlockCommandType preserves the legacy row with a required lookup ID.
-func (d deltas) BlockCommandType(_ context.Context, src []v4_0_12.BlockCommandType, _ *v4_0_12.ModelExport) ([]v4_1_0.BlockCommandType, error) {
+func (d deltas) BlockCommandType(_ context.Context, src []v4_0_17.BlockCommandType, _ *v4_0_17.ModelExport) ([]v4_1_0.BlockCommandType, error) {
 	result := make([]v4_1_0.BlockCommandType, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("block_command_type", i, row.ID)
@@ -72,7 +72,7 @@ func (d deltas) BlockCommandType(_ context.Context, src []v4_0_12.BlockCommandTy
 }
 
 // BlockDeviceProvenance preserves the legacy row with a required lookup ID.
-func (d deltas) BlockDeviceProvenance(_ context.Context, src []v4_0_12.BlockDeviceProvenance, _ *v4_0_12.ModelExport) ([]v4_1_0.BlockDeviceProvenance, error) {
+func (d deltas) BlockDeviceProvenance(_ context.Context, src []v4_0_17.BlockDeviceProvenance, _ *v4_0_17.ModelExport) ([]v4_1_0.BlockDeviceProvenance, error) {
 	result := make([]v4_1_0.BlockDeviceProvenance, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("block_device_provenance", i, row.ID)
@@ -88,7 +88,7 @@ func (d deltas) BlockDeviceProvenance(_ context.Context, src []v4_0_12.BlockDevi
 }
 
 // CharmConfigType preserves the legacy row with a required lookup ID.
-func (d deltas) CharmConfigType(_ context.Context, src []v4_0_12.CharmConfigType, _ *v4_0_12.ModelExport) ([]v4_1_0.CharmConfigType, error) {
+func (d deltas) CharmConfigType(_ context.Context, src []v4_0_17.CharmConfigType, _ *v4_0_17.ModelExport) ([]v4_1_0.CharmConfigType, error) {
 	result := make([]v4_1_0.CharmConfigType, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("charm_config_type", i, row.ID)
@@ -104,7 +104,7 @@ func (d deltas) CharmConfigType(_ context.Context, src []v4_0_12.CharmConfigType
 }
 
 // CharmProvenance preserves the legacy row with a required lookup ID.
-func (d deltas) CharmProvenance(_ context.Context, src []v4_0_12.CharmProvenance, _ *v4_0_12.ModelExport) ([]v4_1_0.CharmProvenance, error) {
+func (d deltas) CharmProvenance(_ context.Context, src []v4_0_17.CharmProvenance, _ *v4_0_17.ModelExport) ([]v4_1_0.CharmProvenance, error) {
 	result := make([]v4_1_0.CharmProvenance, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("charm_provenance", i, row.ID)
@@ -120,7 +120,7 @@ func (d deltas) CharmProvenance(_ context.Context, src []v4_0_12.CharmProvenance
 }
 
 // CharmRelationRole preserves the legacy row with a required lookup ID.
-func (d deltas) CharmRelationRole(_ context.Context, src []v4_0_12.CharmRelationRole, _ *v4_0_12.ModelExport) ([]v4_1_0.CharmRelationRole, error) {
+func (d deltas) CharmRelationRole(_ context.Context, src []v4_0_17.CharmRelationRole, _ *v4_0_17.ModelExport) ([]v4_1_0.CharmRelationRole, error) {
 	result := make([]v4_1_0.CharmRelationRole, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("charm_relation_role", i, row.ID)
@@ -136,7 +136,7 @@ func (d deltas) CharmRelationRole(_ context.Context, src []v4_0_12.CharmRelation
 }
 
 // CharmRelationScope preserves the legacy row with a required lookup ID.
-func (d deltas) CharmRelationScope(_ context.Context, src []v4_0_12.CharmRelationScope, _ *v4_0_12.ModelExport) ([]v4_1_0.CharmRelationScope, error) {
+func (d deltas) CharmRelationScope(_ context.Context, src []v4_0_17.CharmRelationScope, _ *v4_0_17.ModelExport) ([]v4_1_0.CharmRelationScope, error) {
 	result := make([]v4_1_0.CharmRelationScope, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("charm_relation_scope", i, row.ID)
@@ -152,7 +152,7 @@ func (d deltas) CharmRelationScope(_ context.Context, src []v4_0_12.CharmRelatio
 }
 
 // CharmResourceKind preserves the legacy row with a required lookup ID.
-func (d deltas) CharmResourceKind(_ context.Context, src []v4_0_12.CharmResourceKind, _ *v4_0_12.ModelExport) ([]v4_1_0.CharmResourceKind, error) {
+func (d deltas) CharmResourceKind(_ context.Context, src []v4_0_17.CharmResourceKind, _ *v4_0_17.ModelExport) ([]v4_1_0.CharmResourceKind, error) {
 	result := make([]v4_1_0.CharmResourceKind, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("charm_resource_kind", i, row.ID)
@@ -168,7 +168,7 @@ func (d deltas) CharmResourceKind(_ context.Context, src []v4_0_12.CharmResource
 }
 
 // CharmRunAsKind preserves the legacy row with a required lookup ID.
-func (d deltas) CharmRunAsKind(_ context.Context, src []v4_0_12.CharmRunAsKind, _ *v4_0_12.ModelExport) ([]v4_1_0.CharmRunAsKind, error) {
+func (d deltas) CharmRunAsKind(_ context.Context, src []v4_0_17.CharmRunAsKind, _ *v4_0_17.ModelExport) ([]v4_1_0.CharmRunAsKind, error) {
 	result := make([]v4_1_0.CharmRunAsKind, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("charm_run_as_kind", i, row.ID)
@@ -184,7 +184,7 @@ func (d deltas) CharmRunAsKind(_ context.Context, src []v4_0_12.CharmRunAsKind, 
 }
 
 // CharmSource preserves the legacy row with a required lookup ID.
-func (d deltas) CharmSource(_ context.Context, src []v4_0_12.CharmSource, _ *v4_0_12.ModelExport) ([]v4_1_0.CharmSource, error) {
+func (d deltas) CharmSource(_ context.Context, src []v4_0_17.CharmSource, _ *v4_0_17.ModelExport) ([]v4_1_0.CharmSource, error) {
 	result := make([]v4_1_0.CharmSource, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("charm_source", i, row.ID)
@@ -200,7 +200,7 @@ func (d deltas) CharmSource(_ context.Context, src []v4_0_12.CharmSource, _ *v4_
 }
 
 // CharmStorageKind preserves the legacy row with a required lookup ID.
-func (d deltas) CharmStorageKind(_ context.Context, src []v4_0_12.CharmStorageKind, _ *v4_0_12.ModelExport) ([]v4_1_0.CharmStorageKind, error) {
+func (d deltas) CharmStorageKind(_ context.Context, src []v4_0_17.CharmStorageKind, _ *v4_0_17.ModelExport) ([]v4_1_0.CharmStorageKind, error) {
 	result := make([]v4_1_0.CharmStorageKind, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("charm_storage_kind", i, row.ID)
@@ -216,7 +216,7 @@ func (d deltas) CharmStorageKind(_ context.Context, src []v4_0_12.CharmStorageKi
 }
 
 // ContainerType preserves the legacy row with a required lookup ID.
-func (d deltas) ContainerType(_ context.Context, src []v4_0_12.ContainerType, _ *v4_0_12.ModelExport) ([]v4_1_0.ContainerType, error) {
+func (d deltas) ContainerType(_ context.Context, src []v4_0_17.ContainerType, _ *v4_0_17.ModelExport) ([]v4_1_0.ContainerType, error) {
 	result := make([]v4_1_0.ContainerType, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("container_type", i, row.ID)
@@ -232,7 +232,7 @@ func (d deltas) ContainerType(_ context.Context, src []v4_0_12.ContainerType, _ 
 }
 
 // HashKind preserves the legacy row with a required lookup ID.
-func (d deltas) HashKind(_ context.Context, src []v4_0_12.HashKind, _ *v4_0_12.ModelExport) ([]v4_1_0.HashKind, error) {
+func (d deltas) HashKind(_ context.Context, src []v4_0_17.HashKind, _ *v4_0_17.ModelExport) ([]v4_1_0.HashKind, error) {
 	result := make([]v4_1_0.HashKind, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("hash_kind", i, row.ID)
@@ -248,7 +248,7 @@ func (d deltas) HashKind(_ context.Context, src []v4_0_12.HashKind, _ *v4_0_12.M
 }
 
 // IpAddressConfigType preserves the legacy row with a required lookup ID.
-func (d deltas) IpAddressConfigType(_ context.Context, src []v4_0_12.IpAddressConfigType, _ *v4_0_12.ModelExport) ([]v4_1_0.IpAddressConfigType, error) {
+func (d deltas) IpAddressConfigType(_ context.Context, src []v4_0_17.IpAddressConfigType, _ *v4_0_17.ModelExport) ([]v4_1_0.IpAddressConfigType, error) {
 	result := make([]v4_1_0.IpAddressConfigType, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("ip_address_config_type", i, row.ID)
@@ -264,7 +264,7 @@ func (d deltas) IpAddressConfigType(_ context.Context, src []v4_0_12.IpAddressCo
 }
 
 // IpAddressOrigin preserves the legacy row with a required lookup ID.
-func (d deltas) IpAddressOrigin(_ context.Context, src []v4_0_12.IpAddressOrigin, _ *v4_0_12.ModelExport) ([]v4_1_0.IpAddressOrigin, error) {
+func (d deltas) IpAddressOrigin(_ context.Context, src []v4_0_17.IpAddressOrigin, _ *v4_0_17.ModelExport) ([]v4_1_0.IpAddressOrigin, error) {
 	result := make([]v4_1_0.IpAddressOrigin, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("ip_address_origin", i, row.ID)
@@ -280,7 +280,7 @@ func (d deltas) IpAddressOrigin(_ context.Context, src []v4_0_12.IpAddressOrigin
 }
 
 // IpAddressScope preserves the legacy row with a required lookup ID.
-func (d deltas) IpAddressScope(_ context.Context, src []v4_0_12.IpAddressScope, _ *v4_0_12.ModelExport) ([]v4_1_0.IpAddressScope, error) {
+func (d deltas) IpAddressScope(_ context.Context, src []v4_0_17.IpAddressScope, _ *v4_0_17.ModelExport) ([]v4_1_0.IpAddressScope, error) {
 	result := make([]v4_1_0.IpAddressScope, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("ip_address_scope", i, row.ID)
@@ -296,7 +296,7 @@ func (d deltas) IpAddressScope(_ context.Context, src []v4_0_12.IpAddressScope, 
 }
 
 // IpAddressType preserves the legacy row with a required lookup ID.
-func (d deltas) IpAddressType(_ context.Context, src []v4_0_12.IpAddressType, _ *v4_0_12.ModelExport) ([]v4_1_0.IpAddressType, error) {
+func (d deltas) IpAddressType(_ context.Context, src []v4_0_17.IpAddressType, _ *v4_0_17.ModelExport) ([]v4_1_0.IpAddressType, error) {
 	result := make([]v4_1_0.IpAddressType, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("ip_address_type", i, row.ID)
@@ -312,7 +312,7 @@ func (d deltas) IpAddressType(_ context.Context, src []v4_0_12.IpAddressType, _ 
 }
 
 // K8sPodStatusValue preserves the legacy row with a required lookup ID.
-func (d deltas) K8sPodStatusValue(_ context.Context, src []v4_0_12.K8sPodStatusValue, _ *v4_0_12.ModelExport) ([]v4_1_0.K8sPodStatusValue, error) {
+func (d deltas) K8sPodStatusValue(_ context.Context, src []v4_0_17.K8sPodStatusValue, _ *v4_0_17.ModelExport) ([]v4_1_0.K8sPodStatusValue, error) {
 	result := make([]v4_1_0.K8sPodStatusValue, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("k8s_pod_status_value", i, row.ID)
@@ -328,7 +328,7 @@ func (d deltas) K8sPodStatusValue(_ context.Context, src []v4_0_12.K8sPodStatusV
 }
 
 // Life preserves the legacy row with a required lookup ID.
-func (d deltas) Life(_ context.Context, src []v4_0_12.Life, _ *v4_0_12.ModelExport) ([]v4_1_0.Life, error) {
+func (d deltas) Life(_ context.Context, src []v4_0_17.Life, _ *v4_0_17.ModelExport) ([]v4_1_0.Life, error) {
 	result := make([]v4_1_0.Life, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("life", i, row.ID)
@@ -344,7 +344,7 @@ func (d deltas) Life(_ context.Context, src []v4_0_12.Life, _ *v4_0_12.ModelExpo
 }
 
 // LinkLayerDeviceType preserves the legacy row with a required lookup ID.
-func (d deltas) LinkLayerDeviceType(_ context.Context, src []v4_0_12.LinkLayerDeviceType, _ *v4_0_12.ModelExport) ([]v4_1_0.LinkLayerDeviceType, error) {
+func (d deltas) LinkLayerDeviceType(_ context.Context, src []v4_0_17.LinkLayerDeviceType, _ *v4_0_17.ModelExport) ([]v4_1_0.LinkLayerDeviceType, error) {
 	result := make([]v4_1_0.LinkLayerDeviceType, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("link_layer_device_type", i, row.ID)
@@ -361,7 +361,7 @@ func (d deltas) LinkLayerDeviceType(_ context.Context, src []v4_0_12.LinkLayerDe
 
 // MachineCloudInstanceStatusValue preserves the legacy row with a required
 // lookup ID.
-func (d deltas) MachineCloudInstanceStatusValue(_ context.Context, src []v4_0_12.MachineCloudInstanceStatusValue, _ *v4_0_12.ModelExport) ([]v4_1_0.MachineCloudInstanceStatusValue, error) {
+func (d deltas) MachineCloudInstanceStatusValue(_ context.Context, src []v4_0_17.MachineCloudInstanceStatusValue, _ *v4_0_17.ModelExport) ([]v4_1_0.MachineCloudInstanceStatusValue, error) {
 	result := make([]v4_1_0.MachineCloudInstanceStatusValue, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("machine_cloud_instance_status_value", i, row.ID)
@@ -377,7 +377,7 @@ func (d deltas) MachineCloudInstanceStatusValue(_ context.Context, src []v4_0_12
 }
 
 // MachinePlacementScope preserves the legacy row with a required lookup ID.
-func (d deltas) MachinePlacementScope(_ context.Context, src []v4_0_12.MachinePlacementScope, _ *v4_0_12.ModelExport) ([]v4_1_0.MachinePlacementScope, error) {
+func (d deltas) MachinePlacementScope(_ context.Context, src []v4_0_17.MachinePlacementScope, _ *v4_0_17.ModelExport) ([]v4_1_0.MachinePlacementScope, error) {
 	result := make([]v4_1_0.MachinePlacementScope, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("machine_placement_scope", i, row.ID)
@@ -393,7 +393,7 @@ func (d deltas) MachinePlacementScope(_ context.Context, src []v4_0_12.MachinePl
 }
 
 // MachineStatusValue preserves the legacy row with a required lookup ID.
-func (d deltas) MachineStatusValue(_ context.Context, src []v4_0_12.MachineStatusValue, _ *v4_0_12.ModelExport) ([]v4_1_0.MachineStatusValue, error) {
+func (d deltas) MachineStatusValue(_ context.Context, src []v4_0_17.MachineStatusValue, _ *v4_0_17.ModelExport) ([]v4_1_0.MachineStatusValue, error) {
 	result := make([]v4_1_0.MachineStatusValue, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("machine_status_value", i, row.ID)
@@ -409,7 +409,7 @@ func (d deltas) MachineStatusValue(_ context.Context, src []v4_0_12.MachineStatu
 }
 
 // NetworkAddressScope preserves the legacy row with a required lookup ID.
-func (d deltas) NetworkAddressScope(_ context.Context, src []v4_0_12.NetworkAddressScope, _ *v4_0_12.ModelExport) ([]v4_1_0.NetworkAddressScope, error) {
+func (d deltas) NetworkAddressScope(_ context.Context, src []v4_0_17.NetworkAddressScope, _ *v4_0_17.ModelExport) ([]v4_1_0.NetworkAddressScope, error) {
 	result := make([]v4_1_0.NetworkAddressScope, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("network_address_scope", i, row.ID)
@@ -425,7 +425,7 @@ func (d deltas) NetworkAddressScope(_ context.Context, src []v4_0_12.NetworkAddr
 }
 
 // OperationTaskStatusValue preserves the legacy row with a required lookup ID.
-func (d deltas) OperationTaskStatusValue(_ context.Context, src []v4_0_12.OperationTaskStatusValue, _ *v4_0_12.ModelExport) ([]v4_1_0.OperationTaskStatusValue, error) {
+func (d deltas) OperationTaskStatusValue(_ context.Context, src []v4_0_17.OperationTaskStatusValue, _ *v4_0_17.ModelExport) ([]v4_1_0.OperationTaskStatusValue, error) {
 	result := make([]v4_1_0.OperationTaskStatusValue, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("operation_task_status_value", i, row.ID)
@@ -441,7 +441,7 @@ func (d deltas) OperationTaskStatusValue(_ context.Context, src []v4_0_12.Operat
 }
 
 // Os preserves the legacy row with a required lookup ID.
-func (d deltas) Os(_ context.Context, src []v4_0_12.Os, _ *v4_0_12.ModelExport) ([]v4_1_0.Os, error) {
+func (d deltas) Os(_ context.Context, src []v4_0_17.Os, _ *v4_0_17.ModelExport) ([]v4_1_0.Os, error) {
 	result := make([]v4_1_0.Os, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("os", i, row.ID)
@@ -457,7 +457,7 @@ func (d deltas) Os(_ context.Context, src []v4_0_12.Os, _ *v4_0_12.ModelExport) 
 }
 
 // PasswordHashAlgorithm preserves the legacy row with a required lookup ID.
-func (d deltas) PasswordHashAlgorithm(_ context.Context, src []v4_0_12.PasswordHashAlgorithm, _ *v4_0_12.ModelExport) ([]v4_1_0.PasswordHashAlgorithm, error) {
+func (d deltas) PasswordHashAlgorithm(_ context.Context, src []v4_0_17.PasswordHashAlgorithm, _ *v4_0_17.ModelExport) ([]v4_1_0.PasswordHashAlgorithm, error) {
 	result := make([]v4_1_0.PasswordHashAlgorithm, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("password_hash_algorithm", i, row.ID)
@@ -473,7 +473,7 @@ func (d deltas) PasswordHashAlgorithm(_ context.Context, src []v4_0_12.PasswordH
 }
 
 // Protocol preserves the legacy row with a required lookup ID.
-func (d deltas) Protocol(_ context.Context, src []v4_0_12.Protocol, _ *v4_0_12.ModelExport) ([]v4_1_0.Protocol, error) {
+func (d deltas) Protocol(_ context.Context, src []v4_0_17.Protocol, _ *v4_0_17.ModelExport) ([]v4_1_0.Protocol, error) {
 	result := make([]v4_1_0.Protocol, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("protocol", i, row.ID)
@@ -489,7 +489,7 @@ func (d deltas) Protocol(_ context.Context, src []v4_0_12.Protocol, _ *v4_0_12.M
 }
 
 // ResolveMode preserves the legacy row with a required lookup ID.
-func (d deltas) ResolveMode(_ context.Context, src []v4_0_12.ResolveMode, _ *v4_0_12.ModelExport) ([]v4_1_0.ResolveMode, error) {
+func (d deltas) ResolveMode(_ context.Context, src []v4_0_17.ResolveMode, _ *v4_0_17.ModelExport) ([]v4_1_0.ResolveMode, error) {
 	result := make([]v4_1_0.ResolveMode, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("resolve_mode", i, row.ID)
@@ -505,7 +505,7 @@ func (d deltas) ResolveMode(_ context.Context, src []v4_0_12.ResolveMode, _ *v4_
 }
 
 // ResourceOriginType preserves the legacy row with a required lookup ID.
-func (d deltas) ResourceOriginType(_ context.Context, src []v4_0_12.ResourceOriginType, _ *v4_0_12.ModelExport) ([]v4_1_0.ResourceOriginType, error) {
+func (d deltas) ResourceOriginType(_ context.Context, src []v4_0_17.ResourceOriginType, _ *v4_0_17.ModelExport) ([]v4_1_0.ResourceOriginType, error) {
 	result := make([]v4_1_0.ResourceOriginType, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("resource_origin_type", i, row.ID)
@@ -521,7 +521,7 @@ func (d deltas) ResourceOriginType(_ context.Context, src []v4_0_12.ResourceOrig
 }
 
 // ResourceRetrievedByType preserves the legacy row with a required lookup ID.
-func (d deltas) ResourceRetrievedByType(_ context.Context, src []v4_0_12.ResourceRetrievedByType, _ *v4_0_12.ModelExport) ([]v4_1_0.ResourceRetrievedByType, error) {
+func (d deltas) ResourceRetrievedByType(_ context.Context, src []v4_0_17.ResourceRetrievedByType, _ *v4_0_17.ModelExport) ([]v4_1_0.ResourceRetrievedByType, error) {
 	result := make([]v4_1_0.ResourceRetrievedByType, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("resource_retrieved_by_type", i, row.ID)
@@ -537,7 +537,7 @@ func (d deltas) ResourceRetrievedByType(_ context.Context, src []v4_0_12.Resourc
 }
 
 // ResourceState preserves the legacy row with a required lookup ID.
-func (d deltas) ResourceState(_ context.Context, src []v4_0_12.ResourceState, _ *v4_0_12.ModelExport) ([]v4_1_0.ResourceState, error) {
+func (d deltas) ResourceState(_ context.Context, src []v4_0_17.ResourceState, _ *v4_0_17.ModelExport) ([]v4_1_0.ResourceState, error) {
 	result := make([]v4_1_0.ResourceState, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("resource_state", i, row.ID)
@@ -553,7 +553,7 @@ func (d deltas) ResourceState(_ context.Context, src []v4_0_12.ResourceState, _ 
 }
 
 // SecretGrantScopeType preserves the legacy row with a required lookup ID.
-func (d deltas) SecretGrantScopeType(_ context.Context, src []v4_0_12.SecretGrantScopeType, _ *v4_0_12.ModelExport) ([]v4_1_0.SecretGrantScopeType, error) {
+func (d deltas) SecretGrantScopeType(_ context.Context, src []v4_0_17.SecretGrantScopeType, _ *v4_0_17.ModelExport) ([]v4_1_0.SecretGrantScopeType, error) {
 	result := make([]v4_1_0.SecretGrantScopeType, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("secret_grant_scope_type", i, row.ID)
@@ -569,7 +569,7 @@ func (d deltas) SecretGrantScopeType(_ context.Context, src []v4_0_12.SecretGran
 }
 
 // SecretGrantSubjectType preserves the legacy row with a required lookup ID.
-func (d deltas) SecretGrantSubjectType(_ context.Context, src []v4_0_12.SecretGrantSubjectType, _ *v4_0_12.ModelExport) ([]v4_1_0.SecretGrantSubjectType, error) {
+func (d deltas) SecretGrantSubjectType(_ context.Context, src []v4_0_17.SecretGrantSubjectType, _ *v4_0_17.ModelExport) ([]v4_1_0.SecretGrantSubjectType, error) {
 	result := make([]v4_1_0.SecretGrantSubjectType, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("secret_grant_subject_type", i, row.ID)
@@ -585,7 +585,7 @@ func (d deltas) SecretGrantSubjectType(_ context.Context, src []v4_0_12.SecretGr
 }
 
 // SecretRole preserves the legacy row with a required lookup ID.
-func (d deltas) SecretRole(_ context.Context, src []v4_0_12.SecretRole, _ *v4_0_12.ModelExport) ([]v4_1_0.SecretRole, error) {
+func (d deltas) SecretRole(_ context.Context, src []v4_0_17.SecretRole, _ *v4_0_17.ModelExport) ([]v4_1_0.SecretRole, error) {
 	result := make([]v4_1_0.SecretRole, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("secret_role", i, row.ID)
@@ -601,7 +601,7 @@ func (d deltas) SecretRole(_ context.Context, src []v4_0_12.SecretRole, _ *v4_0_
 }
 
 // SecretRotatePolicy preserves the legacy row with a required lookup ID.
-func (d deltas) SecretRotatePolicy(_ context.Context, src []v4_0_12.SecretRotatePolicy, _ *v4_0_12.ModelExport) ([]v4_1_0.SecretRotatePolicy, error) {
+func (d deltas) SecretRotatePolicy(_ context.Context, src []v4_0_17.SecretRotatePolicy, _ *v4_0_17.ModelExport) ([]v4_1_0.SecretRotatePolicy, error) {
 	result := make([]v4_1_0.SecretRotatePolicy, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("secret_rotate_policy", i, row.ID)
@@ -618,7 +618,7 @@ func (d deltas) SecretRotatePolicy(_ context.Context, src []v4_0_12.SecretRotate
 
 // StorageFilesystemStatusValue preserves the legacy row with a required
 // lookup ID.
-func (d deltas) StorageFilesystemStatusValue(_ context.Context, src []v4_0_12.StorageFilesystemStatusValue, _ *v4_0_12.ModelExport) ([]v4_1_0.StorageFilesystemStatusValue, error) {
+func (d deltas) StorageFilesystemStatusValue(_ context.Context, src []v4_0_17.StorageFilesystemStatusValue, _ *v4_0_17.ModelExport) ([]v4_1_0.StorageFilesystemStatusValue, error) {
 	result := make([]v4_1_0.StorageFilesystemStatusValue, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("storage_filesystem_status_value", i, row.ID)
@@ -634,7 +634,7 @@ func (d deltas) StorageFilesystemStatusValue(_ context.Context, src []v4_0_12.St
 }
 
 // StorageKind preserves the legacy row with a required lookup ID.
-func (d deltas) StorageKind(_ context.Context, src []v4_0_12.StorageKind, _ *v4_0_12.ModelExport) ([]v4_1_0.StorageKind, error) {
+func (d deltas) StorageKind(_ context.Context, src []v4_0_17.StorageKind, _ *v4_0_17.ModelExport) ([]v4_1_0.StorageKind, error) {
 	result := make([]v4_1_0.StorageKind, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("storage_kind", i, row.ID)
@@ -650,7 +650,7 @@ func (d deltas) StorageKind(_ context.Context, src []v4_0_12.StorageKind, _ *v4_
 }
 
 // StorageProvisionScope preserves the legacy row with a required lookup ID.
-func (d deltas) StorageProvisionScope(_ context.Context, src []v4_0_12.StorageProvisionScope, _ *v4_0_12.ModelExport) ([]v4_1_0.StorageProvisionScope, error) {
+func (d deltas) StorageProvisionScope(_ context.Context, src []v4_0_17.StorageProvisionScope, _ *v4_0_17.ModelExport) ([]v4_1_0.StorageProvisionScope, error) {
 	result := make([]v4_1_0.StorageProvisionScope, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("storage_provision_scope", i, row.ID)
@@ -666,7 +666,7 @@ func (d deltas) StorageProvisionScope(_ context.Context, src []v4_0_12.StoragePr
 }
 
 // StorageVolumeDeviceType preserves the legacy row with a required lookup ID.
-func (d deltas) StorageVolumeDeviceType(_ context.Context, src []v4_0_12.StorageVolumeDeviceType, _ *v4_0_12.ModelExport) ([]v4_1_0.StorageVolumeDeviceType, error) {
+func (d deltas) StorageVolumeDeviceType(_ context.Context, src []v4_0_17.StorageVolumeDeviceType, _ *v4_0_17.ModelExport) ([]v4_1_0.StorageVolumeDeviceType, error) {
 	result := make([]v4_1_0.StorageVolumeDeviceType, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("storage_volume_device_type", i, row.ID)
@@ -683,7 +683,7 @@ func (d deltas) StorageVolumeDeviceType(_ context.Context, src []v4_0_12.Storage
 }
 
 // StorageVolumeStatusValue preserves the legacy row with a required lookup ID.
-func (d deltas) StorageVolumeStatusValue(_ context.Context, src []v4_0_12.StorageVolumeStatusValue, _ *v4_0_12.ModelExport) ([]v4_1_0.StorageVolumeStatusValue, error) {
+func (d deltas) StorageVolumeStatusValue(_ context.Context, src []v4_0_17.StorageVolumeStatusValue, _ *v4_0_17.ModelExport) ([]v4_1_0.StorageVolumeStatusValue, error) {
 	result := make([]v4_1_0.StorageVolumeStatusValue, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("storage_volume_status_value", i, row.ID)
@@ -699,7 +699,7 @@ func (d deltas) StorageVolumeStatusValue(_ context.Context, src []v4_0_12.Storag
 }
 
 // UnitAgentStatusValue preserves the legacy row with a required lookup ID.
-func (d deltas) UnitAgentStatusValue(_ context.Context, src []v4_0_12.UnitAgentStatusValue, _ *v4_0_12.ModelExport) ([]v4_1_0.UnitAgentStatusValue, error) {
+func (d deltas) UnitAgentStatusValue(_ context.Context, src []v4_0_17.UnitAgentStatusValue, _ *v4_0_17.ModelExport) ([]v4_1_0.UnitAgentStatusValue, error) {
 	result := make([]v4_1_0.UnitAgentStatusValue, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("unit_agent_status_value", i, row.ID)
@@ -715,7 +715,7 @@ func (d deltas) UnitAgentStatusValue(_ context.Context, src []v4_0_12.UnitAgentS
 }
 
 // VirtualPortType preserves the legacy row with a required lookup ID.
-func (d deltas) VirtualPortType(_ context.Context, src []v4_0_12.VirtualPortType, _ *v4_0_12.ModelExport) ([]v4_1_0.VirtualPortType, error) {
+func (d deltas) VirtualPortType(_ context.Context, src []v4_0_17.VirtualPortType, _ *v4_0_17.ModelExport) ([]v4_1_0.VirtualPortType, error) {
 	result := make([]v4_1_0.VirtualPortType, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("virtual_port_type", i, row.ID)
@@ -731,7 +731,7 @@ func (d deltas) VirtualPortType(_ context.Context, src []v4_0_12.VirtualPortType
 }
 
 // WorkloadStatusValue preserves the legacy row with a required lookup ID.
-func (d deltas) WorkloadStatusValue(_ context.Context, src []v4_0_12.WorkloadStatusValue, _ *v4_0_12.ModelExport) ([]v4_1_0.WorkloadStatusValue, error) {
+func (d deltas) WorkloadStatusValue(_ context.Context, src []v4_0_17.WorkloadStatusValue, _ *v4_0_17.ModelExport) ([]v4_1_0.WorkloadStatusValue, error) {
 	result := make([]v4_1_0.WorkloadStatusValue, len(src))
 	for i, row := range src {
 		id, err := requiredLookupID("workload_status_value", i, row.ID)

@@ -225,6 +225,12 @@ CREATE TABLE k8s_pod_status (
 CREATE TABLE unit_agent_presence (
     unit_uuid TEXT NOT NULL PRIMARY KEY,
     last_seen DATETIME,
+    -- token identifies which agent login recorded the presence. An agent can
+    -- log in again, on any controller, before the API server sees its old
+    -- connection close. The old connection must then not remove the presence
+    -- recorded by the new login. Each login writes a new token, and a
+    -- connection only removes the presence if it still holds its token.
+    token TEXT,
     CONSTRAINT fk_unit_agent_presence_unit
     FOREIGN KEY (unit_uuid)
     REFERENCES unit (uuid)

@@ -1167,7 +1167,7 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 		tables = append(tables, replayTable{
 			name:      "machine_agent_presence",
 			deleteSQL: `DELETE FROM "machine_agent_presence" AS t`,
-			insertSQL: `INSERT INTO "machine_agent_presence" ("machine_uuid", "last_seen") SELECT $MachineAgentPresence.machine_uuid AS "machine_uuid", $MachineAgentPresence.last_seen AS "last_seen"`,
+			insertSQL: `INSERT INTO "machine_agent_presence" ("machine_uuid", "last_seen", "token") SELECT $MachineAgentPresence.machine_uuid AS "machine_uuid", $MachineAgentPresence.last_seen AS "last_seen", $MachineAgentPresence.token AS "token"`,
 			sample:    exporttypes.MachineAgentPresence{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.MachineAgentPresence, nil)
@@ -1862,7 +1862,7 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 		tables = append(tables, replayTable{
 			name:      "relation_application_settings_hash",
 			deleteSQL: `DELETE FROM "relation_application_settings_hash" AS t`,
-			insertSQL: `INSERT INTO "relation_application_settings_hash" ("relation_endpoint_uuid", "sha256") SELECT $RelationApplicationSettingsHash.relation_endpoint_uuid AS "relation_endpoint_uuid", $RelationApplicationSettingsHash.sha256 AS "sha256"`,
+			insertSQL: `INSERT INTO "relation_application_settings_hash" ("relation_endpoint_uuid", "sha256", "revision") SELECT $RelationApplicationSettingsHash.relation_endpoint_uuid AS "relation_endpoint_uuid", $RelationApplicationSettingsHash.sha256 AS "sha256", $RelationApplicationSettingsHash.revision AS "revision"`,
 			sample:    exporttypes.RelationApplicationSettingsHash{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.RelationApplicationSettingsHash, nil)
@@ -1972,7 +1972,7 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 		tables = append(tables, replayTable{
 			name:      "relation_unit_settings_hash",
 			deleteSQL: `DELETE FROM "relation_unit_settings_hash" AS t`,
-			insertSQL: `INSERT INTO "relation_unit_settings_hash" ("relation_unit_uuid", "sha256") SELECT $RelationUnitSettingsHash.relation_unit_uuid AS "relation_unit_uuid", $RelationUnitSettingsHash.sha256 AS "sha256"`,
+			insertSQL: `INSERT INTO "relation_unit_settings_hash" ("relation_unit_uuid", "sha256", "revision") SELECT $RelationUnitSettingsHash.relation_unit_uuid AS "relation_unit_uuid", $RelationUnitSettingsHash.sha256 AS "sha256", $RelationUnitSettingsHash.revision AS "revision"`,
 			sample:    exporttypes.RelationUnitSettingsHash{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.RelationUnitSettingsHash, nil)
@@ -2119,6 +2119,17 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			sample:    exporttypes.SecretApplicationOwner{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.SecretApplicationOwner, nil)
+			},
+		})
+	}
+	if dump.Present["secret_backend_issued_token"] {
+		tables = append(tables, replayTable{
+			name:      "secret_backend_issued_token",
+			deleteSQL: `DELETE FROM "secret_backend_issued_token" AS t`,
+			insertSQL: `INSERT INTO "secret_backend_issued_token" ("token_uuid", "backend_uuid", "consumer_kind", "consumer_id", "expire_time", "scope_hash") SELECT $SecretBackendIssuedToken.token_uuid AS "token_uuid", $SecretBackendIssuedToken.backend_uuid AS "backend_uuid", $SecretBackendIssuedToken.consumer_kind AS "consumer_kind", $SecretBackendIssuedToken.consumer_id AS "consumer_id", $SecretBackendIssuedToken.expire_time AS "expire_time", $SecretBackendIssuedToken.scope_hash AS "scope_hash"`,
+			sample:    exporttypes.SecretBackendIssuedToken{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.SecretBackendIssuedToken, nil)
 			},
 		})
 	}
@@ -2641,7 +2652,7 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 		tables = append(tables, replayTable{
 			name:      "unit_agent_presence",
 			deleteSQL: `DELETE FROM "unit_agent_presence" AS t`,
-			insertSQL: `INSERT INTO "unit_agent_presence" ("unit_uuid", "last_seen") SELECT $UnitAgentPresence.unit_uuid AS "unit_uuid", $UnitAgentPresence.last_seen AS "last_seen"`,
+			insertSQL: `INSERT INTO "unit_agent_presence" ("unit_uuid", "last_seen", "token") SELECT $UnitAgentPresence.unit_uuid AS "unit_uuid", $UnitAgentPresence.last_seen AS "last_seen", $UnitAgentPresence.token AS "token"`,
 			sample:    exporttypes.UnitAgentPresence{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.UnitAgentPresence, nil)

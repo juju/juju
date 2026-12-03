@@ -154,6 +154,10 @@ FROM   "controller_api_address" AS t`, v4_1_0.ControllerApiAddress{}, nullableCo
 	if err != nil {
 		return nil, fmt.Errorf("preparing ControllerConfig statement: %w", err)
 	}
+	stmtControllerK8sService, err := sqlair.Prepare(`SELECT &ControllerK8sService.* FROM "controller_k8s_service"`, v4_1_0.ControllerK8sService{})
+	if err != nil {
+		return nil, fmt.Errorf("preparing ControllerK8sService statement: %w", err)
+	}
 	stmtControllerNode, err := sqlair.Prepare(`SELECT &ControllerNode.* FROM "controller_node"`, v4_1_0.ControllerNode{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ControllerNode statement: %w", err)
@@ -542,6 +546,9 @@ FROM   "upgrade_info_controller_node" AS t`, v4_1_0.UpgradeInfoControllerNode{},
 		}
 		if err := tx.Query(ctx, stmtControllerConfig).GetAll(&controllerExport.ControllerConfig); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return fmt.Errorf("querying ControllerConfig (table controller_config): %w", err)
+		}
+		if err := tx.Query(ctx, stmtControllerK8sService).GetAll(&controllerExport.ControllerK8sService); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+			return fmt.Errorf("querying ControllerK8sService (table controller_k8s_service): %w", err)
 		}
 		if err := tx.Query(ctx, stmtControllerNode).GetAll(&controllerExport.ControllerNode); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return fmt.Errorf("querying ControllerNode (table controller_node): %w", err)

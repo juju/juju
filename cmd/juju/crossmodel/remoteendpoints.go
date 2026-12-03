@@ -11,6 +11,10 @@ import (
 	"github.com/juju/juju/domain/deployment/charm"
 )
 
+// furtherReadingOfferURL is the shared "Further reading" link repeated
+// across the offer commands' Doc strings.
+const furtherReadingOfferURL = "https://canonical.com/juju/docs/juju-cli/latest/reference/offer/"
+
 // RemoteEndpointsCommandBase is a base for various cross model commands.
 type RemoteEndpointsCommandBase struct {
 	modelcmd.ModelCommandBase

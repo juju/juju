@@ -17,7 +17,7 @@ import (
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/semversion"
 	ctrlv4_1_0 "github.com/juju/juju/domain/export/types/controller/v4_1_0"
-	v4_0_12 "github.com/juju/juju/domain/export/types/v4_0_12"
+	v4_0_17 "github.com/juju/juju/domain/export/types/v4_0_17"
 	v4_1_0 "github.com/juju/juju/domain/export/types/v4_1_0"
 	"github.com/juju/juju/domain/schema"
 	databasetesting "github.com/juju/juju/internal/database/testing"
@@ -189,9 +189,9 @@ func (s *lookupPayloadSuite) TestModelTargetLocalLookupIDs(c *tc.C) {
 func (s *lookupPayloadSuite) TestLegacyLookupIDsUnchanged(c *tc.C) {
 	for _, row := range []string{"{}", "{id: null}", "{id: 0}", "{id: 42}"} {
 		data := []byte("life:\n- " + row + "\n")
-		payload, err := DecodePayload(semversion.MustParse("4.0.12"), data)
+		payload, err := DecodePayload(semversion.MustParse("4.0.17"), data)
 		c.Assert(err, tc.ErrorIsNil, tc.Commentf("%s", row))
-		out := payload.(v4_0_12.ModelExport)
+		out := payload.(v4_0_17.ModelExport)
 		c.Assert(len(out.Life), tc.Equals, 1)
 		switch row {
 		case "{}", "{id: null}":

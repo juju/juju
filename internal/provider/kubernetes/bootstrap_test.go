@@ -5,6 +5,8 @@ package kubernetes_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"os"
 	"os/exec"
@@ -36,13 +38,16 @@ import (
 
 	"github.com/juju/juju/agent"
 	"github.com/juju/juju/api"
+	"github.com/juju/juju/cloud"
 	"github.com/juju/juju/controller"
 	k8sannotations "github.com/juju/juju/core/annotations"
 	"github.com/juju/juju/core/constraints"
+	"github.com/juju/juju/core/semversion"
 	jujuversion "github.com/juju/juju/core/version"
 	"github.com/juju/juju/environs/bootstrap"
 	"github.com/juju/juju/environs/config"
 	envtesting "github.com/juju/juju/environs/testing"
+	"github.com/juju/juju/internal/cloudconfig"
 	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	"github.com/juju/juju/internal/cloudconfig/podcfg"
 	"github.com/juju/juju/internal/docker"
@@ -52,6 +57,7 @@ import (
 	"github.com/juju/juju/internal/provider/kubernetes/mocks"
 	k8swatcher "github.com/juju/juju/internal/provider/kubernetes/watcher"
 	k8swatchertest "github.com/juju/juju/internal/provider/kubernetes/watcher/test"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 	coretesting "github.com/juju/juju/internal/testing"
 	"github.com/juju/juju/juju/osenv"
 )
@@ -358,10 +364,42 @@ func (s *bootstrapSuite) TestControllerSpecRecoveryMode(c *tc.C) {
 	startup := apiServer.Args[1]
 	c.Check(startup, tc.Contains, "$JUJU_TOOLS_DIR/jujuagentd recover-state --data-dir $JUJU_DATA_DIR --debug")
 	c.Check(startup, tc.Not(tc.Contains), "jujuagentd bootstrap-state")
-	// recover-state defines no --timeout flag: passing one crash-loops the
-	// pod on flag parse failure.
 	c.Check(startup, tc.Not(tc.Contains), "--timeout")
+	c.Check(startup, tc.Not(tc.Contains), "install -D")
 	testRecoveryContainerRestarts(c, startup)
+	var configSeed *core.Container
+	for i := range spec.InitContainers {
+		if spec.InitContainers[i].Name == "controller-config-seed" {
+			configSeed = &spec.InitContainers[i]
+			break
+		}
+	}
+	c.Assert(configSeed, tc.NotNil)
+	c.Assert(configSeed.Args, tc.HasLen, 1)
+	testRecoveryConfigSeed(c, configSeed.Args[0])
+	c.Assert(apiServer.StartupProbe, tc.NotNil)
+	c.Check(apiServer.StartupProbe.FailureThreshold, tc.Equals, int32(400))
+
+	for _, tcThreshold := range []struct {
+		timeout time.Duration
+		want    int32
+	}{
+		{timeout: 10 * time.Second, want: 204},
+		{timeout: 0, want: 200},
+	} {
+		s.pcfg.Bootstrap.Timeout = tcThreshold.timeout
+		probeSpec := s.controllerStackerGetter().BuildContainerSpecForController(c)
+		var probeAPIServer *core.Container
+		for i := range probeSpec.Containers {
+			if probeSpec.Containers[i].Name == "api-server" {
+				probeAPIServer = &probeSpec.Containers[i]
+				break
+			}
+		}
+		c.Assert(probeAPIServer, tc.NotNil)
+		c.Assert(probeAPIServer.StartupProbe, tc.NotNil)
+		c.Check(probeAPIServer.StartupProbe.FailureThreshold, tc.Equals, tcThreshold.want)
+	}
 	paramsData, err := s.pcfg.Bootstrap.StateInitializationParams.Marshal()
 	c.Assert(err, tc.ErrorIsNil)
 	var params instancecfg.StateInitializationParams
@@ -369,66 +407,317 @@ func (s *bootstrapSuite) TestControllerSpecRecoveryMode(c *tc.C) {
 	c.Check(params.RecoveryMode, tc.IsTrue)
 }
 
-// Run the generated container entry point with stand-ins for the agent and
-// Pebble. The same data directory is mounted on each simulated restart.
+// TestBootstrapParamsControllerService checks that the Kubernetes controller
+// Service bootstrap configuration is carried in the bootstrap-params content
+// the agent reads.
+func (s *bootstrapSuite) TestBootstrapParamsControllerService(c *tc.C) {
+	s.pcfg.Bootstrap.ControllerServiceType = "external"
+	s.pcfg.Bootstrap.ControllerExternalName = "controller.example.com"
+	s.pcfg.Bootstrap.ControllerExternalIPs = []string{"1.2.3.4", "5.6.7.8"}
+
+	paramsData, err := s.pcfg.Bootstrap.StateInitializationParams.Marshal()
+	c.Assert(err, tc.ErrorIsNil)
+	var params instancecfg.StateInitializationParams
+	c.Assert(params.Unmarshal(paramsData), tc.ErrorIsNil)
+	c.Check(params.ControllerServiceType, tc.Equals, "external")
+	c.Check(params.ControllerExternalName, tc.Equals, "controller.example.com")
+	c.Check(params.ControllerExternalIPs, tc.DeepEquals, []string{"1.2.3.4", "5.6.7.8"})
+}
+
+// TestCreateControllerServiceRecoveryMode checks that the controller Service
+// created for a replacement controller keeps the exposure recovered from the
+// archive: recovery mode does not alter the service spec.
+func (s *bootstrapSuite) TestCreateControllerServiceRecoveryMode(c *tc.C) {
+	s.pcfg.Bootstrap.RecoveryMode = true
+	s.pcfg.Bootstrap.ControllerServiceType = "external"
+	s.pcfg.Bootstrap.ControllerExternalName = "controller.example.com"
+	s.pcfg.Bootstrap.ControllerExternalIPs = []string{"1.2.3.4", "5.6.7.8"}
+
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, nil)
+
+	err := s.controllerStackerGetter().CreateControllerService(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+
+	svc, err := s.mockServices.Get(c.Context(), "juju-controller-test-service", v1.GetOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(svc.Spec.Type, tc.Equals, core.ServiceTypeExternalName)
+	c.Check(svc.Spec.ExternalName, tc.Equals, "controller.example.com")
+	c.Check(svc.Spec.ExternalIPs, tc.DeepEquals, []string{"1.2.3.4", "5.6.7.8"})
+	c.Check(svc.Spec.LoadBalancerIP, tc.Equals, "")
+}
+
+// testRecoveryContainerRestarts executes the generated api-server entry point
+// with stand-ins for jujuagentd, Pebble and sleep across simulated container
+// restarts sharing one data directory.
 func testRecoveryContainerRestarts(c *tc.C, startup string) {
 	dir := c.MkDir()
-	data := filepath.Join(dir, "data")
+	binDir := filepath.Join(dir, "bin")
+	c.Assert(os.MkdirAll(binDir, 0700), tc.ErrorIsNil)
 	agentPath := filepath.Join(dir, "jujuagentd")
 	pebblePath := filepath.Join(dir, "pebble")
+	sleepPath := filepath.Join(binDir, "sleep")
+
 	c.Assert(os.WriteFile(agentPath, []byte(`#!/bin/sh
-echo "$1"
-mkdir -p "$JUJU_DATA_DIR/agents/controller-0"
-touch "$JUJU_DATA_DIR/agents/controller-0/agent.conf"
+echo "$*"
+if [ -n "$WRITE_STARTED" ]; then
+    started="$JUJU_DATA_DIR/$WRITE_STARTED"
+    mkdir -p "${started%/*}"
+    : > "$started"
+fi
+if [ -n "$WRITE_INITIALISED" ]; then
+    initialised="$JUJU_DATA_DIR/$WRITE_INITIALISED"
+    mkdir -p "${initialised%/*}"
+    : > "$initialised"
+fi
 exit "$RECOVER_EXIT"
 `), 0700), tc.ErrorIsNil)
 	c.Assert(os.WriteFile(pebblePath, []byte("#!/bin/sh\necho pebble\n"), 0700), tc.ErrorIsNil)
-	startup = strings.NewReplacer(
-		"/opt/jujuagentd", agentPath, "/opt/pebble", pebblePath,
-		"/var/lib/pebble", filepath.Join(dir, "layers"), "/var/lib/juju", data,
-	).Replace(startup)
-	run := func(host, recoverExit string) (string, error) {
-		cmd := exec.CommandContext(c.Context(), "/bin/sh", "-c", startup)
-		cmd.Env = append(cmd.Environ(), "HOSTNAME="+host, "RECOVER_EXIT="+recoverExit)
+	c.Assert(os.WriteFile(sleepPath, []byte(`#!/bin/sh
+echo "sleep $*"
+if [ -z "$CREATE_ON_SLEEP" ] || [ -e "$CREATE_ON_SLEEP" ]; then
+    echo "unexpected sleep waiting for $CREATE_ON_SLEEP" >&2
+    kill -TERM "$PPID"
+    exit 1
+fi
+mkdir -p "${CREATE_ON_SLEEP%/*}"
+: > "$CREATE_ON_SLEEP"
+`), 0700), tc.ErrorIsNil)
+
+	type runOpts struct {
+		dataDir          string
+		host             string
+		recoverExit      string
+		writeStarted     string
+		writeInitialised string
+		createOnSleep    string
+	}
+	run := func(opts runOpts) (string, error) {
+		script := strings.NewReplacer(
+			"/opt/jujuagentd", agentPath,
+			"/opt/pebble", pebblePath,
+			"/var/lib/pebble", filepath.Join(dir, "layers"),
+			"/var/lib/juju", opts.dataDir,
+		).Replace(startup)
+		pathEnv := os.Getenv("PATH")
+		if pathEnv == "" {
+			pathEnv = "/usr/bin:/bin"
+		}
+		cmd := exec.CommandContext(c.Context(), "/bin/sh", "-c", script)
+		cmd.Env = append(cmd.Environ(),
+			"PATH="+binDir+string(os.PathListSeparator)+pathEnv,
+			"HOSTNAME="+opts.host,
+			"RECOVER_EXIT="+opts.recoverExit,
+			"WRITE_STARTED="+opts.writeStarted,
+			"WRITE_INITIALISED="+opts.writeInitialised,
+			"CREATE_ON_SLEEP="+opts.createOnSleep,
+		)
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
-	out, err := run("controller-0", "42")
+
+	// Initial controller-0 boot waits for the uploaded archive before running
+	// recover-state. A failure before initialisation-started is written
+	// propagates its exit status without starting Pebble, so the next restart
+	// retries recover-state.
+	data := filepath.Join(dir, "retry-then-complete")
+	params := filepath.Join(data, internalrecovery.ParamsFile)
+	c.Assert(os.MkdirAll(filepath.Dir(params), 0o700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(params, []byte("archive-path: placeholder\n"), 0o600), tc.ErrorIsNil)
+	archive := filepath.Join(data, internalrecovery.ArchiveFile)
+	recoverLine := "recover-state --data-dir " + data + " --debug\n"
+	out, err := run(runOpts{
+		dataDir:       data,
+		host:          "controller-0",
+		recoverExit:   "42",
+		createOnSleep: archive,
+	})
 	c.Assert(err, tc.ErrorMatches, "exit status 42")
-	c.Check(out, tc.Equals, "recover-state\n")
-	params := filepath.Join(data, agent.RecoveryParamsFile)
-	info, err := os.Stat(params)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(info.Mode(), tc.Equals, os.FileMode(0600))
-	c.Assert(os.WriteFile(params, []byte("pending"), 0600), tc.ErrorIsNil)
-	out, err = run("controller-0", "0")
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(out, tc.Equals, "recover-state\npebble\n")
-	content, err := os.ReadFile(params)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(string(content), tc.Equals, "pending")
+	c.Check(out, tc.Equals, "sleep 1\n"+recoverLine)
 
-	c.Assert(os.WriteFile(filepath.Join(data, agent.RecoveryAgentWaitingFile), nil, 0600), tc.ErrorIsNil)
-	out, err = run("controller-0", "42")
+	// Once the archive is present, a clean retry claims initialisation,
+	// finishes recover-state (writing initialisation-complete) and hands off
+	// to Pebble without waiting again.
+	out, err = run(runOpts{
+		dataDir:          data,
+		host:             "controller-0",
+		recoverExit:      "0",
+		writeStarted:     internalrecovery.StartedFile,
+		writeInitialised: internalrecovery.InitialisedFile,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(out, tc.Equals, recoverLine+"pebble\n")
+
+	// A container restart in the window after recover-state succeeds and
+	// before the running agent writes recovery/agent-waiting must skip
+	// archive waiting and recover-state and start Pebble directly.
+	out, err = run(runOpts{
+		dataDir:     data,
+		host:        "controller-0",
+		recoverExit: "42",
+	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(out, tc.Equals, "pebble\n")
 
-	c.Assert(os.RemoveAll(filepath.Dir(params)), tc.ErrorIsNil)
-	out, err = run("controller-0", "42")
+	// Removing the archive after completion (as finalisation does) still
+	// starts Pebble directly on restart without waiting on the archive.
+	c.Assert(os.Remove(archive), tc.ErrorIsNil)
+	out, err = run(runOpts{
+		dataDir:     data,
+		host:        "controller-0",
+		recoverExit: "42",
+	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(out, tc.Equals, "pebble\n")
-	_, err = os.Stat(params)
+
+	// Once the running agent acknowledges the import fence, restarts still
+	// start Pebble directly.
+	waiting := filepath.Join(data, agent.RecoveryAgentWaitingFile)
+	c.Assert(os.WriteFile(waiting, nil, 0600), tc.ErrorIsNil)
+	out, err = run(runOpts{
+		dataDir:     data,
+		host:        "controller-0",
+		recoverExit: "42",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(out, tc.Equals, "pebble\n")
+
+	// Once state import completes and removes the entire recovery directory
+	// (leaving controller-0/agent.conf in place), restarts skip recovery setup
+	// and start Pebble directly without waiting for the archive.
+	agentConf := filepath.Join(data, "agents", "controller-0", "agent.conf")
+	c.Assert(os.MkdirAll(filepath.Dir(agentConf), 0o700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(agentConf, []byte("agent-config"), 0o600), tc.ErrorIsNil)
+	c.Assert(os.RemoveAll(filepath.Join(data, "recovery")), tc.ErrorIsNil)
+	out, err = run(runOpts{
+		dataDir:     data,
+		host:        "controller-0",
+		recoverExit: "42",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(out, tc.Equals, "pebble\n")
+
+	// A crash or failure after initialisation-started is written (without
+	// initialisation-complete) must fail closed on container restart: neither
+	// replaying recover-state nor starting Pebble.
+	interrupted := filepath.Join(dir, "interrupted")
+	interruptedArchive := filepath.Join(interrupted, internalrecovery.ArchiveFile)
+	c.Assert(os.MkdirAll(filepath.Dir(interruptedArchive), 0700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(interruptedArchive, nil, 0600), tc.ErrorIsNil)
+	out, err = run(runOpts{
+		dataDir:      interrupted,
+		host:         "controller-0",
+		recoverExit:  "23",
+		writeStarted: internalrecovery.StartedFile,
+	})
+	c.Assert(err, tc.ErrorMatches, "exit status 23")
+	c.Check(out, tc.Equals, "recover-state --data-dir "+interrupted+" --debug\n")
+
+	// Restarting after that crash fails closed with the archive still present,
+	// without replaying recover-state or starting Pebble.
+	out, err = run(runOpts{
+		dataDir:     interrupted,
+		host:        "controller-0",
+		recoverExit: "0",
+	})
+	c.Assert(err, tc.ErrorMatches, "exit status 1")
+	c.Check(out, tc.Equals, "recovery initialisation was already started; provision a new replacement\n")
+
+	// Even without the archive, with agent.conf present, or with a non-regular
+	// entry at initialisation-complete, restart still fails closed without
+	// waiting on the archive or starting Pebble.
+	interruptedConf := filepath.Join(interrupted, "agents", "controller-0", "agent.conf")
+	c.Assert(os.MkdirAll(filepath.Dir(interruptedConf), 0o700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(interruptedConf, []byte("agent-config"), 0o600), tc.ErrorIsNil)
+	c.Assert(os.Remove(interruptedArchive), tc.ErrorIsNil)
+	c.Assert(os.MkdirAll(filepath.Join(interrupted, internalrecovery.InitialisedFile), 0700), tc.ErrorIsNil)
+	out, err = run(runOpts{
+		dataDir:     interrupted,
+		host:        "controller-0",
+		recoverExit: "0",
+	})
+	c.Assert(err, tc.ErrorMatches, "exit status 1")
+	c.Check(out, tc.Equals, "recovery initialisation was already started; provision a new replacement\n")
+	// and are unaffected by controller-0's recovery markers.
+	replica := filepath.Join(dir, "replica")
+	replicaStarted := filepath.Join(replica, internalrecovery.StartedFile)
+	c.Assert(os.MkdirAll(filepath.Dir(replicaStarted), 0700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(replicaStarted, nil, 0600), tc.ErrorIsNil)
+	replicaConf := filepath.Join(replica, "agents", "controller-1", "agent.conf")
+	out, err = run(runOpts{
+		dataDir:       replica,
+		host:          "controller-1",
+		recoverExit:   "42",
+		createOnSleep: replicaConf,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(out, tc.Equals, "sleep 1\npebble\n")
+
+	out, err = run(runOpts{
+		dataDir:     replica,
+		host:        "controller-1",
+		recoverExit: "42",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(out, tc.Equals, "pebble\n")
+}
+
+// testRecoveryConfigSeed runs the generated init script through an interrupted
+// copy, a retry, and pod recreation after import.
+func testRecoveryConfigSeed(c *tc.C, seedScript string) {
+	dir := c.MkDir()
+	dataDir := filepath.Join(dir, "data")
+	seedDir := filepath.Join(dir, "seed")
+	c.Assert(os.MkdirAll(dataDir, 0o700), tc.ErrorIsNil)
+	c.Assert(os.MkdirAll(seedDir, 0o700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(filepath.Join(seedDir, "controller-unit-agent.conf"), []byte("unit-conf"), 0o600), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(filepath.Join(seedDir, "controller-agent.conf"), []byte("agent-conf"), 0o600), tc.ErrorIsNil)
+
+	runSeed := func(prefix string) error {
+		script := strings.NewReplacer(
+			"/var/lib/juju-controller-bootstrap", seedDir,
+			"/var/lib/juju", dataDir,
+		).Replace(seedScript)
+		cmd := exec.CommandContext(c.Context(), "/bin/sh", "-c", prefix+script)
+		cmd.Env = append(cmd.Environ(), "JUJU_K8S_POD_NAME=controller-0")
+		out, err := cmd.CombinedOutput()
+		c.Logf("seed output: %s", out)
+		return err
+	}
+
+	// Seed the templates first so the file size limit interrupts only the
+	// params copy. Ignore SIGXFSZ so the write fails without a core dump.
+	c.Assert(runSeed(""), tc.ErrorIsNil)
+	const params = "archive-path: /var/lib/juju/recovery/archive.tar.gz\n"
+	c.Assert(os.WriteFile(filepath.Join(seedDir, "recovery-params"), []byte(params), 0o644), tc.ErrorIsNil)
+	paramsPath := filepath.Join(dataDir, internalrecovery.ParamsFile)
+	c.Assert(runSeed("trap '' XFSZ; ulimit -f 0\n"), tc.NotNil)
+	_, err := os.Stat(paramsPath)
 	c.Check(err, tc.ErrorIs, os.ErrNotExist)
 
-	replicaDir := filepath.Join(data, "agents", "controller-1")
-	c.Assert(os.MkdirAll(replicaDir, 0700), tc.ErrorIsNil)
-	c.Assert(os.WriteFile(filepath.Join(replicaDir, "agent.conf"), nil, 0600), tc.ErrorIsNil)
-	c.Assert(os.RemoveAll(filepath.Join(data, "agents", "controller-0")), tc.ErrorIsNil)
-	out, err = run("controller-1", "42")
+	c.Assert(runSeed(""), tc.ErrorIsNil)
+	got, err := os.ReadFile(paramsPath)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(out, tc.Equals, "pebble\n")
-	_, err = os.Stat(params)
-	c.Check(err, tc.ErrorIs, os.ErrNotExist)
+	c.Check(string(got), tc.Equals, params)
+	info, err := os.Stat(paramsPath)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.Mode().Perm(), tc.Equals, os.FileMode(0o600))
+
+	// A retry also repairs a partial file left by the former direct copy.
+	c.Assert(os.WriteFile(paramsPath, []byte("archive-"), 0o600), tc.ErrorIsNil)
+	c.Assert(runSeed(""), tc.ErrorIsNil)
+	got, err = os.ReadFile(paramsPath)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(string(got), tc.Equals, params)
+
+	// After recovery creates controller-0/agent.conf and state import removes
+	// the recovery directory, pod recreation must not recreate recovery/params.
+	agentConf := filepath.Join(dataDir, "agents", "controller-0", "agent.conf")
+	c.Assert(os.WriteFile(agentConf, []byte("agent-conf"), 0o600), tc.ErrorIsNil)
+	c.Assert(os.RemoveAll(filepath.Join(dataDir, "recovery")), tc.ErrorIsNil)
+	c.Assert(runSeed(""), tc.ErrorIsNil)
+	_, statErr := os.Stat(paramsPath)
+	c.Check(statErr, tc.ErrorIs, os.ErrNotExist)
 }
 
 func (s *bootstrapSuite) TestWaitForPodCanCancelWithoutWatcherChanges(c *tc.C) {
@@ -733,6 +1022,350 @@ func (s *bootstrapSuite) TestUploadLocalControllerCharmWithRetryDoesNotRetryNotV
 	err := stack.UploadLocalControllerCharmWithRetry(c.Context(), s.pcfg.GetPodName())
 	c.Assert(err, tc.ErrorIs, errors.NotValid)
 	c.Check(attempts, tc.Equals, 1)
+}
+
+func (s *bootstrapSuite) TestUploadRecoveryArchiveVerifiesPrefixedDigestAndRetriesMismatch(c *tc.C) {
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	payload := []byte("complete archive")
+	s.setRecoveryArchive(c, payload)
+	s.pcfg.DataDir = c.MkDir()
+	source := s.pcfg.Bootstrap.RecoveryArchivePath
+	c.Assert(os.WriteFile(source, []byte("short archive"), 0600), tc.ErrorIsNil)
+
+	stack := s.controllerStackerGetter()
+	attempts := 0
+	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+		attempts++
+		return &hostExec{}, nil
+	})
+
+	err := stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName())
+	c.Assert(err, tc.ErrorMatches, "recovery archive checksum does not match the archive assertion: exit status 1")
+	attempts = 0
+	done := make(chan error, 1)
+	go func() {
+		done <- stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName())
+	}()
+	// The first attempt has rejected the bytes and is waiting to retry.
+	c.Assert(s.clock.WaitAdvance(0, coretesting.LongWait, 1), tc.ErrorIsNil)
+	installed := filepath.Join(s.pcfg.DataDir, internalrecovery.ArchiveFile)
+	entries, err := os.ReadDir(filepath.Dir(installed))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(entries, tc.HasLen, 0)
+	c.Assert(os.WriteFile(source, payload, 0600), tc.ErrorIsNil)
+	s.clock.Advance(time.Second)
+
+	c.Assert(<-done, tc.ErrorIsNil)
+	c.Check(attempts, tc.Equals, 2)
+	got, err := os.ReadFile(installed)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, payload)
+}
+
+func (s *bootstrapSuite) TestUploadRecoveryArchiveSkipsEmptyPath(c *tc.C) {
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	stack := s.controllerStackerGetter()
+	called := false
+	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+		called = true
+		return &localControllerCharmExec{}, nil
+	})
+
+	c.Assert(stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName()), tc.ErrorIsNil)
+	c.Assert(stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName()), tc.ErrorIsNil)
+	c.Check(called, tc.IsFalse)
+}
+
+func (s *bootstrapSuite) TestUploadRecoveryArchiveFailurePaths(c *tc.C) {
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	s.setRecoveryArchive(c, []byte("candidate archive"))
+	s.pcfg.DataDir = c.MkDir()
+	stack := s.controllerStackerGetter()
+
+	attempts := 0
+	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+		attempts++
+		return nil, errors.NotValidf("empty kubernetes rest config")
+	})
+	err := stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName())
+	c.Assert(err, tc.ErrorIs, errors.NotValid)
+	c.Check(attempts, tc.Equals, 1)
+
+	installed := filepath.Join(s.pcfg.DataDir, internalrecovery.ArchiveFile)
+	dir := filepath.Dir(installed)
+	c.Assert(os.MkdirAll(dir, 0700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(installed, []byte("previous archive"), 0600), tc.ErrorIsNil)
+	for _, command := range []string{"mkdir", "mktemp", "cat", "sha256sum", "mv"} {
+		binDir := c.MkDir()
+		// When cat fails, some of the stream has already reached the file.
+		script := "#!/bin/sh\nprintf partial\necho '" + command + " failed' >&2\nexit 23\n"
+		c.Assert(os.WriteFile(filepath.Join(binDir, command), []byte(script), 0700), tc.ErrorIsNil)
+		stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+			return &hostExec{binDir: binDir}, nil
+		})
+		err := stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName())
+		c.Check(err, tc.ErrorMatches, command+" failed: exit status 23")
+		entries, err := os.ReadDir(dir)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(entries, tc.HasLen, 1, tc.Commentf("after %s failed", command))
+		got, err := os.ReadFile(installed)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(string(got), tc.Equals, "previous archive")
+	}
+
+	c.Assert(os.Remove(s.pcfg.Bootstrap.RecoveryArchivePath), tc.ErrorIsNil)
+	err = stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName())
+	c.Assert(err, tc.ErrorIs, errors.NotValid)
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
+}
+
+// TestUploadRecoveryArchiveInstallsPayload exercises the upload sequence
+// against a temporary data directory standing in for the pod filesystem:
+// real archive bytes are copied in, checksummed against the digest derived
+// from them, and installed with the partial upload cleaned up.
+func (s *bootstrapSuite) TestUploadRecoveryArchiveInstallsPayload(c *tc.C) {
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	s.pcfg.DataDir = filepath.Join(c.MkDir(), "pod's data")
+	archive := make([]byte, 8192)
+	for i := range archive {
+		archive[i] = byte(i)
+	}
+	s.setRecoveryArchive(c, archive)
+	// A bare, uppercase digest is also accepted by recovery preflight.
+	s.pcfg.Bootstrap.RecoveryArchiveSHA256 = strings.ToUpper(strings.TrimPrefix(s.pcfg.Bootstrap.RecoveryArchiveSHA256, "sha256-"))
+	plain := s.pcfg.Bootstrap.RecoveryArchivePath
+	dir := filepath.Dir(plain)
+	link := filepath.Join(dir, "latest.tar.gz")
+	c.Assert(os.Symlink(filepath.Base(plain), link), tc.ErrorIsNil)
+	brackets := filepath.Join(dir, "backup[1].tar.gz")
+	c.Assert(os.WriteFile(brackets, archive, 0644), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(filepath.Join(dir, "backup1.tar.gz"), []byte("other archive"), 0644), tc.ErrorIsNil)
+
+	stack := s.controllerStackerGetter()
+	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+		return &hostExec{}, nil
+	})
+
+	installed := filepath.Join(s.pcfg.DataDir, internalrecovery.ArchiveFile)
+	for _, source := range []string{plain, link, brackets} {
+		c.Logf("uploading %s", source)
+		s.pcfg.Bootstrap.RecoveryArchivePath = source
+		c.Assert(stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName()), tc.ErrorIsNil)
+		got, err := os.ReadFile(installed)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(got, tc.DeepEquals, archive)
+		info, err := os.Stat(installed)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(info.Mode().Perm(), tc.Equals, os.FileMode(0600))
+		c.Assert(os.Remove(installed), tc.ErrorIsNil)
+		entries, err := os.ReadDir(filepath.Dir(installed))
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(entries, tc.HasLen, 0)
+	}
+}
+
+func (s *bootstrapSuite) setRecoveryArchive(c *tc.C, payload []byte) {
+	source := filepath.Join(c.MkDir(), "backup.tar.gz")
+	c.Assert(os.WriteFile(source, payload, 0644), tc.ErrorIsNil)
+	sum := sha256.Sum256(payload)
+	s.pcfg.Bootstrap.RecoveryArchivePath = source
+	s.pcfg.Bootstrap.RecoveryArchiveSHA256 = "sha256-" + hex.EncodeToString(sum[:])
+}
+
+func (s *bootstrapSuite) TestEnsureControllerConfigmapAgentConfRecoveryParams(c *tc.C) {
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	// Fresh bootstrap omits the recovery-params key.
+	stack := s.controllerStackerGetter()
+	c.Assert(stack.EnsureControllerConfigmapAgentConf(c.Context()), tc.ErrorIsNil)
+	cm, err := s.mockConfigMaps.Get(c.Context(), "juju-controller-test-configmap", v1.GetOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+	_, hasRecovery := cm.Data["recovery-params"]
+	c.Check(hasRecovery, tc.IsFalse)
+
+	// Recovery mode marshals slim recovery-params without embedding
+	// StateInitializationParams (which carries live credentials and SSH host
+	// keys), leaving Node to bootstrap-params on api-server's read-only mount.
+	const digest = "a93ed2e75c922864dddbce6857353e4394ec60fd50c6a0cb1f2f131f0a10f449"
+	cred := cloud.NewCredential(cloud.OAuth2AuthType, map[string]string{
+		"Token": "live-cloud-secret-token",
+	})
+	s.pcfg.Bootstrap.RecoveryMode = true
+	s.pcfg.Bootstrap.RecoveryArchivePath = "/tmp/backup.tar.gz"
+	s.pcfg.Bootstrap.RecoveryArchiveSHA256 = "sha256-" + digest
+	s.pcfg.Bootstrap.StateInitializationParams.AgentVersion = s.pcfg.JujuVersion
+	s.pcfg.Bootstrap.StateInitializationParams.ControllerCloudCredential = &cred
+	s.pcfg.Bootstrap.StateInitializationParams.SSHServerHostKey = "live-ssh-host-key"
+	recoveryStack := s.controllerStackerGetter()
+	s.pcfg.Bootstrap.StateInitializationParams.ControllerCloudRegion = "finalised-region"
+
+	c.Assert(recoveryStack.EnsureControllerConfigmapBootstrapParams(c.Context()), tc.ErrorIsNil)
+	c.Assert(recoveryStack.EnsureControllerConfigmapAgentConf(c.Context()), tc.ErrorIsNil)
+	cm, err = s.mockConfigMaps.Get(c.Context(), "juju-controller-test-configmap", v1.GetOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+	rawParams, hasRecovery := cm.Data["recovery-params"]
+	c.Assert(hasRecovery, tc.IsTrue)
+	c.Check(rawParams, tc.Not(tc.Contains), "node-config")
+	c.Check(rawParams, tc.Not(tc.Contains), "live-cloud-secret-token")
+	c.Check(rawParams, tc.Not(tc.Contains), "live-ssh-host-key")
+
+	rawBootstrapParams, hasBootstrap := cm.Data[cloudconfig.FileNameBootstrapParams]
+	c.Assert(hasBootstrap, tc.IsTrue)
+
+	paramsDir := c.MkDir()
+	paramsPath := filepath.Join(paramsDir, internalrecovery.ParamsFile)
+	c.Assert(os.MkdirAll(filepath.Dir(paramsPath), 0o700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(paramsPath, []byte(rawParams), 0o600), tc.ErrorIsNil)
+	c.Assert(
+		os.WriteFile(filepath.Join(paramsDir, cloudconfig.FileNameBootstrapParams), []byte(rawBootstrapParams), 0o600),
+		tc.ErrorIsNil,
+	)
+	readBack, err := internalrecovery.ReadParams(paramsDir)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(readBack.ArchivePath, tc.Equals, "/var/lib/juju/recovery/archive.tar.gz")
+	c.Check(readBack.SHA256, tc.Equals, "sha256-"+digest)
+	c.Check(readBack.AgentVersion, tc.Equals, s.pcfg.JujuVersion)
+	c.Check(readBack.MachineName, tc.Equals, "0")
+	c.Check(readBack.Node.RecoveryMode, tc.IsTrue)
+	c.Check(readBack.Node.ControllerCloudRegion, tc.Equals, "finalised-region")
+	c.Assert(readBack.Node.ControllerCloudCredential, tc.NotNil)
+	c.Check(readBack.Node.ControllerCloudCredential.Attributes()["Token"], tc.Equals, "live-cloud-secret-token")
+	// Incomplete recovery inputs fail validation rather than writing invalid
+	// recovery parameters to the ConfigMap.
+	for _, tcInvalid := range []struct {
+		name   string
+		mutate func(*podcfg.ControllerPodConfig)
+		match  string
+	}{{
+		name:   "missing archive path",
+		mutate: func(p *podcfg.ControllerPodConfig) { p.Bootstrap.RecoveryArchivePath = "" },
+		match:  "recovery mode without recovery archive path not valid",
+	}, {
+		name:   "missing archive checksum",
+		mutate: func(p *podcfg.ControllerPodConfig) { p.Bootstrap.RecoveryArchiveSHA256 = "" },
+		match:  "recovery mode without recovery archive checksum not valid",
+	}, {
+		name:   "missing agent version",
+		mutate: func(p *podcfg.ControllerPodConfig) { p.Bootstrap.AgentVersion = semversion.Zero },
+		match:  "recovery mode without agent version not valid",
+	}} {
+		c.Logf("case: %s", tcInvalid.name)
+		savedPath := s.pcfg.Bootstrap.RecoveryArchivePath
+		savedSHA := s.pcfg.Bootstrap.RecoveryArchiveSHA256
+		savedVer := s.pcfg.Bootstrap.AgentVersion
+		tcInvalid.mutate(s.pcfg)
+		err := recoveryStack.EnsureControllerConfigmapAgentConf(c.Context())
+		c.Check(err, tc.ErrorIs, errors.NotValid)
+		c.Check(err, tc.ErrorMatches, tcInvalid.match)
+		s.pcfg.Bootstrap.RecoveryArchivePath = savedPath
+		s.pcfg.Bootstrap.RecoveryArchiveSHA256 = savedSHA
+		s.pcfg.Bootstrap.AgentVersion = savedVer
+	}
+}
+
+func (s *bootstrapSuite) TestCreateControllerStatefulsetRecoveryUpload(c *tc.C) {
+	execClient := &localControllerCharmExec{}
+	err := s.runCreateControllerStatefulsetRecovery(c, func() (k8sexec.Executor, error) {
+		return execClient, nil
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(execClient.execCommands, tc.HasLen, 1)
+	c.Check(execClient.execPod, tc.Equals, s.pcfg.GetPodName())
+	c.Check(execClient.execContainer, tc.Equals, "api-server")
+}
+
+func (s *bootstrapSuite) TestCreateControllerStatefulsetRecoveryUploadError(c *tc.C) {
+	err := s.runCreateControllerStatefulsetRecovery(c, func() (k8sexec.Executor, error) {
+		return nil, errors.NotValidf("empty kubernetes rest config")
+	})
+	c.Assert(err, tc.ErrorIs, errors.NotValid)
+	c.Check(err, tc.ErrorMatches, "uploading recovery archive: empty kubernetes rest config not valid")
+}
+
+func (s *bootstrapSuite) runCreateControllerStatefulsetRecovery(
+	c *tc.C,
+	execFactory func() (k8sexec.Executor, error),
+) error {
+	podWatcher, podFirer := k8swatchertest.NewKubernetesTestWatcher()
+	eventWatcher, _ := k8swatchertest.NewKubernetesTestWatcher()
+	<-podWatcher.Changes()
+	<-eventWatcher.Changes()
+	watchers := []k8swatcher.KubernetesNotifyWatcher{podWatcher, eventWatcher}
+	watchCallCount := 0
+	s.k8sWatcherFn = func(_ cache.SharedIndexInformer, _ string, _ jujuclock.Clock) (k8swatcher.KubernetesNotifyWatcher, error) {
+		if watchCallCount >= len(watchers) {
+			return nil, errors.NotFoundf("no watcher available for index %d", watchCallCount)
+		}
+		w := watchers[watchCallCount]
+		watchCallCount++
+		return w, nil
+	}
+
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	s.pcfg.Bootstrap.Timeout = 10 * time.Minute
+	s.pcfg.Bootstrap.RecoveryMode = true
+	s.setRecoveryArchive(c, []byte("recovery archive"))
+	s.pcfg.Bootstrap.StateInitializationParams.AgentVersion = s.pcfg.JujuVersion
+
+	_, err := s.mockStorageClass.Create(c.Context(), &k8sstorage.StorageClass{
+		ObjectMeta: v1.ObjectMeta{Name: "some-storage"},
+	}, v1.CreateOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+
+	statefulsetWatcher, err := s.mockStatefulSets.Watch(c.Context(), v1.ListOptions{
+		LabelSelector: "app.kubernetes.io/name=juju-controller-test",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	defer statefulsetWatcher.Stop()
+
+	stack := s.controllerStackerGetter()
+	stack.SetControllerExecClientFactory(execFactory)
+
+	done := make(chan struct{})
+	podCreated := make(chan error, 1)
+	go func() {
+		defer close(podCreated)
+		select {
+		case <-done:
+			return
+		case <-c.Context().Done():
+			return
+		case <-statefulsetWatcher.ResultChan():
+			podName := s.pcfg.GetPodName()
+			_, err := s.mockPods.Create(c.Context(), &core.Pod{
+				ObjectMeta: v1.ObjectMeta{Name: podName},
+				Status:     core.PodStatus{Phase: core.PodRunning},
+			}, v1.CreateOptions{})
+			podCreated <- err
+			if err == nil {
+				podFirer()
+			}
+		}
+	}()
+
+	err = stack.CreateControllerStatefulset(c.Context())
+	close(done)
+	if createErr, ok := <-podCreated; ok {
+		c.Assert(createErr, tc.ErrorIsNil)
+	}
+	return err
 }
 
 func (s *bootstrapSuite) TestBootstrap(c *tc.C) {
@@ -1309,6 +1942,12 @@ if [ "${controller_id}" = "0" ]; then
         cp "/var/lib/juju-controller-bootstrap/controller-agent.conf" "${controller_template}"
         chmod 600 "${controller_template}"
     fi
+    recovery_params="/var/lib/juju/recovery/params"
+    if [ -e "/var/lib/juju-controller-bootstrap/recovery-params" ] && [ ! -e "${controller_dir}/agent.conf" ]; then
+        mkdir -p "/var/lib/juju/recovery"
+        install -m 600 "/var/lib/juju-controller-bootstrap/recovery-params" "${recovery_params}.tmp"
+        mv -f "${recovery_params}.tmp" "${recovery_params}"
+    fi
 fi
 seed_nonce="/var/lib/juju-controller-bootstrap/controller-nonce-${controller_id}"
 if [ -e "${seed_nonce}" ]; then
@@ -1656,6 +2295,25 @@ func (s *bootstrapSuite) TestBootstrapFailedTimeout(c *tc.C) {
 	case <-time.After(coretesting.LongWait):
 		c.Fatalf("timed out waiting for deploy return")
 	}
+}
+
+// hostExec runs the same shell commands as the pod exec client, with the
+// test's temporary data directory standing in for the pod's filesystem.
+type hostExec struct {
+	k8sexec.Executor
+	binDir string
+}
+
+func (e *hostExec) Exec(ctx context.Context, params k8sexec.ExecParams, _ <-chan struct{}) error {
+	searchPath := "/usr/bin:/bin"
+	if e.binDir != "" {
+		searchPath = e.binDir + ":" + searchPath
+	}
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", strings.Join(params.Commands, " "))
+	cmd.Env = append(cmd.Environ(), "PATH="+searchPath)
+	cmd.Env = append(cmd.Env, params.Env...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = params.Stdin, params.Stdout, params.Stderr
+	return cmd.Run()
 }
 
 type localControllerCharmExec struct {

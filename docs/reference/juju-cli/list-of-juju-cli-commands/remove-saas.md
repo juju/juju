@@ -14,9 +14,9 @@ juju remove-saas [options] <saas-application-name> [<saas-application-name>...]
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
-| `--force` | false | Completely remove a SAAS and all its dependencies |
+| `--force` | false | Force the removal of the SAAS applications' relations |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
-| `--no-wait` | false | Rush through SAAS removal without waiting for each individual step to complete |
+| `--no-wait` | false | Has no effect; accepted for compatibility, requires --force |
 
 ## Examples
 
@@ -29,3 +29,11 @@ juju remove-saas [options] <saas-application-name> [<saas-application-name>...]
 Removing a consumed (SAAS) application will terminate any relations that
 application has, potentially leaving any related local applications
 in a non-functional state.
+
+Give each SAAS application's local name from the SAAS section of
+`juju status`. Any name that does not match a SAAS application in the
+model is skipped without an error.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/saas-application/

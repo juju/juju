@@ -339,6 +339,7 @@ func (s *modelSchemaSuite) TestModelTables(c *tc.C) {
 		"secret_permission",
 		"secret_role",
 		"secret_reservation",
+		"secret_backend_issued_token",
 		"secret_grant_subject_type",
 		"secret_grant_scope_type",
 
@@ -745,6 +746,7 @@ func (s *modelSchemaSuite) TestModelTriggers(c *tc.C) {
 		"trg_log_custom_machine_uuid_lifecycle_with_dependants_machine_parent_delete",
 		"trg_log_custom_machine_uuid_lifecycle_with_dependants_machine_parent_update",
 
+		"trg_log_custom_secret_backend_issued_token_insert",
 		"trg_log_custom_secret_revision_delete",
 
 		"trg_log_custom_storage_attachment_unit_uuid_lifecycle_delete",

@@ -8,6 +8,7 @@ import (
 	"context"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/juju/juju/controller"
 	corebackups "github.com/juju/juju/core/backups"
@@ -160,6 +161,25 @@ func buildArchiveInfo(ctx context.Context, logger corelogger.Logger, meta *coreb
 		if _, ok := info.ControllerConfig[controller.SSHServerPort]; !ok {
 			info.ControllerConfig[controller.SSHServerPort] = strconv.FormatInt(
 				payload.ControllerSSHServerPort[0].Port, 10)
+		}
+	}
+	// The table is a singleton on Kubernetes controllers (with empty fields
+	// when bootstrapped with the cloud default) and absent from machine
+	// controllers and older archives.
+	if len(payload.ControllerK8sService) > 0 {
+		serviceRow := payload.ControllerK8sService[0]
+		// The service row must name this controller, mirroring the
+		// controller row check above: a divergent row means the
+		// archive is internally inconsistent.
+		if serviceRow.ControllerUUID != "" && serviceRow.ControllerUUID != info.ControllerUUID {
+			return nil, errors.Errorf(
+				"controller uuid mismatch: metadata records %q, controller k8s service row records %q",
+				info.ControllerUUID, serviceRow.ControllerUUID)
+		}
+		info.ControllerServiceType = serviceRow.ServiceType
+		info.ControllerExternalName = serviceRow.ExternalName
+		if serviceRow.ExternalIps != "" {
+			info.ControllerExternalIPs = strings.Split(serviceRow.ExternalIps, ",")
 		}
 	}
 
