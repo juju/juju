@@ -126,7 +126,7 @@ def on_config_changed(event):
 		},
 	})
 	c.Assert(err, tc.ErrorIsNil)
-	statusCollector := scriptlet.IntentCollector[*scriptlet.StatusCollector](collectors)
+	statusCollector := collectors.Get[scriptlet.StatusCollector]()
 	c.Check(statusCollector.Set, tc.IsTrue)
 	c.Check(statusCollector.Status, tc.Equals, "active")
 	c.Check(statusCollector.Message, tc.Equals, "updated")
@@ -167,11 +167,11 @@ def on_update_status(event):
 
 	// The status set while handling the first event reaches its own
 	// collectors, and the second event's collectors start from zero.
-	firstCollector := scriptlet.IntentCollector[*scriptlet.StatusCollector](first)
+	firstCollector := first.Get[scriptlet.StatusCollector]()
 	c.Check(firstCollector.Set, tc.IsTrue)
 	c.Check(firstCollector.Status, tc.Equals, "active")
 	c.Check(firstCollector.Message, tc.Equals, "updated")
-	secondCollector := scriptlet.IntentCollector[*scriptlet.StatusCollector](second)
+	secondCollector := second.Get[scriptlet.StatusCollector]()
 	c.Check(secondCollector.Set, tc.IsFalse)
 	c.Check(secondCollector.Status, tc.Equals, "")
 	c.Check(secondCollector.Message, tc.Equals, "")

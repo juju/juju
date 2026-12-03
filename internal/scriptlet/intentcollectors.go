@@ -28,25 +28,24 @@ func (ic *IntentCollectors) add(collector any) {
 	ic.collectorByType[key] = collector
 }
 
-// IntentCollector returns the collector for T from the given collectors.
-// It panics if none is registered.
-func IntentCollector[T any](collectors *IntentCollectors) T {
-	intentCollector, ok := collectors.collectorByType[reflect.TypeFor[T]()]
+// Get returns the collector registered for T. It panics if none
+// is registered.
+func (ic *IntentCollectors) Get[T any]() *T {
+	typ := reflect.TypeFor[*T]()
+	ret, ok := ic.collectorByType[typ]
 	if !ok {
-		var zero T
-		panic(fmt.Sprintf("internal error: intent collector %T not registered", zero))
+		panic(fmt.Sprintf("internal error: intent collector %v not registered", typ))
 	}
-	return intentCollector.(T)
+	return ret.(*T)
 }
 
 // intentCollectorForThread returns the T collector of the given thread's
 // event state, or starform.ErrUnavailable without an observed event.
-func intentCollectorForThread[T any](thread *starlark.Thread) (T, error) {
+func intentCollectorForThread[T any](thread *starlark.Thread) (*T, error) {
 	event := starform.Event(thread)
 	collectors, ok := event.State.(*IntentCollectors)
 	if !ok || collectors == nil {
-		var zero T
-		return zero, starform.ErrUnavailable
+		return nil, starform.ErrUnavailable
 	}
-	return IntentCollector[T](collectors), nil
+	return collectors.Get[T](), nil
 }

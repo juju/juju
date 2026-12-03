@@ -461,7 +461,7 @@ func (s *applicationRunnerSuite) TestDispatchesEventsInOrderAndLogsIntents(c *tc
 	statuses := s.expectStatusSets()
 	registry := globalEnv()
 	fixture.executor.collectors = registry.IntentCollectors()
-	statusCollector := scriptlet.IntentCollector[*scriptlet.StatusCollector](fixture.executor.collectors)
+	statusCollector := fixture.executor.collectors.Get[scriptlet.StatusCollector]()
 	statusCollector.Set = true
 	statusCollector.Status = "active"
 	statusCollector.Message = "updated"
@@ -822,7 +822,7 @@ func (s *applicationRunnerSuite) TestSetStatusIntentFailureContinues(c *tc.C) {
 	fixture := s.expectRunningApplication(c)
 	registry := globalEnv()
 	fixture.executor.collectors = registry.IntentCollectors()
-	statusCollector := scriptlet.IntentCollector[*scriptlet.StatusCollector](fixture.executor.collectors)
+	statusCollector := fixture.executor.collectors.Get[scriptlet.StatusCollector]()
 	statusCollector.Set = true
 	statusCollector.Status = "invalid"
 	expectedErr := errors.New("status oh no")

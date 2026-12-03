@@ -265,10 +265,10 @@ func (r *applicationRunner) handleEvent(ctx context.Context, eventName string) e
 // applyIntents applies the given event's collected intents. It returns
 // the errors of any intents that failed to apply.
 func (r *applicationRunner) applyIntents(ctx context.Context, eventName string, collectors *scriptlet.IntentCollectors) error {
-	statusCollector := scriptlet.IntentCollector[*scriptlet.StatusCollector](collectors)
+	statusCollector := collectors.Get[scriptlet.StatusCollector]()
 	if statusCollector.Set {
 		r.config.Logger.Infof(
-			ctx, "unitless application %q event %q intent: set-status", r.config.ApplicationUUID, eventName)
+			ctx, "scriptlet application %q event %q intent: set-status", r.config.ApplicationUUID, eventName)
 		if err := r.setStatus(ctx, corestatus.Status(statusCollector.Status), statusCollector.Message); err != nil {
 			return internalerrors.Errorf("applying set-status intent: %w", err)
 		}
