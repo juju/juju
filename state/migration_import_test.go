@@ -1482,6 +1482,134 @@ func (s *MigrationImportSuite) TestRemoteEntities(c *gc.C) {
 	c.Assert(token, gc.Equals, "ccc-ddd-zzz")
 }
 
+// addRemoteEntitiesOfferFixture creates an application with an offer on
+// the source model, for scenarios that import remote entities against it.
+func (s *MigrationImportSuite) addRemoteEntitiesOfferFixture(c *gc.C) (*state.Application, *crossmodel.ApplicationOffer) {
+	_ = s.Factory.MakeUser(c, &factory.UserParams{Name: "admin"})
+	application := s.AddTestingApplication(c, "mysql", s.AddTestingCharm(c, "mysql"))
+
+	stOffers := state.NewApplicationOffers(s.State)
+	stOffer, err := stOffers.AddOffer(
+		crossmodel.AddApplicationOfferArgs{
+			OfferName:              "my-offer",
+			Owner:                  "admin",
+			ApplicationDescription: "my app",
+			ApplicationName:        application.Name(),
+			Endpoints:              map[string]string{"server": "server"},
+		},
+	)
+	c.Assert(err, jc.ErrorIsNil)
+	return application, stOffer
+}
+
+// importRemoteEntitiesOfferModel imports the source model, removing the
+// offer's access doc first: it's keyed on the offer uuid rather than a
+// model uuid, so otherwise it collides with the imported offer's own.
+// This is purely a test-harness artifact of importing into the same
+// database that holds the source model; a real `juju migrate` targets a
+// fresh controller database, so production migrations are unaffected.
+func (s *MigrationImportSuite) importRemoteEntitiesOfferModel(c *gc.C, offerUUID string) *state.State {
+	return s.importModel(c, s.State, func(map[string]interface{}) {
+		err := s.State.RemoveOfferAccess(
+			names.NewApplicationOfferTag(offerUUID),
+			names.NewUserTag("admin"),
+		)
+		c.Assert(err, jc.ErrorIsNil)
+	})
+}
+
+// TestRemoteEntitiesLegacyOfferShapeThroughImporter exercises the real
+// migration_import.go wiring (not a mocked RemoteEntitiesInput) for an
+// application whose source only has a legacy-shaped remote entity: the
+// offer's token recorded solely under the application's own tag, with no
+// distinct applicationoffer-tagged entity.
+func (s *MigrationImportSuite) TestRemoteEntitiesLegacyOfferShapeThroughImporter(c *gc.C) {
+	application, stOffer := s.addRemoteEntitiesOfferFixture(c)
+
+	srcRemoteEntities := s.State.RemoteEntities()
+	err := srcRemoteEntities.ImportRemoteEntity(application.Tag(), "legacy-offer-token")
+	c.Assert(err, jc.ErrorIsNil)
+
+	newSt := s.importRemoteEntitiesOfferModel(c, stOffer.OfferUUID)
+	defer func() { _ = newSt.Close() }()
+
+	newRemoteEntities := newSt.RemoteEntities()
+	token, err := newRemoteEntities.GetToken(names.NewApplicationOfferTag(stOffer.OfferUUID))
+	c.Assert(err, jc.ErrorIsNil)
+	c.Assert(token, gc.Equals, "legacy-offer-token")
+}
+
+// TestRemoteEntitiesDistinctApplicationAndOfferEntitiesSurviveImport
+// imports a source with both a distinct application-tagged entity and a
+// distinct applicationoffer-tagged entity for the same offer, carrying
+// different tokens, and checks both survive the import with their own
+// tokens intact.
+func (s *MigrationImportSuite) TestRemoteEntitiesDistinctApplicationAndOfferEntitiesSurviveImport(c *gc.C) {
+	application, stOffer := s.addRemoteEntitiesOfferFixture(c)
+
+	srcRemoteEntities := s.State.RemoteEntities()
+	err := srcRemoteEntities.ImportRemoteEntity(application.Tag(), "app-token")
+	c.Assert(err, jc.ErrorIsNil)
+	err = srcRemoteEntities.ImportRemoteEntity(names.NewApplicationOfferTag(stOffer.OfferUUID), "offer-token")
+	c.Assert(err, jc.ErrorIsNil)
+
+	newSt := s.importRemoteEntitiesOfferModel(c, stOffer.OfferUUID)
+	defer func() { _ = newSt.Close() }()
+
+	newRemoteEntities := newSt.RemoteEntities()
+	appToken, err := newRemoteEntities.GetToken(application.Tag())
+	c.Assert(err, jc.ErrorIsNil)
+	c.Assert(appToken, gc.Equals, "app-token")
+
+	offerToken, err := newRemoteEntities.GetToken(names.NewApplicationOfferTag(stOffer.OfferUUID))
+	c.Assert(err, jc.ErrorIsNil)
+	c.Assert(offerToken, gc.Equals, "offer-token")
+}
+
+// TestRemoteEntitiesConsumingApplicationKeepsOwnIDThroughImporter exercises
+// the consumingApplications fallback through the real import wiring: an
+// application that both has an offer (with no distinct offer remote entity)
+// and consumes a live relation from a non-consumer-proxy remote application
+// keeps its own remote-entity id and token on import rather than having it
+// rewritten to the offer tag.
+func (s *MigrationImportSuite) TestRemoteEntitiesConsumingApplicationKeepsOwnIDThroughImporter(c *gc.C) {
+	application, stOffer := s.addRemoteEntitiesOfferFixture(c)
+
+	remoteApp, err := s.State.AddRemoteApplication(state.AddRemoteApplicationParams{
+		Name:        "remote-metrics",
+		SourceModel: names.NewModelTag("source-model"),
+		Endpoints: []charm.Relation{{
+			Interface: "metrics",
+			Limit:     1,
+			Name:      "metrics",
+			Role:      charm.RoleProvider,
+			Scope:     charm.ScopeGlobal,
+		}},
+	})
+	c.Assert(err, jc.ErrorIsNil)
+	remoteEP, err := remoteApp.Endpoint("metrics")
+	c.Assert(err, jc.ErrorIsNil)
+	localEP, err := application.Endpoint("metrics-client")
+	c.Assert(err, jc.ErrorIsNil)
+	_, err = s.State.AddRelation(remoteEP, localEP)
+	c.Assert(err, jc.ErrorIsNil)
+
+	srcRemoteEntities := s.State.RemoteEntities()
+	err = srcRemoteEntities.ImportRemoteEntity(application.Tag(), "consumption-token")
+	c.Assert(err, jc.ErrorIsNil)
+
+	newSt := s.importRemoteEntitiesOfferModel(c, stOffer.OfferUUID)
+	defer func() { _ = newSt.Close() }()
+
+	newRemoteEntities := newSt.RemoteEntities()
+	token, err := newRemoteEntities.GetToken(application.Tag())
+	c.Assert(err, jc.ErrorIsNil)
+	c.Check(token, gc.Equals, "consumption-token")
+
+	_, err = newRemoteEntities.GetToken(names.NewApplicationOfferTag(stOffer.OfferUUID))
+	c.Check(err, jc.ErrorIs, errors.NotFound)
+}
+
 func (s *MigrationImportSuite) TestRelationNetworks(c *gc.C) {
 	wordpress := s.AddTestingApplication(c, "wordpress", s.AddTestingCharm(c, "wordpress"))
 	wordpressEP, err := wordpress.Endpoint("db")

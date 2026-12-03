@@ -13,6 +13,10 @@
 # an offering model while a cross-model relation is still live: the offer
 # connection must survive the migration and the relation must
 # re-establish data flow from the new controller.
+#
+# A third scenario, run_offer_migrate_app_offers_and_consumes, migrates a
+# model containing a single application that both offers one of its
+# endpoints to a remote consumer and consumes a remote offer itself.
 run_offer_consume_migrate() {
 	# Echo out to ensure nice output to the test suite.
 	echo
@@ -131,6 +135,35 @@ run_offer_consume_migrate() {
 	destroy_model "model-offer-2"
 }
 
+# migrate_with_retry retries "juju migrate <model> <target>" until it
+# succeeds: migration prechecks can transiently fail with a unit "hasn't
+# joined relation" error until the offering unit has fully joined the
+# relation scope (see the same workaround in model/migration.sh). A
+# precheck failure has no side effects, so poll the migrate command
+# itself rather than sleeping for a fixed time.
+migrate_with_retry() {
+	local model=$1
+	local target=$2
+	local migrate_ok=false
+	local attempt=0
+	local migrate_out
+
+	until [ "${migrate_ok}" = "true" ]; do
+		attempt=$((attempt + 1))
+		if migrate_out=$(juju migrate "${model}" "${target}" 2>&1); then
+			migrate_ok=true
+			continue
+		fi
+		if [ "${attempt}" -ge 30 ] || ! echo "${migrate_out}" | grep -q "hasn't joined relation"; then
+			echo "$(red 'migrate failed')"
+			echo "${migrate_out}" | sed 's/^/    | /'
+			exit 1
+		fi
+		echo "[+] (attempt ${attempt}) waiting for migration prechecks to pass"
+		sleep 5
+	done
+}
+
 # Migrating an offering model with a live cross-model relation:
 #  1. A consumer relates to an offer, and the relation is verified
 #     functional (the offered token reaches the consuming unit).
@@ -175,30 +208,9 @@ run_offer_migrate_active_relation() {
 	wait_for "foo-token" "$(workload_status "dummy-sink" 0).message"
 
 	echo "Migrate the offering model while the relation is live"
-	# The source migration prechecks fail with a unit "hasn't joined
-	# relation" error until the offering unit has fully joined the
-	# relation scope (see the same workaround in model/migration.sh).
-	# A precheck failure has no side effects, so poll the migrate
-	# command itself rather than sleeping for a fixed time.
 	juju switch "${BOOTSTRAPPED_JUJU_CTRL_NAME}:model-offer-live"
 	wait_for "1" '.offers["live-offer"].active-connected-count' 180
-
-	migrate_ok=false
-	attempt=0
-	until [ "${migrate_ok}" = "true" ]; do
-		attempt=$((attempt + 1))
-		if migrate_out=$(juju migrate "model-offer-live" "cmr-live-migrate" 2>&1); then
-			migrate_ok=true
-			continue
-		fi
-		if [ "${attempt}" -ge 30 ]; then
-			echo "$(red 'migrate failed')"
-			echo "${migrate_out}" | sed 's/^/    | /'
-			exit 1
-		fi
-		echo "[+] (attempt ${attempt}) waiting for the offering unit to join the relation before migrating"
-		sleep 5
-	done
+	migrate_with_retry "model-offer-live" "cmr-live-migrate"
 
 	# Wait for the model to appear on the target controller.
 	echo "Wait for the model to appear on the target controller"
@@ -249,6 +261,108 @@ run_offer_migrate_active_relation() {
 	destroy_model "model-offer-live"
 }
 
+# Migrating a model containing a single application that both offers one
+# of its endpoints to a remote consumer and consumes a remote offer
+# itself:
+#  1. The dual-role application consumes an upstream offer.
+#  2. A separate consumer on another controller consumes the dual-role
+#     application's own offer.
+run_offer_migrate_app_offers_and_consumes() {
+	# Echo out to ensure nice output to the test suite.
+	echo
+
+	# The following ensures that a bootstrap juju exists.
+	file="${TEST_DIR}/test-offer-migrate-app-offers-and-consumes.log"
+	ensure "model-upstream" "${file}"
+
+	echo "Bootstrap consumer and migration target controllers"
+	bootstrap_alt_controller "cmr-dual-consume"
+	bootstrap_alt_controller "cmr-dual-migrate"
+
+	echo "Deploy the upstream offer that the dual-role app will consume"
+	juju switch "${BOOTSTRAPPED_JUJU_CTRL_NAME}"
+	juju deploy juju-qa-dummy-sink --series jammy
+	juju offer dummy-sink:source upstream-offer
+	wait_for "dummy-sink" "$(idle_condition "dummy-sink")"
+
+	echo "Deploy the dual-role app: it offers dummy-offer and consumes upstream-offer"
+	add_model "model-dual-role"
+	juju deploy juju-qa-dummy-source --series jammy
+	juju offer dummy-source:sink dummy-offer
+	wait_for "dummy-source" "$(idle_condition "dummy-source")"
+
+	juju consume "${BOOTSTRAPPED_JUJU_CTRL_NAME}:admin/model-upstream.upstream-offer"
+	juju relate dummy-source upstream-offer
+	wait_for "upstream-offer" '.applications["dummy-source"] | .relations.sink[0]'
+
+	echo "Deploy a consumer for dummy-offer on a separate controller"
+	juju switch "cmr-dual-consume"
+	add_model "model-consume-dual"
+	juju deploy juju-qa-dummy-sink --series jammy
+	wait_for "dummy-sink" "$(idle_condition "dummy-sink")"
+
+	juju consume "${BOOTSTRAPPED_JUJU_CTRL_NAME}:admin/model-dual-role.dummy-offer"
+	juju relate dummy-sink dummy-offer
+	wait_for "dummy-offer" '.applications["dummy-sink"] | .relations.source[0]'
+
+	echo "Migrate the dual-role model to the new controller"
+	juju switch "${BOOTSTRAPPED_JUJU_CTRL_NAME}:model-dual-role"
+	wait_for "1" '.offers["dummy-offer"].active-connected-count' 180
+	migrate_with_retry "model-dual-role" "cmr-dual-migrate"
+
+	echo "Wait for the model to appear on the target controller"
+	attempt=0
+	until [ "$(juju models --controller cmr-dual-migrate --format=json 2>/dev/null | yq -r '.models[] | .["short-name"]' | grep -E '^model-dual-role$')" ]; do
+		echo "[+] (attempt ${attempt}) waiting for migration of model-dual-role to cmr-dual-migrate"
+		juju models --controller cmr-dual-migrate 2>/dev/null | sed 's/^/    | /'
+		sleep 5
+		attempt=$((attempt + 1))
+		if [ "${attempt}" -ge 120 ]; then
+			echo "$(red 'timed out waiting for model-dual-role to migrate to cmr-dual-migrate')"
+			exit 1
+		fi
+	done
+
+	echo "Verify both cross-model relations survived the migration"
+	juju switch "cmr-dual-migrate:model-dual-role"
+	wait_for "1" '.offers["dummy-offer"].active-connected-count' 180
+	wait_for "dummy-source" "$(idle_condition "dummy-source")"
+
+	echo "Verify data still flows through both cross-model relations"
+	juju config dummy-source token=yeah-boi
+	juju switch "cmr-dual-consume:model-consume-dual"
+	wait_for "yeah-boi" "$(workload_status "dummy-sink" 0).message"
+
+	juju switch "${BOOTSTRAPPED_JUJU_CTRL_NAME}:model-upstream"
+	wait_for "yeah-boi" "$(workload_status "dummy-sink" 0).message"
+
+	echo "Clean up"
+	# Offers must be removed before controller destruction will work.
+	# See discussion under https://bugs.launchpad.net/juju/+bug/1830292.
+	juju switch "cmr-dual-consume:model-consume-dual"
+	juju remove-relation dummy-sink dummy-offer
+	juju remove-saas dummy-offer
+
+	juju switch "cmr-dual-migrate:model-dual-role"
+	wait_for null '.offers["dummy-offer"]."total-connected-count"'
+	juju remove-relation dummy-source upstream-offer
+	# Migration import does not create the external controller refcount doc
+	# on the target controller, so --force is needed to remove the migrated saas.
+	juju remove-saas upstream-offer --force
+	juju remove-offer "cmr-dual-migrate:admin/model-dual-role.dummy-offer" --force -y
+
+	juju switch "${BOOTSTRAPPED_JUJU_CTRL_NAME}:model-upstream"
+	wait_for null '.offers["upstream-offer"]."total-connected-count"'
+	juju remove-offer "${BOOTSTRAPPED_JUJU_CTRL_NAME}:admin/model-upstream.upstream-offer" --force -y
+
+	destroy_controller "cmr-dual-consume"
+	destroy_controller "cmr-dual-migrate"
+
+	juju switch "${BOOTSTRAPPED_JUJU_CTRL_NAME}"
+	destroy_model "model-upstream"
+	destroy_model "model-dual-role"
+}
+
 test_offer_consume_migrate() {
 	if [ "$(skip 'test_offer_consume_migrate')" ]; then
 		echo "==> TEST SKIPPED: offer consume migrate"
@@ -262,5 +376,6 @@ test_offer_consume_migrate() {
 
 		run "run_offer_consume_migrate"
 		run "run_offer_migrate_active_relation"
+		run "run_offer_migrate_app_offers_and_consumes"
 	)
 }
