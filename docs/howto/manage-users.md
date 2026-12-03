@@ -18,13 +18,13 @@ See also: {ref}`User <user>`
 See also: {ref}`Adding a local user <adding-a-local-user>`
 ```
 
-To invite a local user, sign in as a {ref}`controller superuser <user-access-controller-superuser>` on the controller where you want to create the account. Supply the controller name and the new username. You can optionally add a display name after the username:
+To invite a local user, sign in as a {ref}`controller superuser <user-access-controller-superuser>` on the controller where you want to create the account. Specify the controller and the new username. You can optionally add a display name after the username. For example, to invite `alex` to `team-controller`:
 
 ```text
-juju add-user -c <controller> <username>
+juju add-user -c team-controller alex
 ```
 
-Send the new user the complete `juju register` command printed by the CLI using a private channel. It contains their invitation to {ref}`activate the local user <activate-a-local-user>`. If they need an existing model, an administrator must separately {ref}`grant model access <change-a-users-model-access>`. If the CLI reports an error generating the invitation, {ref}`look up the username <view-details-about-a-user>` before adding it again: the controller may already have created it.
+Under `Please send this command to alex:`, the CLI prints a `juju register <invitation-token>` command. Send the actual command, with the token unchanged, to the new user privately so they can {ref}`activate their account <activate-a-local-user>`. If they need an existing model, an administrator must separately {ref}`grant model access <change-a-users-model-access>`. If the CLI reports an error generating the invitation, {ref}`look up the username <view-details-about-a-user>` before adding it again: the controller may already have created it.
 
 ```{ibnote}
 See more: {ref}`juju add-user <command-juju-add-user>`
@@ -367,7 +367,7 @@ To suspend a user's sign-in, sign in as a {ref}`controller superuser <user-acces
 juju disable-user -c <controller> <username>
 ```
 
-Disabling blocks new sign-ins, including with a login token that has not expired yet (tokens last 24 hours). It does not close connections the user already has open.
+If you need to stop an existing session, disabling the user is not enough: it does not close connections the user already has open.
 
 If the controller reports that `model(s) would be left without an admin user`, make that replacement grant on every affected model before retrying. As a controller superuser, you can {ref}`list disabled users <list-users-on-a-controller>` with `--all` or look up the user by name.
 
@@ -405,7 +405,7 @@ To remove a user permanently, sign in as a {ref}`controller superuser <user-acce
 2. Identify models using cloud credentials owned by the user. Find them with `juju models --all --format yaml` and look for `credential.owner`, or run `juju show-model <model>` for one model. Have the model administrators switch each model to a replacement with {ref}`juju set-credential <command-juju-set-credential>`. If a credential should also be retired from this controller, ask its owner to run {ref}`juju remove-credential <command-juju-remove-credential>` for the cloud and credential, specifying the controller with `-c`, while they can still sign in. Running that command from your own account targets your credential, not theirs.
 
 ```{warning}
-Removal clears the user's sign-in material, direct grants and registered SSH keys on this controller. Adding the same username later creates a new user; it won't restore the removed user's access.
+You cannot undo removal by adding the same username again. The new user does not inherit the removed user's access.
 ```
 
 To remove the verified account, specify the controller name and the username:

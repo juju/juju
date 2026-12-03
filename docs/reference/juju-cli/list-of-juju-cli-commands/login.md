@@ -42,12 +42,14 @@ controller.
 If the user is already logged in with valid credentials, `juju login`
 verifies that login.
 
-If `-u` (`--user`) is provided, `juju login` logs in as that local user; if
-a different account is already saved on this client for the controller, run
-`juju logout` first. Omit `--user` on a saved OpenID Connect controller.
-With `--no-prompt` on a local-user controller, pass `--user` if no saved
-password applies. When logging in to a public controller, `--trust` applies
-only with `--no-prompt`.
+- Sign in as a local user: use `--user` (`-u`) to name the user. To
+  switch users on the same controller, run `juju logout` first. On a
+  saved OpenID Connect controller, omit `--user`.
+- Sign in without prompts: use `--no-prompt`. For a local user, if Juju
+  can't use a saved password, pass `--user` and supply the password on
+  standard input.
+- Trust an unverified CA for a public controller: `--trust` applies
+  only with `--no-prompt`.
 
 For a local password login, the controller issues a macaroon valid for
 24 hours (OpenID Connect and external logins use identity-provider tokens
