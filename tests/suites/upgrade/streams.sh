@@ -16,22 +16,7 @@ run_simplestream_metadata_prior_stable() {
 
 	jujud_version=$(jujud_version)
 	previous_version=$(prior_stable_version "${jujud_version}")
-	major=$(echo "${previous_version}" | cut -d '.' -f 1)
-	minor=$(echo "${previous_version}" | cut -d '.' -f 2)
-
-	if snap info juju | grep -q "installed"; then
-		action="refresh"
-	else
-		action="install"
-	fi
-	for i in {1..3}; do
-		opts=""
-		if [ "${i}" -gt 1 ] && [ "${action}" == "refresh" ]; then
-			opts=" --amend"
-		fi
-		# shellcheck disable=SC2015
-		sudo snap "${action}" juju --classic --channel "${major}.${minor}/stable" "${opts}" 2>&1 && break || sleep 10
-	done
+	install_prior_stable_snap "${previous_version}"
 
 	exec_simplestream_metadata "prior" "/snap/bin/juju" "${jujud_version}" "${previous_version}"
 }
@@ -49,26 +34,7 @@ exec_simplestream_metadata() {
 	echo "===> Using jujud version ${version}"
 	echo "===> Testing against stable version ${stable_version}"
 
-	add_clean_func "remove_upgrade_tools"
-	add_clean_func "remove_upgrade_metadata"
-
-	add_upgrade_tools "${version}"
-	juju metadata generate-agent-binaries \
-		--clean \
-		--prevent-fallback \
-		-d "./tests/suites/upgrade/streams/"
-
-	start_server "./tests/suites/upgrade/streams/tools"
-
-	# Find a routable address to the server that isn't the loopback address.
-	# Unfortunately, you can't cleanly look at the addresses and select the
-	# right one.
-	addresses=$(hostname -I)
-	server_address=""
-	for address in $(echo "${addresses}" | tr ' ' '\n'); do
-		# shellcheck disable=SC2015
-		curl "http://${address}:8666" >/dev/null 2>&1 && server_address="${address}" && break || true
-	done
+	setup_upgrade_server "${version}"
 
 	name="test-upgrade-${test_name}-stream"
 
@@ -82,53 +48,25 @@ exec_simplestream_metadata() {
 		--show-log \
 		--agent-version="${stable_version}" \
 		--bootstrap-series="${BOOTSTRAP_SERIES}" \
-		--config agent-metadata-url="http://${server_address}:8666/" ${extra_opts:-} 2>&1 | OUTPUT "${file}"
+		--config agent-metadata-url="http://${UPGRADE_SERVER_ADDRESS}:8666/" ${extra_opts:-} 2>&1 | OUTPUT "${file}"
 	echo "${name}" >>"${TEST_DIR}/jujus"
 
 	juju add-model test-upgrade-"${test_name}"
 	juju deploy jameinel-ubuntu-lite
 	wait_for "ubuntu-lite" "$(idle_condition "ubuntu-lite")"
 
-	local CURRENT UPDATED
+	local CURRENT
 
 	CURRENT=$(juju machines -m controller --format=json | yq -r '.machines | .["0"] | .["juju-status"] | .version')
 	echo "==> Current juju version ${CURRENT}"
 
 	juju upgrade-controller --agent-version="${jujud_version}"
-
-	attempt=0
-	while true; do
-		UPDATED=$(timeout 30 juju machines -m controller --format=json | yq -r '.machines | .["0"] | .["juju-status"] | .version' || echo "${CURRENT}")
-		if [ "$CURRENT" != "$UPDATED" ]; then
-			break
-		fi
-		echo "[+] (attempt ${attempt}) polling machines"
-		timeout 30 juju status -m controller || true
-		sleep 10
-		attempt=$((attempt + 1))
-		if [ "$attempt" -eq 48 ]; then
-			echo "Upgrade controller timed out"
-			exit 1
-		fi
-	done
+	wait_for_agent_version_change "controller" "${CURRENT}" "Upgrade controller timed out"
 
 	sleep 10
 	juju switch test-upgrade-"${test_name}"
 	juju upgrade-model
-	while true; do
-		UPDATED=$(timeout 30 juju machines --format=json | yq -r '.machines | .["0"] | .["juju-status"] | .version' || echo "${CURRENT}")
-		if [ "$CURRENT" != "$UPDATED" ]; then
-			break
-		fi
-		echo "[+] (attempt ${attempt}) polling machines"
-		timeout 30 juju status -m test-upgrade-"${test_name}" || true
-		sleep 10
-		attempt=$((attempt + 1))
-		if [ "$attempt" -eq 48 ]; then
-			echo "Upgrade model timed out"
-			exit 1
-		fi
-	done
+	wait_for_agent_version_change "test-upgrade-${test_name}" "${CURRENT}" "Upgrade model timed out"
 
 	juju refresh ubuntu-lite
 

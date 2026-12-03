@@ -4,11 +4,14 @@
 package lxd
 
 import (
+	stdcontext "context"
 	"fmt"
 	"os"
+	"sync"
 
 	"github.com/canonical/lxd/shared/api"
 	lxdapi "github.com/canonical/lxd/shared/api"
+	"github.com/juju/collections/set"
 	"github.com/juju/errors"
 	"github.com/juju/names/v5"
 	"github.com/juju/testing"
@@ -20,6 +23,7 @@ import (
 	"github.com/juju/juju/cloud"
 	"github.com/juju/juju/container/lxd"
 	"github.com/juju/juju/core/instance"
+	environscloudspec "github.com/juju/juju/environs/cloudspec"
 	"github.com/juju/juju/environs/context"
 	"github.com/juju/juju/environs/context/mocks"
 )
@@ -90,12 +94,23 @@ func (s *upgradesSuite) TestDescription(c *gc.C) {
 	c.Assert(desc, gc.Equals, "Create and assign LXD profiles to instances.")
 }
 
-// TestRunCreateModelAndCharmProfiles runs a test case to create a model and charm profile.
-func (s *upgradesSuite) TestRunCreateModelAndCharmProfiles(c *gc.C) {
+func (s *upgradesSuite) TestRunCreateModelAndCharmProfilesPreserveExisting(c *gc.C) {
 	defer s.setupMocks(c).Finish()
 	env := s.newEnviron(c)
 	modelShortID := names.NewModelTag(env.uuid).ShortId()
 	oldModelProfileName := fmt.Sprintf("juju-%s", env.name)
+	oldModelProfile := &api.Profile{
+		Name:        oldModelProfileName,
+		Description: "custom model profile",
+		Config: map[string]string{
+			"boot.autostart":   "true",
+			"security.nesting": "true",
+			"user.custom":      "value",
+		},
+		Devices: map[string]map[string]string{
+			"eth1": {"type": "nic", "nictype": "bridged", "parent": "oambr0"},
+		},
+	}
 	oldMyCharmProfileName := fmt.Sprintf("juju-%s-mycharm-1", env.name)
 	oldMyCharmProfile := &api.Profile{
 		Name:        oldMyCharmProfileName,
@@ -108,12 +123,25 @@ func (s *upgradesSuite) TestRunCreateModelAndCharmProfiles(c *gc.C) {
 	newModelProfileName := fmt.Sprintf("juju-%s-%s", env.name, modelShortID)
 
 	gomock.InOrder(
-		s.server.EXPECT().HasProfile(env.profileName()).Return(false, nil),
-		// re-create the model profile
-		s.server.EXPECT().CreateProfileWithConfig(env.profileName(), map[string]string{
+		s.server.EXPECT().GetProfile(oldModelProfileName).Return(oldModelProfile, "", nil),
+		s.server.EXPECT().HasProfile(newModelProfileName).Return(false, nil),
+		s.server.EXPECT().CreateProfileWithConfig(newModelProfileName, map[string]string{
 			"boot.autostart":   "true",
 			"security.nesting": "true",
 		}).Return(nil),
+		s.server.EXPECT().GetProfile(newModelProfileName).Return(&api.Profile{
+			Name: newModelProfileName,
+			Config: map[string]string{
+				"boot.autostart":   "true",
+				"security.nesting": "true",
+			},
+		}, "etag-1", nil),
+		// Update the new model profile with the old profile's customizations.
+		s.server.EXPECT().UpdateProfile(newModelProfileName, lxdapi.ProfilePut{
+			Config:      oldModelProfile.Config,
+			Description: oldModelProfile.Description,
+			Devices:     oldModelProfile.Devices,
+		}, "etag-1").Return(stubOperation{}, nil),
 		s.server.EXPECT().AliveContainers(env.namespace.Prefix()).Return([]lxd.Container{
 			{
 				api.Instance{
@@ -171,12 +199,23 @@ func (s *upgradesSuite) TestRunCreateModelAndCharmProfiles(c *gc.C) {
 	c.Assert(err, gc.IsNil)
 }
 
-// TestRunCreateCharmProfiles runs a test case where a new model profile already exists (and is attached) so we just create the charm profiles.
-func (s *upgradesSuite) TestRunCreateCharmProfiles(c *gc.C) {
+func (s *upgradesSuite) TestRunCreateCharmProfilesPreserveExisting(c *gc.C) {
 	defer s.setupMocks(c).Finish()
 	env := s.newEnviron(c)
 	modelShortID := names.NewModelTag(env.uuid).ShortId()
 	oldModelProfileName := fmt.Sprintf("juju-%s", env.name)
+	oldModelProfile := &api.Profile{
+		Name:        oldModelProfileName,
+		Description: "custom model profile",
+		Config: map[string]string{
+			"boot.autostart":   "true",
+			"security.nesting": "true",
+			"user.custom":      "value",
+		},
+		Devices: map[string]map[string]string{
+			"eth1": {"type": "nic", "nictype": "bridged", "parent": "oambr0"},
+		},
+	}
 	oldMyCharmProfileName := fmt.Sprintf("juju-%s-mycharm-1", env.name)
 	oldMyCharmProfile := &api.Profile{
 		Name:        oldMyCharmProfileName,
@@ -189,8 +228,15 @@ func (s *upgradesSuite) TestRunCreateCharmProfiles(c *gc.C) {
 	newModelProfileName := fmt.Sprintf("juju-%s-%s", env.name, modelShortID)
 
 	gomock.InOrder(
-		// New model profile exists so we don't create a new one.
-		s.server.EXPECT().HasProfile(env.profileName()).Return(true, nil),
+		// New model profile already exists. Update it with the old model profile's settings.
+		s.server.EXPECT().GetProfile(oldModelProfileName).Return(oldModelProfile, "", nil),
+		s.server.EXPECT().HasProfile(newModelProfileName).Return(true, nil),
+		s.server.EXPECT().GetProfile(newModelProfileName).Return(&api.Profile{Name: newModelProfileName}, "etag-1", nil),
+		s.server.EXPECT().UpdateProfile(newModelProfileName, lxdapi.ProfilePut{
+			Config:      oldModelProfile.Config,
+			Description: oldModelProfile.Description,
+			Devices:     oldModelProfile.Devices,
+		}, "etag-1").Return(stubOperation{}, nil),
 
 		s.server.EXPECT().AliveContainers(env.namespace.Prefix()).Return([]lxd.Container{
 			{
@@ -247,17 +293,39 @@ func (s *upgradesSuite) TestRunCreateCharmProfiles(c *gc.C) {
 	)
 
 	profileStep := createProfilesStep{env: env}
-
 	err := profileStep.Run(s.ctx)
+	c.Assert(err, gc.IsNil)
+}
 
+func (s *upgradesSuite) TestRunOldModelProfileNotFound(c *gc.C) {
+	defer s.setupMocks(c).Finish()
+	env := s.newEnviron(c)
+	oldModelProfileName := fmt.Sprintf("juju-%s", env.name)
+
+	gomock.InOrder(
+		s.server.EXPECT().GetProfile(oldModelProfileName).Return(nil, "", errors.New(profileNotFound)),
+		s.server.EXPECT().HasProfile(env.profileName()).Return(false, nil),
+		s.server.EXPECT().CreateProfileWithConfig(env.profileName(), map[string]string{
+			"boot.autostart":   "true",
+			"security.nesting": "true",
+		}).Return(nil),
+		s.server.EXPECT().AliveContainers(env.namespace.Prefix()).Return(nil, nil),
+	)
+
+	profileStep := createProfilesStep{env: env}
+	err := profileStep.Run(s.ctx)
 	c.Assert(err, gc.IsNil)
 }
 
 func (s *upgradesSuite) TestRunErrorHasProfile(c *gc.C) {
 	defer s.setupMocks(c).Finish()
 	env := s.newEnviron(c)
+	oldModelProfileName := fmt.Sprintf("juju-%s", env.name)
 
-	s.server.EXPECT().HasProfile(env.profileName()).Return(false, fmt.Errorf("connection issue"))
+	gomock.InOrder(
+		s.server.EXPECT().GetProfile(oldModelProfileName).Return(nil, "", errors.New(profileNotFound)),
+		s.server.EXPECT().HasProfile(env.profileName()).Return(false, fmt.Errorf("connection issue")),
+	)
 
 	profileStep := createProfilesStep{env: env}
 
@@ -265,4 +333,200 @@ func (s *upgradesSuite) TestRunErrorHasProfile(c *gc.C) {
 
 	c.Assert(err, gc.NotNil)
 	c.Assert(err, gc.ErrorMatches, fmt.Sprintf("initializing profile %q: connection issue", env.profileName()))
+}
+
+func (s *upgradesSuite) TestRunKeepsForeignProfileWithModelNamePrefix(c *gc.C) {
+	defer s.setupMocks(c).Finish()
+	env := s.newEnviron(c)
+	oldModelProfileName := fmt.Sprintf("juju-%s", env.name)
+	foreignProfileName := fmt.Sprintf("juju-%sbar", env.name)
+	newModelProfileName := env.profileName()
+	expectedAttached := set.NewStrings("default", newModelProfileName, foreignProfileName).SortedValues()
+
+	gomock.InOrder(
+		s.server.EXPECT().GetProfile(oldModelProfileName).Return(nil, "", errors.New(profileNotFound)),
+		s.server.EXPECT().HasProfile(newModelProfileName).Return(false, nil),
+		s.server.EXPECT().CreateProfileWithConfig(newModelProfileName, map[string]string{
+			"boot.autostart":   "true",
+			"security.nesting": "true",
+		}).Return(nil),
+		s.server.EXPECT().AliveContainers(env.namespace.Prefix()).Return([]lxd.Container{
+			{Instance: api.Instance{Name: "juju-1"}},
+		}, nil),
+		s.server.EXPECT().GetContainerProfiles("juju-1").Return([]string{
+			"default",
+			oldModelProfileName,
+			foreignProfileName,
+		}, nil),
+		s.server.EXPECT().GetContainerProfiles("juju-1").Return([]string{
+			"default",
+			oldModelProfileName,
+			foreignProfileName,
+		}, nil),
+		s.server.EXPECT().UpdateContainerProfiles("juju-1", expectedAttached).Return(nil),
+		s.server.EXPECT().DeleteProfile(oldModelProfileName).Return(nil),
+	)
+
+	profileStep := createProfilesStep{env: env}
+	err := profileStep.Run(s.ctx)
+	c.Assert(err, jc.ErrorIsNil)
+}
+
+func (s *upgradesSuite) TestRunMergeExistingModelProfileDefaults(c *gc.C) {
+	defer s.setupMocks(c).Finish()
+	env := s.newEnviron(c)
+	oldModelProfileName := fmt.Sprintf("juju-%s", env.name)
+	newModelProfileName := env.profileName()
+
+	oldModelProfile := &api.Profile{
+		Name:        oldModelProfileName,
+		Description: "",
+		Config: map[string]string{
+			"boot.autostart":   "false",
+			"security.nesting": "true",
+			"user.custom":      "value",
+		},
+		Devices: map[string]map[string]string{
+			"eth1": {"type": "nic", "nictype": "bridged", "parent": "oambr0"},
+		},
+	}
+	existingNewProfile := &api.Profile{
+		Name:        newModelProfileName,
+		Description: "juju default description",
+		Config: map[string]string{
+			"boot.autostart":      "true",
+			"security.nesting":    "true",
+			"security.newdefault": "true",
+		},
+		Devices: map[string]map[string]string{
+			"root": {"type": "disk", "path": "/"},
+		},
+	}
+	expectedPut := lxdapi.ProfilePut{
+		Description: "juju default description",
+		Config: map[string]string{
+			"boot.autostart":      "false",
+			"security.nesting":    "true",
+			"security.newdefault": "true",
+			"user.custom":         "value",
+		},
+		Devices: map[string]map[string]string{
+			"root": {"type": "disk", "path": "/"},
+			"eth1": {"type": "nic", "nictype": "bridged", "parent": "oambr0"},
+		},
+	}
+
+	gomock.InOrder(
+		s.server.EXPECT().GetProfile(oldModelProfileName).Return(oldModelProfile, "", nil),
+		s.server.EXPECT().HasProfile(newModelProfileName).Return(true, nil),
+		s.server.EXPECT().GetProfile(newModelProfileName).Return(existingNewProfile, "etag-1", nil),
+		s.server.EXPECT().UpdateProfile(newModelProfileName, expectedPut, "etag-1").Return(stubOperation{}, nil),
+		s.server.EXPECT().AliveContainers(env.namespace.Prefix()).Return(nil, nil),
+		s.server.EXPECT().DeleteProfile(oldModelProfileName).Return(nil),
+	)
+
+	profileStep := createProfilesStep{env: env}
+	err := profileStep.Run(s.ctx)
+	c.Assert(err, jc.ErrorIsNil)
+}
+
+func (s *upgradesSuite) TestRunErrorGetOldProfile(c *gc.C) {
+	defer s.setupMocks(c).Finish()
+	env := s.newEnviron(c)
+	oldModelProfileName := fmt.Sprintf("juju-%s", env.name)
+
+	s.server.EXPECT().GetProfile(oldModelProfileName).Return(nil, "", fmt.Errorf("connection issue"))
+
+	profileStep := createProfilesStep{env: env}
+	err := profileStep.Run(s.ctx)
+
+	c.Assert(err, gc.NotNil)
+	c.Assert(err, gc.ErrorMatches, fmt.Sprintf("getting profile %q: connection issue", oldModelProfileName))
+}
+
+func (s *upgradesSuite) TestRunErrorUpdateProfile(c *gc.C) {
+	defer s.setupMocks(c).Finish()
+	env := s.newEnviron(c)
+	oldModelProfileName := fmt.Sprintf("juju-%s", env.name)
+	newModelProfileName := env.profileName()
+	oldModelProfile := &api.Profile{Name: oldModelProfileName}
+	newModelProfile := &api.Profile{Name: newModelProfileName}
+
+	gomock.InOrder(
+		s.server.EXPECT().GetProfile(oldModelProfileName).Return(oldModelProfile, "", nil),
+		s.server.EXPECT().HasProfile(newModelProfileName).Return(true, nil),
+		s.server.EXPECT().GetProfile(newModelProfileName).Return(newModelProfile, "etag-1", nil),
+		s.server.EXPECT().UpdateProfile(newModelProfileName, lxdapi.ProfilePut{}, "etag-1").Return(nil, fmt.Errorf("update failed")),
+	)
+
+	profileStep := createProfilesStep{env: env}
+	err := profileStep.Run(s.ctx)
+
+	c.Assert(err, gc.NotNil)
+	c.Assert(err, gc.ErrorMatches, fmt.Sprintf("updating profile %q: update failed", newModelProfileName))
+}
+
+type raceStubServerFactory struct {
+	ServerFactory
+	nextID int
+}
+
+func (f *raceStubServerFactory) RemoteServer(CloudSpec) (Server, error) {
+	f.nextID++
+	return &raceStubServer{id: f.nextID}, nil
+}
+
+type raceStubServer struct {
+	Server
+	id int
+}
+
+func (*raceStubServer) GetProfile(string) (*api.Profile, string, error) {
+	return nil, "", errors.New(profileNotFound)
+}
+
+func (*raceStubServer) HasProfile(string) (bool, error) {
+	return true, nil
+}
+
+func (*raceStubServer) AliveContainers(string) ([]lxd.Container, error) {
+	return nil, nil
+}
+
+func (s *upgradesSuite) TestRunConcurrentSetCloudSpecNoRace(c *gc.C) {
+	env := s.newEnviron(c)
+	env.ecfgUnlocked = &environConfig{}
+	env.serverUnlocked = &raceStubServer{}
+	env.provider = &environProvider{
+		serverFactory: &raceStubServerFactory{},
+	}
+
+	const iterations = 500
+	var (
+		wg               sync.WaitGroup
+		specErr, stepErr error
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for range iterations {
+			if err := env.SetCloudSpec(stdcontext.Background(), environscloudspec.CloudSpec{}); err != nil {
+				specErr = err
+				return
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		step := createProfilesStep{env: env}
+		for range iterations {
+			if err := step.Run(nil); err != nil {
+				stepErr = err
+				return
+			}
+		}
+	}()
+	wg.Wait()
+	c.Assert(specErr, jc.ErrorIsNil)
+	c.Assert(stepErr, jc.ErrorIsNil)
 }

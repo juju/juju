@@ -656,6 +656,11 @@ func (conn *StubClient) CreateProfile(post api.ProfilesPost) error {
 	return conn.NextErr()
 }
 
+func (conn *StubClient) UpdateProfile(name string, profile api.ProfilePut, ETag string) (lxdclient.Operation, error) {
+	conn.AddCall("UpdateProfile", name, profile, ETag)
+	return stubOperation{}, conn.NextErr()
+}
+
 func (conn *StubClient) ServerCertificate() string {
 	conn.AddCall("ServerCertificate")
 	return conn.ServerCert

@@ -104,10 +104,10 @@ func newEnviron(
 	return env, nil
 }
 
-func (env *environ) initProfile() error {
+func (env *environ) initProfile(server Server) error {
 	pName := env.profileName()
 
-	hasProfile, err := env.serverUnlocked.HasProfile(pName)
+	hasProfile, err := server.HasProfile(pName)
 	if err != nil {
 		return errors.Trace(err)
 	}
@@ -125,11 +125,11 @@ func (env *environ) initProfile() error {
 	// than once and get: The profile already exists.  LXD does not have
 	// typed errors. Therefore if CreateProfile fails, check to see if the
 	// profile exists.  No need to fail if it does.
-	err = env.serverUnlocked.CreateProfileWithConfig(pName, cfg)
+	err = server.CreateProfileWithConfig(pName, cfg)
 	if err == nil {
 		return nil
 	}
-	hasProfile, hasErr := env.serverUnlocked.HasProfile(pName)
+	hasProfile, hasErr := server.HasProfile(pName)
 	if hasErr != nil {
 		logger.Errorf("%s", err)
 		return errors.Trace(hasErr)
@@ -179,7 +179,7 @@ func (env *environ) SetCloudSpec(_ stdcontext.Context, spec environscloudspec.Cl
 	}
 
 	env.serverUnlocked = server
-	return env.initProfile()
+	return env.initProfile(server)
 }
 
 func (env *environ) server() Server {
