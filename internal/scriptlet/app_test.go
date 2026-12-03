@@ -11,55 +11,7 @@ import (
 	"github.com/juju/tc"
 )
 
-func (s *scriptletSuite) TestAppReturnsApplicationInfo(c *tc.C) {
-	state := newEventState(ApplicationInfo{
-		Name:            "test-app",
-		RevisionPresent: true,
-		Revision:        42,
-		Channel:         "latest/stable",
-	})
-
-	ft := formtest.From(c)
-	ft.SetApp(app())
-	ft.SetEvent(newEventObject(state))
-	ft.RunThread(func(thread *starlark.Thread) {
-		result, err := starlark.Call(thread, appBuiltin, nil, nil)
-		if err != nil {
-			ft.Error(err)
-			return
-		}
-		assertAppDict(c, result, map[string]starlark.Value{
-			"name":     starlark.String("test-app"),
-			"revision": starlark.MakeInt(42),
-			"channel":  starlark.String("latest/stable"),
-		})
-	})
-}
-
-func (s *scriptletSuite) TestAppReturnsDefaultsWhenUnavailable(c *tc.C) {
-	// Local charms follow no channel, and may have no recorded revision.
-	state := newEventState(ApplicationInfo{Name: "test-app"})
-
-	ft := formtest.From(c)
-	ft.SetApp(app())
-	ft.SetEvent(newEventObject(state))
-	ft.RunThread(func(thread *starlark.Thread) {
-		result, err := starlark.Call(thread, appBuiltin, nil, nil)
-		if err != nil {
-			ft.Error(err)
-			return
-		}
-		assertAppDict(c, result, map[string]starlark.Value{
-			"name":     starlark.String("test-app"),
-			"revision": starlark.None,
-			"channel":  starlark.None,
-		})
-	})
-}
-
-func (s *scriptletSuite) TestAppObserveEvent(c *tc.C) {
-	// The scriptlet reads the application information from the juju.app
-	// builtin during an observed event.
+func (s *scriptletSuite) TestAppAvailableValues(c *tc.C) {
 	state := newEventState(ApplicationInfo{
 		Name:            "test-app",
 		RevisionPresent: true,
@@ -76,13 +28,14 @@ func (s *scriptletSuite) TestAppObserveEvent(c *tc.C) {
 
 		def on_config_changed(event):
 		    app = juju.app()
-		    assert.eq(app["name"], "test-app")
-		    assert.eq(app["revision"], 42)
-		    assert.eq(app["channel"], "latest/stable")
+		    assert.eq(dir(app), ["channel", "name", "revision"])
+		    assert.eq(app.name, "test-app")
+		    assert.eq(app.revision, 42)
+		    assert.eq(app.channel, "latest/stable")
 	`)
 }
 
-func (s *scriptletSuite) TestAppObserveEventDefaults(c *tc.C) {
+func (s *scriptletSuite) TestAppUnavailableValues(c *tc.C) {
 	state := newEventState(ApplicationInfo{Name: "test-app"})
 
 	ft := formtest.From(c)
@@ -94,9 +47,25 @@ func (s *scriptletSuite) TestAppObserveEventDefaults(c *tc.C) {
 
 		def on_config_changed(event):
 		    app = juju.app()
-		    assert.eq(app["name"], "test-app")
-		    assert.eq(app["revision"], None)
-		    assert.eq(app["channel"], None)
+		    assert.eq(app.name, "test-app")
+		    assert.eq(app.revision, None)
+		    assert.eq(app.channel, None)
+	`)
+}
+
+func (s *scriptletSuite) TestAppUnknownAttr(c *tc.C) {
+	state := newEventState(ApplicationInfo{Name: "test-app"})
+
+	ft := formtest.From(c)
+	ft.SetApp(app())
+	ft.SetEvent(newEventObject(state))
+	ft.RunString(`
+		def init():
+		    juju.observe("config_changed", on_config_changed)
+
+		def on_config_changed(event):
+		    app = juju.app()
+		    assert.fails(lambda: app.nonexistent, 'ApplicationInfo has no .nonexistent')
 	`)
 }
 
@@ -117,11 +86,11 @@ func (s *scriptletSuite) TestAppIOSafe(c *tc.C) {
 }
 
 // newEventState returns an EventState for tests with the given
-// application info.
-func newEventState(info ApplicationInfo) *EventState {
+// application.
+func newEventState(appInfo ApplicationInfo) *EventState {
 	return &EventState{
 		IntentCollector: IntentCollector{},
-		ApplicationInfo: info,
+		ApplicationInfo: appInfo,
 	}
 }
 
@@ -130,18 +99,6 @@ func newEventObject(state *EventState) *starform.EventObject {
 	return &starform.EventObject{
 		Name:  "config_changed",
 		State: state,
-	}
-}
-
-func assertAppDict(c *tc.C, result starlark.Value, expected map[string]starlark.Value) {
-	dict, ok := result.(*starlark.Dict)
-	c.Assert(ok, tc.IsTrue)
-	c.Assert(dict.Len(), tc.Equals, len(expected))
-	for key, want := range expected {
-		got, found, err := dict.Get(starlark.String(key))
-		c.Assert(err, tc.ErrorIsNil)
-		c.Assert(found, tc.IsTrue)
-		c.Check(got, tc.DeepEquals, want)
 	}
 }
 

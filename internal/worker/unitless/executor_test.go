@@ -147,7 +147,7 @@ def init():
 def on_config_changed(event):
     app = juju.app()
     juju.set_status(
-        "%s|%s|%s" % (app["name"], app["revision"], app["channel"]),
+        "%s|%s|%s" % (app.name, app.revision, app.channel),
         kind="active",
     )
 `,
