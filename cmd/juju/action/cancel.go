@@ -37,25 +37,22 @@ func (c *cancelCommand) SetFlags(f *gnuflag.FlagSet) {
 }
 
 const cancelDoc = `
-Cancel pending or running tasks matching given IDs or partial ID prefixes.`
+In this release the command accepts exact task IDs (including full legacy
+UUIDs) but cannot change an existing task's state. The CLI can exit
+successfully without a result object when every cancellation fails. Use
+juju show-task with the task ID to check its current state.
 
-const cancelExamples = `
-To cancel a task by ID:
+Further reading:
 
-    juju cancel-task 1
-
-To cancel multiple tasks by ID:
-
-    juju cancel-task 1 2 3
+- https://canonical.com/juju/docs/juju-cli/latest/reference/script/
 `
 
 func (c *cancelCommand) Info() *cmd.Info {
 	info := &cmd.Info{
-		Name:     "cancel-task",
-		Args:     "(<task-id>|<task-id-prefix>) [...]",
-		Purpose:  "Cancel pending or running tasks.",
-		Doc:      cancelDoc,
-		Examples: cancelExamples,
+		Name:    "cancel-task",
+		Args:    "<task-id> [<task-id> ...]",
+		Purpose: "Request cancellation by exact task ID (cancellation unavailable).",
+		Doc:     cancelDoc,
 		SeeAlso: []string{
 			"show-task",
 		},

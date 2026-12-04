@@ -43,18 +43,19 @@ type showTaskCommand struct {
 }
 
 const showTaskDoc = `
-Show the results returned by a task with the given ID.
-To block until the result is known completed or failed, use
-the ` + "`--wait`" + ` option with a duration, as in ` + "`--wait 5s`" + ` or ` + "`--wait 1h`" + `.
-Use ` + "`--watch`" + ` to wait indefinitely.
+Use the exact task ID, not an operation ID or a prefix, to read its state
+and available stored output. A legacy UUID must be supplied in full.
 
-The default behavior without ` + "`--wait`" + ` or ` + "`--watch`" + ` is to immediately check and return;
-if the results are ` + "`pending`" + `, then only the available information will be
-displayed.  This is also the behavior when any negative time is given.
+Omit --wait or use a negative duration to check once. If the task is still
+pending or running, use a positive duration such as ` + "`--wait 5s`" + ` or
+` + "`--wait 1h`" + ` to poll and stream available progress.
+If it expires, the command returns an error without a formatted result.
+Use --watch or --wait=0 to poll without a deadline while the task is
+pending or running. With --watch, omit --wait or leave it at -1s.
 
-Note: if Juju has been upgraded from 2.6 and there are old action UUIDs still in use,
-and you want to specify just the UUID prefix to match on, you will need to include up
-to at least the first ` + "`-`" + ` to disambiguate from a newer numeric ID.
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/script/
 `
 
 const showTaskExamples = `

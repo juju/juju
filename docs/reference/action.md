@@ -1,52 +1,82 @@
 ---
 myst:
   html_meta:
-    description: "Juju actions reference: charm-defined operations for application-specific tasks like backups, user management, and debugging."
+    description: "How charms define Juju actions, how operators find and queue them, and how units validate parameters and report results."
 ---
 
 (action)=
 # Action
 
 ```{ibnote}
-See also: {ref}`manage-actions`
+See also: {ref}`Juju CLI | Manage actions <manage-actions>`, {ref}`Terraform Provider for Juju | Manage actions <tfjuju:manage-actions>`
 ```
 
-Actions are defined by a  {ref}`charm <charm>` to allow a {ref}`user <user>` with the right {ref}`access level <user-access-levels>` to interact with an {ref}`application <application>` in ways specific to the application.
-This may include anything from creating a snapshot of a database, adding a user to a system, dumping debug information, etc.
+```{ggarch}
+:file: ../juju.ggarch
+:view: e25-action
+:caption: A deployed application's charm supplies its action definitions. Here the charm defines a backup action, and a user discovers it by looking up the application.
+:alt: An application uses a charm, and that charm defines the highlighted action named backup.
+```
 
-An action is triggered via the {ref}`juju-cli` and applied to one or more {ref}`units <unit>`.
-It is run with parameters supplied by the user and records the success/fail status and any results for subsequent perusal.
+In Juju, an action is a named piece of work that a {ref}`charm <charm>` defines for its {ref}`application <application>`, such as backing up a database. You {ref}`find an action <finding-action-definitions>` by its deployed application, then {ref}`ask Juju to queue it <queuing-actions>` for selected {ref}`units <unit>`. When Juju records the request, its {ref}`operation <operation>` tracks the {ref}`tasks <task>` created for the targets.
+
+(defining-actions)=
+## Defining actions
+
+A charm declares its actions in `actions.yaml`. An action name can contain only lowercase ASCII letters, digits and hyphens, and must start and end with a letter or digit. The name `juju` and names beginning with `juju-` are reserved for charms whose names begin with `juju-`.
+
+An action's `description` is what callers see when they look up the definition. If omitted, callers see `No description`. `params` maps parameter names to [JSON Schema](https://json-schema.org/) property definitions; `required` lists the names the caller must supply. Juju rejects invalid definitions when it reads the charm, including `$ref` and `$schema` keys inside `params`.
+
+The action schema sets `additionalProperties` to `false` unless the definition overrides it. To accept undeclared parameters, the definition can set `additionalProperties: true`.
+
+Juju accepts `parallel` and `execution-group` in the definition, but does not use either field from the definition to schedule tasks.
+
+(finding-action-definitions)=
+## Finding action definitions
 
 ```{ibnote}
-See examples: [Charmhub | `kafka` > Actions](https://charmhub.io/kafka/actions), [Charmhub | `prometheus-k8s` > Actions](https://charmhub.io/prometheus-k8s/actions), etc.
+See also: {ref}`Juju CLI | List all actions <list-all-actions>`, {ref}`Juju CLI | Show details about an action <show-details-about-an-action>`
 ```
 
-The default behaviour is that the {ref}`juju-cli` blocks and waits for the action to complete. This synchronous behaviour allows actions to be easily included in command-line pipelines.
-As an action is executing, any progress messages as reported by the action are logged to the terminal. When the action completes, the result is printed.
-An action result is a map of key values, containing data set by the action as it runs, plus the overall exit code
-of the action process itself, as well as the content of stdout and stderr.
+Looking up an application's actions returns the names, descriptions and parameter schemas defined by the charm that the application currently uses. An application with no actions returns an empty collection; an unknown application fails the lookup.
 
-The execution of an action is organised into {ref}`tasks <task>` and {ref}`operations <operation>`.
-(If an action defines a named unit of work -- e.g., back up the database -- that can be executed on selected units, a task is the execution of the action on each target unit, and an operation is the group of tasks queued by running an action across one or more units.)
+**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`.
 
-The code used to implement an action can call any {ref}`hook command <list-of-hook-commands>` as well as the following action commands:
-* `action-log`: to report a progress message
-* `action-get`: to get the value of a named action parameter as supplied by the user
-* `action-set`: to set a value in the action results map
-* `action-fail`: to mark the action as failed along with a failure message
+(queuing-actions)=
+## Queuing actions
 
-```{tip}
-In many cases, an action only has a need to run hook commands such as `config-get` to supplement the configuration passed
-in via the action parameters. An action may also commonly use `status-set` to update the unit or application status while
-it is running.
-If the action does use a hook command like `relation-set`, after the action completes successfully, a
-{ref}`relation-changed hook <hook-relation-changed>`  will be emitted afterwards on the affected units.
+```{ibnote}
+See also: {ref}`Juju CLI | Run an action <run-an-action>`, [Terraform Provider for Juju | Run an action](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-actions/#run-an-action)
 ```
+
+```{ggarch}
+:file: ../juju.ggarch
+:view: e25-action-enqueue
+:caption: Queuing and validating an action happen at different boundaries. In this example the controller accepts the action name and records the task. The unit agent checks the parameters when it prepares to run the task.
+:alt: The client requests an action. The controller checks the name against the application's charm and queues a task. The unit agent fetches the queued task and validates its parameters against the installed charm.
+```
+
+Queuing an action requests work on selected units of one application. A recorded operation stores one action name and one set of supplied parameter values for all its targets. Supplying different values to different units requires separate operations. The controller refuses the request if the application's current charm does not define the action.
+
+A user can name a unit directly or ask Juju to select the application's leader. Juju resolves leadership before it creates the task; the leader can change before execution. If Juju cannot resolve the leader, it reports a failure for that target. If no target can be resolved, Juju rejects the request without creating an operation.
+
+The controller does not apply the model's change block to action requests. It applies the block when {ref}`queuing shell commands <queuing-shell-commands>`.
+
+The controller returns the {ref}`operation ID <operation>` if it creates the operation, and a {ref}`task ID <task>` for each task it creates. If a target fails, other targets can still have tasks. A task ID confirms that Juju queued the task; it does not confirm that the unit accepted its parameters or ran the action.
+
+**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`.
 
 (action-execution)=
 ## Action execution
 
-Actions operate in an execution environment similar to a {ref}`hook <hook-execution>`. As such, they're executed with all the {ref}`generic environment variables <generic-environment-variables>` plus the following action-specific environment variables:
+Before running an action, the unit agent validates the supplied parameters against the action schema in its installed charm. Only after validation does it insert declared defaults for omitted values, so a default does not satisfy `required`. If validation fails, the task reports `error` and the agent does not run the action. Juju does not preserve object or array parameter types through the queue: the unit receives them as strings, so a schema requiring an object or array rejects the value at this stage.
 
-* `JUJU_ACTION_NAME` holds the name of the action.
-* `JUJU_ACTION_UUID` holds the UUID of the action.
+The unit agent normally runs the installed charm's executable `dispatch` script with `JUJU_DISPATCH_PATH` set to `actions/<action-name>`. Only if `dispatch` is missing does the agent look for an executable at that path in the charm. A non-executable `dispatch` is an error, not a reason to fall back. If neither handler exists, the normal launch path fails even if Juju queued the task.
+
+Action code can read input with {ref}`action-get <hook-command-action-get>`, report progress with {ref}`action-log <hook-command-action-log>`, record result values with {ref}`action-set <hook-command-action-set>`, and mark the task failed with a message using {ref}`action-fail <hook-command-action-fail>`. Marking a task failed does not stop the handler. To diagnose a task that was queued but did not run, or to retrieve results, {ref}`inspect the task <inspecting-tasks>`.
+
+The execution environment includes the {ref}`generic hook environment variables <generic-environment-variables>` and these action-specific variables:
+
+- `JUJU_ACTION_NAME`: The name of the action.
+- `JUJU_ACTION_UUID`: The task ID. Despite the variable name, IDs for newly queued tasks are numeric.
+- `JUJU_ACTION_TAG`: The full task tag.

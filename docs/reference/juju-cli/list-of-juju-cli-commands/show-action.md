@@ -23,4 +23,11 @@ juju show-action [options] <application> <action>
 
 ## Details
 
-Show detailed information about an action on the target application.
+Pass the deployed application's name and the action name. The output shows
+the description and top-level arguments with their types, descriptions and
+any defaults. Use juju actions &lt;application&gt; --schema for the full schema.
+If the application's charm does not define the action, the command exits unsuccessfully.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/action/

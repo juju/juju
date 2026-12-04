@@ -48,19 +48,29 @@ type listOperationsCommand struct {
 }
 
 const listOperationsDoc = `
-List the operations with the specified query criteria.
-When an application is specified, all units from that application are relevant.
+List operations for charm actions and shell commands. Use --applications
+(or --apps), --units or --machines to filter by receiver. An application
+filter matches through that application's units. Use --actions for charm
+action names; juju-exec is not a match for shell commands.
 
-When run without any arguments, operations corresponding to actions for all
-application units are returned.
-To see operations corresponding to ` + "`juju run`" + ` tasks, specify an action name,
-` + "`juju-exec`" + `, and/or one or more machines.
+The --status flag takes task states: pending, running, completed, failed,
+cancelled, aborting, aborted or error. The operation shown in the results
+can have a different status.
+
+Use --limit and --offset to page through results. Omit --limit for the
+default of 50 or use a value from 1 to 50. A larger value can cause the
+next-page command shown in plain output to skip results.
+YAML and JSON results are keyed by operation ID and contain no paging
+cursor. If nothing matches, the CLI reports it without a result object.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/script/
 `
 
 const listOperationsExamples = `
     juju operations
     juju operations --format yaml
-    juju operations --actions juju-exec
     juju operations --actions backup,restore
     juju operations --apps mysql,mediawiki
     juju operations --units mysql/0,mediawiki/1
@@ -85,8 +95,8 @@ func (c *listOperationsCommand) SetFlags(f *gnuflag.FlagSet) {
 	f.Var(cmd.NewStringsValue(nil, &c.applicationNames), "apps", "Comma separated list of applications to filter on")
 	f.Var(cmd.NewStringsValue(nil, &c.unitNames), "units", "Comma separated list of units to filter on")
 	f.Var(cmd.NewStringsValue(nil, &c.machineNames), "machines", "Comma separated list of machines to filter on")
-	f.Var(cmd.NewStringsValue(nil, &c.actionNames), "actions", "Comma separated list of actions names to filter on")
-	f.Var(cmd.NewStringsValue(nil, &c.statusValues), "status", "Comma separated list of operation status values to filter on")
+	f.Var(cmd.NewStringsValue(nil, &c.actionNames), "actions", "Comma separated list of charm action names to filter on")
+	f.Var(cmd.NewStringsValue(nil, &c.statusValues), "status", "Comma separated list of task status values to filter on")
 	f.UintVar(&c.limit, "limit", 0, "The maximum number of operations to return")
 	f.UintVar(&c.offset, "offset", 0, "Return operations from offset onwards")
 }
@@ -94,7 +104,7 @@ func (c *listOperationsCommand) SetFlags(f *gnuflag.FlagSet) {
 func (c *listOperationsCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "operations",
-		Purpose:  "Lists pending, running, or completed operations for specified application, units, machines, or all.",
+		Purpose:  "List operations for charm actions and shell commands.",
 		Doc:      listOperationsDoc,
 		Aliases:  []string{"list-operations"},
 		Examples: listOperationsExamples,

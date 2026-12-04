@@ -43,45 +43,42 @@ type runCommand struct {
 }
 
 const runDoc = `
-Run a charm action for execution on the given unit(s), with a given set of params.
-An ID is returned for use with ` + "`juju show-operation <ID>`" + `.
+Queue a named action on one or more units of the same application. Use a
+unit name such as mysql/3, or mysql/leader to select the leader at queue
+time, not when the task runs. Check for per-target failures. Use the
+operation ID with juju show-operation and task IDs with juju show-task.
 
-All units must be of the same application.
+Use --background to return after enqueue without polling. In the
+foreground, omitting --wait or passing --wait=0 gives a 60-second polling
+deadline shared by all tasks after enqueue; a negative duration disables
+that deadline. Polling expiry leaves no final formatted results.
+The CLI does not cancel the tasks. Do not combine --background with a positive
+--wait.
 
-An action executed on a given unit becomes a task with an ID that can be
-used with ` + "`juju show-task <ID>`" + `.
+If just one task was queued, the CLI streams progress while it waits.
+For a single result entry, plain output can print both stdout and stderr
+to the same output stream. With multiple entries it omits both. Use
+--format yaml or --format json for structured output.
 
-Running an action returns the overall operation ID as well as the individual
-task ID(s) for each unit.
+Check per-target errors and task IDs: the command can exit successfully
+even if no tasks were queued. After collecting results, it fails if a
+task reports a positive return code. Check each task's status too: a
+failed or error task without a positive return code need not fail the CLI.
 
-To queue an action to be run in the background without waiting for it to finish,
-use the ` + "`--background`" + ` option.
+Use juju actions <application> --schema to identify the inputs. Pass
+--params <file> for a YAML parameter map, add key=value arguments, or do
+both. Dots separate nested keys. Each segment starts and ends with a
+lowercase ASCII letter or digit and may contain hyphens. Command-line
+values override the corresponding file values; a dotted path replaces any
+non-map intermediate value.
+The CLI parses argument values as YAML unless --string-args is set; that
+flag does not change how the file is read. An object or array value can be
+queued, but it does not keep its type. If the schema requires that type,
+the task fails validation before running the action.
 
-To set the maximum time to wait for an action to complete, use the ` + "`--wait`" + ` option.
+Further reading:
 
-By default, a single action will output its failure message if the action fails,
-followed by any results set by the action. For multiple actions, each action's
-results will be printed with the action id and action status. To see more detailed
-information about run timings etc, use ` + "`--format`" + ` yaml.
-
-Valid unit identifiers are:
-  - a standard unit ID, such as mysql/0 or;
-  - leader syntax of the form ` + "`<application>/leader`" + `, such as ` + "`mysql/leader`" + `.
-
-If the leader syntax is used, the leader unit for the application will be
-resolved before the action is enqueued.
-
-Params are validated according to the charm for the unit's application.  The
-valid params can be seen using ` + "`juju actions <application> --schema`" + `.
-Params may be in a ` + "`YAML`" + ` file which is passed with the ` + "`--params`" + ` option, or they
-may be specified by a ` + "`key.key.key...=value`" + ` format (see examples below.)
-
-Params given in the CLI invocation will be parsed as ` + "`YAML`" + ` unless the
-` + "`--string-args`" + ` option is set.  This can be helpful for values such as ` + "`y`" + `, which
-is a boolean true in YAML.
-
-If ` + "`--params`" + ` is passed, along with ` + "`key.key...=value`" + ` explicit arguments, the
-explicit arguments will override the parameter file.
+- https://canonical.com/juju/docs/juju-cli/latest/reference/action/
 `
 
 const runExamples = `
@@ -93,8 +90,6 @@ const runExamples = `
     juju run mysql/leader backup
     juju show-operation <ID>
     juju run mysql/3 backup --params parameters.yml
-    juju run mysql/3 backup out=out.tar.bz2 file.kind=xz file.quality=high
-    juju run mysql/3 backup --params p.yml file.kind=xz file.quality=high
     juju run sleeper/0 pause time=1000
     juju run sleeper/0 pause --string-args time=1000
 `

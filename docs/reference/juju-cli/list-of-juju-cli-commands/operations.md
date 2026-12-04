@@ -5,7 +5,7 @@
 **Aliases:** list-operations
 
 ## Summary
-Lists pending, running, or completed operations for specified application, units, machines, or all.
+List operations for charm actions and shell commands.
 
 ## Usage
 ```text
@@ -16,7 +16,7 @@ juju operations [options]
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
-| `--actions` |  | Comma separated list of actions names to filter on |
+| `--actions` |  | Comma separated list of charm action names to filter on |
 | `--apps`, `--applications` |  | Comma separated list of applications to filter on |
 | `--format` | plain | Specify output format (json&#x7c;plain&#x7c;yaml) |
 | `--limit` | 0 | The maximum number of operations to return |
@@ -24,7 +24,7 @@ juju operations [options]
 | `--machines` |  | Comma separated list of machines to filter on |
 | `-o`, `--output` |  | Specify an output file |
 | `--offset` | 0 | Return operations from offset onwards |
-| `--status` |  | Comma separated list of operation status values to filter on |
+| `--status` |  | Comma separated list of task status values to filter on |
 | `--units` |  | Comma separated list of units to filter on |
 | `--utc` | false | Show times in UTC |
 
@@ -32,7 +32,6 @@ juju operations [options]
 
     juju operations
     juju operations --format yaml
-    juju operations --actions juju-exec
     juju operations --actions backup,restore
     juju operations --apps mysql,mediawiki
     juju operations --units mysql/0,mediawiki/1
@@ -44,10 +43,21 @@ juju operations [options]
 
 ## Details
 
-List the operations with the specified query criteria.
-When an application is specified, all units from that application are relevant.
+List operations for charm actions and shell commands. Use --applications
+(or --apps), --units or --machines to filter by receiver. An application
+filter matches through that application's units. Use --actions for charm
+action names; juju-exec is not a match for shell commands.
 
-When run without any arguments, operations corresponding to actions for all
-application units are returned.
-To see operations corresponding to `juju run` tasks, specify an action name,
-`juju-exec`, and/or one or more machines.
+The --status flag takes task states: pending, running, completed, failed,
+cancelled, aborting, aborted or error. The operation shown in the results
+can have a different status.
+
+Use --limit and --offset to page through results. Omit --limit for the
+default of 50 or use a value from 1 to 50. A larger value can cause the
+next-page command shown in plain output to skip results.
+YAML and JSON results are keyed by operation ID and contain no paging
+cursor. If nothing matches, the CLI reports it without a result object.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/script/

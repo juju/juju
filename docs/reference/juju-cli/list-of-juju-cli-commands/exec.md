@@ -18,13 +18,13 @@ juju exec [options] <commands>
 | `--all` | false | Run the commands on all the machines |
 | `--background` | false | Run the task in the background |
 | `--color` | false | Use ANSI color codes in output |
-| `--execution-group` |  | Commands in the same execution group are run sequentially |
+| `--execution-group` |  | Accepted but has no effect |
 | `--format` | plain | Specify output format (json&#x7c;plain&#x7c;yaml) |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
 | `--machine` |  | One or more machine ids |
 | `--no-color` | false | Disable ANSI color codes in output |
 | `-o`, `--output` |  | Specify an output file |
-| `--parallel` | true | Run the commands in parallel without first acquiring a lock |
+| `--parallel` | true | Accepted but has no effect |
 | `-u`, `--unit` |  | One or more unit ids |
 | `--utc` | false | Show times in UTC |
 | `--wait` | 0s | Maximum wait time for a task to complete |
@@ -36,66 +36,45 @@ juju exec [options] <commands>
 
     juju exec --unit hello/0 env
 
-    juju exec --unit controller/0 juju-engine-report
-
 
 ## Details
 
-Run a shell command on the specified targets. Only admin users of a model
-are able to use this command.
+Run a shell command on the specified targets. Use --machine for machine IDs,
+--application (or --app or -a) for application names, or --unit (or -u) for
+unit names such as mysql/0 and mysql/leader. Separate multiple values for
+one target type with commas. Repeating a flag for that type replaces its
+previous values.
+You must specify at least one target or use --all.
 
-Targets are specified using either machine ids, application names or unit
-names.  At least one target specifier is needed.
+On a machine model, --all targets all machines, and cannot be combined
+with other targets. On a Kubernetes model, specify applications or units.
+To pass options to the shell command, put -- before the command.
 
-Multiple values can be set for `--machine`, `--application`, and `--unit` by using
-comma separated values.
+If mysql has exactly two units, mysql/0 and mysql/1, --application mysql
+is equivalent to --unit mysql/0,mysql/1.
 
-Depending on the type of target, the user which the command runs as will be:
+The CLI accepts --parallel and --execution-group, but does not send them
+to the controller. Neither flag changes scheduling.
 
-  unit -&gt; `root`
-  machine -&gt; `ubuntu`
+In the foreground, the default wait is five minutes (also used for
+--wait=0). The CLI sends the wait value as the shell execution timeout
+and starts a separate polling deadline shared by all tasks after enqueue.
+A negative wait disables CLI polling expiry but makes the agent execution
+timeout due immediately. If polling expires, no final results are formatted
+and the CLI does not cancel the tasks. Use --background to skip polling and
+see IDs for any tasks that were queued. Do not combine it with a positive
+--wait.
 
-The target and user are independent of whether `--all` or `--application` are used.
-For example, `--all` will run as `ubuntu` on machines and `root` on units.
-And `--application` will run as `root` on all units of that application.
+Check per-target errors and IDs: the command can exit successfully even if
+no tasks were queued. It streams progress if exactly one task was queued.
+After collecting results it fails if a task reports a positive return code;
+check the task status too, since the status alone may not cause failure.
 
-Some options are shortened for usabilty purpose in CLI
+Plain output prints available stdout followed by stderr. It labels the
+targets when more than one target contributed stream output.
+To find the operation later, use juju operations; for a machine target,
+use juju operations --machines &lt;id&gt; without an action-name filter.
 
-- `--application` can also be specified as `--app` and `-a`
-- `--unit` can also be specified as `-u`
+Further reading:
 
-Valid unit identifiers are:
-
-  - a standard unit ID, such as `mysql/0` or;
-  - leader syntax of the form `<application>/leader`, such as `mysql/leader`.
-
-If the target is an application, the command is run on all units for that
-application. For example, if there was an application `mysql` and that application
-had two units, `mysql/0` and `mysql/1`, then `--application mysql`
-is equivalent to `--unit mysql/0,mysql/1`.
-
-Commands run for applications or units are executed in a 'hook context' for
-the unit.
-
-Commands run on machines via the -`-machine` argument are run in parallel
-by default.
-If you want commands to be run sequentially in order of submission,
-use `--parallel=false`.
-Such commands will first acquire a global execution lock on the host machine
-before running, and release the lock when done.
-It's also possible to group commands so that those in the same group run
-sequentially, but in parallel with other groups. This is done using
-`--execution-group=somegroup`.
-
-`--all` is provided as a simple way to run the command on all the machines
-in the model.  If you specify `--all` you cannot provide additional
-targets.
-
-Since `juju exec` creates tasks, you can query for the status of commands
-started with `juju run` by calling `juju operations --machines <id>,... --actions juju-exec`.
-
-If you need to pass options to the command being run, you must precede the
-command and its arguments with `--`, to tell `juju exec` to stop processing
-those arguments. For example:
-
-    juju exec --all -- hostname -f
+- https://canonical.com/juju/docs/juju-cli/latest/reference/script/
