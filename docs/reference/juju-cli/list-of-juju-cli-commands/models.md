@@ -16,23 +16,40 @@ juju models [options]
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
-| `--all` | false | Lists all models, regardless of user accessibility (administrative users only) |
+| `--all` | false | List all models on the controller (controller superuser only) |
 | `-c`, `--controller` |  | Controller to operate in |
 | `--exact-time` | false | Use full timestamps |
 | `--format` | tabular | Specify output format (json&#x7c;tabular&#x7c;yaml) |
 | `-o`, `--output` |  | Specify an output file |
-| `--user` |  | The user to list models for (administrative users only) |
-| `--uuid` | false | Display UUID for models |
+| `--user` |  | List models with a direct grant for this user (controller superuser required for another user) |
+| `--uuid` | false | Include model UUIDs in the table |
 
 ## Examples
 
+List models with a direct grant for your account:
+
     juju models
+
+List models with a direct grant for another account as a controller superuser:
+
     juju models --user bob
+
+List all models on the current controller as a controller superuser:
+
+    juju models --all
 
 
 ## Details
 
-The models listed here are either models you have created yourself, or
-models which have been shared with you. Default values for user and
-controller are, respectively, the current user and the current controller.
-The active model is denoted by an asterisk.
+By default, list models on the selected controller for which your signed-in
+account has a direct grant. Use `--user` to select an account, or
+`--all` to list all models without per-user access and connection details.
+
+The table marks the current model with an asterisk if it appears in the
+results. YAML and JSON always include model UUIDs. The CLI skips entries
+it cannot read and replaces the local model list for this controller with
+the results. Check any diagnostics if a model you expect is missing.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/model/

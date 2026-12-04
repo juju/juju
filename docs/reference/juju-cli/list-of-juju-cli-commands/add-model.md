@@ -23,22 +23,27 @@ juju add-model [options] <model name> [cloud|region|(cloud/region)]
 
 ## Examples
 
-    juju add-model mymodel
-    juju add-model mymodel us-east-1
-    juju add-model mymodel aws/us-east-1
-    juju add-model mymodel --config my-config.yaml --config image-stream=daily
-    juju add-model mymodel --credential credential_name --config authorized-keys="ssh-rsa ..."
+Create a model when the controller lists exactly one cloud for your account:
+
+    juju add-model payments
+
+Create a model in a named region with a named credential:
+
+    juju add-model payments aws/us-east-1 --credential production-deploy
+
+Create a model with settings from a file and an inline override:
+
+    juju add-model payments aws/us-east-1 --config model.yaml --config image-stream=daily
 
 
 ## Details
-Adding a model is typically done in order to run a specific workload.
+Select a cloud by name, or use `cloud/region` to specify a region on
+that cloud. Omit the selector only when the CLI can list exactly one
+cloud available to you. A bare name can be tried as a cloud name, so
+use `cloud/region` rather than a bare region.
 
-To add a model, you must specify a model name. Model names can be duplicated
-across controllers but must be unique per user for any given controller.
-In other words, Alice and Bob can each have their own model called "secret" but
-Alice can have only one model called "secret" in a controller.
-Model names may only contain lowercase letters, digits and hyphens, and
-may not start with a hyphen.
+Use a model name that starts with a lowercase ASCII letter or digit.
+The rest of the name can also contain hyphens.
 
 `--owner` selects the model-name qualifier; it does not grant model
 access to that user. Only a controller superuser can select another user.
@@ -56,9 +61,8 @@ credential for the selected user and cloud on the controller, then tries
 local selection. A locally selected name must already exist on the controller.
 To upload a local copy as part of model creation, name it explicitly.
 
-Supply model settings with `--config` and select a cloud and region
-with `cloud/region`. If exactly one cloud is available to you, you
-may omit the cloud or specify a region in that cloud.
+Use `--config` for initial model settings. Add SSH keys after model
+creation with `juju add-ssh-key`.
 
 Further reading:
 

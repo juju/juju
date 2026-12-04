@@ -15,30 +15,46 @@ See also: {ref}`model`
 ## Add a model
 
 ```{ibnote}
-See also: {ref}`Choosing a credential for a new model <choosing-a-credential-for-a-new-model>`
+See also: {ref}`Creating a model <creating-a-model>`, {ref}`Choosing a credential for a new model <choosing-a-credential-for-a-new-model>`
 ```
 
-To create a model on AWS and switch to it, use an account {ref}`with access to add a model on that cloud <choosing-a-credential-for-a-new-model>` and choose a {ref}`usable credential for AWS <add-a-credential>`. When you name a credential, Juju uploads any matching local copy and can replace shared material on the controller. Check which copy contains the material you intend to use before running the command.
+To create a workload model, use an account {ref}`with permission to add a model on the chosen cloud <creating-a-model>`. Check the region and {ref}`prepare a credential <add-a-credential>` if the cloud needs one. To name a region, use `cloud/region`. Omit the cloud only if the CLI can list exactly one cloud available to you.
+
+```{warning}
+When you name a credential, Juju uploads a matching local copy before creating the model. Check the local copy and the controller record under the model's qualifier (your username by default) so you don't overwrite material used by other models.
+```
+
+For example, to create `payments` in `us-east-1` on `aws` using the `production` controller:
 
 ```text
-juju add-model payments aws --credential production-deploy
+juju add-model -c production payments aws/us-east-1 --credential production-deploy
 ```
+
+The CLI normally selects the model it creates for your account. Use `--no-switch` to keep your current selection. Only a controller superuser can use `--owner` to choose another user's qualifier. Doing so leaves the selection unchanged and does not give that user model access; {ref}`grant access separately <manage-user-access>`. If creation reports an error after submitting the request, check the controller for the qualified name before retrying.
+
+To supply SSH keys for a workload model, {ref}`add the keys after creation <add-an-ssh-key>`.
 
 ```{ibnote}
 See more: {ref}`command-juju-add-model`
 ```
 
-You can also select a different controller or model configuration, or leave the current model selected. The `--owner` flag sets the model-name qualifier, not a grant. To give that user access, {ref}`grant it separately <manage-user-access>`.
+(view-all-the-models-available-on-a-controller)=
+(list-models-on-a-controller)=
+## List models on a controller
 
-## View all the models available on a controller
+```{ibnote}
+See also: {ref}`Listing models <listing-models>`
+```
 
-To get a list of all the models in the current controller, use the `models` command:
+To list models on the current controller for which your account has a direct grant, run:
 
 ```text
 juju models
 ```
 
-The current model will be denoted with an asterisk.
+To request the controller-wide list as a controller superuser, run `juju models --all`. Use `-c` to select another registered controller. The CLI can skip individual rows with errors. If a model is missing from the list, check the command's diagnostics and the selected controller and account.
+
+In the table, an asterisk marks the current model if that model is among the results.
 
 ````{dropdown} Example output
 
@@ -53,7 +69,7 @@ test        localhost/localhost  lxd   available         0      -  admin   2 min
 
 ````
 
-By passing various options you can filter by controller, get a time stamp, output to a specific format, etc.
+Use `--uuid` to add UUIDs to the table. YAML and JSON output already include them.
 
 ```{ibnote}
 See more: {ref}`command-juju-models`
@@ -62,32 +78,21 @@ See more: {ref}`command-juju-models`
 (switch-to-a-different-model)=
 ## Switch to a different model
 
-**Identify the current model.** To identify the current model, run the `switch` command with no arguments:
+To identify the current CLI selection, run:
 
 ```text
 juju switch
 ```
 
-This will show the current controller, user, and model in a `<controller>:<user>/<model>` format.
+The command prints the selected controller and its remembered model as `controller:qualifier/model`, for example `production:alice/payments`. If that controller has no remembered model, it prints just the controller. An environment override can change which controller it reports.
 
-````{dropdown} Example output
-
-````text
-localhost-localhost:admin/test
-```
-
-````
-
-Alternatively, run `juju models`; your current model is the model with an asterisk!
-
-**Switch to a different model.** To change from the current model to a different model, use the `switch` command followed by the target model name in a `<controller>:<user>/<model` format:
+To change the CLI's current model, give its full target. This also avoids selecting a registered controller of the same name. The CLI refuses to switch while `JUJU_MODEL` or `JUJU_CONTROLLER` is set. Unset the override first or give an explicit target to the command you intend to run.
 
 ```text
-juju switch <controller>:<admin>/<model>
+juju switch production:alice/payments
 ```
 
-The command also allows you to specify the target controller in an abbreviated form by omitting one or more of the components. However, for important operations, we recommend you specify the model in the unambiguous form shown above.
-
+If a cross-controller switch fails, run `juju switch` without arguments to check the selection before issuing another command.
 
 ```{ibnote}
 See more: {ref}`command-juju-switch`
@@ -119,19 +124,27 @@ By passing various options you can also specify a model, see the output in color
 See more: {ref}`command-juju-status`
 ```
 
+(view-details-about-a-model)=
 ## View details about a model
 
-To view detailed information about a specific model, use the `show-model`  command followed by the model name. For example:
+```{ibnote}
+See also: {ref}`Viewing a model <viewing-a-model>`
+```
+
+To inspect a particular model, pass its identifier as a positional argument. For example:
 
 ```text
-juju show-model test
+juju show-model production:admin/test
 ```
+
+Omit the argument to inspect the current model. A UUID or a qualified name disambiguates a model the CLI can resolve; it does not make a shared-only model discoverable.
 
 ````{dropdown} Example output: model name and credential owner
 
 ```text
 test:
   name: admin/test
+  model-uuid: 9cc47d63-793b-47b6-9aa4-117ebc3ccbd8
   short-name: test
   credential:
     name: localhost
@@ -152,115 +165,96 @@ By passing options you can also specify a format, an output file, etc.
 See more: {ref}`command-juju-show-model`
 ```
 
-To replace the credential used by an existing model, {ref}`change the model's credential <change-the-credential-a-model-uses>`.
+To check direct grants, use the separate {ref}`model roster <list-users-of-a-model>`. To switch to a different credential, follow {ref}`Change the credential a model uses <change-the-credential-a-model-uses>`.
 
 (configure-a-model)=
 ## Configure a model
 
 ```{ibnote}
-See also: {ref}`model-configuration`, {ref}`list-of-model-configuration-keys`
+See also: {ref}`Reading model configuration <reading-model-configuration>`, {ref}`Changing model configuration <changing-model-configuration>`, {ref}`List of model configuration keys <list-of-model-configuration-keys>`
 
 See related: {ref}`configure-a-controller`
 ```
 
-The procedure for how to configure a model differs slightly depending on whether you are interested in the configuration of a specific model or rather of all the models on a controller.
-
+(configure-a-specific-model)=
 ### Configure a specific model
 
-**Set values.** You can set the configuration for a model both while you are creating the model and later.
-
-- To set it for the `controller` model during control creation, use the `bootstrap` command with the `--config` option followed by the desired configuration, for example:
-
-```text
-juju bootstrap --config image-stream=daily localhost lxd-daily
-```
-
-
-- To set it for any other (workload) model while creating it, use the `add-model` command with the `--config` flag followed by the desired configuration:
-
-```text
-juju add-model mymodel --config image-stream=daily
-```
-
-- To set it for any model -- whether `controller` or otherwise -- after the model has already been created, use the `model-config` command followed by the desired configuration. For example, below we set the default space binding for all the applications on the model to 'myspace':
-
-```text
-juju model-config default-space=myspace
-```
-
-```{caution}
-Juju does not currently check that the provided key is a valid setting, so make sure you spell it correctly.
-```
-
-In all cases, the configuration can be passed in the form of a space-separated list of key-value pairs or in the form of a YAML configuration file, and you can also use it to overwrite (e.g., with a null value) or to reset existing values, among other things.
-
-
-```{important}
-If you're trying to pass multiple configurations using the `--config` flag, make sure to repeat the flag for every configuration.
-```
-
 ```{ibnote}
-See more:  {ref}`command-juju-bootstrap` > `--config`, {ref}`command-juju-add-model` > `config`, {ref}`command-juju-model-config`
+See also: {ref}`Reading model configuration <reading-model-configuration>`, {ref}`Changing model configuration <changing-model-configuration>`
 ```
 
-**Get values.** You can get the configuration of a model at any time by running the `model-config` command without any argument, as below:
+To change an existing model, first read its settings. For example, to read the settings of `alice/payments` on `production`:
 
-``` text
-juju model-config
+```text
+juju model-config -m production:alice/payments
 ```
 
-By using various flags of this command you can also target a specific model or key, choose a different output format, etc.
+Pass one key to read just its value. Before setting a key, check its spelling, type and applicability in the {ref}`model configuration key list <list-of-model-configuration-keys>`.
+
+To select the model-wide default space for new applications, set {ref}`default-space <model-config-default-space>` to an existing space on the target model. An application can override that default with its own bindings. For example:
+
+```text
+juju model-config -m production:alice/payments default-space=workloads
+```
+
+To reset a setting against the model's current defaults, use `--reset`. The result can differ from the value the model received at creation. For example:
+
+```text
+juju model-config -m production:alice/payments --reset update-status-hook-interval
+```
 
 ```{ibnote}
 See more: {ref}`command-juju-model-config`
 ```
 
-### Configure all the models on a controller
+To supply settings while creating a new workload model, repeat `--config` for each YAML file or `key=value` argument:
 
-**Set values.** You can set the default configuration values for all the models on a controller either during controller creation or after.
-
-- To set model configuration defaults during controller creation, use the `bootstrap` command with the `--model-defaults` flag followed by the desired configuration(s), for example, as below. This will affect the `controller` model and any subsequent (workload) model during controller creation.
-
-```{important}
-For the `controller` model you can override `--model-defaults` through `--config`. See more: {ref}`configure-a-controller`.
+```text
+juju add-model -c production payments-demo aws/us-east-1 --config model.yaml --config update-status-hook-interval=10m
 ```
+
+```{ibnote}
+See more: {ref}`command-juju-add-model`
+```
+
+(configure-all-the-models-on-a-controller)=
+(set-model-defaults)=
+### Set model defaults
+
+```{ibnote}
+See also: {ref}`Managing model defaults <managing-model-defaults>`, {ref}`Model configuration precedence <model-configuration-precedence>`
+```
+
+To set a cloud-wide default on an existing controller, select the cloud. For example, to set the status update interval for new models on `aws`:
+
+```text
+juju model-defaults -c production --cloud aws update-status-hook-interval=10m
+```
+
+Read the cloud's defaults using the same controller and cloud:
+
+```text
+juju model-defaults -c production --cloud aws
+```
+
+To set an override just for `us-east-1`, add `--region us-east-1`. To remove the override, use the same cloud and region with `--reset` and the setting name. A regional read reports explicit overrides and returns an error when none match. Use `model-config` to read the value on an existing model.
+
+```{ibnote}
+See more: {ref}`command-juju-model-defaults`
+```
+
+To seed defaults when creating a controller, use `bootstrap --model-default` (singular). Repeat the flag for each input. For example:
 
 ```text
 juju bootstrap microk8s uk8s \
-  --model-defaults logging-config="<root>=WARNING; unit=DEBUG" \
-  --model-defaults update-status-hook-interval="60m"
+  --model-default logging-config="<root>=WARNING; unit=DEBUG" \
+  --model-default update-status-hook-interval=60m
 ```
 
-By passing various flags you can also target a specific cloud or cloud region, pass the configuration(s) in the form of a yaml file, reset keys, etc.
+To override a default for the controller model during bootstrap, use `--config`.
 
 ```{ibnote}
-See more: {ref}`command-juju-bootstrap` > `model-defaults`
-```
-
-- To set model configuration defaults *after* controller creation, use the `model-defaults` command followed by the desired configuration. This willl affect any models created from that point onwards.
-
-```text
-juju model-defaults ftp-proxy=10.0.0.1:8000
-```
-
-```{important}
-These defaults can be overridden, on a per-model basis, during the invocation of the `add-model` command (option `--config`) as well as by resetting specific options to their original defaults through the use of the `model-config` command (option `--reset`).
-```
-
-```{ibnote}
-See more: {ref}`command-juju-model-defaults`
-```
-
-**Get values.** At any point, you can get the default configuration values for all the models on a controller by running the `model-defaults` command, as below:
-
-```text
-juju model-defaults
-```
-
-Just as before, by using various flags you can filter by a specific cloud or cloud region, or see the value for a specific key, etc.
-
-```{ibnote}
-See more: {ref}`command-juju-model-defaults`
+See more: {ref}`command-juju-bootstrap`
 ```
 
 (manage-constraints-for-a-model)=
@@ -567,18 +561,18 @@ This error occurs when the machines known by Juju differ from the ones the under
 ## Destroy a model
 
 ```{ibnote}
-See also: {ref}`removing-things`
+See also: {ref}`Destroying a model <destroying-a-model>`, {ref}`Removing things <removing-things>`
 ```
 
-{ref}`Check storage before destroying the model <removing-a-unit-with-storage>`. Even unprovisioned or unattached model-scoped backing can require a decision: `--release-storage` releases it from Juju, whereas `--destroy-storage` requests destruction. `--force` makes neither choice.
+To destroy a workload model, first verify its qualified name and {ref}`list storage on that exact model <list-storage-instances>`. Model-scoped filesystem and volume backing can require a decision even without an attachment. If so, choose either `--release-storage` to retain the backing or `--destroy-storage` to request its destruction. `--force` makes neither choice.
 
-To remove a model, along with any associated machines and applications, use the `destroy-model` command followed by the name of the model:
+For example, to destroy `alice/payments-demo` on `production` after checking that no storage decision is required:
 
 ```text
-juju destroy-model <model>
+juju destroy-model production:alice/payments-demo
 ```
 
-The command has a variety of flags that you can use to skip the confirmation, to rush through the destruction without waiting for each step to complete, to release or destroy any persistant storage on the model, etc., or even to force destroy the model, ignoring any errors (not recommended as it might leave behind unresolved issues).
+When prompted, enter the model name to confirm. Wait for `Model destroyed.`. If the controller refuses destruction because no storage choice was supplied, inspect the model before retrying; it may already be dying. If the command is interrupted or finishes with a status diagnostic instead, verify removal on the controller. A missing entry in your client's cache is not confirmation.
 
 ```{ibnote}
 See more: {ref}`command-juju-destroy-model`

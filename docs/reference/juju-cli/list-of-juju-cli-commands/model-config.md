@@ -43,11 +43,11 @@ Set the model config to key=value pairs defined in a file:
 
 Set model config values of a specific model:
 
-    juju model-config -m othercontroller:mymodel default-base=ubuntu@22.04 test-mode=false
+    juju model-config -m west:alice/payments default-base=ubuntu@22.04 update-status-hook-interval=10m
 
-Reset the values of the provided keys to model defaults:
+Reset two settings on the current model:
 
-    juju model-config --reset default-base,test-mode
+    juju model-config --reset default-base,update-status-hook-interval
 
 
 ## Details
@@ -75,7 +75,7 @@ To set config values:
 
     juju model-config key1=val1 key2=val2 ...
 
-You can also reset config keys to their default values:
+To reset config keys against their current applicable defaults:
 
     juju model-config --reset key1
     juju model-config --reset key1,key2,key3
@@ -98,17 +98,23 @@ To prevent the error, use the `--ignore-read-only-fields` flag:
 
     juju model-config --file=cfg.yaml --ignore-read-only-fields
 
-You can also read from `stdin` using `-`, which allows you to pipe config values
-from one model to another:
+Use `--file=-` to read configuration from standard input. To copy selected
+settings across controllers, export to a file, review the keys and values
+for the destination, then import the file. For example:
 
-    juju model-config -c c1 --format=yaml \
-      | juju model-config -c c2 --file=- --ignore-read-only-fields
+    juju model-config -m east:alice/payments --format=yaml > cfg.yaml
+    juju model-config -m west:alice/payments --file=cfg.yaml --ignore-read-only-fields
 
-You can simultaneously read config from a yaml file and set config keys
-as above. The command-line args will override any values specified in the file.
+When you combine actions, the command loads the file, resets keys, then
+sets inline values. It stops at the first error without rolling back
+earlier actions.
 
 The `default-series` key is deprecated in favour of `default-base`. For example:
 `default-base=ubuntu@22.04`.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/model/
 
 The following keys are available:
 
