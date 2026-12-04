@@ -113,7 +113,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmSchedulesNoRemovalForUn
 	// charm.
 	appID := s.createApplication(c, createApplicationArgs{})
 	netNodeUUID := tc.Must(c, domainnetwork.NewNetNodeUUID)
-	_, _, err := s.state.AddIAASUnits(c.Context(), appID, application.AddIAASUnitArg{
+	_, _, err := s.state.AddIAASUnits(c.Context(), appID, s.getApplicationCharmUUID(c, appID), application.AddIAASUnitArg{
 		MachineNetNodeUUID: netNodeUUID,
 		MachineUUID:        tc.Must(c, coremachine.NewUUID),
 		AddUnitArg: application.AddUnitArg{

@@ -245,7 +245,7 @@ func (s *unitStateSuite) TestRegisterCAASUnit(c *tc.C) {
 	s.createCAASScalingApplication(c, "bar", life.Alive, 1)
 
 	// Allow scaling.
-	err := s.state.SetApplicationScalingState(c.Context(), "bar", 1, true)
+	err := s.state.SetApplicationScalingState(c.Context(), "bar", 1, true, s.getApplicationCharmUUIDByName(c, "bar"))
 	c.Assert(err, tc.ErrorIsNil)
 
 	p := application.RegisterCAASUnitArg{
@@ -258,7 +258,7 @@ func (s *unitStateSuite) TestRegisterCAASUnit(c *tc.C) {
 		OrderedScale: true,
 		OrderedId:    0,
 	}
-	err = s.state.RegisterCAASUnit(c.Context(), "bar", p)
+	err = s.state.RegisterCAASUnit(c.Context(), "bar", s.getApplicationCharmUUIDByName(c, "bar"), p)
 	c.Assert(err, tc.ErrorIsNil)
 
 	s.assertCAASUnit(c, "bar/0", "passwordhash", "10.6.6.6/8", []string{"0"})
@@ -267,7 +267,7 @@ func (s *unitStateSuite) TestRegisterCAASUnit(c *tc.C) {
 func (s *unitStateSuite) TestRegisterCAASUnitOrdinalRange(c *tc.C) {
 	s.createCAASScalingApplication(c, "bar", life.Alive, 2)
 
-	err := s.state.SetApplicationScalingStateWithStart(c.Context(), "bar", 2, 1, true)
+	err := s.state.SetApplicationScalingStateWithStart(c.Context(), "bar", 2, 1, true, s.getApplicationCharmUUIDByName(c, "bar"))
 	c.Assert(err, tc.ErrorIsNil)
 
 	newArg := func(name coreunit.Name, ordinal int) application.RegisterCAASUnitArg {
@@ -283,13 +283,13 @@ func (s *unitStateSuite) TestRegisterCAASUnitOrdinalRange(c *tc.C) {
 		}
 	}
 
-	err = s.state.RegisterCAASUnit(c.Context(), "bar", newArg("bar/1", 1))
+	err = s.state.RegisterCAASUnit(c.Context(), "bar", s.getApplicationCharmUUIDByName(c, "bar"), newArg("bar/1", 1))
 	c.Assert(err, tc.ErrorIsNil)
 
-	err = s.state.RegisterCAASUnit(c.Context(), "bar", newArg("bar/0", 0))
+	err = s.state.RegisterCAASUnit(c.Context(), "bar", s.getApplicationCharmUUIDByName(c, "bar"), newArg("bar/0", 0))
 	c.Check(err, tc.ErrorIs, applicationerrors.UnitNotAssigned)
 
-	err = s.state.RegisterCAASUnit(c.Context(), "bar", newArg("bar/3", 3))
+	err = s.state.RegisterCAASUnit(c.Context(), "bar", s.getApplicationCharmUUIDByName(c, "bar"), newArg("bar/3", 3))
 	c.Check(err, tc.ErrorIs, applicationerrors.UnitNotAssigned)
 }
 
@@ -297,7 +297,7 @@ func (s *unitStateSuite) TestRegisterCAASUnitWithFQDN(c *tc.C) {
 	s.createCAASScalingApplication(c, "bar", life.Alive, 1)
 
 	// Allow scaling.
-	err := s.state.SetApplicationScalingState(c.Context(), "bar", 1, true)
+	err := s.state.SetApplicationScalingState(c.Context(), "bar", 1, true, s.getApplicationCharmUUIDByName(c, "bar"))
 	c.Assert(err, tc.ErrorIsNil)
 
 	fqdn := "controller-0.controller-service-endpoints.controller-foo.svc.cluster.local"
@@ -312,7 +312,7 @@ func (s *unitStateSuite) TestRegisterCAASUnitWithFQDN(c *tc.C) {
 		OrderedId:    0,
 		FQDN:         &fqdn,
 	}
-	err = s.state.RegisterCAASUnit(c.Context(), "bar", p)
+	err = s.state.RegisterCAASUnit(c.Context(), "bar", s.getApplicationCharmUUIDByName(c, "bar"), p)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// The FQDN is persisted as a local-cloud fqdn_address row linked to the
@@ -342,7 +342,7 @@ WHERE  u.name = ?`, "bar/0").Scan(&gotAddress, &gotScopeID, &gotLinked)
 func (s *unitStateSuite) TestRegisterCAASUnitDuplicateFQDN(c *tc.C) {
 	s.createCAASScalingApplication(c, "bar", life.Alive, 1)
 
-	err := s.state.SetApplicationScalingState(c.Context(), "bar", 1, true)
+	err := s.state.SetApplicationScalingState(c.Context(), "bar", 1, true, s.getApplicationCharmUUIDByName(c, "bar"))
 	c.Assert(err, tc.ErrorIsNil)
 
 	fqdn := "controller-0.controller-service-endpoints.controller-foo.svc.cluster.local"
@@ -368,7 +368,7 @@ func (s *unitStateSuite) TestRegisterCAASUnitDuplicateFQDN(c *tc.C) {
 		OrderedId:    0,
 		FQDN:         &fqdn,
 	}
-	err = s.state.RegisterCAASUnit(c.Context(), "bar", p)
+	err = s.state.RegisterCAASUnit(c.Context(), "bar", s.getApplicationCharmUUIDByName(c, "bar"), p)
 	c.Assert(err, tc.ErrorMatches, `.*fqdn address ".*" already exists.*`)
 }
 
@@ -435,7 +435,7 @@ func (s *unitStateSuite) TestRegisterCAASUnitErrorNotScaling(c *tc.C) {
 		OrderedScale: true,
 		OrderedId:    0,
 	}
-	err := s.state.RegisterCAASUnit(c.Context(), "foo", p)
+	err := s.state.RegisterCAASUnit(c.Context(), "foo", s.getApplicationCharmUUIDByName(c, "foo"), p)
 	c.Assert(err, tc.ErrorIs, applicationerrors.UnitNotAssigned)
 
 	// Assert the unit does not exist.
@@ -450,7 +450,7 @@ func (s *unitStateSuite) TestRegisterCAASUnitErrorOutsideTargetScale(c *tc.C) {
 	s.createCAASScalingApplication(c, "foo", life.Alive, 1)
 
 	// Allow scaling.
-	err := s.state.SetApplicationScalingState(c.Context(), "foo", 1, true)
+	err := s.state.SetApplicationScalingState(c.Context(), "foo", 1, true, s.getApplicationCharmUUIDByName(c, "foo"))
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Try to create a unit with a higher ordinal number than the desired scale.
@@ -463,7 +463,7 @@ func (s *unitStateSuite) TestRegisterCAASUnitErrorOutsideTargetScale(c *tc.C) {
 		OrderedScale: true,
 		OrderedId:    2,
 	}
-	err = s.state.RegisterCAASUnit(c.Context(), "foo", p)
+	err = s.state.RegisterCAASUnit(c.Context(), "foo", s.getApplicationCharmUUIDByName(c, "foo"), p)
 	c.Assert(err, tc.ErrorIs, applicationerrors.UnitNotAssigned)
 
 	// Assert the unit does not exist.
@@ -545,7 +545,7 @@ func (s *unitStateSuite) TestRegisterCAASUnitAlreadyExists(c *tc.C) {
 		OrderedScale: true,
 		OrderedId:    0,
 	}
-	err := s.state.RegisterCAASUnit(c.Context(), "foo", p)
+	err := s.state.RegisterCAASUnit(c.Context(), "foo", s.getApplicationCharmUUIDByName(c, "foo"), p)
 	c.Assert(err, tc.ErrorIsNil)
 
 	var (
@@ -588,7 +588,7 @@ func (s *unitStateSuite) TestRegisterCAASUnitReplaceDead(c *tc.C) {
 		OrderedScale: true,
 		OrderedId:    0,
 	}
-	err := s.state.RegisterCAASUnit(c.Context(), "foo", p)
+	err := s.state.RegisterCAASUnit(c.Context(), "foo", s.getApplicationCharmUUIDByName(c, "foo"), p)
 	c.Assert(err, tc.ErrorIs, applicationerrors.UnitAlreadyExists)
 }
 
@@ -605,7 +605,7 @@ func (s *unitStateSuite) TestRegisterCAASUnitApplicationNotAlive(c *tc.C) {
 		OrderedId:    0,
 	}
 
-	err := s.state.RegisterCAASUnit(c.Context(), "foo", p)
+	err := s.state.RegisterCAASUnit(c.Context(), "foo", s.getApplicationCharmUUIDByName(c, "foo"), p)
 	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotAlive)
 }
 
@@ -632,7 +632,7 @@ WHERE application_uuid = ?`, 1, 3, appUUID)
 		OrderedId:    2,
 	}
 
-	err = s.state.RegisterCAASUnit(c.Context(), "foo", p)
+	err = s.state.RegisterCAASUnit(c.Context(), "foo", s.getApplicationCharmUUIDByName(c, "foo"), p)
 	c.Assert(err, tc.ErrorIs, applicationerrors.UnitNotAssigned)
 }
 
@@ -659,7 +659,7 @@ WHERE application_uuid = ?`, true, 1, 3, appUUID)
 		OrderedId:    2,
 	}
 
-	err = s.state.RegisterCAASUnit(c.Context(), "foo", p)
+	err = s.state.RegisterCAASUnit(c.Context(), "foo", s.getApplicationCharmUUIDByName(c, "foo"), p)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -686,7 +686,7 @@ WHERE application_uuid = ?`, true, 3, 1, appUUID)
 		OrderedId:    2,
 	}
 
-	err = s.state.RegisterCAASUnit(c.Context(), "foo", p)
+	err = s.state.RegisterCAASUnit(c.Context(), "foo", s.getApplicationCharmUUIDByName(c, "foo"), p)
 	c.Assert(err, tc.ErrorIs, applicationerrors.UnitNotAssigned)
 }
 
@@ -739,14 +739,14 @@ func (s *unitStateSuite) assertUnitStatus(c *tc.C, statusType, unitUUID coreunit
 
 func (s *unitStateSuite) TestAddUnitsApplicationNotFound(c *tc.C) {
 	uuid := tc.Must(c, coreapplication.NewUUID)
-	_, _, err := s.state.AddIAASUnits(c.Context(), uuid, application.AddIAASUnitArg{})
+	_, _, err := s.state.AddIAASUnits(c.Context(), uuid, "", application.AddIAASUnitArg{})
 	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
 }
 
 func (s *unitStateSuite) TestAddUnitsApplicationNotAlive(c *tc.C) {
 	appID := s.createIAASApplication(c, "foo", life.Dying)
 
-	_, _, err := s.state.AddIAASUnits(c.Context(), appID, application.AddIAASUnitArg{})
+	_, _, err := s.state.AddIAASUnits(c.Context(), appID, s.getApplicationCharmUUID(c, appID), application.AddIAASUnitArg{})
 	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotAlive)
 }
 
@@ -777,7 +777,7 @@ func (s *unitStateSuite) TestAddIAASUnits(c *tc.C) {
 		},
 	}
 
-	unitNames, machineNames, err := s.state.AddIAASUnits(c.Context(), appID, u)
+	unitNames, machineNames, err := s.state.AddIAASUnits(c.Context(), appID, s.getApplicationCharmUUID(c, appID), u)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(unitNames, tc.HasLen, 1)
 	unitName := unitNames[0]
@@ -838,7 +838,7 @@ func (s *unitStateSuite) TestAddIAASUnitWithSpaceConstraint(c *tc.C) {
 		},
 	}
 
-	unitNames, machineNames, err := s.state.AddIAASUnits(c.Context(), appID, u)
+	unitNames, machineNames, err := s.state.AddIAASUnits(c.Context(), appID, s.getApplicationCharmUUID(c, appID), u)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(unitNames, tc.HasLen, 1)
 	unitName := unitNames[0]
@@ -903,7 +903,7 @@ SELECT charm_uuid FROM application WHERE uuid = ?
 		},
 	}
 
-	_, _, err = s.state.AddIAASUnits(c.Context(), appID, u)
+	_, _, err = s.state.AddIAASUnits(c.Context(), appID, s.getApplicationCharmUUID(c, appID), u)
 	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
 }
 

@@ -85,6 +85,24 @@ func (s *baseSuite) minimalManifest(c *tc.C) charm.Manifest {
 	}
 }
 
+func (s *baseSuite) getApplicationCharmUUID(c *tc.C, appUUID coreapplication.UUID) string {
+	var charmUUID string
+	err := s.DB().QueryRowContext(c.Context(),
+		"SELECT charm_uuid FROM application WHERE uuid = ?", appUUID.String(),
+	).Scan(&charmUUID)
+	c.Assert(err, tc.ErrorIsNil)
+	return charmUUID
+}
+
+func (s *baseSuite) getApplicationCharmUUIDByName(c *tc.C, appName string) string {
+	var charmUUID string
+	err := s.DB().QueryRowContext(c.Context(),
+		"SELECT charm_uuid FROM application WHERE name = ?", appName,
+	).Scan(&charmUUID)
+	c.Assert(err, tc.ErrorIsNil)
+	return charmUUID
+}
+
 // getCharmMetadataName returns the charm metadata name for the supplied charm
 // UUID.
 func (s *baseSuite) getCharmMetadataName(c *tc.C, charmUUID corecharm.ID) string {
