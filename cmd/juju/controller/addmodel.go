@@ -76,19 +76,16 @@ Alice can have only one model called "secret" in a controller.
 Model names may only contain lowercase letters, digits and hyphens, and
 may not start with a hyphen.
 
-A controller superuser may select another user's model-name qualifier with
-` + "`--owner`" + `. The signed-in creator receives model admin access. If you
-select another user's qualifier, the CLI leaves your current model unchanged.
+` + "`--owner`" + ` selects the model-name qualifier; it does not grant model
+access to that user. Only a controller superuser can select another user.
 
 With ` + "`--credential NAME`" + `, the CLI first looks for that name on this
 client. It uploads a matching local copy under the selected user's name,
 even if that replaces a controller copy. If there is no local match, it
 looks for the named credential on the controller.
 
-Without a credential name, if the cloud supports empty authentication,
-the CLI sends no credential identifier. The controller selects the signed-in
-user's sole valid, non-revoked credential for that cloud. If there is no
-unique match, it creates the model without a credential.
+If you omit ` + "`--credential`" + ` on a cloud that supports empty
+authentication, the CLI leaves credential selection to the controller.
 
 On a cloud that requires authentication, the CLI looks for a single
 credential for the selected user and cloud on the controller, then tries
@@ -102,8 +99,6 @@ may omit the cloud or specify a region in that cloud.
 Further reading:
 
 - https://canonical.com/juju/docs/juju-cli/latest/reference/model/
-
-
 `
 
 const addModelHelpExamples = `

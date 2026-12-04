@@ -36,8 +36,7 @@ interactively to add a credential specific to the cloud provider.
 
 Use `-f <credentials.yaml>` (`--file`) to read credential entries for the
 named cloud from a YAML file. For non-interactive import, also specify
-`--client`, `--controller`, or both. Use `--region` to select the region
-for credential preparation.
+`--client`, `--controller`, or both.
 
 A credentials file maps cloud names to named entries:
 
@@ -47,11 +46,27 @@ A credentials file maps cloud names to named entries:
           auth-type: access-key
           access-key: <key>
           secret-key: <key>
+      azure:
+        <credential-name>:
+          auth-type: service-principal-secret
+          application-id: <uuid>
+          application-password: <password>
+          subscription-id: <uuid>
+      google:
+        <credential-name>:
+          auth-type: oauth2
+          project-id: <project-id>
+          private-key: <private-key>
+          client-email: <email>
+          client-id: <client-id>
 
-Each `<credential-name>` must be unique within `<cloud-name>`. File import skips
-an existing local credential name (use `juju update-credential` to replace a
-local entry), whereas uploading with `--controller` replaces any existing
-controller credential under that name for all models bound to it.
+The `<credential-name>` must be unique within each `<cloud-name>`.
+The format is cloud-specific. In interactive mode Juju prompts for the
+attributes for the selected cloud.
+
+If you are setting up Juju for the first time, consider running
+`juju autoload-credentials`. This may allow you to skip adding
+credentials manually.
 
 This command does not set default regions nor default credentials for the
 cloud. The commands `juju default-region` and `juju default-credential`

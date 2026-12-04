@@ -98,10 +98,8 @@ bootstrap time, by scheduling a Kubernetes storage pool and setting the
 If the cluster does not have a storage provisioning capability, use the
 ` + "`--skip-storage` " + `option to add the cluster without any workload storage configured.
 
-The selected kubeconfig context must permit creating an administrative
-service account and cluster role binding in the cluster; the resulting
-credential is stored under the same name as the cloud. When piping
-kubeconfig data from stdin, specify ` + "`--client`" + `, ` + "`--controller`" + `, or both.
+Specify a destination with ` + "`--client`" + `, ` + "`--controller`" + `, or both
+when piping kubeconfig on stdin.
 
 `
 
@@ -122,7 +120,7 @@ To add a Kubernetes cloud using data from your kubeconfig file, when this file i
 
 To add a Kubernetes cloud using data from kubectl, when your kubeconfig file is not in the default location:
 
-    kubectl config view --raw | juju add-k8s myk8scloud --cluster-name=my_cluster_name --client
+    kubectl config view --raw | juju add-k8s --client myk8scloud --cluster-name=my_cluster_name
 
 `
 

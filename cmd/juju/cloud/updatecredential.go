@@ -30,22 +30,16 @@ Updates cloud credentials on this client or on a controller.`[1:]
 var usageUpdateCredentialDetails = `
 Read replacement material from the client cache or a credentials YAML
 file supplied with `[1:] + "`--file`" + `. Supply a cloud name when reading the
-cache. A cloud name selects that cloud's entries. Supply a credential
-name as well to select one entry. With a file, you can omit both names
-to select entries across the file.
+cache.
 
-Use ` + "`--client`" + ` for this client, ` + "`--controller NAME`" + ` for the
-signed-in account on that controller, or both flags for both stores. A
-local update requires existing local credentials for the cloud. Use
-` + "`juju add-credential`" + ` to add the first local entry.
+Use the ` + "`--controller`" + ` option to update a credential definition on
+a controller. Use the ` + "`--client`" + ` option to update the definition on this
+client, not on other clients.
 
 Use ` + "`--region`" + ` to select the region for credential preparation.
-A controller update replaces the material used by all models bound to
-that credential. To switch one model, use ` + "`juju set-credential`" + `.
-
-Only a controller superuser can force a controller update; a forced
-update can omit write errors from its reply, so inspect the stored
-credential before relying on it.
+To switch just one model to a different credential, use ` + "`juju set-credential`" + `
+instead. Before requesting a forced controller update, see the Credential
+reference for its limits.
 
 Further reading:
 

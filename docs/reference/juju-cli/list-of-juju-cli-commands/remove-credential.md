@@ -32,14 +32,10 @@ The credential to be removed is specified by a credential name.
 Credential names, and optionally the corresponding authentication
 material, can be listed with `juju credentials`.
 
-Use `--controller` to remove the credential under the account signed in
-to that controller. The credential name does not select another owner.
-
-A controller refuses ordinary removal while a model uses the credential.
-Switch those models to a replacement with `juju set-credential`, then retry.
-Forcing removal (`--force`) is permitted for the credential owner and clears
-all remaining model bindings without replacing them. Removing the credential
-in Juju does not revoke the key at the provider.
+Use the `--controller` option to remove credentials from a controller.
+Before removing a controller credential that models use, switch the
+models to a replacement with `juju set-credential`. Do not use
+`--force` as a substitute for switching them.
 
 Use the `--client` option to remove credentials from the current client.
 

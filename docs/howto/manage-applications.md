@@ -59,27 +59,29 @@ juju deploy ubuntu --base ubuntu@20.04
 
 Before granting trust, check what cloud access the charm needs. A trusted charm can request cloud connection details with the {ref}`credential-get hook command <hook-command-credential-get>`.
 
-**Grant trust during deployment.** To deploy a charm you have reviewed with trusted access, supply its name and `--trust`. For example:
+**Trust an application during deployment.** Run `deploy` with the charm name and the `--trust` flag:
 
 ```text
-juju deploy kubernetes-control-plane --trust
+juju deploy <charm> --trust
 ```
 
 ```{ibnote}
 See more: {ref}`command-juju-deploy`
 ```
 
-**Grant trust after deployment.** On a machine model, to grant trust to the deployed `kubernetes-control-plane` application:
+**Trust an application after deployment.** On a machine model, run:
 
 ```text
-juju trust kubernetes-control-plane
+juju trust <application>
 ```
 
-On a Kubernetes model, grant trust only if the charm needs cluster-wide access. Running `juju trust` on a Kubernetes model requires `--scope=cluster`.
+On a Kubernetes model, grant trust only if the charm needs cluster-wide access. Add `--scope=cluster`:
 
 ```text
-juju trust traefik --scope=cluster
+juju trust <application> --scope=cluster
 ```
+
+To revoke trust on either model type, use `juju trust <application> --remove`. You do not need `--scope=cluster` to revoke trust.
 
 ```{ibnote}
 See more: {ref}`command-juju-trust`

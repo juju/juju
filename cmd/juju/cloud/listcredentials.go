@@ -26,13 +26,11 @@ import (
 )
 
 var usageListCredentialsSummary = `
-Lists Juju credentials for a cloud.`[1:]
+Lists Juju credentials from this client, a controller, or both.`[1:]
 
 var usageListCredentialsDetails = `
-List credentials saved on this client, controller credentials belonging to
-your current account, or both. A cloud argument filters the local list, not
-the controller list. The asterisk ` + "`*`" + ` marks this client's default for a cloud;
-it does not identify a controller default.
+The asterisk ` + "`*`" + ` marks this client's default for a cloud,
+not a controller default.
 
 Actual authentication material is exposed with the ` + "`--show-secrets`" + `
 option in json or yaml formats. Secrets are not shown in tabular format.

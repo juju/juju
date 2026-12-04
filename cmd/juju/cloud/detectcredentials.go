@@ -55,22 +55,20 @@ The command searches well known, cloud-specific locations on this client.
 If credential information is found, it is presented to the user
 in a series of prompts to facilitate interactive addition and upload.
 An alternative to this command is `[1:] + "`juju add-credential`" + `.
-To search a single provider, pass its provider type (such as ` + "`ec2`" + ` or ` + "`gce`" + `),
-not a cloud name; an unknown provider type reports no credentials found.
+To restrict the search to one provider, pass its type (such as ` + "`ec2`" + `),
+not a cloud name.
 
 After validating the contents, credentials are added to
-this Juju client if ` + "`--client`" + ` is specified, replacing any existing local
-credential with the same name.
+this Juju client if ` + "`--client`" + ` is specified.
 
-To upload credentials to a controller, use ` + "`--controller`" + ` option. Selected
-credentials are uploaded when you enter ` + "`q`" + ` to finish, replacing any existing
-controller credential with the same name.
+To upload credentials to a controller, use ` + "`--controller`" + `.
 
-Common discovery sources include:
+Below are the cloud types for which credentials may be autoloaded,
+including the locations searched.
 
 - EC2
   - Credentials and regions:
-    - ` + "`$HOME/.aws/credentials`" + ` and ` + "`$HOME/.aws/config`" + `.
+    - On Linux, ` + "`$HOME/.aws/credentials`" + ` and ` + "`$HOME/.aws/config`" + `.
     - Environment variables: ` + "`AWS_ACCESS_KEY_ID`" + `, ` + "`AWS_SECRET_ACCESS_KEY`" + `.
 
 - GCE
@@ -83,13 +81,13 @@ Common discovery sources include:
 
 - OpenStack
   - Credentials:
-    - ` + "`$HOME/.novarc`" + `.
-    - Environment variables, including ` + "`OS_USERNAME`" + `, ` + "`OS_PASSWORD`" + `,
-      ` + "`OS_TENANT_NAME`" + `, ` + "`OS_PROJECT_NAME`" + `, ` + "`OS_DOMAIN_NAME`" + `, ` + "`OS_TRUST_ID`" + `.
+    - On Linux, ` + "`$HOME/.novarc`" + `.
+    - Environment variables: ` + "`OS_USERNAME`" + `, ` + "`OS_PASSWORD`" + `, ` + "`OS_TENANT_NAME`" + `,
+      ` + "`OS_DOMAIN_NAME`" + `, ` + "`OS_TRUST_ID`" + `.
 
 - LXD
   - Credentials:
-    - The local LXD socket and LXC configuration, including ` + "`$HOME/.config/lxc/config.yml`" + `.
+    - On Linux, ` + "`$HOME/.config/lxc/config.yml`" + `.
 `
 
 const detectCredentialsExamples = `

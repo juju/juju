@@ -28,7 +28,7 @@ juju add-model payments aws --credential production-deploy
 See more: {ref}`command-juju-add-model`
 ```
 
-You receive model admin on the model you create. If you are a controller superuser, `--owner` lets you choose another user's qualifier for the model name. To give that user access, {ref}`grant it separately <manage-user-access>`.
+You can also select a different controller or model configuration, or leave the current model selected. The `--owner` flag sets the model-name qualifier, not a grant. To give that user access, {ref}`grant it separately <manage-user-access>`.
 
 ## View all the models available on a controller
 
@@ -459,7 +459,7 @@ A controller model cannot be migrated.
 - Verify that the source and destination controllers are both known to the Juju client (i.e., they show up in the `juju controllers` output) and located in the same cloud environment.
 - Verify that the version of Juju running on the destination controller is the same or newer than the version on the source controller.
 - Verify that the destination controller does not have any model with the same name as the name of the model you want to migrate to it.
-- **If the model uses a credential:** Record its {ref}`cloud, owner and name <credential-names-and-owners>` from the source model. For a transfer between Juju 4.1 controllers, a destination credential with that identity must have the same authentication type and attributes and must not be revoked. If the destination has no matching credential, the import can create it. If the source binding is wrong, {ref}`change the model's credential <change-the-credential-a-model-uses>` before migrating.
+- **If the model uses a credential:** Note its {ref}`cloud, owner and name <credential-names-and-owners>` on the source. Ask its owner to {ref}`inspect the destination copy <view-details-about-a-credential>` if one exists, and check that its authentication type and attributes match and that it is not revoked. If the source binding is wrong, {ref}`change the model's credential <change-the-credential-a-model-uses>` before migrating.
 - Back up the source controller.
 - **If the destination controller is on a different region or VPC:** Ensure that the destination controller has direct connectivity to the source controller.
 - **If the model is large:** Configure the destination controller to throttle the reconnection rate for the agents running for each machine and unit in the model and increase the migration agent timeout time.  For example:
@@ -494,7 +494,7 @@ See more: {ref}`controller-config-agent-ratelimit-rate`, {ref}`controller-config
 **Migrate the model.** To migrate a model on the current controller to a destination controller, use the `migrate` command followed by the name of the model and the name of the destination controller, as below:
 
 ```text
-juju migrate payments production
+juju migrate <model> <destination controller>
 ```
 
 You can monitor progress from the output of the `status` command run against the source model. You may want to use a command such as `watch` to automatically refresh the status output, rather than manually running status each time:

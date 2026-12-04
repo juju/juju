@@ -88,7 +88,7 @@ When a client omits the credential identifier, the controller looks for the sign
 ## Changing a model's credential
 
 ```{ibnote}
-See also: {ref}`Juju CLI | Change the credential a model uses <change-the-credential-a-model-uses>`, [Terraform Provider for Juju | Add a credential to a model](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-credentials/#add-a-credential-to-a-model)
+See also: {ref}`Juju CLI | Change the credential a model uses <change-the-credential-a-model-uses>`
 ```
 
 Changing a model's credential binds that model to another existing credential on the controller for the same cloud, provided changes are not blocked on the model (the controller checks the block before model access). {ref}`Updating a credential's material <updating-a-credential>` changes what all models bound to that credential use.

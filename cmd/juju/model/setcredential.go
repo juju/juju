@@ -196,7 +196,7 @@ Further reading:
 `
 
 const modelCredentialExamples = `
-For cloud ` + "`aws`" + `, set credential ` + "`bob`" + ` on model ` + "`trinity`" + `:
+For cloud ` + "`aws`" + `, relate remote credential ` + "`bob`" + ` to model ` + "`trinity`" + `:
 
     juju set-credential -m trinity aws bob
 `

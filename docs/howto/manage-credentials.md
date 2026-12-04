@@ -11,7 +11,7 @@ myst:
 See also: {ref}`Credential <credential>`, {ref}`Terraform Provider for Juju | Manage credentials <tfjuju:manage-credentials>`
 ```
 
-Choose a {ref}`credential destination <credential-stores-and-defaults>` before running a command that writes to either store. For the controller examples, {ref}`sign in <command-juju-login>` and substitute your controller's name for `production`.
+Before writing credentials, choose whether to target {ref}`this client, a controller, or both <client-vs-controller-credential>`.
 
 (add-a-credential)=
 ## Add a credential
@@ -20,7 +20,7 @@ Choose a {ref}`credential destination <credential-stores-and-defaults>` before r
 See also: {ref}`Registering a credential <registering-a-credential>`, [Terraform Provider for Juju | Define a credential](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-credentials/#define-a-credential)
 ```
 
-To use a credential on a controller, make sure the {ref}`cloud is registered there <add-a-cloud>`. Choose a new name unless you intend to replace an existing controller credential: other models may already use that name under your account. Use a name starting with a letter, such as `production-deploy`.
+To use a credential on a controller, make sure the {ref}`cloud is registered there <add-a-cloud>`. Choose a new name unless you intend to replace credentials other models may already use under your account.
 
 (add-a-machine-cloud-credential)=
 (add-a-credential-for-a-machine-cloud)=
@@ -30,9 +30,9 @@ To use a credential on a controller, make sure the {ref}`cloud is registered the
 See also: {ref}`Credential definition <credential-definition>`, {ref}`Supported clouds <list-of-supported-clouds>`
 ```
 
-Choose an authentication type supported by the cloud and obtain the corresponding material from the provider. For example, an {ref}`EC2 access-key credential <ec2-credential-access-key>` needs an access key and a secret key. For local LXD, first check {ref}`how Juju obtains the local credential <lxd-credential>`; this depends on access to LXD on the client machine, not on a Juju controller grant.
+Choose an authentication type supported by the cloud and obtain the corresponding material from the provider. Use {ref}`juju show-cloud <command-juju-show-cloud>` or the cloud reference to find supported types. For local LXD, first check {ref}`how Juju obtains the local credential <lxd-credential>`; this depends on access to LXD on the client machine, not on a Juju controller grant.
 
-**Enter a credential interactively.** To store a credential on both this client and the `production` controller, run:
+**Enter a credential interactively.** To store a credential on both this client and a controller, {ref}`sign in to that controller <command-juju-login>` and substitute its name for `production`:
 
 ```text
 juju add-credential aws --client -c production
@@ -44,7 +44,7 @@ Enter the credential name and choose the region and authentication type when pro
 See more: {ref}`command-juju-add-credential`
 ```
 
-**Add a credential from a file.** Prepare a private YAML file. Under `credentials`, use the cloud name, then the credential name, then `auth-type` and its attributes. For example, if you use an {ref}`EC2 instance role <ec2-credential-instance-role>` with an existing instance profile named `juju-production`, the input is:
+**Add a credential from a file.** Prepare a private YAML file. For example, if you use an {ref}`EC2 instance role <ec2-credential-instance-role>` with an existing instance profile named `juju-production`, the input is:
 
 ```yaml
 credentials:
@@ -60,7 +60,7 @@ To add the entries for `aws` from `credentials.yaml` to the client only:
 juju add-credential aws -f credentials.yaml --client
 ```
 
-A file can contain several named entries. If a name already exists locally, file-based add reports it and skips that local copy; other entries can still be saved. If you also selected a controller, a local duplicate can still be submitted there. To replace a local copy deliberately, {ref}`update it <update-a-credential>`.
+File import skips existing local names; use {ref}`Update a credential <update-a-credential>` to replace one. If you also select a controller, check whether you intend to replace its copy under the same name.
 
 ```{ibnote}
 See more: {ref}`command-juju-add-credential`
@@ -72,7 +72,7 @@ See more: {ref}`command-juju-add-credential`
 juju autoload-credentials ec2 --client
 ```
 
-Select an entry by number and choose a compatible cloud. Enter `q` when you have finished. If you selected a controller as a destination, Juju then attempts to upload the selections for clouds available there. `No cloud credentials found.` means the scan found no candidates.
+Select an entry by number and choose a compatible cloud. Enter `q` when you have finished. If you selected a controller as a destination, Juju attempts the upload at that point.
 
 ```{ibnote}
 See more: {ref}`command-juju-autoload-credentials`
@@ -86,17 +86,14 @@ See more: {ref}`command-juju-autoload-credentials`
 See also: {ref}`Add a Kubernetes cloud <add-a-kubernetes-cloud>`
 ```
 
-To register a Kubernetes cluster and its credential, select a kubeconfig context that lets Juju prepare an administrative credential in the intended cluster. Use `--client` for this client and add `-c production` to also register them on that controller. For a cluster without workload storage, use `--skip-storage` to skip the cluster metadata and storage lookup. Juju still prepares the credential.
-
-Register the `staging` context as `staging-k8s` on this client, then inspect the new credential, which has the same name as the cloud.
+Juju adds a credential when you {ref}`add a Kubernetes cloud <add-a-kubernetes-cloud>`. To confirm it is on this client, use the cloud name for both arguments. For example, for `staging-k8s`:
 
 ```text
-juju add-k8s staging-k8s --context-name staging --client
 juju show-credential staging-k8s staging-k8s --client
 ```
 
 ```{ibnote}
-See more: {ref}`command-juju-add-k8s`, {ref}`command-juju-show-credential`
+See more: {ref}`command-juju-show-credential`
 ```
 
 (view-all-the-known-credentials)=
@@ -125,7 +122,7 @@ Cloud  Credentials
 aws    production-deploy*, staging-deploy
 ```
 
-The asterisk marks a **local** default. To list only your records on a particular controller, run `juju credentials -c production`. To narrow the client list to one cloud, run `juju credentials aws --client`. A positional cloud name does not narrow the controller results.
+The asterisk marks a **local** default. To list only the records for your account on a particular controller, use `juju credentials -c production`, substituting your controller's name. To narrow the client list to one cloud, run `juju credentials aws --client`. A cloud name does not narrow the controller results.
 
 ```{ibnote}
 See more: {ref}`command-juju-credentials`
@@ -138,15 +135,13 @@ See more: {ref}`command-juju-credentials`
 See also: {ref}`Inspecting your credential contents <inspecting-your-credential-contents>`
 ```
 
-To inspect one credential, provide **both** its cloud and its name. For example, to read your controller copy:
+To inspect one credential, provide **both** its cloud and its name. For a controller copy, sign in as the credential owner and substitute your controller's name for `production`:
 
 ```text
 juju show-credential aws production-deploy -c production
 ```
 
-Look under `controller-credentials` for its authentication type, `validity-check`, and any listed models and access levels. `valid` is a {ref}`stored state <credential-validity>`, not a new test against the provider. The model list can omit a dependent model you cannot access. For the complete set of your credential contents on that controller, omit both positional arguments. If nothing can be displayed, check any lookup message and the selected store before concluding a credential is missing.
-
-To compare the controller copy with a local copy, add `--client` to the same command. The output is YAML. A local copy does not include the controller's validity or model associations.
+Under `controller-credentials`, check the authentication type and `validity-check`. The {ref}`validity value <credential-validity>` is stored state, not a live test. Do not treat an empty model list as proof the credential is unused. Omit both positional arguments to inspect all your credentials on that controller, or add `--client` to compare with the local store.
 
 ```{warning}
 Hidden values are omitted by default. Use `--show-secrets` only when you need the values and can keep the terminal, logs and any output file private. Inspect one named credential rather than disclosing every entry. Inspection output is not an input file for adding credentials.
@@ -158,10 +153,6 @@ See more: {ref}`command-juju-show-credential`
 
 (set-or-get-the-default-credential)=
 ## Set or get the default credential
-
-```{ibnote}
-See also: {ref}`Credential stores and defaults <credential-stores-and-defaults>`
-```
 
 To select an existing local credential for future operations on `aws`, then read back the preference:
 
@@ -181,13 +172,13 @@ See more: {ref}`command-juju-default-credential`
 ## Change the credential a model uses
 
 ```{ibnote}
-See also: {ref}`Changing a model's credential <changing-a-models-credential>`, [Terraform Provider for Juju | Add a credential to a model](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-credentials/#add-a-credential-to-a-model)
+See also: {ref}`Changing a model's credential <changing-a-models-credential>`
 ```
 
 To switch one model, use an account {ref}`authorised to change that model's credential <changing-a-models-credential>` and check that model changes are enabled. Choose a separately named credential under that account for the model's cloud, or {ref}`add one <add-a-credential>`. Confirm it can access the model's existing resources.
 
 ```{warning}
-Check the controller and client copies before switching. If Juju cannot find the controller copy **or the lookup fails**, it tries to upload the local copy before requesting the switch. A failed lookup does not mean the name is unused: an upload under the same cloud, owner and name replaces the material for **every model** using that credential, even if the controller then refuses the switch. If you cannot verify which credential the name identifies, resolve the lookup problem before running the command.
+Inspect the controller and client copies first. If the controller lookup fails, Juju can upload the local copy before switching and overwrite material used by other models, even if the switch is refused. Resolve any lookup failure before proceeding.
 ```
 
 For example, switch the AWS model `trinity` to `trinity-deploy` and inspect the model:
@@ -197,7 +188,7 @@ juju set-credential -m trinity aws trinity-deploy
 juju show-model trinity
 ```
 
-Check the name, owner and cloud under `credential`. Other models keep their existing bindings. If Juju uploaded a copy before a refused switch, {ref}`inspect the uploaded controller credential <view-details-about-a-credential>` before retrying.
+Check the name, owner and cloud under `credential`. If the switch was refused after an upload, {ref}`inspect the controller copy <view-details-about-a-credential>` before retrying.
 
 ```{ibnote}
 See more: {ref}`command-juju-set-credential`, {ref}`command-juju-show-model`
@@ -212,7 +203,7 @@ See also: {ref}`Updating a credential <updating-a-credential>`, [Terraform Provi
 
 Before rotating shared material, {ref}`inspect the controller credential <view-details-about-a-credential>` and confirm that the replacement is appropriate for **every** model using it. Supply the complete set of attributes: an update replaces the previous contents, not just the fields you name. If only one model needs different access, {ref}`switch that model <change-the-credential-a-model-uses>` instead.
 
-**Update from a file.** Name the cloud and credential to update one entry. Omitting the credential name selects all entries for that cloud. Omitting both names selects entries across the file. Check the selected entries and destination before running the command. For example, replace the controller's `production-deploy` credential with material from a private file.
+**Update from a file.** To replace one controller credential, give the cloud and credential names and a private file containing the new material. Substitute your controller's name for `production`. Omitting the credential name selects all entries for that cloud. Omitting both names selects all entries in the file.
 
 ```text
 juju update-credential aws production-deploy -f credentials.yaml -c production
@@ -231,7 +222,7 @@ juju update-credential aws production-deploy -c production
 juju show-credential aws production-deploy -c production
 ```
 
-The first command reads the cache; it is not an interactive credential editor. Review the credential and model messages, then verify that the required cloud operation works. A successful update does not establish that the provider grants the access your models need.
+The first command reads the cache; it does not prompt for new attributes. Review the credential and model results and confirm that the required cloud operation works.
 
 ```{ibnote}
 See more: {ref}`command-juju-update-credential`, {ref}`command-juju-show-credential`
@@ -244,7 +235,7 @@ See more: {ref}`command-juju-update-credential`, {ref}`command-juju-show-credent
 See also: {ref}`Revoking a credential <revoking-a-credential>`, [Terraform Provider for Juju | Remove a credential](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-credentials/#remove-a-credential)
 ```
 
-To retire one of your controller credentials, {ref}`inspect it <view-details-about-a-credential>` and arrange for administrators to {ref}`switch dependent models <change-the-credential-a-model-uses>` to a replacement. Inspection can omit models you cannot access. Sign in as the credential owner. If ordinary removal reports that the credential is `still used by` models, keep the old material usable while the remaining models switch, then retry.
+To retire a controller credential, {ref}`inspect it <view-details-about-a-credential>` and ask model administrators to {ref}`switch dependent models <change-the-credential-a-model-uses>` first. Sign in as the credential owner and substitute your controller's name for `production`. If removal reports the credential is still in use, leave the old material usable and switch the remaining models before retrying.
 
 ```text
 juju remove-credential aws production-deploy -c production
