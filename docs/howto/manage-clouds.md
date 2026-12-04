@@ -252,7 +252,7 @@ See also: {ref}`Updating a cloud <updating-a-cloud>`
 
 To replace a private cloud definition from a file, first prepare a complete Juju cloud definition with all the settings you want to keep. For a definition on a controller, keep any regions that a model still uses or that have model defaults set.
 
-Then run the update command for your cloud type. For a machine cloud on an existing controller, pass the cloud name and file to `juju update-cloud`:
+For a machine cloud on an existing controller, pass the cloud name and file to `juju update-cloud`:
 
 ```text
 juju update-cloud --controller <controller> mymaas -f ./maas.yaml
@@ -285,7 +285,7 @@ See also: {ref}`Removing a cloud <removing-a-cloud>`, {ref}`removing-things`
 
 To remove a definition from an existing controller, first check that no model still uses the cloud and {ref}`reset any cloud-wide or regional model defaults <command-juju-model-defaults>`. Successful removal also deletes the cloud's credentials on that controller.
 
-Then choose the command for your cloud type. For a machine cloud, run:
+For a machine cloud, run:
 
 ```text
 juju remove-cloud --controller <controller> lxd-remote

@@ -34,9 +34,10 @@ A {ref}`cloud definition <cloud-definition>` tells Juju which provider to use an
 On a cloud registered with a controller, {ref}`cloud add-model access <user-access-cloud-add-model>` permits creating a model there; {ref}`cloud admin <user-access-cloud-admin>` also permits administering that cloud. The cloud owner receives cloud admin at creation. A cloud grant does not include provider credentials or give access to existing models.
 
 (cloud-types)=
-## Types of clouds
+(types-of-clouds)=
+## Kinds of clouds
 
-Juju supports two types of cloud: machine clouds and Kubernetes clouds.
+Juju works with two kinds of cloud: machine clouds and Kubernetes clouds.
 
 (machine-cloud)=
 ### Machine cloud
@@ -59,7 +60,7 @@ See more: {ref}`List of supported Kubernetes clouds <list-of-supported-kubernete
 (cloud-definition)=
 ## Cloud definition
 
-A cloud definition tells Juju which provider to use and how to connect to the cloud. The {ref}`supported cloud references <list-of-supported-clouds>` give the fields and values for each provider. A {ref}`credential <credential>` supplies authentication material separately from the definition.
+A cloud definition tells Juju how to connect to the cloud. Its `type` field identifies the provider, such as `lxd` or `ec2`. The {ref}`supported cloud references <list-of-supported-clouds>` give the fields and values for each provider. A {ref}`credential <credential>` supplies authentication material separately from the definition.
 
 At bootstrap, Juju can use model settings from the cloud definition to seed defaults for the bootstrap cloud. Settings for the selected region override cloud-wide settings, and explicit model defaults supplied at bootstrap can override both. Registering or updating a definition on an existing controller does not set model defaults. On that controller, {ref}`model configuration <list-of-model-configuration-keys>` defaults are managed separately from the cloud definition.
 
