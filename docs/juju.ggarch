@@ -142,6 +142,14 @@ model "Juju" {
       }
     }
 
+    e09_model [type: entity, label: "Workload model", abstracts: "model", padding: compact] {
+      e09_app [type: entity, label: "Application: mysql", abstracts: "application"] {
+        e09_unit_0 [type: unit, label: "mysql/0"]
+        e09_unit_1 [type: unit, label: "mysql/1"]
+      }
+    }
+    e09_charm [type: charm, label: "Charm", abstracts: "charm"]
+
     storage_attachment [type: entity, label: "Attachment"]
     storage_instance   [type: entity, label: "Storage instance"]
     storage_filesystem [type: entity, label: "Filesystem"]
@@ -292,6 +300,7 @@ model "Juju" {
     unit_agent -> controller [type: stream,  label: "reconciles state with"]
     unit_agent -> charm      [type: control, label: "runs"]
     charm      -> workload   [type: control, label: "operates"]
+    e09_app -> e09_charm [type: control, label: "uses"]
 
     // The steps
     client     -> client     [type: api,    label: "saves to"]
@@ -476,6 +485,13 @@ model "Juju" {
       unit_agent -> controller: call "fetch the current state"
       unit_agent -> charm:      call "run the config-changed hook"
       unit_agent -> controller: call "report the result"
+    }
+    behaviour "e09-deploy-commit" {
+      client     -> controller: call "deploy one charm"
+      controller -> controller: self "record application and units"
+      controller -> client:     return "deployment recorded"
+      client     -> controller: call "read status separately"
+      controller -> client:     return "application and unit status"
     }
     behaviour "integrate" {
       user       -> client:     call "juju integrate foo bar"
@@ -860,4 +876,22 @@ comparison "Unit and principal on a machine" from "Juju" {
 
 sequence "Ordinary unit removal" from "Juju" {
   select { behaviour: "ordinary unit removal" }
+}
+
+diagram "e09-application-in-model" from "Juju" {
+  select {
+    nodes: e09_model e09_charm
+    edges: type control
+    sizing: natural
+  }
+  emphasize { focus [e09_app] }
+  positions {
+    e09_app direction: down
+    e09_charm right-of e09_model gap: 95
+    e09_charm align-middle e09_app
+  }
+}
+
+sequence "e09-deploy-commit" from "Juju" {
+  select { behaviour: "e09-deploy-commit" }
 }

@@ -49,33 +49,33 @@ var helpSummaryRmApp = `
 Remove applications from the model.`[1:]
 
 var helpDetailsRmApp = `
-Removing an application will terminate any relations that application has, remove
-all units of the application, and in the case that this leaves machines with
-no running applications, Juju will also remove the machine. For this reason,
-you should retrieve any logs or data required from applications and units
-before removing them. Removing units which are co-located with units of
-other charms or a Juju controller will not result in the removal of the
-machine.
+Removing an application starts cleanup of its relations and units, and can
+retire machines no longer needed by other workloads. Save needed logs, check
+the units' storage and back up your data before removing the application.
+` + "`--dry-run`" + ` lists the named applications' units and classifies their attached
+storage without starting removal. ` + "`--destroy-storage`" + ` requests destruction
+of storage that would otherwise be detached. Storage that cannot be detached
+can be destroyed even without that flag.
 
-Sometimes, the removal of the application may fail as Juju encounters errors
-and failures that need to be dealt with before an application can be removed.
-For example, Juju will not remove an application if there are hook failures.
-However, at times, there is a need to remove an application ignoring
-all operational errors. In these rare cases, use the ` + "`--force`" + ` option but note
-that ` + "`--force`" + ` will also remove all units of the application, its subordinates
-and, potentially, machines without given them the opportunity to shutdown cleanly.
+The CLI can prompt before applying a removal. ` + "`--no-prompt`" + ` skips confirmation.
+The controller application cannot be removed with this command. When removing
+more than one application, some can start removal while others fail.
 
-Application removal is a multi-step process. Under normal circumstances, Juju will not
-proceed to the next step until the current step has finished.
-However, when using ` + "`--force`" + `, users can also specify ` + "`--no-wait`" + `
-to progress through steps without delay waiting for each step to complete.
+Force can bypass normal cleanup checks and prevent clean shutdown. Use it
+only when ordinary removal cannot proceed. ` + "`--no-wait`" + ` requires force and
+requests zero wait; it does not make cleanup synchronous. A successful
+request is not a report that removal has completed.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/application/
 
 `[1:]
 
 const helpExamplesRmApp = `
     juju remove-application hadoop
     juju remove-application --force hadoop
-    juju remove-application --force --no-wait hadoop
+    juju remove-application --dry-run hadoop
     juju remove-application -m test-model mariadb
 `
 
@@ -106,8 +106,8 @@ func (c *removeApplicationCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.RemoveConfirmationCommandBase.SetFlags(f)
 	f.BoolVar(&c.DryRun, "dry-run", false, "Print what this command would remove without removing")
 	f.BoolVar(&c.DestroyStorage, "destroy-storage", false, "Destroy storage attached to application units")
-	f.BoolVar(&c.Force, "force", false, "Completely remove an application and all its dependencies")
-	f.BoolVar(&c.NoWait, "no-wait", false, "Rush through application removal without waiting for each individual step to complete")
+	f.BoolVar(&c.Force, "force", false, "Bypass some normal cleanup checks")
+	f.BoolVar(&c.NoWait, "no-wait", false, "Request zero wait (requires --force)")
 	c.fs = f
 }
 
