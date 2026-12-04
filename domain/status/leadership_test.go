@@ -237,7 +237,9 @@ func (s *leadershipSuite) createApplication(c *tc.C, name string, units ...appli
 	}, nil)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, _, err = appState.AddIAASUnits(ctx, appID, units...)
+	snapshot, err := appState.GetApplicationCharmSnapshot(ctx, appID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	_, _, err = appState.AddIAASUnits(ctx, appID, snapshot.CharmUUID, units...)
 	c.Assert(err, tc.ErrorIsNil)
 
 	return appID

@@ -1859,7 +1859,9 @@ func (s *modelStateSuite) createTestingUnitForApplication(
 
 	unitUUID := tc.Must(c, coreunit.NewUUID)
 	netNodeUUID := tc.Must(c, domainnetwork.NewNetNodeUUID)
-	_, _, err = appState.AddIAASUnits(c.Context(), appID, application.AddIAASUnitArg{
+	snapshot, err := appState.GetApplicationCharmSnapshot(c.Context(), appID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	_, _, err = appState.AddIAASUnits(c.Context(), appID, snapshot.CharmUUID, application.AddIAASUnitArg{
 		MachineNetNodeUUID: netNodeUUID,
 		MachineUUID:        tc.Must(c, machine.NewUUID),
 		AddUnitArg: application.AddUnitArg{

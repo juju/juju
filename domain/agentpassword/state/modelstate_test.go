@@ -697,7 +697,9 @@ func (s *modelStateSuite) createUnit(c *tc.C) unit.Name {
 	c.Assert(err, tc.ErrorIsNil)
 
 	netNodeUUID := tc.Must(c, network.NewNetNodeUUID)
-	unitNames, _, err := applicationSt.AddIAASUnits(ctx, appID, application.AddIAASUnitArg{
+	snapshot, err := applicationSt.GetApplicationCharmSnapshot(ctx, appID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	unitNames, _, err := applicationSt.AddIAASUnits(ctx, appID, snapshot.CharmUUID, application.AddIAASUnitArg{
 		AddUnitArg: application.AddUnitArg{
 			UnitUUID:    tc.Must(c, unit.NewUUID),
 			NetNodeUUID: netNodeUUID,
