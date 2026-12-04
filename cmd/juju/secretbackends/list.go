@@ -34,10 +34,25 @@ type listSecretBackendsCommand struct {
 
 var listSecretBackendsDoc = `
 Displays the secret backends available for storing secret content.
+
+The default table omits configuration and truncates status messages; use
+` + "`--format yaml`" + ` or ` + "`--format json`" + ` for configuration, full status messages, and
+` + "`--reveal`" + ` (the table ignores ` + "`--reveal`" + ` with a notice). If no backends are
+returned, the command prints a notice and writes no table, YAML, or JSON
+output.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret-backend/
 `
 
 const listSecretBackendsExamples = `
+List the secret backends available on the controller:
+
     juju secret-backends
+
+List the secret backends in YAML, including configuration and full status messages:
+
     juju secret-backends --format yaml
 `
 
@@ -83,7 +98,7 @@ func (c *listSecretBackendsCommand) Info() *cmd.Info {
 
 // SetFlags implements cmd.SetFlags.
 func (c *listSecretBackendsCommand) SetFlags(f *gnuflag.FlagSet) {
-	f.BoolVar(&c.revealSecrets, "reveal", false, "Include sensitive backend config content")
+	f.BoolVar(&c.revealSecrets, "reveal", false, "Include sensitive backend config content (YAML or JSON only)")
 	c.out.AddFlags(f, "tabular", map[string]cmd.Formatter{
 		"yaml": cmd.FormatYaml,
 		"json": cmd.FormatJson,

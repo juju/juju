@@ -22,6 +22,7 @@ import (
 	"github.com/juju/juju/domain/recovery/service"
 	"github.com/juju/juju/domain/recovery/state"
 	schematesting "github.com/juju/juju/domain/schema/testing"
+	"github.com/juju/juju/internal/database/txn"
 )
 
 type controllerSuite struct{ schematesting.ControllerSuite }
@@ -34,7 +35,7 @@ func TestModelSuite(t *testing.T)      { tc.Run(t, &modelSuite{}) }
 // through YAML back into SQLair bindings.
 func (s *controllerSuite) TestExportDecodeLoadSmoke(c *tc.C) {
 	execSQL(c, s.DB(), `INSERT INTO controller_ssh_server_port VALUES (8022)`)
-	before, after := s.roundTripController(c, "0", func(*recovery.ControllerDump) {
+	before, after := s.roundTripController(c, func(*recovery.ControllerDump) {
 		execSQL(c, s.DB(), `DELETE FROM controller_ssh_server_port`)
 	})
 	c.Check(after.ControllerSshServerPort, tc.DeepEquals, before.ControllerSshServerPort)
@@ -43,7 +44,7 @@ func (s *controllerSuite) TestExportDecodeLoadSmoke(c *tc.C) {
 func (s *controllerSuite) TestRoundTripRestoresControllerK8sService(c *tc.C) {
 	execSQL(c, s.DB(), `INSERT INTO controller (uuid, model_uuid, target_version) VALUES ('ctrl-uuid', 'model-uuid', '4.1.0')`)
 	execSQL(c, s.DB(), `INSERT INTO controller_k8s_service VALUES ('ctrl-uuid', 'external', 'controller.example.com', '1.2.3.4,5.6.7.8')`)
-	before, after := s.roundTripController(c, "0", func(*recovery.ControllerDump) {
+	before, after := s.roundTripController(c, func(*recovery.ControllerDump) {
 		execSQL(c, s.DB(), `DELETE FROM controller_k8s_service`)
 		execSQL(c, s.DB(), `DELETE FROM controller`)
 	})
@@ -55,7 +56,7 @@ func (s *controllerSuite) TestRoundTripPreservesBinaryStorage(c *tc.C) {
 	key := []byte{0, 128, 255}
 	execSQL(c, s.DB(), `INSERT INTO macaroon_root_key VALUES (?, '2026-01-01', '2027-01-01', ?)`, key, key)
 	execSQL(c, s.DB(), `INSERT INTO controller_ssh_host_key VALUES ('key', 0, 'ssh-key', ?)`, key)
-	before, after := s.roundTripController(c, "0", func(*recovery.ControllerDump) {
+	before, after := s.roundTripController(c, func(*recovery.ControllerDump) {
 		execSQL(c, s.DB(), `DELETE FROM macaroon_root_key`)
 		execSQL(c, s.DB(), `DELETE FROM controller_ssh_host_key`)
 	})
@@ -71,42 +72,22 @@ func (s *controllerSuite) TestRoundTripPreservesBinaryStorage(c *tc.C) {
 	checkString(c, s.DB(), `SELECT typeof(public_key) FROM controller_ssh_host_key`, "blob")
 }
 
-func (s *controllerSuite) TestRoundTripPreservesNullableValues(c *tc.C) {
-	execSQL(c, s.DB(), `INSERT INTO flag (name, value, description) VALUES
-('roundtrip-null', NULL, ''), ('roundtrip-false', FALSE, ''), ('roundtrip-true', TRUE, '')`)
+func (s *controllerSuite) TestRoundTripPreservesNullableTimestamps(c *tc.C) {
 	execSQL(c, s.DB(), `INSERT INTO model_migration_redirect (model_uuid, source_migration_uuid,
 target_controller_uuid, target_addresses, target_ca_cert, created_at, completed_at)
 VALUES ('roundtrip-null', 'migration', 'target', '', '', '2026-01-01 00:00:00', NULL),
        ('roundtrip-set', 'migration', 'target', '', '', '2026-01-01 00:00:00', '2026-01-02 03:04:05')`)
-	before, after := s.roundTripController(c, "0", func(*recovery.ControllerDump) {
-		execSQL(c, s.DB(), `DELETE FROM flag WHERE name LIKE 'roundtrip-%'`)
+	before, after := s.roundTripController(c, func(*recovery.ControllerDump) {
 		execSQL(c, s.DB(), `DELETE FROM model_migration_redirect WHERE model_uuid LIKE 'roundtrip-%'`)
 	})
-	c.Check(after.Flag, tc.SameContents, before.Flag)
 	c.Check(after.ModelMigrationRedirect, tc.SameContents, before.ModelMigrationRedirect)
-	for _, test := range []struct {
-		name   string
-		isNull bool
-		value  bool
-	}{
-		{"roundtrip-null", true, false},
-		{"roundtrip-false", false, false},
-		{"roundtrip-true", false, true},
-	} {
-		var isNull, value bool
-		err := s.DB().QueryRowContext(c.Context(),
-			`SELECT value IS NULL, COALESCE(value, FALSE) FROM flag WHERE name = ?`, test.name).Scan(&isNull, &value)
-		c.Assert(err, tc.ErrorIsNil)
-		c.Check(isNull, tc.Equals, test.isNull, tc.Commentf("%s", test.name))
-		c.Check(value, tc.Equals, test.value, tc.Commentf("%s", test.name))
-	}
 	checkString(c, s.DB(), `SELECT typeof(completed_at) FROM model_migration_redirect WHERE model_uuid = 'roundtrip-null'`, "null")
 	checkString(c, s.DB(), `SELECT strftime('%Y-%m-%d %H:%M:%S', completed_at) FROM model_migration_redirect WHERE model_uuid = 'roundtrip-set'`, "2026-01-02 03:04:05")
 }
 
 func (s *controllerSuite) TestLoadKeepsTargetLocalTables(c *tc.C) {
 	execSQL(c, s.DB(), `INSERT INTO controller_node_password (controller_id, password_hash) VALUES ('0', 'source')`)
-	before, after := s.roundTripController(c, "0", func(dump *recovery.ControllerDump) {
+	before, after := s.roundTripController(c, func(dump *recovery.ControllerDump) {
 		c.Check(dump.Present["controller_node"], tc.IsFalse)
 		c.Check(dump.Present["controller_node_password"], tc.IsFalse)
 		c.Check(dump.Present["schema"], tc.IsFalse)
@@ -121,24 +102,21 @@ func (s *controllerSuite) TestLoadKeepsTargetLocalTables(c *tc.C) {
 	checkString(c, s.DB(), `SELECT password_hash FROM controller_node_password WHERE controller_id = '0'`, "target")
 }
 
-func (s *controllerSuite) TestLoadRebuildsObjectStorePlacement(c *tc.C) {
+func (s *controllerSuite) TestLoadRestoresMetadataWithoutPlacements(c *tc.C) {
 	seedBlob(c, s.DB(), "source")
-	before, after := s.roundTripController(c, "replacement", func(dump *recovery.ControllerDump) {
+	before, after := s.roundTripController(c, func(dump *recovery.ControllerDump) {
 		c.Check(dump.Present["object_store_placement"], tc.IsFalse)
-		// Direct callers cannot override the exclusion policy through
-		// Present: placements are rebuilt for the target, never replayed.
 		dump.Present["object_store_placement"] = true
-		execSQL(c, s.DB(), `DELETE FROM object_store_placement`)
 	})
 	c.Check(after.ObjectStoreMetadata, tc.DeepEquals, before.ObjectStoreMetadata)
-	checkPlacement(c, s.DB(), "replacement")
+	c.Check(after.ObjectStorePlacement, tc.HasLen, 0)
 }
 
 // Exercise the real export representation, including every emitted table key,
 // through YAML back into SQLair bindings.
 func (s *modelSuite) TestExportDecodeLoadSmoke(c *tc.C) {
 	execSQL(c, s.DB(), `INSERT INTO sequence (namespace, value) VALUES ('machine', 7)`)
-	before, after := s.roundTripModel(c, "target", func(*recovery.ModelDump) {
+	before, after := s.roundTripModel(c, func(*recovery.ModelDump) {
 		execSQL(c, s.DB(), `DELETE FROM sequence`)
 	})
 	c.Check(after.Sequence, tc.DeepEquals, before.Sequence)
@@ -147,7 +125,7 @@ func (s *modelSuite) TestExportDecodeLoadSmoke(c *tc.C) {
 func (s *modelSuite) TestRoundTripRestoresProviderSpace(c *tc.C) {
 	execSQL(c, s.DB(), `INSERT INTO space (uuid, name) VALUES ('space', 'restored')`)
 	execSQL(c, s.DB(), `INSERT INTO provider_space (provider_id, space_uuid) VALUES ('provider', 'space')`)
-	before, after := s.roundTripModel(c, "target", func(*recovery.ModelDump) {
+	before, after := s.roundTripModel(c, func(*recovery.ModelDump) {
 		execSQL(c, s.DB(), `DELETE FROM provider_space WHERE provider_id = 'provider'`)
 		execSQL(c, s.DB(), `DELETE FROM space WHERE uuid = 'space'`)
 	})
@@ -166,7 +144,7 @@ VALUES ('machine1', '0', 'node1', 0, NULL),
 	execSQL(c, s.DB(), `INSERT INTO machine_status (machine_uuid, status_id, data, updated_at)
 VALUES ('machine1', 0, NULL, NULL), ('machine2', 1, ?, NULL), ('machine3', 2, ?, ?)`,
 		[]byte{}, []byte{0, 128, 255}, updated)
-	before, after := s.roundTripModel(c, "target", func(*recovery.ModelDump) {
+	before, after := s.roundTripModel(c, func(*recovery.ModelDump) {
 		execSQL(c, s.DB(), `DELETE FROM machine_status WHERE machine_uuid IN ('machine1', 'machine2', 'machine3')`)
 		execSQL(c, s.DB(), `DELETE FROM machine WHERE uuid IN ('machine1', 'machine2', 'machine3')`)
 		execSQL(c, s.DB(), `DELETE FROM net_node WHERE uuid IN ('node1', 'node2', 'node3')`)
@@ -186,7 +164,7 @@ func (s *modelSuite) TestRoundTripPreservesRelationStatusIDs(c *tc.C) {
 VALUES ('joining', 0, 0, 0), ('joined', 1, 0, 0)`)
 	execSQL(c, s.DB(), `INSERT INTO relation_status (relation_uuid, relation_status_type_id, message, updated_at)
 VALUES ('joining', 0, NULL, NULL), ('joined', 1, 'joined', ?)`, updated)
-	before, after := s.roundTripModel(c, "target", func(*recovery.ModelDump) {
+	before, after := s.roundTripModel(c, func(*recovery.ModelDump) {
 		execSQL(c, s.DB(), `DELETE FROM relation_status WHERE relation_uuid IN ('joining', 'joined')`)
 	})
 	c.Check(after.RelationStatus, tc.SameContents, before.RelationStatus)
@@ -221,7 +199,7 @@ VALUES ('joining-endpoint', 'app-hash', 10), ('joined-endpoint', 'legacy-app-has
 	execSQL(c, s.DB(), `INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256, revision)
 VALUES ('joining-unit', 'unit-hash', 11), ('joined-unit', 'legacy-unit-hash', 0)`)
 	execSQL(c, s.DB(), `INSERT INTO sequence (namespace, value) VALUES ('relation-settings_joining', 11)`)
-	before, after := s.roundTripModel(c, "target", func(*recovery.ModelDump) {
+	before, after := s.roundTripModel(c, func(*recovery.ModelDump) {
 		execSQL(c, s.DB(), `DELETE FROM relation_application_settings_hash`)
 		execSQL(c, s.DB(), `DELETE FROM relation_unit_settings_hash`)
 		execSQL(c, s.DB(), `DELETE FROM sequence WHERE namespace = 'relation-settings_joining'`)
@@ -243,7 +221,7 @@ VALUES ('app', 'test', 0, 'charm', 'space')`)
 VALUES ('unit', 'test/0', 0, 'app', 'node1', 'charm')`)
 	execSQL(c, s.DB(), `INSERT INTO unit_state_relation (unit_uuid, "key", value)
 VALUES ('unit', 0, 'zero'), ('unit', 1, 'one')`)
-	before, after := s.roundTripModel(c, "target", func(*recovery.ModelDump) {
+	before, after := s.roundTripModel(c, func(*recovery.ModelDump) {
 		execSQL(c, s.DB(), `DELETE FROM unit_state_relation WHERE unit_uuid = 'unit'`)
 	})
 	c.Check(after.UnitStateRelation, tc.SameContents, before.UnitStateRelation)
@@ -255,7 +233,7 @@ func (s *modelSuite) TestRoundTripPreservesRemovalForce(c *tc.C) {
 	updated := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	execSQL(c, s.DB(), `INSERT INTO removal (uuid, removal_type_id, entity_uuid, force, scheduled_for)
 VALUES ('removal1', 0, 'entity1', FALSE, ?), ('removal2', 0, 'entity2', TRUE, ?)`, updated, updated)
-	before, after := s.roundTripModel(c, "target", func(*recovery.ModelDump) {
+	before, after := s.roundTripModel(c, func(*recovery.ModelDump) {
 		execSQL(c, s.DB(), `DELETE FROM removal WHERE uuid IN ('removal1', 'removal2')`)
 	})
 	c.Assert(before.Removal, tc.HasLen, 2)
@@ -270,7 +248,7 @@ func (s *modelSuite) TestRoundTripPreservesNestedCharmTables(c *tc.C) {
 VALUES (0, 'charm1', 'c1', 'data', '/data'), (1, 'charm1', 'c1', NULL, NULL)`)
 	execSQL(c, s.DB(), `INSERT INTO charm_manifest_base (charm_uuid, array_index, nested_array_index, os_id, track, risk, branch, architecture_id)
 VALUES ('charm1', 0, 0, 0, '24.04', 'stable', NULL, 0), ('charm1', 0, 1, NULL, NULL, 'stable', NULL, NULL)`)
-	before, after := s.roundTripModel(c, "target", func(*recovery.ModelDump) {
+	before, after := s.roundTripModel(c, func(*recovery.ModelDump) {
 		execSQL(c, s.DB(), `DELETE FROM charm_container_mount WHERE charm_uuid = 'charm1'`)
 		execSQL(c, s.DB(), `DELETE FROM charm_manifest_base WHERE charm_uuid = 'charm1'`)
 	})
@@ -281,7 +259,7 @@ VALUES ('charm1', 0, 0, 0, '24.04', 'stable', NULL, 0), ('charm1', 0, 1, NULL, N
 }
 
 func (s *modelSuite) TestLoadKeepsTargetSchema(c *tc.C) {
-	before, after := s.roundTripModel(c, "target", func(dump *recovery.ModelDump) {
+	before, after := s.roundTripModel(c, func(dump *recovery.ModelDump) {
 		c.Check(dump.Present["schema"], tc.IsFalse)
 		// Direct callers cannot override the exclusion policy through Present.
 		dump.Present["schema"] = true
@@ -298,46 +276,32 @@ func (s *modelSuite) TestLoadKeepsTargetSchema(c *tc.C) {
 	checkString(c, s.DB(), `SELECT hash FROM schema`, "target-hash")
 }
 
-func (s *modelSuite) TestLoadRebuildsObjectStorePlacement(c *tc.C) {
+func (s *modelSuite) TestLoadRestoresMetadataWithoutPlacements(c *tc.C) {
 	seedBlob(c, s.DB(), "source")
-	before, after := s.roundTripModel(c, "replacement", func(dump *recovery.ModelDump) {
+	before, after := s.roundTripModel(c, func(dump *recovery.ModelDump) {
 		c.Check(dump.Present["object_store_placement"], tc.IsFalse)
-		// Direct callers cannot override the exclusion policy through
-		// Present: placements are rebuilt for the target, never replayed.
 		dump.Present["object_store_placement"] = true
-		// No placement exists on a fresh model database. The caller supplies
-		// its target explicitly, without needing a pre-existing blob to
-		// infer it.
-		execSQL(c, s.DB(), `DELETE FROM object_store_placement`)
 	})
 	c.Check(after.ObjectStoreMetadata, tc.DeepEquals, before.ObjectStoreMetadata)
-	checkPlacement(c, s.DB(), "replacement")
+	c.Check(after.ObjectStorePlacement, tc.HasLen, 0)
 }
 
-func (s *controllerSuite) TestExplicitNullAndBooleanValues(c *tc.C) {
-	dump, err := service.DecodeControllerDump([]byte(`payload:
-  flag:
-    - {name: explicit-null, value: null, description: null-value}
-    - {name: explicit-false, value: false, description: false-value}
-    - {name: explicit-true, value: true, description: true-value}
-`))
-	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(state.NewState(s.TxnRunnerFactory()).LoadControllerDump(c.Context(), dump, "target"), tc.ErrorIsNil)
-	for _, test := range []struct {
-		name string
-		want sql.NullBool
-	}{
-		{"explicit-null", sql.NullBool{}},
-		{"explicit-false", sql.NullBool{Valid: true}},
-		{"explicit-true", sql.NullBool{Bool: true, Valid: true}},
-	} {
+func (s *controllerSuite) TestRoundTripPreservesNullableBooleans(c *tc.C) {
+	execSQL(c, s.DB(), `INSERT INTO logging_loki_config (uuid, endpoint) VALUES ('config', 'endpoint')`)
+	for _, want := range []sql.NullBool{{}, {Valid: true}, {Bool: true, Valid: true}} {
+		execSQL(c, s.DB(), `UPDATE logging_loki_config SET insecure_skip_verify = ?`, want)
+		before, after := s.roundTripController(c, func(*recovery.ControllerDump) {
+			execSQL(c, s.DB(), `DELETE FROM logging_loki_config`)
+		})
+		c.Check(after.LoggingLokiConfig, tc.DeepEquals, before.LoggingLokiConfig)
 		// Dqlite maps a NULL BOOLEAN to false on reads. Query nullness
 		// explicitly to distinguish storage from that driver conversion.
 		var got, isNull bool
-		err := s.DB().QueryRowContext(c.Context(), `SELECT value IS NULL, COALESCE(value, FALSE) FROM flag WHERE name = ?`, test.name).Scan(&isNull, &got)
+		err := s.DB().QueryRowContext(c.Context(), `SELECT insecure_skip_verify IS NULL,
+COALESCE(insecure_skip_verify, FALSE) FROM logging_loki_config`).Scan(&isNull, &got)
 		c.Assert(err, tc.ErrorIsNil)
-		c.Check(isNull, tc.Equals, !test.want.Valid)
-		c.Check(got, tc.Equals, test.want.Bool)
+		c.Check(isNull, tc.Equals, !want.Valid)
+		c.Check(got, tc.Equals, want.Bool)
 	}
 }
 
@@ -346,7 +310,7 @@ func (s *controllerSuite) TestBinaryYAMLRoundTrip(c *tc.C) {
 		data := "payload:\n  macaroon_root_key:\n    - id: key\n      created_at: 2026-01-01T00:00:00Z\n      expires_at: 2027-01-01T00:00:00Z\n      root_key: " + value
 		dump, err := service.DecodeControllerDump([]byte(data))
 		c.Assert(err, tc.ErrorIsNil)
-		c.Assert(state.NewState(s.TxnRunnerFactory()).LoadControllerDump(c.Context(), dump, "target"), tc.ErrorIsNil)
+		c.Assert(state.NewState(txn.NewRecoveryRunner(s.DB())).LoadControllerDump(c.Context(), dump), tc.ErrorIsNil)
 		var got []byte
 		err = s.DB().QueryRowContext(c.Context(), `SELECT root_key FROM macaroon_root_key`).Scan(&got)
 		c.Assert(err, tc.ErrorIsNil)
@@ -367,7 +331,7 @@ func (s *modelSuite) TestForeignKeyFailureRollsBack(c *tc.C) {
   provider_space: [{provider_id: broken, space_uuid: missing}]
 `))
 	c.Assert(err, tc.ErrorIsNil)
-	err = state.NewState(s.TxnRunnerFactory()).LoadModelDump(c.Context(), dump, "replacement")
+	err = state.NewState(txn.NewRecoveryRunner(s.DB())).LoadModelDump(c.Context(), dump)
 	c.Check(err, tc.ErrorMatches, `loaded database fails foreign key integrity: provider_space row 1 referencing space \(foreign key 0\)`)
 	checkString(c, s.DB(), `SELECT namespace FROM sequence`, "original")
 	checkPlacement(c, s.DB(), "original")
@@ -388,7 +352,7 @@ func (s *modelSuite) TestForeignKeyDeferralResetsAfterCommit(c *tc.C) {
   change_log: [{changed: source-history}]
 `))
 	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(state.NewState(s.TxnRunnerFactory()).LoadModelDump(c.Context(), dump, "target"), tc.ErrorIsNil)
+	c.Assert(state.NewState(txn.NewRecoveryRunner(s.DB())).LoadModelDump(c.Context(), dump), tc.ErrorIsNil)
 	checkString(c, s.DB(), `SELECT space_uuid FROM provider_space`, "restored-space")
 	checkString(c, s.DB(), `PRAGMA foreign_keys`, "1")
 	checkString(c, s.DB(), `PRAGMA defer_foreign_keys`, "0")
@@ -414,7 +378,7 @@ func (s *modelSuite) TestForeignKeyDiagnosticsAreBounded(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	dump, err := service.DecodeModelDump(data)
 	c.Assert(err, tc.ErrorIsNil)
-	err = state.NewState(s.TxnRunnerFactory()).LoadModelDump(c.Context(), dump, "target")
+	err = state.NewState(txn.NewRecoveryRunner(s.DB())).LoadModelDump(c.Context(), dump)
 	c.Assert(err, tc.NotNil)
 	c.Check(strings.Count(err.Error(), "provider_space row"), tc.Equals, 10)
 	c.Check(strings.HasSuffix(err.Error(), "; and more"), tc.IsTrue)
@@ -422,25 +386,16 @@ func (s *modelSuite) TestForeignKeyDiagnosticsAreBounded(c *tc.C) {
 }
 
 func (s *controllerSuite) TestInsertFailureRollsBack(c *tc.C) {
-	execSQL(c, s.DB(), `INSERT INTO flag VALUES ('original', 1, 'original')`)
+	execSQL(c, s.DB(), `INSERT INTO controller_config VALUES ('original', 'original')`)
 	dump, err := service.DecodeControllerDump([]byte(`payload:
-  flag:
-    - {name: duplicate, value: false, description: first}
-    - {name: duplicate, value: true, description: second}
+  controller_config:
+    - {key: duplicate, value: first}
+    - {key: duplicate, value: second}
 `))
 	c.Assert(err, tc.ErrorIsNil)
-	err = state.NewState(s.TxnRunnerFactory()).LoadControllerDump(c.Context(), dump, "target")
-	c.Check(err, tc.ErrorMatches, `(?s)inserting table "flag":.*UNIQUE constraint failed: flag.name.*`)
-	checkString(c, s.DB(), `SELECT name FROM flag`, "original")
-}
-
-func (s *controllerSuite) TestMissingNodeRejectedBeforeWrites(c *tc.C) {
-	execSQL(c, s.DB(), `INSERT INTO flag VALUES ('original', 1, 'original')`)
-	dump, err := service.DecodeControllerDump([]byte(`payload: {flag: []}`))
-	c.Assert(err, tc.ErrorIsNil)
-	err = state.NewState(s.TxnRunnerFactory()).LoadControllerDump(c.Context(), dump, "")
-	c.Check(err, tc.ErrorMatches, "target object store node ID is required")
-	checkString(c, s.DB(), `SELECT name FROM flag`, "original")
+	err = state.NewState(txn.NewRecoveryRunner(s.DB())).LoadControllerDump(c.Context(), dump)
+	c.Check(err, tc.ErrorMatches, `(?s)inserting table "controller_config":.*UNIQUE constraint failed: controller_config.key.*`)
+	checkString(c, s.DB(), `SELECT key FROM controller_config`, "original")
 }
 
 func (s *controllerSuite) TestNullBinaryDoesNotUseDefault(c *tc.C) {
@@ -450,14 +405,9 @@ func (s *controllerSuite) TestNullBinaryDoesNotUseDefault(c *tc.C) {
     - {id: replacement, algorithm_type_id: 0, ssh_key: key, public_key: null}
 `))
 	c.Assert(err, tc.ErrorIsNil)
-	err = state.NewState(s.TxnRunnerFactory()).LoadControllerDump(c.Context(), dump, "target")
+	err = state.NewState(txn.NewRecoveryRunner(s.DB())).LoadControllerDump(c.Context(), dump)
 	c.Check(err, tc.ErrorMatches, `(?s)inserting table "controller_ssh_host_key":.*NOT NULL constraint failed: controller_ssh_host_key.public_key.*`)
 	checkString(c, s.DB(), `SELECT id FROM controller_ssh_host_key`, "original")
-}
-
-func (s *modelSuite) TestMissingNodeRejected(c *tc.C) {
-	err := state.NewState(s.TxnRunnerFactory()).LoadModelDump(c.Context(), &recovery.ModelDump{}, "")
-	c.Check(err, tc.ErrorMatches, "target object store node ID is required")
 }
 
 func (s *modelSuite) TestCancellation(c *tc.C) {
@@ -466,7 +416,7 @@ func (s *modelSuite) TestCancellation(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	ctx, cancel := context.WithCancel(c.Context())
 	cancel()
-	err = state.NewState(s.TxnRunnerFactory()).LoadModelDump(ctx, dump, "target")
+	err = state.NewState(txn.NewRecoveryRunner(s.DB())).LoadModelDump(ctx, dump)
 	c.Check(err, tc.ErrorIs, context.Canceled)
 	checkString(c, s.DB(), `SELECT namespace FROM sequence`, "original")
 }
@@ -476,7 +426,7 @@ func (s *modelSuite) TestAbsentAndEmptyTables(c *tc.C) {
 		execSQL(c, s.DB(), `INSERT INTO sequence VALUES ('original', 1)`)
 		dump, err := service.DecodeModelDump([]byte("payload: {sequence: " + value + "}"))
 		c.Assert(err, tc.ErrorIsNil)
-		c.Assert(state.NewState(s.TxnRunnerFactory()).LoadModelDump(c.Context(), dump, "target"), tc.ErrorIsNil)
+		c.Assert(state.NewState(txn.NewRecoveryRunner(s.DB())).LoadModelDump(c.Context(), dump), tc.ErrorIsNil)
 		var count int
 		err = s.DB().QueryRowContext(c.Context(), `SELECT COUNT(*) FROM sequence`).Scan(&count)
 		c.Assert(err, tc.ErrorIsNil)
@@ -487,7 +437,6 @@ func (s *modelSuite) TestAbsentAndEmptyTables(c *tc.C) {
 
 func (s *controllerSuite) roundTripController(
 	c *tc.C,
-	nodeID string,
 	prepareTarget func(*recovery.ControllerDump),
 ) (*controllertypes.ControllerExport, *controllertypes.ControllerExport) {
 	exporter := exportcontroller.NewState(s.TxnRunnerFactory())
@@ -500,7 +449,7 @@ func (s *controllerSuite) roundTripController(
 	if prepareTarget != nil {
 		prepareTarget(dump)
 	}
-	c.Assert(state.NewState(s.TxnRunnerFactory()).LoadControllerDump(c.Context(), dump, nodeID), tc.ErrorIsNil)
+	c.Assert(state.NewState(txn.NewRecoveryRunner(s.DB())).LoadControllerDump(c.Context(), dump), tc.ErrorIsNil)
 	after, err := exporter.Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 	return before, after
@@ -508,7 +457,6 @@ func (s *controllerSuite) roundTripController(
 
 func (s *modelSuite) roundTripModel(
 	c *tc.C,
-	nodeID string,
 	prepareTarget func(*recovery.ModelDump),
 ) (*modeltypes.ModelExport, *modeltypes.ModelExport) {
 	exporter := exportmodel.NewState(s.TxnRunnerFactory())
@@ -521,7 +469,7 @@ func (s *modelSuite) roundTripModel(
 	if prepareTarget != nil {
 		prepareTarget(dump)
 	}
-	c.Assert(state.NewState(s.TxnRunnerFactory()).LoadModelDump(c.Context(), dump, nodeID), tc.ErrorIsNil)
+	c.Assert(state.NewState(txn.NewRecoveryRunner(s.DB())).LoadModelDump(c.Context(), dump), tc.ErrorIsNil)
 	after, err := exporter.Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 	return before, after

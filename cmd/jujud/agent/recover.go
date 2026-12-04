@@ -15,6 +15,7 @@ import (
 
 	"github.com/juju/juju/agent"
 	"github.com/juju/juju/agent/agentbootstrap"
+	"github.com/juju/juju/agent/agentrecovery"
 	"github.com/juju/juju/cloud"
 	jujucmd "github.com/juju/juju/cmd"
 	"github.com/juju/juju/cmd/cmd"
@@ -31,19 +32,14 @@ import (
 	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	"github.com/juju/juju/internal/controllerruntimeconfig"
 	"github.com/juju/juju/internal/database"
+	"github.com/juju/juju/internal/database/txn"
 	internalerrors "github.com/juju/juju/internal/errors"
 	internalrecovery "github.com/juju/juju/internal/recovery"
 )
 
-// RecoverDqliteFunc initialises the replacement controller's Dqlite database.
-// It is injectable for tests.
-type RecoverDqliteFunc func(
-	ctx context.Context,
-	mgr database.BootstrapNodeManager,
-	bindAddress string,
-	machineName string,
-	logger corelogger.Logger,
-) error
+// RecoverDqliteFunc initialises the replacement controller's Dqlite
+// database and replays its archived dumps. It is injectable for tests.
+type RecoverDqliteFunc = agentrecovery.DqliteInitialiserFunc
 
 // RecoverCommand prepares the identity and local configuration of a
 // replacement controller allocated from a recovery archive, and initialises
@@ -95,8 +91,10 @@ type RecoverDqliteFunc func(
 // bootstrap-params file that cloud-init staged alongside it. For the same
 // reason the staged archive is not validated here and the markers are not
 // yet bound to a checksum: the checksum is transient and never serialised
-// into the bootstrap params. Binding the markers and validating the
-// archive return once the recovery stage populates the parameters file.
+// into the bootstrap params. Binding the markers, validating the archive
+// and replaying its databases return once the recovery stage populates
+// the parameters file; until then the Dqlite initialiser's replay
+// callback does nothing.
 type RecoverCommand struct {
 	cmd.CommandBase
 	agentconf.AgentConf
@@ -321,7 +319,16 @@ func (c *RecoverCommand) initialiseRecoveryController(
 		ControllerCert:       info.Cert,
 		ControllerPrivateKey: info.PrivateKey,
 	}, logger, coredatabase.NoopSlowQueryLogger{})
-	if err := c.RecoverDqlite(stdCtx, mgr, bindAddress, runtimeCfg.ControllerID, logger); err != nil {
+	// Main has no archive to replay yet: the archive path and checksum
+	// arrive with the recovery stage that populates the params file, so
+	// the replay callback does nothing here. 4.1's recover-state loads
+	// the archived dumps through this callback.
+	var replayNothing database.ReplayFunc = func(
+		context.Context, *database.DqliteSession, *txn.RecoveryRunner,
+	) error {
+		return nil
+	}
+	if err := c.RecoverDqlite(stdCtx, mgr, bindAddress, runtimeCfg.ControllerID, logger, replayNothing); err != nil {
 		return internalerrors.Capture(err)
 	}
 	if err := internalrecovery.WriteMarker(
@@ -348,13 +355,15 @@ func controllerInfoFromRuntimeConfig(
 	}
 }
 
-// recoverDqlite wires the controller node service to the recovery session.
+// recoverDqlite wires the controller node service to the recovery session
+// and replays the archived dumps through it.
 func recoverDqlite(
 	ctx context.Context,
 	mgr database.BootstrapNodeManager,
 	bindAddress string,
 	machineName string,
 	logger corelogger.Logger,
+	replay database.ReplayFunc,
 ) error {
 	newControllerNodeService := func(runner coredatabase.TxnRunner) database.ControllerNodeService {
 		state := controllernodestate.NewState(func(context.Context) (coredatabase.TxnRunner, error) {
@@ -362,5 +371,5 @@ func recoverDqlite(
 		})
 		return controllernodeservice.NewService(state, logger)
 	}
-	return database.RecoverDqlite(ctx, mgr, newControllerNodeService, bindAddress, machineName, logger)
+	return database.RecoverDqlite(ctx, mgr, newControllerNodeService, bindAddress, machineName, logger, replay)
 }
