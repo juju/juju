@@ -117,6 +117,18 @@ func (s *SecretService) GetReservedSecretIDs(ctx context.Context, accessor domai
 	return s.secretState.GetUnitReservedSecretIDs(ctx, unitUUID)
 }
 
+// CreateSecretBackendIssuedToken records a credential issued on behalf of a
+// workload for an external secret backend, or extends the expiry of an
+// existing record.
+func (s *SecretService) CreateSecretBackendIssuedToken(
+	ctx context.Context, token domainsecret.SecretBackendIssuedToken,
+) error {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	return s.secretState.CreateSecretBackendIssuedToken(ctx, token)
+}
+
 func (s *SecretService) getBackend(cfg *provider.ModelBackendConfig) (provider.SecretsBackend, error) {
 	p, err := s.providerGetter(cfg.BackendType)
 	if err != nil {
@@ -177,19 +189,25 @@ func (s *SecretService) getBackendForUserSecrets(
 
 	issuedTokenUUID := ""
 	if p.IssuesTokens() {
-		// TODO(secrets): call state to save an issued token uuid.
-		u, err := uuid.NewUUID()
+		issuedTokenUUID, err = domainsecret.RecordNewSecretBackendIssuedToken(
+			ctx, s.secretState, domainsecret.RecordNewSecretBackendIssuedTokenParams{
+				BackendUUID:      activeBackendID,
+				ConsumerKind:     accessor.Kind,
+				ConsumerID:       accessor.ID,
+				ExpireTime:       s.clock.Now().Add(secrets.IssuedTokenValidity),
+				OwnedSecretIDs:   owned.SortedValues(),
+				OwnedRevisionIDs: ownedRevisions.RevisionIDs(),
+				UUIDGenerator:    s.uuidGenerator,
+			},
+		)
 		if err != nil {
-			return nil, "", errors.Errorf(
-				"generating issued token uuid: %w", err,
-			)
+			return nil, "", errors.Capture(err)
 		}
-		issuedTokenUUID = u.String()
 	}
 
 	// Get the restricted config for the provided accessor.
 	restrictedConfig, err := p.RestrictedConfig(ctx, modelBackendCfg, true, false, issuedTokenUUID, secrets.Accessor{
-		Kind: secrets.ModelAccessor,
+		Kind: secrets.AccessorKind(accessor.Kind),
 		ID:   accessor.ID,
 	}, owned.SortedValues(), ownedRevisions, provider.SecretRevisions{})
 	if err != nil {

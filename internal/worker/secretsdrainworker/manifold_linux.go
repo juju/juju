@@ -123,6 +123,7 @@ type secretService interface {
 	GetSecretValue(context.Context, *coresecrets.URI, int, secret.SecretAccessor) (coresecrets.SecretValue, *coresecrets.ValueRef, error)
 	ListGrantedSecretsForBackend(context.Context, string, coresecrets.SecretRole, ...secret.SecretAccessor) ([]*coresecrets.SecretRevisionRef, error)
 	ListGrantedSecretsForDrain(context.Context, coresecrets.SecretRole, ...secret.SecretAccessor) ([]*coresecrets.SecretRevisionRef, error)
+	CreateSecretBackendIssuedToken(context.Context, secret.SecretBackendIssuedToken) error
 }
 
 // secretBackendService is the subset of the domain secret backend service
@@ -212,6 +213,7 @@ func (c *localJujuAPIClient) GetBackendConfigForDrain(ctx context.Context, backe
 		Accessor:                     accessor,
 		ModelUUID:                    c.modelUUID,
 		BackendID:                    bid,
+		IssuedTokenRecorder:          c.secretSvc,
 	})
 	if err != nil {
 		return nil, "", errors.Trace(err)
@@ -265,6 +267,7 @@ func (c *localJujuAPIClient) GetSecretBackendConfig(ctx context.Context, backend
 		ModelUUID:            c.modelUUID,
 		BackendIDs:           bids,
 		SameController:       true,
+		IssuedTokenRecorder:  c.secretSvc,
 	})
 }
 

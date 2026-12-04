@@ -4,11 +4,21 @@
 package service
 
 import (
+	"context"
+
 	"github.com/juju/juju/core/leadership"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/domain/secret"
 	secretservice "github.com/juju/juju/domain/secret/service"
 )
+
+// SecretBackendIssuedTokenRecorder records credentials issued for external
+// secret backends.
+type SecretBackendIssuedTokenRecorder interface {
+	// CreateSecretBackendIssuedToken records a credential issued on behalf
+	// of a workload, or extends the expiry of an existing record.
+	CreateSecretBackendIssuedToken(ctx context.Context, token secret.SecretBackendIssuedToken) error
+}
 
 // DrainBackendConfigParams are used to get config for draining a secret backend.
 type DrainBackendConfigParams struct {
@@ -17,6 +27,10 @@ type DrainBackendConfigParams struct {
 	Accessor                     secret.SecretAccessor
 	ModelUUID                    coremodel.UUID
 	BackendID                    string
+
+	// IssuedTokenRecorder records the credentials issued for the drain
+	// worker. It is required whenever the backend issues tokens.
+	IssuedTokenRecorder SecretBackendIssuedTokenRecorder
 }
 
 // BackendConfigParams are used to get config for reading secrets from a secret backend.
@@ -38,4 +52,8 @@ type BackendConfigParams struct {
 	// These IDs are derived server-side from the accessor's reservations,
 	// not supplied by the agent.
 	ReservedSecretIDs []string
+
+	// IssuedTokenRecorder records the credentials issued for the accessor.
+	// It is required whenever the backend issues tokens.
+	IssuedTokenRecorder SecretBackendIssuedTokenRecorder
 }

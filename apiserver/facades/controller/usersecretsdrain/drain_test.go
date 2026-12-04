@@ -62,6 +62,8 @@ func (m backendConfigParamsMatcher) Matches(x any) bool {
 	if obtained, ok := x.(secretbackendservice.BackendConfigParams); ok {
 		m.c.Assert(obtained.GrantedSecretsGetter, tc.NotNil)
 		obtained.GrantedSecretsGetter = nil
+		m.c.Assert(obtained.IssuedTokenRecorder, tc.NotNil)
+		obtained.IssuedTokenRecorder = nil
 		m.c.Assert(obtained, tc.DeepEquals, m.expected)
 		return true
 	}
@@ -71,6 +73,8 @@ func (m backendConfigParamsMatcher) Matches(x any) bool {
 	}
 	m.c.Assert(obtained.GrantedSecretsForDrainGetter, tc.NotNil)
 	obtained.GrantedSecretsForDrainGetter = nil
+	m.c.Assert(obtained.IssuedTokenRecorder, tc.NotNil)
+	obtained.IssuedTokenRecorder = nil
 	m.c.Assert(obtained, tc.DeepEquals, m.expected)
 	return true
 }

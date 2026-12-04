@@ -23,6 +23,12 @@ type SecretService interface {
 	ListGrantedSecretsForBackend(
 		ctx context.Context, backendID string, role secrets.SecretRole, consumers ...secret.SecretAccessor,
 	) ([]*secrets.SecretRevisionRef, error)
+
+	// CreateSecretBackendIssuedToken records a credential issued on
+	// behalf of a workload for an external secret backend, or extends
+	// the expiry of an existing record. Reusing a token UUID for a
+	// different consumer, backend or access scope is refused.
+	CreateSecretBackendIssuedToken(ctx context.Context, token secret.SecretBackendIssuedToken) error
 }
 
 // SecretBackendService provides access to the secret backend service,

@@ -112,8 +112,9 @@ func (s *SecretsManagerAPI) getBackendConfigForDrain(ctx context.Context, arg pa
 			Kind: secret.UnitAccessor,
 			ID:   s.authTag.Id(),
 		},
-		ModelUUID: model.UUID(s.modelUUID),
-		BackendID: backendID,
+		ModelUUID:           model.UUID(s.modelUUID),
+		BackendID:           backendID,
+		IssuedTokenRecorder: s.secretService,
 	})
 	if err != nil {
 		if errors.Is(err, secretbackenderrors.NotFound) {
@@ -163,6 +164,7 @@ func (s *SecretsManagerAPI) getSecretBackendConfig(ctx context.Context, backendI
 		BackendIDs:           backendIDs,
 		SameController:       true,
 		ReservedSecretIDs:    reservedSecretIDs,
+		IssuedTokenRecorder:  s.secretService,
 	})
 	if err != nil {
 		return nil, "", errors.Trace(err)
@@ -199,6 +201,7 @@ func (s *SecretsManagerAPI) getBackend(ctx context.Context, backendID string, ac
 		ModelUUID:            model.UUID(s.modelUUID),
 		BackendIDs:           []string{backendID},
 		SameController:       true,
+		IssuedTokenRecorder:  s.secretService,
 	})
 	if err != nil {
 		return nil, false, errors.Trace(err)

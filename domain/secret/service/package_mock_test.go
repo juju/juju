@@ -42,6 +42,7 @@ type MockStateMockRecorder struct {
 	allSecretGrantsExpects                                      []*gomock.Call1_2[context.Context, map[string][]secret.GrantDetails, error]
 	allSecretRemoteConsumersExpects                             []*gomock.Call1_2[context.Context, map[string][]secret.ConsumerInfo, error]
 	changeSecretBackendExpects                                  []*gomock.Call4_1[context.Context, uuid.UUID, *secrets.ValueRef, secrets.SecretData, error]
+	createSecretBackendIssuedTokenExpects                       []*gomock.Call2_1[context.Context, secret.SecretBackendIssuedToken, error]
 	createUserSecretExpects                                     []*gomock.Call4_1[context.Context, int, *secrets.URI, secret.UpsertSecretParams, error]
 	getApplicationUUIDExpects                                   []*gomock.Call2_2[context.Context, string, application.UUID, error]
 	getApplicationUUIDsForNamesExpects                          []*gomock.Call2_2[context.Context, secret.ApplicationOwners, []string, error]
@@ -198,6 +199,24 @@ func (mr *MockStateMockRecorder) ChangeSecretBackend(ctx, revisionID, valueRef, 
 
 // MockStateChangeSecretBackendCall is the typed call wrapper for ChangeSecretBackend.
 type MockStateChangeSecretBackendCall = gomock.Call4_1[context.Context, uuid.UUID, *secrets.ValueRef, secrets.SecretData, error]
+
+// CreateSecretBackendIssuedToken mocks base method.
+func (m *MockState) CreateSecretBackendIssuedToken(ctx context.Context, token secret.SecretBackendIssuedToken) error {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_1(&m.recorder.createSecretBackendIssuedTokenExpects, m.ctrl, m, "CreateSecretBackendIssuedToken", ctx, token)
+}
+
+// CreateSecretBackendIssuedToken indicates an expected call of CreateSecretBackendIssuedToken.
+func (mr *MockStateMockRecorder) CreateSecretBackendIssuedToken(ctx, token any) *MockStateCreateSecretBackendIssuedTokenCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_1[context.Context, secret.SecretBackendIssuedToken, error](mr.mock.ctrl.T, mr.mock, "CreateSecretBackendIssuedToken", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(token))
+	mr.createSecretBackendIssuedTokenExpects = append(mr.createSecretBackendIssuedTokenExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateCreateSecretBackendIssuedTokenCall is the typed call wrapper for CreateSecretBackendIssuedToken.
+type MockStateCreateSecretBackendIssuedTokenCall = gomock.Call2_1[context.Context, secret.SecretBackendIssuedToken, error]
 
 // CreateUserSecret mocks base method.
 func (m *MockState) CreateUserSecret(ctx context.Context, version int, uri *secrets.URI, arg3 secret.UpsertSecretParams) error {

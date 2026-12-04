@@ -204,6 +204,8 @@ func (s *CrossModelSecretsSuite) TestGetSecretContentInfo(c *tc.C) {
 		func(_ context.Context, params secretbackendservice.BackendConfigParams) (*provider.ModelBackendConfigInfo, error) {
 			c.Assert(params.GrantedSecretsGetter, tc.NotNil)
 			params.GrantedSecretsGetter = nil
+			c.Assert(params.IssuedTokenRecorder, tc.NotNil)
+			params.IssuedTokenRecorder = nil
 			c.Assert(params, tc.DeepEquals, secretbackendservice.BackendConfigParams{
 				Accessor: domainsecret.SecretAccessor{
 					Kind: domainsecret.UnitAccessor,
