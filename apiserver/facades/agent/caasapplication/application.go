@@ -19,6 +19,7 @@ import (
 	"github.com/juju/juju/apiserver/facade"
 	"github.com/juju/juju/controller"
 	coreapplication "github.com/juju/juju/core/application"
+	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/logger"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/paths"
@@ -30,6 +31,7 @@ import (
 	"github.com/juju/juju/domain/logging"
 	loggingerrors "github.com/juju/juju/domain/logging/errors"
 	tracingservice "github.com/juju/juju/domain/tracing/service"
+	internalerrors "github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/password"
 	"github.com/juju/juju/rpc/params"
 )
@@ -176,6 +178,8 @@ func (f *Facade) UnitIntroduction(ctx context.Context, args params.CAASUnitIntro
 			err = errors.AlreadyExistsf("unit for pod %s", args.PodName)
 		} else if errors.Is(err, applicationerrors.UnitNotAssigned) {
 			err = errors.NotAssignedf("unit for pod %s", args.PodName)
+		} else if errors.Is(err, applicationerrors.UnitlessApplicationCannotHaveUnits) {
+			err = internalerrors.Errorf("%w", err).Add(coreerrors.NotSupported)
 		}
 		return params.CAASUnitIntroductionResult{Error: apiservererrors.ServerError(err)}, nil
 	}

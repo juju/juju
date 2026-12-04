@@ -1318,6 +1318,9 @@ func (api *APIBase) ScaleApplications(ctx context.Context, args params.ScaleAppl
 	for i, entity := range args.Applications {
 		info, err := scaleApplication(entity)
 		if err != nil {
+			if errors.Is(err, applicationerrors.UnitlessApplicationCannotHaveUnits) {
+				err = internalerrors.Errorf("%w", err).Add(coreerrors.NotSupported)
+			}
 			results[i].Error = apiservererrors.ServerError(err)
 			continue
 		}

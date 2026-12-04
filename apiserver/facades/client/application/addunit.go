@@ -111,6 +111,8 @@ func (api *APIBase) addApplicationUnits(
 		return nil, errors.Errorf(
 			"application %q not found", args.ApplicationName,
 		).Add(coreerrors.NotFound)
+	} else if errors.Is(err, domainapplicationerrors.UnitlessApplicationCannotHaveUnits) {
+		return nil, errors.Errorf("%w", err).Add(coreerrors.NotSupported)
 	} else if err != nil {
 		return nil, errors.Errorf(
 			"adding %d units to application %q: %w",

@@ -17,7 +17,6 @@ import (
 	corecharm "github.com/juju/juju/core/charm"
 	"github.com/juju/juju/core/constraints"
 	"github.com/juju/juju/core/database"
-	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/life"
 	"github.com/juju/juju/core/model"
 	corestorage "github.com/juju/juju/core/storage"
@@ -298,7 +297,6 @@ func (s *serviceSuite) TestUnitlessApplicationCannotScale(c *tc.C) {
 	for _, scale := range []int{1, 0} {
 		err := s.svc.SetApplicationScale(c.Context(), "unitless", scale)
 		c.Check(err, tc.ErrorIs, applicationerrors.UnitlessApplicationCannotHaveUnits)
-		c.Check(err, tc.ErrorIs, coreerrors.NotSupported)
 	}
 	for _, delta := range []int{1, -1} {
 		_, err := s.svc.ChangeApplicationScale(c.Context(), "unitless", delta)
@@ -318,6 +316,8 @@ func (s *serviceSuite) TestUnitlessApplicationCannotScale(c *tc.C) {
 	c.Check(scalingState, tc.Equals, service.ScalingState{})
 
 	// The provisioner can still reconcile a zero target during removal.
+	err = s.svc.SetApplicationScalingState(c.Context(), "unitless", 0, false)
+	c.Assert(err, tc.ErrorIsNil)
 	err = s.svc.SetApplicationScalingStateWithStart(c.Context(), "unitless", 0, 0, false)
 	c.Assert(err, tc.ErrorIsNil)
 }

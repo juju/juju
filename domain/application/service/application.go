@@ -1240,7 +1240,7 @@ func (s *Service) validateApplicationScaleTarget(ctx context.Context, appName st
 		return errors.Errorf("checking if application %q is unitless: %w", appName, err)
 	}
 	if unitless {
-		return errors.Errorf("%w", applicationerrors.UnitlessApplicationCannotHaveUnits).Add(coreerrors.NotSupported)
+		return applicationerrors.UnitlessApplicationCannotHaveUnits
 	}
 	return nil
 }
@@ -1251,7 +1251,7 @@ func (s *Service) checkApplicationSupportsUnits(ctx context.Context, appUUID cor
 		return errors.Errorf("checking if application is unitless: %w", err)
 	}
 	if unitless {
-		return errors.Errorf("%w", applicationerrors.UnitlessApplicationCannotHaveUnits).Add(coreerrors.NotSupported)
+		return applicationerrors.UnitlessApplicationCannotHaveUnits
 	}
 	return nil
 }

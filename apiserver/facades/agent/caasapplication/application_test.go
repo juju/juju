@@ -5,6 +5,7 @@ package caasapplication_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -304,6 +305,27 @@ func (s *CAASApplicationSuite) TestUnitIntroductionApplicationNotFound(c *tc.C) 
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(result, tc.DeepEquals, params.CAASUnitIntroductionResult{
 		Error: &params.Error{Code: "not found", Message: "application gitlab not found"},
+	})
+}
+
+func (s *CAASApplicationSuite) TestUnitIntroductionUnitlessApplication(c *tc.C) {
+	defer s.setupMocks(c, "application-unitless").Finish()
+
+	s.applicationService.EXPECT().RegisterCAASUnit(gomock.Any(), application.RegisterCAASUnitParams{
+		ApplicationName: "unitless",
+		ProviderID:      "unitless-0",
+	}).Return("", "", fmt.Errorf("registering unit: %w", applicationerrors.UnitlessApplicationCannotHaveUnits))
+
+	result, err := s.facade.UnitIntroduction(c.Context(), params.CAASUnitIntroductionArgs{
+		PodName: "unitless-0",
+		PodUUID: "pod-uuid",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(result, tc.DeepEquals, params.CAASUnitIntroductionResult{
+		Error: &params.Error{
+			Code:    params.CodeNotSupported,
+			Message: "registering unit: unitless application cannot have units",
+		},
 	})
 }
 
