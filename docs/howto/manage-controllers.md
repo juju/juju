@@ -384,7 +384,7 @@ See more:
  - [Charmhub | `prometheus-k8s` > `metrics-endpoint`](https://charmhub.io/prometheus-k8s/integrations#metrics-endpoint)
 - [Charmhub | `cos-lite`](https://charmhub.io/cos-lite)
 - {ref}`switch-to-a-different-model`
-- {ref}`add-a-cross-model-relation`
+- {ref}`integrate-applications-across-models`
 ```
 
 

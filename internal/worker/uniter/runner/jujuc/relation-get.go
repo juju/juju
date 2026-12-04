@@ -45,10 +45,10 @@ func NewRelationGetCommand(ctx Context) (cmd.Command, error) {
 func (c *RelationGetCommand) Info() *cmd.Info {
 	args := "<key> <unit-or-application>"
 	doc := `
-Read one key from the selected relation bag. With no key, or with
-` + "`" + `-` + "`" + ` as the key, read the whole bag.
+Read one key from the named unit's or application's relation settings.
+With no key, or with ` + "`" + `-` + "`" + ` as the key, read all those settings.
 
-Use ` + "`" + `--app` + "`" + ` for an application bag. In unit mode, give a unit name; in
+Use ` + "`" + `--app` + "`" + ` to read application settings. In unit mode, give a unit name; in
 application mode, give an application name or the name of one of its units.
 Without an explicit target, use the hook's remote application with ` + "`" + `--app` + "`" + `.
 Otherwise Juju defaults to the hook's remote unit, then its remote application.
@@ -95,7 +95,7 @@ func (c *RelationGetCommand) SetFlags(f *gnuflag.FlagSet) {
 	f.Var(c.relationIdProxy, "relation", "")
 
 	f.BoolVar(&c.Application, "app", false,
-		`Get the relation data for the overall application, not just a unit`)
+		`Read the application's relation settings instead of a unit's`)
 }
 
 func (c *RelationGetCommand) determineUnitOrAppName(args *[]string) error {

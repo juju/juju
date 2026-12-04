@@ -18,7 +18,7 @@ In Juju, a **secret** is a sensitive bit of information (e.g., account credentia
 (charm-secret)=
 ### Charm secret
 
-A **charm secret** is a secret created by a charm. A charm secret is shared with another charm (the secret 'observer') over relation data. The secret is tied to the lifecycle of the relation.
+A **charm secret** is a secret created by a charm. Its owner can grant another charm access over a relation and share the secret ID through {ref}`relation settings <relation-settings>`.
 
 (unit-secret)=
 #### Unit secret
@@ -49,7 +49,7 @@ In short, the same secret may end up being associated with multiple identifiers.
 (secret-uri)=
 ### Secret URI
 
-In both {ref}`user secrets <user-secret>` and {ref}`charm secrets <charm-secret>`, a secret URI is automatically assigned by Juju when the secret is added, either by a user through a Juju client or by a charm via `secret-add`. The URI is returned to the caller so they can then use it in subsequent actions (for example, a charm might grant permission to that secret using the URI and then put the URI in relation data).
+In both {ref}`user secrets <user-secret>` and {ref}`charm secrets <charm-secret>`, a secret URI is automatically assigned by Juju when the secret is added, either by a user through a Juju client or by a charm via `secret-add`. The URI is returned to the caller so they can then use it in subsequent actions (for example, a charm might grant permission to that secret using the URI and then put the URI in relation settings).
 
 (secret-name)=
 ### Secret name
@@ -98,7 +98,7 @@ When a {ref}`cross-model relation is suspended <suspending-and-resuming-a-relati
 
 Charms can use relations to share secrets, such as API keys, a database's address, credentials and so on. Like a relation has a "provider" and a "requirer", so a secret has an "owner" and an "observer" -- though these need not coincide with the applications' roles in the relation.
 
-When a charm adds a secret, Juju returns a **secret ID**. The charm can share the ID through relation data, but the ID does not grant access. To let a remote unit read the secret, grant access to that unit or its application.
+When a charm adds a secret, Juju returns a **secret ID**. The charm can share the ID through relation settings, but the ID does not grant access. To let a remote unit read the secret, grant access to that unit or its application.
 
 Once the remote unit (the secret **observer**) gets its contents for the first time, it starts to track that secret in Juju -- more specifically, its *latest revision*, as we will see later. When the owner adds the secret, and when the observer gets it, they both have a chance to assign to the secret a **label**, a locally-unique string that will be associated with that secret and can be used by the charm to refer to the secret "by name".
 

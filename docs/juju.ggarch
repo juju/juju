@@ -153,11 +153,11 @@ model "Juju" {
     bare_applications [type: external, label: "Applications", deployed: true,
                        collective: bare_node]
 
-    relation_frontend [type: entity, label: "Frontend application\nfrontend/0, frontend/1"] {
+    relation_frontend [type: entity, label: "Frontend application"] {
       ports { db [label: "db", side: right] }
     }
     endpoint_relation [type: entity, label: "Relation"]
-    relation_database [type: entity, label: "Database application\ndatabase/0"] {
+    relation_database [type: entity, label: "Database application"] {
       ports { server [label: "server", side: left] }
     }
     publishing_user [type: person, label: "Offering\noperator"]
@@ -446,7 +446,7 @@ model "Juju" {
     }
     behaviour "integrate" {
       user       -> client:     call "juju integrate foo bar"
-      client     -> controller: call "declare the integration"
+      client     -> controller: call "request a relation"
       controller -> controller: self "persist it in the database"
       controller -> agent_foo:  async "watcher fires"
       controller -> agent_bar:  async "watcher fires"

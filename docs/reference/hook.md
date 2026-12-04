@@ -44,7 +44,7 @@ A hook runs as one pass of a fixed cycle: A state change on the controller wakes
 
 - **One hook at a time per machine.** Running a hook, like running `juju exec` commands, takes the machine's execution lock, so the hooks of different units on the same machine run one after another. Different machines run independently, and no order holds across them.
 - **Config is read once.** The unit agent fetches the application configuration when a hook command first needs it and reuses that value for the rest of the hook.
-- **Writes are all-or-nothing.** Relation data, secrets, charm state and opened or closed ports are buffered and sent to the controller in a single commit when the hook exits with code 0. If the hook fails, the unit agent discards them, so a retry starts from the state the controller holds. `status-set` is the exception: It takes effect immediately.
+- **Writes are all-or-nothing.** Relation settings, secrets, charm state and opened or closed ports are buffered and sent to the controller in a single commit when the hook exits with code 0. If the hook fails, the unit agent discards them, so a retry starts from the state the controller holds. `status-set` is the exception: It takes effect immediately.
 - **Leadership is a lease.** A successful leadership check holds for about 30 seconds, so the answer can change during a longer hook. A unit that finds it is not the leader stays a minion for the rest of the hook.
 
 The guarantees are independent: None builds on another, and none implies an order across machines or across the hooks of different units. Timing of access within a hook:
@@ -52,7 +52,7 @@ The guarantees are independent: None builds on another, and none implies an orde
 | State | When the hook reads it | When the hook writes it |
 |---|---|---|
 | Configuration | On first use, then reused | Read-only |
-| Relation data | On demand, then reused | Buffered; committed on clean exit |
+| Relation settings | On demand, then reused | Buffered; committed on clean exit |
 | Secrets | On demand, at each `secret-get` | Buffered; committed on clean exit |
 | Charm state | On demand, then reused | Buffered; committed on clean exit |
 | Opened and closed ports | Not read | Buffered; committed on clean exit |
@@ -178,14 +178,14 @@ For a tracked non-peer relation, the unit agent processes known member departure
 (hook-relation-changed)=
 #### `<endpoint>-relation-changed`
 
-After a joined event for a counterpart, the next event for that relation is a changed event for the same unit. Other hooks can intervene. After that, the agent selects changed events from observed changes to member or application settings, not once per key assignment. An application bag change can identify the remote application without a remote unit, including on a container-scoped relation.
+After a joined event for a counterpart, the next event for that relation is a changed event for the same unit. Other hooks can intervene. After that, the agent selects changed events from observed changes to member or application settings, not once per key assignment. An application settings change can identify the remote application without a remote unit, including on a container-scoped relation.
 
-A handler should read the values it needs and tolerate an incomplete bag. A writer can set several values in one hook before Juju {ref}`commits its settings <committing-relation-settings>`. Use a {ref}`charm secret <charm-secret>` for credentials, not a password in relation settings.
+A handler should read the values it needs and handle missing keys. A writer can set several values in one hook before Juju {ref}`commits its settings <committing-relation-settings>`. Use a {ref}`charm secret <charm-secret>` for credentials, not a password in relation settings.
 
 (hook-relation-created)=
 #### `<endpoint>-relation-created`
 
-The unit agent sets up a newly tracked relation on an explicit endpoint before processing counterpart units. A newly deployed unit can therefore see existing relations during setup. On a peer endpoint, the relation already exists when the first unit starts; a charm can initialise peer data here without waiting for a second unit.
+The unit agent sets up a newly tracked relation on an explicit endpoint before processing counterpart units. A newly deployed unit can therefore see existing relations during setup. On a peer endpoint, the relation already exists when the first unit starts; a charm can initialise its peer relation settings here without waiting for a second unit.
 
 (hook-relation-departed)=
 #### `<endpoint>-relation-departed`
@@ -624,7 +624,7 @@ The `upgrade-charm` hook always runs once immediately after the charm directory 
 
 The event is emitted after the new charm code has been unpacked - therefore this event is handled by the callback method bound to the event in the new codebase.
 
-The associated callback should be used to reconcile the current state written by an older version into whatever form is required by the current charm version. An example of a reconciliation that needs to take place is to migrate an old relation data schema to a new one.
+The associated callback should be used to reconcile the current state written by an older version into whatever form is required by the current charm version. For example, it might migrate the keys and values the charm uses in its relation settings.
 
 ```{important}
 
@@ -642,7 +642,7 @@ The associated callback should be used to reconcile the current state written by
 
 ```{important}
 
-An upgrade does NOT trigger any relation hooks (unless relation data is intentionally modified in one of the upgrade sequence hooks).
+An upgrade does NOT trigger any relation hooks (unless relation settings are intentionally modified in one of the upgrade sequence hooks).
 ```
 
 *Who gets it*?

@@ -242,7 +242,7 @@ Every time a unit is added to an application, Juju will spread out that applicat
 (integrate-an-application-with-another-application)=
 ## Integrate an application with another application
 
-To connect applications, {ref}`add a same-model relation <add-a-same-model-relation>` or {ref}`add a cross-model relation <add-a-cross-model-relation>`.
+Follow the steps to {ref}`integrate applications in the same model <integrate-applications-in-the-same-model>` or {ref}`integrate applications across models <integrate-applications-across-models>`.
 
 ## Manage an application’s public availability over the network
 

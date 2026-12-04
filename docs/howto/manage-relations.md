@@ -1,7 +1,7 @@
 ---
 myst:
   html_meta:
-    description: "Learn how to create, suspend, resume, and remove relations between Juju applications for same-model and cross-model relations."
+    description: "Learn how to integrate Juju applications in the same model or across models, and how to suspend, resume, and remove relations."
 ---
 
 (manage-relations)=
@@ -12,22 +12,24 @@ See also: {ref}`relation`
 ```
 
 (add-a-relation)=
-## Add a relation
+(integrate-applications)=
+## Integrate applications
 
 ```{ibnote}
-See also: {ref}`creating-a-relation-between-applications`, {ref}`registering-a-relation-across-models`
+See also: {ref}`integrating-applications-to-create-a-relation`, {ref}`registering-a-relation-across-models`
 ```
 
 For a peer relation, {ref}`deploy the application <deploy-an-application>` rather than running `integrate`.
 
 (add-a-same-model-relation)=
-### Add a same-model relation
+(integrate-applications-in-the-same-model)=
+### Integrate applications in the same model
 
 ```{ibnote}
-See also: {ref}`creating-a-relation-between-applications`, {ref}`matching-relation-endpoints`
+See also: {ref}`integrating-applications-to-create-a-relation`, {ref}`matching-relation-endpoints`
 ```
 
-To connect two deployed applications in one model, check the provider and requirer endpoints. If you need to look up declared endpoints, inspect the charm, for example:
+To integrate two deployed applications in one model, check the provider and requirer endpoints. If you need to look up declared endpoints, inspect the charm, for example:
 
 ```text
 juju info mysql
@@ -74,17 +76,18 @@ See more: {ref}`command-juju-integrate`
 ```
 
 (add-a-cross-model-relation)=
-### Add a cross-model relation
+(integrate-applications-across-models)=
+### Integrate applications across models
 
 ```{ibnote}
 See also: {ref}`registering-a-relation-across-models`, {ref}`consuming-an-offer`
 ```
 
-To connect to another model, use a {ref}`SAAS application <saas-application>` in the consuming model. If the offer has not yet been consumed, have the offering operator {ref}`publish the endpoint <create-an-offer>` and {ref}`grant any needed access <control-access-to-an-offer>`, then {ref}`consume the offer <consume-an-offer>`. Check the consuming model's status for the SAAS name. Its presence does not mean there is already a relation.
+To integrate applications across models, use a {ref}`SAAS application <saas-application>` in the consuming model. If the offer has not yet been consumed, have the offering operator {ref}`publish the endpoint <create-an-offer>` and {ref}`grant any needed access <control-access-to-an-offer>`, then {ref}`consume the offer <consume-an-offer>`. Check the consuming model's status for the SAAS name. Its presence does not mean there is already a relation.
 
 On different controllers, confirm the consuming controller can reach an advertised API address of the offering controller. For workload traffic through NAT, check the {ref}`source networks <set-egress-subnets-on-the-consuming-side>` separately.
 
-To connect the `database` endpoint on `reports` to the `database` endpoint offered through the local SAAS application `shared-db` in `west:clients`:
+To integrate the local application `reports` with the SAAS application `shared-db` in `west:clients`, select the `database` endpoint on each:
 
 ```text
 juju integrate -m west:clients reports:database shared-db:database
@@ -96,7 +99,7 @@ Confirm the pair in the consuming model. The offering operator can {ref}`inspect
 See more: {ref}`command-juju-integrate`
 ```
 
-If you don't need to select a particular offered endpoint, you can also {ref}`integrate directly with the offer URL <integrate-with-an-offer>`. That command consumes the offer first, so even if adding the relation fails, the SAAS application can remain.
+If you don't need to select a particular offered endpoint, you can also {ref}`integrate directly with the offer URL <integrate-with-an-offer>`. That command consumes the offer first, so the SAAS application can remain even if Juju fails to create the relation.
 
 (view-all-the-current-relations)=
 ## View all the current relations
@@ -206,7 +209,7 @@ To distinguish a settings problem from a workload network problem, identify the 
 juju exec -m clients --unit reports/0 -- relation-get -r database:7 --app host shared-db
 ```
 
-Compare the returned value with what the writing charm should have committed. If it is missing, check the endpoint, bag and writer’s hook outcome. Avoid printing credentials or dumping an entire bag.
+Compare the returned value with what the writing charm should have committed. If it is missing, check the relation ID, whether the setting belongs to a unit or the application, the writer's name, and whether its hook committed. Avoid printing credentials or retrieving all settings when checking one key.
 
 ```{ibnote}
 See more: {ref}`command-juju-exec`, {ref}`hook-command-relation-get`

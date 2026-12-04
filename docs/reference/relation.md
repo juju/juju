@@ -1,7 +1,7 @@
 ---
 myst:
   html_meta:
-    description: "Juju relations: endpoint matching, unit membership, relation data and the lifecycle of same-model and cross-model integrations."
+    description: "Juju relations: endpoint matching, unit membership, relation settings and the lifecycle of same-model and cross-model relations."
 ---
 
 (relation)=
@@ -14,11 +14,11 @@ See also: {ref}`Juju CLI | Manage relations <manage-relations>`, {external+tfjuj
 ```{ggarch}
 :file: ../juju.ggarch
 :view: Relation between application endpoints
-:caption: Units join an existing relation through their application’s endpoint. Here frontend/0 and frontend/1 share one relation to the database; adding frontend/2 does not create another relation.
+:caption: Units join an existing relation through their application’s endpoint. Here frontend/0 and frontend/1 share one relation with the database application; adding frontend/2 does not create another relation.
 :alt: The db port on the frontend application and the server port on the database application are the two ends of one highlighted relation. Both frontend units use that same pair of endpoints.
 ```
 
-In Juju, a **relation** is a connection that lets {ref}`charms <charm>` exchange settings through their {ref}`application endpoints <application-endpoint>`. It is also called an integration. A relation between different applications connects a provider endpoint to a requirer endpoint. A {ref}`peer relation <creating-peer-relations>` uses one endpoint on a single application. The {ref}`scope <relation-scope>` determines which {ref}`units <unit>` can participate. In a cross-model relation, a local application connects to the {ref}`SAAS application <saas-application>` for an {ref}`offer <offer>`. Juju {ref}`registers the counterpart in the offering model <registering-a-relation-across-models>`. Each {ref}`model <model>` has its own {ref}`relation ID <relation-identity>`.
+In Juju, a **relation** is a connection that lets {ref}`charms <charm>` exchange settings through their {ref}`application endpoints <application-endpoint>`. Integrating two applications creates a relation between a provider endpoint and a requirer endpoint. A {ref}`peer relation <creating-peer-relations>` uses one endpoint on a single application. The {ref}`scope <relation-scope>` determines which {ref}`units <unit>` can participate. In a cross-model relation, a local application connects to the {ref}`SAAS application <saas-application>` for an {ref}`offer <offer>`. Juju {ref}`registers the counterpart in the offering model <registering-a-relation-across-models>`. Each {ref}`model <model>` has its own {ref}`relation ID <relation-identity>`.
 
 (relation-identification)=
 (relation-identity)=
@@ -51,7 +51,7 @@ Three questions distinguish relations:
 ### Matching relation endpoints
 
 ```{ibnote}
-See also: {ref}`Juju CLI | Add a same-model relation <add-a-same-model-relation>`
+See also: {ref}`Juju CLI | Integrate applications in the same model <integrate-applications-in-the-same-model>`
 ```
 
 For two different applications, Juju matches the interface declared by the provider to the same interface on the requirer. The endpoint names can differ. A name identifies an endpoint on its application; an interface describes the data the charms agree to exchange.
@@ -114,9 +114,10 @@ A new two-application relation starts alive with status `joining`. A unit can en
 
 (relation-databag)=
 (relation-data)=
-## Relation data
+(relation-settings)=
+## Relation settings
 
-A relation databag is a collection of string keys and values for one unit or one application on one relation. A second relation between the same applications has separate bags. For sensitive values, charms can grant access to a {ref}`secret <charm-secret>` over the relation.
+Relation settings are string keys and values. On each relation, every participating unit has its own settings, and each application has a separate set shared across its units. A second relation between the same applications has independent settings; distinguish the two by their {ref}`relation IDs <relation-identity>`. For sensitive values, grant access to a {ref}`secret <charm-secret>` instead of putting the value in relation settings.
 
 (permissions-around-relation-databags)=
 (exchanging-relation-settings)=
@@ -126,15 +127,15 @@ A relation databag is a collection of string keys and values for one unit or one
 See also: {ref}`Juju CLI | Check relation communication <check-relation-communication>`
 ```
 
-Units exchange settings through their Juju agents and the controller. The agent retrieves named bags as needed and can cache a read. After {ref}`cross-model registration <registering-a-relation-across-models>`, Juju also publishes changed application settings, unit settings and departures between models.
+Units exchange settings through their Juju agents and the controller. An agent fetches the named unit's or application's settings as needed and can reuse a previous read. After {ref}`cross-model registration <registering-a-relation-across-models>`, Juju also publishes changed application settings, unit settings and departures between models.
 
-| Bag | What a participating unit can do |
+| Settings | What a participating unit can do |
 |---|---|
-| Its own unit bag | Read and write. A read during the same hook can see a pending write. |
-| Its own application bag | The leader can stage changes and read them back. Other units can read committed application settings by name on the relation, including the shared application bag on a peer. Leadership governs writes; a named read is not a read of the leader’s pending changes. |
-| A counterpart unit or application bag | Read committed settings by name on the relation. On a peer relation the counterparts are units of the same application. Each writer remains responsible for its own bag. |
+| Its own unit settings | Read and change them. A read during the same hook can see a staged change. |
+| Its own application's settings | Only the leader can change them and read its staged changes back. Other units can read the committed settings by specifying their application's name. A peer relation has one shared set of application settings, not one per unit. |
+| A counterpart's unit or application settings | Name the unit or application to read its committed settings, not its staged changes. On a peer relation, counterpart units are other units of the same application. |
 
-A unit's current {ref}`member list <relation-scope>` selects units for events; it is not an inventory of all readable data. Reading a bag needs working Juju communication, not a direct socket to the writing workload. If a charm passes a service address through the bag, using that service is a separate network operation.
+A unit's current {ref}`member list <relation-scope>` selects counterparts for events; it is not an inventory of all readable settings. A settings read uses Juju's agents and controller, not a direct connection to the writing workload. If the charm sends a service address in its settings, reaching that service is a separate network operation.
 
 (committing-relation-settings)=
 ### Committing relation settings
@@ -143,7 +144,7 @@ A unit's current {ref}`member list <relation-scope>` selects units for events; i
 See also: {ref}`Juju CLI | Check relation communication <check-relation-communication>`
 ```
 
-A successful hook or unit command submits its pending changes to the controller. A failed execution skips the flush; a failed commit does not publish the changes. The size limit is 16 MiB per resulting unit or application bag, counting the bytes in all keys and values. Juju supplies the unit network keys `ingress-address` and `egress-subnets` and discards charm updates to them.
+A successful hook or unit command submits its staged changes to the controller. A failed execution does not submit them; a failed commit does not publish them. The 16 MiB limit applies separately to each unit's and each application's complete set of settings on that relation. It counts the bytes in all keys and values, including settings unchanged by this write. Juju supplies the unit network keys `ingress-address` and `egress-subnets` and discards charm updates to them.
 
 **Who can do this:** The unit agent submits changes on behalf of the unit, including application changes made by its leader.
 
@@ -153,17 +154,18 @@ A successful hook or unit command submits its pending changes to the controller.
 After a member leaves scope, Juju can return its archived unit settings if the live settings are gone. An empty or missing archive gives a not-found result. A successful read does not put the departed unit back into scope. {ref}`Deleting the relation <data-removed-with-a-relation>` clears its archives.
 
 (creating-a-relation-between-applications)=
-## Creating a relation between applications
+(integrating-applications-to-create-a-relation)=
+## Integrating applications to create a relation
 
 ```{ibnote}
-See also: {ref}`Juju CLI | Add a same-model relation <add-a-same-model-relation>`
+See also: {ref}`Juju CLI | Integrate applications in the same model <integrate-applications-in-the-same-model>`
 ```
 
-Creating a relation records one {ref}`matched pair of endpoints <matching-relation-endpoints>` in the model. At least one application must be local. For a remote counterpart the other name identifies the {ref}`SAAS application <saas-application>` in this model.
+When a user integrates two applications, Juju records one {ref}`matched pair of endpoints <matching-relation-endpoints>` as a relation in the model. At least one application must be local. For a remote counterpart the other name identifies the {ref}`SAAS application <saas-application>` in this model.
 
 The controller refuses a pair that already exists, including while it is being removed. It then checks that both applications, including any SAAS application, are alive. Container-scoped pairs must use compatible bases (same OS and channel track). A positive endpoint limit counts relations on that endpoint, not participating units. If an endpoint is at its limit, it cannot take another relation until one is removed.
 
-A client can supply egress source networks when creating a cross-model relation. Juju rejects the same input for a same-model relation without leaving a partial pair. Success identifies the selected endpoints by application; it does not wait for {ref}`joining <joining-a-relation>` or return the model-local number.
+A client can supply egress source networks when integrating applications across models. Juju rejects the same input for a same-model relation without leaving a partial pair. Success identifies the selected endpoints by application; it does not wait for {ref}`joining <joining-a-relation>` or return the model-local number.
 
 **Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` on the model where the pair is added. The model must allow changes.
 
@@ -172,17 +174,17 @@ A client can supply egress source networks when creating a cross-model relation.
 ## Registering a relation across models
 
 ```{ibnote}
-See also: {ref}`Juju CLI | Add a cross-model relation <add-a-cross-model-relation>`, [Terraform Provider for Juju | Integrate with an offer from a different controller](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-offers/#integrate-with-an-offer-from-a-different-controller)
+See also: {ref}`Juju CLI | Integrate applications across models <integrate-applications-across-models>`, [Terraform Provider for Juju | Integrate with an offer from a different controller](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-offers/#integrate-with-an-offer-from-a-different-controller)
 ```
 
 ```{ggarch}
 :file: ../juju.ggarch
 :view: Registering a cross-model relation
-:caption: Publication makes endpoints available in the offering model. The consuming operator adds a local pair; Juju then registers its counterpart in the offering model. Each model assigns its own relation number.
-:alt: Sequence from offer publication through consumption and local integration to worker registration of the offering-side connection.
+:caption: Publication makes endpoints available in the offering model. The consuming operator integrates the local and SAAS applications; Juju then registers the counterpart in the offering model. Each model assigns its own relation number.
+:alt: Sequence from offer publication and consumption through creation of a relation in the consuming model and registration on the offering side.
 ```
 
-A cross-model relation connects applications in different models, which can be on different controllers or clouds. In the consuming model, a local endpoint integrates with an offered endpoint on the {ref}`SAAS application <saas-application>`. {ref}`Consuming the offer <consuming-an-offer>` makes the SAAS application available but does not create the relation. Either model can supply the provider or the requirer.
+A cross-model relation connects applications in different models, which can be on different controllers or clouds. In the consuming model, the operator integrates a local application with the {ref}`SAAS application <saas-application>` through a local endpoint and an offered endpoint. {ref}`Consuming the offer <consuming-an-offer>` makes the SAAS application available but does not create the relation. Either model can supply the provider or the requirer.
 
 The consuming model's controller registers the relation with the offering model's controller in the background. The offering model records the same UUID, assigns its own {ref}`relation ID <relation-identity>` and creates an {ref}`offer connection <offer-connections>` with initial status `joining`. The offering operator need not integrate a second pair. The offered application must still be alive for a new relation to register.
 
@@ -199,7 +201,7 @@ For different controllers, the consuming controller must be able to reach an adv
 See also: {ref}`Juju CLI | View all the current relations <view-all-the-current-relations>`, {ref}`Juju CLI | Get the relation ID <get-the-relation-id>`
 ```
 
-Model status describes each listed relation by its local number, key, endpoint roles, interface, scope and status. Clients can present a subset of those fields. In the offering model, status omits the relations that connect consumers to an offer; the {ref}`offer connections <offer-connections>` identify the consumers there. A participating unit's details show its endpoint, relation ID and relation data.
+Model status describes each listed relation by its local number, key, endpoint roles, interface, scope and status. Clients can present a subset of those fields. In the offering model, status omits the relations that connect consumers to an offer; the {ref}`offer connections <offer-connections>` identify the consumers there. A participating unit's details show its endpoint, relation ID and relation settings.
 
 **Who can do this:** A user with at least {ref}`model read access <user-access-model-read>` on the addressed model.
 
