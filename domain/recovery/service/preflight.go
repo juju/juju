@@ -46,6 +46,8 @@ type ControllerPreflightDump struct {
 	ModelType []latest.ModelType `yaml:"model_type"`
 	// ControllerConfig holds the controller_config rows.
 	ControllerConfig []latest.ControllerConfig `yaml:"controller_config"`
+	// ControllerK8sService holds the controller_k8s_service rows.
+	ControllerK8sService []latest.ControllerK8sService `yaml:"controller_k8s_service"`
 }
 
 // DecodeControllerPreflight unmarshals the controller database dump YAML into

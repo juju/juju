@@ -14,18 +14,20 @@ import (
 )
 
 const logoutDoc = `
-If another client has logged in as the same user, they will remain logged
-in. This command only affects the local client.
+If another client has logged in as the same user, they remain logged in.
+This command only affects the local client.
 
-The command will fail if the user has not yet set a password
-(` + "`juju change-user-password`" + `). This scenario is only possible after
-` + "`juju bootstrap`" + `since ` + "`juju register`" + ` sets a password. The
-failing behaviour can be overridden with the ` + "`--force`" + ` option.
-
-If the same user is logged in with another client system, that user session
-will not be affected by this command; it only affects the local client.
+The command fails with ` + "`preventing account loss`" + ` if the local client store
+still holds a password for the account (for example after ` + "`juju bootstrap`" + `
+before running ` + "`juju change-user-password`" + `, or after logging in to a public
+controller by host name with a local password). This check can be
+overridden with ` + "`--force`" + ` when you can sign in again.
 
 By default, the controller is the current controller.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/user/
 
 `
 

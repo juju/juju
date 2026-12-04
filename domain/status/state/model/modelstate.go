@@ -8,7 +8,6 @@ import (
 	"database/sql"
 	"net"
 	"slices"
-	"sort"
 	"time"
 
 	"github.com/canonical/sqlair"
@@ -1133,10 +1132,11 @@ JOIN application ON application.uuid = application_status.application_uuid
 	return ret, nil
 }
 
-// SetUnitPresence marks the presence of the specified unit, returning an error
-// satisfying [applicationerrors.UnitNotFound] if the unit doesn't exist.
+// SetUnitPresence marks the presence of the specified unit, recording token
+// as the login that set it. It returns an error satisfying
+// [applicationerrors.UnitNotFound] if the unit doesn't exist.
 // The unit life is not considered when making this query.
-func (st *ModelState) SetUnitPresence(ctx context.Context, name coreunit.Name) error {
+func (st *ModelState) SetUnitPresence(ctx context.Context, name coreunit.Name, token string) error {
 	db, err := st.DB(ctx)
 	if err != nil {
 		return errors.Capture(err)
@@ -1154,7 +1154,8 @@ func (st *ModelState) SetUnitPresence(ctx context.Context, name coreunit.Name) e
 	recordUnit := `
 INSERT INTO unit_agent_presence (*) VALUES ($unitPresence.*)
 ON CONFLICT(unit_uuid) DO UPDATE SET
-	last_seen = excluded.last_seen;
+	last_seen = excluded.last_seen,
+	token = excluded.token;
 `
 	var presence unitPresence
 	recordUnitStmt, err := st.Prepare(recordUnit, presence)
@@ -1172,6 +1173,7 @@ ON CONFLICT(unit_uuid) DO UPDATE SET
 		presence := unitPresence{
 			UnitUUID: uuid.UnitUUID,
 			LastSeen: st.clock.Now().UTC(),
+			Token:    token,
 		}
 
 		if err := tx.Query(ctx, recordUnitStmt, presence).Run(); err != nil {
@@ -1179,10 +1181,7 @@ ON CONFLICT(unit_uuid) DO UPDATE SET
 		}
 		return nil
 	})
-	if err != nil {
-		return errors.Capture(err)
-	}
-	return nil
+	return errors.Capture(err)
 }
 
 // DeleteUnitPresence removes the presence of the specified unit. If the
@@ -1217,10 +1216,39 @@ WHERE unit_uuid = (
 	return errors.Capture(err)
 }
 
-// SetMachinePresence marks the presence of the specified machine, returning an
-// error satisfying [machineerrors.MachineNotFound] if the machine doesn't
-// exist. The machine life is not considered when making this query.
-func (st *ModelState) SetMachinePresence(ctx context.Context, name coremachine.Name) error {
+// DeleteUnitPresenceWithToken removes the presence of the specified unit only
+// if it was recorded with token. If the unit isn't found, or its presence has
+// since been recorded by another login, it does nothing.
+// The unit life is not considered when making this query.
+func (st *ModelState) DeleteUnitPresenceWithToken(ctx context.Context, name coreunit.Name, token string) error {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	unit := unitName{Name: name}
+	presence := unitPresence{Token: token}
+
+	deleteStmt, err := st.Prepare(`
+DELETE FROM unit_agent_presence
+WHERE  unit_uuid = (SELECT uuid FROM unit WHERE name = $unitName.name)
+AND    token = $unitPresence.token;
+`, unit, presence)
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		return tx.Query(ctx, deleteStmt, unit, presence).Run()
+	})
+	return errors.Capture(err)
+}
+
+// SetMachinePresence marks the presence of the specified machine, recording
+// token as the login that set it. It returns an error satisfying
+// [machineerrors.MachineNotFound] if the machine doesn't exist. The machine
+// life is not considered when making this query.
+func (st *ModelState) SetMachinePresence(ctx context.Context, name coremachine.Name, token string) error {
 	db, err := st.DB(ctx)
 	if err != nil {
 		return errors.Capture(err)
@@ -1238,7 +1266,8 @@ func (st *ModelState) SetMachinePresence(ctx context.Context, name coremachine.N
 	recordMachine := `
 INSERT INTO machine_agent_presence (*) VALUES ($machinePresence.*)
 ON CONFLICT(machine_uuid) DO UPDATE SET
-	last_seen = excluded.last_seen;
+	last_seen = excluded.last_seen,
+	token = excluded.token;
 `
 	var presence machinePresence
 	recordMachineStmt, err := st.Prepare(recordMachine, presence)
@@ -1256,6 +1285,7 @@ ON CONFLICT(machine_uuid) DO UPDATE SET
 		presence := machinePresence{
 			MachineUUID: uuid.UUID,
 			LastSeen:    st.clock.Now().UTC(),
+			Token:       token,
 		}
 
 		if err := tx.Query(ctx, recordMachineStmt, presence).Run(); err != nil {
@@ -1263,10 +1293,7 @@ ON CONFLICT(machine_uuid) DO UPDATE SET
 		}
 		return nil
 	})
-	if err != nil {
-		return errors.Capture(err)
-	}
-	return nil
+	return errors.Capture(err)
 }
 
 // DeleteMachinePresence removes the presence of the specified machine. If the
@@ -1298,6 +1325,34 @@ WHERE machine_uuid = (
 		return nil
 	})
 
+	return errors.Capture(err)
+}
+
+// DeleteMachinePresenceWithToken removes the presence of the specified
+// machine only if it was recorded with token. If the machine isn't found, or
+// its presence has since been recorded by another login, it does nothing.
+// The machine life is not considered when making this query.
+func (st *ModelState) DeleteMachinePresenceWithToken(ctx context.Context, name coremachine.Name, token string) error {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	machine := machineName{Name: name.String()}
+	presence := machinePresence{Token: token}
+
+	deleteStmt, err := st.Prepare(`
+DELETE FROM machine_agent_presence
+WHERE  machine_uuid = (SELECT uuid FROM machine WHERE name = $machineName.name)
+AND    token = $machinePresence.token;
+`, machine, presence)
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		return tx.Query(ctx, deleteStmt, machine, presence).Run()
+	})
 	return errors.Capture(err)
 }
 
@@ -2261,12 +2316,19 @@ SELECT
 	ipa.type_name AS &machineSpaceAddress.type_name,
 	ipa.origin_name AS &machineSpaceAddress.origin_name,
 	ipa.scope_name AS &machineSpaceAddress.scope_name,
-	sn.space_uuid AS &machineSpaceAddress.space_uuid,
-	sn.cidr AS &machineSpaceAddress.cidr
+	ipa.space_uuid AS &machineSpaceAddress.space_uuid,
+	ipa.cidr AS &machineSpaceAddress.cidr
 FROM machine AS m
-JOIN link_layer_device AS lld ON m.net_node_uuid = lld.net_node_uuid
-JOIN v_ip_address_with_names AS ipa ON lld.uuid = ipa.device_uuid
-LEFT JOIN subnet AS sn ON ipa.subnet_uuid = sn.uuid
+JOIN v_ip_address_selection AS ipa ON m.net_node_uuid = ipa.net_node_uuid
+WHERE ipa.scope_id NOT IN (3, 4) /* exclude local-machine and link-local scopes */
+ORDER BY
+    m.uuid,
+    ipa.scope_rank,
+    ipa.type_id,
+    ipa.is_secondary,
+    ipa.default_route_rank,
+    ipa.origin_rank,
+    ipa.address_value
 `, machineSpaceAddress{})
 	if err != nil {
 		return nil, errors.Capture(err)
@@ -2345,16 +2407,7 @@ LEFT JOIN subnet AS sn ON ipa.subnet_uuid = sn.uuid
 			s.ConstraintAllocatePublicIP, s.ConstraintImageID,
 		)
 
-		machineAddresses := addresses[s.UUID.String()]
-		matchedAddrs := make(corenetwork.SpaceAddresses, 0, len(machineAddresses))
-		for _, mAddr := range machineAddresses {
-			switch mAddr.Scope {
-			case corenetwork.ScopeMachineLocal, corenetwork.ScopeLinkLocal:
-				continue
-			}
-			matchedAddrs = append(matchedAddrs, mAddr)
-		}
-		sort.Sort(matchedAddrs)
+		matchedAddrs := addresses[s.UUID.String()]
 		ipAddresses := transform.Slice(matchedAddrs, func(addr corenetwork.SpaceAddress) string {
 			return addr.Value
 		})

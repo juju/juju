@@ -42,10 +42,6 @@ type UnitState interface {
 	// names.
 	AddIAASUnits(context.Context, coreapplication.UUID, ...application.AddIAASUnitArg) ([]coreunit.Name, []coremachine.Name, error)
 
-	// AddCAASUnits adds the specified units to the application, returning their
-	// names.
-	AddCAASUnits(context.Context, coreapplication.UUID, ...application.AddCAASUnitArg) ([]coreunit.Name, error)
-
 	// GetCAASUnitRegistered checks if a caas unit by the provided name is
 	// already registered in the model. False is returned when no unit exists,
 	// otherwise the units existing uuid and netnode uuid is returned.

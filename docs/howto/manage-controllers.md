@@ -208,7 +208,7 @@ The procedure for how to share a controller with other users depends on whether 
 See more: {ref}`add-a-user`
 ```
 
-2. Send the users the information they need to register your controller with their client and to set up their login information for the controller.
+2. Send the users the information they need to register your controller with their client and to set up their login information for the controller. The registration string carries the controller's API addresses, which use port `17070` unless you changed the controller's `api-port`; make sure the users' network can reach it.
 
 ```{ibnote}
 See more: {ref}`register-a-controller`
@@ -223,68 +223,15 @@ To add / remove details of a controller to / from your Juju client, you need to 
 (register-a-controller)=
 ### Register a controller
 
-The procedure for how to make an external controller known to your local client varies slightly depending on whether the controller is private or public.
+To register using an invitation, {ref}`activate your local user <activate-a-local-user>`.
 
-**Register a private controller.** To register a private controller, use the `register` command followed by your unique registration key -- that is, copy-paste and run the line of code provided to you by the person who has added you to the controller via the `juju add-user` command. For example:
-
-```text
-juju register MFATA3JvZDAnExMxMDQuMTU0LjQyLjQ0OjE3MDcwExAxMC4xMjguMC4yOjE3MDcwBCBEFCaXerhNImkKKabuX5ULWf2Bp4AzPNJEbXVWgraLrAA=
-
-```
-
-This will start an interactive session prompting you to supply a local name for the controller as well as a username and a password for you as a new `juju` user on the controller.
-
-````{dropdown} Example session
-
-Admin adding a new user 'alex' to the controller:
-
-```text
-# Add a user named `alex`:
-$ juju add-user alex
-User "alex" added
-Please send this command to alex:
-    juju register MFUTBGFsZXgwFRMTMTAuMTM2LjEzNi4xOToxNzA3MAQghBj6RLW5VgmCSWsAesRm5unETluNu1-FczN9oVfNGuYTFGxvY2FsaG9zdC1jb250cm9sbGVy
-
-"alex" has not been granted access to any models. You can use "juju grant" to grant access.
-```
-
-New user 'alex' accessing the controller:
-
-```text
-$ juju register MFUTBGFsZXgwFRMTMTAuMTM2LjEzNi4xOToxNzA3MAQghBj6RLW5VgmCSWsAesRm5unETluNu1-FczN9oVfNGuYTFGxvY2FsaG9zdC1jb250cm9sbGVy
-Enter a new password: ********
-Confirm password: ********
-Enter a name for this controller [localhost-controller]: localhost-controller
-Initial password successfully set for alex.
-
-Welcome, alex. You are now logged into "localhost-controller".
-
-There are no models available. You can add models with
-"juju add-model", or you can ask an administrator or owner
-of a model to grant access to that model with "juju grant".
-
-```
-````
-
-The command also has a flag that allows you to overwrite existing information, for cases where you need to reregister a controller.
-
-```{ibnote}
-See more: {ref}`command-juju-register`, {ref}`add-a-user`
-```
-
-**Register a public controller.**
-
-First, check that your public controller meets the prerequisites: Your client must be able to connect to the controller API over port `17070`. Note: Juju takes care of everything else, and in most cases it takes care of this requirement too: for all clouds except for OpenStack Juju defaults to provisioning the controller with a public IP, and even for OpenStack you can choose to bootstrap with a floating IP as well.
-
-Then, to register the public controller, use the  `register` command followed by the DNS host name of the public controller. For example:
+To register a public controller, make sure your client can reach its API. The CLI uses port `443` unless you supply a port with the hostname. For example:
 
 ```text
 juju register public-controller.example.com
 ```
 
-This will open a login window in your browser.
-
-By specifying various flags you can also use this to reregister a controller or to type in your login information in your terminal rather than the browser.
+Follow the controller's sign-in prompts. If the public endpoint is already saved on this client, {ref}`sign in using its saved controller name <sign-in-as-a-user>`.
 
 ```{ibnote}
 See more: {ref}`command-juju-register`
@@ -560,6 +507,7 @@ For how to remove *knowledge* about a controller from a `juju` client, see {ref}
 ```
 
 
+(destroy-a-controller)=
 ### Destroy a controller
 
 ```{important}
@@ -568,20 +516,12 @@ Any model in the controller that has disabled commands will block a controller
 from being destroyed. A controller administrator is able to enable all the commands across all the models in a Juju controller so that the controller can be destroyed if desired. This can be done via the {ref}`command-juju-enable-destroy-controller` command: `juju enable-destroy-controller`.
 ```
 
-A controller can be destroyed with:
+Before destroying the controller, {ref}`check storage in each model <removing-a-unit-with-storage>`. If a storage disposition is required, the command fails before confirmation without one; it does not prompt you to choose. Select `--release-storage` to relinquish management, or `--destroy-storage` to request destruction. You are then prompted to type the controller name to confirm; use `--no-prompt` to skip this.
 
-`juju destroy-controller <controller-name`
-
-You will always be prompted to confirm this action. Use the `-y` option to override this.
-
-As a safety measure, if there are any models (besides the 'controller' model) associated with the controller you will need to pass the `--destroy-all-models` option.
-
-Additionally, if there is persistent storage in any of the controller's models, you will be prompted to either destroy or release the storage, using the `--destroy-storage` or `--release-storage` options respectively.
-
-For example:
+Use `juju destroy-controller <controller-name>`. If there are models other than the controller model, specify `--destroy-all-models`. For example, to destroy the controller named `aws` and its models while requesting release of their storage:
 
 ```text
-juju destroy-controller -y --destroy-all-models --destroy-storage aws
+juju destroy-controller aws --destroy-all-models --release-storage
 ```
 
 ```{ibnote}

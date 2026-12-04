@@ -26,6 +26,16 @@ const (
 Deployed application endpoints are offered for use by consumers.
 By default, the offer is named after the application, unless
 an offer name is explicitly specified.
+
+Without a model prefix, Juju uses the current model on the controller
+selected with ` + "`-c`" + ` (this command does not accept ` + "`-m`" + `).
+
+If the model's qualifier contains a dot, switch to that model first and
+give the application and endpoints without a model prefix.
+
+Further reading:
+
+- ` + furtherReadingOfferURL + `
 `
 
 	offerCommandExamples = `
@@ -80,7 +90,7 @@ func (c *offerCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "offer",
 		Purpose:  "Offer application endpoints for use in other models.",
-		Args:     "[model-name.]<application-name>:<endpoint-name>[,...] [offer-name]",
+		Args:     "[[<dot-free-model-qualifier>/]<model-name>.]<application-name>:<endpoint-name>[,<endpoint-name>...] [<offer-name>]",
 		Doc:      offerCommandDoc,
 		Examples: offerCommandExamples,
 		SeeAlso: []string{

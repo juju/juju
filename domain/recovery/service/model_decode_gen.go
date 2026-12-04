@@ -1200,6 +1200,12 @@ func decodeModelDump(dump *dump) (*recovery.ModelDump, error) {
 				return nil, errors.Errorf("table %q: %w", table, err)
 			}
 			out.SecretApplicationOwner = decoded
+		case "secret_backend_issued_token":
+			decoded, err := decodeRows[exporttypes.SecretBackendIssuedToken](rows)
+			if err != nil {
+				return nil, errors.Errorf("table %q: %w", table, err)
+			}
+			out.SecretBackendIssuedToken = decoded
 		case "secret_content":
 			decoded, err := decodeRows[exporttypes.SecretContent](rows)
 			if err != nil {

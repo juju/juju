@@ -65,6 +65,7 @@ const (
 	customNamespaceUnitWorkloadStatus
 	customNamespaceK8sPodStatus
 	customNamespaceRelationLifeSuspended
+	customNamespaceSecretBackendIssuedTokenCreated
 )
 
 // NamespaceModelLife is the changestream namespace used by the model-life

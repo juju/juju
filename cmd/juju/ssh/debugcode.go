@@ -57,11 +57,11 @@ Debug all hooks and actions of the ` + "`mysql/leader`" + ` unit:
 
     juju debug-code mysql/leader
 
-Debug the ` + "`config-changed`" + ` hook of unit '1':
+Debug the ` + "`config-changed`" + ` hook of unit ` + "`mysql/1`" + `:
 
     juju debug-code mysql/1 config-changed
 
-Debug the ` + "`pull-site action`" + ` and ` + "`update-status`" + ` hook of the ` + "`hello-kubecon`" + ` charm:
+Debug the ` + "`pull-site`" + ` action and ` + "`update-status`" + ` hook of unit ` + "`hello-kubecon/0`" + `:
 
     juju debug-code hello-kubecon/0 pull-site update-status
 
