@@ -122,6 +122,9 @@ model "Juju" {
       }
     }
 
+    charm_archive_pending   [type: entity, label: "Archive pending"]
+    charm_archive_available [type: entity, label: "Archive available"]
+
     storage_attachment [type: entity, label: "Attachment"]
     storage_instance   [type: entity, label: "Storage instance"]
     storage_filesystem [type: entity, label: "Filesystem"]
@@ -227,6 +230,7 @@ model "Juju" {
     unit_agent -> controller [type: stream,  label: "reconciles state with"]
     unit_agent -> charm      [type: control, label: "runs"]
     charm      -> workload   [type: control, label: "operates"]
+    charm_archive_pending -> charm_archive_available [type: control]
 
     // The steps
     client     -> client     [type: api,    label: "saves to"]
@@ -388,14 +392,8 @@ model "Juju" {
       agent_foo  -> controller: call "fetch state, run relation hooks"
       agent_bar  -> controller: call "fetch state, run relation hooks"
     }
-    behaviour "download a charmhub archive" {
-      controller -> charmhub: call "resolve the charm"
-      charmhub -> controller: return "revision and metadata"
-      controller -> controller: self "record the revision"
-      controller -> controller: self "select it for the application"
-      controller -> charmhub: call "fetch the archive"
-      charmhub -> controller: return "charm archive"
-      controller -> controller: self "mark the archive available"
+    behaviour "make a Charmhub archive available" {
+      charm_archive_pending -> charm_archive_available: async [on: "Juju stores it"]
     }
   }
 
@@ -659,6 +657,6 @@ diagram "Charm on a unit" from "Juju" {
   }
 }
 
-sequence "Downloading a Charmhub charm" from "Juju" {
-  select { behaviour: "download a charmhub archive" }
+state "Charmhub archive availability" from "Juju" {
+  select { behaviour: "make a Charmhub archive available" }
 }
