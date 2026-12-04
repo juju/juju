@@ -20,12 +20,12 @@ import (
 )
 
 const (
-	trustSummary = `Sets the trust status of a deployed application to true.`
-	trustDetails = `Sets the trust configuration value to true.
+	trustSummary = `Sets or removes the trust status of a deployed application.`
+	trustDetails = `Sets the trust configuration value to true, or to false when ` + "`--remove`" + ` is specified.
 
 On Kubernetes models, the ` + "`trust`" + ` operation currently grants the charm full access to the cluster.
-Until the permissions model is refined to grant more granular role-based access, the use of
-` + "`--scope=cluster`" + ` is required to confirm this choice.
+Until the permissions model is refined to grant more granular role-based access, granting trust requires
+` + "`--scope=cluster`" + ` to confirm this choice.
 `
 
 	trustExamples = `
@@ -68,7 +68,7 @@ func (c *trustCommand) Info() *cmd.Info {
 func (c *trustCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.ModelCommandBase.SetFlags(f)
 	f.BoolVar(&c.removeTrust, "remove", false, "Remove trusted access from a trusted application")
-	f.StringVar(&c.scope, "scope", "", "(Kubernetes models only) Needs to be set to `cluster`")
+	f.StringVar(&c.scope, "scope", "", "(Kubernetes models only) Needs to be set to `cluster` when granting trust")
 }
 
 // getAPI either uses the fake API set at test time or that is nil, gets a real
