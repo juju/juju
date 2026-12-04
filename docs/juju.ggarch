@@ -122,6 +122,9 @@ model "Juju" {
       }
     }
 
+    charm_archive_pending   [type: entity, label: "Archive pending"]
+    charm_archive_available [type: entity, label: "Archive available"]
+
     storage_attachment [type: entity, label: "Attachment"]
     storage_instance   [type: entity, label: "Storage instance"]
     storage_filesystem [type: entity, label: "Filesystem"]
@@ -227,6 +230,7 @@ model "Juju" {
     unit_agent -> controller [type: stream,  label: "reconciles state with"]
     unit_agent -> charm      [type: control, label: "runs"]
     charm      -> workload   [type: control, label: "operates"]
+    charm_archive_pending -> charm_archive_available [type: control]
 
     // The steps
     client     -> client     [type: api,    label: "saves to"]
@@ -387,6 +391,9 @@ model "Juju" {
       controller -> agent_bar:  async "watcher fires"
       agent_foo  -> controller: call "fetch state, run relation hooks"
       agent_bar  -> controller: call "fetch state, run relation hooks"
+    }
+    behaviour "make a Charmhub archive available" {
+      charm_archive_pending -> charm_archive_available: async [on: "Juju stores it"]
     }
   }
 
@@ -634,4 +641,22 @@ diagram "Secret backend selection" from "Juju" {
 
 sequence "Moving a secret revision" from "Juju" {
   select { behaviour: "move revision" }
+}
+
+diagram "Charm on a unit" from "Juju" {
+  select {
+    nodes: unit_agent charm workload
+    edges: type control
+  }
+  emphasize { focus [charm] }
+  positions {
+    unit_agent left-of charm gap: 65
+    unit_agent align-middle charm
+    workload right-of charm gap: 65
+    workload align-middle charm
+  }
+}
+
+state "Charmhub archive availability" from "Juju" {
+  select { behaviour: "make a Charmhub archive available" }
 }
