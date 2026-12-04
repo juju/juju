@@ -71,14 +71,14 @@ the principal's subordinates map.
 The `--format` option allows you to specify how the status report is formatted.
 
 - `--format=tabular` (default):
-Displays information about all aspects of the model in a human-centric manner.
-Omits some information by default.
-Use the `--relations` and `--storage` options to include all available information.
-- `--format=line`, `--format=short`, `--format=oneline `:
-Reports information from units. Includes their IP address, open ports and the status of the workload and agent.
+Displays an overview of the model. Use `--relations` to show the relations
+section and `--storage` to show the storage section.
+- `--format=line`, `--format=short`, `--format=oneline`:
+Shows one line per unit with its workload and agent status, including its
+public address and open ports when reported.
 - `--format=summary`:
-Reports aggregated information about the model. Includes a description of subnets and ports that are in use,
-the counts of applications, units, and machines by status code.
+Shows subnets and ports in use, counts machines by agent status and units by
+workload status, and lists local applications by name with exposure counts.
 - `--format=json`, `--format=yaml`:
 Provides information in a `JSON` or `YAML` format for programmatic use.
 
