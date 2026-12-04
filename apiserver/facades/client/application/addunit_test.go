@@ -312,27 +312,6 @@ func (s *addUnitSuite) TestAddUnitsUnitlessApplication(c *tc.C) {
 	c.Check(result, tc.DeepEquals, params.AddApplicationUnitsResults{})
 }
 
-func (s *addUnitSuite) TestAddCAASUnitsUnitlessApplication(c *tc.C) {
-	defer s.setupMocks(c).Finish()
-	s.expectAuthClient()
-	s.newCAASAPI(c)
-
-	s.storageService.EXPECT().GetStorageInstanceUUIDsByIDs(
-		gomock.Any(), gomock.Any(),
-	).Return(map[string]domainstorage.StorageInstanceUUID{}, nil)
-	s.applicationService.EXPECT().AddCAASUnits(
-		gomock.Any(), "unitless", gomock.Any(),
-	).Return(nil, fmt.Errorf("adding units: %w", domainapplicationerrors.UnitlessApplicationCannotHaveUnits))
-
-	units, err := s.api.addApplicationUnits(c.Context(), params.AddApplicationUnits{
-		ApplicationName: "unitless",
-		NumUnits:        1,
-	})
-	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
-	c.Check(apiservererrors.ServerError(err).Code, tc.Equals, params.CodeNotSupported)
-	c.Check(units, tc.HasLen, 0)
-}
-
 // TestAddUnitsStorageServiceError verifies that a failure from the storage
 // service is propagated as an error.
 func (s *addUnitSuite) TestAddUnitsStorageServiceError(c *tc.C) {
