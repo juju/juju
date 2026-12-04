@@ -129,60 +129,60 @@ assumes:
 	c.Assert(err, tc.ErrorIsNil, tc.Commentf("expected assumes expression tree to be satisfied"))
 }
 
-func (s *SatCheckerSuite) TestVirtualCharmAssumeSatisfied(c *tc.C) {
+func (s *SatCheckerSuite) TestUnitlessAssumeSatisfied(c *tc.C) {
 	var fs FeatureSet
-	fs.Add(VirtualCharmFeature())
+	fs.Add(UnitlessFeature())
 
 	exprTree := mustParseAssumesExpr(c, `
 assumes:
-  - virtual-charm
+  - unitless
 `)
 
 	err := fs.Satisfies(exprTree)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
-func (s *SatCheckerSuite) TestVersionedVirtualCharmAssumesSatisfied(c *tc.C) {
+func (s *SatCheckerSuite) TestVersionedUnitlessAssumesSatisfied(c *tc.C) {
 	var fs FeatureSet
-	fs.Add(VirtualCharmFeature())
+	fs.Add(UnitlessFeature())
 
 	exprTree := mustParseAssumesExpr(c, `
 assumes:
-  - virtual-charm >= 1.0
-  - virtual-charm < 2.0
+  - unitless >= 1.0
+  - unitless < 2.0
 `)
 
 	err := fs.Satisfies(exprTree)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
-func (s *SatCheckerSuite) TestVirtualCharmAssumeNotSatisfied(c *tc.C) {
+func (s *SatCheckerSuite) TestUnitlessAssumeNotSatisfied(c *tc.C) {
 	exprTree := mustParseAssumesExpr(c, `
 assumes:
-  - virtual-charm
+  - unitless
 `)
 
 	err := (FeatureSet{}).Satisfies(exprTree)
-	c.Check(err, tc.ErrorMatches, `(?s).*charm requires support for virtual charms.*`)
+	c.Check(err, tc.ErrorMatches, `(?s).*charm requires support for unitless charms.*`)
 }
 
-func (s *SatCheckerSuite) TestVirtualCharmAssumeVersionNotSatisfied(c *tc.C) {
+func (s *SatCheckerSuite) TestUnitlessAssumeVersionNotSatisfied(c *tc.C) {
 	var fs FeatureSet
-	fs.Add(VirtualCharmFeature())
+	fs.Add(UnitlessFeature())
 
-	for _, expression := range []string{"virtual-charm >= 1.0.1", "virtual-charm >= 1.1", "virtual-charm < 1.0"} {
+	for _, expression := range []string{"unitless >= 1.0.1", "unitless >= 1.1", "unitless < 1.0"} {
 		exprTree := mustParseAssumesExpr(c, "assumes:\n  - "+expression)
 		err := fs.Satisfies(exprTree)
 		c.Check(err, tc.Satisfies, IsRequirementsNotSatisfiedError)
-		c.Check(err, tc.ErrorMatches, `(?s).*charm requires feature "virtual-charm".*model currently supports version 1.0.0.*`)
+		c.Check(err, tc.ErrorMatches, `(?s).*charm requires feature "unitless".*model currently supports version 1.0.0.*`)
 	}
 }
 
-func (s *SatCheckerSuite) TestUnitlessIsNotASupportedFeature(c *tc.C) {
+func (s *SatCheckerSuite) TestVirtualCharmIsNotASupportedFeature(c *tc.C) {
 	var fs FeatureSet
-	fs.Add(VirtualCharmFeature())
+	fs.Add(UnitlessFeature())
 
-	err := fs.Satisfies(mustParseAssumesExpr(c, "assumes:\n  - unitless"))
+	err := fs.Satisfies(mustParseAssumesExpr(c, "assumes:\n  - virtual-charm"))
 	c.Check(err, tc.Satisfies, IsRequirementsNotSatisfiedError)
 }
 

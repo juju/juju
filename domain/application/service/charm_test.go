@@ -52,13 +52,13 @@ func (c charmWithScriptletSources) HasHooksOrDispatchFile() bool {
 	return c.hasHooksOrDispatch
 }
 
-func virtualCharmAssumes() *charmassumes.ExpressionTree {
+func unitlessAssumes() *charmassumes.ExpressionTree {
 	return &charmassumes.ExpressionTree{
 		Expression: charmassumes.CompositeExpression{
 			ExprType: charmassumes.AllOfExpression,
 			SubExpressions: []charmassumes.Expression{
 				charmassumes.FeatureExpression{
-					Name:       "virtual-charm",
+					Name:       "unitless",
 					Constraint: charmassumes.VersionGTE,
 					Version:    &semversion.Number{Major: 1},
 				},
@@ -795,7 +795,7 @@ func (s *charmServiceSuite) TestAddCharmWithScriptletsRequiresUnitlessMetadata(c
 
 	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
 		Name:    "foo",
-		Assumes: virtualCharmAssumes(),
+		Assumes: unitlessAssumes(),
 	})
 	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{Bases: []internalcharm.Base{{
 		Name:          "ubuntu",
@@ -829,11 +829,11 @@ func (s *charmServiceSuite) TestScriptletValidationIndependentOfAssumes(c *tc.C)
 		valid     bool
 	}{
 		{name: "ordinary charm", valid: true},
-		{name: "feature check only", assumes: virtualCharmAssumes(), valid: true},
-		{name: "unitless without assume", unitless: true, scriptlet: true, valid: true},
-		{name: "unitless with assume", unitless: true, assumes: virtualCharmAssumes(), scriptlet: true, valid: true},
+		{name: "unitless feature check only", assumes: unitlessAssumes(), valid: true},
+		{name: "unitless metadata without assume", unitless: true, scriptlet: true, valid: true},
+		{name: "unitless metadata with unitless assume", unitless: true, assumes: unitlessAssumes(), scriptlet: true, valid: true},
 		{name: "scriptlets without unitless", scriptlet: true},
-		{name: "feature check does not enable scriptlets", assumes: virtualCharmAssumes(), scriptlet: true},
+		{name: "unitless feature check does not enable scriptlets", assumes: unitlessAssumes(), scriptlet: true},
 		{name: "unitless without scriptlets", unitless: true},
 	} {
 		c.Logf("%s", test.name)
@@ -860,7 +860,7 @@ func (s *charmServiceSuite) TestAddCharmRejectsHooksOrDispatchAndScriptlets(c *t
 	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
 		Name:     "foo",
 		Unitless: true,
-		Assumes:  virtualCharmAssumes(),
+		Assumes:  unitlessAssumes(),
 	})
 	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{Bases: []internalcharm.Base{{
 		Name:          "ubuntu",
@@ -917,7 +917,7 @@ func (s *charmServiceSuite) TestAddCharmUnitlessWithScriptlets(c *tc.C) {
 	meta := &internalcharm.Meta{
 		Name:     "foo",
 		Unitless: true,
-		Assumes:  virtualCharmAssumes(),
+		Assumes:  unitlessAssumes(),
 	}
 	s.charm.EXPECT().Meta().Return(meta).Times(2)
 	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{Bases: []internalcharm.Base{{
