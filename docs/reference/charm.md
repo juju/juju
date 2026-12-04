@@ -249,9 +249,9 @@ Examples:
 
 ```{ggarch}
 :file: ../juju.ggarch
-:view: Downloading a Charmhub charm
-:caption: Juju can record a Charmhub revision before its archive is ready. Here, the controller records the revision and its metadata. After an application selects the revision, the controller downloads the archive and marks it available in the model.
-:alt: Charmhub returns the revision and metadata to the controller. The controller records them, then fetches the archive after selection and marks it available.
+:view: Charmhub archive availability
+:caption: A Charmhub revision can remain recorded in the model with its archive pending. Selecting the revision for an application triggers a background fetch.
+:alt: Two states, Archive pending and Archive available. Juju stores the archive after an application selects the pending revision, making the archive available.
 ```
 
 Juju can record a Charmhub revision's metadata before fetching its archive. When an application selects a revision with a pending archive, Juju fetches it in the background. The revision is ready to use after Juju stores the archive.

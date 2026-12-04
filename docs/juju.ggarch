@@ -163,6 +163,9 @@ model "Juju" {
     }
     mysql_charm [type: charm, label: "Charm", abstracts: "charm"]
 
+    charm_archive_pending   [type: entity, label: "Archive pending"]
+    charm_archive_available [type: entity, label: "Archive available"]
+
     storage_attachment [type: entity, label: "Attachment"]
     storage_instance   [type: entity, label: "Storage instance"]
     storage_filesystem [type: entity, label: "Filesystem"]
@@ -313,6 +316,7 @@ model "Juju" {
     unit_agent -> controller [type: stream,  label: "reconciles state with"]
     unit_agent -> charm      [type: control, label: "runs"]
     charm      -> workload   [type: control, label: "operates"]
+    charm_archive_pending -> charm_archive_available [type: control]
     mysql_application -> mysql_charm [type: control, label: "uses"]
 
     tutorial_user            -> tutorial_client          [type: api, label: "uses"]
@@ -528,14 +532,8 @@ model "Juju" {
       credential_owner -> controller: call "revoke old credential"
       controller -> credential_owner: return "unused credential removed"
     }
-    behaviour "download a charmhub archive" {
-      controller -> charmhub: call "resolve the charm"
-      charmhub -> controller: return "revision and metadata"
-      controller -> controller: self "record the revision"
-      controller -> controller: self "select it for the application"
-      controller -> charmhub: call "fetch the archive"
-      charmhub -> controller: return "charm archive"
-      controller -> controller: self "mark the archive available"
+    behaviour "make a Charmhub archive available" {
+      charm_archive_pending -> charm_archive_available: async [on: "Juju stores it"]
     }
   }
 
@@ -1026,6 +1024,6 @@ diagram "Charm on a unit" from "Juju" {
   }
 }
 
-sequence "Downloading a Charmhub charm" from "Juju" {
-  select { behaviour: "download a charmhub archive" }
+state "Charmhub archive availability" from "Juju" {
+  select { behaviour: "make a Charmhub archive available" }
 }
