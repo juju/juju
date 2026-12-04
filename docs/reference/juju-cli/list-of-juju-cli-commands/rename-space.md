@@ -15,7 +15,7 @@ juju rename-space [options] <old-name> <new-name>
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
-| `--rename` |  | The new name for the network space |
+| `--rename` |  | Ignored; give the new name as the second positional argument |
 
 ## Examples
 
@@ -25,5 +25,8 @@ Rename a space from `db` to `fe`:
 
 
 ## Details
-Renames an existing space from `old-name` to `new-name`. Does not change the
-associated subnets and `new-name` must not match another existing space.
+Renames an existing space from `old-name` to `new-name`.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/space/

@@ -17,10 +17,10 @@ import (
 // LoadControllerDump replaces the selected tables in one transaction.
 // The target must have its schema applied but no normal bootstrap data:
 // immutable tables must be empty so their row-level delete guards do not fire.
-// Runtime tables are excluded by the generated recovery policy. The caller
-// supplies the target node ID where the archived blobs have been restored.
+// Runtime tables are excluded by the generated recovery policy. Blob metadata
+// is restored here. Placements are recorded when the blobs are restored.
 // Replay must complete before starting watchers and workers.
-func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.ControllerDump, nodeID string) error {
+func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.ControllerDump) error {
 	var tables []replayTable
 	if dump.Present["agent_binary_store"] {
 		tables = append(tables, replayTable{
@@ -52,17 +52,6 @@ func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.Controll
 			sample:    exporttypes.AuthType{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.AuthType, nil)
-			},
-		})
-	}
-	if dump.Present["autocert_cache"] {
-		tables = append(tables, replayTable{
-			name:      "autocert_cache",
-			deleteSQL: `DELETE FROM "autocert_cache" AS t`,
-			insertSQL: `INSERT INTO "autocert_cache" ("uuid", "name", "data", "encoding") SELECT $AutocertCache.uuid AS "uuid", $AutocertCache.name AS "name", $AutocertCache.data AS "data", $AutocertCache.encoding AS "encoding"`,
-			sample:    exporttypes.AutocertCache{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.AutocertCache, nil)
 			},
 		})
 	}
@@ -312,17 +301,6 @@ func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.Controll
 			sample:    exporttypes.ExternalModel{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.ExternalModel, nil)
-			},
-		})
-	}
-	if dump.Present["flag"] {
-		tables = append(tables, replayTable{
-			name:      "flag",
-			deleteSQL: `DELETE FROM "flag" AS t`,
-			insertSQL: `INSERT INTO "flag" ("name", "value", "description") SELECT $Flag.name AS "name", $Flag.value AS "value", $Flag.description AS "description"`,
-			sample:    exporttypes.Flag{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.Flag, nil)
 			},
 		})
 	}
@@ -608,28 +586,6 @@ func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.Controll
 			},
 		})
 	}
-	if dump.Present["object_store_backend"] {
-		tables = append(tables, replayTable{
-			name:      "object_store_backend",
-			deleteSQL: `DELETE FROM "object_store_backend" AS t`,
-			insertSQL: `INSERT INTO "object_store_backend" ("uuid", "life_id", "type_id", "updated_at") SELECT $ObjectStoreBackend.uuid AS "uuid", $ObjectStoreBackend.life_id AS "life_id", $ObjectStoreBackend.type_id AS "type_id", $ObjectStoreBackend.updated_at AS "updated_at"`,
-			sample:    exporttypes.ObjectStoreBackend{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.ObjectStoreBackend, nil)
-			},
-		})
-	}
-	if dump.Present["object_store_backend_s3_config"] {
-		tables = append(tables, replayTable{
-			name:      "object_store_backend_s3_config",
-			deleteSQL: `DELETE FROM "object_store_backend_s3_config" AS t`,
-			insertSQL: `INSERT INTO "object_store_backend_s3_config" ("object_store_backend_uuid", "bucket", "region", "endpoint", "static_key", "static_secret") SELECT $ObjectStoreBackendS3Config.object_store_backend_uuid AS "object_store_backend_uuid", $ObjectStoreBackendS3Config.bucket AS "bucket", $ObjectStoreBackendS3Config.region AS "region", $ObjectStoreBackendS3Config.endpoint AS "endpoint", $ObjectStoreBackendS3Config.static_key AS "static_key", $ObjectStoreBackendS3Config.static_secret AS "static_secret"`,
-			sample:    exporttypes.ObjectStoreBackendS3Config{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.ObjectStoreBackendS3Config, nil)
-			},
-		})
-	}
 	if dump.Present["object_store_backend_type"] {
 		tables = append(tables, replayTable{
 			name:      "object_store_backend_type",
@@ -638,17 +594,6 @@ func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.Controll
 			sample:    exporttypes.ObjectStoreBackendType{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.ObjectStoreBackendType, nil)
-			},
-		})
-	}
-	if dump.Present["object_store_drain_info"] {
-		tables = append(tables, replayTable{
-			name:      "object_store_drain_info",
-			deleteSQL: `DELETE FROM "object_store_drain_info" AS t`,
-			insertSQL: `INSERT INTO "object_store_drain_info" ("uuid", "phase_type_id", "from_backend_uuid", "to_backend_uuid") SELECT $ObjectStoreDrainInfo.uuid AS "uuid", $ObjectStoreDrainInfo.phase_type_id AS "phase_type_id", $ObjectStoreDrainInfo.from_backend_uuid AS "from_backend_uuid", $ObjectStoreDrainInfo.to_backend_uuid AS "to_backend_uuid"`,
-			sample:    exporttypes.ObjectStoreDrainInfo{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.ObjectStoreDrainInfo, nil)
 			},
 		})
 	}
@@ -916,5 +861,5 @@ func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.Controll
 			},
 		})
 	}
-	return st.loadTables(ctx, tables, nodeID)
+	return st.loadTables(ctx, tables)
 }

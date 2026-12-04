@@ -27,7 +27,8 @@ INSERT INTO removal_type VALUES
 (17, 'obsolete user secret revisions'),
 (18, 'charm secret'),
 (19, 'resource'),
-(20, 'charm');
+(20, 'charm'),
+(21, 'undeployed unit');
 
 
 CREATE TABLE removal (

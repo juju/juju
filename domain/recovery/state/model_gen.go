@@ -17,10 +17,10 @@ import (
 // LoadModelDump replaces the selected tables in one transaction.
 // The target must have its schema applied but no normal bootstrap data:
 // immutable tables must be empty so their row-level delete guards do not fire.
-// Runtime tables are excluded by the generated recovery policy. The caller
-// supplies the target node ID where the archived blobs have been restored.
+// Runtime tables are excluded by the generated recovery policy. Blob metadata
+// is restored here. Placements are recorded when the blobs are restored.
 // Replay must complete before starting watchers and workers.
-func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, nodeID string) error {
+func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump) error {
 	var tables []replayTable
 	if dump.Present["agent_binary_store"] {
 		tables = append(tables, replayTable{
@@ -1140,36 +1140,6 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			},
 		})
 	}
-	if dump.Present["k8s_pod_port"] {
-		tables = append(tables, replayTable{
-			name:      "k8s_pod_port",
-			deleteSQL: `DELETE FROM "k8s_pod_port" AS t`,
-			insertSQL: `INSERT INTO "k8s_pod_port" ("unit_uuid", "port") SELECT $K8sPodPort.unit_uuid AS "unit_uuid", $K8sPodPort.port AS "port"`,
-			sample:    exporttypes.K8sPodPort{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.K8sPodPort, nil)
-			},
-		})
-	}
-	if dump.Present["k8s_pod_status"] {
-		tables = append(tables, replayTable{
-			name:      "k8s_pod_status",
-			deleteSQL: `DELETE FROM "k8s_pod_status" AS t`,
-			insertSQL: `INSERT INTO "k8s_pod_status" ("unit_uuid", "status_id", "message", "data", "updated_at") SELECT $M.unit_uuid AS "unit_uuid", $M.status_id AS "status_id", $M.message AS "message", $M.data AS "data", $M.updated_at AS "updated_at"`,
-			sample:    sqlair.M{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.K8sPodStatus, func(row exporttypes.K8sPodStatus) any {
-					return sqlair.M{
-						"unit_uuid":  row.UnitUUID,
-						"status_id":  row.StatusID,
-						"message":    row.Message,
-						"data":       nullableBinaryValue(row.Data),
-						"updated_at": row.UpdatedAt,
-					}
-				})
-			},
-		})
-	}
 	if dump.Present["k8s_pod_status_value"] {
 		tables = append(tables, replayTable{
 			name:      "k8s_pod_status_value",
@@ -1277,17 +1247,6 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			sample:    exporttypes.Machine{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.Machine, nil)
-			},
-		})
-	}
-	if dump.Present["machine_agent_presence"] {
-		tables = append(tables, replayTable{
-			name:      "machine_agent_presence",
-			deleteSQL: `DELETE FROM "machine_agent_presence" AS t`,
-			insertSQL: `INSERT INTO "machine_agent_presence" ("machine_uuid", "last_seen", "token") SELECT $MachineAgentPresence.machine_uuid AS "machine_uuid", $MachineAgentPresence.last_seen AS "last_seen", $MachineAgentPresence.token AS "token"`,
-			sample:    exporttypes.MachineAgentPresence{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.MachineAgentPresence, nil)
 			},
 		})
 	}
@@ -2765,17 +2724,6 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			},
 		})
 	}
-	if dump.Present["unit_agent_presence"] {
-		tables = append(tables, replayTable{
-			name:      "unit_agent_presence",
-			deleteSQL: `DELETE FROM "unit_agent_presence" AS t`,
-			insertSQL: `INSERT INTO "unit_agent_presence" ("unit_uuid", "last_seen", "token") SELECT $UnitAgentPresence.unit_uuid AS "unit_uuid", $UnitAgentPresence.last_seen AS "last_seen", $UnitAgentPresence.token AS "token"`,
-			sample:    exporttypes.UnitAgentPresence{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.UnitAgentPresence, nil)
-			},
-		})
-	}
 	if dump.Present["unit_agent_status"] {
 		tables = append(tables, replayTable{
 			name:      "unit_agent_status",
@@ -2957,5 +2905,5 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			},
 		})
 	}
-	return st.loadTables(ctx, tables, nodeID)
+	return st.loadTables(ctx, tables)
 }

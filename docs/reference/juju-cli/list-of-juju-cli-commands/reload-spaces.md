@@ -3,7 +3,7 @@
 > See also: [spaces](#command-juju-spaces), [add-space](#command-juju-add-space), [show-space](#command-juju-show-space), [move-to-space](#command-juju-move-to-space)
 
 ## Summary
-Reloads spaces and subnets from substrate.
+Reload spaces or just subnets from the model's cloud.
 
 ## Usage
 ```text
@@ -22,4 +22,5 @@ juju reload-spaces [options]
 
 
 ## Details
-Reloades spaces and subnets from substrate.
+Reloads spaces and their subnets from the model's cloud, or just subnets
+if the cloud does not supply spaces.

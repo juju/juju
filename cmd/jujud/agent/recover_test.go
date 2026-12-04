@@ -5,12 +5,14 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	stdtesting "testing"
 	"time"
 
+	"github.com/juju/clock"
 	"github.com/juju/errors"
 	"github.com/juju/loggo/v3"
 	"github.com/juju/tc"
@@ -22,6 +24,7 @@ import (
 	"github.com/juju/juju/cloud"
 	"github.com/juju/juju/cmd/cmd/cmdtesting"
 	"github.com/juju/juju/cmd/internal/agent/agentconf"
+	corebackups "github.com/juju/juju/core/backups"
 	corelogger "github.com/juju/juju/core/logger"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/network"
@@ -51,6 +54,8 @@ var (
 	testControllerUUID      = "5798ee67-e167-4b99-9c92-9f2e4bacc9e6"
 	testControllerModelUUID = "2dce0e9a-6bcb-4b0d-a15a-e6d2e8072b69"
 )
+
+const testRecoveryMachine = "0"
 
 // writeRuntimeConf writes a valid runtime.conf into a fresh data directory
 // and returns the directory.
@@ -104,16 +109,117 @@ func (s *recoverySuite) writeRecoveryMarkerFile(c *tc.C, name, content string) {
 	c.Assert(os.WriteFile(path, []byte(content), 0600), tc.ErrorIsNil)
 }
 
+// recoveryInput is the staged archive and recovery parameters used by a
+// recover-state test. Snap tests deliberately record an inaccessible host path
+// in params: recover-state must use the archive jujud.init placed in
+// $SNAP_COMMON instead.
+type recoveryInput struct {
+	checksum string
+}
+
+func (s *recoverySuite) writeRecoveryInput(
+	c *tc.C, dataDir, recoveryDir string, recovery bool, cloudType string,
+) recoveryInput {
+	archivePath, checksum := writeRecoveryArchive(c, cloudType)
+	return s.writeRecoveryInputForArchive(c, dataDir, recoveryDir, archivePath, checksum, recovery, cloudType)
+}
+
+func (s *recoverySuite) writeRecoveryInputForArchive(
+	c *tc.C,
+	dataDir, recoveryDir, archivePath, checksum string,
+	recovery bool,
+	cloudType string,
+) recoveryInput {
+	archive, err := os.ReadFile(archivePath)
+	c.Assert(err, tc.ErrorIsNil)
+	stagedArchivePath := filepath.Join(recoveryDir, internalrecovery.ArchiveFile)
+	c.Assert(os.MkdirAll(filepath.Dir(stagedArchivePath), 0o700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(stagedArchivePath, archive, 0o600), tc.ErrorIsNil)
+
+	params := internalrecovery.Params{
+		ArchivePath:  filepath.Join(dataDir, internalrecovery.ArchiveFile),
+		SHA256:       checksum,
+		AgentVersion: jujuversion.Current,
+		MachineName:  testRecoveryMachine,
+		Node:         s.recoveryParams(c, recovery, cloudType),
+	}
+	data, err := params.Marshal()
+	c.Assert(err, tc.ErrorIsNil)
+	paramsPath := filepath.Join(recoveryDir, internalrecovery.ParamsFile)
+	c.Assert(os.MkdirAll(filepath.Dir(paramsPath), 0o700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(paramsPath, data, 0o600), tc.ErrorIsNil)
+	return recoveryInput{checksum: checksum}
+}
+
+func writeRecoveryArchive(c *tc.C, cloudType string) (string, string) {
+	return writeRecoveryArchiveWithVersion(c, cloudType, jujuversion.Current)
+}
+
+func writeRecoveryArchiveWithVersion(
+	c *tc.C, cloudType string, version semversion.Number,
+) (string, string) {
+	modelType, cloudName := coremodel.IAAS, "lxd"
+	if cloudType == cloud.CloudTypeKubernetes {
+		modelType, cloudName = coremodel.CAAS, "test-k8s"
+	}
+	dataFile := filepath.Join(c.MkDir(), "jujud")
+	c.Assert(os.WriteFile(dataFile, []byte("controller binary"), 0o600), tc.ErrorIsNil)
+
+	meta := corebackups.NewMetadata(clock.WallClock.Now())
+	meta.Origin = corebackups.Origin{
+		Model: testControllerModelUUID, Machine: testRecoveryMachine,
+		Version: version, Base: "ubuntu@24.04/stable",
+		Hostname: "replacement", Arch: "amd64",
+	}
+	meta.Controller = corebackups.ControllerMetadata{
+		UUID: testControllerUUID, MachineID: testRecoveryMachine, HANodes: 1,
+	}
+	archivePath, err := corebackups.Create(c.Context(), meta, corebackups.CreateArgs{
+		DestinationDir: c.MkDir(),
+		Clock:          clock.WallClock,
+		FilesToBackUp:  []string{dataFile},
+		DumpEntries:    minimalRecoveryDumps(cloudName, cloudType, modelType),
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	return archivePath, strings.TrimPrefix(meta.Checksum(), "sha256-")
+}
+
+func minimalRecoveryDumps(
+	cloudName, cloudType string, modelType coremodel.ModelType,
+) []corebackups.DumpEntry {
+	controllerDump := fmt.Sprintf(`version: 4.1.0
+payload:
+  controller:
+  - uuid: %s
+    model_uuid: %s
+    ca_cert: source-ca-cert
+    ca_private_key: source-ca-key
+    system_identity: source-system-identity
+  cloud:
+  - {uuid: cloud, name: %s, cloud_type_id: 1}
+  cloud_type:
+  - {id: 1, type: %s}
+  model_type:
+  - {id: 0, type: %s}
+  model:
+  - {uuid: %s, name: controller, cloud_uuid: cloud, model_type_id: 0}
+`, testControllerUUID, testControllerModelUUID, cloudName, cloudType, modelType, testControllerModelUUID)
+	return []corebackups.DumpEntry{
+		{Name: "controller.yaml", Reader: strings.NewReader(controllerDump)},
+		{Name: "models/" + testControllerModelUUID + ".yaml", Reader: strings.NewReader("payload: {}\n")},
+	}
+}
+
 // recoveryParams returns marshalling-valid params for exercising the recovery
 // guards without a full bootstrap setup.
 func (s *recoverySuite) recoveryParams(
 	c *tc.C, recovery bool, cloudType string,
 ) instancecfg.StateInitializationParams {
-	modelUUID := tc.Must0(c, coremodel.NewUUID)
 	return instancecfg.StateInitializationParams{
+		AgentVersion:     jujuversion.Current,
 		ControllerConfig: jujutesting.FakeControllerConfig(),
 		ControllerModelConfig: jujutesting.CustomModelConfig(c, jujutesting.Attrs{
-			"name": "controller", "uuid": modelUUID.String(), "type": "lxd",
+			"name": "controller", "uuid": testControllerModelUUID, "type": cloudType,
 			"agent-version": jujuversion.Current.String(),
 		}),
 		ControllerCloud: cloud.Cloud{
@@ -137,13 +243,13 @@ func (s *recoverySuite) newRecoverCommand(dataDir string) *RecoverCommand {
 	return command
 }
 
-func (s *recoverySuite) TestRecoverStateRejectsFreshBootstrapParams(c *tc.C) {
+func (s *recoverySuite) TestRecoverStateRejectsFreshRecoveryParams(c *tc.C) {
 	dataDir := s.writeRuntimeConf(c)
-	s.writeRecoveryMarker(c)
-	s.writeBootstrapParams(c, dataDir, s.recoveryParams(c, false, "lxd"))
+	commonDir := s.writeRecoveryMarker(c)
+	s.writeRecoveryInput(c, dataDir, commonDir, false, "lxd")
 
 	err := s.newRecoverCommand(dataDir).Run(cmdtesting.Context(c))
-	c.Check(err, tc.ErrorMatches, "bootstrap params are not for a recovery allocation")
+	c.Check(err, tc.ErrorMatches, "recovery params are not for a recovery allocation")
 }
 
 func (s *recoverySuite) TestRecoverStateRequiresRecoveryMarker(c *tc.C) {
@@ -228,16 +334,18 @@ func (s *recoverySuite) newDqliteStubbedCommand(
 	}
 	command.RecoverDqlite = func(
 		_ context.Context, _ database.BootstrapNodeManager,
-		gotBindAddress, gotMachineName string, _ corelogger.Logger,
+		gotBindAddress, gotMachineName string, _ corelogger.Logger, _ database.ReplayFunc,
 	) error {
 		calls.dqliteRuns++
 		calls.bindAddress = gotBindAddress
 		calls.machineName = gotMachineName
 		// The exclusive claim precedes the Dqlite work: the marker is
 		// already on disk when initialisation starts.
-		marker, err := os.ReadFile(filepath.Join(os.Getenv("SNAP_COMMON"), internalrecovery.StartedFile))
+		marker, err := os.ReadFile(filepath.Join(command.recoveryDir(), internalrecovery.StartedFile))
 		c.Assert(err, tc.ErrorIsNil)
-		c.Check(string(marker), tc.Equals, "\n")
+		params, err := internalrecovery.ReadParams(command.recoveryDir())
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(string(marker), tc.Equals, params.SHA256+"\n")
 		return dqliteErr
 	}
 	return command
@@ -250,7 +358,7 @@ func (s *recoverySuite) newDqliteStubbedCommand(
 func (s *recoverySuite) TestRecoverStateInitialisesDqliteAndPersistsIdentity(c *tc.C) {
 	dataDir := s.writeRuntimeConf(c)
 	commonDir := s.writeRecoveryMarker(c)
-	s.writeBootstrapParams(c, dataDir, s.recoveryParams(c, true, "lxd"))
+	input := s.writeRecoveryInput(c, dataDir, commonDir, true, "lxd")
 
 	calls := &recoverCalls{}
 	command := s.newDqliteStubbedCommand(c, dataDir, "lxd", nil, calls)
@@ -282,10 +390,10 @@ func (s *recoverySuite) TestRecoverStateInitialisesDqliteAndPersistsIdentity(c *
 	// Both the claim and the completion markers were written.
 	started, err := os.ReadFile(filepath.Join(commonDir, internalrecovery.StartedFile))
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(string(started), tc.Equals, "\n")
+	c.Check(string(started), tc.Equals, input.checksum+"\n")
 	initialised, err := os.ReadFile(filepath.Join(commonDir, internalrecovery.InitialisedFile))
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(string(initialised), tc.Equals, "\n")
+	c.Check(string(initialised), tc.Equals, input.checksum+"\n")
 
 	// No agent.conf is created for the controller.
 	_, err = os.Stat(filepath.Join(dataDir, "agents", "controller-0", "agent.conf"))
@@ -298,8 +406,8 @@ func (s *recoverySuite) TestRecoverStateInitialisesDqliteAndPersistsIdentity(c *
 // address.
 func (s *recoverySuite) TestRecoverStateInitialisesK8sControllerDqlite(c *tc.C) {
 	dataDir := s.writeRuntimeConf(c)
-	s.writeRecoveryMarker(c)
-	s.writeBootstrapParams(c, dataDir, s.recoveryParams(c, true, cloud.CloudTypeKubernetes))
+	s.PatchEnvironment("SNAP_COMMON", "")
+	s.writeRecoveryInput(c, dataDir, dataDir, true, cloud.CloudTypeKubernetes)
 
 	calls := &recoverCalls{}
 	command := s.newDqliteStubbedCommand(c, dataDir, cloud.CloudTypeKubernetes, nil, calls)
@@ -317,9 +425,9 @@ func (s *recoverySuite) TestRecoverStateInitialisesK8sControllerDqlite(c *tc.C) 
 // Dqlite is never replayed.
 func (s *recoverySuite) TestRecoverStateSkipsCompletedInitialisation(c *tc.C) {
 	dataDir := s.writeRuntimeConf(c)
-	s.writeRecoveryMarker(c)
-	s.writeRecoveryMarkerFile(c, internalrecovery.InitialisedFile, "\n")
-	s.writeBootstrapParams(c, dataDir, s.recoveryParams(c, true, "lxd"))
+	commonDir := s.writeRecoveryMarker(c)
+	input := s.writeRecoveryInput(c, dataDir, commonDir, true, "lxd")
+	s.writeRecoveryMarkerFile(c, internalrecovery.InitialisedFile, input.checksum+"\n")
 
 	s.PatchValue(&environsNewIAAS, func(_ context.Context, _ environs.OpenParams, _ environs.CredentialInvalidator) (environs.Environ, error) {
 		c.Fatalf("a completed initialisation must not reopen the provider")
@@ -339,9 +447,9 @@ func (s *recoverySuite) TestRecoverStateSkipsCompletedInitialisation(c *tc.C) {
 // replayed: recover-state fails closed and asks for a fresh replacement.
 func (s *recoverySuite) TestRecoverStateRefusesStartedInitialisation(c *tc.C) {
 	dataDir := s.writeRuntimeConf(c)
-	s.writeRecoveryMarker(c)
-	s.writeRecoveryMarkerFile(c, internalrecovery.StartedFile, "\n")
-	s.writeBootstrapParams(c, dataDir, s.recoveryParams(c, true, "lxd"))
+	commonDir := s.writeRecoveryMarker(c)
+	input := s.writeRecoveryInput(c, dataDir, commonDir, true, "lxd")
+	s.writeRecoveryMarkerFile(c, internalrecovery.StartedFile, input.checksum+"\n")
 
 	err := s.newRecoverCommand(dataDir).Run(cmdtesting.Context(c))
 	c.Check(err, tc.ErrorMatches, "recovery initialisation was already started; provision a new replacement")
@@ -352,8 +460,8 @@ func (s *recoverySuite) TestRecoverStateRefusesStartedInitialisation(c *tc.C) {
 // of replaying a partially initialised database.
 func (s *recoverySuite) TestRecoverStateDqliteFailureRefusesReplay(c *tc.C) {
 	dataDir := s.writeRuntimeConf(c)
-	s.writeRecoveryMarker(c)
-	s.writeBootstrapParams(c, dataDir, s.recoveryParams(c, true, "lxd"))
+	commonDir := s.writeRecoveryMarker(c)
+	s.writeRecoveryInput(c, dataDir, commonDir, true, "lxd")
 
 	calls := &recoverCalls{}
 	command := s.newDqliteStubbedCommand(c, dataDir, "lxd", errors.New("dqlite bootstrap failed"), calls)
@@ -362,13 +470,169 @@ func (s *recoverySuite) TestRecoverStateDqliteFailureRefusesReplay(c *tc.C) {
 	c.Check(err, tc.ErrorMatches, "dqlite bootstrap failed")
 
 	// The claim outlives the failure.
-	_, err = os.Stat(filepath.Join(os.Getenv("SNAP_COMMON"), internalrecovery.StartedFile))
+	_, err = os.Stat(filepath.Join(commonDir, internalrecovery.StartedFile))
 	c.Assert(err, tc.ErrorIsNil)
 
 	// A rerun refuses to replay the partial initialisation.
 	err = command.Run(cmdtesting.Context(c))
 	c.Check(err, tc.ErrorMatches, "recovery initialisation was already started; provision a new replacement")
 	c.Check(calls.dqliteRuns, tc.Equals, 1)
+}
+
+func (s *recoverySuite) TestRecoverStateCompletionMarkerFailureRefusesReplay(c *tc.C) {
+	dataDir := s.writeRuntimeConf(c)
+	commonDir := s.writeRecoveryMarker(c)
+	s.writeRecoveryInput(c, dataDir, commonDir, true, "lxd")
+	calls := &recoverCalls{}
+	command := s.newDqliteStubbedCommand(c, dataDir, "lxd", nil, calls)
+	markerPath := filepath.Join(commonDir, internalrecovery.InitialisedFile)
+	inner := command.RecoverDqlite
+	command.RecoverDqlite = func(
+		ctx context.Context,
+		mgr database.BootstrapNodeManager,
+		bindAddress, machineName string,
+		log corelogger.Logger,
+		replay database.ReplayFunc,
+	) error {
+		c.Assert(inner(ctx, mgr, bindAddress, machineName, log, replay), tc.ErrorIsNil)
+		return os.Mkdir(markerPath, 0o700)
+	}
+
+	err := command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorIs, os.ErrExist)
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+	_, err = os.Stat(filepath.Join(dataDir, "recovery", "staging"))
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
+
+	c.Assert(os.Remove(markerPath), tc.ErrorIsNil)
+	err = command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches, "recovery initialisation was already started; provision a new replacement")
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+}
+
+func (s *recoverySuite) TestRecoverStateRejectsArchiveChecksumBeforeClaim(c *tc.C) {
+	dataDir := s.writeRuntimeConf(c)
+	commonDir := s.writeRecoveryMarker(c)
+	archive, _ := writeRecoveryArchive(c, "lxd")
+	s.writeRecoveryInputForArchive(
+		c, dataDir, commonDir, archive, strings.Repeat("0", 64), true, "lxd",
+	)
+
+	err := s.newRecoverCommand(dataDir).Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches, `archive checksum mismatch: expected sha256 "0+", archive is "sha256-[0-9a-f]+"`)
+	_, err = os.Stat(filepath.Join(commonDir, internalrecovery.StartedFile))
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
+}
+
+func (s *recoverySuite) TestRecoverStateRejectsAnotherControllerModelBeforeClaim(c *tc.C) {
+	dataDir := s.writeRuntimeConf(c)
+	commonDir := s.writeRecoveryMarker(c)
+	s.writeRecoveryInput(c, dataDir, commonDir, true, "lxd")
+	runtimePath := filepath.Join(dataDir, controllerruntimeconfig.Filename)
+	runtimeCfg, err := controllerruntimeconfig.ReadControllerRuntimeConfig(runtimePath)
+	c.Assert(err, tc.ErrorIsNil)
+	runtimeCfg.ControllerModelUUID = tc.Must0(c, coremodel.NewUUID).String()
+	c.Assert(controllerruntimeconfig.WriteControllerRuntimeConfig(runtimePath, runtimeCfg), tc.ErrorIsNil)
+
+	err = s.newRecoverCommand(dataDir).Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches, "archive controller model .* does not match the bootstrap controller model .*")
+	_, err = os.Stat(filepath.Join(commonDir, internalrecovery.StartedFile))
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
+}
+
+func (s *recoverySuite) TestRecoverStateRefusesCrossVersionArchiveBeforeClaim(c *tc.C) {
+	dataDir := s.writeRuntimeConf(c)
+	commonDir := s.writeRecoveryMarker(c)
+	archive, checksum := writeRecoveryArchiveWithVersion(c, "lxd", semversion.MustParse("3.43.1"))
+	s.writeRecoveryInputForArchive(c, dataDir, commonDir, archive, checksum, true, "lxd")
+
+	err := s.newRecoverCommand(dataDir).Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches,
+		"archive was created by agent version 3.43.1 but this binary is .*; recovery requires the exact same version")
+	_, err = os.Stat(filepath.Join(commonDir, internalrecovery.StartedFile))
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
+}
+
+func (s *recoverySuite) TestRecoverStateClearsAbandonedStagingBeforeArchiveRead(c *tc.C) {
+	dataDir := s.writeRuntimeConf(c)
+	commonDir := s.writeRecoveryMarker(c)
+	s.writeRecoveryInput(c, dataDir, commonDir, true, "lxd")
+
+	stagingDir := filepath.Join(dataDir, "recovery", "staging")
+	c.Assert(os.MkdirAll(stagingDir, 0o700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(filepath.Join(stagingDir, "abandoned.yaml"), []byte("stale"), 0o600), tc.ErrorIsNil)
+	archive := filepath.Join(commonDir, internalrecovery.ArchiveFile)
+	c.Assert(os.Rename(archive, archive+".saved"), tc.ErrorIsNil)
+
+	err := s.newRecoverCommand(dataDir).Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches, "opening archive: .*")
+	_, err = os.Stat(stagingDir)
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
+}
+
+func (s *recoverySuite) TestRecoverStateWritesCompletionAfterReplayCancellation(c *tc.C) {
+	dataDir := s.writeRuntimeConf(c)
+	commonDir := s.writeRecoveryMarker(c)
+	input := s.writeRecoveryInput(c, dataDir, commonDir, true, "lxd")
+
+	command := s.newDqliteStubbedCommand(c, dataDir, "lxd", nil, &recoverCalls{})
+	ctx := cmdtesting.Context(c)
+	replayCtx, cancel := context.WithCancel(ctx.Context)
+	defer cancel()
+	ctx.Context = replayCtx
+	command.RecoverDqlite = func(
+		context.Context, database.BootstrapNodeManager, string, string, corelogger.Logger, database.ReplayFunc,
+	) error {
+		cancel()
+		return nil
+	}
+
+	c.Assert(command.Run(ctx), tc.ErrorIsNil)
+	completed, err := internalrecovery.HasMarker(
+		commonDir, internalrecovery.InitialisedFile, input.checksum,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(completed, tc.IsTrue)
+}
+
+func (s *recoverySuite) TestRecoverStateStagingCleanupFailureRefusesReplay(c *tc.C) {
+	if os.Getuid() == 0 {
+		c.Skip("root ignores directory permissions")
+	}
+
+	dataDir := s.writeRuntimeConf(c)
+	commonDir := s.writeRecoveryMarker(c)
+	input := s.writeRecoveryInput(c, dataDir, commonDir, true, "lxd")
+	calls := &recoverCalls{}
+	command := s.newDqliteStubbedCommand(c, dataDir, "lxd", nil, calls)
+	stagingDir := filepath.Join(dataDir, "recovery", "staging")
+	inner := command.RecoverDqlite
+	command.RecoverDqlite = func(
+		ctx context.Context,
+		mgr database.BootstrapNodeManager,
+		bindAddress, machineName string,
+		log corelogger.Logger,
+		replay database.ReplayFunc,
+	) error {
+		c.Assert(inner(ctx, mgr, bindAddress, machineName, log, replay), tc.ErrorIsNil)
+		return os.Chmod(stagingDir, 0o500)
+	}
+
+	err := command.Run(cmdtesting.Context(c))
+	c.Assert(os.Chmod(stagingDir, 0o700), tc.ErrorIsNil)
+	c.Check(err, tc.ErrorMatches, "cleaning up staged recovery dumps:.*permission denied")
+	started, err := internalrecovery.HasMarker(commonDir, internalrecovery.StartedFile, input.checksum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(started, tc.IsTrue)
+	completed, err := internalrecovery.HasMarker(commonDir, internalrecovery.InitialisedFile, input.checksum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(completed, tc.IsFalse)
+
+	err = command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches, "recovery initialisation was already started; provision a new replacement")
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+	_, err = os.Stat(stagingDir)
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
 }
 
 func (s *recoverySuite) TestEngineCreatorWaitsForRecoveryImport(c *tc.C) {

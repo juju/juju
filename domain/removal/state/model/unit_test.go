@@ -20,6 +20,7 @@ import (
 	internalcharm "github.com/juju/juju/domain/deployment/charm"
 	"github.com/juju/juju/domain/life"
 	domainrelation "github.com/juju/juju/domain/relation"
+	"github.com/juju/juju/domain/removal"
 	removalerrors "github.com/juju/juju/domain/removal/errors"
 	domainstorage "github.com/juju/juju/domain/storage"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
@@ -51,6 +52,67 @@ func (s *unitSuite) TestUnitExists(c *tc.C) {
 	exists, err = st.UnitExists(c.Context(), "not-today-henry")
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(exists, tc.Equals, false)
+}
+
+func (s *unitSuite) TestUndeployedUnitScheduleRemoval(c *tc.C) {
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+	when := time.Now().UTC()
+	err := st.UndeployedUnitScheduleRemoval(
+		c.Context(), "removal-uuid", "attachment-uuid", true, when,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+
+	row := s.DB().QueryRowContext(c.Context(), `
+SELECT removal_type_id, entity_uuid, force, scheduled_for, arg
+FROM   removal
+WHERE  uuid = ?`, "removal-uuid")
+	var (
+		removalTypeID int
+		entityUUID    string
+		force         bool
+		scheduledFor  time.Time
+		arg           sql.NullString
+	)
+	err = row.Scan(&removalTypeID, &entityUUID, &force, &scheduledFor, &arg)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(removalTypeID, tc.Equals, 21)
+	c.Check(entityUUID, tc.Equals, "attachment-uuid")
+	c.Check(force, tc.IsTrue)
+	c.Check(scheduledFor, tc.Equals, when)
+	c.Check(arg.Valid, tc.IsFalse)
+}
+
+func (s *unitSuite) TestUndeployedUnitScheduleRemovalRoundTrip(c *tc.C) {
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+	when := time.Now().UTC()
+	err := st.UndeployedUnitScheduleRemoval(
+		c.Context(), "removal-uuid", "attachment-uuid", false, when,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+
+	jobs, err := st.GetAllJobs(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(jobs, tc.HasLen, 1)
+	c.Check(jobs[0].UUID.String(), tc.Equals, "removal-uuid")
+	c.Check(jobs[0].RemovalType, tc.Equals, removal.UndeployedUnitJob)
+	c.Check(jobs[0].EntityUUID, tc.Equals, "attachment-uuid")
+	c.Check(jobs[0].Force, tc.IsFalse)
+	c.Check(jobs[0].ScheduledFor, tc.Equals, when)
+	c.Check(jobs[0].Arg, tc.IsNil)
+}
+
+func (s *unitSuite) TestUndeployedUnitScheduleRemovalDuplicate(c *tc.C) {
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+	when := time.Now().UTC()
+	err := st.UndeployedUnitScheduleRemoval(
+		c.Context(), "removal-uuid", "attachment-uuid", false, when,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = st.UndeployedUnitScheduleRemoval(
+		c.Context(), "removal-uuid", "attachment-uuid", false, when,
+	)
+	c.Assert(err, tc.NotNil)
 }
 
 func (s *unitSuite) TestEnsureUnitNotAliveCascadeNormalSuccessLastUnit(c *tc.C) {

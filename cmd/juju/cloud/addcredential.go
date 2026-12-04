@@ -27,20 +27,17 @@ import (
 )
 
 var usageAddCredentialSummary = `
-Adds a credential for a cloud to a local client and uploads it to a controller.`[1:]
+Adds cloud credentials to this client, a controller, or both.`[1:]
 
 var usageAddCredentialDetails = `
-The ` + "`juju add-credential`" + `command operates in two modes.
+When called with only the ` + "`<cloud name>`" + ` argument, ` + "`juju add-credential`" + ` prompts
+interactively to add a credential specific to the cloud provider.
 
-When called with only the ` + "`<cloud name>` " + `argument, ` + "`juju add-credential` " + `will
-take you through an interactive prompt to add a credential specific to
-the cloud provider.
+Use ` + "`-f <credentials.yaml>`" + ` (` + "`--file`" + `) to read credential entries for the
+named cloud from a YAML file. For non-interactive import, also specify
+` + "`--client`" + `, ` + "`--controller`" + `, or both.
 
-Providing the ` + "`-f <credentials.yaml>` " + `option switches to the
-non-interactive mode. ` + "`<credentials.yaml>` " + `must be a path to a correctly
-formatted YAML-formatted file.
-
-The following sample YAML file shows five credentials being stored against four clouds:
+A credentials file maps cloud names to named entries:
 
     credentials:
       aws:
@@ -54,13 +51,6 @@ The following sample YAML file shows five credentials being stored against four 
           application-id: <uuid>
           application-password: <password>
           subscription-id: <uuid>
-      lxd:
-        <credential-a>:
-          auth-type: interactive
-          trust-password: <password>
-        <credential-b>:
-          auth-type: interactive
-          trust-password: <password>
       google:
         <credential-name>:
           auth-type: oauth2
@@ -69,25 +59,21 @@ The following sample YAML file shows five credentials being stored against four 
           client-email: <email>
           client-id: <client-id>
 
-The ` + "`<credential-name>` " + `parameter of each credential is arbitrary, but must
-be unique within each ` + "`<cloud-name>`" + `. This allows each cloud to store
-multiple credentials.
+The ` + "`<credential-name>`" + ` must be unique within each ` + "`<cloud-name>`" + `.
+The format is cloud-specific. In interactive mode Juju prompts for the
+attributes for the selected cloud.
 
-The format for a credential is cloud-specific. Thus, it's best to use
-the ` + "`add-credential` " + `command in an interactive mode. This will result in
-adding this new credential locally and / or uploading it to a controller
-in a correct format for the desired cloud.
-
-
-Notes:
 If you are setting up Juju for the first time, consider running
 ` + "`juju autoload-credentials`" + `. This may allow you to skip adding
 credentials manually.
 
 This command does not set default regions nor default credentials for the
-cloud. The commands ` + "`juju default-region` " + ` and ` + "`juju default-credential`" + `
+cloud. The commands ` + "`juju default-region`" + ` and ` + "`juju default-credential`" + `
 provide that functionality.
 
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/credential/
 `
 
 const usageAddCredentialExamples = `
@@ -154,7 +140,7 @@ func (c *addCredentialCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.OptionalControllerCommand.SetFlags(f)
 	f.StringVar(&c.CredentialsFile, "f", "", "The YAML file containing credentials to add")
 	f.StringVar(&c.CredentialsFile, "file", "", "The YAML file containing credentials to add")
-	f.StringVar(&c.Region, "region", "", "Cloud region that credential is valid for")
+	f.StringVar(&c.Region, "region", "", "Cloud region to use when preparing the credential")
 }
 
 func (c *addCredentialCommand) Init(args []string) (err error) {
