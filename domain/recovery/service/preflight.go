@@ -50,15 +50,15 @@ type ControllerPreflightDump struct {
 	ControllerK8sService []latest.ControllerK8sService `yaml:"controller_k8s_service"`
 }
 
-// DecodeControllerPreflight unmarshals the controller database dump YAML into
+// DecodeControllerPreflight reads the controller database dump YAML into
 // the subset of tables preflight validation inspects. The envelope version is
 // intentionally not parsed here: the agent-version gate implies matching dump
 // formats, and the loader validates them.
-func DecodeControllerPreflight(data []byte) (*ControllerPreflightDump, error) {
+func DecodeControllerPreflight(r io.Reader) (*ControllerPreflightDump, error) {
 	var env struct {
 		Payload ControllerPreflightDump `yaml:"payload"`
 	}
-	if err := yaml.Unmarshal(data, &env); err != nil {
+	if err := yaml.NewDecoder(r).Decode(&env); err != nil {
 		return nil, errors.Capture(err)
 	}
 	return &env.Payload, nil

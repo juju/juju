@@ -229,10 +229,15 @@ func (s *recoverySuite) newDqliteStubbedCommand(
 	command.RecoverDqlite = func(
 		_ context.Context, _ database.BootstrapNodeManager,
 		gotBindAddress, gotMachineName string, _ corelogger.Logger,
+		replay database.ReplayFunc,
 	) error {
 		calls.dqliteRuns++
 		calls.bindAddress = gotBindAddress
 		calls.machineName = gotMachineName
+		// The replay callback is handed over non-nil: main stages no
+		// archive yet, so the callback is a no-op until the recovery
+		// stage populates the params file.
+		c.Check(replay, tc.NotNil)
 		// The exclusive claim precedes the Dqlite work: the marker is
 		// already on disk when initialisation starts.
 		marker, err := os.ReadFile(filepath.Join(os.Getenv("SNAP_COMMON"), internalrecovery.StartedFile))
