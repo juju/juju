@@ -758,7 +758,19 @@ WHERE  a.uuid = $entityUUID.uuid
 	if err != nil {
 		return false, errors.Capture(err)
 	}
-	return st.queryApplicationUnitless(ctx, stmt, ident)
+	db, err := st.DB(ctx)
+	if err != nil {
+		return false, errors.Capture(err)
+	}
+	var result charmUnitless
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		err := tx.Query(ctx, stmt, ident).Get(&result)
+		if errors.Is(err, sqlair.ErrNoRows) {
+			return applicationerrors.ApplicationNotFound
+		}
+		return errors.Capture(err)
+	})
+	return result.Unitless, errors.Capture(err)
 }
 
 // IsUnitlessApplicationByName reports whether the named application's charm is
@@ -775,10 +787,6 @@ WHERE  a.name = $applicationName.name
 	if err != nil {
 		return false, errors.Capture(err)
 	}
-	return st.queryApplicationUnitless(ctx, stmt, ident)
-}
-
-func (st *State) queryApplicationUnitless(ctx context.Context, stmt *sqlair.Statement, ident any) (bool, error) {
 	db, err := st.DB(ctx)
 	if err != nil {
 		return false, errors.Capture(err)
