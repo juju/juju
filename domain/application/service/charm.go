@@ -37,11 +37,6 @@ type CharmState interface {
 	// [applicationerrors.CharmNotFound] error is returned.
 	GetCharmID(ctx context.Context, name string, revision int, source charm.CharmSource) (corecharm.ID, error)
 
-	// IsControllerCharm returns whether the charm is a controller charm. If the
-	// charm does not exist, a [applicationerrors.CharmNotFound] error is
-	// returned.
-	IsControllerCharm(ctx context.Context, id corecharm.ID) (bool, error)
-
 	// IsSubordinateCharm returns whether the charm is a subordinate charm. If
 	// the charm does not exist, a [applicationerrors.CharmNotFound] error is
 	// returned.
@@ -56,9 +51,6 @@ type CharmState interface {
 	// If the charm does not exist, a [applicationerrors.CharmNotFound] error is
 	// returned.
 	GetCharmMetadata(context.Context, corecharm.ID) (charm.Metadata, error)
-
-	// GetCharmMetadataName returns the name for the charm using the charm ID.
-	GetCharmMetadataName(context.Context, corecharm.ID) (string, error)
 
 	// GetCharmMetadataDescription returns the description for the charm using
 	// the charm ID.
@@ -207,27 +199,6 @@ func (s *Service) getCharmID(ctx context.Context, args charm.GetCharmArgs) (core
 	return "", applicationerrors.CharmNotFound
 }
 
-// IsControllerCharm returns whether the charm is a controller charm. This will
-// return true if the charm is a controller charm, and false otherwise.
-//
-// If the charm does not exist, a [applicationerrors.CharmNotFound] error is
-// returned.
-func (s *Service) IsControllerCharm(ctx context.Context, locator charm.CharmLocator) (bool, error) {
-	ctx, span := trace.Start(ctx, trace.NameFromFunc())
-	defer span.End()
-
-	args := argsFromLocator(locator)
-	id, err := s.getCharmID(ctx, args)
-	if err != nil {
-		return false, errors.Capture(err)
-	}
-	b, err := s.st.IsControllerCharm(ctx, id)
-	if err != nil {
-		return false, errors.Capture(err)
-	}
-	return b, nil
-}
-
 // SupportsContainers returns whether the charm supports containers. This
 // currently means that the charm is a kubernetes charm. This will return true
 // if the charm is a controller charm, and false otherwise.
@@ -372,27 +343,6 @@ func (s *Service) GetCharmMetadata(ctx context.Context, locator charm.CharmLocat
 		return internalcharm.Meta{}, errors.Capture(err)
 	}
 	return decoded, nil
-}
-
-// GetCharmMetadataName returns the name for the charm using the
-// charm name, source and revision.
-//
-// If the charm does not exist, a [applicationerrors.CharmNotFound] error is
-// returned.
-func (s *Service) GetCharmMetadataName(ctx context.Context, locator charm.CharmLocator) (string, error) {
-	ctx, span := trace.Start(ctx, trace.NameFromFunc())
-	defer span.End()
-
-	args := argsFromLocator(locator)
-	id, err := s.getCharmID(ctx, args)
-	if err != nil {
-		return "", errors.Capture(err)
-	}
-	name, err := s.st.GetCharmMetadataName(ctx, id)
-	if err != nil {
-		return "", errors.Capture(err)
-	}
-	return name, nil
 }
 
 // GetCharmMetadataDescription returns the description for the charm using the
@@ -897,7 +847,9 @@ func (s *Service) addCharm(ctx context.Context, args charm.AddCharmArgs) (addCha
 		return addCharmResult{}, nil, errors.Capture(err)
 	}
 
-	ch, warnings, err := encodeCharm(args.Charm)
+	// A charm added without an application is never the controller
+	// application, so the reserved relation name checks apply in full.
+	ch, warnings, err := encodeCharm(args.Charm, false)
 	if err != nil {
 		return addCharmResult{}, warnings, errors.Errorf("encoding charm: %w", err)
 	}
@@ -1094,12 +1046,16 @@ type addCharmResult struct {
 
 // encodeCharm encodes a charm to the service representation.
 // Returns an error if the charm metadata cannot be encoded.
-func encodeCharm(ch internalcharm.Charm) (charm.Charm, []string, error) {
+//
+// isController indicates that the charm belongs to the controller
+// application, which is exempt from the reserved relation name checks
+// performed while encoding the metadata; see verifyNoReservedNameMisuses.
+func encodeCharm(ch internalcharm.Charm, isController bool) (charm.Charm, []string, error) {
 	if ch == nil {
 		return charm.Charm{}, nil, applicationerrors.CharmNotValid
 	}
 
-	metadata, err := encodeMetadata(ch.Meta())
+	metadata, err := encodeMetadata(ch.Meta(), isController)
 	if err != nil {
 		return charm.Charm{}, nil, errors.Errorf("encoding metadata: %w", err)
 	}

@@ -417,9 +417,13 @@ func (c *bootstrapCommand) Init(args []string) (err error) {
 			if err != nil {
 				return errors.Annotatef(err, "--controller-charm-path %q is not a valid charm", c.ControllerCharmPath)
 			}
-			if ch.Meta().Name != bootstrap.ControllerCharmName {
+			// Both Charmhub controller charm packages (juju-controller for
+			// machines, juju-controller-k8s for Kubernetes) pack archives
+			// carrying the same charm metadata name as the controller
+			// application.
+			if ch.Meta().Name != bootstrap.ControllerApplicationName {
 				return errors.Errorf("--controller-charm-path %q is not a %q charm", c.ControllerCharmPath,
-					bootstrap.ControllerCharmName)
+					bootstrap.ControllerApplicationName)
 			}
 		}
 	}

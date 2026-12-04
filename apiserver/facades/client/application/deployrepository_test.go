@@ -18,11 +18,15 @@ import (
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/instance"
 	coremodel "github.com/juju/juju/core/model"
+	applicationcharm "github.com/juju/juju/domain/application/charm"
+	applicationerrors "github.com/juju/juju/domain/application/errors"
 	applicationservice "github.com/juju/juju/domain/application/service"
+	domainconstraints "github.com/juju/juju/domain/constraints"
 	"github.com/juju/juju/domain/deployment/charm"
 	charmassumes "github.com/juju/juju/domain/deployment/charm/assumes"
 	"github.com/juju/juju/domain/deployment/charm/repository"
 	"github.com/juju/juju/domain/deployment/charm/resource"
+	"github.com/juju/juju/environs/bootstrap"
 	"github.com/juju/juju/environs/config"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	"github.com/juju/juju/rpc/params"
@@ -314,6 +318,96 @@ func (s *deployRepositorySuite) TestModelTypeMismatchConsistent(c *tc.C) {
 
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(warning, tc.Equals, "")
+}
+
+func (s *deployRepositorySuite) TestGetCharmFailsWithControllerCharmPackages(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// The controller charm publishes as the juju-controller and
+	// juju-controller-k8s Charmhub packages; deploying either is
+	// rejected on the requested package name, before any charm
+	// resolution or application state is touched.
+	s.applicationService.EXPECT().ResolveApplicationConstraints(gomock.Any(), gomock.Any()).
+		Return(domainconstraints.Constraints{}, nil).Times(2)
+
+	v := s.newGetCharmValidator(c)
+	for _, name := range []string{bootstrap.ControllerCharmName, bootstrap.ControllerCharmNameK8s} {
+		_, err := v.getCharm(c.Context(), params.DeployFromRepositoryArg{
+			CharmName: name,
+			Base:      &params.Base{Name: "ubuntu", Channel: "22.04"},
+		})
+		c.Check(err, tc.ErrorIs, coreerrors.NotSupported)
+		c.Check(err, tc.ErrorMatches, "manual deploy of the controller charm not supported")
+	}
+}
+
+func (s *deployRepositorySuite) TestGetCharmAllowsCharmWithControllerMetadataName(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// A charm from an unrelated package that happens to carry the
+	// controller charm's metadata name is not the controller charm;
+	// the guard blocks the controller packages, not the name, so
+	// resolution proceeds to the charm lookup like any other charm.
+	s.expectGetCharmResolution("obscura", bootstrap.ControllerApplicationName)
+	s.applicationService.EXPECT().GetCharm(gomock.Any(), gomock.Any()).Return(
+		nil, applicationcharm.CharmLocator{}, false, applicationerrors.CharmNotFound,
+	)
+
+	v := s.newGetCharmValidator(c)
+	result, err := v.getCharm(c.Context(), params.DeployFromRepositoryArg{
+		CharmName: "obscura",
+		Base:      &params.Base{Name: "ubuntu", Channel: "22.04"},
+	})
+	c.Check(err, tc.ErrorIsNil)
+	c.Check(result.CharmURL.String(), tc.Equals, "ch:amd64/obscura-1")
+	c.Check(result.Charm.Meta().Name, tc.Equals, bootstrap.ControllerApplicationName)
+}
+
+// expectGetCharmResolution sets up the mock expectations required for
+// getCharm to resolve the named Charmhub package. The charm metadata
+// name carried by the resolved essential metadata is set to
+// metadataName, allowing tests to distinguish the package name from
+// the metadata name.
+func (s *deployRepositorySuite) expectGetCharmResolution(charmName, metadataName string) {
+	s.applicationService.EXPECT().ResolveApplicationConstraints(gomock.Any(), gomock.Any()).
+		Return(domainconstraints.Constraints{}, nil)
+	s.modelConfigService.EXPECT().ModelConfig(gomock.Any()).Return(&config.Config{}, nil).Times(2)
+	s.charmRepository.EXPECT().ResolveForDeploy(gomock.Any(), gomock.Any()).Return(corecharm.ResolvedDataForDeploy{
+		URL: charm.MustParseURL("ch:amd64/" + charmName + "-1"),
+		EssentialMetadata: corecharm.EssentialMetadata{
+			ResolvedOrigin: corecharm.Origin{
+				Source:  corecharm.CharmHub,
+				Type:    "charm",
+				Channel: &charm.Channel{Risk: "stable"},
+				Platform: corecharm.Platform{
+					Architecture: "amd64",
+					OS:           "ubuntu",
+					Channel:      "22.04",
+				},
+			},
+			Meta: &charm.Meta{Name: metadataName},
+			Manifest: &charm.Manifest{Bases: []charm.Base{{
+				Name:          "ubuntu",
+				Channel:       charm.Channel{Track: "22.04", Risk: "stable"},
+				Architectures: []string{"amd64"},
+			}}},
+			Config:  &charm.ConfigSpec{},
+			Actions: &charm.Actions{},
+		},
+	}, nil)
+}
+
+// newGetCharmValidator returns a validator wired to resolve charms from
+// the suite's mock charm repository.
+func (s *deployRepositorySuite) newGetCharmValidator(c *tc.C) deployFromRepositoryValidator {
+	return deployFromRepositoryValidator{
+		modelConfigService: s.modelConfigService,
+		applicationService: s.applicationService,
+		newCharmHubRepository: func(repository.CharmHubRepositoryConfig) (corecharm.Repository, error) {
+			return s.charmRepository, nil
+		},
+		logger: loggertesting.WrapCheckLog(c),
+	}
 }
 
 func (s *deployRepositorySuite) newUnitlessCharmValidator(c *tc.C, ctrl *gomock.Controller) (deployFromRepositoryValidator, *MockCharm) {

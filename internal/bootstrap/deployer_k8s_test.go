@@ -12,8 +12,10 @@ import (
 	"github.com/juju/tc"
 
 	"github.com/juju/juju/caas"
+	corebase "github.com/juju/juju/core/base"
 	corecharm "github.com/juju/juju/core/charm"
 	"github.com/juju/juju/core/constraints"
+	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/core/status"
 	"github.com/juju/juju/core/unit"
@@ -56,7 +58,119 @@ func (s *deployerK8sSuite) TestControllerCharmBase(c *tc.C) {
 	deployer := s.newDeployer(c)
 	base, err := deployer.ControllerCharmBase()
 	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(base, tc.DeepEquals, version.DefaultSupportedLTSBase())
+	c.Check(base, tc.DeepEquals, version.DefaultSupportedLTSBase())
+}
+
+func (s *deployerK8sSuite) TestControllerCharmPackageDefault(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// Kubernetes bootstraps resolve the controller charm from the
+	// juju-controller-k8s package unless a Charmhub reference is given
+	// explicitly.
+	deployer := s.newDeployer(c)
+	c.Check(deployer.controllerCharmPackage(), tc.Equals, bootstrap.ControllerCharmNameK8s)
+}
+
+func (s *deployerK8sSuite) TestControllerCharmPackageExplicit(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	cfg := s.newConfig(c)
+	cfg.ControllerCharmPath = "juju-controller-obscura"
+
+	deployer := s.newDeployerWithConfig(c, cfg)
+	c.Check(deployer.controllerCharmPackage(), tc.Equals, "juju-controller-obscura")
+}
+
+func (s *deployerK8sSuite) TestControllerCharmPathLocalArchiveAccepted(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// A local archive is a trusted override: it is staged under the
+	// topology's package name without any package or metadata
+	// comparison.
+	cfg := s.newConfig(c)
+	cfg.ControllerCharmPath = "/tmp/juju-controller.charm"
+
+	deployer := s.newDeployerWithConfig(c, cfg)
+	c.Check(deployer.controllerCharmPackage(), tc.Equals, bootstrap.ControllerCharmNameK8s)
+}
+
+func (s *deployerK8sSuite) TestControllerCharmPackageExplicitK8sPackage(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// Explicitly naming this topology's own package is accepted, and
+	// the deployer resolves that package rather than any default.
+	cfg := s.newConfig(c)
+	cfg.ControllerCharmPath = bootstrap.ControllerCharmNameK8s
+
+	deployer, err := NewK8sDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(deployer.controllerCharmPackage(), tc.Equals, bootstrap.ControllerCharmNameK8s)
+}
+
+func (s *deployerK8sSuite) TestControllerCharmPathRejectsMachinePackage(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// Naming the machine controller charm package must fail actionably;
+	// its charm manages machine runtime paths and cannot run here.
+	cfg := s.newConfig(c)
+	cfg.ControllerCharmPath = bootstrap.ControllerCharmName
+
+	_, err := NewK8sDeployer(cfg)
+	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+	c.Check(err, tc.ErrorMatches, `.*"juju-controller" is the machine controller charm package; use "juju-controller-k8s" or omit --controller-charm-path`)
+}
+
+func (s *deployerK8sSuite) TestControllerCharmPathRejectsSchemaQualifiedMachinePackage(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// A schema-qualified reference to the machine controller charm
+	// package is rejected like its bare name; the deployer compares the
+	// parsed package name, not the raw value.
+	cfg := s.newConfig(c)
+	cfg.ControllerCharmPath = "ch:juju-controller"
+
+	_, err := NewK8sDeployer(cfg)
+	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+	c.Check(err, tc.ErrorMatches, `.*"juju-controller" is the machine controller charm package; use "juju-controller-k8s" or omit --controller-charm-path`)
+}
+
+func (s *deployerK8sSuite) TestDeployCharmhubCharmResolvesK8sPackage(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.expectDownloadAndResolve(c, bootstrap.ControllerCharmNameK8s)
+
+	deployer := s.newDeployer(c)
+
+	info, err := deployer.DeployCharmhubCharm(c.Context(), "arm64", corebase.MakeDefaultBase("ubuntu", "22.04"))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.URL.String(), tc.Equals, "ch:arm64/juju-controller-k8s-1")
+}
+
+func (s *deployerK8sSuite) TestDeployLocalCharmResolvesK8sPackage(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// The local charm archive is stored under the topology's package
+	// name, matching the Charmhub resolution. The archive contents are
+	// deterministic, so the hashes are stable.
+	cfg := s.newConfig(c)
+	archivePath, archiveSize := s.ensureControllerCharm(c, cfg.DataDir)
+
+	s.applicationService.EXPECT().ResolveControllerCharmDownload(gomock.Any(), domainapplication.ResolveControllerCharmDownload{
+		SHA256: localControllerCharmSHA256,
+		SHA384: localControllerCharmSHA384,
+		Path:   archivePath,
+		Size:   archiveSize,
+	}).Return(domainapplication.ResolvedControllerCharmDownload{
+		Charm:           s.charm,
+		ArchivePath:     "path",
+		ObjectStoreUUID: "1234",
+	}, nil)
+
+	deployer := s.newDeployerWithConfig(c, cfg)
+
+	info, err := deployer.DeployLocalCharm(c.Context(), "arm64", corebase.MakeDefaultBase("ubuntu", "22.04"))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.URL.String(), tc.Equals, "local:juju-controller-k8s-0")
 }
 
 func (s *deployerK8sSuite) TestEnsureControllerApplication(c *tc.C) {
@@ -69,7 +183,107 @@ func (s *deployerK8sSuite) TestEnsureControllerApplication(c *tc.C) {
 	cfg.Clock = s.clock
 	cfg.Constraints = constraints.Value{Arch: new("arm64"), Mem: new(uint64(4096))}
 
-	curl := "ch:juju-controller-0"
+	// The charm is stored under the Kubernetes package name, which is
+	// also what status reports as the charm name.
+	origin := s.expectCreateControllerApplication(bootstrap.ControllerCharmNameK8s, now)
+	s.expectControllerApplicationCompletion(cfg, nil)
+	s.expectControllerApplicationExposure()
+
+	deployer := s.newDeployerWithConfig(c, cfg)
+
+	err := deployer.EnsureControllerApplication(c.Context(), DeployCharmInfo{
+		URL:    charm.MustParseURL("ch:juju-controller-k8s-0"),
+		Charm:  s.charm,
+		Origin: &origin,
+		DownloadInfo: &corecharm.DownloadInfo{
+			CharmhubIdentifier: "abcd",
+			DownloadURL:        "https://inferi.com",
+			DownloadSize:       42,
+		},
+		ArchivePath:     "path",
+		ObjectStoreUUID: "1234",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *deployerK8sSuite) TestEnsureControllerApplicationCustomCharmName(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// A custom controller charm package name supplied by the bootstrap
+	// is recorded as the charm reference name; a regression re-deriving
+	// the name from the topology constant instead of the deployed
+	// charm's URL fails here.
+	now := time.Now()
+	s.clock.EXPECT().Now().Return(now).AnyTimes()
+
+	cfg := s.newConfig(c)
+	cfg.Clock = s.clock
+	cfg.Constraints = constraints.Value{Arch: new("arm64"), Mem: new(uint64(4096))}
+	cfg.ControllerCharmPath = "juju-controller-obscura"
+
+	origin := s.expectCreateControllerApplication("juju-controller-obscura", now)
+	s.expectControllerApplicationCompletion(cfg, nil)
+	s.expectControllerApplicationExposure()
+
+	deployer := s.newDeployerWithConfig(c, cfg)
+
+	err := deployer.EnsureControllerApplication(c.Context(), DeployCharmInfo{
+		URL:    charm.MustParseURL("ch:juju-controller-obscura-1"),
+		Charm:  s.charm,
+		Origin: &origin,
+		DownloadInfo: &corecharm.DownloadInfo{
+			CharmhubIdentifier: "abcd",
+			DownloadURL:        "https://inferi.com",
+			DownloadSize:       42,
+		},
+		ArchivePath:     "path",
+		ObjectStoreUUID: "1234",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *deployerK8sSuite) TestEnsureControllerApplicationSchemaQualifiedCharmName(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// An explicit Charmhub reference carrying a schema is resolved by
+	// the deployer, and the application records the bare package name
+	// taken from the resolved charm URL. Deriving the reference name
+	// from the raw override instead would persist the schema prefix
+	// and fail reference-name validation at application creation.
+	now := time.Now()
+	s.clock.EXPECT().Now().Return(now).AnyTimes()
+
+	cfg := s.newConfig(c)
+	cfg.Clock = s.clock
+	cfg.Constraints = constraints.Value{Arch: new("arm64"), Mem: new(uint64(4096))}
+	cfg.ControllerCharmPath = "ch:juju-controller-obscura"
+
+	origin := s.expectCreateControllerApplication("juju-controller-obscura", now)
+	s.expectControllerApplicationCompletion(cfg, nil)
+	s.expectControllerApplicationExposure()
+
+	deployer := s.newDeployerWithConfig(c, cfg)
+
+	err := deployer.EnsureControllerApplication(c.Context(), DeployCharmInfo{
+		URL:    charm.MustParseURL("ch:juju-controller-obscura-1"),
+		Charm:  s.charm,
+		Origin: &origin,
+		DownloadInfo: &corecharm.DownloadInfo{
+			CharmhubIdentifier: "abcd",
+			DownloadURL:        "https://inferi.com",
+			DownloadSize:       42,
+		},
+		ArchivePath:     "path",
+		ObjectStoreUUID: "1234",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+// expectCreateControllerApplication sets up the CreateCAASApplication
+// expectation for EnsureControllerApplication, recording the charm under
+// the given reference name, and returns the charm origin to use in the
+// deploy charm info.
+func (s *deployerK8sSuite) expectCreateControllerApplication(referenceName string, since time.Time) corecharm.Origin {
 	origin := corecharm.Origin{
 		Source:   corecharm.CharmHub,
 		Type:     "charm",
@@ -82,14 +296,15 @@ func (s *deployerK8sSuite) TestEnsureControllerApplication(c *tc.C) {
 			Channel:      "22.04",
 		},
 	}
-
 	s.k8sApplicationService.EXPECT().CreateCAASApplication(
 		gomock.Any(),
 		bootstrap.ControllerApplicationName,
 		s.charm,
 		origin,
 		applicationservice.AddApplicationArgs{
-			ReferenceName: bootstrap.ControllerCharmName,
+			// The charm is stored under the given package name, which is
+			// also what status reports as the charm name.
+			ReferenceName: referenceName,
 			DownloadInfo: &applicationcharm.DownloadInfo{
 				CharmhubIdentifier: "abcd",
 				Provenance:         applicationcharm.ProvenanceBootstrap,
@@ -108,32 +323,14 @@ func (s *deployerK8sSuite) TestEnsureControllerApplication(c *tc.C) {
 			},
 			ApplicationStatus: &status.StatusInfo{
 				Status: status.Unset,
-				Since:  new(now),
+				Since:  new(since),
 			},
 			Constraints:  constraints.Value{Arch: new("arm64"), Mem: new(uint64(4096))},
 			IsController: true,
 		},
 		applicationservice.AddUnitArg{},
 	)
-	s.expectControllerApplicationCompletion(cfg, nil)
-	s.expectControllerApplicationExposure()
-
-	deployer := s.newDeployerWithConfig(c, cfg)
-
-	downloadInfo := &corecharm.DownloadInfo{
-		CharmhubIdentifier: "abcd",
-		DownloadURL:        "https://inferi.com",
-		DownloadSize:       42,
-	}
-	err := deployer.EnsureControllerApplication(c.Context(), DeployCharmInfo{
-		URL:             charm.MustParseURL(curl),
-		Charm:           s.charm,
-		Origin:          &origin,
-		DownloadInfo:    downloadInfo,
-		ArchivePath:     "path",
-		ObjectStoreUUID: "1234",
-	})
-	c.Assert(err, tc.ErrorIsNil)
+	return origin
 }
 
 func (s *deployerK8sSuite) TestNormalizeControllerConstraints(c *tc.C) {

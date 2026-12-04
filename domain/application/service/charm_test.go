@@ -129,41 +129,6 @@ func (s *charmServiceSuite) TestGetCharmID(c *tc.C) {
 	c.Check(result, tc.Equals, id)
 }
 
-func (s *charmServiceSuite) TestIsControllerCharm(c *tc.C) {
-	defer s.setupMocks(c).Finish()
-
-	id := charmtesting.GenCharmID(c)
-
-	locator := charm.CharmLocator{
-		Name:     "foo",
-		Revision: 42,
-		Source:   charm.CharmHubSource,
-	}
-	s.state.EXPECT().GetCharmID(gomock.Any(), locator.Name, locator.Revision, locator.Source).Return(id, nil)
-	s.state.EXPECT().IsControllerCharm(gomock.Any(), id).Return(true, nil)
-
-	result, err := s.service.IsControllerCharm(c.Context(), locator)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(result, tc.IsTrue)
-}
-
-func (s *charmServiceSuite) TestIsControllerCharmCharmNotFound(c *tc.C) {
-	defer s.setupMocks(c).Finish()
-
-	id := charmtesting.GenCharmID(c)
-
-	locator := charm.CharmLocator{
-		Name:     "foo",
-		Revision: 42,
-		Source:   charm.CharmHubSource,
-	}
-	s.state.EXPECT().GetCharmID(gomock.Any(), locator.Name, locator.Revision, locator.Source).Return(id, nil)
-	s.state.EXPECT().IsControllerCharm(gomock.Any(), id).Return(false, applicationerrors.CharmNotFound)
-
-	_, err := s.service.IsControllerCharm(c.Context(), locator)
-	c.Assert(err, tc.ErrorIs, applicationerrors.CharmNotFound)
-}
-
 func (s *charmServiceSuite) TestIsCharmAvailable(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
@@ -333,41 +298,6 @@ func (s *charmServiceSuite) TestGetCharmMetadataCharmNotFound(c *tc.C) {
 	s.state.EXPECT().GetCharmMetadata(gomock.Any(), id).Return(charm.Metadata{}, applicationerrors.CharmNotFound)
 
 	_, err := s.service.GetCharmMetadata(c.Context(), locator)
-	c.Assert(err, tc.ErrorIs, applicationerrors.CharmNotFound)
-}
-
-func (s *charmServiceSuite) TestGetCharmMetadataName(c *tc.C) {
-	defer s.setupMocks(c).Finish()
-
-	id := charmtesting.GenCharmID(c)
-
-	locator := charm.CharmLocator{
-		Name:     "foo",
-		Revision: 42,
-		Source:   charm.CharmHubSource,
-	}
-	s.state.EXPECT().GetCharmID(gomock.Any(), locator.Name, locator.Revision, locator.Source).Return(id, nil)
-	s.state.EXPECT().GetCharmMetadataName(gomock.Any(), id).Return("name for a charm", nil)
-
-	name, err := s.service.GetCharmMetadataName(c.Context(), locator)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(name, tc.Equals, "name for a charm")
-}
-
-func (s *charmServiceSuite) TestGetCharmMetadataNameCharmNotFound(c *tc.C) {
-	defer s.setupMocks(c).Finish()
-
-	id := charmtesting.GenCharmID(c)
-
-	locator := charm.CharmLocator{
-		Name:     "foo",
-		Revision: 42,
-		Source:   charm.CharmHubSource,
-	}
-	s.state.EXPECT().GetCharmID(gomock.Any(), locator.Name, locator.Revision, locator.Source).Return(id, nil)
-	s.state.EXPECT().GetCharmMetadataName(gomock.Any(), id).Return("", applicationerrors.CharmNotFound)
-
-	_, err := s.service.GetCharmMetadataName(c.Context(), locator)
 	c.Assert(err, tc.ErrorIs, applicationerrors.CharmNotFound)
 }
 
@@ -1926,7 +1856,7 @@ func (s *charmServiceSuite) TestReserveCharmRevision(c *tc.C) {
 	}
 
 	charmBase := internalcharm.NewCharmBase(metadata, manifest, config, actions)
-	ch, _, err := encodeCharm(charmBase)
+	ch, _, err := encodeCharm(charmBase, false)
 	c.Assert(err, tc.ErrorIsNil)
 
 	ch.Source = charm.CharmHubSource

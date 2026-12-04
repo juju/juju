@@ -1688,15 +1688,29 @@ func (s *Service) GetDeviceConstraints(ctx context.Context, name string) (map[st
 	return s.st.GetDeviceConstraints(ctx, appUUID)
 }
 
-// IsControllerApplication returns true when the application is the controller.
-func (s *Service) IsControllerApplication(ctx context.Context, appUUID coreapplication.UUID) (bool, error) {
+// IsControllerApplication returns true when the application with the given
+// name is the controller application.
+//
+// Only the application named "controller" is a plausible candidate. The
+// durable controller-application marker arbitrates: bootstrap creates the
+// marker alongside the controller application, and the marker is a singleton
+// per model database, so an unmarked application named "controller" is not
+// the controller application.
+//
+// The following errors may be returned:
+// - [applicationerrors.ApplicationNotFound] if the application does not exist
+func (s *Service) IsControllerApplication(ctx context.Context, appName string) (bool, error) {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
-	if err := appUUID.Validate(); err != nil {
-		return false, errors.Errorf("validating application UUID: %w", err)
+	if appName != coreapplication.ControllerApplicationName {
+		return false, nil
 	}
 
+	appUUID, err := s.st.GetApplicationUUIDByName(ctx, appName)
+	if err != nil {
+		return false, errors.Capture(err)
+	}
 	return s.st.IsControllerApplication(ctx, appUUID)
 }
 
