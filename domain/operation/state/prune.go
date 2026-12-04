@@ -22,7 +22,7 @@ const (
 	scalarBytes = 8 // integer or timestamp
 	boolBytes   = 1
 
-	// Field counts follow domain/schema/model/sql/0033-operation.sql.
+	// Field counts follow domain/schema/dqlite/model/sql/0350-operation.sql.
 	operationRowBytes = uuidBytes + 4*scalarBytes + boolBytes // ID, timestamps, parallel
 	taskRowBytes      = 2*uuidBytes + 3*scalarBytes           // UUIDs, timestamps
 	logRowBytes       = uuidBytes + scalarBytes               // task UUID, timestamp
