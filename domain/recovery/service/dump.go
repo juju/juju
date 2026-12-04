@@ -4,6 +4,10 @@
 package service
 
 import (
+	"bytes"
+	"context"
+	"io"
+
 	"gopkg.in/yaml.v3"
 
 	"github.com/juju/juju/internal/errors"
@@ -32,8 +36,21 @@ type dumpEnvelope struct {
 // rows are database column names; values are YAML scalars, with
 // timestamps decoded as time.Time by the YAML library.
 func decodeDump(data []byte) (*dump, error) {
+	return readDump(context.Background(), bytes.NewReader(data))
+}
+
+func readDump(ctx context.Context, r io.Reader) (*dump, error) {
+	if r == nil {
+		return nil, errors.New("decoding dump: missing input")
+	}
 	var env dumpEnvelope
-	if err := yaml.Unmarshal(data, &env); err != nil {
+	err := yaml.NewDecoder(r).Decode(&env)
+	// YAML reports reader errors as text. Preserve cancellation if it
+	// interrupted a read, and check again before converting the rows.
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, errors.Capture(ctxErr)
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, errors.Errorf("decoding dump: %w", err)
 	}
 	if len(env.Payload) == 0 {

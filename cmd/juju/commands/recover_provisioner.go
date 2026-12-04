@@ -53,7 +53,7 @@ const (
 // provisionRecovery prepares and starts a replacement controller agent from
 // the recovery archive through the ordinary bootstrap pipeline: a machine for
 // machine clouds, or a controller pod in the replacement namespace for
-// Kubernetes clouds. State import and client registration are left to later
+// Kubernetes clouds. State reconciliation and client registration are left to later
 // recovery stages.
 func provisionRecovery(
 	ctx *cmd.Context,
@@ -135,7 +135,7 @@ func provisionMachineRecovery(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	return recoveryImportUnavailable("initialised replacement database on instance " + string(started))
+	return recoveryReconciliationUnavailable("replayed database dumps on instance " + string(started))
 }
 
 // provisionK8sRecovery prepares and starts a replacement controller pod in
@@ -175,12 +175,13 @@ func provisionK8sRecovery(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	return recoveryImportUnavailable("initialised replacement database in namespace " + namespace)
+	return recoveryReconciliationUnavailable("replayed database dumps in namespace " + namespace)
 }
 
-// recoveryImportUnavailable reports how far the replacement got before import.
-func recoveryImportUnavailable(progress string) error {
-	return errors.Errorf("controller recovery database import is not available in this build; %s", progress)
+// recoveryReconciliationUnavailable reports how far the replacement got before
+// state reconciliation.
+func recoveryReconciliationUnavailable(progress string) error {
+	return errors.Errorf("controller recovery state reconciliation is not available in this build; %s", progress)
 }
 
 // recoveryAllocation is the replacement environment opened for allocation,

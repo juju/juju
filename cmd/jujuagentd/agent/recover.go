@@ -5,12 +5,16 @@ package agent
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"time"
 
+	"github.com/gofrs/flock"
 	"github.com/juju/gnuflag"
 
 	"github.com/juju/juju/agent"
 	"github.com/juju/juju/agent/agentbootstrap"
+	"github.com/juju/juju/agent/agentrecovery"
 	agentconfig "github.com/juju/juju/agent/config"
 	"github.com/juju/juju/cloud"
 	jujucmd "github.com/juju/juju/cmd"
@@ -30,16 +34,13 @@ import (
 
 // RecoverDqliteFunc initialises the replacement controller's Dqlite database.
 // It is injectable for tests.
-type RecoverDqliteFunc func(
-	ctx context.Context,
-	mgr database.BootstrapNodeManager,
-	bindAddress string,
-	machineName string,
-	logger corelogger.Logger,
-) error
+type RecoverDqliteFunc = agentrecovery.DqliteInitialiserFunc
 
-// RecoverCommand prepares a replacement controller's identity and
-// initialises Dqlite, without importing archived state.
+// RecoverCommand represents a jujuagentd recover-state command. It prepares a
+// replacement controller's local configuration from an archived controller
+// and replays its databases. It is invoked instead of bootstrap-state by the
+// recovery setup generated for a replacement instance, and never performs a
+// fresh bootstrap.
 type RecoverCommand struct {
 	cmd.CommandBase
 	agentconf.AgentConf
@@ -100,9 +101,29 @@ func (c *RecoverCommand) Run(ctx *cmd.Context) error {
 	return errors.Capture(c.initialiseRecoveryDatabase(ctx, params))
 }
 
-// initialiseRecoveryDatabase validates the uploaded archive and initialises
-// the replacement Dqlite controller database with its controller node row.
-func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params internalrecovery.Params) error {
+// initialiseRecoveryDatabase validates the uploaded archive and replays its
+// controller and model databases into the replacement.
+func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params internalrecovery.Params) (resultErr error) {
+	stagingDir := filepath.Join(c.DataDir(), "recovery", "staging")
+	// Keep the lock outside stagingDir so clearing an interrupted attempt
+	// cannot unlink the lock held by a live one. Process exit releases it.
+	lock := flock.New(stagingDir + ".lock")
+	locked, err := lock.TryLock()
+	if err != nil {
+		return errors.Errorf("locking recovery staging directory: %w", err)
+	}
+	if !locked {
+		return errors.New("another recovery attempt is using the staging directory")
+	}
+	defer func() {
+		if err := lock.Unlock(); err != nil {
+			resultErr = errors.Join(resultErr, errors.Errorf("unlocking recovery staging directory: %w", err))
+		}
+	}()
+	if err := os.RemoveAll(stagingDir); err != nil {
+		return errors.Errorf("clearing staged recovery dumps: %w", err)
+	}
+
 	initialised, err := internalrecovery.HasMarker(
 		c.DataDir(), internalrecovery.InitialisedFile, params.SHA256,
 	)
@@ -129,7 +150,30 @@ func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params int
 		defer cancel()
 	}
 
-	info, err := internalrecovery.ValidateArchive(stdCtx, logger, params.ArchivePath, params.SHA256)
+	if err := c.replayRecoveryArchive(stdCtx, params, stagingDir); err != nil {
+		return errors.Capture(err)
+	}
+	// All dumps have committed and their staged copies are gone. Record
+	// completion even if cancellation has since arrived.
+	if err := internalrecovery.WriteMarker(c.DataDir(), internalrecovery.InitialisedFile, params.SHA256); err != nil {
+		return errors.Capture(err)
+	}
+	logger.Infof(stdCtx, "replayed archived controller and model databases")
+	return nil
+}
+
+func (c *RecoverCommand) replayRecoveryArchive(
+	ctx context.Context, params internalrecovery.Params, stagingDir string,
+) (resultErr error) {
+	if err := os.Mkdir(stagingDir, 0700); err != nil {
+		return errors.Errorf("creating recovery staging directory: %w", err)
+	}
+	defer func() {
+		if err := os.RemoveAll(stagingDir); err != nil {
+			resultErr = errors.Join(resultErr, errors.Errorf("cleaning up staged recovery dumps: %w", err))
+		}
+	}()
+	contents, info, err := internalrecovery.ReadArchiveInto(ctx, logger, params.ArchivePath, params.SHA256, stagingDir)
 	if err != nil {
 		return errors.Capture(err)
 	}
@@ -146,6 +190,10 @@ func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params int
 	}
 	if err := agentconfig.ReadAgentConfig(c, params.MachineName); err != nil {
 		return errors.Errorf("reading recovery agent config: %w", err)
+	}
+	if modelUUID := c.CurrentConfig().Model().Id(); info.ControllerModelUUID != modelUUID {
+		return errors.Errorf("archive controller model %q does not match the bootstrap controller model %q",
+			info.ControllerModelUUID, modelUUID)
 	}
 	if err := agent.WriteSystemIdentityFile(c.CurrentConfig()); err != nil {
 		return errors.Capture(err)
@@ -165,19 +213,19 @@ func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params int
 	}
 	var env environs.BootstrapEnviron
 	if isK8s {
-		env, err = environsNewK8s(stdCtx, openParams, environs.NoopCredentialInvalidator())
+		env, err = environsNewK8s(ctx, openParams, environs.NoopCredentialInvalidator())
 	} else {
-		env, err = environsNewIAAS(stdCtx, openParams, environs.NoopCredentialInvalidator())
+		env, err = environsNewIAAS(ctx, openParams, environs.NoopCredentialInvalidator())
 	}
 	if err != nil {
 		return errors.Capture(err)
 	}
 
-	addresses, err := bootstrapControllerAddresses(stdCtx, env, node.BootstrapMachineInstanceId)
+	addresses, err := bootstrapControllerAddresses(ctx, env, node.BootstrapMachineInstanceId)
 	if err != nil {
 		return errors.Errorf("getting replacement controller addresses: %w", err)
 	}
-	bindAddress, err := c.DqliteBindAddressResolver(stdCtx, addresses)
+	bindAddress, err := c.DqliteBindAddressResolver(ctx, addresses)
 	if err != nil {
 		return errors.Capture(err)
 	}
@@ -186,28 +234,9 @@ func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params int
 		return errors.Capture(err)
 	}
 
-	agentConfig := c.CurrentConfig()
-	certs, ok := agentConfig.ControllerAgentInfo()
-	if !ok {
-		return errors.New("recovery machine config has no controller agent information")
-	}
-	mgr := database.NewNodeManager(database.NodeManagerConfig{
-		DataDir:              agentConfig.DataDir(),
-		CACert:               agentConfig.CACert(),
-		ControllerCert:       certs.Cert,
-		ControllerPrivateKey: certs.PrivateKey,
-	}, logger, coredatabase.NoopSlowQueryLogger{})
-	if err := c.RecoverDqlite(stdCtx, mgr, bindAddress, params.MachineName, logger); err != nil {
-		return errors.Capture(err)
-	}
-	if err := internalrecovery.WriteMarker(
-		c.DataDir(), internalrecovery.InitialisedFile, params.SHA256,
-	); err != nil {
-		return errors.Capture(err)
-	}
-
-	logger.Infof(ctx, "recovery database import is not available in this build; stopped after Dqlite initialisation")
-	return nil
+	return errors.Capture(agentrecovery.Initialise(
+		ctx, c.CurrentConfig(), contents, params.MachineName, bindAddress, c.RecoverDqlite, logger,
+	))
 }
 
 // recoverDqlite wires the controller node service to the recovery session.
@@ -217,6 +246,7 @@ func recoverDqlite(
 	bindAddress string,
 	machineName string,
 	logger corelogger.Logger,
+	replay database.ReplayFunc,
 ) error {
 	newControllerNodeService := func(runner coredatabase.TxnRunner) database.ControllerNodeService {
 		state := controllernodestate.NewState(func(context.Context) (coredatabase.TxnRunner, error) {
@@ -224,5 +254,5 @@ func recoverDqlite(
 		})
 		return controllernodeservice.NewService(state, logger)
 	}
-	return database.RecoverDqlite(ctx, mgr, newControllerNodeService, bindAddress, machineName, logger)
+	return database.RecoverDqlite(ctx, mgr, newControllerNodeService, bindAddress, machineName, logger, replay)
 }
