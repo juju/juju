@@ -124,7 +124,7 @@ def init():
     juju.observe("config_changed", on_config_changed)
 
 def on_config_changed(event):
-    juju.set_status("active", message=event.message)
+    juju.set_status(event.message, kind="active")
 `,
 			}},
 		},
@@ -164,7 +164,7 @@ def init():
     juju.observe("config_changed", on_config_changed)
 
 def on_config_changed(event):
-    juju.set_status("active", message="before failure")
+    juju.set_status("before failure", kind="active")
     1 / 0
 `,
 			}},

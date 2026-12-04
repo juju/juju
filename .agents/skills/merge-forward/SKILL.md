@@ -75,6 +75,35 @@ git rev-parse --short upstream/SOURCE
 git rev-parse --short upstream/TARGET
 ```
 
+## Fail On Workflow File Changes
+
+The merge-forward GitHub App token has no `workflows` permission, so
+GitHub rejects any push that changes files under `.github/workflows/`.
+After fetching and before creating the merge branch, check whether the
+source branch changes workflow files:
+
+```bash
+git diff --name-only upstream/TARGET...upstream/SOURCE -- .github/workflows/
+```
+
+If the output is non-empty, stop and fail the run with a clear error:
+
+```text
+error: the merge changes .github/workflows/ (<list of files>) and the
+merge-forward GitHub App token has no workflows permission to push
+those changes. A developer must perform this merge-forward manually
+from their own fork.
+```
+
+Never merge anyway, never exclude the workflow changes, and never keep
+the target side to avoid them: merging produces a branch the bot cannot
+publish, and excluding the changes silently drops source-branch work.
+
+Precedent: PR #24010 kept the target's workflow files instead of
+merging the source's `actions/setup-go` bump across 16 workflows,
+because the App token cannot push workflow changes. That silently
+dropped a source-branch change from the merge.
+
 ## Create The Merge Branch
 
 Branch off the target tip, not the current `HEAD`.
@@ -183,7 +212,8 @@ For each conflicted file:
    git diff "$MERGE_BASE" upstream/TARGET -- FILE
    ```
 
-4. Apply a resolution that preserves both changes where possible.
+4. Apply a resolution that preserves both changes where possible. Check [Known
+   conflicts](#known-conflicts) section before applying a resolution.
 5. If the changes are genuinely incompatible, keep both sides of the
    hunk (a union) rather than dropping one side. Never silently take only
    the TARGET side: development happens on prior versions too. Mark the
@@ -610,9 +640,43 @@ instead.
   merged or closed)
 - Merge commit message: `chore: merge SOURCE into TARGET`
 - `upstream` remote: `github.com/juju/juju`
+- A merge that would change `.github/workflows/` fails the run: the
+  App token has no `workflows` permission, so a developer performs
+  that merge-forward manually from their fork
 - Reviewers: up to 3, preferably at least 2 when enough eligible
   candidates exist, chosen by merge involvement (authors of
   conflict-causing PRs first, then authors of the largest changes);
   reviewers auto-assigned by GitHub are removed first
 - The workflow deletes a pair's `merge/*` branches once all their PRs
   are merged or closed, or when no PR exists
+
+## Known conflicts
+
+Some conflict areas have a prescribed resolution, or a known limit on how
+well a merge can be verified locally. Resolve them according to the
+subsections below rather than the union default.
+
+### Conflicts between 4.1 and main
+
+- `jujuagentd` was split into two: on 4.1 it is a single binary running
+  both the controller and the machine agent role; on main `jujud` is the
+  controller application (delivered and run as a snap) and `jujuagentd`
+  is the machine agent only. A conflict in this area means the 4.1
+  change touches the controller role: it must be re-homed into `jujud`
+  on main, not merged or union-merged into the main-side files.
+- Commands that belong to the controller role moved from `jujuagentd`
+  to `jujud` on main: `recover-state`, `safemode` and `dbrepl` now live
+  in `cmd/jujud/agent/`. Port 4.1-side changes to these commands into
+  their `jujud` counterparts and keep the old `cmd/jujuagentd/agent/`
+  files deleted or unchanged. Recovery (`recover-state`) is especially
+  problematic: the bootstrap process itself changed on main —
+  controller setup runs through `jujud init` and the snap bootstrap
+  flow — so recovery changes on 4.1 must be re-homed to the new
+  bootstrap flow, not applied to the files they were written against.
+- A conflict that might be affected by that bootstrap change — the
+  binary split, snap confinement, recovery or anything else in the
+  controller startup path — cannot be fully verified on the merge
+  branch: unit tests do not exercise the snap flow. Mark such a
+  resolution as low confidence in the PR description and name the
+  affected area, so reviewers know the change needs the manual
+  bootstrap and recovery QA on a real controller.

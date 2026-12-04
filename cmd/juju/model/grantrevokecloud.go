@@ -25,7 +25,16 @@ Valid access levels are:
 var usageGrantCloudSummary = `
 Grants access level to a Juju user for a cloud.`[1:]
 
-var usageGrantCloudDetails = validCloudAccessLevels
+var usageGrantCloudDetails = `
+When multiple clouds are given, each cloud is updated independently; a
+failure on one cloud does not roll back changes on the others.
+
+`[1:] + validCloudAccessLevels + `
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
+`
 
 const usageGrantCloudExamples = `
 Grant user ` + "`joe`" + ` ` + "`add-model`" + ` access to cloud ` + "`fluffy`" + `:
@@ -36,12 +45,19 @@ Grant user ` + "`joe`" + ` ` + "`add-model`" + ` access to cloud ` + "`fluffy`" 
 var usageRevokeCloudSummary = `
 Revokes access from a Juju user for a cloud.`[1:]
 
-var usageRevokeCloudDetails = `
-Revoking admin access, from a user who has that permission, will leave
-that user with ` + "`add-model`" + ` access. Revoking ` + "`add-model`" + ` access, however, also revokes
-admin access.
+var usageRevokeCloudDetails = (`
+Revoking ` + "`admin`" + ` access, from a user who has that permission, leaves that
+user with a direct ` + "`add-model`" + ` grant. Revoking ` + "`add-model`" + ` access also
+revokes ` + "`admin`" + ` access, removing the user's direct grant. When multiple
+clouds are given, each cloud is updated independently; a failure on one
+cloud does not roll back changes on the others.
 
-`[1:] + validCloudAccessLevels
+`)[1:] + validCloudAccessLevels + `
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
+`
 
 const usageRevokeCloudExamples = `
 Revoke ` + "`add-model`" + ` (and 'admin') access from user ` + "`joe`" + ` for cloud ` + "`fluffy`" + `:

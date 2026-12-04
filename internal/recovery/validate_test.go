@@ -51,6 +51,7 @@ func (s *validateSuite) TestValidateArchive(c *tc.C) {
 	c.Check(info.HANodes, tc.Equals, int64(3))
 	c.Check(info.CACert, tc.Equals, "source-ca-cert")
 	c.Check(info.CAPrivateKey, tc.Equals, "source-ca-key")
+	c.Check(info.SystemIdentity, tc.Equals, "source-system-identity")
 	c.Check(info.CloudName, tc.Equals, "lxd")
 	c.Check(info.CloudType, tc.Equals, "lxd")
 	c.Check(info.Checksum, tc.Equals, sum)
@@ -133,6 +134,93 @@ func (s *validateSuite) TestValidateArchiveProvisioningInputs(c *tc.C) {
 			"size":                                  "1G",
 		},
 	})
+}
+
+// TestValidateArchiveControllerK8sService checks that the archived Kubernetes
+// controller Service bootstrap configuration is extracted so recovery can
+// provision a replacement Service with the same exposure.
+func (s *validateSuite) TestValidateArchiveControllerK8sService(c *tc.C) {
+	files := provisioningFiles()
+	files["juju-backup/dump/controller.yaml"] = []byte(provisioningK8sControllerDump())
+	path, sum := writeArchive(c, files)
+
+	info, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.ControllerServiceType, tc.Equals, "external")
+	c.Check(info.ControllerExternalName, tc.Equals, "controller.example.com")
+	c.Check(info.ControllerExternalIPs, tc.DeepEquals, []string{"1.2.3.4", "5.6.7.8"})
+}
+
+// TestValidateArchiveControllerK8sServiceNoExternalIPs checks that an empty
+// external_ips encoding yields no addresses rather than one empty one.
+func (s *validateSuite) TestValidateArchiveControllerK8sServiceNoExternalIPs(c *tc.C) {
+	files := provisioningFiles()
+	files["juju-backup/dump/controller.yaml"] = []byte(strings.Replace(
+		provisioningK8sControllerDump(), "external_ips: 1.2.3.4,5.6.7.8", "external_ips: ''", 1))
+	path, sum := writeArchive(c, files)
+
+	info, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.ControllerServiceType, tc.Equals, "external")
+	c.Check(info.ControllerExternalName, tc.Equals, "controller.example.com")
+	c.Check(info.ControllerExternalIPs, tc.IsNil)
+}
+
+// TestValidateArchiveControllerK8sServiceDefaults checks that both a
+// Kubernetes archive with an all-empty service row (provider defaults) and an
+// archive without the table (machine controllers or older archives) yield
+// empty values so recovery keeps the cloud default.
+func (s *validateSuite) TestValidateArchiveControllerK8sServiceDefaults(c *tc.C) {
+	defaultK8sFiles := provisioningFiles()
+	defaultK8sFiles["juju-backup/dump/controller.yaml"] = []byte(strings.NewReplacer(
+		"service_type: external", "service_type: ''",
+		"external_name: controller.example.com", "external_name: ''",
+		"external_ips: 1.2.3.4,5.6.7.8", "external_ips: ''",
+	).Replace(provisioningK8sControllerDump()))
+
+	for _, files := range []map[string][]byte{defaultK8sFiles, validFiles()} {
+		path, sum := writeArchive(c, files)
+		info, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(info.ControllerServiceType, tc.Equals, "")
+		c.Check(info.ControllerExternalName, tc.Equals, "")
+		c.Check(info.ControllerExternalIPs, tc.IsNil)
+	}
+}
+
+// TestValidateArchiveRejectsControllerK8sServiceUUIDMismatch checks that a
+// service row naming a foreign controller is rejected instead of silently
+// adopted, mirroring the controller row identity check.
+func (s *validateSuite) TestValidateArchiveRejectsControllerK8sServiceUUIDMismatch(c *tc.C) {
+	files := provisioningFiles()
+	files["juju-backup/dump/controller.yaml"] = []byte(strings.Replace(
+		provisioningK8sControllerDump(),
+		"- controller_uuid: "+testControllerUUID,
+		"- controller_uuid: c0ffee00-9999-2222-3333-444455556666", 1))
+	path, sum := writeArchive(c, files)
+
+	_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Assert(err, tc.ErrorMatches,
+		`controller uuid mismatch: metadata records ".*", controller k8s service row records ".*"`)
+}
+
+// TestValidateArchiveControllerK8sServiceInvalidCombination pins where an
+// archived invalid service combination fails: the archived values are
+// adopted as-is, so a combination fresh bootstrap rejects (an external name
+// with a loadbalancer service type) passes validation and fails later, when
+// the provider builds the replacement Service.
+func (s *validateSuite) TestValidateArchiveControllerK8sServiceInvalidCombination(c *tc.C) {
+	files := provisioningFiles()
+	files["juju-backup/dump/controller.yaml"] = []byte(strings.Replace(
+		provisioningK8sControllerDump(),
+		"service_type: external", "service_type: loadbalancer", 1))
+	path, sum := writeArchive(c, files)
+
+	info, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.ControllerServiceType, tc.Equals, "loadbalancer")
+	c.Check(info.ControllerExternalName, tc.Equals, "controller.example.com")
+	c.Check(info.ControllerExternalIPs, tc.DeepEquals, []string{"1.2.3.4", "5.6.7.8"})
 }
 
 // A minimal controller model dump records no provisioning inputs; validation
@@ -465,6 +553,38 @@ func (s *validateSuite) TestValidateArchiveMissingCAMaterial(c *tc.C) {
 	_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
 	c.Assert(err, tc.ErrorMatches,
 		"juju-backup/dump/controller.yaml records no controller CA material")
+}
+
+func (s *validateSuite) TestValidateArchiveMissingSystemIdentity(c *tc.C) {
+	for _, replacement := range []string{"", `    system_identity: ""` + "\n"} {
+		files := validFiles()
+		files["juju-backup/dump/controller.yaml"] = []byte(strings.Replace(
+			controllerDump(
+				modelRow(testControllerModelUUID, "controller", "cloud-lxd"),
+				modelRow(testModelAUUID, "workload-a", "cloud-lxd"),
+				modelRow(testModelBUUID, "workload-b", "cloud-lxd"),
+			),
+			"    system_identity: source-system-identity\n", replacement, 1))
+		path, sum := writeArchive(c, files)
+
+		_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+		c.Check(err, tc.ErrorMatches,
+			"juju-backup/dump/controller.yaml records no controller SSH identity")
+	}
+}
+
+func (s *validateSuite) TestValidateArchiveAllowsMissingKubernetesSystemIdentity(c *tc.C) {
+	files := k8sFiles("payload: {}\n")
+	controller := strings.Replace(
+		string(files["juju-backup/dump/controller.yaml"]),
+		"uuid: "+testControllerModelUUID+"\n    name: controller\n    cloud_uuid: cloud-lxd\n    model_type_id: 0",
+		"uuid: "+testControllerModelUUID+"\n    name: controller\n    cloud_uuid: cloud-k8s\n    model_type_id: 1", 1)
+	files["juju-backup/dump/controller.yaml"] = []byte(strings.Replace(
+		controller, "    system_identity: source-system-identity\n", "", 1))
+	path, sum := writeArchive(c, files)
+
+	_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *validateSuite) TestValidateArchiveControllerModelUUIDMismatch(c *tc.C) {

@@ -76,6 +76,7 @@ func controllerDump(models ...[3]string) string {
 		"    api_port: \"17070\"\n" +
 		"    ca_cert: source-ca-cert\n" +
 		"    ca_private_key: source-ca-key\n" +
+		"    system_identity: source-system-identity\n" +
 		"  cloud:\n" +
 		"  - uuid: cloud-lxd\n    name: lxd\n    cloud_type_id: 1\n    endpoint: ''\n    skip_tls_verify: false\n" +
 		"  - uuid: cloud-k8s\n    name: myk8s\n    cloud_type_id: 2\n    endpoint: ''\n    skip_tls_verify: false\n" +
@@ -172,7 +173,8 @@ func validControllerRow() string {
 	return "  - uuid: " + testControllerUUID + "\n" +
 		"    model_uuid: " + testControllerModelUUID + "\n" +
 		"    ca_cert: source-ca-cert\n" +
-		"    ca_private_key: source-ca-key\n"
+		"    ca_private_key: source-ca-key\n" +
+		"    system_identity: source-system-identity\n"
 }
 
 // validCloudRows renders the standard cloud table: lxd and kubernetes.
@@ -330,6 +332,7 @@ func provisioningControllerDump() string {
 		"    api_port: \"17171\"\n" +
 		"    ca_cert: source-ca-cert\n" +
 		"    ca_private_key: source-ca-key\n" +
+		"    system_identity: source-system-identity\n" +
 		"  controller_ssh_server_port:\n" +
 		"  - port: 17172\n" +
 		"  cloud:\n" +
@@ -348,6 +351,19 @@ func provisioningControllerDump() string {
 		"  - uuid: " + testControllerModelUUID + "\n" +
 		"    name: controller\n    cloud_uuid: cloud-lxd\n" +
 		"    cloud_region_uuid: region-north\n    model_type_id: 0\n"
+}
+
+// provisioningK8sControllerDump is provisioningControllerDump plus the
+// Kubernetes controller Service bootstrap configuration row.
+func provisioningK8sControllerDump() string {
+	return strings.Replace(provisioningControllerDump(),
+		"  controller_ssh_server_port:\n  - port: 17172\n",
+		"  controller_ssh_server_port:\n  - port: 17172\n"+
+			"  controller_k8s_service:\n"+
+			"  - controller_uuid: "+testControllerUUID+"\n"+
+			"    service_type: external\n"+
+			"    external_name: controller.example.com\n"+
+			"    external_ips: 1.2.3.4,5.6.7.8\n", 1)
 }
 
 // provisioningModelDump renders a controller model dump carrying the

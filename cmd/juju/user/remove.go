@@ -25,9 +25,14 @@ Deletes a Juju user from a controller.`[1:]
 
 // TODO(redir): Get updated copy for add-user as that may need updates, too.
 var removeUsageDetails = `
-This removes a user permanently.
+This removes a user permanently, clearing the user's grants and registered
+SSH keys without transferring cloud credentials used by existing models.
 
 By default, the controller is the current controller.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/user/
 
 `[1:]
 
@@ -38,8 +43,9 @@ const removeUsageExamples = `
 
 var removeUserMsg = `
 WARNING! This command will permanently archive the user %q on the %q
-controller. This action is irreversible and you WILL NOT be able to reuse
-username %q.
+controller. This action is irreversible. Reusing username %q creates a new
+user with a separate identity: it inherits none of the removed user's
+access grants, model visibility or registered SSH keys.
 
 If you wish to temporarily disable the user please use the`[1:] + " `juju disable-user`\n" + `command. See
 ` + " `juju help disable-user` " + `for more details.

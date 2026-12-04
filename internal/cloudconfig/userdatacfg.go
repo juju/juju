@@ -7,8 +7,11 @@ package cloudconfig
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	stdos "os"
 	"path"
 	"path/filepath"
@@ -29,6 +32,7 @@ import (
 	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	"github.com/juju/juju/internal/controllerruntimeconfig"
 	internallogger "github.com/juju/juju/internal/logger"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 )
 
 var logger = internallogger.GetLogger("juju.cloudconfig")
@@ -51,6 +55,10 @@ const (
 
 	// curlCommand is the base curl command used to download tools.
 	curlCommand = "curl -sSf"
+
+	// Larger backups use the file-backed transporter rather than retaining
+	// their entire contents in the generated cloud-init configuration.
+	maxInlineRecoveryFileSize = 32 << 20
 
 	// toolsDownloadWaitTime is the number of seconds to wait between
 	// each iterations of download attempts.
@@ -264,12 +272,12 @@ func (w *userdataConfig) ConfigureJuju() error {
 	}
 
 	// To keep postruncmd at the end of any runcmd's that juju adds,
-	// this block must stay at the top.
+	// this block must stay at the top. The `set +xe` switch reverting the
+	// flags set after preruncmd (LP: #1978454) is appended with the user
+	// commands: only they run with tracing and exit-on-error disabled.
+	// Switching any earlier would mask a failed Juju setup command, such
+	// as state initialisation, behind a later successful one.
 	if postruncmds, ok := w.icfg.CloudInitUserData["postruncmd"].([]any); ok {
-
-		// revert the `set -xe` shell flag which was set after preruncmd
-		// LP: #1978454
-		w.conf.AddRunCmd("set +xe")
 		cmds := make([]string, len(postruncmds))
 		for i, v := range postruncmds {
 			cmd, err := runCmdToString(v)
@@ -278,7 +286,9 @@ func (w *userdataConfig) ConfigureJuju() error {
 			}
 			cmds[i] = cmd
 		}
-		defer w.conf.AddScripts(cmds...)
+		if len(cmds) > 0 {
+			defer w.conf.AddScripts(append([]string{"set +xe"}, cmds...)...)
+		}
 	}
 
 	// Initialise progress reporting. We need to do separately for runcmd
@@ -390,6 +400,14 @@ func (w *userdataConfig) ConfigureJuju() error {
 	}
 
 	if w.icfg.Bootstrap != nil {
+		if w.icfg.Bootstrap.RecoveryMode && w.icfg.Bootstrap.RecoveryArchivePath != "" {
+			// A recovery allocation stages the verified archive with the
+			// other cloud-init files so it reaches the machine before
+			// setup runs.
+			if err := w.addRecoveryArchive(); err != nil {
+				return errors.Trace(err)
+			}
+		}
 		if err = w.addLocalControllerCharmsUpload(); err != nil {
 			return errors.Trace(err)
 		}
@@ -616,7 +634,8 @@ ls -la "$snap_data/charms"
 	}
 
 	// Step 5: Write the staged files with owner-only permissions, stage host OS
-	// identity, run jujud.init and jujud.bootstrap-state within a single
+	// identity, run jujud.init and the state command (bootstrap-state, or
+	// recover-state for recovery allocations) within a single
 	// trap-protected script. The trap guarantees the staging directory is
 	// removed regardless of exit status, preventing credentials from persisting
 	// on disk on failure. Cloud-init must never write directly into the
@@ -629,6 +648,25 @@ ls -la "$snap_data/charms"
 	// file redirect: confined stdio to redirected files is dropped.
 	stagedRuntimeConfPath := path.Join(snapInitStagingDir, controllerruntimeconfig.Filename)
 	stagedBootstrapParamsPath := path.Join(snapInitStagingDir, controllerruntimeconfig.FileNameBootstrapParams)
+	stagedRecoveryParamsPath := path.Join(snapInitStagingDir, agent.RecoveryParamsFile)
+
+	// Recovery allocations stage an empty recovery/params marker alongside
+	// the bootstrap params so jujud init delivers it into $SNAP_COMMON:
+	// its presence makes the data directory a recovery target, and from
+	// the next recovery stage its contents become the populated recovery
+	// parameters. The state command is recover-state instead of
+	// bootstrap-state, and carries no timeout.
+	stateCmd := "bootstrap-state"
+	timeoutArg := fmt.Sprintf(" --timeout %s", shquote(w.icfg.Bootstrap.Timeout.String()))
+	recoveryStaging := ""
+	if w.icfg.Bootstrap.StateInitializationParams.RecoveryMode {
+		stateCmd = "recover-state"
+		timeoutArg = ""
+		recoveryStaging = fmt.Sprintf(`
+install -D -m 600 /dev/null %[1]s
+echo '' > %[1]s`, shquote(stagedRecoveryParamsPath))
+	}
+
 	w.conf.AddRunCmd(cloudinit.LogProgressCmd("Configuring snap controller"))
 	w.conf.AddRunCmd(fmt.Sprintf(
 		`set -e
@@ -638,16 +676,19 @@ install -D -m 600 /dev/null %[2]s
 echo %[3]s > %[2]s
 install -D -m 600 /dev/null %[4]s
 echo %[5]s > %[4]s
-cp -L /etc/os-release /var/snap/%[6]s/common/host-os-release
-snap run %[6]s.init %[1]s
-snap run %[6]s.bootstrap-state --timeout %[7]s`,
+%[6]s
+cp -L /etc/os-release /var/snap/%[7]s/common/host-os-release
+snap run %[7]s.init %[1]s
+snap run %[7]s.%[8]s%[9]s`,
 		shquote(snapInitStagingDir),
 		shquote(stagedRuntimeConfPath),
 		shquote(string(stagedRuntimeCfgContent)),
 		shquote(stagedBootstrapParamsPath),
 		shquote(string(bootstrapParams)),
+		recoveryStaging,
 		bootstrap.ControllerSnapPackageName,
-		shquote(w.icfg.Bootstrap.Timeout.String()),
+		stateCmd,
+		timeoutArg,
 	))
 
 	// Step 6: Start and enable the initialized snap controller daemon.
@@ -803,14 +844,75 @@ func (w *userdataConfig) addSnapVersionCheck(packageName, expected string) {
 	))
 }
 
+// addLocalBinaryFile uses the ordinary binary-file API for small files and
+// the same transporter with a file-backed source for larger ones.
+// addRecoveryArchive schedules the archive with the other cloud-init files.
+// The destination is published only after its expected digest is verified.
+func (w *userdataConfig) addRecoveryArchive() error {
+	checksum := strings.TrimPrefix(w.icfg.Bootstrap.RecoveryArchiveSHA256, "sha256-")
+	if len(checksum) != sha256.Size*2 {
+		return errors.New("invalid recovery archive checksum")
+	}
+	if _, err := hex.DecodeString(checksum); err != nil {
+		return errors.Annotate(err, "invalid recovery archive checksum")
+	}
+	checksum = strings.ToLower(checksum)
+	destination := path.Join(w.icfg.DataDir, internalrecovery.ArchiveFile)
+	partial := destination + ".partial"
+	if err := w.addLocalBinaryFile(partial, w.icfg.Bootstrap.RecoveryArchivePath, 0600); err != nil {
+		return errors.Annotate(err, "staging recovery archive")
+	}
+
+	w.conf.AddScripts(
+		fmt.Sprintf("recovery_sha256=$(sha256sum %s) || exit 1", shquote(partial)),
+		fmt.Sprintf(`[ "${recovery_sha256%%%% *}" = %s ] || { echo "recovery archive checksum mismatch" >&2; exit 1; }`, shquote(checksum)),
+		fmt.Sprintf("mv -f %s %s", shquote(partial), shquote(destination)),
+	)
+	return nil
+}
+
+func (w *userdataConfig) addLocalBinaryFile(destination, source string, mode uint) error {
+	file, err := stdos.Open(source)
+	if err != nil {
+		return errors.Annotate(err, "opening local file")
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return errors.Annotate(err, "reading local file metadata")
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("local file is not a regular file")
+	}
+	if info.Size() <= maxInlineRecoveryFileSize {
+		data, err := io.ReadAll(io.LimitReader(file, maxInlineRecoveryFileSize+1))
+		if err != nil {
+			return errors.Annotate(err, "reading local file")
+		}
+		if len(data) <= maxInlineRecoveryFileSize {
+			w.conf.AddRunBinaryFile(destination, data, mode)
+			return nil
+		}
+	}
+	return errors.Trace(w.conf.AddRunBinaryFileFromPath(destination, source, mode))
+}
+
 func (w *userdataConfig) addDownloadToolsCmds() error {
 	tools := w.icfg.ToolsList()[0]
 	if strings.HasPrefix(tools.URL, fileSchemePrefix) {
-		toolsData, err := stdos.ReadFile(tools.URL[len(fileSchemePrefix):])
-		if err != nil {
-			return err
+		source := tools.URL[len(fileSchemePrefix):]
+		destination := path.Join(w.icfg.JujuTools(), "tools.tar.gz")
+		if w.icfg.Bootstrap != nil && w.icfg.Bootstrap.RecoveryMode {
+			if err := w.addLocalBinaryFile(destination, source, 0644); err != nil {
+				return errors.Annotate(err, "staging recovery agent")
+			}
+		} else {
+			toolsData, err := stdos.ReadFile(source)
+			if err != nil {
+				return err
+			}
+			w.conf.AddRunBinaryFile(destination, toolsData, 0644)
 		}
-		w.conf.AddRunBinaryFile(path.Join(w.icfg.JujuTools(), "tools.tar.gz"), toolsData, 0o644)
 	} else {
 		curlCommand := curlCommand
 		var urls []string
@@ -924,14 +1026,21 @@ func (c *userdataConfig) addMachineAgentToBoot() error {
 	if err != nil {
 		return errors.Annotatef(err, "cannot make cloud-init init script for the %s agent", name)
 	}
-	startCmds, err := svc.StartCommands()
-	if err != nil {
-		return errors.Annotatef(err, "cannot make cloud-init init script for the %s agent", name)
-	}
-	cmds = append(cmds, startCmds...)
-
 	svcName := c.icfg.MachineAgentServiceName
-	c.conf.AddRunCmd(cloudinit.LogProgressCmd("Starting Juju machine agent (service %s)", svcName))
+	if c.icfg.Bootstrap != nil && c.icfg.Bootstrap.StateInitializationParams.RecoveryMode {
+		// Recovery: install the machine agent service but do not start
+		// it. Until the recovery import completes there is no controller
+		// database or API for it to connect to, so starting it would only
+		// produce error loops. A later recovery stage enables the service.
+		c.conf.AddRunCmd(cloudinit.LogProgressCmd("Installing Juju machine agent (service %s) without starting it (recovery)", svcName))
+	} else {
+		startCmds, err := svc.StartCommands()
+		if err != nil {
+			return errors.Annotatef(err, "cannot make cloud-init init script for the %s agent", name)
+		}
+		cmds = append(cmds, startCmds...)
+		c.conf.AddRunCmd(cloudinit.LogProgressCmd("Starting Juju machine agent (service %s)", svcName))
+	}
 	c.conf.AddScripts(cmds...)
 	return nil
 }

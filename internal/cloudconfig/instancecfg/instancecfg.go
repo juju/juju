@@ -46,6 +46,10 @@ import (
 	jujunames "github.com/juju/juju/juju/names"
 )
 
+// FileNameBootstrapParams is the data-directory-relative name of the
+// bootstrap parameters file.
+const FileNameBootstrapParams = "bootstrap-params"
+
 var logger = internallogger.GetLogger("juju.cloudconfig.instancecfg")
 
 // InstanceConfig represents initialization information for a new juju instance.
@@ -297,18 +301,9 @@ type BootstrapConfig struct {
 	// server.
 	ControllerAgentInfo controller.ControllerAgentInfo
 
-	// ControllerServiceType is the service type of a k8s controller.
-	ControllerServiceType string
-
 	// IgnoreProxy tells the boostrap provider to no deploy any controller
 	// proxying resources. Currently only used in k8s
 	IgnoreProxy bool
-
-	// ControllerExternalName is the external name of a k8s controller.
-	ControllerExternalName string
-
-	// ControllerExternalIPs is the list of external ips for a k8s controller.
-	ControllerExternalIPs []string
 }
 
 // SSHHostKeys contains the SSH host keys to configure for a bootstrap host.
@@ -424,6 +419,36 @@ type StateInitializationParams struct {
 
 	// SSHServerHostKey holds the host key to be used within the embedded SSH server for Juju.
 	SSHServerHostKey string
+
+	// RecoveryMode marks a controller allocated from a recovery archive. Agent
+	// setup then runs recover-state and writes the recovery marker instead of
+	// running a fresh bootstrap. It initialises Dqlite but does not import state.
+	RecoveryMode bool
+
+	// RecoveryArchivePath is the local path of the verified recovery archive.
+	// Setup stages and verifies it before running recover-state. The path is
+	// transient and never serialised.
+	RecoveryArchivePath string
+
+	// RecoveryArchiveSHA256 is the expected SHA-256 digest of the recovery
+	// archive, verified again on the replacement instance. It is transient
+	// and never serialised.
+	RecoveryArchiveSHA256 string
+
+	// ControllerServiceType is the service type of a Kubernetes controller.
+	// It is only meaningful for Kubernetes controllers; an empty value means
+	// the provider default for the cloud type.
+	ControllerServiceType string
+
+	// ControllerExternalName is the external name of a Kubernetes controller.
+	// It is only meaningful for Kubernetes controllers; an empty value means
+	// the provider default for the cloud type.
+	ControllerExternalName string
+
+	// ControllerExternalIPs is the list of external IPs for a Kubernetes
+	// controller. It is only meaningful for Kubernetes controllers; an empty
+	// value means the provider default for the cloud type.
+	ControllerExternalIPs []string
 }
 
 type stateInitializationParamsInternal struct {
@@ -451,6 +476,10 @@ type stateInitializationParamsInternal struct {
 	ControllerCharmChannel                  charm.Channel                     `yaml:"controller-charm-channel,omitempty"`
 	ControllerSnapExpectedVersion           string                            `yaml:"controller-snap-expected-version,omitempty"`
 	SSHServerHostKey                        string                            `yaml:"ssh-server-host-key,omitempty"`
+	RecoveryMode                            bool                              `yaml:"recovery-mode,omitempty"`
+	ControllerServiceType                   string                            `yaml:"controller-service-type,omitempty"`
+	ControllerExternalName                  string                            `yaml:"controller-external-name,omitempty"`
+	ControllerExternalIPs                   []string                          `yaml:"controller-external-ips,omitempty"`
 }
 
 // Marshal marshals StateInitializationParams to an opaque byte array.
@@ -487,6 +516,10 @@ func (p *StateInitializationParams) Marshal() ([]byte, error) {
 		ControllerCharmPath:                     p.ControllerCharmPath,
 		ControllerCharmChannel:                  p.ControllerCharmChannel,
 		SSHServerHostKey:                        p.SSHServerHostKey,
+		RecoveryMode:                            p.RecoveryMode,
+		ControllerServiceType:                   p.ControllerServiceType,
+		ControllerExternalName:                  p.ControllerExternalName,
+		ControllerExternalIPs:                   p.ControllerExternalIPs,
 	}
 	return yaml.Marshal(&internal)
 }
@@ -538,6 +571,10 @@ func (p *StateInitializationParams) Unmarshal(data []byte) error {
 		ControllerCharmPath:                     internal.ControllerCharmPath,
 		ControllerCharmChannel:                  internal.ControllerCharmChannel,
 		SSHServerHostKey:                        internal.SSHServerHostKey,
+		RecoveryMode:                            internal.RecoveryMode,
+		ControllerServiceType:                   internal.ControllerServiceType,
+		ControllerExternalName:                  internal.ControllerExternalName,
+		ControllerExternalIPs:                   internal.ControllerExternalIPs,
 	}
 	return nil
 }

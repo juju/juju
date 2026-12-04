@@ -31,27 +31,64 @@ model "Juju" {
 
     ssh_controller [type: juju-software, label: "Controller",
                     abstracts: "controller"] {
-      ssh_gateway [type: juju-software,
-                   label: "SSH tunnel server\n(port 17022)"]
-      ssh_session [type: juju-software, label: "Target SSH server\n(virtual host key)"]
-      ssh_api     [type: juju-software, label: "API server\n(port 17070)"]
-      ssh_db      [type: database, label: "Model database\n(tunnel request)"]
-    }
-    ssh_target [type: external, label: "Machine or unit"]
-    ssh_processing_controller [type: juju-software, label: "Controller",
-                               abstracts: "controller"] {
-      ssh_decrypt [label: "🔓 decrypt"]
-      ssh_proxy   [type: juju-software, label: "SSH Proxy\n(inspect/process)"]
-      ssh_encrypt [label: "🔒 encrypt"]
+      ssh_server [type: entity, label: "SSH server", padding: compact] {
+        ssh_gateway [type: entity, label: "Jump server\n(controller host key)"]
+        ssh_session [type: entity, label: "Virtual host\n(target host key)"]
+      }
     }
     ssh_machine [type: node, label: "Machine", deployed: true] {
       ssh_machine_agent [type: juju-software, label: "Machine agent"]
       ssh_machine_server [type: external, label: "Machine SSH server"]
     }
-    ssh_k8s_api [type: external, label: "Kubernetes API server"]
-    ssh_pod     [type: node, label: "Unit pod", deployed: true] {
-      ssh_container [type: workload, label: "Target container"]
+
+    // Each entry is a model registration, not a separate copy of the key.
+    ssh_staging [type: entity, label: "Staging model", padding: compact] {
+      ssh_staging_alice [type: entity, label: "Alice's laptop key"]
     }
+    ssh_production [type: entity, label: "Production model", padding: compact] {
+      ssh_production_alice [type: entity, label: "Alice's laptop key"]
+      ssh_production_ben [type: entity, label: "Ben's workstation key"]
+    }
+
+    // Offer: an application in the offering model offers chosen endpoints in
+    // an offer; a consuming model consumes the offer as a SAAS application,
+    // and applications there integrate with it. The application's endpoints
+    // are ports on its border. Generic names; the two abstraction boxes are
+    // models.
+    offer_offering_model [type: entity, label: "Offering model", abstracts: "model", padding: compact] {
+      offer_app [type: entity, label: "Application"] {
+        ports {
+          endpoint_a [label: "Endpoint A", side: right]
+          endpoint_b [label: "Endpoint B", side: right]
+          endpoint_c [label: "Endpoint C", side: right]
+        }
+      }
+      offer [type: entity, label: "Offer"]
+    }
+    offer_consuming_model [type: entity, label: "Consuming model", abstracts: "model", padding: compact] {
+      offer_saas     [type: entity, label: "SAAS application"]
+      offer_consumer [type: entity, label: "Application"]
+    }
+    // SAAS application: one offer consumed in two models. Each consuming
+    // model holds one SAAS application for the offer, and every application
+    // there that integrates with the offer does so through it.
+    saas_consuming_model_1 [type: entity, label: "Consuming model", abstracts: "model", padding: compact] {
+      saas_one       [type: entity, label: "SAAS application"]
+      saas_one_app_1 [type: entity, label: "Application"]
+      saas_one_app_2 [type: entity, label: "Application"]
+    }
+    saas_consuming_model_2 [type: entity, label: "Another consuming model", abstracts: "model", padding: compact] {
+      saas_two     [type: entity, label: "SAAS application"]
+      saas_two_app [type: entity, label: "Application"]
+    }
+    // Removing an offer: the actor, and the controllers of the two models
+    // (they can be one). The person glyph says the admin is a user.
+    offer_admin          [type: person,        label: "Offering\nmodel's admin"]
+    offer_ctrl_offering  [type: juju-software, label: "Offering model's\ncontroller"]
+    offer_ctrl_consuming [type: juju-software, label: "Consuming model's\ncontroller"]
+    // Consuming an offer: a user of the consuming model consumes the
+    // offer through the same two controllers.
+    offer_consumer_user  [type: person,        label: "Consuming\nmodel's user"]
 
     // "The insight" shows Juju as one piece between the user and the
     // applications. "The topology" opens it into a client and a controller
@@ -73,6 +110,11 @@ model "Juju" {
       }
     }
 
+    storage_attachment [type: entity, label: "Attachment"]
+    storage_instance   [type: entity, label: "Storage instance"]
+    storage_filesystem [type: entity, label: "Filesystem"]
+    storage_volume     [type: entity, label: "Volume"]
+
     // The applications as the user sees them: on nodes from a cloud,
     // outside Juju. "The problem" and "The insight" draw them.
     bare_node [type: external, label: "Node"]
@@ -82,11 +124,75 @@ model "Juju" {
     // Two unit agents, for integration.
     agent_foo [type: juju-software, label: "Unit agent\n(foo/0)"]
     agent_bar [type: juju-software, label: "Unit agent\n(bar/0)"]
+
+    // Storage pool: what a user declares (the pool, a storage directive that
+    // refers to it, the model default) and what Juju provisions (a unit with a storage
+    // instance provisioned from the pool). Generic names; the abstraction box
+    // is the Model.
+    pool_model [type: entity, label: "Model", abstracts: "model", padding: compact] {
+      pool_declared [type: stage, label: "", padding: compact] {
+        pool_app       [type: entity, label: "Application"]
+        pool_directive [type: entity, label: "Storage directive"]
+        pool           [type: entity, label: "Storage pool"]
+        pool_default   [type: entity, label: "Model default"]
+      }
+      pool_exists [type: stage, label: "", padding: compact] {
+        pool_unit     [type: entity, label: "Unit", deployed: true]
+        pool_instance [type: entity, label: "Storage instance", deployed: true]
+      }
+    }
+    // The model's cloud, in Juju's sense: any entity with an API that provides
+    // compute, networking and optionally storage. Its storage provider is one
+    // of the model's storage providers.
+    // The storage provider and the cloud are left out of this figure on purpose:
+    // the cloud badge says the entities have incarnations on a cloud's resources,
+    // and a provider is cloud-side or machine-side, so the text says which.
+    account_client [type: juju-software, label: "Juju client", abstracts: "client"] {
+      saved_account [type: record, label: "Saved account"]
+    }
+    account_controller [type: juju-software, label: "Controller", abstracts: "controller"] {
+      controller_user [type: entity, label: "User"]
+    }
+    inviter [type: person, label: "Administrator\nwith Juju CLI"]
+    invitee [type: person, label: "Invited user\nwith Juju CLI"]
+    grant_admin_model [type: entity, label: "Staging model"]
+    grant_read_model [type: entity, label: "Production model"]
   }
 
   edges {
+    unit_node          -> storage_attachment [type: control, label: "uses"]
+    storage_attachment -> storage_instance   [type: control, label: "connects to"]
+    storage_instance   -> storage_filesystem [type: control, label: "provides"]
+    storage_filesystem -> storage_volume     [type: control, label: "built on"]
+    saved_account -> controller_user [type: control, label: "identifies"]
+    controller_user -> grant_admin_model [type: control, label: "holds admin on"]
+    controller_user -> grant_read_model [type: control, label: "holds read on"]
+    inviter -> controller [type: api]
+    inviter -> invitee [type: control]
+    invitee -> controller [type: api]
+
     // The problem
     sre  -> bare_applications [type: control, label: "operates"]
+
+    // Offer: edges follow the order of the story, which is also the order of
+    // the offer operations: endpoints are offered, the offer is consumed, an
+    // application integrates; with the offering model on the left, every
+    // edge runs left to right, and each label reads "<source> is <label>
+    // <target>". One arrow per offered endpoint.
+    offer_app.endpoint_a -> offer          [type: control, label: "offered in"]
+    offer_app.endpoint_b -> offer          [type: control, label: "offered in"]
+    offer                -> offer_saas     [type: control, label: "consumed as"]
+    offer_saas           -> offer_consumer [type: control, label: "integrated with"]
+    offer_admin          -> client              [type: api]
+    client               -> offer_ctrl_offering [type: api]
+    offer_ctrl_consuming -> offer_ctrl_offering [type: stream]
+    offer_consumer_user  -> client               [type: api]
+    client               -> offer_ctrl_consuming [type: api]
+    offer                 -> saas_one       [type: control, label: "consumed as"]
+    offer                 -> saas_two       [type: control, label: "consumed as"]
+    saas_one              -> saas_one_app_1 [type: control, label: "integrated with"]
+    saas_one              -> saas_one_app_2 [type: control, label: "integrated with"]
+    saas_two              -> saas_two_app   [type: control, label: "integrated with"]
 
     // The insight
     user         -> juju              [type: api,     label: "declares intent to"]
@@ -110,24 +216,58 @@ model "Juju" {
     agent_foo  -> controller [type: stream, label: "watches"]
     agent_bar  -> controller [type: stream, label: "watches"]
 
-    client -> ssh_gateway [type: stream, label: "outer SSH tunnel"]
-    client -> ssh_session [type: stream, label: "inner SSH session"]
-    client -> ssh_api [type: api, label: "fetches expected host keys"]
-    ssh_gateway -> ssh_session [type: ipc, label: "forwards inner SSH"]
-    ssh_session -> ssh_target [type: stream, label: "proxies session"]
-    ssh_controller -> ssh_k8s_api [type: stream, label: "exec stream"]
-    ssh_k8s_api -> ssh_container [type: stream, label: "executes in"]
-    ssh_session -> ssh_db [type: api, label: "1. stores tunnel request"]
-    ssh_machine_agent -> ssh_db [type: stream, label: "2. observes request via API"]
-    ssh_machine_agent -> ssh_api [type: stream, label: "3. opens reverse tunnel"]
-    ssh_session -> ssh_machine_server [type: stream, label: "4. SSH over reverse tunnel"]
-    client -> ssh_processing_controller [type: stream]
-    ssh_processing_controller -> ssh_target [type: stream]
-    ssh_decrypt -> ssh_proxy [type: control]
-    ssh_proxy -> ssh_encrypt [type: control]
+    client -> ssh_gateway [type: stream, label: "opens an SSH tunnel to"]
+    ssh_gateway -> ssh_session [type: ipc, label: "forwards the client's inner SSH stream to"]
+    ssh_controller -> ssh_machine_agent [type: api, label: "requests a tunnel from"]
+    ssh_machine_agent -> ssh_controller [type: stream, label: "opens a reverse tunnel to"]
+    ssh_machine_agent -> ssh_machine_server [type: stream, label: "connects locally to"]
+    ssh_controller -> ssh_machine_server [type: stream, label: "uses SSH over the tunnel to reach"]
+
+    pool_app       -> pool_directive [type: control, label: "has"]
+    pool_directive -> pool           [type: control, label: "refers to"]
+    pool_default   -> pool           [type: control, label: "refers to"]
+    pool_app       -> pool_unit      [type: control, label: "runs as"]
+    pool           -> pool_instance  [type: control, label: "supplies"]
+    pool_unit      -> pool_instance  [type: control, label: "has attached"]
   }
 
   behaviours {
+    behaviour "machine-ssh-reverse-tunnel" {
+      ssh_controller -> ssh_machine_agent: async "publish a tunnel request"
+      ssh_machine_agent -> ssh_controller: call "open tunnel back to requesting node"
+      ssh_machine_agent -> ssh_machine_server: call "connect to local SSH daemon"
+      ssh_controller -> ssh_machine_server: call "log in over the returned tunnel"
+    }
+    // Removing an offer returns before the consuming model has cleaned up.
+    behaviour "remove-offer" {
+      offer_admin          -> client:               call "juju remove-offer"
+      client               -> offer_ctrl_offering:  call "remove the offer"
+      offer_ctrl_offering  -> offer_ctrl_offering:  self "delete the offer"
+      offer_ctrl_offering  -> client:               return "removed"
+      client               -> offer_admin:          return "done"
+      offer_ctrl_offering  -> offer_ctrl_consuming: async "watcher fires: offer terminated"
+      offer_ctrl_consuming -> offer_ctrl_consuming: self "remove the SAAS application"
+    }
+    // Consuming an offer: the offering controller gives the details and
+    // the permission; the consuming controller creates the SAAS application.
+    behaviour "consume" {
+      offer_consumer_user  -> client:               call "juju consume"
+      client               -> offer_ctrl_offering:  call "get the offer's details"
+      offer_ctrl_offering  -> client:               return "details and permission"
+      client               -> offer_ctrl_consuming: call "create the SAAS application"
+      offer_ctrl_consuming -> offer_ctrl_consuming: self "create it with status unknown"
+      offer_ctrl_consuming -> client:               return "created"
+      client               -> offer_consumer_user:  return "done"
+    }
+    behaviour "user-registration" {
+      inviter -> controller: call "add local user"
+      controller -> inviter: return "activation key"
+      inviter -> invitee: async "hand over invitation privately"
+      invitee -> controller: call "register with new password"
+      controller -> controller: self "consume activation key"
+      controller -> invitee: return "registration accepted"
+      invitee -> invitee: self "save account on client"
+    }
     behaviour "add-cloud" {
       user   -> client: call "juju add-cloud"
       client -> client: self "save the cloud definition"
@@ -137,6 +277,13 @@ model "Juju" {
       user   -> client: call "juju add-credential"
       client -> client: self "save the credential"
       client -> user:   return "credential added"
+    }
+    behaviour "detach committed storage" {
+      client     -> controller: call "request detach"
+      controller -> controller: self "mark attachment dying"
+      unit_agent -> charm:      call "run detaching hook if defined"
+      unit_agent -> controller: call "commit hook; request cleanup"
+      controller -> controller: self "retire attachment, keep instance"
     }
     behaviour "bootstrap" {
       user       -> client:     call "juju bootstrap"
@@ -212,7 +359,17 @@ model "Juju" {
     }
   }
 
-  style { extends: juju }
+  style {
+    extends: juju
+    // An invisible layout group: the two stages of the story are drawn as quiet
+    // box annotations around it in the view.
+    stage { stroke: "none" fill: "none" }
+    // The dotted entity border is faint on a light page; thicken it there only.
+    entity { stroke-width: 2 }
+    @dark {
+      stage { stroke: "none" fill: "none" }
+    }
+  }
 }
 
 diagram "The problem" from "Juju" {
@@ -273,82 +430,153 @@ sequence "juju deploy (Kubernetes)" from "Juju" { select { behaviour: "deploy-k8
 sequence "juju config"         from "Juju" { select { behaviour: "config" } }
 sequence "juju integrate"      from "Juju" { select { behaviour: "integrate" } }
 
-diagram "SSH proxy overview" from "Juju" {
+sequence "Detaching a storage instance" from "Juju" {
+  select { behaviour: "detach committed storage" }
+}
+
+diagram "Storage instance and backing" from "Juju" {
   select {
-    nodes: client ssh_processing_controller ssh_target
-    edges: type stream type control
-    labels: hidden
-    sizing: uniform
+    nodes: unit_node storage_attachment storage_instance storage_filesystem storage_volume
+    collapse: unit_node
+    edges: type control
+    sizing: natural
   }
+  emphasize { focus [storage_instance] }
   positions {
-    client left-of ssh_processing_controller gap: 100
-    client align-middle ssh_processing_controller
-    ssh_target right-of ssh_processing_controller gap: 100
-    ssh_target align-middle ssh_processing_controller
-    ssh_processing_controller direction: down
-    ssh_proxy below ssh_decrypt gap: 40
-    ssh_proxy align-centre ssh_decrypt
-    ssh_encrypt below ssh_proxy gap: 40
-    ssh_encrypt align-centre ssh_proxy
+    unit_node left-of storage_attachment gap: 45
+    unit_node align-middle storage_attachment
+    storage_instance right-of storage_attachment gap: 90
+    storage_instance align-middle storage_attachment
+    storage_filesystem right-of storage_instance gap: 62
+    storage_filesystem align-middle storage_instance
+    storage_volume right-of storage_filesystem gap: 75
+    storage_volume align-middle storage_filesystem
   }
 }
 
-diagram "SSH proxy connections" from "Juju" {
+diagram "Offer across models" from "Juju" {
   select {
-    nodes: client ssh_gateway ssh_session ssh_target
+    nodes: offer_offering_model offer_consuming_model
+    edges: type control
+    sizing: natural
+  }
+  positions {
+    offer right-of offer_app gap: 80
+    offer align-middle offer_app
+    offer_consuming_model right-of offer_offering_model gap: 70
+    offer_saas align-middle offer
+    offer_consumer right-of offer_saas gap: 100
+    offer_consumer align-middle offer_saas
+  }
+  emphasize { focus [offer] }
+}
+
+sequence "Offer removal" from "Juju" { select { behaviour: "remove-offer" } }
+
+diagram "SAAS application across models" from "Juju" {
+  select {
+    nodes: offer_offering_model offer saas_consuming_model_1 saas_consuming_model_2
+    edges: type control
+    sizing: natural
+    routing: orthogonal
+  }
+  positions {
+    offer align-centre offer_offering_model
+    offer align-middle offer_offering_model
+    saas_one align-middle saas_consuming_model_1
+    saas_two align-middle saas_consuming_model_2
+    fan [saas_consuming_model_1 saas_consuming_model_2] right-of offer_offering_model gap: 90
+    saas_consuming_model_2 below saas_consuming_model_1 gap: 30
+    saas_consuming_model_2 align-centre saas_consuming_model_1
+    fan [saas_one_app_1 saas_one_app_2] right-of saas_one gap: 150
+    saas_two_app right-of saas_two gap: 150
+    saas_two_app align-middle saas_two
+  }
+  emphasize { focus [saas_one saas_two] }
+}
+
+sequence "Consuming an offer" from "Juju" { select { behaviour: "consume" } }
+
+comparison "SSH key authorizations" from "Juju" {
+  select {
+    nodes: ssh_staging ssh_production
+  }
+  emphasize { focus [ssh_staging_alice ssh_production_alice ssh_production_ben] }
+  positions {
+    ssh_production right-of ssh_staging gap: 24
+    ssh_production align-top ssh_staging
+  }
+}
+
+diagram "Native jump connection" from "Juju" {
+  select {
+    nodes: client ssh_controller
     edges: type stream type ipc
-    except: client -> ssh_session
+    routing: orthogonal
+  }
+  emphasize {
+    focus [ssh_server]
   }
   positions {
-    client left-of ssh_gateway gap: 160
+    client left-of ssh_controller gap: 125
     client align-middle ssh_gateway
-    ssh_session below ssh_gateway gap: 100
-    ssh_session align-centre ssh_gateway
-    ssh_target right-of ssh_session gap: 160
-    ssh_target align-middle ssh_session
+    ssh_server direction: right
+    ssh_session right-of ssh_gateway gap: 148
+    ssh_session align-middle ssh_gateway
   }
+}
+
+sequence "Machine SSH reverse tunnel" from "Juju" {
+  select { behaviour: "machine-ssh-reverse-tunnel" }
   annotations {
-    box [nodes: "ssh_gateway ssh_session", label: "Juju controller",
-         style: "solid", color: "#E95420", padding: 24]
+    box [nodes: "ssh_machine_agent ssh_machine_server", label: "Target machine", padding-top: 18]
   }
 }
 
-diagram "SSH proxy Kubernetes" from "Juju" {
+diagram "Storage pool in a deployment" from "Juju" {
   select {
-    nodes: ssh_controller ssh_k8s_api ssh_pod
-    collapse: ssh_controller
-    edges: type stream
-  }
-  positions {
-    ssh_controller left-of ssh_k8s_api gap: 100
-    ssh_controller align-middle ssh_k8s_api
-    ssh_pod right-of ssh_k8s_api gap: 100
-    ssh_pod align-middle ssh_k8s_api
-  }
-}
-
-diagram "SSH proxy machine reverse tunnel" from "Juju" {
-  select {
-    nodes: ssh_session ssh_db ssh_api ssh_machine_server ssh_machine_agent
-    edges: type api type stream
+    nodes: pool_model
+    edges: type control
     routing: orthogonal
     sizing: uniform
   }
   positions {
-    ssh_db below ssh_session gap: 80
-    ssh_db align-centre ssh_session
-    ssh_api below ssh_db gap: 80
-    ssh_api align-centre ssh_db
-    ssh_machine_server right-of ssh_session gap: 240
-    ssh_machine_server align-middle ssh_session
-    ssh_machine_agent below ssh_machine_server gap: 80
-    ssh_machine_agent align-centre ssh_machine_server
-    ssh_machine_agent align-middle ssh_api
+    pool_model direction: down
+    pool_instance align-centre pool
+    pool_unit align-centre pool_app
+    pool_exists same-width pool_declared
   }
+  emphasize { focus [pool] }
   annotations {
-    box [nodes: "ssh_session ssh_db ssh_api", label: "Juju controller",
-         style: "solid", color: "#E95420", padding: 24]
-    box [nodes: "ssh_machine_server ssh_machine_agent", label: "Machine",
-         style: "solid", color: "#E95420", padding: 24]
+    box [nodes: "pool_app pool_directive pool pool_default", label: "What you declare",
+         label-position: inside-top, style: "solid", color: "quiet",
+         label-color: "text", label-style: "italic", padding: 18,
+         padding-top: 14]
+    box [nodes: "pool_unit pool_instance", label: "What Juju provisions",
+         label-position: inside-top, style: "solid", color: "quiet",
+         label-color: "text", label-style: "italic", padding: 18,
+         padding-top: 14, padding-left: 34, padding-right: 178]
+  }
+}
+
+diagram "user-account" from "Juju" {
+  select { nodes: account_client account_controller saved_account controller_user
+           edges: type control
+           zoom: 1.35 }
+  positions { account_client left-of account_controller gap: 116
+              account_client align-middle account_controller }
+  emphasize { focus [controller_user] }
+}
+
+sequence "user-registration" from "Juju" { select { behaviour: "user-registration" } }
+
+diagram "user-grants" from "Juju" {
+  select { nodes: controller_user grant_admin_model grant_read_model
+           edges: type control
+           routing: orthogonal
+           zoom: 1.35 }
+  positions {
+    fan [grant_admin_model grant_read_model] right-of controller_user gap: 146
+    grant_admin_model same-width grant_read_model
   }
 }

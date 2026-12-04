@@ -345,7 +345,6 @@ type MockApplicationService struct {
 // MockApplicationServiceMockRecorder is the mock recorder for MockApplicationService.
 type MockApplicationServiceMockRecorder struct {
 	mock                                       *MockApplicationService
-	addCAASUnitsExpects                        []*gomock.Call2V_2[context.Context, string, service.AddUnitArg, []unit.Name, error]
 	addIAASUnitsExpects                        []*gomock.Call2V_3[context.Context, string, service.AddIAASUnitArg, []unit.Name, []machine.Name, error]
 	changeApplicationScaleExpects              []*gomock.Call3_2[context.Context, string, int, int, error]
 	createCAASApplicationExpects               []*gomock.Call5V_2[context.Context, string, charm1.Charm, charm.Origin, service.AddApplicationArgs, service.AddUnitArg, application.UUID, error]
@@ -399,25 +398,6 @@ func NewMockApplicationService(ctrl *gomock.Controller) *MockApplicationService 
 func (m *MockApplicationService) EXPECT() *MockApplicationServiceMockRecorder {
 	return m.recorder
 }
-
-// AddCAASUnits mocks base method.
-func (m *MockApplicationService) AddCAASUnits(ctx context.Context, name string, units ...service.AddUnitArg) ([]unit.Name, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch2V_2(&m.recorder.addCAASUnitsExpects, m.ctrl, m, "AddCAASUnits", ctx, name, units...)
-}
-
-// AddCAASUnits indicates an expected call of AddCAASUnits.
-func (mr *MockApplicationServiceMockRecorder) AddCAASUnits(ctx, name any, units ...any) *MockApplicationServiceAddCAASUnitsCall {
-	mr.mock.ctrl.T.Helper()
-	varArgs := gomock.EnsureVariadicMatcher(units)
-	call := gomock.NewCall2V_2[context.Context, string, service.AddUnitArg, []unit.Name, error](mr.mock.ctrl.T, mr.mock, "AddCAASUnits", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(name), varArgs)
-	mr.addCAASUnitsExpects = append(mr.addCAASUnitsExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockApplicationServiceAddCAASUnitsCall is the typed call wrapper for AddCAASUnits.
-type MockApplicationServiceAddCAASUnitsCall = gomock.Call2V_2[context.Context, string, service.AddUnitArg, []unit.Name, error]
 
 // AddIAASUnits mocks base method.
 func (m *MockApplicationService) AddIAASUnits(ctx context.Context, name string, units ...service.AddIAASUnitArg) ([]unit.Name, []machine.Name, error) {

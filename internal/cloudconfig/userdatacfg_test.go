@@ -807,6 +807,36 @@ snap install --dangerous %[1]s`,
 	assertOrderedSnapHandoff(c, allScripts, "snap install --dangerous")
 }
 
+func (s *cloudinitSuite) TestCloudInitWithRecoveryStateHandoff(c *tc.C) {
+	cfg := makeBootstrapConfig(jammy, 0)
+	cfg.Bootstrap.StateInitializationParams.RecoveryMode = true
+	allScripts := s.renderedScripts(c, cfg)
+
+	// recover-state replaces bootstrap-state: running fresh state
+	// initialisation on a recovery allocation would destroy the archived
+	// controller's data.
+	c.Check(allScripts, tc.Contains, "snap run jujud.recover-state")
+	c.Check(allScripts, tc.Not(tc.Contains), "bootstrap-state")
+
+	// The empty recovery/params marker must be staged before jujud init
+	// delivers it into $SNAP_COMMON, and recover-state must run after init
+	// so the marker is already in place when the daemon starts.
+	stagedMarker := filepath.Join(cloudconfig.SnapInitStagingDir, agent.RecoveryParamsFile)
+	markerIdx := strings.Index(allScripts, stagedMarker)
+	initIdx := strings.Index(allScripts, "snap run jujud.init")
+	recoverIdx := strings.Index(allScripts, "snap run jujud.recover-state")
+	c.Check(markerIdx, tc.GreaterThan, -1)
+	c.Check(initIdx, tc.GreaterThan, -1)
+	c.Check(recoverIdx, tc.GreaterThan, -1)
+	c.Check(markerIdx < initIdx, tc.IsTrue)
+	c.Check(initIdx < recoverIdx, tc.IsTrue)
+
+	// The machine agent service is installed but not started: until the
+	// recovery import completes there is nothing for it to connect to.
+	c.Check(allScripts, tc.Contains, "Installing Juju machine agent (service jujuagentd-machine-0) without starting it (recovery)")
+	c.Check(allScripts, tc.Not(tc.Contains), "Starting Juju machine agent")
+}
+
 // TestCloudInitWithLocalControllerSnapAndExpectedVersion verifies that the
 // dangerous install path includes a ControllerSnapExpectedVersion shell check
 // when the expected version is set.
@@ -1129,6 +1159,42 @@ postruncmd:
 	c.Assert(err, tc.ErrorIsNil)
 	err = udata.Configure()
 	c.Assert(err, tc.ErrorMatches, `invalid postruncmd: .* got list containing float64`)
+}
+
+// TestCloudInitConfigureBootstrapControllerService checks that the Kubernetes
+// controller Service bootstrap configuration survives StateInitializationParams
+// marshalling and unmarshalling.
+func (s *cloudinitSuite) TestCloudInitConfigureBootstrapControllerService(c *tc.C) {
+	envConfig := minimalModelConfig(c)
+	instConfig := makeBootstrapConfig(jammy, 0).maybeSetModelConfig(envConfig)
+	params := &instConfig.Bootstrap.StateInitializationParams
+	params.ControllerServiceType = "external"
+	params.ControllerExternalName = "controller.example.com"
+	params.ControllerExternalIPs = []string{"1.2.3.4", "5.6.7.8"}
+
+	data, err := params.Marshal()
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(string(data), tc.Contains, "controller-service-type: external")
+
+	var got instancecfg.StateInitializationParams
+	c.Assert(got.Unmarshal(data), tc.ErrorIsNil)
+	c.Check(got.ControllerServiceType, tc.Equals, "external")
+	c.Check(got.ControllerExternalName, tc.Equals, "controller.example.com")
+	c.Check(got.ControllerExternalIPs, tc.DeepEquals, []string{"1.2.3.4", "5.6.7.8"})
+}
+
+// TestCloudInitConfigureBootstrapControllerServiceDefaults checks that unset
+// controller Service fields are omitted from marshalled bootstrap parameters.
+func (s *cloudinitSuite) TestCloudInitConfigureBootstrapControllerServiceDefaults(c *tc.C) {
+	envConfig := minimalModelConfig(c)
+	instConfig := makeBootstrapConfig(jammy, 0).maybeSetModelConfig(envConfig)
+
+	data, err := instConfig.Bootstrap.StateInitializationParams.Marshal()
+	c.Assert(err, tc.ErrorIsNil)
+	// Unset values mean "provider default" and must not be carried.
+	c.Check(string(data), tc.Not(tc.Contains), "controller-service-type")
+	c.Check(string(data), tc.Not(tc.Contains), "controller-external-name")
+	c.Check(string(data), tc.Not(tc.Contains), "controller-external-ips")
 }
 
 func (*cloudinitSuite) TestCloudInitConfigureUsesGivenConfig(c *tc.C) {

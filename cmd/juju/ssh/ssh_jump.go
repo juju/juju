@@ -30,7 +30,6 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 
 	"github.com/juju/juju/api/client/application"
-	"github.com/juju/juju/api/client/client"
 	"github.com/juju/juju/api/client/sshclient"
 	controllerapi "github.com/juju/juju/api/controller/controller"
 	"github.com/juju/juju/core/model"
@@ -110,7 +109,7 @@ type sshJump struct {
 // SetFlags registers flags specific to the SSH jump provider.
 func (p *sshJump) SetFlags(f *gnuflag.FlagSet) {
 	f.BoolVar(&p.showCommand, "show-command", false, "Print the OpenSSH command instead of executing it")
-	f.StringVar(&p.jumpKey, "ssh-key", "", "SSH private key to use when connecting through the controller")
+	f.StringVar(&p.jumpKey, "ssh-key", "", "Private key to offer to the controller's SSH jump server")
 }
 
 // initRun initializes the SSH jump provider for a model command.
@@ -381,12 +380,6 @@ func (p *sshJump) getKeys(ctx context.Context, virtualHostname string) (params.P
 		return params.PublicSSHHostKeyResult{}, errors.Annotatef(err, "retrieving SSH host key for %q", virtualHostname)
 	}
 	return hostKeys, nil
-}
-
-// maybePopulateTargetViaField is a no-op: the via field is set during target
-// resolution.
-func (p *sshJump) maybePopulateTargetViaField(_ context.Context, _ *resolvedTarget, _ func(context.Context, *client.StatusArgs) (*params.FullStatus, error)) error {
-	return nil
 }
 
 // getSSHOptions returns SSH options for the jump server and target.
