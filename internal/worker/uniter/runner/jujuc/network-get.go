@@ -56,10 +56,9 @@ egress subnets are also returned.
 If one of the following flags are specified, just that value is returned.
 If more than one flag is specified, a map of values is returned.
 
- ` + "`--bind-address`" + `: the address the local unit should listen on to serve connections, as well
-                 as the address that should be advertised to its peers.
+ ` + "`--bind-address`" + `: the address on which the unit should listen for the binding.
  ` + "`--ingress-address`" + `: the address the local unit should advertise as being used for incoming connections.
- ` + "`--egress-subnets`" + `: subnets (in CIDR notation) from which traffic on this relation will originate.
+ ` + "`--egress-subnets`" + `: configured or derived source networks, in CIDR notation. This does not test the workload route.
 `
 	examples := `
     network-get dbserver

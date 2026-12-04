@@ -83,11 +83,14 @@ See also: {ref}`Juju CLI | Check which backend holds a revision <check-secret-ba
 
 The `backend` field of a revision identifies its recorded location, not the model's current selection. `internal` means Juju holds the value; `<model>-local` identifies the model's built-in Kubernetes store. A named external backend appears under its registration name. If Juju can no longer resolve the registration, the field is `<unknown>`. A model reader can inspect revision locations without revealing any values. This metadata does not test whether a remote copy still exists.
 
+(relation-granted-secret-access)=
 ## Permissions around secrets
 
 An entity -- unit/app or user -- that has created / owns the secret can **manage** it (call `secret-set, secret-grant, secret-revoke, secret-info-get`, etc.).
 
 An entity that does not own the secret can only **view** it (call `secret-get`), and only if it has been granted access to it -- except for peer units or a model admin user, who get view access automatically.
+
+When a {ref}`cross-model relation is suspended <suspending-and-resuming-a-relation>`, a consumer relying on a grant over that relation loses access to the secret. Resuming the connection restores access if the grant remains. An explicit revocation takes that access away; {ref}`deleting the relation <data-removed-with-a-relation>` removes its grants, not the secret.
 
 ## Secret lifecycle
 
@@ -95,9 +98,7 @@ An entity that does not own the secret can only **view** it (call `secret-get`),
 
 Charms can use relations to share secrets, such as API keys, a database's address, credentials and so on. Like a relation has a "provider" and a "requirer", so a secret has an "owner" and an "observer" -- though these need not coincide with the applications' roles in the relation.
 
-Every secret has a **scope**, and that is the relation its lifecycle is tied to. If the relation is removed, the secret access will be revoked.
-
-When a unit adds a secret, it becomes that secret's **owner**, and it will obtain from Juju a **secret ID**, which it can then pass to some remote application via relation data. Any remote unit with access to that ID can get the secret (that is, access its contents). Before that is possible, however, the owner needs to **grant** the secret to the whole application or a specific unit.
+When a charm adds a secret, Juju returns a **secret ID**. The charm can share the ID through relation data, but the ID does not grant access. To let a remote unit read the secret, grant access to that unit or its application.
 
 Once the remote unit (the secret **observer**) gets its contents for the first time, it starts to track that secret in Juju -- more specifically, its *latest revision*, as we will see later. When the owner adds the secret, and when the observer gets it, they both have a chance to assign to the secret a **label**, a locally-unique string that will be associated with that secret and can be used by the charm to refer to the secret "by name".
 

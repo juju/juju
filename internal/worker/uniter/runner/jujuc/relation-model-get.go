@@ -39,16 +39,17 @@ func NewRelationModelGetCommand(ctx Context) (cmd.Command, error) {
 // Info returns information about the Command.
 func (c *RelationModelGetCommand) Info() *cmd.Info {
 	doc := `
-` + "`-r`" + ` must be specified when not in a relation hook.
+Report the UUID of the model hosting the counterpart application. It is the
+local model UUID for a same-model relation and the offering model UUID when
+read from the consuming side of a cross-model relation.
 
-` + "`relation-model-get`" + ` outputs details about the model hosting the application
-on the other end of a unit relation.
-If not running in a relation hook context, ` + "`-r`" + ` needs to be specified with a
-relation identifier similar to the ` + "`relation-get`" + ` and ` + "`relation-set`" + ` commands.
+In a relation hook the relation defaults from context. Elsewhere, supply
+` + "`" + `-r` + "`" + ` with the ID of a relation known to the unit.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/relation/
 `
-	if _, err := c.ctx.HookRelation(); err == nil {
-		doc = ""
-	}
 	return jujucmd.Info(&cmd.Info{
 		Name:    "relation-model-get",
 		Purpose: "Gets details about the model housing a related application.",

@@ -38,15 +38,16 @@ func NewRelationListCommand(ctx Context) (cmd.Command, error) {
 
 func (c *RelationListCommand) Info() *cmd.Info {
 	doc := `
-` + "`-r`" + ` must be specified when not in a relation hook
+List the counterpart units visible to this unit on the selected relation.
+Use ` + "`" + `--app` + "`" + ` to print the counterpart application name.
 
-` + "`relation-list`" + ` outputs a list of all the related units for a relation identifier.
-If not running in a relation hook context, ` + "`-r`" + ` needs to be specified with a
-relation identifier similar to the ` + "`relation-get`" + ` and ` + "`relation-set`" + ` commands.
+In a relation hook the relation defaults from context. Elsewhere, supply
+` + "`" + `-r` + "`" + ` with the ID of a relation known to the unit.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/relation/
 `
-	if _, err := c.ctx.HookRelation(); err == nil {
-		doc = ""
-	}
 	return jujucmd.Info(&cmd.Info{
 		Name:    "relation-list",
 		Purpose: "Lists relation units.",

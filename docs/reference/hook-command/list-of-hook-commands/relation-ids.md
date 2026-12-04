@@ -21,10 +21,11 @@ relation-ids [options] <name>
 
 ## Details
 
-`relation-ids` outputs a list of the related applications with a relation name.
-Accepts a single argument (relation-name) which, in a relation hook, defaults
-to the name of the current relation. The output is useful as input to the
-`relation-list`, `relation-get`, `relation-set`, and `relation-model-get` commands
-to read or write other relation values.
+List the endpoint:number identifiers for non-dead relations of the named
+local endpoint. In a relation hook, omitting the name selects the hook's
+endpoint. Use an identifier with `relation-list`, `relation-get`,
+`relation-set`, or `relation-model-get`.
 
-Only relation ids for relations which are not broken are included.
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/relation/
