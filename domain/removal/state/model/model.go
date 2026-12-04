@@ -150,7 +150,12 @@ func (st *State) EnsureModelNotAliveCascade(
 	if err != nil {
 		return removal.ModelArtifacts{}, errors.Errorf("preparing select applications query: %w", err)
 	}
-	selectRelations, err := st.Prepare(`SELECT uuid AS &entityUUID.* FROM relation WHERE life_id < 2`, eUUID)
+	selectRelations, err := st.Prepare(`
+SELECT    r.uuid AS &cascadedRelation.uuid,
+          re.relation_uuid IS NOT NULL AS &cascadedRelation.is_peer
+FROM      relation AS r
+LEFT JOIN v_relation_endpoint AS re ON r.uuid = re.relation_uuid AND re.role = 'peer'
+WHERE     r.life_id < 2`, cascadedRelation{})
 	if err != nil {
 		return removal.ModelArtifacts{}, errors.Errorf("preparing select relations query: %w", err)
 	}
@@ -249,7 +254,8 @@ SELECT SUM(n) AS &count.count FROM counts AS c
 	}
 
 	var (
-		units, apps, relations, machines     []entityUUID
+		units, apps, machines                []entityUUID
+		relations                            cascadedRelations
 		storageInstances, storageFilesystems []entityUUID
 		storageVolumes, storageAttachments   []entityUUID
 		artifacts                            removal.ModelArtifacts
@@ -314,8 +320,7 @@ SELECT SUM(n) AS &count.count FROM counts AS c
 			}
 		}
 		if len(relations) > 0 {
-			u := transform.Slice(relations, func(e entityUUID) string { return e.UUID })
-			if err := tx.Query(ctx, updateRelations, uuids(u)).Run(); err != nil {
+			if err := tx.Query(ctx, updateRelations, relations.uuids()).Run(); err != nil {
 				return errors.Errorf("updating relations: %w", err)
 			}
 		}
@@ -370,10 +375,9 @@ SELECT SUM(n) AS &count.count FROM counts AS c
 	for i, a := range apps {
 		artifacts.ApplicationUUIDs[i] = a.UUID
 	}
-	artifacts.RelationUUIDs = make([]string, len(relations))
-	for i, r := range relations {
-		artifacts.RelationUUIDs[i] = r.UUID
-	}
+	// Peer relations are deleted with their application,
+	// so they are not returned for scheduling.
+	artifacts.RelationUUIDs = relations.nonPeerUUIDs()
 	artifacts.MachineUUIDs = make([]string, len(machines))
 	for i, m := range machines {
 		artifacts.MachineUUIDs[i] = m.UUID

@@ -696,10 +696,10 @@ WHERE  uuid = $entityUUID.uuid;`, unitUUIDRec)
 			Add(removalerrors.EntityStillAlive)
 	}
 
-	// Ensure that the unit has no relation_unit records. These are cleaned
-	// up by the relation's own removal job (via LeaveScope or
-	// DeleteRelationUnits). If they still exist, we must wait for the
-	// relation removal to complete first.
+	// Ensure that the unit has no relation_unit records. The unit leaves
+	// its relation scopes itself, or the unit removal job departs them
+	// before calling this method. A forced relation removal job deletes
+	// them too. If they still exist, we must wait.
 	var numRelationUnits entityAssociationCount
 	err = tx.Query(ctx, relationUnitCountStmt, unitUUIDCount).Get(&numRelationUnits)
 	if err != nil {
