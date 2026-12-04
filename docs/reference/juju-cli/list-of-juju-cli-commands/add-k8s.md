@@ -19,7 +19,7 @@ juju add-k8s [options] <k8s name>
 | `--cloud` |  | Specify the Kubernetes cluster cloud |
 | `--cluster-name` |  | Specify the Kubernetes cluster to import |
 | `--context-name` |  | Specify the Kubernetes context to import |
-| `--credential` |  | Specify the credential to use when accessing the cluster |
+| `--credential` |  | Reserved for Google Kubernetes Engine (GKE) discovery; unavailable for kubeconfig imports |
 | `--region` |  | Specify the Kubernetes cluster region or cloud/region |
 | `--skip-storage` | false | Skip storage provisioning for clusters that don't have storage |
 
@@ -41,7 +41,7 @@ To add a Kubernetes cloud using data from your kubeconfig file, when this file i
 
 To add a Kubernetes cloud using data from kubectl, when your kubeconfig file is not in the default location:
 
-    kubectl config view --raw | juju add-k8s myk8scloud --cluster-name=my_cluster_name
+    kubectl config view --raw | juju add-k8s --client myk8scloud --cluster-name=my_cluster_name
 
 
 
@@ -77,3 +77,6 @@ bootstrap time, by scheduling a Kubernetes storage pool and setting the
 
 If the cluster does not have a storage provisioning capability, use the
 `--skip-storage` option to add the cluster without any workload storage configured.
+
+Specify a destination with `--client`, `--controller`, or both
+when piping kubeconfig on stdin.

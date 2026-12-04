@@ -50,6 +50,32 @@ The command also has a manual mode where you can specify the desired cloud name 
 See more: {ref}`command-juju-add-cloud`
 ```
 
+````{dropdown} Example: Add a MAAS cloud from a YAML file
+
+Save this cloud definition as `maas-cloud.yaml`, replacing the endpoint with your {ref}`MAAS API endpoint <maas-cloud>`. The name `my-maas` is the name Juju uses for the cloud.
+
+```yaml
+clouds:
+  my-maas:
+    type: maas
+    auth-types: [oauth1]
+    endpoint: http://maas.example.net:5240/MAAS
+```
+
+Add the cloud to your local client:
+
+```text
+juju add-cloud --client my-maas ./maas-cloud.yaml
+```
+
+```{ibnote}
+See more: {ref}`command-juju-add-cloud`
+```
+
+To use this cloud for a controller, {ref}`add its MAAS credential <add-a-machine-cloud-credential>` before {ref}`bootstrapping a controller <bootstrap-a-controller>` with the same cloud name.
+
+````
+
 (add-a-kubernetes-cloud)=
 ### Add a Kubernetes cloud
 
