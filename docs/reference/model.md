@@ -72,3 +72,14 @@ See more: {ref}`list-of-model-configuration-keys`,  {ref}`configure-a-model`
 ## Model secret backend summary
 
 Detailed model information includes the model's built-in {ref}`secret backend <secret-backend-built-ins>` and the external registrations referenced by its secrets. A user with at least model {ref}`write <user-access-model-write>` access can see this section; a read-only viewer cannot. An absent entry does not mean the backend is unavailable. The summary is neither the {ref}`model's selected backend <secret-backend-check-selection>` nor the {ref}`controller inventory <secret-backend-inspection>`; do not use its `num-secrets` field to decide when to remove a registration.
+
+(checking-relations-during-model-migration)=
+## Checking relations during model migration
+
+```{ibnote}
+See also: {ref}`Juju CLI | Migrate a model <migrate-a-model>`
+```
+
+Before transfer, the source controller checks whether application units have entered the relations returned by its model relation inventory. When validating the imported model, the destination checks expected members; for container scope it takes the subordinate unit's {ref}`principal affiliation <relation-scope>` into account.
+
+A required unit that has not joined can stop migration. The controller reports the unit name and relation key so the missing membership can be checked in the source model before retrying.

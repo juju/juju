@@ -211,24 +211,24 @@ See more: {ref}`command-juju-model-config`
 
 ### Configure all the models on a controller
 
-**Set values.** You can set the default configuration values for all the models on a controller either during controller creation or after.
+**Set values.** You can set model defaults during controller creation or on an existing controller.
 
-- To set model configuration defaults during controller creation, use the `bootstrap` command with the `--model-defaults` flag followed by the desired configuration(s), for example, as below. This will affect the `controller` model and any subsequent (workload) model during controller creation.
+- To set defaults for the controller model and future workload models that use the controller's cloud, pass `--model-default` to `bootstrap`. Repeat the flag for each setting, as in the example below.
 
 ```{important}
-For the `controller` model you can override `--model-defaults` through `--config`. See more: {ref}`configure-a-controller`.
+For the `controller` model you can override `--model-default` through `--config`. See more: {ref}`configure-a-controller`.
 ```
 
 ```text
 juju bootstrap microk8s uk8s \
-  --model-defaults logging-config="<root>=WARNING; unit=DEBUG" \
-  --model-defaults update-status-hook-interval="60m"
+  --model-default logging-config="<root>=WARNING; unit=DEBUG" \
+  --model-default update-status-hook-interval="60m"
 ```
 
 By passing various flags you can also target a specific cloud or cloud region, pass the configuration(s) in the form of a yaml file, reset keys, etc.
 
 ```{ibnote}
-See more: {ref}`command-juju-bootstrap` > `model-defaults`
+See more: {ref}`command-juju-bootstrap` > `--model-default`
 ```
 
 - To set model configuration defaults *after* controller creation, use the `model-defaults` command followed by the desired configuration. This willl affect any models created from that point onwards.
@@ -435,13 +435,17 @@ sudo systemctl restart jujuagentd-machine-2
 (migrate-a-model)=
 ## Migrate a model
 
+```{ibnote}
+See also: {ref}`checking-relations-during-model-migration`
+```
+
 ```{important}
 Migrating Juju<4 models to a Juju 4 controller will not work in Juju 4.0.0 but should be possible in future Juju 4 versions.
 ```
 
 Model migration is the movement of a model from one controller to another.
 
-The same configuration of machines, units, and their relations will be replicated on the destination controller, while your applications continue uninterrupted.
+Check the units and their relations before migration. After transfer, check cross-model connections and the workloads that use them from both models; migration prechecks do not test the workload route.
 
 Migration is used to upgrade models across minor or major versions. Migration is also useful for load balancing: If a controller hosting multiple models reaches capacity, you can move the busiest models to a new controller, reducing load without affecting your applications.
 

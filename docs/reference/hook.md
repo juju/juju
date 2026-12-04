@@ -42,9 +42,9 @@ All hooks get a common set of environment variables; in addition, some hooks (or
 
 A hook runs as one pass of a fixed cycle: A state change on the controller wakes the unit agent, the unit agent runs the hook, and it serves every hook command the charm calls on the charm's behalf. The charm keeps no memory between runs: Everything it needs arrives through hook commands, on demand, from the controller database. Four guarantees follow from the way the unit agent runs a hook:
 
-- **One hook at a time per machine.** Running a hook, like running `juju exec` commands, takes the machine's execution lock, so the hooks of different units on the same machine run one after another. Different machines run independently, and no order holds across them.
+- **One hook at a time per machine.** Hooks of different units on one machine share its execution lock, so they run one after another. Hooks on different machines run independently.
 - **Config is read once.** The unit agent fetches the application configuration when a hook command first needs it and reuses that value for the rest of the hook.
-- **Writes are all-or-nothing.** Relation data, secrets, charm state and opened or closed ports are buffered and sent to the controller in a single commit when the hook exits with code 0. If the hook fails, the unit agent discards them, so a retry starts from the state the controller holds. `status-set` is the exception: It takes effect immediately.
+- **Hook writes are buffered.** Relation settings, charm state and port changes are sent to the controller in a single commit when the hook exits successfully. A failed hook does not submit those changes. `status-set` takes effect immediately.
 - **Leadership is a lease.** A successful leadership check holds for about 30 seconds, so the answer can change during a longer hook. A unit that finds it is not the leader stays a minion for the rest of the hook.
 
 The guarantees are independent: None builds on another, and none implies an order across machines or across the hooks of different units. Timing of access within a hook:
@@ -52,7 +52,7 @@ The guarantees are independent: None builds on another, and none implies an orde
 | State | When the hook reads it | When the hook writes it |
 |---|---|---|
 | Configuration | On first use, then reused | Read-only |
-| Relation data | On demand, then reused | Buffered; committed on clean exit |
+| Relation settings | On demand, then reused | Buffered; committed on clean exit |
 | Secrets | On demand, at each `secret-get` | Buffered; committed on clean exit |
 | Charm state | On demand, then reused | Buffered; committed on clean exit |
 | Opened and closed ports | Not read | Buffered; committed on clean exit |
@@ -164,240 +164,40 @@ In all cases we cover
 (relation-hooks)=
 ### Relation hooks
 
-Relation hooks are used to inform a charm about changes to related applications and units.
+On machines and Kubernetes, a unit agent selects relation events for the unit's explicit endpoints. The provider side of the implicit `juju-info` endpoint has no charm handler for these events; the subordinate's declared endpoint still participates. The {ref}`scope of the relation <relation-scope>` determines which counterpart units can trigger events.
 
-When an application becomes involved in a relation, each one of its units will start to receive relevant hook events
-for that relation. From the moment the relation is created, any unit involved in it can interact with it.
-In practice, that means using one of the following hook commands that the Juju unit agent exposes to the charm:
-- `relation-ids`
-- `relation-list`
-- `relation-get`
-- `relation-set`
+`JUJU_RELATION` is the local endpoint name. `JUJU_RELATION_ID` combines it with the {ref}`model-local relation number <relation-identity>`, for example `database:7`. `JUJU_REMOTE_APP` identifies the counterpart application. When an event concerns a particular member, `JUJU_REMOTE_UNIT` names that unit; an application-only change has no remote unit.
 
-For every endpoint defined by a charm, relation hook events are named after the charm endpoint:
-
-* `<endpoint>-relation-created`
-* `<endpoint>-relation-joined`
-* `<endpoint>-relation-changed`
-* `<endpoint>-relation-departed`
-* `<endpoint>-relation-broken`
-
-For each charm endpoint, any or all of the above relation hooks can be implemented.
-Relation hooks operate in an environment with additional environment variables available:
-
-* `JUJU_RELATION` holds the name of the relation. This is of limited value, because every relation hook already "knows" what charm relation it was written for; that is, in the `foo-relation-joined` hook, `JUJU_RELATION` is `foo`.
-* `JUJU_RELATION_ID` holds the ID of the relation. It is more useful, because it serves as unique identifier for a particular relation, and thereby allows the charm to handle distinct relations over a single endpoint. In hooks for the `foo` charm relation, `JUJU_RELATION_ID` always has the form `foo:<id>`, where ID uniquely but opaquely identifies the runtime relation currently in play.
-* `JUJU_REMOTE_APP` holds the name of the related application.
-
-Furthermore, all relation hooks except `relation-created` and `relation-broken` are notifications about some specific unit of a related application, and operate in an environment with the following additional environment variables available:
-
-* `JUJU_REMOTE_UNIT` holds the name of the current related unit.
-
-For every relation in which a unit participates, hooks for the appropriate charm relation are run according to the following rules.
-
-The `relation-created` hook always runs once when the relation is first created, before any related units are processed.
-
-The `relation-joined` hook always runs once when a related unit is first seen.
-As related applications are scaled up, each unit will receive `<endpoint>-relation-joined`, once for each related unit being added.
-
-The `relation-changed` hook for a given unit always runs once immediately following the `relation-joined` hook for that unit,
-and subsequently whenever any related unit for which this unit has read access changes its settings (by calling the `relation-set` hook command and exiting without error).
-
-```{note}
-"Immediately" only applies within the context of this particular relation --that is, when
-`foo-relation-joined` is run for unit `bar/99` in relation ID `foo:123`, the only guarantee is that
-the next hook to be run in relation ID `foo:123` will be `foo-relation-changed` for `bar/99`.
-Non-relation hooks may intervene, as may hooks for other relations, and even for other `foo` relations.
-```
-
-A unit will depart a relation when either the relation or the unit itself is marked for termination. When this happens,
-for every known related unit (those which have joined and not yet departed), the `relation-departed` hook is run.
-After the `relation-departed` hook has run for a given unit, no further notifications will be received from that unit;
-however, its settings will remain accessible via the `relation-get` hook command for the complete lifetime of the relation.
-It's also still possible to call the `relation-set` hook command.
-
-The `relation-departed` hook also sets an additional environment variable:
-
-* `JUJU_DEPARTING_UNIT` holds the name of the related unit departing the relation.
-
-The `relation-broken` hook is not specific to any unit, and always runs once when the local unit is ready to depart the relation itself.
-Before this hook is run, a `relation-departed` hook will be executed for every unit known to be related; it will never run while the relation
-appears to have members, but it may be the first and only hook to run for a given relation.
-The `stop` hook will not run until all relations have run the `relation-broken` hook.
-
-```{note}
-So what's the difference between `relation-departed` and `relation-broken`?
-Think of `relation-departed` as the "saying goodbye" event; relation settings can still be read and a relation can even still be set.
-Once `relation-broken` fires, however, the relation no longer exists. This is a good spot to do any final cleanup, if necessary.
-Both `relation-departed` and `relation-broken` will always fire, regardless of how the relation is terminated.
-```
+The agent skips an unimplemented handler. See {ref}`committing relation settings <committing-relation-settings>` for what happens to staged changes when execution ends. A relation event does not establish that the workload has acted on new settings.
 
 (hook-relation-broken)=
 #### `<endpoint>-relation-broken`
 
-*What triggers it?*
-
-- a non-peer relation being removed;
-- a unit participating in a non-peer relation being removed, even if the relation is otherwise still alive (through other units); or
-- an application involved in a non-peer relation being removed.
-
-This hook is fired only once per unit per relation and is the exact inverse of `relation-created`. `relation-created` indicates that relation data can be accessed; `relation-broken` indicates that relation data can no longer be read-written.
-
-The hook indicates that the relation under consideration is no longer valid, and that the charm’s software must be configured as though the relation had never existed. It will only be called after every hook bound to `<endpoint>-relation-departed` has been run. If a hook bound to this event is being executed, it is guaranteed that no remote units are currently known locally.
-
-It is important to note that the `relation-broken` hook might run even if no other units have ever joined the relation. This is not a bug: even if no remote units have ever joined, the fact of the unit’s participation can be detected in other hooks via the `relation-ids` hook command, and the `-broken` hook needs to execute to allow the charm to clean up any optimistically-generated configuration.
-
-Also, it’s important to internalise the fact that there may be multiple relations in play with the same name, and that they’re independent: one `relation-broken` hook does not mean that *every* such relation is broken.
-
-For a peer relation, `<peer endpoint name>-relation-broken` will never fire, not even during the teardown phase.
+For a tracked non-peer relation, the unit agent processes known member departures before breaking the local view. A relation can be broken without any member having joined. This event is the unit's opportunity to clean up; it does not announce that Juju has deleted the relation from the model. {ref}`Suspension <suspending-and-resuming-a-relation>` can also break the unit's view. After the broken hook commits, the unit leaves scope. The agent does not issue this broken hook for a peer relation.
 
 (hook-relation-changed)=
 #### `<endpoint>-relation-changed`
 
-*What triggers it?*
+After a joined event for a counterpart, the next event for that relation is a changed event for the same unit. Other hooks can intervene. After that, the agent selects changed events from observed changes to member or application settings, not once per key assignment. An application settings change can identify the remote application without a remote unit, including on a container-scoped relation.
 
-The `relation-changed` hook for a given unit always runs once immediately following the `relation-joined` hook for that unit, and subsequently whenever the related unit changes its settings (by calling `relation-set` and exiting without error). Note that immediately only applies within the context of this particular runtime relation -- that is, when `foo-relation-joined` is run for unit `bar/99` in relation id `foo:123`, the only guarantee is that/ the next hook to be run *in relation id `foo:123`* will be `foo-relation-changed` for `bar/99`. Unit hooks may intervene, as may hooks for other relations, and even for other foo relations.
-
-`relation-changed` is emitted when another unit involved in the relation (from either side) touches the relation data. Relation data is *the* way for charms to share non-sensitive information (for sensitive information, `juju secrets` are on their way in Juju 3).
-
-For centralized data -- for example, a single password or API token that one application generates to share with another application, we suggest that charm authors use the application data, rather than individual unit data. This data can only be written to by the application leader, and each remote unit related to that application will receive a single `relation-changed` event when it changes.
-
-Hooks bound to this event should be the only ones that rely on remote relation settings. They should not error if the settings are incomplete, since it can be guaranteed that when the remote unit or application changes its settings again, this event will fire once more.
-
-Charm authors should expect this event to fire many times during an application's life cycle. Units in an application are able to update relation data as needed, and a `relation-changed` event will fire every time the data in a relation changes. Since relation data can be updated on a per unit bases, a unit may receive multiple `relation-changed` events if it is related to multiple units in an application and all those units update their relation data.
-
-This event is guaranteed to follow immediately after each {ref}`hook-relation-joined` hook. So all `juju` commands that trigger `relation-joined` will also cause `relation-changed` to be fired. So typical scenarios include:
-
-|    Scenario    | Example Command              | Resulting Events                                                                                 |
-|:--------------:|------------------------------|--------------------------------------------------------------------------------------------------|
-| Add a relation | `juju integrate foo:a bar:b` | (all `foo` and `bar` units) <br> `*-relation-created -> *-relation-joined -> *-relation-changed` |
-
-Additionally, a unit will receive a `relation-changed` event every time another unit involved in the relation changes the relation data. Suppose `foo` receives an event, and while handling it the following block executes:
-
-```python
-# in charm `foo`
-relation.data[self.unit]['foo'] = 'bar'  # set unit databag
-if self.unit.is_leader():
-    relation.data[self.app]['foo'] = 'baz'  # set app databag
-```
-
-When the hook returns, `bar` will receive a `relation-changed` event.
-
-Note that units only receive `relation-changed` events for **other** units' changes. The one exception to this rule is for peer relations' application data bags.
-The application leader will receive a `relation-changed` event for the changes that it writes to a peer relation's application data bag. This allows all units
-of an application to use a common event handler to react to changes in the peer relation's application data bag, independent of whether the unit is the current leader.
-
-> **When is data synchronized?** <br>
-> Relation data is sent to the controller at the end of the hook's execution. If a charm author writes to local relation data multiple times during the a single hook run, the net change will be sent to the controller after the local code has finished executing. The controller inspects the data and determines whether the relation data has been changed. Related units then get the `relation-changed` event the next time they check in with the controller.
+A handler should read the values it needs and handle missing keys. A writer can set several values in one hook before Juju {ref}`commits its settings <committing-relation-settings>`. Use a {ref}`charm secret <charm-secret>` for credentials, not a password in relation settings.
 
 (hook-relation-created)=
 #### `<endpoint>-relation-created`
 
-*What triggers it?*
-
-`relation-created` is a "setup" event and, emitted when an application is related to another. Its purpose is to inform the newly related charms that they are entering the relation.
-
-If Juju is aware of the existence of the relation "early enough", before the application has started (i.e., before the {ref}`start hook <hook-start>` has run), this event will be fired as part of the setup phase. An important consequence of this fact is, that for all peer-type relations, since Juju is aware of their existence from the start, those `relation-created`  events will always fire before `start`.
-
-Similarly, if an application is being scaled up, the new unit will see `relation-created` events for all relations the application already has during the Setup phase.
-
-|   Scenario  | Example Command                          | Resulting Events                     |
-| :-------: | -------------------------- | ------------------------------------ |
-| Integrate  | `juju integrate foo bar` | (all foo & bar units): `*-relation-created --> *-relation-joined -> *-relation-changed` |
-|  Scale up an integrated app | `juju add-unit -n1 foo` | (new foo unit): `install -> *-relation-created -> config-changed -> start` |
-
-In the following scenario, one deploys two applications and relates them "very early on". For example, in a single command.
-|   Scenario  | Example Command                          | Resulting Events                     |
-| :-------: | -------------------------- | ------------------------------------ |
-|  Deploy and quickly integrate | `juju deploy foo; juju deploy bar; juju integrate foo bar` | (all units): same as previous case. |
-
-Starting from when `*-relation-created` is received, relation data can be read-written by units, up until when the corresponding `*-relation-broken` is received.
+The unit agent sets up a newly tracked relation on an explicit endpoint before processing counterpart units. A newly deployed unit can therefore see existing relations during setup. On a peer endpoint, the relation already exists when the first unit starts; a charm can initialise its peer relation settings here without waiting for a second unit.
 
 (hook-relation-departed)=
 #### `<endpoint>-relation-departed`
 
-*What triggers it?*
+A departure concerns a previously known counterpart that has left this unit's view. During ordinary teardown the agent processes departures for the known members. `JUJU_DEPARTING_UNIT` identifies the local unit if it or its application is leaving; otherwise it identifies the departed counterpart. `JUJU_REMOTE_UNIT` alone does not distinguish the two cases.
 
-Emitted when a unit departs from an existing relation.
-
-The `relation-departed` hook for a given unit always runs once when a related unit is no longer related. After the "relation-departed" hook has run,
-no further notifications will be received from that unit; however, its settings will remain accessible via the `relation-get` hook command for the complete lifetime of the relation.
-
-`relation-departed` is a {ref}`teardown <teardown-phase>` hook, emitted when a remote unit departs a relation.
-This event is the exact inverse of `relation-joined`.
-
-`*-relation-broken` events are emitted on a unit when a related application is scaled down. Suppose you have two related applications, `foo` and `bar`.
-If you scale down `bar`, all `foo` units will receive a `*-relation-departed` event. The departing unit will receive a `*-relation-broken` event as part of its {ref}`teardown phase <teardown-phase>`.
-Also removing a relation altogether will trigger `*-relation-departed` events (followed by `*-relation-broken`) on all involved units.
-
-|     Scenario     | Example Command                      | Resulting Events                                                                |
-|:----------------:|--------------------------------------|---------------------------------------------------------------------------------|
-|   Unit removal   | `juju remove-unit --num-units 1 bar` | (foo/0): `*-relation-departed` <br> (bar/0): `*-relation-broken -> stop -> ...` |
-| Relation removal | `juju remove-relation foo bar`       | (all units): `*-relation-departed -> *-relation-broken`                         |
-
-Of course, removing the application altogether, instead of a single unit, will have a similar effect and also trigger these events.
-
-Both `relation-departed` and `relation-broken` will always fire, regardless of how the relation is terminated.
-
-```{note}
-
-For a peer relation, the relation itself will never be destroyed until the application is removed and no units remain, at which point there won't be anything to call the `relation-broken` hook on anyway.
-
-```
-
-Note that on relation removal (`juju remove-relation`); only when all `-departed` hooks for such a relation and all callback methods bound to this event have been run for such a relation, the unit agent will fire `relation-broken`.
-
-The `relation-departed` event is seen both by the leaving unit(s) and the remaining unit(s):
-
-- For remaining units (those which have joined and not yet departed), this event is emitted once for each departing unit and in no particular order. At the point when a remaining unit receives a `relation-departed`, it's perfectly probable (although not guaranteed) that the system running that unit has already shut down.
-- For departing units, this event is emitted once for each remaining unit.
-
-A unit's relation settings persist beyond its own departure from the relation; the final unit to depart a relation marked for termination is responsible for destroying the relation and all associated data.
-
-`relation-changed` is *not* fired for removed relations.
-If you want to know when to remove a unit from your data, that would be `relation-departed`.
-
-During a `relation-departed` hook, relation settings can still be read (with relation-get) and a relation can even still be set (with relation-set), by  explicitly providing the relation ID. All units will still be able to see all other units, and any unit can call the `relation-set` hook command to update their own published set of data on the relation. However, data updated by the departing unit will not be published to the remaining units. This is true even if there are no units on the other side of the relation to be notified of the change.
-
-If any affected unit publishes new data on the relation during the `relation-departed` hooks, the new data will *not* be seen by the departing unit (it will *not* receive a `relation-changed` hook; only the remaining units will).
-
-```{note}
-
-(Juju internals) When a unit's own participation in a relation is known to be ending, the unit agent continues to uphold the guaranteed event ordering, but within those constraints, it will run the fewest possible hooks to notify the charm of the departure of each individual remote unit.
-
-```
+A departed member is no longer in the current member list. Its {ref}`last recorded settings <reading-relation-settings-after-departure>` can still be readable. Departure is a {ref}`teardown event <teardown-phase>` for this membership, not a signal that every other unit has also left.
 
 (hook-relation-joined)=
 #### `<endpoint>-relation-joined`
 
-*What triggers it?*
-
-`<endpoint name>-relation-joined`; emitted when a new unit joins in an existing relation.
-
-The "relation-joined" hook always runs once when a related unit is first seen.
-
-`relation-joined` is emitted when a unit joins in an existing relation. The unit will be a local one in the case of peer relations, a remote one otherwise.
-
-By the time this event is emitted, the only available data concerning the relation is
- - the name of the joining unit.
- - the `private-address` of the joining unit.
-
-In other words, when this event is emitted the remote unit has not yet had an opportunity to write any data to the relation databag. For that, you're going to have to wait for the first {ref}`relation-changed hook <hook-relation-changed>`.
-
-From the perspective of an application called `foo`, which can relate to an application called `bar`:
-
-|   Scenario   | Example Command                          | Resulting Events                     |
-| :-------: | -------------------------- | ------------------------------------ |
-|  Create unit   | `juju integrate foo bar` |  `*-relation-created -> *-relation-joined -> *-relation-changed` |
-|  Create unit   | `juju add-unit bar -n 1`  |  `*-relation-joined -> *-relation-changed`|
-
-For a peer relation, `<peer relation name>-relation-joined` will be received by peers some time after a new peer unit appears. (And during its setup, that new unit will receive a  `<peer relation name>-relation-created`).
-
-For a peer relation, `<peer relation name>-relation-joined` will only be emitted if the scale is larger than 1. In other words, applications with a scale of 1 do not see peer relation joined/departed events.
-**If you are using peer data as a means for persistent storage, then use peer `relation-created` instead**.
-
-`relation-joined` can fire multiple times per relation, as multiple units can join, and is the exact inverse of `relation-departed`.
-That means that if you consider the full lifecycle of an application, a unit, or a model, the net difference of the number of `*-relation-joined` events and the number of `*-relation-departed` events will be zero.
+A joined event identifies a newly seen counterpart unit. For a peer that is another unit of the same application. For a non-peer it is a unit on the other endpoint within the local unit's scope. Scaling an application can therefore produce a join without creating a relation. A one-unit peer has no other member to join. Use the following {ref}`changed event <hook-relation-changed>` to act on the counterpart's settings.
 
 (secret-hooks)=
 ### Secret hooks
