@@ -12,6 +12,7 @@ import (
 	"github.com/juju/collections/set"
 	"github.com/juju/description/v11"
 	"github.com/juju/errors"
+	"github.com/juju/loggo"
 	"github.com/juju/mgo/v3/txn"
 	"github.com/juju/names/v5"
 
@@ -34,6 +35,8 @@ import (
 //
 // Modelling it this way should provide better test coverage and protection
 // around state changes.
+
+var migrationImportLogger = loggo.GetLogger("juju.state.import-model")
 
 // TransactionRunner is an in-place usage for running transactions to a
 // persistence store.
@@ -385,6 +388,12 @@ type RemoteEntitiesInput interface {
 
 	// OfferUUID returns the uuid for a given offer name.
 	OfferUUID(offerName string) (string, bool)
+
+	// ConsumingApplicationNames returns the names of local applications
+	// that consume a relation from a non-consumer-proxy remote
+	// application (i.e. applications that are genuinely consuming a
+	// remote offer, as opposed to being offered to a remote consumer).
+	ConsumingApplicationNames() []string
 }
 
 // OfferConnectionsDescription defines an in-place usage for reading offer
@@ -444,19 +453,18 @@ func (im *ImportRemoteEntities) Execute(src RemoteEntitiesInput, runner Transact
 	if len(remoteEntities) == 0 {
 		return nil
 	}
+
+	resolvedOfferTags, offerTagsPresent, err := im.resolveOfferTags(src, remoteEntities)
+	if err != nil {
+		return errors.Trace(err)
+	}
+	consumingApplications := set.NewStrings(src.ConsumingApplicationNames()...)
+
 	ops := make([]txn.Op, len(remoteEntities))
 	for i, entity := range remoteEntities {
-		var (
-			id  string
-			ok  bool
-			err error
-		)
-		id, ok, err = im.maybeConvertApplicationOffer(src, entity.ID())
-		if err != nil {
-			return errors.Trace(err)
-		}
+		id, ok := resolvedOfferTags[entity.ID()]
 		if !ok {
-			id, err = im.legacyAppToOffer(entity.ID(), src.OfferUUIDForApp)
+			id, err = im.maybeLegacyAppToOffer(entity.ID(), src.OfferUUIDForApp, offerTagsPresent, consumingApplications)
 			if err != nil {
 				return errors.Trace(err)
 			}
@@ -476,6 +484,37 @@ func (im *ImportRemoteEntities) Execute(src RemoteEntitiesInput, runner Transact
 		return errors.Trace(err)
 	}
 	return nil
+}
+
+// resolveOfferTags scans every remote entity once to find which ones are
+// already applicationoffer-tagged (or resolve to one via an offer name or
+// offered application name), so the offer UUIDs that already have a
+// distinct entity are known before any legacy application-tagged entity
+// is considered. Two entities resolving to the same offer tag is a hard
+// error, not a collision to silently resolve.
+func (im *ImportRemoteEntities) resolveOfferTags(
+	src RemoteEntitiesInput,
+	remoteEntities []description.RemoteEntity,
+) (map[string]string, map[string]string, error) {
+	resolvedOfferTags := make(map[string]string, len(remoteEntities))
+	offerTagsPresent := make(map[string]string, len(remoteEntities))
+	for _, entity := range remoteEntities {
+		maybeOfferTag, ok, err := im.maybeConvertApplicationOffer(src, entity.ID())
+		if err != nil {
+			return nil, nil, errors.Trace(err)
+		}
+		if !ok {
+			continue
+		}
+		if firstID, dup := offerTagsPresent[maybeOfferTag]; dup {
+			return nil, nil, errors.Errorf(
+				"remote entities %q and %q both resolve to offer %q",
+				firstID, entity.ID(), maybeOfferTag)
+		}
+		resolvedOfferTags[entity.ID()] = maybeOfferTag
+		offerTagsPresent[maybeOfferTag] = entity.ID()
+	}
+	return resolvedOfferTags, offerTagsPresent, nil
 }
 
 // maybeConvertApplicationOffer returns the offer uuid if an offer name,
@@ -504,28 +543,54 @@ func (im *ImportRemoteEntities) maybeConvertApplicationOffer(
 	// Last check if we have the offered app name.
 	maybeAppName := maybeOfferName
 	uuid, err := src.OfferUUIDForApp(maybeAppName)
-	if errors.Is(err, errors.NotFound) {
-		// The suffix is not a valid offer UUID, an offer name, or the name of
-		// an offered application, so it cannot be mapped to an offer.
-		return id, false, errors.Trace(err)
-	}
 	if err != nil {
 		return id, false, errors.Trace(err)
 	}
 	return names.NewApplicationOfferTag(uuid).String(), true, nil
 }
 
-func (im *ImportRemoteEntities) legacyAppToOffer(id string, offerUUIDForApp func(string) (string, error)) (string, error) {
+// maybeLegacyAppToOffer rewrites a legacy application-tagged entity id to
+// its offer tag, unless the application is already known to be a consumer
+// of some remote offer, or its own offer already has a distinct entity --
+// in pre-2.8 exports both tokens can share one application tag, and this
+// resolves that ambiguity in favour of the consumption token, logging an
+// informational note when the application also has an unresolved offer of
+// its own (this is also the normal, unambiguous shape for a modern export
+// of an application that both consumes and offers, so it's not a warning).
+func (im *ImportRemoteEntities) maybeLegacyAppToOffer(
+	id string,
+	offerUUIDForApp func(string) (string, error),
+	offerTagsPresent map[string]string,
+	consumingApplications set.Strings,
+) (string, error) {
 	tag, err := names.ParseTag(id)
 	if err != nil || tag.Kind() != names.ApplicationTagKind || strings.HasPrefix(tag.Id(), "remote-") {
 		return id, err
+	}
+	if consumingApplications.Contains(tag.Id()) {
+		if offerUUID, err := offerUUIDForApp(tag.Id()); err == nil {
+			offerTag := names.NewApplicationOfferTag(offerUUID).String()
+			if _, ok := offerTagsPresent[offerTag]; !ok {
+				migrationImportLogger.Infof(
+					"remote entity %q (application %q) resolved as a consumption token during import; "+
+						"it also has offer %q, which has no distinct entity of its own yet",
+					id, tag.Id(), offerTag)
+			}
+		}
+		return id, nil
 	}
 	offerUUID, err := offerUUIDForApp(tag.Id())
 	if errors.Is(err, errors.NotFound) {
 		return id, nil
 	}
-
-	return names.NewApplicationOfferTag(offerUUID).String(), err
+	if err != nil {
+		return id, err
+	}
+	offerTag := names.NewApplicationOfferTag(offerUUID).String()
+	if _, ok := offerTagsPresent[offerTag]; ok {
+		return id, nil
+	}
+	return offerTag, nil
 }
 
 type applicationOffersStateShim struct {
@@ -544,6 +609,78 @@ type applicationOfferDetails struct {
 func (s *applicationOffersStateShim) OfferUUID(offerName string) (string, bool) {
 	uuid, ok := s.offerUUIDByName[offerName]
 	return uuid, ok
+}
+
+func (s applicationOffersStateShim) ConsumingApplicationNames() []string {
+	return consumingApplicationNames(s.Model)
+}
+
+// consumingApplicationNames returns local applications that consume a
+// relation from a non-consumer-proxy remote application.
+func consumingApplicationNames(model description.Model) []string {
+	apps := model.Applications()
+	if len(apps) == 0 {
+		return nil
+	}
+
+	remoteApps := model.RemoteApplications()
+	if len(remoteApps) == 0 {
+		return nil
+	}
+
+	remoteOffers := make(map[string]struct{}, len(remoteApps))
+	for _, remoteApp := range remoteApps {
+		if !remoteApp.IsConsumerProxy() {
+			remoteOffers[remoteApp.Name()] = struct{}{}
+		}
+	}
+	if len(remoteOffers) == 0 {
+		return nil
+	}
+
+	localApplications := make(map[string]struct{}, len(apps))
+	for _, app := range apps {
+		localApplications[app.Name()] = struct{}{}
+	}
+
+	consuming := make(map[string]struct{}, len(apps))
+	for _, relation := range model.Relations() {
+		var consumesOffer bool
+		var localApps []string
+
+		// A cross-model relation normally has exactly one local endpoint,
+		// but accumulate every match rather than assuming it, so a
+		// malformed relation doesn't silently drop one.
+		for _, endpoint := range relation.Endpoints() {
+			name := endpoint.ApplicationName()
+			if _, ok := remoteOffers[name]; ok {
+				consumesOffer = true
+			}
+			if _, ok := localApplications[name]; ok {
+				localApps = append(localApps, name)
+			}
+		}
+
+		if consumesOffer {
+			for _, localApp := range localApps {
+				consuming[localApp] = struct{}{}
+			}
+		}
+	}
+	if len(consuming) == 0 {
+		return nil
+	}
+
+	// Iterate apps, not the consuming map, for deterministic,
+	// source-ordered results.
+	result := make([]string, 0, len(consuming))
+	for _, app := range apps {
+		name := app.Name()
+		if _, ok := consuming[name]; ok {
+			result = append(result, name)
+		}
+	}
+	return result
 }
 
 func (s applicationOffersStateShim) OfferUUIDForApp(appName string) (string, error) {
