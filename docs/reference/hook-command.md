@@ -10,33 +10,13 @@ In Juju, a **hook command** is a Bash script located in `/var/lib/juju/tools/uni
 
 In the Juju ecosystem, in [Ops](https://ops.readthedocs.io/en/latest/), hook commands are accessed through Ops constructs, specifically, those constructs designed to be used in the definition of the event handlers associated with the Ops events that translate Juju {ref}`hooks <hook>`. For example, when your charm calls `ops.Unit.is_leader`, in the background this calls `~/hooks/unit-name/leader-get`; its output is wrapped and returned as a Python `True/False` value.
 
-In Juju, you can use hook commands for troubleshooting.
+(selecting-a-relation-in-a-unit-context)=
+## Selecting a relation in a unit context
 
-````{dropdown} Example: Use relation-get to change relation data
-
-```text
-# Get the relation ID
-
-$ juju show-unit synapse/0
-
-...
-  - relation-id: 7
-    endpoint: synapse-peers
-    related-endpoint: synapse-peers
-   application-data:
-      secret-id: secret://1234
-    local-unit:
-      in-scope: true
-
-
-# Check the output:
-$ juju exec --unit synapse/0 "relation-get -r 7 --app secret-id synapse/0"
-secret://1234
-
-# Change the data:
-juju exec --unit synapse/0 "relation-set -r 7 --app secret-id=something-else"
-
-# Check the output again to verify the change.
+```{ibnote}
+See also: {ref}`Juju CLI | Inspect relation members <inspect-relation-members>`, {ref}`Juju CLI | Check relation communication <check-relation-communication>`
 ```
 
-````
+A tool that takes `-r` defaults to the current {ref}`relation hook <relation-hooks>`. Outside that hook, select a relation known to the unit by its numeric ID or `endpoint:number`. The number selects the instance within that context. Use {ref}`relation-ids <hook-command-relation-ids>` for the endpoint's IDs and {ref}`relation-list <hook-command-relation-list>` for the selected instance's members.
+
+For troubleshooting, inspect from the receiving unit before changing settings. An operator's unit-info view and the unit's own membership list answer different questions.

@@ -67,7 +67,7 @@ The `--format` option allows you to specify how the status report is formatted.
 - `--format=tabular` (default):
 Displays information about all aspects of the model in a human-centric manner.
 Omits some information by default.
-Use the `--relations` and `--storage` options to include all available information.
+Use the `--relations` and `--storage` options to display the relations and storage tables.
 - `--format=line`, `--format=short`, `--format=oneline `:
 Reports information from units. Includes their IP address, open ports and the status of the workload and agent.
 - `--format=summary`:
@@ -75,3 +75,8 @@ Reports aggregated information about the model. Includes a description of subnet
 the counts of applications, units, and machines by status code.
 - `--format=json`, `--format=yaml`:
 Provides information in a `JSON` or `YAML` format for programmatic use.
+
+The relations table has no relation ID column. Application selectors can
+match more than one pair. In JSON and YAML, look under each application for
+endpoint lists, not a top-level relations table. For offer connections in
+the offering model, use `juju offers`.
