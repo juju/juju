@@ -228,37 +228,6 @@ func (b *baseDeployer) controllerCharmPackage() string {
 	return b.defaultCharmPackage
 }
 
-// validateControllerCharmPath rejects an explicit non-local Charmhub
-// reference that names the other topology's controller charm package,
-// whose charm manages the other platform's runtime paths and cannot run
-// here, so a misdirected bootstrap fails actionably rather than in the
-// charm itself.
-func validateControllerCharmPath(path string, isK8s bool) error {
-	wrongPackage, correctPackage := bootstrap.ControllerCharmNameK8s, bootstrap.ControllerCharmName
-	topology := "Kubernetes"
-	if isK8s {
-		wrongPackage, correctPackage = bootstrap.ControllerCharmName, bootstrap.ControllerCharmNameK8s
-		topology = "machine"
-	}
-
-	if path == "" || corecharm.IsLocalCharmPath(path) {
-		return nil
-	}
-	curl, err := charm.ParseURL(path)
-	if err != nil {
-		return errors.Errorf(
-			"controller charm path %q is not a valid charm reference: %w", path, err,
-		).Add(coreerrors.NotValid)
-	}
-	if curl.Name != wrongPackage {
-		return nil
-	}
-	return errors.Errorf(
-		"%q is the %s controller charm package; use %q or omit --controller-charm-path",
-		curl.Name, topology, correctPackage,
-	).Add(coreerrors.NotValid)
-}
-
 // ControllerCharmArch returns the architecture used for deploying the
 // controller charm.
 func (b *baseDeployer) ControllerCharmArch() string {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/juju/juju/caas"
 	corebase "github.com/juju/juju/core/base"
+	corecharm "github.com/juju/juju/core/charm"
 	"github.com/juju/juju/core/constraints"
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/status"
@@ -17,6 +18,7 @@ import (
 	domainapplication "github.com/juju/juju/domain/application"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
 	applicationservice "github.com/juju/juju/domain/application/service"
+	"github.com/juju/juju/domain/deployment/charm"
 	"github.com/juju/juju/environs/bootstrap"
 	"github.com/juju/juju/internal/errors"
 )
@@ -70,7 +72,8 @@ func NewK8sDeployer(config K8sDeployerConfig) (*K8sDeployer, error) {
 	// juju-controller-k8s package; a misdirected bootstrap naming the
 	// machine package fails actionably here rather than in the charm
 	// itself.
-	if err := validateControllerCharmPath(config.ControllerCharmPath, true); err != nil {
+	err := validateK8sControllerCharmPath(config.ControllerCharmPath)
+	if err != nil {
 		return nil, errors.Capture(err)
 	}
 
@@ -81,6 +84,28 @@ func NewK8sDeployer(config K8sDeployerConfig) (*K8sDeployer, error) {
 		unitPassword:       config.UnitPassword,
 		controllerFQDN:     config.ControllerFQDN,
 	}, nil
+}
+
+// validateK8sControllerCharmPath rejects an explicit non-local Charmhub
+// reference that names the machine controller charm package, whose charm
+// manages the machine runtime paths and cannot run here, so a misdirected
+// bootstrap fails actionably rather than in the charm itself.
+func validateK8sControllerCharmPath(path string) error {
+	if path == "" || corecharm.IsLocalCharmPath(path) {
+		return nil
+	}
+	curl, err := charm.ParseURL(path)
+	if err != nil {
+		return errors.Errorf("controller charm path %q is not a valid charm reference: %w", path, err).
+			Add(coreerrors.NotValid)
+	}
+	if curl.Name != bootstrap.ControllerCharmName {
+		return nil
+	}
+	return errors.Errorf(
+		"%q is the machine controller charm package; use %q or omit --controller-charm-path",
+		curl.Name, bootstrap.ControllerCharmNameK8s,
+	).Add(coreerrors.NotValid)
 }
 
 // ControllerCharmBase returns the base used for deploying the controller

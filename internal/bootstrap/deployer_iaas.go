@@ -8,11 +8,13 @@ import (
 
 	"github.com/juju/juju/agent"
 	corebase "github.com/juju/juju/core/base"
+	corecharm "github.com/juju/juju/core/charm"
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/status"
 	domainapplication "github.com/juju/juju/domain/application"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
 	applicationservice "github.com/juju/juju/domain/application/service"
+	"github.com/juju/juju/domain/deployment/charm"
 	"github.com/juju/juju/environs/bootstrap"
 	"github.com/juju/juju/internal/errors"
 )
@@ -55,10 +57,10 @@ func NewIAASDeployer(config IAASDeployerConfig) (*IAASDeployer, error) {
 	if err := config.Validate(); err != nil {
 		return nil, errors.Capture(err)
 	}
-	// Machine controllers resolve their charm from the juju-controller
-	// package; a misdirected bootstrap naming the Kubernetes package
-	// fails actionably here rather than in the charm itself.
-	if err := validateControllerCharmPath(config.ControllerCharmPath, false); err != nil {
+	// Machine controllers resolve their charm from the juju-controller package;
+	// a misdirected bootstrap naming the Kubernetes package fails  here rather
+	// than in the charm itself.
+	if err := validateMachineControllerCharmPath(config.ControllerCharmPath); err != nil {
 		return nil, errors.Capture(err)
 	}
 	return &IAASDeployer{
@@ -66,6 +68,29 @@ func NewIAASDeployer(config IAASDeployerConfig) (*IAASDeployer, error) {
 		applicationService: config.ApplicationService,
 		hostBaseFn:         config.HostBaseFn,
 	}, nil
+}
+
+// validateMachineControllerCharmPath rejects an explicit non-local Charmhub
+// reference that names the Kubernetes controller charm package, whose charm
+// manages the Kubernetes runtime paths and cannot run here, so a misdirected
+// bootstrap fails actionably rather than in the charm itself.
+func validateMachineControllerCharmPath(path string) error {
+	if path == "" || corecharm.IsLocalCharmPath(path) {
+		return nil
+	}
+	curl, err := charm.ParseURL(path)
+	if err != nil {
+		return errors.Errorf(
+			"controller charm path %q is not a valid charm reference: %w", path, err,
+		).Add(coreerrors.NotValid)
+	}
+	if curl.Name != bootstrap.ControllerCharmNameK8s {
+		return nil
+	}
+	return errors.Errorf(
+		"%q is the Kubernetes controller charm package; use %q or omit --controller-charm-path",
+		curl.Name, bootstrap.ControllerCharmName,
+	).Add(coreerrors.NotValid)
 }
 
 // ControllerCharmBase returns the base used for deploying the controller
