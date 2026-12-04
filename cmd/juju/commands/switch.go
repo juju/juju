@@ -43,37 +43,46 @@ var usageSummary = `
 Selects or identifies the current controller and model.`[1:]
 
 var usageDetails = `
-When used without an argument, the command shows the current controller
-and its active model.
+Without an argument, show the selected controller and its remembered
+model, or just the controller if it has no remembered model. An
+environment override can change which controller the command reports.
 
-When a single argument without a colon is provided, Juju first looks for a
-controller by that name and switches to it and, if it's not found, it tries
-to switch to a model within the current controller.
+A bare name selects a registered controller first; if none matches, the
+CLI looks for a model on the current controller. A bare model name uses
+the signed-in account as its qualifier. Use ` + "`controller:qualifier/model`" + `
+to select an unambiguous target. ` + "`controller:`" + ` selects the controller
+and keeps its remembered model if it has one; ` + "`:model`" + ` selects a model on the
+current controller.
 
-` + "`mycontroller:`" + ` switches to the default model in ` + "`mycontroller`" + `,
-` + "`:mymodel`" + ` switches to mymodel in the current controller and
-` + "`mycontroller:mymodel`" + ` switches to ` + "`mymodel`" + ` on ` + "`mycontroller`" + `.
+The command refuses to switch while ` + "`JUJU_MODEL`" + ` or ` + "`JUJU_CONTROLLER`" + `
+overrides the target. If switching across controllers fails, check the
+current selection before proceeding.
 
-The special arguments - (hyphen) instead of a model or a controller allows to return 
-to previous model or controller. It can be used as main argument or as flag argument.
+Further reading:
 
-The `[1:] + "`juju models`" + ` command can be used to determine the active model
-(of any controller). An asterisk denotes it.
+- https://canonical.com/juju/docs/juju-cli/latest/reference/model/
 `
 
 const usageExamples = `
+Identify the current selection:
+
     juju switch
-    juju switch mymodel
-    juju switch mycontroller
-    juju switch mycontroller:mymodel
-    juju switch mycontroller:
-    juju switch :mymodel
-    juju switch -m mymodel
-	juju switch -m mycontroller:mymodel
-	juju switch -c mycontroller
-    juju switch - # switch to previous controller:model
-    juju switch -m - # switch to previous controller on its current model
-    juju switch -c - # switch to previous model on the current controller
+
+Select a model by its full name:
+
+    juju switch production:alice/payments
+
+Return to the previous controller or model, depending on what last changed:
+
+    juju switch -
+
+Return to the previous model on this controller:
+
+    juju switch -m -
+
+Return to the previous controller at its current model:
+
+    juju switch -c -
 `
 
 func (c *switchCommand) Info() *cmd.Info {

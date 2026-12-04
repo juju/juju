@@ -15,47 +15,46 @@ juju destroy-model [options] [<controller name>:]<model name>
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
 | `--destroy-storage` | false | Destroy all storage instances in the model |
-| `--force` | false | Force destroy model ignoring any errors |
+| `--force` | false | Request forced removal of the model |
 | `--no-prompt` | false | Do not ask for confirmation |
-| `--no-wait` | false | Rush through model destruction without waiting for each individual step to complete |
+| `--no-wait` | false | Accepted with --force; does not skip polling for model removal |
 | `--release-storage` | false | Release all storage instances from the model, and management of the controller, without destroying them |
-| `-t`, `--timeout` | -1s | Timeout for each step of force model destruction |
+| `-t`, `--timeout` | -1s | Accepted with --force; not used by the controller for model destruction |
 
 ## Examples
 
-    juju destroy-model --no-prompt mymodel
-    juju destroy-model --no-prompt mymodel --destroy-storage
-    juju destroy-model --no-prompt mymodel --release-storage
-    juju destroy-model --no-prompt mymodel --force
-    juju destroy-model --no-prompt mymodel --force --no-wait
+Destroy a workload model with no persistent storage:
+
+    juju destroy-model production:alice/payments
+
+Destroy a workload model and retain its persistent storage backing:
+
+    juju destroy-model production:alice/payments --release-storage
+
+Destroy a workload model and request destruction of its persistent storage:
+
+    juju destroy-model production:alice/payments --destroy-storage
 
 
 ## Details
 
-Destroys the specified model. This will result in the non-recoverable
-removal of all the units operating in the model and any resources stored
-there. Due to the irreversible nature of the command, it will prompt for
-confirmation (unless overridden with the `--no-prompt` option) before taking any
-action.
+Specify the workload model to destroy. To remove the controller model,
+use `juju destroy-controller`. The CLI prompts for the model name
+unless you pass `--no-prompt`.
 
-If there is persistent storage in any of the models managed by the
-controller, then you must choose to either destroy or release the
-storage, using `--destroy-storage` or `--release-storage` respectively.
+If the target model has persistent storage, choose `--release-storage`
+to retain the backing or `--destroy-storage` to request its destruction.
+The two options are mutually exclusive. Force does not make that choice.
 
-Sometimes, the destruction of the model may fail as Juju encounters errors
-and failures that need to be dealt with before a model can be destroyed.
-However, at times, there is a need to destroy a model ignoring
-all operational errors. In these rare cases, use the `--force` option but note
-that `--force` will also remove all units of the application, its subordinates
-and, potentially, machines without given them the opportunity to shutdown cleanly.
+Use graceful destruction unless ordinary cleanup cannot proceed.
+Forced removal can proceed before the normal removal preconditions are met.
 
-Model destruction is a multi-step process. Under normal circumstances, Juju will not
-proceed to the next step until the current step has finished.
-However, when using `--force`, users can also specify `--no-wait` to progress through steps
-without delay waiting for each step to complete.
+After the controller accepts the request, the CLI polls for removal.
+It still polls with `--no-wait`. Do not rely on `--timeout`
+to limit the operation: the controller does not use this flag for
+model destruction. If the command is interrupted or reports a status
+lookup problem without confirming removal, check the controller.
 
-WARNING: Passing `--force` with `--timeout` will continue the final destruction without
-consideration or respect for clean shutdown or resource cleanup. If timeout
-elapses with `--force`, you may have resources left behind that will require
-manual cleanup. If `--force --timeout 0` is passed, the model is brutally
-removed with haste. It is recommended to use graceful destroy (without `--force` or `--no-wait`).
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/model/

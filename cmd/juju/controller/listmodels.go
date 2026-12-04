@@ -81,9 +81,9 @@ func (c *modelsCommand) Info() *cmd.Info {
 // SetFlags implements Command.SetFlags.
 func (c *modelsCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.ControllerCommandBase.SetFlags(f)
-	f.StringVar(&c.user, "user", "", "The user to list models for (administrative users only)")
-	f.BoolVar(&c.all, "all", false, "Lists all models, regardless of user accessibility (administrative users only)")
-	f.BoolVar(&c.listUUID, "uuid", false, "Display UUID for models")
+	f.StringVar(&c.user, "user", "", "List models with a direct grant for this user (controller superuser required for another user)")
+	f.BoolVar(&c.all, "all", false, "List all models on the controller (controller superuser only)")
+	f.BoolVar(&c.listUUID, "uuid", false, "Include model UUIDs in the table")
 	f.BoolVar(&c.exactTime, "exact-time", false, "Use full timestamps")
 	c.out.AddFlags(f, "tabular", map[string]cmd.Formatter{
 		"yaml":    cmd.FormatYaml,
@@ -452,13 +452,30 @@ func (c *modelsCommand) tabularSummaries(writer io.Writer, modelSet ModelSummary
 }
 
 var listModelsDoc = `
-The models listed here are either models you have created yourself, or
-models which have been shared with you. Default values for user and
-controller are, respectively, the current user and the current controller.
-The active model is denoted by an asterisk.
+By default, list models on the selected controller for which your signed-in
+account has a direct grant. Use ` + "`--user`" + ` to select an account, or
+` + "`--all`" + ` to list all models without per-user access and connection details.
+
+The table marks the current model with an asterisk if it appears in the
+results. YAML and JSON always include model UUIDs. The CLI skips entries
+it cannot read and replaces the local model list for this controller with
+the results. Check any diagnostics if a model you expect is missing.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/model/
 `
 
 const listModelsExamples = `
+List models with a direct grant for your account:
+
     juju models
+
+List models with a direct grant for another account as a controller superuser:
+
     juju models --user bob
+
+List all models on the current controller as a controller superuser:
+
+    juju models --all
 `
