@@ -25,11 +25,5 @@ Add space `beta` with subnet `172.31.0.0/20`:
 
 
 ## Details
-Give the new space a name and, optionally, the CIDRs of existing subnets in
-the machine model. On MAAS, this creates a Juju space local to the model.
-Define spaces and their subnets in MAAS, then run `juju reload-spaces`
-to have Juju discover them.
-
-Further reading:
-
-- https://canonical.com/juju/docs/juju-cli/latest/reference/space/
+Adds a new space with the given name and associates the given
+(optional) list of existing subnet CIDRs with it.

@@ -41,12 +41,8 @@ type MoveCommand struct {
 }
 
 const moveCommandDoc = `
-Give an existing destination space and the CIDRs of the subnets to move.
-Use CIDRs that each identify one existing subnet in the model. If the
-command reports an error getting subnet tags, check for missing or
-shared CIDRs in the model's cloud network inventory.
-
-The default output lists the subnets that actually moved.
+Give the name of an existing destination space and the CIDRs of the subnets
+to move. The command does not replace the destination's existing membership.
 
 Further reading:
 
@@ -54,7 +50,7 @@ Further reading:
 `
 
 const moveCommandExamples = `
-Move two existing subnets into the ` + "`db-space`" + ` space:
+Move subnets by CIDR into an existing space:
 
 	juju move-to-space db-space 172.31.1.0/28 172.31.16.0/20
 `

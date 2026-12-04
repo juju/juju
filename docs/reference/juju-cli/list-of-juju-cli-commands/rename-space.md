@@ -25,8 +25,7 @@ Rename a space from `db` to `fe`:
 
 
 ## Details
-Give the current name and the new name as positional arguments. The
-`--rename` option is accepted but does not set the new name.
+Renames an existing space from `old-name` to `new-name`.
 
 Further reading:
 

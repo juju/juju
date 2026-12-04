@@ -33,14 +33,7 @@ type RemoveCommand struct {
 }
 
 const removeCommandDoc = `
-Give the name of an existing space. Select a current model on the target
-controller before running the command, even when using ` + "`--model`" + `.
-If an error reports a model constraint when you target a different model,
-the message can name the current model. Check the target before you change
-its constraints.
-
-With ` + "`--force`" + `, the command previews dependencies and asks for
-confirmation. ` + "`--yes`" + ` skips both the preview and the prompt.
+Removes an existing Juju network space with the given name.
 
 A space whose name matches the controller's ` + "`juju-mgmt-space`" + ` setting
 cannot be removed, even with ` + "`--force`" + `.
@@ -55,7 +48,7 @@ Remove a space by name:
 
 	juju remove-space db-space
 
-Force removal of ` + "`db-space`" + ` and skip the confirmation prompt:
+Remove a space by name with force, without need for confirmation:
 
 	juju remove-space db-space --force -y
 `
