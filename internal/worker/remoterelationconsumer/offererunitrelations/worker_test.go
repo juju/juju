@@ -5,6 +5,7 @@ package offererunitrelations
 
 import (
 	context "context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -260,6 +261,54 @@ func (s *offererUnitRelationsWorker) TestChangeEventWithoutSuspendedState(c *tc.
 		Suspended: nil,
 	})
 
+	workertest.CleanKill(c, w)
+}
+
+func (s *offererUnitRelationsWorker) TestApplicationSettingsPresence(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	ch := make(chan params.RemoteRelationChangeEvent)
+	s.client.EXPECT().WatchRelationChanges(gomock.Any(),
+		s.consumerRelationUUID.String(), macaroon.Slice{s.macaroon}).
+		Return(watchertest.NewMockWatcher(ch), nil)
+	w := s.newWorker(c, s.newConfig(c))
+	defer workertest.DirtyKill(c, w)
+
+	for _, test := range []struct {
+		input    params.RemoteRelationChangeEvent
+		expected map[string]string
+	}{
+		{
+			input: params.RemoteRelationChangeEvent{
+				ChangedUnits: []params.RemoteRelationUnitChange{{UnitId: 0}},
+			},
+			expected: nil,
+		},
+		{
+			input:    params.RemoteRelationChangeEvent{ApplicationSettings: map[string]any{}},
+			expected: map[string]string{},
+		},
+		{
+			input:    params.RemoteRelationChangeEvent{ApplicationSettings: map[string]any{"key": "value"}},
+			expected: map[string]string{"key": "value"},
+		},
+	} {
+		data, err := json.Marshal(test.input)
+		c.Assert(err, tc.ErrorIsNil)
+		var decoded params.RemoteRelationChangeEvent
+		err = json.Unmarshal(data, &decoded)
+		c.Assert(err, tc.ErrorIsNil)
+		select {
+		case ch <- decoded:
+		case <-c.Context().Done():
+			c.Fatalf("timed out sending change")
+		}
+		select {
+		case change := <-s.changes:
+			c.Check(change.ApplicationSettings, tc.DeepEquals, test.expected)
+		case <-c.Context().Done():
+			c.Fatalf("timed out receiving change")
+		}
+	}
 	workertest.CleanKill(c, w)
 }
 

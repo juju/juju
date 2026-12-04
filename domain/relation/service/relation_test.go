@@ -1076,6 +1076,29 @@ func (s *relationServiceSuite) TestSetRelationRemoteApplicationAndUnitSettings(c
 	c.Assert(err, tc.ErrorIsNil)
 }
 
+func (s *relationServiceSuite) TestRemoteApplicationSettingsPresence(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	applicationUUID := tc.Must(c, coreapplication.NewUUID)
+	relationUUID := corerelationtesting.GenRelationUUID(c)
+	for _, test := range []struct {
+		input    map[string]string
+		expected map[string]string
+	}{
+		{input: nil, expected: nil},
+		{input: map[string]string{}, expected: map[string]string{}},
+		{input: map[string]string{"key": ""}, expected: map[string]string{}},
+	} {
+		s.state.EXPECT().SetRelationRemoteApplicationAndUnitSettings(
+			gomock.Any(), applicationUUID.String(), relationUUID.String(),
+			test.expected, map[string]map[string]string{},
+		).Return(nil)
+		err := s.service.SetRelationRemoteApplicationAndUnitSettings(
+			c.Context(), applicationUUID, relationUUID, test.input, nil,
+		)
+		c.Assert(err, tc.ErrorIsNil)
+	}
+}
+
 func (s *relationServiceSuite) TestSetRelationRemoteApplicationAndUnitSettingsInvalidApplicationUUID(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 

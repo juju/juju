@@ -2499,10 +2499,6 @@ func (st *State) replaceApplicationSettings(
 	endpointUUID string,
 	settings map[string]string,
 ) error {
-	if len(settings) == 0 {
-		return nil
-	}
-
 	id := entityUUID{UUID: endpointUUID}
 	deleteStmt, err := st.Prepare(`
 DELETE FROM relation_application_setting
@@ -2524,6 +2520,9 @@ ON CONFLICT (relation_endpoint_uuid, key) DO UPDATE SET value = excluded.value
 	err = tx.Query(ctx, deleteStmt, id).Run()
 	if err != nil {
 		return errors.Capture(err)
+	}
+	if len(settings) == 0 {
+		return nil
 	}
 
 	set := transform.MapToSlice(settings, func(k, v string) []relationApplicationSetting {
@@ -4053,7 +4052,7 @@ func (st *State) setRelationApplicationSettings(
 	applicationID string,
 	settings map[string]string,
 ) error {
-	if len(settings) == 0 {
+	if settings == nil {
 		return nil
 	}
 
