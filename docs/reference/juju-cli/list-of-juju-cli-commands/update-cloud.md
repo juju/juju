@@ -20,30 +20,22 @@ juju update-cloud [options] <cloud name>
 
 ## Examples
 
-Replace the controller definition from a file:
-
-    juju update-cloud --controller mycontroller mymaas -f ./maas.yaml
-
-Replace the controller definition from this client's copy:
-
-    juju update-cloud --controller mycontroller mymaas
-
-Write the definition from a file to this client:
-
-    juju update-cloud --client mymaas -f ./maas.yaml
+    juju update-cloud mymaas -f path/to/maas.yaml
+    juju update-cloud mymaas -f path/to/maas.yaml --controller mycontroller
+    juju update-cloud mymaas --controller mycontroller
+    juju update-cloud mymaas --client --controller mycontroller -f path/to/maas.yaml
+    juju update-cloud mymaas --client -f path/to/maas.yaml
 
 
 ## Details
 
-Pass `--file` to use a complete cloud definition from a YAML
-file. Use `--client` to write it to the client or
-`--controller <controller>` to replace the controller definition.
-If you target the controller without a file, Juju uses the client's
-existing definition.
+Replace a cloud definition on this client and/or on a controller.
 
-With both targets and a file, the client change can succeed even if the
-controller rejects its replacement.
+To replace the definition from a file, pass the cloud name and a complete
+YAML definition with `-f`.
 
-Further reading:
+Use the `--controller` option to update a cloud on a controller.
+Without a file, the controller update uses the definition from this client.
 
-- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
+Use the `--client` option to update the cloud definition on this client.
+This option requires a file.

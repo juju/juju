@@ -18,7 +18,7 @@ juju revoke-cloud [options] <user name> <permission> <cloud name> ...
 
 ## Examples
 
-Withdraw joe's direct cloud grant on fluffy:
+Remove the direct cloud grant from user `joe` for cloud `fluffy`:
 
     juju revoke-cloud joe add-model fluffy
 
@@ -29,11 +29,8 @@ Revoke `admin` access from user `sam` for clouds `fluffy` and `rainy`:
 
 
 ## Details
-Revoking `admin` access, from a user who has that permission, leaves that
-user with a direct `add-model` grant. Revoking `add-model` access also
-revokes `admin` access, removing the user's direct grant. When multiple
-clouds are given, each cloud is updated independently; a failure on one
-cloud does not roll back changes on the others.
+When multiple clouds are given, each cloud is updated independently; a
+failure on one cloud does not roll back changes on the others.
 
 Valid access levels are:
     admin

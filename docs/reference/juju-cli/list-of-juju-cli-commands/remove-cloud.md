@@ -29,8 +29,7 @@ juju remove-cloud [options] <cloud name>
 
 Use `--controller <controller>` to remove a definition from a
 named controller or `--client` to remove a personal definition
-from this client. Removing a client definition leaves any public or
-built-in definition of the same name available.
+from this client.
 
 Further reading:
 

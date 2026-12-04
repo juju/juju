@@ -39,16 +39,13 @@ type showCloudCommand struct {
 var showCloudDoc = `
 The output includes the cloud type, authentication types, regions and endpoints.
 For a client definition, the ` + "`defined`" + ` field shows its source.
-Use ` + "`--include-config`" + ` to add available option names, types and
-descriptions from the provider schema, not stored configuration values.
 
-Use ` + "`--controller <controller>`" + ` for a controller definition or
-` + "`--client`" + ` for the client definition. With neither flag, the command
-queries the client and the current controller, if one is selected.
+If ` + "`--include-config`" + ` is used, the output includes available option names,
+types and descriptions from the provider schema, not stored configuration values.
 
-Further reading:
+Use the ` + "`--controller`" + ` option to show a cloud from a controller.
 
-- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
+Use the ` + "`--client`" + ` option to show a cloud known on this client.
 `
 
 const showCloudExamples = `

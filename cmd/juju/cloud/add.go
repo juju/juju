@@ -45,21 +45,21 @@ var usageAddCloudSummary = `
 Add a cloud definition to Juju.`[1:]
 
 var usageAddCloudDetails = `
-Add a machine cloud definition interactively or supply a YAML file as
-the second argument or with ` + "`--file`" + `. The name selects the matching
-entry in the file; you can omit the name with ` + "`--file`" + ` if the file
-contains one definition.
+When invoked without arguments, ` + "`add-cloud`" + ` begins an interactive session
+for entering a machine cloud definition. A controller-only invocation can also
+reuse a definition already on this client by name.
+
+A cloud definition can be provided in a YAML file as a positional argument or
+with ` + "`--file`" + ` (` + "`-f`" + `). The name selects the matching entry.
+With ` + "`--file`" + `, you can omit the name if the file contains one definition.
 
 Use ` + "`--client`" + ` to add a definition on this client or
 ` + "`--controller <controller>`" + ` to register one on a controller. You can
-combine the flags to request both operations. With neither flag, the
-interactive command prompts when a destination needs to be selected.
-Specify the target explicitly when running non-interactively.
+combine the flags to request both operations. With neither flag, the command
+prompts when a destination needs to be selected. Specify the target explicitly
+when the command's input is piped.
 
-A controller-only invocation can reuse a definition already on this
-client, by name. To replace a local definition, use ` + "`update-cloud`" + `.
-
-The YAML file is a mapping of cloud names to definitions. For example:
+A cloud definition file has the following YAML format:
 
     clouds:                           # mandatory
       mycloud:                        # <cloud name> argument
@@ -69,17 +69,12 @@ The YAML file is a mapping of cloud names to definitions. For example:
           london:
             endpoint: https://london.mycloud.com:35574/v3.0/
 
-For cloud files, region endpoint fields left unset inherit their values
-from the cloud-level fields.
-
-When adding to a controller, specify ` + "`--credential`" + ` to select a
-local credential to upload. Juju can also select a credential from the
-local store. If no credential is selected or the upload fails after
-adding the cloud, add the credential separately.
+When a cloud added to a controller requires a credential, Juju attempts to
+upload one from the client. Use ` + "`--credential`" + ` to select it explicitly.
+If Juju cannot select or upload the credential, use ` + "`add-credential`" + `
+to add it separately.
 
 ` + "`--force`" + ` bypasses the controller's cloud compatibility check.
-Check the controller's cloud list after adding: a duplicate name or
-an incompatible type can be reported without failing the command.
 
 Further reading:
 
@@ -88,17 +83,12 @@ Further reading:
 `
 
 const usageAddCloudExamples = `
-Enter a definition interactively on this client:
-
-    juju add-cloud --client
-
-Add a definition from a file on this client:
-
-    juju add-cloud --client mycloud ./mycloud.yaml
-
-Register a local definition on an existing controller and select a credential to upload:
-
+    juju add-cloud
+    juju add-cloud --force
+    juju add-cloud mycloud ~/mycloud.yaml
+    juju add-cloud --controller mycontroller mycloud
     juju add-cloud --controller mycontroller mycloud --credential mycred
+    juju add-cloud --client mycloud ~/mycloud.yaml
 `
 
 // AddCloudAPI - Implemented by cloudapi.Client.

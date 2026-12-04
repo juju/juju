@@ -22,13 +22,6 @@ var validCloudAccessLevels = `
 Valid access levels are:
     `[1:] + strings.Join(filterAccessLevels(permission.AllAccessLevels, permission.ValidateCloudAccess), "\n    ")
 
-const cloudAccessFurtherReading = `
-
-Further reading:
-
-- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
-`
-
 var usageGrantCloudSummary = `
 Grants access level to a Juju user for a cloud.`[1:]
 
@@ -36,7 +29,12 @@ var usageGrantCloudDetails = `
 When multiple clouds are given, each cloud is updated independently; a
 failure on one cloud does not roll back changes on the others.
 
-`[1:] + validCloudAccessLevels + cloudAccessFurtherReading
+`[1:] + validCloudAccessLevels + `
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
+`
 
 const usageGrantCloudExamples = `
 Grant user ` + "`joe`" + ` ` + "`add-model`" + ` access to cloud ` + "`fluffy`" + `:
@@ -47,17 +45,19 @@ Grant user ` + "`joe`" + ` ` + "`add-model`" + ` access to cloud ` + "`fluffy`" 
 var usageRevokeCloudSummary = `
 Revokes access from a Juju user for a cloud.`[1:]
 
-var usageRevokeCloudDetails = (`
-Revoking ` + "`admin`" + ` access, from a user who has that permission, leaves that
-user with a direct ` + "`add-model`" + ` grant. Revoking ` + "`add-model`" + ` access also
-revokes ` + "`admin`" + ` access, removing the user's direct grant. When multiple
-clouds are given, each cloud is updated independently; a failure on one
-cloud does not roll back changes on the others.
+var usageRevokeCloudDetails = `
+When multiple clouds are given, each cloud is updated independently; a
+failure on one cloud does not roll back changes on the others.
 
-`)[1:] + validCloudAccessLevels + cloudAccessFurtherReading
+`[1:] + validCloudAccessLevels + `
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
+`
 
 const usageRevokeCloudExamples = `
-Withdraw joe's direct cloud grant on fluffy:
+Remove the direct cloud grant from user ` + "`joe`" + ` for cloud ` + "`fluffy`" + `:
 
     juju revoke-cloud joe add-model fluffy
 

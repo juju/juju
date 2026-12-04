@@ -33,11 +33,6 @@ juju regions [options] <cloud>
 
 List regions for a given cloud.
 
-Use `--controller <controller>` to read the named controller's
-definition or `--client` to read the client definition. With
-neither flag, the command queries the client and the current controller,
-if one is selected.
+Use `--controller` option to list regions from the cloud from a controller.
 
-Further reading:
-
-- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
+Use `--client` option to list regions known locally on this client.

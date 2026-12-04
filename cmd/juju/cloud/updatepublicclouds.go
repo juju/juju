@@ -39,15 +39,14 @@ type updatePublicCloudsCommand struct {
 }
 
 var updatePublicCloudsDoc = `
-Use ` + "`--client`" + ` to refresh the client public-cloud catalogue, or
-` + "`--controller <controller>`" + ` to refresh matching definitions
-already on a controller. Check individual update failures in the output
-before relying on the controller's definitions.
-Run this command periodically to pick up changes such as new regions or endpoints.
+If any new information for public clouds (such as regions and connection
+endpoints) are available this command will update Juju accordingly. It is
+suggested to run this command periodically.
 
-Further reading:
+Use ` + "`--controller`" + ` to update public cloud(s) on a controller. The command
+will only update the clouds that a controller knows about.
 
-- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
+Use ` + "`--client`" + ` to update a definition of public cloud(s) on this client.
 `
 
 const updatePublicCloudsExamples = `

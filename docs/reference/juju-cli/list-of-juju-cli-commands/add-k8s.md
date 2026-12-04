@@ -58,10 +58,6 @@ The config file can contain definitions for different Kubernetes clusters,
 use `--cluster-name` to pick which one to use.
 It's also possible to select a context by name using `--context-name`.
 
-Use a kubeconfig context that can grant full cluster permissions. Juju sets up a
-cluster role with those permissions, a service account, a cluster role binding
-and a token secret, even for a client-only import.
-
 Juju queries the cluster to detect its hosting cloud, region and
 recommended storage defaults. Use `--cloud` to specify a host
 cloud, or `--region <cloud>/<region>` to specify the host cloud
@@ -77,7 +73,3 @@ automatic detection of the host cloud and region.
 
 Specify a destination with `--client`, `--controller`, or both
 when piping kubeconfig on stdin.
-
-Further reading:
-
-- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
