@@ -31,7 +31,7 @@ func (s *permBaseSuite) TestAPIConstruction(c *tc.C) {
 		Services{},
 		s.authorizer,
 		nil,
-		s.controllerUUID, s.modelUUID, "", "",
+		s.controllerUUID, s.modelUUID, "",
 		nil, nil, nil, nil, nil,
 		clock.WallClock,
 	)
@@ -47,7 +47,7 @@ func (s *permBaseSuite) TestAPIServiceConstruction(c *tc.C) {
 		Services{},
 		s.authorizer,
 		nil,
-		s.controllerUUID, s.modelUUID, "", "",
+		s.controllerUUID, s.modelUUID, "",
 		nil, nil, nil, nil, nil,
 		clock.WallClock,
 	)

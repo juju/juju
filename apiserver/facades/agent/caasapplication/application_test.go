@@ -17,7 +17,6 @@ import (
 	"github.com/juju/juju/apiserver/facades/agent/caasapplication"
 	apiservertesting "github.com/juju/juju/apiserver/testing"
 	"github.com/juju/juju/controller"
-	coreapplication "github.com/juju/juju/core/application"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/semversion"
 	"github.com/juju/juju/domain/application"
@@ -184,9 +183,7 @@ func (s *CAASApplicationSuite) TestUnitIntroduction(c *tc.C) {
 func (s *CAASApplicationSuite) TestControllerUnitIntroductionCreatesControllerIdentity(c *tc.C) {
 	defer s.setupMocks(c, "application-controller").Finish()
 
-	applicationUUID := tc.Must0(c, coreapplication.NewUUID)
-	s.applicationService.EXPECT().GetApplicationUUIDByName(gomock.Any(), "controller").Return(applicationUUID, nil)
-	s.applicationService.EXPECT().IsControllerApplication(gomock.Any(), applicationUUID).Return(true, nil)
+	s.applicationService.EXPECT().IsControllerApplication(gomock.Any(), "controller").Return(true, nil)
 	s.agentPasswordService.EXPECT().ValidateControllerNodeNonce(gomock.Any(), "2", "nonce").Return(true, nil)
 	controllerCfg := controller.Config{
 		controller.CACertKey: coretesting.CACert,
@@ -242,9 +239,7 @@ func (s *CAASApplicationSuite) TestControllerUnitIntroductionCreatesControllerId
 func (s *CAASApplicationSuite) TestControllerUnitIntroductionInvalidNonce(c *tc.C) {
 	defer s.setupMocks(c, "application-controller").Finish()
 
-	applicationUUID := tc.Must0(c, coreapplication.NewUUID)
-	s.applicationService.EXPECT().GetApplicationUUIDByName(gomock.Any(), "controller").Return(applicationUUID, nil)
-	s.applicationService.EXPECT().IsControllerApplication(gomock.Any(), applicationUUID).Return(true, nil)
+	s.applicationService.EXPECT().IsControllerApplication(gomock.Any(), "controller").Return(true, nil)
 	s.agentPasswordService.EXPECT().ValidateControllerNodeNonce(gomock.Any(), "2", "bad-nonce").Return(false, nil)
 
 	result, err := s.facade.UnitIntroduction(c.Context(), params.CAASUnitIntroductionArgs{
@@ -269,9 +264,7 @@ func (s *CAASApplicationSuite) TestControllerUnitIntroductionOutsideControllerMo
 func (s *CAASApplicationSuite) TestControllerUnitIntroductionForUnmarkedApplicationDenied(c *tc.C) {
 	defer s.setupMocks(c, "application-controller").Finish()
 
-	applicationUUID := tc.Must0(c, coreapplication.NewUUID)
-	s.applicationService.EXPECT().GetApplicationUUIDByName(gomock.Any(), "controller").Return(applicationUUID, nil)
-	s.applicationService.EXPECT().IsControllerApplication(gomock.Any(), applicationUUID).Return(false, nil)
+	s.applicationService.EXPECT().IsControllerApplication(gomock.Any(), "controller").Return(false, nil)
 
 	_, err := s.facade.UnitIntroduction(c.Context(), params.CAASUnitIntroductionArgs{
 		PodName: "controller-2",

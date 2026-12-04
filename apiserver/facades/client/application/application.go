@@ -93,7 +93,6 @@ type APIBase struct {
 	controllerUUID            string
 	modelUUID                 model.UUID
 	modelType                 model.ModelType
-	modelName                 string
 	modelConfigService        ModelConfigService
 	machineService            MachineService
 	applicationService        ApplicationService
@@ -191,7 +190,6 @@ func newFacadeBase(stdCtx context.Context, ctx facade.ModelContext) (*APIBase, e
 		ctx.ControllerUUID(),
 		modelInfo.UUID,
 		modelInfo.Type,
-		modelInfo.Name,
 		leadershipReader,
 		repoDeploy,
 		deployApplicationLocalRepo{
@@ -216,7 +214,6 @@ func NewAPIBase(
 	controllerUUID string,
 	modelUUID model.UUID,
 	modelType model.ModelType,
-	modelName string,
 	leadershipReader Leadership,
 	repoDeploy DeployFromRepository,
 	deployApplicationLocalRepo DeployApplicationLocalRepo,
@@ -239,7 +236,6 @@ func NewAPIBase(
 		controllerUUID:             controllerUUID,
 		modelUUID:                  modelUUID,
 		modelType:                  modelType,
-		modelName:                  modelName,
 		leadershipReader:           leadershipReader,
 		deployApplicationLocalRepo: deployApplicationLocalRepo,
 		caasBroker:                 caasBroker,
@@ -458,6 +454,22 @@ func (api *APIBase) deployApplication(
 	}
 	if curl.Revision < 0 {
 		return errors.Errorf("charm url must include revision")
+	}
+
+	// The controller charm publishes as the juju-controller and
+	// juju-controller-k8s Charmhub packages; neither may be deployed
+	// manually, whatever the revision, including by pinned reference
+	// through a bundle. A locally uploaded controller charm build
+	// carries no package identity, but the local URL name is derived
+	// from the charm metadata name, so that identity is checked on the
+	// URL here rather than on the resolved charm.
+	isControllerPackage := charm.CharmHub.Matches(curl.Schema) &&
+		(curl.Name == bootstrap.ControllerCharmName ||
+			curl.Name == bootstrap.ControllerCharmNameK8s)
+	isLocalControllerBuild := charm.Local.Matches(curl.Schema) &&
+		curl.Name == bootstrap.ControllerApplicationName
+	if isControllerPackage || isLocalControllerBuild {
+		return errors.NotSupportedf("manual deploy of the controller charm")
 	}
 
 	// This check is done early so that errors deeper in the call-stack do not
@@ -1126,29 +1138,17 @@ func (api *APIBase) DestroyApplication(ctx context.Context, args params.DestroyA
 			return nil, err
 		}
 
-		// The controller application lives in the controller model and
-		// cannot be destroyed through the API. The name pair narrows the
-		// check to the plausible candidates: bootstrap creates the model
-		// and the application together, and creation fails if the name
-		// already exists in a model. The durable controller-application
-		// marker arbitrates, so an unmarked application named
-		// "controller" in a model named "controller" remains
-		// destroyable, and applications named "controller" in other
-		// models never reach this check.
-		if tag.Id() == bootstrap.ControllerApplicationName && api.modelName == bootstrap.ControllerModelName {
-			appUUID, err := api.applicationService.GetApplicationUUIDByName(ctx, tag.Id())
+		// The controller application cannot be destroyed through the API.
+		// The service narrows the check to the application named
+		// "controller" and arbitrates with the durable
+		// controller-application marker.
+		if isController, err := api.applicationService.IsControllerApplication(ctx, tag.Id()); err != nil {
 			if errors.Is(err, applicationerrors.ApplicationNotFound) {
 				return nil, errors.NotFoundf("application %q", tag.Id())
-			} else if err != nil {
-				return nil, errors.Annotatef(err, "getting application UUID %q", tag.Id())
 			}
-			isController, err := api.applicationService.IsControllerApplication(ctx, appUUID)
-			if err != nil {
-				return nil, errors.Annotatef(err, "checking controller application %q", tag.Id())
-			}
-			if isController {
-				return nil, errors.NotSupportedf("removing the controller application")
-			}
+			return nil, errors.Annotatef(err, "checking controller application %q", tag.Id())
+		} else if isController {
+			return nil, errors.NotSupportedf("removing the controller application")
 		}
 
 		units, err := api.applicationService.GetUnitNamesAndUUIDsForApplication(ctx, tag.Id())

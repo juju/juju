@@ -60,6 +60,7 @@ func (s *applicationSuite) expectApplicationStorageClassification(
 	for i, unit := range units {
 		unitUUIDs[i] = unit.UUID
 	}
+	s.applicationService.EXPECT().IsControllerApplication(gomock.Any(), "foo").Return(false, nil)
 	s.applicationService.EXPECT().GetUnitNamesAndUUIDsForApplication(gomock.Any(), "foo").Return(units, nil)
 	s.storageService.EXPECT().ClassifyStorageForUnitRemoval(gomock.Any(), unitUUIDs, destroyStorage).Return(classification, err)
 }
@@ -523,6 +524,7 @@ func (s *applicationSuite) TestDestroyApplicationNoUnits(c *tc.C) {
 
 	s.setupAPI(c)
 
+	s.applicationService.EXPECT().IsControllerApplication(gomock.Any(), "foo").Return(false, nil)
 	s.applicationService.EXPECT().GetUnitNamesAndUUIDsForApplication(gomock.Any(), "foo").Return(
 		nil, nil,
 	)
