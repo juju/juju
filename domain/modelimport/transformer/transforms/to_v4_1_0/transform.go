@@ -23,8 +23,6 @@ type Deltas interface {
 	ApplicationAgent(ctx context.Context, src []v4_0_17.ApplicationAgent, model *v4_0_17.ModelExport) ([]v4_1_0.ApplicationAgent, error)
 	// ApplicationPlatform: struct shape changed in 4.1.0.
 	ApplicationPlatform(ctx context.Context, src []v4_0_17.ApplicationPlatform, model *v4_0_17.ModelExport) ([]v4_1_0.ApplicationPlatform, error)
-	// ApplicationScale: struct shape changed in 4.1.0.
-	ApplicationScale(ctx context.Context, src []v4_0_17.ApplicationScale, model *v4_0_17.ModelExport) ([]v4_1_0.ApplicationScale, error)
 	// CharmConfig: struct shape changed in 4.1.0.
 	CharmConfig(ctx context.Context, src []v4_0_17.CharmConfig, model *v4_0_17.ModelExport) ([]v4_1_0.CharmConfig, error)
 	// CharmContainerMount: struct shape changed in 4.1.0.
@@ -65,6 +63,8 @@ type Deltas interface {
 	UnitResource(ctx context.Context, src []v4_0_17.UnitResource, model *v4_0_17.ModelExport) ([]v4_1_0.UnitResource, error)
 	// UnitStateRelation: struct shape changed in 4.1.0.
 	UnitStateRelation(ctx context.Context, src []v4_0_17.UnitStateRelation, model *v4_0_17.ModelExport) ([]v4_1_0.UnitStateRelation, error)
+	// ApplicationScale: struct shape changed in 4.1.0.
+	ApplicationScale(ctx context.Context, src []v4_0_17.ApplicationScale, model *v4_0_17.ModelExport) ([]v4_1_0.ApplicationScale, error)
 	// MachineReprovision: new table in 4.1.0; derive from *v4_0_17.ModelExport.
 	MachineReprovision(ctx context.Context, src *v4_0_17.ModelExport) ([]v4_1_0.MachineReprovision, error)
 	// MachineVirtualSshHostKey: new table in 4.1.0; derive from *v4_0_17.ModelExport.
