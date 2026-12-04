@@ -4,6 +4,8 @@
 package operation_test
 
 import (
+	"context"
+	"strings"
 	"testing"
 
 	"github.com/canonical/gomock/gomock"
@@ -254,6 +256,87 @@ func (s *StateOpsSuite) TestStates(c *tc.C) {
 		c.Logf("test %d: %s", i, t.description)
 		s.runTest(c, t)
 	}
+}
+
+func (s *StateOpsSuite) TestLeaderAcknowledgementPersistence(c *tc.C) {
+	type testCase struct {
+		name         string
+		saved        string
+		acknowledged bool
+	}
+	tests := []testCase{
+		{
+			name:  "legacy non-leader",
+			saved: "leader: false\nop: continue\nopstep: pending\n",
+		}, {
+			name:         "legacy leader without an election hook",
+			saved:        "leader: true\nop: continue\nopstep: pending\n",
+			acknowledged: true,
+		}, {
+			name: "legacy leader with another hook",
+			saved: "leader: true\nop: run-hook\nopstep: pending\n" +
+				"hook:\n  kind: config-changed\n",
+			acknowledged: true,
+		}, {
+			name: "legacy leader with an election hook preserved during upgrade",
+			saved: "leader: true\nop: upgrade\nopstep: pending\n" +
+				"charm: ch:quantal/application-name-123\n" +
+				"hook:\n  kind: leader-elected\nhook-step: pending\n",
+		}, {
+			name: "explicit acknowledgement",
+			saved: "leader: true\nop: continue\nopstep: pending\n" +
+				"leader-ack: true\n",
+			acknowledged: true,
+		}, {
+			name: "explicitly unacknowledged election without a recorded hook",
+			saved: "leader: true\nop: continue\nopstep: pending\n" +
+				"leader-ack: false\n",
+		},
+	}
+	for _, step := range []operation.Step{
+		operation.Queued, operation.Pending, operation.Done,
+	} {
+		tests = append(tests, testCase{
+			name: "legacy leader with an election hook " + string(step),
+			saved: "leader: true\nop: run-hook\nopstep: " + string(step) +
+				"\nhook:\n  kind: leader-elected\n",
+		})
+	}
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+	for _, test := range tests {
+		c.Logf("%s", test.name)
+		saved := test.saved
+		rw := mocks.NewMockUnitStateReadWriter(ctrl)
+		rw.EXPECT().State(gomock.Any()).DoAndReturn(func(context.Context) (params.UnitStateResult, error) {
+			return params.UnitStateResult{UniterState: saved}, nil
+		}).Times(2)
+		rw.EXPECT().SetState(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, arg params.SetUnitStateArg) error {
+			saved = *arg.UniterState
+			return nil
+		})
+		ops := operation.NewStateOps(rw)
+		state, err := ops.Read(c.Context())
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(state.LeaderAcknowledged, tc.Equals, test.acknowledged)
+		c.Assert(ops.Write(c.Context(), state), tc.ErrorIsNil)
+		c.Check(strings.Contains(saved, "leader-ack:"), tc.IsTrue)
+		restored, err := ops.Read(c.Context())
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(restored, tc.DeepEquals, state)
+	}
+}
+
+func (s *StateOpsSuite) TestReadInvalidLeaderAcknowledgement(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+	rw := mocks.NewMockUnitStateReadWriter(ctrl)
+	rw.EXPECT().State(gomock.Any()).Return(params.UnitStateResult{
+		UniterState: "leader-ack: invalid\n",
+	}, nil)
+	state, err := operation.NewStateOps(rw).Read(c.Context())
+	c.Check(state, tc.IsNil)
+	c.Assert(err, tc.ErrorMatches, "(?s).*cannot unmarshal.*into bool")
 }
 
 func (s *StateOpsSuite) runTest(c *tc.C, t stateTest) {
