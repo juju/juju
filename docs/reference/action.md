@@ -62,7 +62,7 @@ A user can name a unit directly or ask Juju to select the application's leader. 
 
 The controller does not apply the model's change block to action requests. It applies the block when {ref}`queuing shell commands <queuing-shell-commands>`.
 
-The controller returns the {ref}`operation ID <operation>` if it creates the operation, and a {ref}`task ID <task>` for each task it creates. If a target fails, other targets can still have tasks. A task ID confirms that Juju queued the task; it does not confirm that the unit accepted its parameters or ran the action.
+The controller returns the {ref}`operation ID <operation>` if it creates the operation, and a {ref}`task ID <task>` for each task it creates. If a target fails, other targets can still have tasks. A task ID confirms that Juju queued the task; it does not confirm that the unit accepted its parameters or ran the action. Use these IDs to {ref}`track the run <tracking-action-runs>`.
 
 **Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`.
 
@@ -80,3 +80,19 @@ The execution environment includes the {ref}`generic hook environment variables 
 - `JUJU_ACTION_NAME`: The name of the action.
 - `JUJU_ACTION_UUID`: The task ID. Despite the variable name, IDs for newly queued tasks are numeric.
 - `JUJU_ACTION_TAG`: The full task tag.
+
+(debugging-actions)=
+### Debugging actions
+
+```{ibnote}
+See also: {ref}`Juju CLI | Debug an action <debug-an-action>`
+```
+
+An active debug session on the target unit intercepts a matching action when it reaches handler execution. Attaching a session neither queues the action nor bypasses parameter validation. In a manual debug session, the handler does not run until the user starts it.
+
+(tracking-action-runs)=
+## Tracking action runs
+
+To find a recorded action request without its ID, {ref}`list operations by action name <listing-operations>`. With the operation ID, {ref}`inspect the operation <inspecting-operations>` to see the request's state and find its task IDs.
+
+Use a task ID to {ref}`watch its progress messages <watching-task-progress>` or {ref}`inspect the task <inspecting-tasks>` for its state, diagnostics and stored output. A {ref}`cancellation request <cancelling-tasks>` cannot stop an existing task in this release. Save any output you need before the {ref}`operation and task records are removed <retaining-operation-and-task-results>`.

@@ -95,6 +95,15 @@ A task lookup by exact ID returns the task's state, any diagnostic message, the 
 
 **Who can do this:** A user with at least {ref}`model read access <user-access-model-read>`.
 
+(watching-task-progress)=
+## Watching task progress
+
+```{ibnote}
+See also: {ref}`Juju CLI | Show details about a task <show-details-about-a-task>`
+```
+
+A client can watch progress messages by task ID. The watch returns messages already recorded for that task and reports new ones as they arrive. It does not report task status or return stored output; use a {ref}`task lookup <inspecting-tasks>` for those. Watching an unknown task fails.
+
 (retaining-operation-and-task-results)=
 ## Retaining operation and task results
 
@@ -102,7 +111,9 @@ Juju prunes operations and their tasks according to the model's retention settin
 
 A positive {ref}`max-action-results-size <model-config-max-action-results-size>` triggers pruning when the estimated result size exceeds the setting. Juju selects the oldest completed operations first. Unfinished operations sort last but can still be selected. Zero disables size-based pruning.
 
-Keep a copy of any output you need to retain. Once Juju prunes the operation and its tasks, their IDs no longer retrieve them.
+Deleting a target unit or machine also removes its task records and makes their output unavailable. The operation remains if it still has tasks on other targets. If the deletion removes its last task, Juju removes the operation too.
+
+Keep a copy of any output you need to retain. Once Juju removes a record, its ID no longer retrieves it.
 
 (cancelling-tasks)=
 ## Cancelling tasks

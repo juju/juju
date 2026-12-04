@@ -108,6 +108,8 @@ To read a task's status and any stored output, pass the task ID returned by `juj
 juju show-task 22
 ```
 
+To {ref}`follow progress messages <watching-task-progress>` for a pending or running task, add `--watch`. Leave it off to check once.
+
 ```{ibnote}
 See more: {ref}`command-juju-show-task`
 ```
@@ -166,13 +168,20 @@ To retrieve output for an individual target, use its task ID to {ref}`read the t
 See more: {ref}`command-juju-show-operation`
 ```
 
+(debug-an-action)=
 ## Debug an action
+
+```{ibnote}
+See also: {ref}`debugging-actions`
+```
 
 To attach a debug session for an action defined by the charm, give `debug-hooks` the unit name and the action name. This attaches the session; it does not queue the action. For unit `git/0` and its `add-repo` action:
 
 ```text
 juju debug-hooks git/0 add-repo
 ```
+
+Keep the session open and {ref}`queue the action <run-an-action>` on the same unit from a separate terminal. In the debug window, run the handler with the command shown in the session. Exit that window when you finish to let Juju continue processing events for the unit.
 
 ```{ibnote}
 See more: {ref}`command-juju-debug-code`, {ref}`command-juju-debug-hooks`
