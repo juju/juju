@@ -254,9 +254,7 @@ Examples:
 :alt: Two states, Archive pending and Archive available. Juju stores the archive after an application selects the pending revision, making the archive available.
 ```
 
-Juju can record a Charmhub revision's metadata before fetching its archive. When an application selects a revision with a pending archive, Juju fetches it in the background. The revision is ready to use after Juju stores the archive.
-
-An API client can call `Charms.AddCharm` with the charm and a {ref}`base <machine-base>`. Juju records the revision's metadata and returns the resolved origin without creating an application. The request requires {ref}`model write access <user-access-model-write>` or {ref}`controller superuser access <user-access-controller-superuser>`.
+Juju can record a Charmhub revision's metadata before any application selects it. When an application selects a revision whose archive is still pending, Juju fetches and stores the archive in the background, then marks it available.
 
 (deploying-a-charm)=
 ## Deploying a charm
