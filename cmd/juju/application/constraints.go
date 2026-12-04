@@ -44,18 +44,15 @@ Sets machine constraints for an application.`[1:]
 // setConstraintsDoc is multi-line since we need to use ` to denote
 // commands for ease in markdown.
 var usageSetConstraintsDetails = `
-Sets constraints for an application, which are used for all new machines
-provisioned for that application. They can be viewed with `[1:] + "`juju constraints`" + `.
-By default, the model is the current model.
-Application constraints are combined with model constraints, set with ` +
-	"`juju set-model-constraints`" + `, for commands (such as ` + "`juju deploy`" + `) that
-provision machines for applications. Where model and application constraints
-overlap, the application constraints take precedence.
-Constraints for a specific model can be viewed with ` + "`juju model-constraints`" + `.
-This command requires the application to have at least one unit. To apply
-constraints to
-the first unit, set them at the model level or pass them as an argument
-when deploying.
+Replaces the saved application constraints with the complete set you supply.
+Include constraints you want to keep. Use ` + "`juju constraints`" + ` to inspect
+the saved set.
+
+Use ` + "`juju model-constraints`" + ` to inspect the separate model constraints.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/application/
 `
 
 const usageSetConstraintsExamples = `

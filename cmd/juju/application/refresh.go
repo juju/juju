@@ -234,17 +234,16 @@ Pin a resource to a specific Charmhub revision:
 
 Note: If multiple resources are needed, repeat the option.
 
-Storage directives may be added or updated at upgrade time by specifying
-the ` + "`--storage`" + ` option, with the same format as specified in ` + "`juju deploy`" + `.
-If new required storage is added by the new charm revision, then you must
-specify directives or the defaults will be applied.
+Storage directives use the same format as in ` + "`juju deploy`" + `. Juju can change
+stored directives when it applies a refresh; it does not resize existing
+volumes. Kubernetes does not support changes to the charm's storage definitions.
+A refresh that exits as up to date can leave requested storage and bindings
+unchanged.
 
     juju refresh foo --storage cache=ssd,10G
 
-Charm settings may be added or updated at upgrade time by specifying the
-` + "`--config`" + ` option, pointing to a ` + "`YAML`" + `-encoded application config file.
-
-    juju refresh foo --config config.yaml
+To change an application's configuration or trust, use ` + "`juju config`" + ` or
+` + "`juju trust`" + ` separately. Refresh does not apply the config and trust inputs.
 
 If the new version of a charm does not explicitly support the application's base, the
 upgrade is disallowed unless the --force-base option is used. This option should be
@@ -266,10 +265,6 @@ regardless of potential havoc, so long as the following conditions hold:
 
 The new charm may add new relations and configuration settings.
 
-The new charm may also need to be granted access to trusted credentials.
-Use ` + "`--trust`" + ` to grant such access.
-Or use ` + "`--trust=false`" + ` to revoke such access.
-
 ` + "`--switch`" + ` and ` + "`--path`" + ` are mutually exclusive.
 
 ` + "`--path`" + ` and ` + "`--revision`" + ` are mutually exclusive. The revision of the updated charm
@@ -281,21 +276,19 @@ Use of the ` + "`--force-units`" + ` option is not generally recommended; units 
 while in an error state will not have ` + "`upgrade-charm`" + ` hooks executed, and may
 cause unexpected behavior.
 
-### Behavior on machines vs. Kubernetes
+When a refresh applies a change, Juju records it for the application. Use
+` + "`juju status`" + ` to check the units separately; the refresh result does not
+report that all units have finished upgrading.
 
-On machines, charm upgrades happen at the same time on all units of an application.
-However, on Kubernetes, because Juju deploys applications as ` + "`StatefulSets`" + `
-with rolling updates, charm upgrades happen sequentially, unit by unit.
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/application/
 `
 
 const refreshExamples = `
 To refresh the storage constraints for application ` + "`foo`" + `:
 
 	juju refresh foo --storage cache=ssd,10G
-
-To refresh the application config from a file for application ` + "`foo`" + `:
-
-	juju refresh foo --config config.yaml
 
 To refresh the resources for application ` + "`foo`" + ` using a local file:
 
@@ -341,9 +334,9 @@ func (c *refreshCommand) SetFlags(f *gnuflag.FlagSet) {
 	f.IntVar(&c.Revision, "revision", -1, "Explicit revision of current charm. This will implicitly change the resource revision to the one released with the specified charm revision. To override that use --resource")
 	f.Var(stringMap{mapping: &c.Resources}, "resource", "Resource to be uploaded to the controller")
 	f.Var(storageFlag{stores: &c.Storage, bundleStores: nil}, "storage", "Charm storage directives")
-	f.Var(&c.ConfigOptions, "config", "Either a path to yaml-formatted application config file or a key=value pair ")
+	f.Var(&c.ConfigOptions, "config", "Not applied by refresh; use juju config")
 	f.StringVar(&c.BindToSpaces, "bind", "", "Configure application endpoint bindings to spaces")
-	f.Var(newOptBoolValue(&c.Trust), "trust", "Allows charm to run hooks that require access credentials")
+	f.Var(newOptBoolValue(&c.Trust), "trust", "Not applied by refresh; use juju trust")
 }
 
 type optBoolValue struct {

@@ -11,31 +11,52 @@ myst:
 See also: {ref}`application`
 ```
 
-This document shows how to manage applications with Juju.
-
 (deploy-an-application)=
 ## Deploy an application
 
-To deploy an application, find and deploy a charm / bundle that delivers it.
+```{ibnote}
+See also: {ref}`deploying-an-application`
+```
+
+Choose a {ref}`charm or bundle <deploy-a-charm>` and select the target model. To preview a Charmhub charm or a bundle, add `--dry-run`:
+
+```text
+juju deploy mysql --dry-run
+```
+
+The Charmhub charm preview does not run all create-time checks. For a local charm file or an already uploaded local charm, **do not use `--dry-run` as a safety check**: the CLI ignores it and attempts to deploy.
+
+To deploy the `mysql` charm as an application called `database`:
+
+```text
+juju deploy mysql database
+```
+
+If Juju reports a local resource upload error after deploying from Charmhub, inspect the application by name before retrying, even if the command also says it was deployed. If it already exists, upload the file to that application with {ref}`juju attach-resource <command-juju-attach-resource>` instead of deploying again.
+
+To reuse a machine, check its ID with `juju status` and pass it to `--to`; Kubernetes models do not accept `--to`. For a bundle, use `--map-machines` instead. To reuse storage during a machine-model deploy, {ref}`check the charm's storage name and attachment prerequisites <attach-existing-storage-to-a-unit>` before running deploy. The charm preview does not check whether the storage can be reused.
 
 ```{ibnote}
-See more: {ref}`deploy-a-charm`
+See more: {ref}`command-juju-deploy`
 ```
 
 (view-details-about-an-application)=
 ## View details about an application
 
-To view more information about a deployed application, run the `show-application` command followed by the application name or alias:
-
-```text
-juju show-application <application name or alias >
-
+```{ibnote}
+See also: {ref}`viewing-applications`
 ```
 
-By specifying various flags you can also specify a model, or an output format or file.
+Use `juju status` to see which applications exist and how their workloads are progressing. To inspect the settings of an application whose name you know, run:
+
+```text
+juju show-application database
+```
+
+Use `--format json` for JSON output. If the application is not found, check the name and model in `juju status`.
 
 ```{ibnote}
-See more: {ref}`command-juju-deploy`
+See more: {ref}`command-juju-show-application`, {ref}`command-juju-status`
 ```
 
 
@@ -57,27 +78,27 @@ juju deploy ubuntu --base ubuntu@20.04
 (trust-an-application-with-a-credential)=
 ## Trust an application with a credential
 
-Some applications may require access to the backing cloud in order to fulfil their purpose (e.g., storage-related tasks). In such cases, the remote credential associated with the current model would need to be shared with the application. When the Juju administrator allows this to occur the application is said to be *trusted*.
-
-An application can be trusted during deployment or after deployment.
-
-**Trust an application during deployment.** To trust an application during deployment, run the `deploy` command with the `--trust` flag. E.g., below we trust
-
-```text
-juju deploy --trust ...
+```{ibnote}
+See also: {ref}`trusting-an-application`
 ```
+
+Grant trust when the charm needs to use the model's cloud credential or needs additional permissions in a Kubernetes cluster. To grant trust at deployment, add `--trust` to the deploy command.
 
 ```{ibnote}
 See more: {ref}`command-juju-deploy`
 ```
 
-**Trust an application after deployment.** To trust an application after deployment, use the `trust` command:
+On a machine model, grant trust to an existing application with `juju trust <application>`. On Kubernetes, confirm the cluster scope explicitly:
 
 ```text
-juju trust <application>
+juju trust metallb --scope=cluster
 ```
 
-By specifying various flags, you can also use this command to remove trust from an application, or to give an application deployed on a Kubernetes model access to the full Kubernetes cluster, etc.
+To revoke trust on either model type:
+
+```text
+juju trust metallb --remove
+```
 
 ```{ibnote}
 See more: {ref}`command-juju-trust`
@@ -92,7 +113,7 @@ See {ref}`action`, {ref}`manage-actions`.
 ## Configure an application
 
 ```{ibnote}
-See also: {ref}`application-configuration`
+See also: {ref}`configuring-an-application`, {ref}`application-configuration`
 ```
 
 Most charms ship with a sensible default configuration out of the box. However, for some use cases, it may be desirable or necessary to override the default application configuration options.
@@ -179,7 +200,7 @@ See more: {ref}`command-juju-deploy`
 juju config mediawiki name='Juju Wiki'  skin=monoblock
 ```
 
-By exploring various options you can also use this command to pass the pairs from a YAML file or to reset the keys to their default values.
+Use `--reset` to restore one or more keys to their defaults. For a value stored in a file, use `key=@path`. Updating an existing application with `config --file` is not supported.
 
 ```{ibnote}
 See more: {ref}`command-juju-config`
@@ -195,7 +216,7 @@ See also: {ref}`scaling`
 (scale-an-application-vertically)=
 ### Scale an application vertically
 
-To scale an application vertically, set constraints for the resources that the application's units will be deployed on.
+For newly provisioned resources, change the application's constraints. This does not resize existing machines.
 
 ```{ibnote}
 See more: {ref}`manage-constraints-for-an-application`
@@ -204,10 +225,20 @@ See more: {ref}`manage-constraints-for-an-application`
 (scale-an-application-horizontally)=
 ### Scale an application horizontally
 
-To scale an application horizontally, control the number of units.
+```{ibnote}
+See also: {ref}`scaling-an-application`
+```
+
+To set the desired unit count on a Kubernetes model, pass the target count to `scale-application`. For example:
+
+```text
+juju scale-application database 3
+```
+
+Use `juju status database` to check the actual units. On machine models, {ref}`add or remove units <control-the-number-of-units>` instead.
 
 ```{ibnote}
-See more: {ref}`control-the-number-of-units`
+See more: {ref}`command-juju-scale-application`
 ```
 
 (make-an-application-highly-available)=
@@ -229,7 +260,7 @@ See more: [Charmhub > `<your charm of interest`](https://charmhub.io/)
 See more: {ref}`scale-an-application-horizontally`
 ```
 
-Every time a unit is added to an application, Juju will spread out that application's units, distributing them evenly as supported by the provider (e.g., across multiple availability zones) to best ensure high availability. So long as a cloud's availability zones don't all fail at once, and the charm and the charm's workload are well-written (changing leaders, coordinating across units, etc.), you can rest assured that cloud downtime will not affect your application.
+Check where the provider placed the units and whether the workload can tolerate losing a unit or an availability zone. Scaling out by itself does not establish high availability.
 
 (integrate-an-application-with-another-application)=
 ## Integrate an application with another application
@@ -238,92 +269,52 @@ Every time a unit is added to an application, Juju will spread out that applicat
 See more: {ref}`manage-relations`
 ```
 
+(manage-an-applications-public-availability-over-the-network)=
 ## Manage an application’s public availability over the network
 
-**Expose an application.** By default, once an application is deployed, it is _only_ reachable by other applications in the _same_ Juju model. However, if the particular deployment use case requires for the application to be reachable by Internet traffic (e.g. a web server, Wordpress installation etc.), Juju needs to tweak the backing cloud's firewall rules to allow Internet traffic to reach the application. This is done with the `juju expose` command.
-
-```{note}
-After running a `juju expose` command, any ports opened by the application's charmed operator  will become accessible by **any** public or private IP address.
+```{ibnote}
+See also: {ref}`exposing-an-application`
 ```
 
-Assuming the `wordpress` application has been deployed (and a relation has been made to the deployed database `mariadb`), the following command can be used to expose the application outside the Juju model:
-
-```text
-juju expose wordpress
-```
-
-When running `juju status`, its output will not only indicate whether an application is exposed or not, but also the public address that can be used to access each exposed application:
-
-```text
-App        Version  Status  Scale  Charm      Rev  Exposed  Message
-mariadb    10.1.36  active      1  mariadb      7  no
-wordpress           active      1  wordpress    5  yes      exposed
-
-Unit          Workload  Agent  Machine  Public address  Ports   Message
-mariadb/0*    active    idle   1        54.147.127.19           ready
-wordpress/0*  active    idle   0        54.224.246.234  80/tcp
-```
-
-The command also has flags that allow you to expose just specific endpoints of the application, or to make the application available to only specific CIDRs or spaces. For example:
+To expose ports opened for an endpoint on a machine model, give the endpoint and allowed sources. For example, to allow a private subnet to reach the ports for the `db-admin` endpoint:
 
 ```text
 juju expose percona-cluster --endpoints db-admin --to-cidrs 10.0.0.0/24
-
 ```
 
-To change the `expose` details, run the command again with the new desired specifications.
+Omit `--endpoints` for the default rule. If neither source option is given, that rule permits any source address the provider supports. Running `expose` again changes only the rules it names. On Kubernetes, the Service's opened ports are managed separately; these rules do not enforce source restrictions.
 
 ```{ibnote}
 See more: {ref}`command-juju-expose`
 ```
 
-**Inspect exposure.**
-
-To view details of how the application has been exposed, run the `show-application` command. Sample session:
+Inspect the saved rules before attempting to narrow access:
 
 ```text
-$ juju show-application percona-cluster
-percona-cluster:
-  ...
-  exposed: true
-  exposed-endpoints:
-    "":
-      expose-to-cidrs:
-      - 0.0.0.0/0
-      - ::/0
-    db-admin:
-      expose-to-cidrs:
-      - 192.168.0.0/24
-      - 192.168.1.0/24
-  ...
+juju show-application percona-cluster
 ```
 
-```{ibnote}
-See more: {ref}`command-juju-show-application`
+In `exposed-endpoints`, an empty key denotes the default rule. If that rule exists, deleting a named rule can leave the endpoint covered by the default. To clear all rules before re-adding only the ones you want, run:
+
+```text
+juju unexpose percona-cluster
 ```
 
-
-**Unexpose an application.** The `juju unexpose` command can be used to undo the firewall changes and once again only allow the application to be accessed by applications in the same Juju model:
-
-``` text
-juju unexpose wordpress
-```
-
-You can again choose to unexpose just certain endpoints of the application. For example, running `juju unexpose percona-cluster --endpoints db-admin` will block access to any port ranges opened for the `db-admin` endpoint but still allow access to ports opened for all other endpoints:
+If there is no default rule, remove just the `db-admin` rule with:
 
 ```text
 juju unexpose percona-cluster --endpoints db-admin
 ```
 
 ```{ibnote}
-See more: {ref}`command-juju-unexpose`
+See more: {ref}`command-juju-show-application`, {ref}`command-juju-unexpose`
 ```
 
 (manage-constraints-for-an-application)=
 ## Manage constraints for an application
 
 ```{ibnote}
-See also: {ref}`constraint`, {ref}`list-of-constraints`
+See also: {ref}`changing-application-constraints`, {ref}`constraint`, {ref}`list-of-constraints`
 ```
 
 **Set values.** You can set constraints for an application during deployment or later.
@@ -336,21 +327,15 @@ juju deploy mysql --constraints "mem=6G cores=2"
 
 ````{dropdown} More examples
 
-Assuming a LXD cloud, to deploy PostgreSQL with a specific amount of CPUs and memory, you can use a combination of the `instance-type` and `mem` constraints, as below -- `instance-type=c5.large` maps to 2 CPUs and 4 GiB, but `mem` overrides the latter, such that the result is a machine with 2 CPUs and *3.5* GiB of memory.
+On a LXD cloud, request a new container on a new machine with at least 5 GiB of memory and two CPU cores:
 
-``` text
-juju deploy postgresql --constraints "instance-type=c5.large mem=3.5G"
-```
-
-To deploy Zookeeper to a new LXD container (on a new machine) limited to 5 GiB of memory and 2 CPUs, execute:
-
-``` text
+```text
 juju deploy zookeeper --constraints "mem=5G cores=2" --to lxd
 ```
 
-To deploy two units of Redis across two AWS availability zones, run:
+On AWS, limit the eligible availability zones without promising one unit per zone:
 
-``` text
+```text
 juju deploy redis -n 2 --constraints zones=us-east-1a,us-east-1d
 ```
 
@@ -360,11 +345,7 @@ juju deploy redis -n 2 --constraints zones=us-east-1a,us-east-1d
 See more: {ref}`command-juju-deploy`
 ```
 
-<!--CLARIFY:
---base on its own does two things: (1) it determines the OS to be used on the provisioned machines; (2) it determines the charm revision to be deployed on the provisioned machines. In conjunction with `image-id`, though, it only does (2) -- part (1) is overridden by the (unknown) OS specified in the image chosen via `image-id`.
--->
-
-- To set constraints for an application after deployment, run the `set-constraints` command followed by the desired ("-enclosed list of) key-value pair(s), as below. This will affect any future units you may add to the application.
+- After deployment, use `set-constraints` to replace the application's saved set. Supply each constraint you still want. For example, to keep a CPU requirement but remove the application's memory override, pass only the CPU requirement:
 
 ``` text
 juju set-constraints mariadb cores=2
@@ -385,15 +366,6 @@ juju constraints mariadb
 See more: {ref}`command-juju-constraints`
 ```
 
-**Reset values.** To reset an application's constraint key to its default value, use the usual set procedure leaving the constraint value part empty. For example:
-
-```text
-juju set-constraints apache2 mem=
-```
-```{ibnote}
-See more: {ref}`command-juju-set-constraints`
-```
-
 (manage-storage-for-an-application)=
 ## Manage storage for an application
 
@@ -403,7 +375,12 @@ See also: {ref}`Storage requests <storage-requests>`
 
 To configure storage for an application, {ref}`find the storage names declared by its charm <find-a-charms-storage-names>`, then {ref}`request storage during deployment <request-storage-for-an-application>` or {ref}`supply storage directives during a charm refresh <refreshing-an-application-with-storage>`.
 
+(change-space-bindings-for-an-application)=
 ## Change space bindings for an application
+
+```{ibnote}
+See also: {ref}`changing-application-space-bindings`
+```
 
 You can set space bindings for an application during deployment or post-deployment. In both cases you can set either a default space for the entire application or a specific space for one or more individual application endpoints or both.
 
@@ -423,6 +400,8 @@ See more: {ref}`command-juju-deploy`
 juju bind <application> new-default endpoint-1=space-1
 ```
 
+Check the result in {ref}`the application's details <view-details-about-an-application>`. When the provider does not support spaces, `juju bind` can return without applying the requested bindings.
+
 ```{ibnote}
 See more: {ref}`command-juju-bind`
 ```
@@ -430,66 +409,54 @@ See more: {ref}`command-juju-bind`
 (upgrade-an-application)=
 ## Upgrade an application
 
-To upgrade an application, update its charm.
+```{ibnote}
+See also: {ref}`refreshing-an-application`
+```
+
+To upgrade an application, {ref}`choose a new charm revision <update-a-charm>`. If the refresh needs storage changes, check {ref}`the storage prerequisites <refreshing-an-application-with-storage>` before continuing. Use the configuration and trust tasks above to change those values separately.
 
 ```{ibnote}
-See more: {ref}`update-a-charm`
+See more: {ref}`command-juju-refresh`
 ```
 
 (remove-an-application)=
 ## Remove an application
 
 ```{ibnote}
-See also: {ref}`removing-things`
+See also: {ref}`removing-an-application`, {ref}`removing-things`
 ```
 
 Before confirming, {ref}`check storage ownership and backing <removing-a-unit-with-storage>`. Removing the application removes its units' attachments. `--destroy-storage` additionally requests destruction of storage those units own; machine-local data can also be lost when a machine is retired.
 
-To remove an application, run the `remove-application` command followed by the name of the application. For example:
+To list the named application's units and preview what happens to their attached storage without starting removal, run:
 
+```text
+juju remove-application kafka --dry-run
+```
+
+When you are ready to remove it, run:
 
 ```text
 juju remove-application kafka
 ```
 
-This will issue a warning with a list of all the pieces to be removed and a request to confirm removal; once you've confirmed, this will remove all of the application's units.
+If the model requires confirmation or the client cannot determine the confirmation setting, Juju prompts after a successful preview. Use `--no-prompt` to skip confirmation. The controller application cannot be removed with this command; retrying does not lift that restriction.
 
-All associated resources will also be removed, provided they are not hosting containers or another application's units.
+Application removal also removes its relations. Juju marks a subordinate unit for removal when it has no live container-scoped relation left to its principal's application.
 
-If the application has relations with another application, this relation will be terminated (which may adversely affect the other application). Removal of a subordinate relation will remove units of the subordinate application as well.
-
-Note: It is normal for application removal to take a while (you can inspect progress in the usual way with `juju status`). However, if it gets stuck in an error state, it will require manual intervention. In that case, please run `juju resolved --no-retry <unit>` for each one of the application's units (e.g., `juju resolved --no-retry kafka/0`).
-
+Use `juju status kafka` to monitor cleanup. Use force only when ordinary cleanup cannot proceed and you have accounted for any data or resources that may be left behind.
 
 ```{ibnote}
 See more: {ref}`command-juju-remove-application`
 ```
 
 
-`````{dropdown} Troubleshooting
+````{dropdown} Troubleshooting
 
-Behind the scenes, the application removal consists of multiple different stages. If something goes wrong, it can be useful to determine in which step it happened. The steps are the following:
-- The client tells the controller to remove the application.
-- The controller signals to the application (charm) that it is going to be
-  destroyed.
-- The charm breaks any relations to its application by calling the
-  `<endpoint>-relation-broken` and `<endpoint>-relation-departed` hooks.
-- The charm calls its `stop` hook which should:
-  - Stop the application.
-  - Remove any files/configuration created during the application lifecycle.
-  - Prepare any backup(s) of the application that are required for restore
-    purposes.
-- The application and all its units are then removed.
-- In the case that this leaves machines with no running applications, the machines are also removed.
-
-
-````{dropdown} Scenario: One or more units are stuck in error state
-
-If the status of one or more of the units being removed is error, Juju will not proceed until the error has been resolved or the remove applications command has been run again with the force flag.
+A successful removal request starts cleanup. If a failed hook is blocking removal, diagnose the reported unit error first. Resolving a hook error does not fix a provider cleanup failure.
 
 ```{ibnote}
 See more: {ref}`mark-unit-errors-as-resolved`
 ```
 
 ````
-`````

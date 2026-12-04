@@ -77,9 +77,9 @@ To deploy a charm / bundle from [Charmhub](https://charmhub.io/) / your local fi
 juju deploy <charm | charm bundle> | <path to the local charm or bundle>
 ```
 
-The command also allows you to add another argument to specify a custom name (alias) for your deployed application(s). You can also take advantage of the rich set of flags to specify a charm channel or revision, a resource and resource revision, a machine base, a machine constraint (e.g., availability zone), the number of application units you want (clusterised), a space binding, a placement directive (e.g., to deploy to a LXD container), a specific storage instance, a specific machine, etc., and even to trust the application with the current credential -- in case the application requires access to the backing cloud in order to fulfil its purpose (e.g., storage-related tasks).
+A second argument names the application when deploying a single charm. A bundle takes its application names from the bundle itself.
 
-If you are on a machine cloud and have manually pre-provisioned machines with the `juju add-machine` command, Juju will use those machines; if not, Juju will automatically spin up suitable infrastructure (machines or pods), using its own defaults or the  the base, constraints, etc., that you passed during deploy. Either way, once that's done, Juju will proceed to deploy the contents of the charm / bundle, and the result is applications that you can then manage in the usual Juju way -- configure, integrate, scale, upgrade, etc.
+On a machine model, select an existing machine or container explicitly with `--to` when deploying a single charm. For a bundle, use `--map-machines` to request reuse. Use {ref}`deploy-an-application` to choose placement, configuration and storage for the application.
 
 ```{ibnote}
 See more: {ref}`command-juju-deploy`, {ref}`manage-machines`, {ref}`manage-applications`
@@ -94,7 +94,7 @@ juju deploy mysql
 ````{dropdown} Example: Deploy a Charmhub bundle
 
 ```{tip}
-To get a summary of the deployment steps (without actually deploying), add the `--dry-run` flag. Note: This flag is only supported for bundles, not charms.
+Add `--dry-run` to list planned bundle changes without applying them. A single Charmhub charm also supports a preview, but a local charm ignores this flag and proceeds with a real deployment attempt.
 
 ```
 

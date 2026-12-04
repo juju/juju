@@ -3,7 +3,7 @@
 > See also: [unexpose](#command-juju-unexpose)
 
 ## Summary
-Makes an application publicly available over the network.
+Sets exposure rules for an application.
 
 ## Usage
 ```text
@@ -14,10 +14,10 @@ juju expose [options] <application name>
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
-| `--endpoints` |  | Expose only the ports that charms have opened for this comma-delimited list of endpoints |
+| `--endpoints` |  | Set rules for this comma-delimited list of endpoints |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
-| `--to-cidrs` |  | A comma-delimited list of CIDRs that should be able to access the application ports once exposed |
-| `--to-spaces` |  | A comma-delimited list of spaces that should be able to access the application ports once exposed |
+| `--to-cidrs` |  | Allow these comma-delimited CIDRs on machine clouds |
+| `--to-spaces` |  | Allow sources in these comma-delimited spaces on machine clouds |
 
 ## Examples
 
@@ -40,18 +40,17 @@ To expose an application to one or multiple CIDRs:
 
 ## Details
 
-Adjusts the firewall rules and any relevant security mechanisms of the
-cloud to allow public access to the application.
+On machine clouds, Juju applies exposure rules to ports opened by the charm.
+Without options, this sets a default rule with `0.0.0.0/0` and `::/0`.
+The provider determines whether IPv6 rules are applied. On Kubernetes, the
+Service's open ports are managed separately from these source restrictions.
 
-If no additional options are specified, the command will, by default, allow
-access from `0.0.0.0/0` to all ports opened by the application. For example, to
-expose all ports opened by apache2, you can run:
+To set the default rule for apache2:
 
     juju expose apache2
 
-The `--endpoints` option may be used to restrict the effect of this command to
-the list of ports opened for a comma-delimited list of endpoints. For instance,
-to only expose the ports opened by `apache2` for the `www` endpoint, you can run:
+Use `--endpoints` to set rules for a comma-delimited list of endpoints.
+For example, to set a rule for the `www` endpoint:
 
     juju expose apache2 --endpoints www
 
@@ -65,19 +64,20 @@ option may be used with a comma-delimited list of space names. For example:
 
     juju expose apache2 --to-spaces public
 
-All of the above options can be combined together. In addition, multiple `juju expose`
-invocations can be used to specify granular expose rules for different
-endpoints. For example, to allow access to all opened apache ports from
-`0.0.0.0/0` but restrict access to any port opened for the `logs` endpoint to
-CIDR `10.0.0.0/24` you can run:
+Combine the options to set different rules for different endpoints.
+For example, set the default rule and a CIDR rule for the `logs` endpoint:
 
     juju expose apache2
     juju expose apache2 --endpoints logs --to-cidrs 10.0.0.0/24
 
-Each `juju expose` invocation always overwrites any previous expose rule for
-the same endpoint name. For example, running the following commands instruct
-juju to only allow access to ports opened for the `logs` endpoint from CIDR
-`192.168.0.0/24`
+Each invocation replaces the rule for the same endpoint name. If the
+`apache2` application has a `logs` endpoint, the second successful command
+replaces its rule with one for `192.168.0.0/24` If another rule covers the
+same port, it may still allow access from other sources.
 
     juju expose apache2 --endpoints logs --to-cidrs 10.0.0.0/24
     juju expose apache2 --endpoints logs --to-cidrs 192.168.0.0/24
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/application/
