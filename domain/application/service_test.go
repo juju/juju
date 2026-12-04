@@ -427,7 +427,7 @@ func (s *serviceSuite) TestCAASUnitTerminatingUnitNumGreaterThanDesired(c *tc.C)
 	c.Assert(willRestart, tc.IsFalse)
 }
 
-func (s *serviceSuite) setupMocks(c *tc.C) *gomock.Controller {
+func (s *serviceSuite) setupMocks(c *tc.C, interleaving ...*refreshingApplicationState) *gomock.Controller {
 	ctrl := gomock.NewController(c)
 
 	s.caasProvider = NewMockCAASProvider(ctrl)
@@ -443,9 +443,14 @@ func (s *serviceSuite) setupMocks(c *tc.C) *gomock.Controller {
 		return internalstorage.NotImplementedProviderRegistry{}
 	})
 	poolProvider := applicationservicestorage.NewStoragePoolProvider(registryGetter, state)
+	var applicationState service.State = state
+	if len(interleaving) > 0 {
+		interleaving[0].State = state
+		applicationState = interleaving[0]
+	}
 
 	s.svc = service.NewProviderService(
-		state,
+		applicationState,
 		applicationservicestorage.NewService(state, poolProvider, loggertesting.WrapCheckLog(c)),
 		domaintesting.NoopLeaderEnsurer(),
 		nil,

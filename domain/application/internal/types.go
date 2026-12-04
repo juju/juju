@@ -11,6 +11,15 @@ import (
 	domainstorage "github.com/juju/juju/domain/storage"
 )
 
+// ApplicationCharmSnapshot identifies the application, charm and its unitless
+// metadata read together. CharmUUID can be used to condition a subsequent write
+// on the application still using that charm.
+type ApplicationCharmSnapshot struct {
+	ApplicationUUID string
+	CharmUUID       string
+	Unitless        bool
+}
+
 // UpsertK8sServiceArgs contains a complete Service address snapshot and UUIDs
 // allocated by the service layer for any new entities.
 type UpsertK8sServiceArgs struct {

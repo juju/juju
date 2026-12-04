@@ -283,7 +283,9 @@ func (s *ProviderService) SetApplicationConstraints(
 // AddIAASUnits adds the specified units to the IAAS application, returning an
 // error satisfying [applicationerrors.ApplicationNotFound] if the application
 // doesn't exist, or [applicationerrors.UnitlessApplicationCannotHaveUnits] if
-// it is unitless. If no units are provided, it will return nil.
+// it is unitless. If the charm changes after validation, it returns
+// [applicationerrors.ApplicationUnitChangeConflict]. If no units are provided,
+// it will return nil.
 func (s *ProviderService) AddIAASUnits(
 	ctx context.Context, appName string, units ...AddIAASUnitArg,
 ) ([]coreunit.Name, []coremachine.Name, error) {
@@ -298,13 +300,14 @@ func (s *ProviderService) AddIAASUnits(
 		return nil, nil, applicationerrors.ApplicationNameNotValid
 	}
 
-	appUUID, err := s.st.GetApplicationUUIDByName(ctx, appName)
+	snapshot, err := s.st.GetApplicationCharmSnapshotByAppName(ctx, appName)
 	if err != nil {
-		return nil, nil, errors.Errorf("getting application %q id: %w", appName, err)
+		return nil, nil, errors.Errorf("getting application charm snapshot: %w", err)
 	}
-	if err := s.checkApplicationSupportsUnits(ctx, appUUID); err != nil {
-		return nil, nil, err
+	if snapshot.Unitless {
+		return nil, nil, applicationerrors.UnitlessApplicationCannotHaveUnits
 	}
+	appUUID := coreapplication.UUID(snapshot.ApplicationUUID)
 
 	cons, err := s.makeApplicationConstraints(ctx, appUUID)
 	if err != nil {
@@ -339,7 +342,7 @@ func (s *ProviderService) AddIAASUnits(
 		return nil, nil, errors.Errorf("pre-checking instances: %w", err)
 	}
 
-	unitNames, machineNames, err := s.st.AddIAASUnits(ctx, appUUID, args...)
+	unitNames, machineNames, err := s.st.AddIAASUnits(ctx, appUUID, snapshot.CharmUUID, args...)
 	if err != nil {
 		return nil, nil, errors.Errorf("adding units to application %q: %w", appName, err)
 	}
@@ -413,6 +416,8 @@ func (s *ProviderService) CAASUnitTerminating(ctx context.Context, unitNameStr s
 // The following errors may occur:
 // - [applicationerrors.ApplicationNotFound] if the application doesn't exist
 // - [applicationerrors.UnitlessApplicationCannotHaveUnits] if it is unitless
+// - [applicationerrors.ApplicationUnitChangeConflict] if a refresh changes the
+// charm after validation
 func (s *ProviderService) RegisterCAASUnit(
 	ctx context.Context,
 	params application.RegisterCAASUnitParams,
@@ -424,13 +429,14 @@ func (s *ProviderService) RegisterCAASUnit(
 		return "", "", errors.Errorf("provider id %w", coreerrors.NotValid)
 	}
 
-	appUUID, err := s.st.GetApplicationUUIDByName(ctx, params.ApplicationName)
+	snapshot, err := s.st.GetApplicationCharmSnapshotByAppName(ctx, params.ApplicationName)
 	if err != nil {
-		return "", "", errors.Capture(err)
+		return "", "", errors.Errorf("getting application charm snapshot: %w", err)
 	}
-	if err := s.checkApplicationSupportsUnits(ctx, appUUID); err != nil {
-		return "", "", err
+	if snapshot.Unitless {
+		return "", "", applicationerrors.UnitlessApplicationCannotHaveUnits
 	}
+	appUUID := coreapplication.UUID(snapshot.ApplicationUUID)
 
 	pass, err := password.RandomPassword()
 	if err != nil {
@@ -537,7 +543,7 @@ func (s *ProviderService) RegisterCAASUnit(
 
 	registerArgs.RegisterUnitStorageArg = storageArg
 
-	err = s.st.RegisterCAASUnit(ctx, appName, registerArgs)
+	err = s.st.RegisterCAASUnit(ctx, appName, snapshot.CharmUUID, registerArgs)
 	if err != nil {
 		return "", "", errors.Errorf(
 			"saving caas unit %q: %w", registerArgs.UnitName, err,

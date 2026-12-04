@@ -39,8 +39,9 @@ import (
 // units.
 type UnitState interface {
 	// AddIAASUnits adds the specified units to the application, returning their
-	// names.
-	AddIAASUnits(context.Context, coreapplication.UUID, ...application.AddIAASUnitArg) ([]coreunit.Name, []coremachine.Name, error)
+	// names. If the application no longer uses expectedCharmUUID, it returns
+	// [applicationerrors.ApplicationUnitChangeConflict] without committing changes.
+	AddIAASUnits(ctx context.Context, appUUID coreapplication.UUID, expectedCharmUUID string, args ...application.AddIAASUnitArg) ([]coreunit.Name, []coremachine.Name, error)
 
 	// GetCAASUnitRegistered checks if a caas unit by the provided name is
 	// already registered in the model. False is returned when no unit exists,
@@ -70,7 +71,9 @@ type UnitState interface {
 	// [applicationerrors.ApplicationNotAlive] when the application is not alive
 	// [applicationerrors.UnitAlreadyExists] when the unit exists
 	// [applicationerrors.UnitNotAssigned] when the unit was not assigned
-	RegisterCAASUnit(context.Context, string, application.RegisterCAASUnitArg) error
+	// [applicationerrors.ApplicationUnitChangeConflict] if the application's
+	// charm changed; in that case no changes are committed.
+	RegisterCAASUnit(ctx context.Context, appName, expectedCharmUUID string, arg application.RegisterCAASUnitArg) error
 
 	// UpdateCAASUnit updates the k8s pod for specified unit,
 	// returning an error satisfying [applicationerrors.UnitNotFoundError]
