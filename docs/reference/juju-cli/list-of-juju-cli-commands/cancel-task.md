@@ -3,11 +3,11 @@
 > See also: [show-task](#command-juju-show-task)
 
 ## Summary
-Cancel pending or running tasks.
+Request cancellation by exact task ID.
 
 ## Usage
 ```text
-juju cancel-task [options] (<task-id>|<task-id-prefix>) [...]
+juju cancel-task [options] <task-id> [<task-id> ...]
 ```
 
 ### Options
@@ -20,15 +20,18 @@ juju cancel-task [options] (<task-id>|<task-id-prefix>) [...]
 
 ## Examples
 
-To cancel a task by ID:
+Request cancellation for one task by ID:
 
     juju cancel-task 1
 
-To cancel multiple tasks by ID:
+Request cancellation for multiple tasks by ID:
 
     juju cancel-task 1 2 3
 
 
 ## Details
 
-Cancel pending or running tasks matching given IDs or partial ID prefixes.
+Pass one or more exact task IDs. Use full UUIDs, not prefixes, for legacy
+tasks.
+
+This command does not change task state.

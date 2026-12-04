@@ -11,43 +11,28 @@ myst:
 See also: {ref}`action`
 ```
 
-This document demonstrates how to manage actions.
-
-
+(list-all-actions)=
 ## List all actions
 
-To list the actions defined for a deployed application, use the `actions` command followed by the deployed charm's name. For example, assuming you've already deployed the `git` charm, you can find out the actions it supports as below:
+```{ibnote}
+See also: {ref}`finding-action-definitions`
+```
+
+To find out which actions a deployed application offers, pass its application name to `juju actions`. For an application named `git`:
 
 ```text
 juju actions git
 ```
 
-This should output:
-
-```text
-Action            Description
-add-repo          Create a git repository.
-add-repo-user     Give a user permissions to access a repository.
-add-user          Create a new user.
-get-repo          Return the repository's path.
-list-repo-users   List all users who have access to a repository.
-list-repos        List existing git repositories.
-list-user-repos   List all the repositories a user has access to.
-list-users        List all users.
-remove-repo       Remove a git repository.
-remove-repo-user  Revoke a user's permissions to access a repository.
-remove-user       Remove a user.
-```
-
-By passing various options, you can also do a number of other things such as specify a model or an output format or request the full schema for all the actions of an application. Below we demonstrate the `--schema` and `--format` options:
+The table gives each action's name and short description. To check the arguments an action accepts, list the schema for each action on that application:
 
 ```text
 juju actions git --schema --format yaml
 ```
 
-Partial output:
+If the deployed charm defines `add-repo` with a required `repo` string, its schema includes:
 
-```text
+```yaml
 add-repo:
   additionalProperties: false
   description: Create a git repository.
@@ -61,47 +46,43 @@ add-repo:
   type: object
 ```
 
-```{note}
-
-The full schema is under the `properties` key of the root action. Actions rely on [JSON-Schema](http://json-schema.org) for validation. The top-level keys shown for the action (`description` and `properties`) may include future additions to the feature.
-
-```
-
 ```{ibnote}
 See more: {ref}`command-juju-actions`
 ```
 
+(show-details-about-an-action)=
 ## Show details about an action
 
-To see detailed information about an application action, use the `show-action` command followed by the name of the charm and the name of the action. For example, the code below will show detailed information about the `backup` action of the `postgresql` application.
+```{ibnote}
+See also: {ref}`finding-action-definitions`
+```
+
+Pass the deployed application's name and the action name to check the description and top-level arguments. For an application named `postgresql` that defines a `backup` action:
 
 ```text
 juju show-action postgresql backup
 ```
 
+For nested arguments or validation rules, {ref}`list the full schema <list-all-actions>`.
+
 ```{ibnote}
 See more: {ref}`command-juju-show-action`
 ```
 
+(run-an-action)=
 ## Run an action
 
-```{important}
-
-**Did you know?** When you run an action, how the action is run depends on the type of the charm. If your charm is a machine charm, actions are executed on the same machine as the application. If your charm is a Kubernetes charm implementing the sidecar pattern, the action is run in the charm container.
-
+```{ibnote}
+See also: {ref}`queuing-actions`
 ```
 
-
-To run an action on a unit, use the `run` command followed by the name of the unit and the name of the action you want to run.
+To queue a backup and get its IDs without waiting, use an existing unit whose application defines a `backup` action that takes no required parameters. For unit `mysql/3`:
 
 ```text
-juju run mysql/3 backup
+juju run mysql/3 backup --background
 ```
 
-By using various options, you can choose to run the action in the background, specify a timeout time, pass a list of actions in the form of a YAML file, etc. See the command reference doc for more.
-
-Running an action returns the overall operation ID as well as the individual task ID(s) for each unit.
-
+Keep the operation ID to {ref}`inspect the request <show-details-about-an-operation>`. Check that the output includes a task ID for the unit you intended, then use that ID to {ref}`read the unit's result <show-details-about-a-task>`. If the action takes parameters, {ref}`check its schema <list-all-actions>`, then pass `key=value` arguments or a YAML parameter map with `--params`.
 
 ```{ibnote}
 See more: {ref}`command-juju-run`
@@ -109,17 +90,25 @@ See more: {ref}`command-juju-run`
 
 (manage-action-tasks)=
 ## Manage action tasks
+
 ```{ibnote}
 See also: {ref}`task`
 ```
 
+(show-details-about-a-task)=
 ### Show details about a task
 
-To drill down to the result of running an action on a specific unit (the stdout, stderror, log messages, etc.), use the `show-task` command followed by the task ID (returned by the `run` command). For example,
+```{ibnote}
+See also: {ref}`inspecting-tasks`
+```
+
+To read a task's status and any stored output, pass the task ID returned by `juju run` or `juju show-operation`. Replace `22` with that ID:
 
 ```text
-juju show-task 1
+juju show-task 22
 ```
+
+To {ref}`follow progress messages <watching-task-progress>` for a pending or running task, add `--watch`. Leave it off to check once.
 
 ```{ibnote}
 See more: {ref}`command-juju-show-task`
@@ -127,16 +116,11 @@ See more: {ref}`command-juju-show-task`
 
 ### Cancel a task
 
-
-Suppose you've run an action but would now like to cancel the resulting pending or running task. You can do so using the `cancel-task` command. For example:
-
-```text
-juju cancel-task 1
-```
-
 ```{ibnote}
-See more: {ref}`command-juju-cancel-task`
+See also: {ref}`cancelling-tasks`
 ```
+
+In this release, a cancellation request cannot stop an existing task. To check the task's current state, {ref}`inspect it by task ID <show-details-about-a-task>`.
 
 (manage-action-operations)=
 ## Manage action operations
@@ -144,43 +128,60 @@ See more: {ref}`command-juju-cancel-task`
 ```{ibnote}
 See also: {ref}`operation`
 ```
-### View the pending, running, or completed operations
 
+(view-the-pending-running-or-completed-operations)=
+(list-operations)=
+### List operations
 
-To view the pending, running, or completed status of each `juju run ... <action>` invocation, run the `operations` command:
+```{ibnote}
+See also: {ref}`listing-operations`
+```
+
+To find recorded operations in the current model:
 
 ```text
 juju operations
 ```
 
-This will show the operations corresponding to the actions for all the application units. You can filter this by passing various options (e.g., `--actions backup`, `--units mysql/0`, `--machines 0,1`, `--status pending,completed`, etc.).
+The list includes operations from `juju run` and `juju exec`. To find operations with a completed task, add `--status completed`. Check the operation ID in the results; the operation itself may still be running.
 
 ```{ibnote}
 See more: {ref}`command-juju-operations`
 ```
 
+(show-details-about-an-operation)=
 ### Show details about an operation
 
-To see the status of the individual tasks belonging to a given operation,  run the `show-operation` command followed by the operation ID.
-
-```text
-juju show-operation 1
+```{ibnote}
+See also: {ref}`inspecting-operations`
 ```
 
-As usual, by adding various options, you can specify an output format, choose to watch indefinitely or specify a timeout time, etc.
+To check the state of a request and find its task IDs, pass the operation ID from `juju run` or `juju operations`. Replace `21` with that ID:
+
+```text
+juju show-operation 21
+```
+
+To retrieve output for an individual target, use its task ID to {ref}`read the task's result <show-details-about-a-task>`.
 
 ```{ibnote}
 See more: {ref}`command-juju-show-operation`
 ```
 
+(debug-an-action)=
 ## Debug an action
 
+```{ibnote}
+See also: {ref}`debugging-actions`
+```
 
-To debug an action (or more), use the `debug-hooks` command followed by the name of the unit and the name(s) of the action(s). For example, if you want to check the `add-repo` action of the `git` charm, use:
+To attach a debug session for an action defined by the charm, give `debug-hooks` the unit name and the action name. This attaches the session; it does not queue the action. For unit `git/0` and its `add-repo` action:
 
 ```text
 juju debug-hooks git/0 add-repo
 ```
+
+Keep the session open and {ref}`queue the action <run-an-action>` on the same unit from a separate terminal. In the debug window, run the handler with the command shown in the session. Exit that window when you finish to let Juju continue processing events for the unit.
 
 ```{ibnote}
 See more: {ref}`command-juju-debug-code`, {ref}`command-juju-debug-hooks`
