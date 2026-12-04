@@ -15,6 +15,7 @@ import (
 	"github.com/juju/juju/cloud"
 	jujucmd "github.com/juju/juju/cmd"
 	"github.com/juju/juju/cmd/cmd"
+	"github.com/juju/juju/cmd/juju/common"
 	"github.com/juju/juju/cmd/modelcmd"
 )
 
@@ -28,7 +29,7 @@ from this client.
 
 Further reading:
 
-- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
+- ` + common.CloudReferenceURL + `
 
 `
 

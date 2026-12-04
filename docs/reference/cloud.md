@@ -88,6 +88,8 @@ By default, the controller accepts the following machine-cloud types, based on t
 | OpenStack | OpenStack |
 | Other types | None |
 
+<!-- Keep this table in sync with CurrentWhiteList in cloud/whitelist.go. -->
+
 A caller can override this check for a machine cloud. Overriding it does not establish that the controller can reach or use the cloud. The check does not apply when adding a Kubernetes cloud.
 
 **Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.

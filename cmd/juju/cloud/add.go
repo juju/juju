@@ -78,7 +78,7 @@ to add it separately.
 
 Further reading:
 
-- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
+- ` + common.CloudReferenceURL + `
 
 `
 

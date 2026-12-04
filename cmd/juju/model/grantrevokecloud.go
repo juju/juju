@@ -14,6 +14,7 @@ import (
 	jujucmd "github.com/juju/juju/cmd"
 	"github.com/juju/juju/cmd/cmd"
 	"github.com/juju/juju/cmd/juju/block"
+	"github.com/juju/juju/cmd/juju/common"
 	"github.com/juju/juju/cmd/modelcmd"
 	"github.com/juju/juju/core/permission"
 )
@@ -33,7 +34,7 @@ failure on one cloud does not roll back changes on the others.
 
 Further reading:
 
-- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
+- ` + common.CloudReferenceURL + `
 `
 
 const usageGrantCloudExamples = `
@@ -53,7 +54,7 @@ failure on one cloud does not roll back changes on the others.
 
 Further reading:
 
-- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/
+- ` + common.CloudReferenceURL + `
 `
 
 const usageRevokeCloudExamples = `
