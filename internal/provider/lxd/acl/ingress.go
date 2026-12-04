@@ -16,8 +16,10 @@ import (
 	"github.com/juju/juju/core/network/firewall"
 )
 
-// EncodeIngressRules returns an enabled LXD allow rule for each port range
+// EncodeIngressRules creates an enabled LXD allow rule for each port range
 // and source CIDR. Juju's implicit sources cover both IP families.
+// Callers editing an ACL must retain the original entries to preserve their
+// logging settings and descriptions.
 func EncodeIngressRules(rules firewall.IngressRules) ([]api.NetworkACLRule, error) {
 	byPort := make(sourcesByPort)
 	for _, rule := range rules {
@@ -75,6 +77,7 @@ func DecodeIngressRules(entries []api.NetworkACLRule) (firewall.IngressRules, er
 			continue
 		case "enabled", "logged":
 		default:
+			// LXD requires an explicit state for every rule.
 			return nil, fmt.Errorf("ingress entry %d: unknown state %q", i, entry.State)
 		}
 		if entry.Action != "allow" || entry.Destination != "" ||
@@ -108,6 +111,7 @@ func destinationPorts(entry api.NetworkACLRule) ([]network.PortRange, error) {
 		return nil, fmt.Errorf("unsupported protocol %q", entry.Protocol)
 	}
 	if entry.DestinationPort == "" {
+		// An omitted LXD port filter matches every port, including zero.
 		return []network.PortRange{{Protocol: entry.Protocol, FromPort: 0, ToPort: 65535}}, nil
 	}
 	var result []network.PortRange
@@ -140,9 +144,10 @@ func sourceCIDRs(entry api.NetworkACLRule) ([]string, error) {
 		source := strings.TrimSpace(item)
 		// LXD also accepts individual addresses as source subjects.
 		if ip := net.ParseIP(source); ip != nil {
-			source = ip.String() + "/128"
 			if ip.To4() != nil {
 				source = ip.String() + "/32"
+			} else {
+				source = ip.String() + "/128"
 			}
 		}
 		_, subnet, err := net.ParseCIDR(source)
@@ -150,7 +155,7 @@ func sourceCIDRs(entry api.NetworkACLRule) ([]string, error) {
 			return nil, fmt.Errorf("unsupported source %q: %w", source, err)
 		}
 		ipv4 := subnet.IP.To4() != nil
-		if entry.Protocol == "icmp4" && !ipv4 || entry.Protocol == "icmp6" && ipv4 {
+		if (entry.Protocol == "icmp4" && !ipv4) || (entry.Protocol == "icmp6" && ipv4) {
 			return nil, fmt.Errorf("source %q has the wrong address family for %s", source, entry.Protocol)
 		}
 		result = append(result, subnet.String())
