@@ -122,6 +122,15 @@ model "Juju" {
       }
     }
 
+    space_model [type: entity, label: "Model", abstracts: "model"] {
+      space_binding    [type: entity, label: "Application\nendpoint binding"]
+      space_constraint [type: entity, label: "Machine\nspace constraint"]
+      network_space    [type: entity, label: "Space: db-space", padding: compact] {
+        space_subnet_a [type: entity, label: "Subnet\n10.0.1.0/24"]
+        space_subnet_b [type: entity, label: "Subnet\n10.0.2.0/24"]
+      }
+    }
+
     storage_attachment [type: entity, label: "Attachment"]
     storage_instance   [type: entity, label: "Storage instance"]
     storage_filesystem [type: entity, label: "Filesystem"]
@@ -172,6 +181,9 @@ model "Juju" {
   }
 
   edges {
+    space_binding    -> network_space [type: control, label: "names"]
+    space_constraint -> network_space [type: control, label: "names"]
+
     unit_node          -> storage_attachment [type: control, label: "uses"]
     storage_attachment -> storage_instance   [type: control, label: "connects to"]
     storage_instance   -> storage_filesystem [type: control, label: "provides"]
@@ -634,4 +646,17 @@ diagram "Secret backend selection" from "Juju" {
 
 sequence "Moving a secret revision" from "Juju" {
   select { behaviour: "move revision" }
+}
+
+diagram "Space references and membership" from "Juju" {
+  select {
+    nodes: space_model
+    edges: type control
+    routing: orthogonal
+  }
+  positions {
+    fan [space_binding space_constraint] left-of network_space gap: 64 spacing: 16
+    network_space direction: down
+  }
+  emphasize { focus [network_space] }
 }
