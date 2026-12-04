@@ -20,10 +20,12 @@ juju cancel-task [options] <task-id> [<task-id> ...]
 
 ## Details
 
-In this release the command accepts exact task IDs (including full legacy
-UUIDs) but cannot change an existing task's state. The CLI can exit
-successfully without a result object when every cancellation fails. Use
-juju show-task with the task ID to check its current state.
+Pass one or more exact task IDs. Use full UUIDs, not prefixes, for legacy
+tasks.
+
+This command does not change task state. It can exit successfully without
+a result object when every cancellation fails. Use juju show-task with
+the task ID to check its current state.
 
 Further reading:
 
