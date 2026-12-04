@@ -211,24 +211,24 @@ See more: {ref}`command-juju-model-config`
 
 ### Configure all the models on a controller
 
-**Set values.** You can set the default configuration values for all the models on a controller either during controller creation or after.
+**Set values.** You can set model defaults during controller creation or on an existing controller.
 
-- To set model configuration defaults during controller creation, use the `bootstrap` command with the `--model-defaults` flag followed by the desired configuration(s), for example, as below. This will affect the `controller` model and any subsequent (workload) model during controller creation.
+- To set defaults for the controller model and future workload models that use the controller's cloud, pass `--model-default` to `bootstrap`. Repeat the flag for each setting, as in the example below.
 
 ```{important}
-For the `controller` model you can override `--model-defaults` through `--config`. See more: {ref}`configure-a-controller`.
+For the `controller` model you can override `--model-default` through `--config`. See more: {ref}`configure-a-controller`.
 ```
 
 ```text
 juju bootstrap microk8s uk8s \
-  --model-defaults logging-config="<root>=WARNING; unit=DEBUG" \
-  --model-defaults update-status-hook-interval="60m"
+  --model-default logging-config="<root>=WARNING; unit=DEBUG" \
+  --model-default update-status-hook-interval="60m"
 ```
 
 By passing various flags you can also target a specific cloud or cloud region, pass the configuration(s) in the form of a yaml file, reset keys, etc.
 
 ```{ibnote}
-See more: {ref}`command-juju-bootstrap` > `model-defaults`
+See more: {ref}`command-juju-bootstrap` > `--model-default`
 ```
 
 - To set model configuration defaults *after* controller creation, use the `model-defaults` command followed by the desired configuration. This willl affect any models created from that point onwards.
