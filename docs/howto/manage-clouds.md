@@ -78,7 +78,9 @@ See also: {ref}`Adding a cloud <adding-a-cloud>`
 
 To add a Kubernetes cloud, first check the {ref}`list of supported Kubernetes clouds <list-of-supported-kubernetes-clouds>` for provider requirements. For local MicroK8s, run `juju clouds --client --all` to check whether the client already has the definition.
 
-If you need to import the cluster, prepare a kubeconfig context that can grant full cluster permissions. Even for a client-only import, Juju sets up a cluster role with those permissions, a service account, a cluster role binding, and a token secret. Set `KUBECONFIG` if you keep the file outside the default location. The command uses the current context unless you select a different context or cluster.
+To import the cluster, use a kubeconfig context that lets Juju set up a cluster role granting full cluster permissions and a cluster role binding. The context must also let Juju set up a service account and its token Secret in the `kube-system` namespace. Juju sets up these resources even for a client-only import or with `--skip-storage`.
+
+Set `KUBECONFIG` if you keep the file outside the default location. The command uses the current context unless you select a different context or cluster.
 
 Next, choose where to save the definition. Use `--client` to save it on your client or `--controller <controller>` to register it on an existing controller. When piping kubeconfig data, pass at least one of these flags explicitly.
 
