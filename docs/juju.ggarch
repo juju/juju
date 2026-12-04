@@ -160,6 +160,15 @@ model "Juju" {
     relation_database [type: entity, label: "Database application"] {
       ports { server [label: "server", side: left] }
     }
+
+    // Alternative scopes for the same pair of applications, from one unit's view.
+    scope_global_monitor [type: entity, label: "monitor/2\non database/0"]
+    scope_global_same    [type: entity, label: "audit/4\non database/0"]
+    scope_global_other   [type: entity, label: "audit/7\non database/1"]
+    scope_container_monitor [type: entity, label: "monitor/2\non database/0"]
+    scope_container_same    [type: entity, label: "audit/4\non database/0"]
+    scope_container_other   [type: entity, label: "audit/7\non database/1"]
+
     publishing_user [type: person, label: "Offering\noperator"]
     using_user [type: person, label: "Consuming\noperator"]
     publishing_controller [type: juju-software, label: "Offering\ncontroller"]
@@ -209,6 +218,9 @@ model "Juju" {
 
     relation_frontend.db -> endpoint_relation [type: control, label: "is one end of"]
     endpoint_relation -> relation_database.server [type: control, label: "has its other end at"]
+    scope_global_monitor -> scope_global_same [type: control, label: "sees"]
+    scope_global_monitor -> scope_global_other [type: control, label: "sees"]
+    scope_container_monitor -> scope_container_same [type: control, label: "sees"]
     publishing_user -> publishing_controller [type: api, label: "publishes an offer"]
     using_user -> using_controller [type: api, label: "integrates endpoints"]
     using_controller -> publishing_controller [type: api, label: "registers a relation"]
@@ -768,6 +780,30 @@ diagram "Relation between application endpoints" from "Juju" {
     relation_database align-middle endpoint_relation
   }
   emphasize { focus [endpoint_relation] }
+}
+
+comparison "Unit membership by relation scope" from "Juju" {
+  select {
+    nodes: scope_global_same scope_global_monitor scope_global_other
+           scope_container_same scope_container_monitor scope_container_other
+    edges: type control
+    routing: orthogonal
+  }
+  positions {
+    fan [scope_global_same scope_global_other] right-of scope_global_monitor gap: 48 spacing: 26
+    scope_container_monitor right-of scope_global_same gap: 64
+    scope_container_monitor align-middle scope_global_monitor
+    scope_container_same right-of scope_container_monitor gap: 48
+    scope_container_same align-middle scope_global_same
+    scope_container_other align-centre scope_container_same
+    scope_container_other align-middle scope_global_other
+  }
+  annotations {
+    box [nodes: "scope_global_monitor scope_global_same scope_global_other",
+         label: "Global scope", style: "solid", color: "quiet", label-color: "text"]
+    box [nodes: "scope_container_monitor scope_container_same scope_container_other",
+         label: "Container scope", style: "solid", color: "quiet", label-color: "text"]
+  }
 }
 
 sequence "Registering a cross-model relation" from "Juju" {
