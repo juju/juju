@@ -458,11 +458,7 @@ func (api *APIBase) deployApplication(
 
 	// The controller charm publishes as the juju-controller and
 	// juju-controller-k8s Charmhub packages; neither may be deployed
-	// manually, whatever the revision, including by pinned reference
-	// through a bundle. A locally uploaded controller charm build
-	// carries no package identity, but the local URL name is derived
-	// from the charm metadata name, so that identity is checked on the
-	// URL here rather than on the resolved charm.
+	// manually.
 	isControllerPackage := charm.CharmHub.Matches(curl.Schema) &&
 		(curl.Name == bootstrap.ControllerCharmName ||
 			curl.Name == bootstrap.ControllerCharmNameK8s)
