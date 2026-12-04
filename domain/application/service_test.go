@@ -35,6 +35,7 @@ import (
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	internalstorage "github.com/juju/juju/internal/storage"
 	coretesting "github.com/juju/juju/internal/testing"
+	"github.com/juju/juju/testcharms"
 )
 
 type serviceSuite struct {
@@ -289,6 +290,55 @@ func (s *serviceSuite) TestChangeScaleInvalid(c *tc.C) {
 	c.Assert(err, tc.ErrorIs, applicationerrors.ScaleChangeInvalid)
 }
 
+func (s *serviceSuite) TestUnitlessApplicationCannotScale(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	s.createApplicationWithCharm(c, "unitless", testcharms.CharmRepo().CharmDir("unitless"))
+
+	for _, scale := range []int{1, 0} {
+		err := s.svc.SetApplicationScale(c.Context(), "unitless", scale)
+		c.Check(err, tc.ErrorIs, applicationerrors.UnitlessApplicationCannotHaveUnits)
+	}
+	for _, delta := range []int{1, -1} {
+		_, err := s.svc.ChangeApplicationScale(c.Context(), "unitless", delta)
+		c.Check(err, tc.ErrorIs, applicationerrors.UnitlessApplicationCannotHaveUnits)
+	}
+
+	err := s.svc.SetApplicationScalingState(c.Context(), "unitless", 1, true)
+	c.Check(err, tc.ErrorIs, applicationerrors.UnitlessApplicationCannotHaveUnits)
+	err = s.svc.SetApplicationScalingStateWithStart(c.Context(), "unitless", 1, 0, true)
+	c.Check(err, tc.ErrorIs, applicationerrors.UnitlessApplicationCannotHaveUnits)
+
+	scale, err := s.svc.GetApplicationScale(c.Context(), "unitless")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(scale, tc.Equals, 0)
+	scalingState, err := s.svc.GetApplicationScalingState(c.Context(), "unitless")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(scalingState, tc.Equals, service.ScalingState{})
+
+	// The provisioner can still reconcile a zero target during removal.
+	err = s.svc.SetApplicationScalingState(c.Context(), "unitless", 0, false)
+	c.Assert(err, tc.ErrorIsNil)
+	err = s.svc.SetApplicationScalingStateWithStart(c.Context(), "unitless", 0, 0, false)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *serviceSuite) TestUnitlessApplicationCannotAddOrRegisterUnits(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	s.createApplicationWithCharm(c, "unitless", testcharms.CharmRepo().CharmDir("unitless"))
+
+	_, _, err := s.svc.AddIAASUnits(c.Context(), "unitless", service.AddIAASUnitArg{})
+	c.Check(err, tc.ErrorIs, applicationerrors.UnitlessApplicationCannotHaveUnits)
+	_, _, err = s.svc.RegisterCAASUnit(c.Context(), application.RegisterCAASUnitParams{
+		ApplicationName: "unitless",
+		ProviderID:      "unitless-0",
+	})
+	c.Check(err, tc.ErrorIs, applicationerrors.UnitlessApplicationCannotHaveUnits)
+
+	units, err := s.svc.GetUnitNamesForApplication(c.Context(), "unitless")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(units, tc.HasLen, 0)
+}
+
 func (s *serviceSuite) TestCAASUnitTerminatingUnitNumLessThanScale(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
@@ -377,7 +427,7 @@ func (s *serviceSuite) TestCAASUnitTerminatingUnitNumGreaterThanDesired(c *tc.C)
 	c.Assert(willRestart, tc.IsFalse)
 }
 
-func (s *serviceSuite) setupMocks(c *tc.C) *gomock.Controller {
+func (s *serviceSuite) setupMocks(c *tc.C, interleaving ...*refreshingApplicationState) *gomock.Controller {
 	ctrl := gomock.NewController(c)
 
 	s.caasProvider = NewMockCAASProvider(ctrl)
@@ -393,9 +443,14 @@ func (s *serviceSuite) setupMocks(c *tc.C) *gomock.Controller {
 		return internalstorage.NotImplementedProviderRegistry{}
 	})
 	poolProvider := applicationservicestorage.NewStoragePoolProvider(registryGetter, state)
+	var applicationState service.State = state
+	if len(interleaving) > 0 {
+		interleaving[0].State = state
+		applicationState = interleaving[0]
+	}
 
 	s.svc = service.NewProviderService(
-		state,
+		applicationState,
 		applicationservicestorage.NewService(state, poolProvider, loggertesting.WrapCheckLog(c)),
 		domaintesting.NoopLeaderEnsurer(),
 		nil,

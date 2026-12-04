@@ -325,6 +325,12 @@ type charmSubordinate struct {
 	Subordinate bool `db:"subordinate"`
 }
 
+type applicationCharmSnapshot struct {
+	ApplicationUUID string `db:"application_uuid"`
+	CharmUUID       string `db:"charm_uuid"`
+	Unitless        bool   `db:"unitless"`
+}
+
 // charmHash is used to get the hash of a charm.
 type charmHash struct {
 	HashKindID int    `db:"hash_kind_id"`

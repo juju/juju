@@ -366,7 +366,7 @@ type MockState struct {
 type MockStateMockRecorder struct {
 	mock                                                      *MockState
 	addCharmExpects                                           []*gomock.Call4_3[context.Context, charm0.Charm, *charm0.DownloadInfo, bool, charm.ID, charm0.CharmLocator, error]
-	addIAASUnitsExpects                                       []*gomock.Call2V_3[context.Context, application.UUID, application0.AddIAASUnitArg, []unit.Name, []machine.Name, error]
+	addIAASUnitsExpects                                       []*gomock.Call3V_3[context.Context, application.UUID, string, application0.AddIAASUnitArg, []unit.Name, []machine.Name, error]
 	addStorageForCAASUnitExpects                              []*gomock.Call4_2[context.Context, unit.UUID, storage.Name, storage0.UnitAddStorageArg, []storage.ID, error]
 	addStorageForIAASUnitExpects                              []*gomock.Call4_2[context.Context, unit.UUID, storage.Name, storage0.IAASUnitAddStorageArg, []storage.ID, error]
 	attachStorageInstanceToUnitExpects                        []*gomock.Call3_1[context.Context, unit.UUID, storage0.AttachStorageInstanceToUnitArg, error]
@@ -383,6 +383,7 @@ type MockStateMockRecorder struct {
 	getAllUnitLifeForApplicationExpects                       []*gomock.Call2_2[context.Context, application.UUID, map[string]int, error]
 	getAllUnitNamesExpects                                    []*gomock.Call1_2[context.Context, []unit.Name, error]
 	getApplicationCharmOriginExpects                          []*gomock.Call2_2[context.Context, application.UUID, application0.CharmOrigin, error]
+	getApplicationCharmSnapshotByAppNameExpects               []*gomock.Call2_2[context.Context, string, internal.ApplicationCharmSnapshot, error]
 	getApplicationConfigAndSettingsExpects                    []*gomock.Call2_3[context.Context, application.UUID, map[string]application0.ApplicationConfig, application0.ApplicationSettings, error]
 	getApplicationConfigHashExpects                           []*gomock.Call2_2[context.Context, application.UUID, string, error]
 	getApplicationConfigWithDefaultsExpects                   []*gomock.Call2_2[context.Context, application.UUID, map[string]application0.ApplicationConfig, error]
@@ -490,16 +491,16 @@ type MockStateMockRecorder struct {
 	namespaceForWatchCharmExpects                             []*gomock.Call0_1[string]
 	namespaceForWatchNetNodeAddressExpects                    []*gomock.Call0_1[string]
 	namespaceForWatchUnitForLegacyUniterExpects               []*gomock.Call0_3[string, string, string]
-	registerCAASUnitExpects                                   []*gomock.Call3_1[context.Context, string, application0.RegisterCAASUnitArg, error]
+	registerCAASUnitExpects                                   []*gomock.Call4_1[context.Context, string, string, application0.RegisterCAASUnitArg, error]
 	resolveCharmDownloadExpects                               []*gomock.Call3_1[context.Context, charm.ID, application0.ResolvedCharmDownload, error]
 	resolveMigratingUploadedCharmExpects                      []*gomock.Call3_2[context.Context, charm.ID, charm0.ResolvedMigratingUploadedCharm, charm0.CharmLocator, error]
 	setApplicationCharmExpects                                []*gomock.Call4_1[context.Context, application.UUID, charm.ID, application0.SetCharmStateParams, error]
 	setApplicationConstraintsExpects                          []*gomock.Call3_1[context.Context, application.UUID, constraints0.Constraints, error]
 	setApplicationHasK8sResourcesExpects                      []*gomock.Call2_1[context.Context, application.UUID, error]
-	setApplicationScalingStateExpects                         []*gomock.Call4_1[context.Context, string, int, bool, error]
-	setApplicationScalingStateWithStartExpects                []*gomock.Call5_1[context.Context, string, int, int, bool, error]
+	setApplicationScalingStateExpects                         []*gomock.Call5_1[context.Context, string, int, bool, string, error]
+	setApplicationScalingStateWithStartExpects                []*gomock.Call6_1[context.Context, string, int, int, bool, string, error]
 	setCharmAvailableExpects                                  []*gomock.Call2_1[context.Context, charm.ID, error]
-	setDesiredApplicationScaleExpects                         []*gomock.Call3_1[context.Context, application.UUID, int, error]
+	setDesiredApplicationScaleExpects                         []*gomock.Call4_1[context.Context, application.UUID, int, string, error]
 	setUnitWorkloadVersionExpects                             []*gomock.Call3_1[context.Context, unit.Name, string, error]
 	shouldAllowCharmUpgradeOnErrorExpects                     []*gomock.Call2_2[context.Context, string, bool, error]
 	spacesExistExpects                                        []*gomock.Call2_1[context.Context, set.Strings, error]
@@ -507,7 +508,7 @@ type MockStateMockRecorder struct {
 	unsetApplicationConfigKeysExpects                         []*gomock.Call3_1[context.Context, application.UUID, []string, error]
 	unsetExposeSettingsExpects                                []*gomock.Call3_1[context.Context, application.UUID, set.Strings, error]
 	updateApplicationConfigAndSettingsExpects                 []*gomock.Call4_1[context.Context, application.UUID, map[string]application0.AddApplicationConfig, application0.UpdateApplicationSettingsArg, error]
-	updateApplicationScaleExpects                             []*gomock.Call4_2[context.Context, application.UUID, int, int, int, error]
+	updateApplicationScaleExpects                             []*gomock.Call5_2[context.Context, application.UUID, int, int, string, int, error]
 	updateCAASUnitExpects                                     []*gomock.Call3_1[context.Context, unit.Name, application0.UpdateCAASUnitParams, error]
 	updateUnitCharmExpects                                    []*gomock.Call2_1[context.Context, internal.UpdateUnitCharmArg, error]
 	upsertK8sServiceExpects                                   []*gomock.Call4_1[context.Context, string, string, internal.UpsertK8sServiceArgs, error]
@@ -544,23 +545,23 @@ func (mr *MockStateMockRecorder) AddCharm(ctx, ch, downloadInfo, requiresSequenc
 type MockStateAddCharmCall = gomock.Call4_3[context.Context, charm0.Charm, *charm0.DownloadInfo, bool, charm.ID, charm0.CharmLocator, error]
 
 // AddIAASUnits mocks base method.
-func (m *MockState) AddIAASUnits(arg0 context.Context, arg1 application.UUID, arg2 ...application0.AddIAASUnitArg) ([]unit.Name, []machine.Name, error) {
+func (m *MockState) AddIAASUnits(ctx context.Context, appUUID application.UUID, expectedCharmUUID string, args ...application0.AddIAASUnitArg) ([]unit.Name, []machine.Name, error) {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch2V_3(&m.recorder.addIAASUnitsExpects, m.ctrl, m, "AddIAASUnits", arg0, arg1, arg2...)
+	return gomock.Dispatch3V_3(&m.recorder.addIAASUnitsExpects, m.ctrl, m, "AddIAASUnits", ctx, appUUID, expectedCharmUUID, args...)
 }
 
 // AddIAASUnits indicates an expected call of AddIAASUnits.
-func (mr *MockStateMockRecorder) AddIAASUnits(arg0, arg1 any, arg2 ...any) *MockStateAddIAASUnitsCall {
+func (mr *MockStateMockRecorder) AddIAASUnits(ctx, appUUID, expectedCharmUUID any, args ...any) *MockStateAddIAASUnitsCall {
 	mr.mock.ctrl.T.Helper()
-	varArgs := gomock.EnsureVariadicMatcher(arg2)
-	call := gomock.NewCall2V_3[context.Context, application.UUID, application0.AddIAASUnitArg, []unit.Name, []machine.Name, error](mr.mock.ctrl.T, mr.mock, "AddIAASUnits", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1), varArgs)
+	varArgs := gomock.EnsureVariadicMatcher(args)
+	call := gomock.NewCall3V_3[context.Context, application.UUID, string, application0.AddIAASUnitArg, []unit.Name, []machine.Name, error](mr.mock.ctrl.T, mr.mock, "AddIAASUnits", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appUUID), gomock.EnsureMatcher(expectedCharmUUID), varArgs)
 	mr.addIAASUnitsExpects = append(mr.addIAASUnitsExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockStateAddIAASUnitsCall is the typed call wrapper for AddIAASUnits.
-type MockStateAddIAASUnitsCall = gomock.Call2V_3[context.Context, application.UUID, application0.AddIAASUnitArg, []unit.Name, []machine.Name, error]
+type MockStateAddIAASUnitsCall = gomock.Call3V_3[context.Context, application.UUID, string, application0.AddIAASUnitArg, []unit.Name, []machine.Name, error]
 
 // AddStorageForCAASUnit mocks base method.
 func (m *MockState) AddStorageForCAASUnit(ctx context.Context, unitUUID unit.UUID, storageName storage.Name, storageArg storage0.UnitAddStorageArg) ([]storage.ID, error) {
@@ -849,6 +850,24 @@ func (mr *MockStateMockRecorder) GetApplicationCharmOrigin(ctx, appUUID any) *Mo
 
 // MockStateGetApplicationCharmOriginCall is the typed call wrapper for GetApplicationCharmOrigin.
 type MockStateGetApplicationCharmOriginCall = gomock.Call2_2[context.Context, application.UUID, application0.CharmOrigin, error]
+
+// GetApplicationCharmSnapshotByAppName mocks base method.
+func (m *MockState) GetApplicationCharmSnapshotByAppName(ctx context.Context, appName string) (internal.ApplicationCharmSnapshot, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_2(&m.recorder.getApplicationCharmSnapshotByAppNameExpects, m.ctrl, m, "GetApplicationCharmSnapshotByAppName", ctx, appName)
+}
+
+// GetApplicationCharmSnapshotByAppName indicates an expected call of GetApplicationCharmSnapshotByAppName.
+func (mr *MockStateMockRecorder) GetApplicationCharmSnapshotByAppName(ctx, appName any) *MockStateGetApplicationCharmSnapshotByAppNameCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_2[context.Context, string, internal.ApplicationCharmSnapshot, error](mr.mock.ctrl.T, mr.mock, "GetApplicationCharmSnapshotByAppName", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appName))
+	mr.getApplicationCharmSnapshotByAppNameExpects = append(mr.getApplicationCharmSnapshotByAppNameExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateGetApplicationCharmSnapshotByAppNameCall is the typed call wrapper for GetApplicationCharmSnapshotByAppName.
+type MockStateGetApplicationCharmSnapshotByAppNameCall = gomock.Call2_2[context.Context, string, internal.ApplicationCharmSnapshot, error]
 
 // GetApplicationConfigAndSettings mocks base method.
 func (m *MockState) GetApplicationConfigAndSettings(ctx context.Context, appUUID application.UUID) (map[string]application0.ApplicationConfig, application0.ApplicationSettings, error) {
@@ -2780,22 +2799,22 @@ func (mr *MockStateMockRecorder) NamespaceForWatchUnitForLegacyUniter() *MockSta
 type MockStateNamespaceForWatchUnitForLegacyUniterCall = gomock.Call0_3[string, string, string]
 
 // RegisterCAASUnit mocks base method.
-func (m *MockState) RegisterCAASUnit(arg0 context.Context, arg1 string, arg2 application0.RegisterCAASUnitArg) error {
+func (m *MockState) RegisterCAASUnit(ctx context.Context, appName, expectedCharmUUID string, arg application0.RegisterCAASUnitArg) error {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch3_1(&m.recorder.registerCAASUnitExpects, m.ctrl, m, "RegisterCAASUnit", arg0, arg1, arg2)
+	return gomock.Dispatch4_1(&m.recorder.registerCAASUnitExpects, m.ctrl, m, "RegisterCAASUnit", ctx, appName, expectedCharmUUID, arg)
 }
 
 // RegisterCAASUnit indicates an expected call of RegisterCAASUnit.
-func (mr *MockStateMockRecorder) RegisterCAASUnit(arg0, arg1, arg2 any) *MockStateRegisterCAASUnitCall {
+func (mr *MockStateMockRecorder) RegisterCAASUnit(ctx, appName, expectedCharmUUID, arg any) *MockStateRegisterCAASUnitCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall3_1[context.Context, string, application0.RegisterCAASUnitArg, error](mr.mock.ctrl.T, mr.mock, "RegisterCAASUnit", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1), gomock.EnsureMatcher(arg2))
+	call := gomock.NewCall4_1[context.Context, string, string, application0.RegisterCAASUnitArg, error](mr.mock.ctrl.T, mr.mock, "RegisterCAASUnit", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appName), gomock.EnsureMatcher(expectedCharmUUID), gomock.EnsureMatcher(arg))
 	mr.registerCAASUnitExpects = append(mr.registerCAASUnitExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockStateRegisterCAASUnitCall is the typed call wrapper for RegisterCAASUnit.
-type MockStateRegisterCAASUnitCall = gomock.Call3_1[context.Context, string, application0.RegisterCAASUnitArg, error]
+type MockStateRegisterCAASUnitCall = gomock.Call4_1[context.Context, string, string, application0.RegisterCAASUnitArg, error]
 
 // ResolveCharmDownload mocks base method.
 func (m *MockState) ResolveCharmDownload(ctx context.Context, charmID charm.ID, info application0.ResolvedCharmDownload) error {
@@ -2888,40 +2907,40 @@ func (mr *MockStateMockRecorder) SetApplicationHasK8sResources(ctx, appUUID any)
 type MockStateSetApplicationHasK8sResourcesCall = gomock.Call2_1[context.Context, application.UUID, error]
 
 // SetApplicationScalingState mocks base method.
-func (m *MockState) SetApplicationScalingState(ctx context.Context, appName string, targetScale int, scaling bool) error {
+func (m *MockState) SetApplicationScalingState(ctx context.Context, appName string, targetScale int, scaling bool, expectedCharmUUID string) error {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch4_1(&m.recorder.setApplicationScalingStateExpects, m.ctrl, m, "SetApplicationScalingState", ctx, appName, targetScale, scaling)
+	return gomock.Dispatch5_1(&m.recorder.setApplicationScalingStateExpects, m.ctrl, m, "SetApplicationScalingState", ctx, appName, targetScale, scaling, expectedCharmUUID)
 }
 
 // SetApplicationScalingState indicates an expected call of SetApplicationScalingState.
-func (mr *MockStateMockRecorder) SetApplicationScalingState(ctx, appName, targetScale, scaling any) *MockStateSetApplicationScalingStateCall {
+func (mr *MockStateMockRecorder) SetApplicationScalingState(ctx, appName, targetScale, scaling, expectedCharmUUID any) *MockStateSetApplicationScalingStateCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall4_1[context.Context, string, int, bool, error](mr.mock.ctrl.T, mr.mock, "SetApplicationScalingState", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appName), gomock.EnsureMatcher(targetScale), gomock.EnsureMatcher(scaling))
+	call := gomock.NewCall5_1[context.Context, string, int, bool, string, error](mr.mock.ctrl.T, mr.mock, "SetApplicationScalingState", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appName), gomock.EnsureMatcher(targetScale), gomock.EnsureMatcher(scaling), gomock.EnsureMatcher(expectedCharmUUID))
 	mr.setApplicationScalingStateExpects = append(mr.setApplicationScalingStateExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockStateSetApplicationScalingStateCall is the typed call wrapper for SetApplicationScalingState.
-type MockStateSetApplicationScalingStateCall = gomock.Call4_1[context.Context, string, int, bool, error]
+type MockStateSetApplicationScalingStateCall = gomock.Call5_1[context.Context, string, int, bool, string, error]
 
 // SetApplicationScalingStateWithStart mocks base method.
-func (m *MockState) SetApplicationScalingStateWithStart(ctx context.Context, appName string, targetScale, startOrdinal int, scaling bool) error {
+func (m *MockState) SetApplicationScalingStateWithStart(ctx context.Context, appName string, targetScale, startOrdinal int, scaling bool, expectedCharmUUID string) error {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch5_1(&m.recorder.setApplicationScalingStateWithStartExpects, m.ctrl, m, "SetApplicationScalingStateWithStart", ctx, appName, targetScale, startOrdinal, scaling)
+	return gomock.Dispatch6_1(&m.recorder.setApplicationScalingStateWithStartExpects, m.ctrl, m, "SetApplicationScalingStateWithStart", ctx, appName, targetScale, startOrdinal, scaling, expectedCharmUUID)
 }
 
 // SetApplicationScalingStateWithStart indicates an expected call of SetApplicationScalingStateWithStart.
-func (mr *MockStateMockRecorder) SetApplicationScalingStateWithStart(ctx, appName, targetScale, startOrdinal, scaling any) *MockStateSetApplicationScalingStateWithStartCall {
+func (mr *MockStateMockRecorder) SetApplicationScalingStateWithStart(ctx, appName, targetScale, startOrdinal, scaling, expectedCharmUUID any) *MockStateSetApplicationScalingStateWithStartCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall5_1[context.Context, string, int, int, bool, error](mr.mock.ctrl.T, mr.mock, "SetApplicationScalingStateWithStart", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appName), gomock.EnsureMatcher(targetScale), gomock.EnsureMatcher(startOrdinal), gomock.EnsureMatcher(scaling))
+	call := gomock.NewCall6_1[context.Context, string, int, int, bool, string, error](mr.mock.ctrl.T, mr.mock, "SetApplicationScalingStateWithStart", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appName), gomock.EnsureMatcher(targetScale), gomock.EnsureMatcher(startOrdinal), gomock.EnsureMatcher(scaling), gomock.EnsureMatcher(expectedCharmUUID))
 	mr.setApplicationScalingStateWithStartExpects = append(mr.setApplicationScalingStateWithStartExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockStateSetApplicationScalingStateWithStartCall is the typed call wrapper for SetApplicationScalingStateWithStart.
-type MockStateSetApplicationScalingStateWithStartCall = gomock.Call5_1[context.Context, string, int, int, bool, error]
+type MockStateSetApplicationScalingStateWithStartCall = gomock.Call6_1[context.Context, string, int, int, bool, string, error]
 
 // SetCharmAvailable mocks base method.
 func (m *MockState) SetCharmAvailable(ctx context.Context, charmID charm.ID) error {
@@ -2942,22 +2961,22 @@ func (mr *MockStateMockRecorder) SetCharmAvailable(ctx, charmID any) *MockStateS
 type MockStateSetCharmAvailableCall = gomock.Call2_1[context.Context, charm.ID, error]
 
 // SetDesiredApplicationScale mocks base method.
-func (m *MockState) SetDesiredApplicationScale(arg0 context.Context, arg1 application.UUID, arg2 int) error {
+func (m *MockState) SetDesiredApplicationScale(ctx context.Context, appUUID application.UUID, scale int, expectedCharmUUID string) error {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch3_1(&m.recorder.setDesiredApplicationScaleExpects, m.ctrl, m, "SetDesiredApplicationScale", arg0, arg1, arg2)
+	return gomock.Dispatch4_1(&m.recorder.setDesiredApplicationScaleExpects, m.ctrl, m, "SetDesiredApplicationScale", ctx, appUUID, scale, expectedCharmUUID)
 }
 
 // SetDesiredApplicationScale indicates an expected call of SetDesiredApplicationScale.
-func (mr *MockStateMockRecorder) SetDesiredApplicationScale(arg0, arg1, arg2 any) *MockStateSetDesiredApplicationScaleCall {
+func (mr *MockStateMockRecorder) SetDesiredApplicationScale(ctx, appUUID, scale, expectedCharmUUID any) *MockStateSetDesiredApplicationScaleCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall3_1[context.Context, application.UUID, int, error](mr.mock.ctrl.T, mr.mock, "SetDesiredApplicationScale", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1), gomock.EnsureMatcher(arg2))
+	call := gomock.NewCall4_1[context.Context, application.UUID, int, string, error](mr.mock.ctrl.T, mr.mock, "SetDesiredApplicationScale", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appUUID), gomock.EnsureMatcher(scale), gomock.EnsureMatcher(expectedCharmUUID))
 	mr.setDesiredApplicationScaleExpects = append(mr.setDesiredApplicationScaleExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockStateSetDesiredApplicationScaleCall is the typed call wrapper for SetDesiredApplicationScale.
-type MockStateSetDesiredApplicationScaleCall = gomock.Call3_1[context.Context, application.UUID, int, error]
+type MockStateSetDesiredApplicationScaleCall = gomock.Call4_1[context.Context, application.UUID, int, string, error]
 
 // SetUnitWorkloadVersion mocks base method.
 func (m *MockState) SetUnitWorkloadVersion(ctx context.Context, unitName unit.Name, version string) error {
@@ -3086,22 +3105,22 @@ func (mr *MockStateMockRecorder) UpdateApplicationConfigAndSettings(ctx, appUUID
 type MockStateUpdateApplicationConfigAndSettingsCall = gomock.Call4_1[context.Context, application.UUID, map[string]application0.AddApplicationConfig, application0.UpdateApplicationSettingsArg, error]
 
 // UpdateApplicationScale mocks base method.
-func (m *MockState) UpdateApplicationScale(ctx context.Context, appUUID application.UUID, currentScale, delta int) (int, error) {
+func (m *MockState) UpdateApplicationScale(ctx context.Context, appUUID application.UUID, currentScale, delta int, expectedCharmUUID string) (int, error) {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch4_2(&m.recorder.updateApplicationScaleExpects, m.ctrl, m, "UpdateApplicationScale", ctx, appUUID, currentScale, delta)
+	return gomock.Dispatch5_2(&m.recorder.updateApplicationScaleExpects, m.ctrl, m, "UpdateApplicationScale", ctx, appUUID, currentScale, delta, expectedCharmUUID)
 }
 
 // UpdateApplicationScale indicates an expected call of UpdateApplicationScale.
-func (mr *MockStateMockRecorder) UpdateApplicationScale(ctx, appUUID, currentScale, delta any) *MockStateUpdateApplicationScaleCall {
+func (mr *MockStateMockRecorder) UpdateApplicationScale(ctx, appUUID, currentScale, delta, expectedCharmUUID any) *MockStateUpdateApplicationScaleCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall4_2[context.Context, application.UUID, int, int, int, error](mr.mock.ctrl.T, mr.mock, "UpdateApplicationScale", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appUUID), gomock.EnsureMatcher(currentScale), gomock.EnsureMatcher(delta))
+	call := gomock.NewCall5_2[context.Context, application.UUID, int, int, string, int, error](mr.mock.ctrl.T, mr.mock, "UpdateApplicationScale", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appUUID), gomock.EnsureMatcher(currentScale), gomock.EnsureMatcher(delta), gomock.EnsureMatcher(expectedCharmUUID))
 	mr.updateApplicationScaleExpects = append(mr.updateApplicationScaleExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockStateUpdateApplicationScaleCall is the typed call wrapper for UpdateApplicationScale.
-type MockStateUpdateApplicationScaleCall = gomock.Call4_2[context.Context, application.UUID, int, int, int, error]
+type MockStateUpdateApplicationScaleCall = gomock.Call5_2[context.Context, application.UUID, int, int, string, int, error]
 
 // UpdateCAASUnit mocks base method.
 func (m *MockState) UpdateCAASUnit(arg0 context.Context, arg1 unit.Name, arg2 application0.UpdateCAASUnitParams) error {

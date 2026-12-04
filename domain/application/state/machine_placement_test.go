@@ -149,7 +149,7 @@ func (s *machinePlacementSuite) createUnit(c *tc.C) unit.Name {
 	c.Assert(err, tc.ErrorIsNil)
 
 	netNodeUUID := tc.Must(c, domainnetwork.NewNetNodeUUID)
-	unitNames, _, err := s.state.AddIAASUnits(c.Context(), appID, application.AddIAASUnitArg{
+	unitNames, _, err := s.state.AddIAASUnits(c.Context(), appID, s.getApplicationCharmUUID(c, appID), application.AddIAASUnitArg{
 		AddUnitArg: application.AddUnitArg{
 			UnitUUID:    tc.Must(c, unit.NewUUID),
 			NetNodeUUID: netNodeUUID,

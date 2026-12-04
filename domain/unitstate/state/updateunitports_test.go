@@ -823,7 +823,9 @@ SELECT uuid, name FROM machine WHERE net_node_uuid = ?
 	c.Assert(err, tc.ErrorIsNil)
 
 	unitUUID := tc.Must(c, coreunit.NewUUID)
-	unitNames, _, err := applicationSt.AddIAASUnits(c.Context(), appID, application.AddIAASUnitArg{
+	snapshot, err := applicationSt.GetApplicationCharmSnapshot(c.Context(), appID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	unitNames, _, err := applicationSt.AddIAASUnits(c.Context(), appID, snapshot.CharmUUID, application.AddIAASUnitArg{
 		MachineNetNodeUUID: domainnetwork.NetNodeUUID(netNodeUUID),
 		MachineUUID:        machineUUID,
 		AddUnitArg: application.AddUnitArg{

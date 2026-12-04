@@ -78,6 +78,20 @@ const (
 	UnitlessApplicationWithUnitsNotSupported = errors.ConstError(
 		"unitless application must be deployed without units")
 
+	// UnitlessApplicationCannotHaveUnits is returned when attempting to scale
+	// a unitless application or add units to it.
+	UnitlessApplicationCannotHaveUnits = errors.ConstError("unitless application cannot have units")
+
+	// ApplicationScaleChangeConflict indicates that a scale write was rejected
+	// because the application's charm changed after validation. No changes from
+	// the rejected write are committed.
+	ApplicationScaleChangeConflict = errors.ConstError("application charm changed while preparing scale change")
+
+	// ApplicationUnitChangeConflict indicates that adding or registering units
+	// was rejected because the application's charm changed after validation.
+	// No changes from the rejected write are committed.
+	ApplicationUnitChangeConflict = errors.ConstError("application charm changed while preparing units")
+
 	// ScalingStateInconsistent is returned by SetScalingState when the scaling
 	// state is inconsistent with the application scale.
 	ScalingStateInconsistent = errors.ConstError("scaling state is inconsistent")

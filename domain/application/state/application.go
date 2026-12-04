@@ -34,6 +34,7 @@ import (
 	"github.com/juju/juju/domain/application/architecture"
 	"github.com/juju/juju/domain/application/charm"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
+	"github.com/juju/juju/domain/application/internal"
 	"github.com/juju/juju/domain/constraints"
 	"github.com/juju/juju/domain/deployment"
 	internalcharm "github.com/juju/juju/domain/deployment/charm"
@@ -744,6 +745,79 @@ WHERE  application_uuid = $controllerApplication.application_uuid
 	return controllerApp.IsController, errors.Capture(err)
 }
 
+// GetApplicationCharmSnapshot reads the application's charm UUID and unitless
+// metadata together, for validation before a conditional write.
+// It returns [applicationerrors.ApplicationNotFound] if the application does
+// not exist.
+func (st *State) GetApplicationCharmSnapshot(ctx context.Context, appUUID string) (internal.ApplicationCharmSnapshot, error) {
+	ident := entityUUID{UUID: appUUID}
+	stmt, err := st.Prepare(`
+SELECT a.uuid AS &applicationCharmSnapshot.application_uuid,
+       a.charm_uuid AS &applicationCharmSnapshot.charm_uuid,
+       COALESCE(cm.unitless, FALSE) AS &applicationCharmSnapshot.unitless
+FROM   application AS a
+LEFT JOIN charm_metadata AS cm ON cm.charm_uuid = a.charm_uuid
+WHERE  a.uuid = $entityUUID.uuid
+`, ident, applicationCharmSnapshot{})
+	if err != nil {
+		return internal.ApplicationCharmSnapshot{}, errors.Capture(err)
+	}
+	db, err := st.DB(ctx)
+	if err != nil {
+		return internal.ApplicationCharmSnapshot{}, errors.Capture(err)
+	}
+	var result applicationCharmSnapshot
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		err := tx.Query(ctx, stmt, ident).Get(&result)
+		if errors.Is(err, sqlair.ErrNoRows) {
+			return applicationerrors.ApplicationNotFound
+		}
+		return errors.Capture(err)
+	})
+	return internal.ApplicationCharmSnapshot{
+		ApplicationUUID: result.ApplicationUUID,
+		CharmUUID:       result.CharmUUID,
+		Unitless:        result.Unitless,
+	}, errors.Capture(err)
+}
+
+// GetApplicationCharmSnapshotByAppName reads the application UUID, charm UUID
+// and unitless metadata together for the named application, including synthetic
+// applications. Like GetApplicationUUIDByName, it requires an existing charm.
+// It returns [applicationerrors.ApplicationNotFound] if no application matches.
+func (st *State) GetApplicationCharmSnapshotByAppName(ctx context.Context, appName string) (internal.ApplicationCharmSnapshot, error) {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return internal.ApplicationCharmSnapshot{}, errors.Capture(err)
+	}
+	ident := applicationName{Name: appName}
+	stmt, err := st.Prepare(`
+SELECT a.uuid AS &applicationCharmSnapshot.application_uuid,
+       a.charm_uuid AS &applicationCharmSnapshot.charm_uuid,
+       COALESCE(cm.unitless, FALSE) AS &applicationCharmSnapshot.unitless
+FROM   application AS a
+JOIN   charm AS c ON c.uuid = a.charm_uuid
+LEFT JOIN charm_metadata AS cm ON cm.charm_uuid = a.charm_uuid
+WHERE  a.name = $applicationName.name
+`, ident, applicationCharmSnapshot{})
+	if err != nil {
+		return internal.ApplicationCharmSnapshot{}, errors.Capture(err)
+	}
+	var result applicationCharmSnapshot
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		err := tx.Query(ctx, stmt, ident).Get(&result)
+		if errors.Is(err, sqlair.ErrNoRows) {
+			return applicationerrors.ApplicationNotFound
+		}
+		return errors.Capture(err)
+	})
+	return internal.ApplicationCharmSnapshot{
+		ApplicationUUID: result.ApplicationUUID,
+		CharmUUID:       result.CharmUUID,
+		Unitless:        result.Unitless,
+	}, errors.Capture(err)
+}
+
 // GetApplicationLifeByName looks up the life of the specified application, returning
 // an error satisfying [applicationerrors.ApplicationNotFoundError] if the
 // application is not found.
@@ -877,8 +951,9 @@ WHERE  a.name = $applicationDetails.name;
 }
 
 // SetDesiredApplicationScale updates the desired scale of the specified
-// application.
-func (st *State) SetDesiredApplicationScale(ctx context.Context, appUUID coreapplication.UUID, scale int) error {
+// application. It returns [applicationerrors.ApplicationScaleChangeConflict]
+// without committing changes if the charm differs from expectedCharmUUID.
+func (st *State) SetDesiredApplicationScale(ctx context.Context, appUUID coreapplication.UUID, scale int, expectedCharmUUID string) error {
 	db, err := st.DB(ctx)
 	if err != nil {
 		return errors.Capture(err)
@@ -899,6 +974,9 @@ WHERE  application_uuid = $applicationScale.application_uuid
 		return errors.Capture(err)
 	}
 	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		if err := st.checkApplicationScaleCharm(ctx, tx, appUUID.String(), expectedCharmUUID); err != nil {
+			return errors.Capture(err)
+		}
 		return tx.Query(ctx, upsertStmt, scaleDetails).Run()
 	})
 	return errors.Capture(err)
@@ -909,8 +987,10 @@ WHERE  application_uuid = $applicationScale.application_uuid
 // If the resulting scale is less than zero, an error satisfying
 // [applicationerrors.ScaleChangeInvalid] is returned. If the current scale
 // differs from expectedScale, [applicationerrors.ScalingStateInconsistent] is
-// returned.
-func (st *State) UpdateApplicationScale(ctx context.Context, appUUID coreapplication.UUID, expectedScale, delta int) (int, error) {
+// returned. If the charm differs from expectedCharmUUID,
+// [applicationerrors.ApplicationScaleChangeConflict] is returned without
+// committing changes.
+func (st *State) UpdateApplicationScale(ctx context.Context, appUUID coreapplication.UUID, expectedScale, delta int, expectedCharmUUID string) (int, error) {
 	db, err := st.DB(ctx)
 	if err != nil {
 		return -1, errors.Capture(err)
@@ -927,6 +1007,9 @@ WHERE  application_uuid = $applicationScale.application_uuid
 	}
 	var newScale int
 	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		if err := st.checkApplicationScaleCharm(ctx, tx, appUUID.String(), expectedCharmUUID); err != nil {
+			return errors.Capture(err)
+		}
 		currentScaleState, err := st.getApplicationScaleState(ctx, tx, appUUID.String())
 		if err != nil {
 			return errors.Capture(err)
@@ -950,9 +1033,10 @@ WHERE  application_uuid = $applicationScale.application_uuid
 	return newScale, errors.Capture(err)
 }
 
-// SetApplicationScalingState sets the scaling details for the given caas
-// application Scale is optional and is only set if not nil.
-func (st *State) SetApplicationScalingState(ctx context.Context, appName string, targetScale int, scaling bool) error {
+// SetApplicationScalingState sets the scaling details for the application.
+// It returns [applicationerrors.ApplicationScaleChangeConflict] without
+// committing changes if the charm differs from expectedCharmUUID.
+func (st *State) SetApplicationScalingState(ctx context.Context, appName string, targetScale int, scaling bool, expectedCharmUUID string) error {
 	db, err := st.DB(ctx)
 	if err != nil {
 		return errors.Capture(err)
@@ -972,14 +1056,16 @@ func (st *State) SetApplicationScalingState(ctx context.Context, appName string,
 		}
 		return st.setApplicationScalingState(
 			ctx, tx, upsertStmt, appName, targetScale,
-			scaleState.StartOrdinal, scaling)
+			scaleState.StartOrdinal, scaling, expectedCharmUUID)
 	})
 	return errors.Capture(err)
 }
 
 // SetApplicationScalingStateWithStart updates the scale state and desired
-// StatefulSet start ordinal of a CAAS application.
-func (st *State) SetApplicationScalingStateWithStart(ctx context.Context, appName string, targetScale, startOrdinal int, scaling bool) error {
+// StatefulSet start ordinal of a Kubernetes application. It returns
+// [applicationerrors.ApplicationScaleChangeConflict] without committing changes
+// if the charm differs from expectedCharmUUID.
+func (st *State) SetApplicationScalingStateWithStart(ctx context.Context, appName string, targetScale, startOrdinal int, scaling bool, expectedCharmUUID string) error {
 	db, err := st.DB(ctx)
 	if err != nil {
 		return errors.Capture(err)
@@ -991,7 +1077,7 @@ func (st *State) SetApplicationScalingStateWithStart(ctx context.Context, appNam
 	}
 	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
 		return st.setApplicationScalingState(
-			ctx, tx, upsertStmt, appName, targetScale, startOrdinal, scaling)
+			ctx, tx, upsertStmt, appName, targetScale, startOrdinal, scaling, expectedCharmUUID)
 	})
 	return errors.Capture(err)
 }
@@ -1008,12 +1094,16 @@ WHERE  application_uuid = $applicationScale.application_uuid
 func (st *State) setApplicationScalingState(
 	ctx context.Context, tx *sqlair.TX, upsertStmt *sqlair.Statement,
 	appName string, targetScale, startOrdinal int, scaling bool,
+	expectedCharmUUID string,
 ) error {
 	appDetails, err := st.getApplicationDetails(ctx, tx, appName)
 	if err != nil {
 		return errors.Capture(err)
 	} else if appDetails.IsApplicationSynthetic {
 		return errors.Errorf("cannot set scaling state for synthetic application %q", appName)
+	}
+	if appDetails.CharmUUID != expectedCharmUUID {
+		return applicationerrors.ApplicationScaleChangeConflict
 	}
 
 	currentScaleState, err := st.getApplicationScaleState(ctx, tx, appDetails.UUID)
@@ -1048,6 +1138,19 @@ func (st *State) setApplicationScalingState(
 		ScaleTarget:   targetScale,
 	}
 	return tx.Query(ctx, upsertStmt, scaleDetailsToUpdate).Run()
+}
+
+// checkApplicationScaleCharm verifies the version used by service validation
+// without making decisions about which operations the charm supports.
+func (st *State) checkApplicationScaleCharm(ctx context.Context, tx *sqlair.TX, appUUID, expectedCharmUUID string) error {
+	charmUUID, err := st.getCharmIDByApplicationUUID(ctx, tx, appUUID)
+	if err != nil {
+		return errors.Capture(err)
+	}
+	if charmUUID != expectedCharmUUID {
+		return applicationerrors.ApplicationScaleChangeConflict
+	}
+	return nil
 }
 
 // SetApplicationHasK8sResources records that the provisioner is managing k8s

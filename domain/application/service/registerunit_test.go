@@ -15,6 +15,7 @@ import (
 	coreerrors "github.com/juju/juju/core/errors"
 	coreunit "github.com/juju/juju/core/unit"
 	"github.com/juju/juju/domain/application"
+	"github.com/juju/juju/domain/application/internal"
 	domainnetwork "github.com/juju/juju/domain/network"
 	domainstorage "github.com/juju/juju/domain/storage"
 )
@@ -106,8 +107,9 @@ func (s *registerCAASUnitSuite) TestRegisterNewCAASUnit(c *tc.C) {
 	s.state.EXPECT().GetCAASUnitRegistered(gomock.Any(), gomock.Any()).Return(
 		false, "", "", nil,
 	)
-	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").
-		Return(appUUID, nil)
+	s.state.EXPECT().GetApplicationCharmSnapshotByAppName(gomock.Any(), "foo").Return(internal.ApplicationCharmSnapshot{
+		ApplicationUUID: appUUID.String(), CharmUUID: "charm-uuid",
+	}, nil)
 	s.storageService.EXPECT().MakeRegisterNewCAASUnitStorageArg(
 		gomock.Any(), appUUID, gomock.Any(), gomock.Any(),
 	).Return(storageArg, nil).AnyTimes()
@@ -126,9 +128,9 @@ func (s *registerCAASUnitSuite) TestRegisterNewCAASUnit(c *tc.C) {
 
 	var gotRCA application.RegisterCAASUnitArg
 	s.state.EXPECT().RegisterCAASUnit(
-		gomock.Any(), "foo", gomock.Any(),
+		gomock.Any(), "foo", "charm-uuid", gomock.Any(),
 	).DoAndReturn(func(
-		_ context.Context, _ string, rca application.RegisterCAASUnitArg,
+		_ context.Context, _, _ string, rca application.RegisterCAASUnitArg,
 	) error {
 		gotRCA = rca
 		return nil
@@ -182,8 +184,9 @@ func (s *registerCAASUnitSuite) TestRegisterExistingCAASUnit(c *tc.C) {
 	s.state.EXPECT().GetCAASUnitRegistered(gomock.Any(), gomock.Any()).Return(
 		true, unitUUID, unitNetNodeUUID, nil,
 	)
-	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").
-		Return(appUUID, nil)
+	s.state.EXPECT().GetApplicationCharmSnapshotByAppName(gomock.Any(), "foo").Return(internal.ApplicationCharmSnapshot{
+		ApplicationUUID: appUUID.String(), CharmUUID: "charm-uuid",
+	}, nil)
 	s.storageService.EXPECT().MakeRegisterExistingCAASUnitStorageArg(
 		gomock.Any(), unitUUID, gomock.Any(), gomock.Any(),
 	).Return(storageArg, nil).AnyTimes()
@@ -203,9 +206,9 @@ func (s *registerCAASUnitSuite) TestRegisterExistingCAASUnit(c *tc.C) {
 
 	var gotRCA application.RegisterCAASUnitArg
 	s.state.EXPECT().RegisterCAASUnit(
-		gomock.Any(), "foo", gomock.Any(),
+		gomock.Any(), "foo", "charm-uuid", gomock.Any(),
 	).DoAndReturn(func(
-		_ context.Context, _ string, rca application.RegisterCAASUnitArg,
+		_ context.Context, _, _ string, rca application.RegisterCAASUnitArg,
 	) error {
 		gotRCA = rca
 		return nil
@@ -259,9 +262,9 @@ func (s *registerCAASUnitSuite) TestRegisterCAASUnitApplicationNoPods(c *tc.C) {
 	s.state.EXPECT().GetCAASUnitRegistered(gomock.Any(), gomock.Any()).Return(
 		false, "", "", nil,
 	).AnyTimes()
-	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").Return(
-		appUUID, nil,
-	).AnyTimes()
+	s.state.EXPECT().GetApplicationCharmSnapshotByAppName(gomock.Any(), "foo").Return(internal.ApplicationCharmSnapshot{
+		ApplicationUUID: appUUID.String(), CharmUUID: "charm-uuid",
+	}, nil)
 
 	p := application.RegisterCAASUnitParams{
 		ApplicationName: "foo",

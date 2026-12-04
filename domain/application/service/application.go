@@ -101,6 +101,13 @@ type ApplicationState interface {
 	// application.
 	IsSubordinateApplication(context.Context, coreapplication.UUID) (bool, error)
 
+	// GetApplicationCharmSnapshotByAppName reads the application UUID, charm
+	// UUID and unitless metadata in one transaction, including synthetic
+	// applications. Like GetApplicationUUIDByName, it requires an existing
+	// charm. It returns
+	// [applicationerrors.ApplicationNotFound] if the application does not exist.
+	GetApplicationCharmSnapshotByAppName(ctx context.Context, appName string) (internal.ApplicationCharmSnapshot, error)
+
 	// GetApplicationScaleState looks up the scale state of the specified
 	// application, returning an error satisfying
 	// [applicationerrors.ApplicationNotFound] if the application is not found.
@@ -146,8 +153,9 @@ type ApplicationState interface {
 	CheckApplicationsForMigration(context.Context) error
 
 	// SetApplicationScalingState sets the scaling details for the given caas
-	// application Scale is optional and is only set if not nil.
-	SetApplicationScalingState(ctx context.Context, appName string, targetScale int, scaling bool) error
+	// application. It returns [applicationerrors.ApplicationScaleChangeConflict]
+	// without committing changes if the charm differs from expectedCharmUUID.
+	SetApplicationScalingState(ctx context.Context, appName string, targetScale int, scaling bool, expectedCharmUUID string) error
 
 	// SetApplicationScalingStateWithStart sets the scaling details for the
 	// given CAAS application including the start ordinal for the StatefulSet.
@@ -155,17 +163,23 @@ type ApplicationState interface {
 	// should use. This shifts upward when a lower-indexed unit is removed to
 	// prevent stale ordinals from being reused (e.g. after removing unit 0
 	// from {0,1,2}, the start ordinal becomes 1 so the range is {1,2,3}).
-	SetApplicationScalingStateWithStart(ctx context.Context, appName string, targetScale, startOrdinal int, scaling bool) error
+	// It returns [applicationerrors.ApplicationScaleChangeConflict] without
+	// committing changes if the charm differs from expectedCharmUUID.
+	SetApplicationScalingStateWithStart(ctx context.Context, appName string, targetScale, startOrdinal int, scaling bool, expectedCharmUUID string) error
 
 	// SetDesiredApplicationScale updates the desired scale of the specified
-	// application.
-	SetDesiredApplicationScale(context.Context, coreapplication.UUID, int) error
+	// application. It returns [applicationerrors.ApplicationScaleChangeConflict]
+	// without committing changes if the charm differs from expectedCharmUUID.
+	SetDesiredApplicationScale(ctx context.Context, appUUID coreapplication.UUID, scale int, expectedCharmUUID string) error
 
 	// UpdateApplicationScale updates the desired scale of an application by a
 	// delta.
 	// If the resulting scale is less than zero, an error satisfying
 	// [applicationerrors.ScaleChangeInvalid] is returned.
-	UpdateApplicationScale(ctx context.Context, appUUID coreapplication.UUID, currentScale, delta int) (int, error)
+	// If the charm differs from expectedCharmUUID, it returns
+	// [applicationerrors.ApplicationScaleChangeConflict] without committing
+	// changes.
+	UpdateApplicationScale(ctx context.Context, appUUID coreapplication.UUID, currentScale, delta int, expectedCharmUUID string) (int, error)
 
 	// GetCharmByApplicationUUID returns the charm, charm origin and charm
 	// platform for the specified application UUID.
@@ -1068,9 +1082,12 @@ func (s *Service) IsSubordinateApplicationByName(ctx context.Context, appName st
 	return s.IsSubordinateApplication(ctx, appUUID)
 }
 
-// SetApplicationScale sets the application's desired scale value,
+// SetApplicationScale sets the application's desired scale value.
 // The following errors may be returned:
 // - [applicationerrors.ApplicationNotFound] if the application doesn't exist
+// - [applicationerrors.UnitlessApplicationCannotHaveUnits] if it is unitless
+// - [applicationerrors.ApplicationScaleChangeConflict] if a refresh changes the
+// charm after validation
 // - an error if attempting to scale a controller application to 0 units
 func (s *Service) SetApplicationScale(ctx context.Context, appName string, scale int) error {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
@@ -1079,10 +1096,14 @@ func (s *Service) SetApplicationScale(ctx context.Context, appName string, scale
 	if scale < 0 {
 		return errors.Errorf("application scale %d not valid", scale).Add(applicationerrors.ScaleChangeInvalid)
 	}
-	appUUID, err := s.st.GetApplicationUUIDByName(ctx, appName)
+	snapshot, err := s.st.GetApplicationCharmSnapshotByAppName(ctx, appName)
 	if err != nil {
-		return errors.Capture(err)
+		return errors.Errorf("getting application charm snapshot: %w", err)
 	}
+	if snapshot.Unitless {
+		return applicationerrors.UnitlessApplicationCannotHaveUnits
+	}
+	appUUID := coreapplication.UUID(snapshot.ApplicationUUID)
 	if scale == 0 {
 		isController, err := s.st.IsControllerApplication(ctx, appUUID)
 		if err != nil {
@@ -1099,7 +1120,7 @@ func (s *Service) SetApplicationScale(ctx context.Context, appName string, scale
 	s.logger.Tracef(ctx,
 		"SetScale DesiredScale %v -> %v", appScale.Scale, scale,
 	)
-	err = s.st.SetDesiredApplicationScale(ctx, appUUID, scale)
+	err = s.st.SetDesiredApplicationScale(ctx, appUUID, scale, snapshot.CharmUUID)
 	if err != nil {
 		return errors.Errorf("setting scale for application %q: %w", appName, err)
 	}
@@ -1139,19 +1160,26 @@ func (s *Service) ShouldAllowCharmUpgradeOnError(ctx context.Context, appName st
 	return ok, nil
 }
 
-// ChangeApplicationScale alters the existing scale by the provided change amount, returning the new amount.
-// It returns an error satisfying [applicationerrors.ApplicationNotFound] if the
-// application doesn't exist, or an error if attempting to scale a controller
-// application to 0 units.
-// This is used on CAAS models.
+// ChangeApplicationScale alters the desired scale by the provided amount and
+// returns the new scale. This is used on Kubernetes models.
+// The following errors may be returned:
+// - [applicationerrors.ApplicationNotFound] if the application doesn't exist
+// - [applicationerrors.UnitlessApplicationCannotHaveUnits] if it is unitless
+// - [applicationerrors.ApplicationScaleChangeConflict] if a refresh changes the
+// charm after validation
+// - an error if attempting to scale a controller application to 0 units
 func (s *Service) ChangeApplicationScale(ctx context.Context, appName string, scaleChange int) (int, error) {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
-	appUUID, err := s.st.GetApplicationUUIDByName(ctx, appName)
+	snapshot, err := s.st.GetApplicationCharmSnapshotByAppName(ctx, appName)
 	if err != nil {
-		return -1, errors.Capture(err)
+		return -1, errors.Errorf("getting application charm snapshot: %w", err)
 	}
+	if snapshot.Unitless {
+		return -1, applicationerrors.UnitlessApplicationCannotHaveUnits
+	}
+	appUUID := coreapplication.UUID(snapshot.ApplicationUUID)
 
 	scaleState, err := s.st.GetApplicationScaleState(ctx, appUUID)
 	if err != nil {
@@ -1170,33 +1198,57 @@ func (s *Service) ChangeApplicationScale(ctx context.Context, appName string, sc
 		}
 	}
 
-	newScale, err := s.st.UpdateApplicationScale(ctx, appUUID, scaleState.Scale, scaleChange)
+	newScale, err := s.st.UpdateApplicationScale(ctx, appUUID, scaleState.Scale, scaleChange, snapshot.CharmUUID)
 	if err != nil {
 		return -1, errors.Errorf("changing scaling state for %q: %w", appName, err)
 	}
 	return newScale, nil
 }
 
-// SetApplicationScalingState updates the scale state of an application, returning an error
-// satisfying [applicationerrors.ApplicationNotFound] if the application doesn't exist.
-// This is used on CAAS models.
+// SetApplicationScalingState updates the scale state of a Kubernetes
+// application. The following errors may be returned:
+// - [applicationerrors.ApplicationNotFound] if the application doesn't exist
+// - [applicationerrors.UnitlessApplicationCannotHaveUnits] if the application
+// is unitless and the target is positive
+// - [applicationerrors.ApplicationScaleChangeConflict] if a refresh changes the
+// charm after validation
 func (s *Service) SetApplicationScalingState(ctx context.Context, appName string, scaleTarget int, scaling bool) error {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
-	if err := s.st.SetApplicationScalingState(ctx, appName, scaleTarget, scaling); err != nil {
+	snapshot, err := s.st.GetApplicationCharmSnapshotByAppName(ctx, appName)
+	if err != nil {
+		return errors.Errorf("getting application charm snapshot: %w", err)
+	}
+	// The provisioner can reconcile a target of zero during removal.
+	if snapshot.Unitless && scaleTarget > 0 {
+		return applicationerrors.UnitlessApplicationCannotHaveUnits
+	}
+	if err := s.st.SetApplicationScalingState(ctx, appName, scaleTarget, scaling, snapshot.CharmUUID); err != nil {
 		return errors.Errorf("updating scaling state for %q: %w", appName, err)
 	}
 	return nil
 }
 
 // SetApplicationScalingStateWithStart updates the scale state and desired
-// StatefulSet start ordinal of a CAAS application.
+// StatefulSet start ordinal of a Kubernetes application. It returns
+// [applicationerrors.UnitlessApplicationCannotHaveUnits] if the application is
+// unitless and the target is positive, or
+// [applicationerrors.ApplicationScaleChangeConflict] if a refresh changes the
+// charm after validation.
 func (s *Service) SetApplicationScalingStateWithStart(ctx context.Context, appName string, scaleTarget, startOrdinal int, scaling bool) error {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
-	if err := s.st.SetApplicationScalingStateWithStart(ctx, appName, scaleTarget, startOrdinal, scaling); err != nil {
+	snapshot, err := s.st.GetApplicationCharmSnapshotByAppName(ctx, appName)
+	if err != nil {
+		return errors.Errorf("getting application charm snapshot: %w", err)
+	}
+	// The provisioner can reconcile a target of zero during removal.
+	if snapshot.Unitless && scaleTarget > 0 {
+		return applicationerrors.UnitlessApplicationCannotHaveUnits
+	}
+	if err := s.st.SetApplicationScalingStateWithStart(ctx, appName, scaleTarget, startOrdinal, scaling, snapshot.CharmUUID); err != nil {
 		return errors.Errorf("updating scaling state for %q: %w", appName, err)
 	}
 	return nil

@@ -10,6 +10,7 @@ import (
 	gomock "github.com/canonical/gomock/gomock"
 	"github.com/juju/tc"
 
+	apiservererrors "github.com/juju/juju/apiserver/errors"
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/instance"
 	coreunit "github.com/juju/juju/core/unit"
@@ -285,6 +286,30 @@ func (s *addUnitSuite) TestAddUnitsApplicationNotFound(c *tc.C) {
 		NumUnits:        1,
 	})
 	c.Assert(err, tc.ErrorIs, coreerrors.NotFound)
+}
+
+func (s *addUnitSuite) TestAddUnitsUnitlessApplication(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.expectAuthClient()
+	s.expectHasWritePermission()
+	s.blockChecker.EXPECT().ChangeAllowed(gomock.Any()).Return(nil)
+	s.newIAASAPI(c)
+
+	s.storageService.EXPECT().GetStorageInstanceUUIDsByIDs(
+		gomock.Any(), gomock.Any(),
+	).Return(map[string]domainstorage.StorageInstanceUUID{}, nil)
+	s.applicationService.EXPECT().AddIAASUnits(
+		gomock.Any(), "unitless", gomock.Any(),
+	).Return(nil, nil, domainapplicationerrors.UnitlessApplicationCannotHaveUnits)
+
+	result, err := s.api.AddUnits(c.Context(), params.AddApplicationUnits{
+		ApplicationName: "unitless",
+		NumUnits:        1,
+	})
+	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
+	c.Check(apiservererrors.ServerError(err).Code, tc.Equals, params.CodeNotSupported)
+	c.Check(result, tc.DeepEquals, params.AddApplicationUnitsResults{})
 }
 
 // TestAddUnitsStorageServiceError verifies that a failure from the storage

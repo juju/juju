@@ -1375,14 +1375,47 @@ func (s *applicationServiceSuite) TestIsControllerApplication(c *tc.C) {
 	c.Check(isController, tc.IsTrue)
 }
 
+func (s *applicationServiceSuite) TestUnitOperationsCharmSnapshotFailure(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	snapshotErr := errors.New("cannot read charm snapshot")
+	s.state.EXPECT().GetApplicationCharmSnapshotByAppName(gomock.Any(), "foo").
+		Return(internal.ApplicationCharmSnapshot{}, snapshotErr).Times(6)
+
+	operations := []func() error{
+		func() error { return s.service.SetApplicationScale(c.Context(), "foo", 1) },
+		func() error {
+			_, err := s.service.ChangeApplicationScale(c.Context(), "foo", 1)
+			return err
+		},
+		func() error { return s.service.SetApplicationScalingState(c.Context(), "foo", 1, true) },
+		func() error { return s.service.SetApplicationScalingStateWithStart(c.Context(), "foo", 1, 0, true) },
+		func() error {
+			_, _, err := s.service.AddIAASUnits(c.Context(), "foo", AddIAASUnitArg{})
+			return err
+		},
+		func() error {
+			_, _, err := s.service.RegisterCAASUnit(c.Context(), application.RegisterCAASUnitParams{
+				ApplicationName: "foo",
+				ProviderID:      "foo-0",
+			})
+			return err
+		},
+	}
+	for i, operation := range operations {
+		c.Check(operation(), tc.ErrorIs, snapshotErr, tc.Commentf("operation %d", i))
+	}
+}
+
 func (s *applicationServiceSuite) TestSetApplicationScaleNonController(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 
-	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").Return(appUUID, nil)
+	s.state.EXPECT().GetApplicationCharmSnapshotByAppName(gomock.Any(), "foo").Return(internal.ApplicationCharmSnapshot{
+		ApplicationUUID: appUUID.String(), CharmUUID: "charm-uuid",
+	}, nil)
 	s.state.EXPECT().GetApplicationScaleState(gomock.Any(), appUUID).Return(application.ScaleState{Scale: 2}, nil)
-	s.state.EXPECT().SetDesiredApplicationScale(gomock.Any(), appUUID, 3).Return(nil)
+	s.state.EXPECT().SetDesiredApplicationScale(gomock.Any(), appUUID, 3, "charm-uuid").Return(nil)
 
 	err := s.service.SetApplicationScale(c.Context(), "foo", 3)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1393,7 +1426,9 @@ func (s *applicationServiceSuite) TestSetApplicationScaleControllerToZero(c *tc.
 
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 
-	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").Return(appUUID, nil)
+	s.state.EXPECT().GetApplicationCharmSnapshotByAppName(gomock.Any(), "foo").Return(internal.ApplicationCharmSnapshot{
+		ApplicationUUID: appUUID.String(), CharmUUID: "charm-uuid",
+	}, nil)
 	s.state.EXPECT().IsControllerApplication(gomock.Any(), appUUID).Return(true, nil)
 
 	err := s.service.SetApplicationScale(c.Context(), "foo", 0)
@@ -1405,10 +1440,12 @@ func (s *applicationServiceSuite) TestSetApplicationScaleNonControllerToZero(c *
 
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 
-	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").Return(appUUID, nil)
+	s.state.EXPECT().GetApplicationCharmSnapshotByAppName(gomock.Any(), "foo").Return(internal.ApplicationCharmSnapshot{
+		ApplicationUUID: appUUID.String(), CharmUUID: "charm-uuid",
+	}, nil)
 	s.state.EXPECT().IsControllerApplication(gomock.Any(), appUUID).Return(false, nil)
 	s.state.EXPECT().GetApplicationScaleState(gomock.Any(), appUUID).Return(application.ScaleState{Scale: 1}, nil)
-	s.state.EXPECT().SetDesiredApplicationScale(gomock.Any(), appUUID, 0).Return(nil)
+	s.state.EXPECT().SetDesiredApplicationScale(gomock.Any(), appUUID, 0, "charm-uuid").Return(nil)
 
 	err := s.service.SetApplicationScale(c.Context(), "foo", 0)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1427,9 +1464,11 @@ func (s *applicationServiceSuite) TestChangeApplicationScaleUp(c *tc.C) {
 
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 
-	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").Return(appUUID, nil)
+	s.state.EXPECT().GetApplicationCharmSnapshotByAppName(gomock.Any(), "foo").Return(internal.ApplicationCharmSnapshot{
+		ApplicationUUID: appUUID.String(), CharmUUID: "charm-uuid",
+	}, nil)
 	s.state.EXPECT().GetApplicationScaleState(gomock.Any(), appUUID).Return(application.ScaleState{Scale: 3}, nil)
-	s.state.EXPECT().UpdateApplicationScale(gomock.Any(), appUUID, 3, 2).Return(5, nil)
+	s.state.EXPECT().UpdateApplicationScale(gomock.Any(), appUUID, 3, 2, "charm-uuid").Return(5, nil)
 
 	newScale, err := s.service.ChangeApplicationScale(c.Context(), "foo", 2)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1441,9 +1480,11 @@ func (s *applicationServiceSuite) TestChangeApplicationScaleDownNonController(c 
 
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 
-	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").Return(appUUID, nil)
+	s.state.EXPECT().GetApplicationCharmSnapshotByAppName(gomock.Any(), "foo").Return(internal.ApplicationCharmSnapshot{
+		ApplicationUUID: appUUID.String(), CharmUUID: "charm-uuid",
+	}, nil)
 	s.state.EXPECT().GetApplicationScaleState(gomock.Any(), appUUID).Return(application.ScaleState{Scale: 3}, nil)
-	s.state.EXPECT().UpdateApplicationScale(gomock.Any(), appUUID, 3, -1).Return(2, nil)
+	s.state.EXPECT().UpdateApplicationScale(gomock.Any(), appUUID, 3, -1, "charm-uuid").Return(2, nil)
 
 	newScale, err := s.service.ChangeApplicationScale(c.Context(), "foo", -1)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1455,7 +1496,9 @@ func (s *applicationServiceSuite) TestChangeApplicationScaleDownControllerToZero
 
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 
-	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").Return(appUUID, nil)
+	s.state.EXPECT().GetApplicationCharmSnapshotByAppName(gomock.Any(), "foo").Return(internal.ApplicationCharmSnapshot{
+		ApplicationUUID: appUUID.String(), CharmUUID: "charm-uuid",
+	}, nil)
 	s.state.EXPECT().GetApplicationScaleState(gomock.Any(), appUUID).Return(application.ScaleState{Scale: 1}, nil)
 	s.state.EXPECT().IsControllerApplication(gomock.Any(), appUUID).Return(true, nil)
 
@@ -1468,7 +1511,9 @@ func (s *applicationServiceSuite) TestChangeApplicationScaleDownControllerBelowZ
 
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 
-	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").Return(appUUID, nil)
+	s.state.EXPECT().GetApplicationCharmSnapshotByAppName(gomock.Any(), "foo").Return(internal.ApplicationCharmSnapshot{
+		ApplicationUUID: appUUID.String(), CharmUUID: "charm-uuid",
+	}, nil)
 	s.state.EXPECT().GetApplicationScaleState(gomock.Any(), appUUID).Return(application.ScaleState{Scale: 1}, nil)
 	s.state.EXPECT().IsControllerApplication(gomock.Any(), appUUID).Return(true, nil)
 

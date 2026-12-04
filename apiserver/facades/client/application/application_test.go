@@ -68,6 +68,40 @@ func TestApplicationSuite(t *stdtesting.T) {
 	tc.Run(t, &applicationSuite{})
 }
 
+func (s *applicationSuite) TestScaleUnitlessApplications(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.expectAuthClient()
+	s.expectHasWritePermission()
+	s.blockChecker.EXPECT().ChangeAllowed(gomock.Any()).Return(nil)
+	s.newCAASAPI(c)
+
+	s.applicationService.EXPECT().SetApplicationScale(gomock.Any(), "unitless", 1).
+		Return(applicationerrors.UnitlessApplicationCannotHaveUnits)
+	s.applicationService.EXPECT().SetApplicationScale(gomock.Any(), "unitless", 0).
+		Return(applicationerrors.UnitlessApplicationCannotHaveUnits)
+	s.applicationService.EXPECT().ChangeApplicationScale(gomock.Any(), "unitless", 1).
+		Return(-1, fmt.Errorf("changing scale: %w", applicationerrors.UnitlessApplicationCannotHaveUnits))
+	s.applicationService.EXPECT().ChangeApplicationScale(gomock.Any(), "unitless", -1).
+		Return(-1, applicationerrors.UnitlessApplicationCannotHaveUnits)
+
+	result, err := s.api.ScaleApplications(c.Context(), params.ScaleApplicationsParamsV2{
+		Applications: []params.ScaleApplicationParamsV2{
+			{ApplicationTag: "application-unitless", Scale: 1},
+			{ApplicationTag: "application-unitless", Scale: 0},
+			{ApplicationTag: "application-unitless", ScaleChange: 1},
+			{ApplicationTag: "application-unitless", ScaleChange: -1},
+		},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(result.Results, tc.HasLen, 4)
+	for _, res := range result.Results {
+		c.Assert(res.Error, tc.NotNil)
+		c.Check(res.Error.Code, tc.Equals, params.CodeNotSupported)
+		c.Check(res.Info, tc.IsNil)
+	}
+}
+
 func (s *applicationSuite) TestDeploy(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 

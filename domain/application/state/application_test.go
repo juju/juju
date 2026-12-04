@@ -1018,6 +1018,82 @@ func (s *applicationStateSuite) TestIsControllerApplicationFalse(c *tc.C) {
 	c.Check(isController, tc.IsFalse)
 }
 
+func (s *applicationStateSuite) TestGetApplicationCharmSnapshot(c *tc.C) {
+	regularAppUUID := s.createIAASApplication(c, "regular", life.Alive)
+	unitlessAppUUID, _, err := s.state.CreateIAASApplication(c.Context(), "scriptlet-app", application.AddIAASApplicationArg{
+		BaseAddApplicationArg: application.BaseAddApplicationArg{
+			Platform: deployment.Platform{
+				Channel:      "24.04",
+				OSType:       deployment.Ubuntu,
+				Architecture: architecture.ARM64,
+			},
+			Charm: charm.Charm{
+				Metadata:      charm.Metadata{Name: "unitless", Unitless: true},
+				Manifest:      s.minimalManifest(c),
+				Source:        charm.LocalSource,
+				ReferenceName: "unitless",
+				Architecture:  architecture.ARM64,
+			},
+		},
+	}, nil)
+	c.Assert(err, tc.ErrorIsNil)
+
+	snapshot, err := s.state.GetApplicationCharmSnapshot(c.Context(), unitlessAppUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(snapshot, tc.DeepEquals, applicationinternal.ApplicationCharmSnapshot{
+		ApplicationUUID: unitlessAppUUID.String(),
+		CharmUUID:       s.getApplicationCharmUUID(c, unitlessAppUUID),
+		Unitless:        true,
+	})
+	byName, err := s.state.GetApplicationCharmSnapshotByAppName(c.Context(), "scriptlet-app")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(byName, tc.DeepEquals, snapshot)
+
+	// A regular charm with no deployed units is still not unitless.
+	snapshot, err = s.state.GetApplicationCharmSnapshot(c.Context(), regularAppUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(snapshot, tc.DeepEquals, applicationinternal.ApplicationCharmSnapshot{
+		ApplicationUUID: regularAppUUID.String(),
+		CharmUUID:       s.getApplicationCharmUUID(c, regularAppUUID),
+	})
+	byName, err = s.state.GetApplicationCharmSnapshotByAppName(c.Context(), "regular")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(byName, tc.DeepEquals, snapshot)
+}
+
+func (s *applicationStateSuite) TestGetApplicationCharmSnapshotWithoutCharmMetadata(c *tc.C) {
+	appUUID := s.createIAASApplication(c, "foo", life.Alive)
+
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+DELETE FROM charm_metadata
+WHERE charm_uuid = (SELECT charm_uuid FROM application WHERE uuid = ?)
+`, appUUID.String())
+		return err
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	snapshot, err := s.state.GetApplicationCharmSnapshot(c.Context(), appUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(snapshot, tc.DeepEquals, applicationinternal.ApplicationCharmSnapshot{
+		ApplicationUUID: appUUID.String(),
+		CharmUUID:       s.getApplicationCharmUUID(c, appUUID),
+	})
+	byName, err := s.state.GetApplicationCharmSnapshotByAppName(c.Context(), "foo")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(byName, tc.DeepEquals, snapshot)
+}
+
+func (s *applicationStateSuite) TestGetApplicationCharmSnapshotNotFound(c *tc.C) {
+	appUUID := tc.Must(c, coreapplication.NewUUID)
+
+	_, err := s.state.GetApplicationCharmSnapshot(c.Context(), appUUID.String())
+	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
+	snapshot, err := s.state.GetApplicationCharmSnapshotByAppName(c.Context(), "missing")
+	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
+	c.Check(snapshot, tc.Equals, applicationinternal.ApplicationCharmSnapshot{})
+}
+
 func (s *applicationStateSuite) TestGetApplicationLifeByName(c *tc.C) {
 	appUUID := s.createIAASApplication(c, "foo", life.Dying)
 	gotID, appLife, err := s.state.GetApplicationLifeByName(c.Context(), "foo")
@@ -1042,6 +1118,41 @@ func (s *applicationStateSuite) TestGetApplicationLifeNotFound(c *tc.C) {
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 	_, err := s.state.GetApplicationLife(c.Context(), appUUID)
 	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
+}
+
+func (s *applicationStateSuite) TestGetApplicationCharmSnapshotByAppNameMatchesUUIDLookup(c *tc.C) {
+	tests := []struct {
+		name      string
+		life      life.Life
+		synthetic bool
+	}{
+		{name: "alive", life: life.Alive},
+		{name: "dying", life: life.Dying},
+		{name: "dead", life: life.Dead},
+		{name: "synthetic", life: life.Alive, synthetic: true},
+	}
+	for _, test := range tests {
+		appUUID := s.createIAASApplication(c, test.name, test.life)
+		charmUUID := s.getApplicationCharmUUID(c, appUUID)
+		if test.synthetic {
+			_, err := s.DB().ExecContext(c.Context(), `
+UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = ?
+`, charmUUID)
+			c.Assert(err, tc.ErrorIsNil)
+			_, err = s.DB().ExecContext(c.Context(),
+				"DELETE FROM charm_metadata WHERE charm_uuid = ?", charmUUID)
+			c.Assert(err, tc.ErrorIsNil)
+		}
+
+		id, err := s.state.GetApplicationUUIDByName(c.Context(), test.name)
+		c.Assert(err, tc.ErrorIsNil)
+		snapshot, err := s.state.GetApplicationCharmSnapshotByAppName(c.Context(), test.name)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(snapshot, tc.DeepEquals, applicationinternal.ApplicationCharmSnapshot{
+			ApplicationUUID: id.String(),
+			CharmUUID:       charmUUID,
+		}, tc.Commentf("%s", test.name))
+	}
 }
 
 func (s *applicationStateSuite) TestGetApplicationDetails(c *tc.C) {
@@ -1677,7 +1788,7 @@ func (s *applicationStateSuite) TestGetApplicationScaleStateNotFound(c *tc.C) {
 func (s *applicationStateSuite) TestSetDesiredApplicationScale(c *tc.C) {
 	appUUID := s.createCAASApplication(c, "foo", life.Alive)
 
-	err := s.state.SetDesiredApplicationScale(c.Context(), appUUID, 666)
+	err := s.state.SetDesiredApplicationScale(c.Context(), appUUID, 666, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorIsNil)
 
 	var gotScale int
@@ -1693,10 +1804,10 @@ func (s *applicationStateSuite) TestSetDesiredApplicationScale(c *tc.C) {
 func (s *applicationStateSuite) TestUpdateApplicationScale(c *tc.C) {
 	appUUID := s.createCAASApplication(c, "foo", life.Alive)
 
-	err := s.state.SetDesiredApplicationScale(c.Context(), appUUID, 666)
+	err := s.state.SetDesiredApplicationScale(c.Context(), appUUID, 666, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorIsNil)
 
-	newScale, err := s.state.UpdateApplicationScale(c.Context(), appUUID, 666, 2)
+	newScale, err := s.state.UpdateApplicationScale(c.Context(), appUUID, 666, 2, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorIsNil)
 
 	var gotScale int
@@ -1713,20 +1824,20 @@ func (s *applicationStateSuite) TestUpdateApplicationScale(c *tc.C) {
 func (s *applicationStateSuite) TestUpdateApplicationScaleInvalidScale(c *tc.C) {
 	appUUID := s.createCAASApplication(c, "foo", life.Alive)
 
-	err := s.state.SetDesiredApplicationScale(c.Context(), appUUID, 666)
+	err := s.state.SetDesiredApplicationScale(c.Context(), appUUID, 666, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = s.state.UpdateApplicationScale(c.Context(), appUUID, 666, -667)
+	_, err = s.state.UpdateApplicationScale(c.Context(), appUUID, 666, -667, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorMatches, `scale change invalid: cannot remove more units than currently exist`)
 }
 
 func (s *applicationStateSuite) TestUpdateApplicationScaleChangedScale(c *tc.C) {
 	appUUID := s.createCAASApplication(c, "foo", life.Alive)
 
-	err := s.state.SetDesiredApplicationScale(c.Context(), appUUID, 666)
+	err := s.state.SetDesiredApplicationScale(c.Context(), appUUID, 666, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = s.state.UpdateApplicationScale(c.Context(), appUUID, 1, 2)
+	_, err = s.state.UpdateApplicationScale(c.Context(), appUUID, 1, 2, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorIs, applicationerrors.ScalingStateInconsistent)
 
 	scale, err := s.state.GetApplicationScaleState(c.Context(), appUUID)
@@ -1738,7 +1849,7 @@ func (s *applicationStateSuite) TestSetApplicationScalingStateAlreadyScaling(c *
 	appUUID := s.createCAASApplication(c, "foo", life.Dead)
 
 	// Set up the initial scale value.
-	err := s.state.SetDesiredApplicationScale(c.Context(), appUUID, 666)
+	err := s.state.SetDesiredApplicationScale(c.Context(), appUUID, 666, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorIsNil)
 
 	checkResult := func(want application.ScaleState) {
@@ -1752,7 +1863,7 @@ func (s *applicationStateSuite) TestSetApplicationScalingStateAlreadyScaling(c *
 		c.Assert(got, tc.DeepEquals, want)
 	}
 
-	err = s.state.SetApplicationScalingState(c.Context(), "foo", 42, true)
+	err = s.state.SetApplicationScalingState(c.Context(), "foo", 42, true, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorIsNil)
 	checkResult(application.ScaleState{
 		Scale:       42,
@@ -1761,7 +1872,7 @@ func (s *applicationStateSuite) TestSetApplicationScalingStateAlreadyScaling(c *
 	})
 
 	// Set scaling state but use the same target value as current scale.
-	err = s.state.SetApplicationScalingState(c.Context(), "foo", 42, true)
+	err = s.state.SetApplicationScalingState(c.Context(), "foo", 42, true, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorIsNil)
 	checkResult(application.ScaleState{
 		Scale:       42,
@@ -1773,7 +1884,7 @@ func (s *applicationStateSuite) TestSetApplicationScalingStateAlreadyScaling(c *
 func (s *applicationStateSuite) TestSetApplicationScalingStateWithStart(c *tc.C) {
 	appUUID := s.createCAASApplication(c, "foo", life.Dead)
 
-	err := s.state.SetApplicationScalingStateWithStart(c.Context(), "foo", 2, 1, true)
+	err := s.state.SetApplicationScalingStateWithStart(c.Context(), "foo", 2, 1, true, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorIsNil)
 
 	state, err := s.state.GetApplicationScaleState(c.Context(), appUUID)
@@ -1785,7 +1896,7 @@ func (s *applicationStateSuite) TestSetApplicationScalingStateWithStart(c *tc.C)
 		Scaling:      true,
 	})
 
-	err = s.state.SetApplicationScalingState(c.Context(), "foo", 2, false)
+	err = s.state.SetApplicationScalingState(c.Context(), "foo", 2, false, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorIsNil)
 
 	state, err = s.state.GetApplicationScaleState(c.Context(), appUUID)
@@ -1798,12 +1909,12 @@ func (s *applicationStateSuite) TestSetApplicationScalingStateInconsistent(c *tc
 	appUUID := s.createCAASApplication(c, "foo", life.Alive)
 
 	// Set up the initial scale value.
-	err := s.state.SetDesiredApplicationScale(c.Context(), appUUID, 666)
+	err := s.state.SetDesiredApplicationScale(c.Context(), appUUID, 666, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Set scaling state but use a target value different than the current
 	// scale.
-	err = s.state.SetApplicationScalingState(c.Context(), "foo", 42, true)
+	err = s.state.SetApplicationScalingState(c.Context(), "foo", 42, true, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorMatches, "scaling state is inconsistent")
 }
 
@@ -1811,7 +1922,7 @@ func (s *applicationStateSuite) TestSetApplicationScalingStateAppDying(c *tc.C) 
 	appUUID := s.createCAASApplication(c, "foo", life.Dying)
 
 	// Set up the initial scale value.
-	err := s.state.SetDesiredApplicationScale(c.Context(), appUUID, 666)
+	err := s.state.SetDesiredApplicationScale(c.Context(), appUUID, 666, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorIsNil)
 
 	checkResult := func(want application.ScaleState) {
@@ -1825,7 +1936,7 @@ func (s *applicationStateSuite) TestSetApplicationScalingStateAppDying(c *tc.C) 
 		c.Assert(got, tc.DeepEquals, want)
 	}
 
-	err = s.state.SetApplicationScalingState(c.Context(), "foo", 42, true)
+	err = s.state.SetApplicationScalingState(c.Context(), "foo", 42, true, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorIsNil)
 	checkResult(application.ScaleState{
 		Scale:       42,
@@ -1840,7 +1951,7 @@ func (s *applicationStateSuite) TestSetApplicationScalingStateAppDead(c *tc.C) {
 	appUUID := s.createCAASApplication(c, "foo", life.Dead)
 
 	// Set up the initial scale value.
-	err := s.state.SetDesiredApplicationScale(c.Context(), appUUID, 666)
+	err := s.state.SetDesiredApplicationScale(c.Context(), appUUID, 666, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorIsNil)
 
 	checkResult := func(want application.ScaleState) {
@@ -1854,7 +1965,7 @@ func (s *applicationStateSuite) TestSetApplicationScalingStateAppDead(c *tc.C) {
 		c.Assert(got, tc.DeepEquals, want)
 	}
 
-	err = s.state.SetApplicationScalingState(c.Context(), "foo", 42, true)
+	err = s.state.SetApplicationScalingState(c.Context(), "foo", 42, true, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorIsNil)
 	checkResult(application.ScaleState{
 		Scale:       42,
@@ -1867,7 +1978,7 @@ func (s *applicationStateSuite) TestSetApplicationScalingStateNotScaling(c *tc.C
 	appUUID := s.createCAASApplication(c, "foo", life.Alive)
 
 	// Set up the initial scale value.
-	err := s.state.SetDesiredApplicationScale(c.Context(), appUUID, 666)
+	err := s.state.SetDesiredApplicationScale(c.Context(), appUUID, 666, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorIsNil)
 
 	checkResult := func(want application.ScaleState) {
@@ -1881,7 +1992,7 @@ func (s *applicationStateSuite) TestSetApplicationScalingStateNotScaling(c *tc.C
 		c.Assert(got, tc.DeepEquals, want)
 	}
 
-	err = s.state.SetApplicationScalingState(c.Context(), "foo", 668, false)
+	err = s.state.SetApplicationScalingState(c.Context(), "foo", 668, false, s.getApplicationCharmUUID(c, appUUID))
 	c.Assert(err, tc.ErrorIsNil)
 	checkResult(application.ScaleState{
 		Scale:       666,

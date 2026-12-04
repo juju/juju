@@ -2811,9 +2811,8 @@ func (s *providerServiceSuite) TestAddIAASUnitsApplicationNotFound(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
 
-	appUUID := tc.Must(c, coreapplication.NewUUID)
-
-	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "ubuntu").Return(appUUID, applicationerrors.ApplicationNotFound)
+	s.state.EXPECT().GetApplicationCharmSnapshotByAppName(gomock.Any(), "ubuntu").
+		Return(internal.ApplicationCharmSnapshot{}, applicationerrors.ApplicationNotFound)
 
 	_, _, err := s.service.AddIAASUnits(c.Context(), "ubuntu", AddIAASUnitArg{})
 	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
@@ -2828,7 +2827,9 @@ func (s *providerServiceSuite) TestAddIAASUnitsInvalidPlacement(c *tc.C) {
 	unitUUID := tc.Must(c, coreunit.NewUUID)
 
 	s.state.EXPECT().GetApplicationCharmOrigin(gomock.Any(), appUUID).Return(application.CharmOrigin{}, nil)
-	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "ubuntu").Return(appUUID, nil)
+	s.state.EXPECT().GetApplicationCharmSnapshotByAppName(gomock.Any(), "ubuntu").Return(internal.ApplicationCharmSnapshot{
+		ApplicationUUID: appUUID.String(), CharmUUID: "charm-uuid",
+	}, nil)
 	s.expectFullConstraints(c, unitUUID, appUUID)
 
 	placement := &instance.Placement{
@@ -2880,14 +2881,16 @@ func (s *providerServiceSuite) TestAddIAASUnitsMachinePlacement(c *tc.C) {
 	s.state.EXPECT().GetMachineUUIDAndNetNodeForName(gomock.Any(), "0").Return(
 		machineUUID, netNodeUUID, nil,
 	)
-	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "ubuntu").Return(appUUID, nil)
+	s.state.EXPECT().GetApplicationCharmSnapshotByAppName(gomock.Any(), "ubuntu").Return(internal.ApplicationCharmSnapshot{
+		ApplicationUUID: appUUID.String(), CharmUUID: "charm-uuid",
+	}, nil)
 	s.expectFullConstraints(c, unitUUID, appUUID)
 
 	var recievedArgs []application.AddIAASUnitArg
 	s.state.EXPECT().AddIAASUnits(
-		gomock.Any(), appUUID, gomock.Any(),
+		gomock.Any(), appUUID, "charm-uuid", gomock.Any(),
 	).DoAndReturn(func(
-		_ context.Context, _ coreapplication.UUID, args ...application.AddIAASUnitArg,
+		_ context.Context, _ coreapplication.UUID, _ string, args ...application.AddIAASUnitArg,
 	) ([]coreunit.Name, []coremachine.Name, error) {
 		recievedArgs = args
 		return []coreunit.Name{"foo/0"}, nil, nil

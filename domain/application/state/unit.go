@@ -464,9 +464,13 @@ WHERE  name = $nameWithNetNodeAndLife.name
 //     is returned.
 //   - If the application is not found, [applicationerrors.ApplicationNotFound]
 //     is returned.
+//   - If the charm differs from expectedCharmUUID,
+//     [applicationerrors.ApplicationUnitChangeConflict] is returned without
+//     committing changes.
 func (st *State) AddIAASUnits(
 	ctx context.Context,
 	appUUID coreapplication.UUID,
+	expectedCharmUUID string,
 	args ...application.AddIAASUnitArg,
 ) ([]coreunit.Name, []coremachine.Name, error) {
 	if len(args) == 0 {
@@ -495,6 +499,9 @@ func (st *State) AddIAASUnits(
 		charmUUID, err := st.getCharmIDByApplicationUUID(ctx, tx, appUUID.String())
 		if err != nil {
 			return errors.Errorf("getting application %q charm uuid: %w", appUUID, err)
+		}
+		if charmUUID != expectedCharmUUID {
+			return applicationerrors.ApplicationUnitChangeConflict
 		}
 
 		for i, arg := range args {
@@ -818,7 +825,9 @@ func makeK8sPodArg(k8sPod application.K8sPodParams) *application.K8sPod {
 // - [applicationerrors.ApplicationNotAlive] when the application is not alive
 // - [applicationerrors.UnitAlreadyExists] when the unit exists
 // - [applicationerrors.UnitNotAssigned] when the unit was not assigned
-func (st *State) RegisterCAASUnit(ctx context.Context, appName string, arg application.RegisterCAASUnitArg) error {
+// - [applicationerrors.ApplicationUnitChangeConflict] if the charm differs from
+// expectedCharmUUID; no changes are committed in that case.
+func (st *State) RegisterCAASUnit(ctx context.Context, appName, expectedCharmUUID string, arg application.RegisterCAASUnitArg) error {
 	db, err := st.DB(ctx)
 	if err != nil {
 		return errors.Capture(err)
@@ -866,6 +875,9 @@ func (st *State) RegisterCAASUnit(ctx context.Context, appName string, arg appli
 			return errors.Errorf("registering application %q: %w", appName, applicationerrors.ApplicationNotAlive)
 		} else if appDetails.IsApplicationSynthetic {
 			return errors.Errorf("registering unit for synthetic application %q", appName)
+		}
+		if appDetails.CharmUUID != expectedCharmUUID {
+			return applicationerrors.ApplicationUnitChangeConflict
 		}
 		appUUID := appDetails.UUID
 

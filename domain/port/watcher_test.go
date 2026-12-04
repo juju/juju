@@ -175,7 +175,9 @@ func (s *watcherSuite) createUnit(c *tc.C, netNodeUUID, appName string) coreunit
 	c.Assert(err, tc.ErrorIsNil)
 
 	unitUUID := tc.Must(c, coreunit.NewUUID)
-	_, _, err = applicationSt.AddIAASUnits(ctx, appID, application.AddIAASUnitArg{
+	snapshot, err := applicationSt.GetApplicationCharmSnapshot(ctx, appID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	_, _, err = applicationSt.AddIAASUnits(ctx, appID, snapshot.CharmUUID, application.AddIAASUnitArg{
 		MachineNetNodeUUID: domainnetwork.NetNodeUUID(netNodeUUID),
 		MachineUUID:        machine.UUID(machineUUID),
 		AddUnitArg: application.AddUnitArg{

@@ -187,7 +187,9 @@ func (s *watcherSuite) createApplication(c *tc.C, name string, units ...applicat
 	}, nil)
 	c.Assert(err, tc.ErrorIsNil)
 
-	unitNames, _, err := appState.AddIAASUnits(ctx, appID, units...)
+	snapshot, err := appState.GetApplicationCharmSnapshot(ctx, appID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	unitNames, _, err := appState.AddIAASUnits(ctx, appID, snapshot.CharmUUID, units...)
 	c.Assert(err, tc.ErrorIsNil)
 
 	var unitUUIDs = make([]coreunit.UUID, len(units))
