@@ -17,7 +17,7 @@ juju users [options] [model-name]
 | --- | --- | --- |
 | `--all` | false | Include disabled users (on controller only) |
 | `-c`, `--controller` |  | Controller to operate in |
-| `--exact-time` | false | Use full timestamp for connection times |
+| `--exact-time` | false | Use full timestamps for local user records on the controller |
 | `--format` | tabular | Specify output format (json&#x7c;tabular&#x7c;yaml) |
 | `-o`, `--output` |  | Specify an output file |
 
@@ -37,5 +37,16 @@ Print the users relevant to the model "mymodel":
 
 
 ## Details
-When used without a model name argument, users relevant to a controller are printed.
-When used with a model name, users relevant to the specified model are printed.
+When used without a model name argument, users on the selected controller
+are printed.
+
+When used with a model name, enabled users who hold direct grants on the
+specified model are printed; callers without model `admin` or controller
+`superuser` access who can read the model only through `everyone@external`
+have no direct grant and receive `user not found on model`. With a model
+name, `--all` and `--exact-time` have no effect (model listings omit
+disabled users and use relative connection times).
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/user/

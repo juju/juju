@@ -15,7 +15,7 @@ juju change-user-password [options] [username]
 | --- | --- | --- |
 | `-c`, `--controller` |  | Controller to operate in |
 | `--no-prompt` | false | Don't prompt for password; instead, read a line from stdin. |
-| `--reset` | false | Reset user password. |
+| `--reset` | false | Reset another local user's password and issue a registration string. |
 
 ## Examples
 
@@ -28,16 +28,17 @@ juju change-user-password [options] [username]
 
 ## Details
 
-The user is, by default, the current user. The latter can be confirmed with
-the `juju show-user` command.
+The user is, by default, the current local user. If no controller is
+specified, the current controller is used. Setting a password invalidates
+any registration string previously issued for that user.
 
-If no controller is specified, the current controller will be used.
+A controller superuser can change the password for another local user by
+providing the username as an argument, or pass `--reset` with another local
+user's username to invalidate that user's current password and any prior
+registration string and issue a new registration string for `juju register`.
+With `--reset`, omitting the username or passing your own username prints
+guidance and makes no change.
 
-A controller administrator can change the password for another user
-by providing desired username as an argument.
+Further reading:
 
-A controller administrator can also reset the password with a `--reset` option.
-This will invalidate any passwords that were previously set
-and registration strings that were previously issued for a user.
-This option will issue a new registration string to be used with
-`juju register`.
+- https://canonical.com/juju/docs/juju-cli/latest/reference/user/

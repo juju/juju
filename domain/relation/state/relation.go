@@ -7,10 +7,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/binary"
 	"encoding/hex"
+	"encoding/json/v2"
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/canonical/sqlair"
@@ -36,6 +35,7 @@ import (
 	domainrelation "github.com/juju/juju/domain/relation"
 	relationerrors "github.com/juju/juju/domain/relation/errors"
 	"github.com/juju/juju/domain/relation/internal"
+	domainsequence "github.com/juju/juju/domain/sequence"
 	sequencestate "github.com/juju/juju/domain/sequence/state"
 	"github.com/juju/juju/internal/errors"
 )
@@ -155,21 +155,15 @@ func (st *State) AddRelation(
 	})
 }
 
-// InferRelationUUIDByEndpoints infers the relation based on two endpoints.
-//
-// When the endpoint identifiers are not fully qualified (i.e., no endpoint
-// name is specified), this method first attempts to infer the relation from
-// charm metadata. If this results in ambiguity (multiple possible endpoint
-// pairs), it falls back to querying existing relations between the two
-// applications directly. This handles the common case where a user specifies
-// only application names for removal and there is a single existing relation
-// between them.
+// InferRelationUUIDByEndpoints finds the existing relation between two
+// endpoints. Endpoint names are optional: an identifier without one matches
+// any endpoint of its application.
 //
 // The following error types can be expected to be returned:
-//   - [relationerrors.RelationNotFound] is returned if endpoints cannot be
-//     found.
-//   - [relationerrors.AmbiguousRelation] is returned if multiple existing
-//     relations are found between the two applications.
+//   - [relationerrors.RelationNotFound] is returned if no existing relation
+//     matches.
+//   - [relationerrors.AmbiguousRelation] is returned if several existing
+//     relations match.
 func (st *State) InferRelationUUIDByEndpoints(
 	ctx context.Context,
 	epIdentifier1, epIdentifier2 domainrelation.CandidateEndpointIdentifier,
@@ -181,37 +175,9 @@ func (st *State) InferRelationUUIDByEndpoints(
 
 	var potentialUUIDs []relationUUID
 	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
-		ep1, ep2, err := st.inferEndpoints(ctx, tx, epIdentifier1, epIdentifier2)
-		if errors.IsOneOf(err,
-			relationerrors.CompatibleEndpointsNotFound,
-			relationerrors.RelationEndpointNotFound,
-		) {
-			return relationerrors.RelationNotFound
-		} else if errors.Is(err, relationerrors.AmbiguousRelation) {
-			// Charm metadata yields multiple compatible endpoint pairs.
-			// Fall back to checking which relations actually exist between
-			// the two applications.
-			potentialUUIDs, err = st.getExistingRegularRelationUUIDBetweenApplications(
-				ctx, tx,
-				epIdentifier1.ApplicationName,
-				epIdentifier2.ApplicationName,
-			)
-			return err
-		} else if err != nil {
-			return errors.Errorf("inferring endpoints: %w", err)
-		}
-
-		potentialUUIDs, err = st.getRegularRelationUUIDByEndpointIdentifiers(
-			ctx,
-			tx,
-			ep1.toEndpointIdentifier(),
-			ep2.toEndpointIdentifier(),
-		)
-		if err != nil {
-			return errors.Errorf("getting uuid for %q, %q: %w",
-				ep1.String(), ep2.String(), err)
-		}
-		return nil
+		potentialUUIDs, err = st.getRegularRelationUUIDsByCandidateIdentifiers(
+			ctx, tx, epIdentifier1, epIdentifier2)
+		return err
 	})
 	if err != nil {
 		return "", errors.Capture(err)
@@ -226,8 +192,8 @@ func (st *State) InferRelationUUIDByEndpoints(
 		return "", errors.Errorf(
 			"%w: multiple relations exist between %q and %q",
 			relationerrors.AmbiguousRelation,
-			epIdentifier1.ApplicationName,
-			epIdentifier2.ApplicationName,
+			epIdentifier1,
+			epIdentifier2,
 		)
 	}
 }
@@ -1127,52 +1093,57 @@ AND    e2.endpoint_name    = $endpointIdentifier2.endpoint_name
 	return uuid, errors.Capture(err)
 }
 
-// getExistingRegularRelationUUIDBetweenApplications queries for all existing
-// non-peer relations between two applications identified by name. A non-peer
-// relation is one that has endpoints from two distinct applications. This is
-// used as a fallback when endpoint inference from charm metadata is ambiguous
-// but the user has specified only application names for relation removal.
+// getRegularRelationUUIDsByCandidateIdentifiers returns the existing non-peer
+// relations matching the two identifiers. An identifier without an endpoint
+// name matches any endpoint of its application.
 //
 // The following error types can be expected to be returned:
 //   - [relationerrors.RelationNotFound] is returned if no existing relation
-//     is found between the two applications.
-func (st *State) getExistingRegularRelationUUIDBetweenApplications(
+//     matches.
+func (st *State) getRegularRelationUUIDsByCandidateIdentifiers(
 	ctx context.Context,
 	tx *sqlair.TX,
-	appName1, appName2 string,
+	identifier1, identifier2 domainrelation.CandidateEndpointIdentifier,
 ) ([]relationUUID, error) {
-	type applicationName1 struct {
-		Name string `db:"application_name"`
+	type endpointIdentifier1 endpointIdentifier
+	type endpointIdentifier2 endpointIdentifier
+	e1 := endpointIdentifier1{
+		ApplicationName: identifier1.ApplicationName,
+		EndpointName:    identifier1.EndpointName,
 	}
-	type applicationName2 struct {
-		Name string `db:"application_name"`
+	e2 := endpointIdentifier2{
+		ApplicationName: identifier2.ApplicationName,
+		EndpointName:    identifier2.EndpointName,
 	}
-	a1 := applicationName1{Name: appName1}
-	a2 := applicationName2{Name: appName2}
 
-	// Find relations that have endpoints from both applications. The INNER
-	// JOIN on two distinct endpoints of the same relation guarantees we only
-	// return regular (non-peer) relations, since peer relations have a
-	// single endpoint.
+	// Requiring two different applications excludes peer relations, whose
+	// single endpoint would otherwise join with itself.
 	stmt, err := st.Prepare(`
-SELECT DISTINCT r.uuid AS &relationUUID.uuid
+SELECT r.uuid AS &relationUUID.uuid
 FROM   relation r
 JOIN   v_relation_endpoint_identifier e1 ON r.uuid = e1.relation_uuid
 JOIN   v_relation_endpoint_identifier e2 ON r.uuid = e2.relation_uuid
-WHERE  e1.application_name = $applicationName1.application_name
-AND    e2.application_name = $applicationName2.application_name
+WHERE  e1.application_name = $endpointIdentifier1.application_name
+AND    e2.application_name = $endpointIdentifier2.application_name
 AND    e1.application_name != e2.application_name
-`, relationUUID{}, a1, a2)
+AND    (
+    $endpointIdentifier1.endpoint_name = ''
+    OR e1.endpoint_name = $endpointIdentifier1.endpoint_name
+)
+AND    (
+    $endpointIdentifier2.endpoint_name = ''
+    OR e2.endpoint_name = $endpointIdentifier2.endpoint_name
+)
+`, relationUUID{}, e1, e2)
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
 
 	var uuids []relationUUID
-	err = tx.Query(ctx, stmt, a1, a2).GetAll(&uuids)
+	err = tx.Query(ctx, stmt, e1, e2).GetAll(&uuids)
 	if errors.Is(err, sqlair.ErrNoRows) {
 		return nil, relationerrors.RelationNotFound
-	}
-	if err != nil {
+	} else if err != nil {
 		return nil, errors.Capture(err)
 	}
 	return uuids, nil
@@ -1277,9 +1248,9 @@ func (st *State) GetRelationUnitChanges(
 	type (
 		uuids  []string
 		change struct {
-			UUID string `db:"uuid"`
-			Name string `db:"name"`
-			Hash string `db:"sha256"`
+			UUID     string `db:"uuid"`
+			Name     string `db:"name"`
+			Revision int64  `db:"revision"`
 		}
 	)
 
@@ -1289,8 +1260,8 @@ func (st *State) GetRelationUnitChanges(
 SELECT 
     ru.unit_uuid AS &change.uuid,
     u.name AS &change.name,
-    rush.sha256 AS &change.sha256
-FROM relation as r
+    COALESCE(rush.revision, 0) AS &change.revision
+FROM relation AS r
 JOIN relation_endpoint AS re ON r.uuid = re.relation_uuid
 JOIN relation_unit AS ru ON re.uuid = ru.relation_endpoint_uuid
 JOIN unit AS u ON ru.unit_uuid = u.uuid
@@ -1304,7 +1275,7 @@ WHERE r.uuid = $relationUUID.uuid AND ru.unit_uuid IN ($uuids[:])`, change{}, re
 SELECT 
     ae.application_uuid AS &change.uuid,
     a.name AS &change.name,
-    rash.sha256 AS &change.sha256
+    COALESCE(rash.revision, 0) AS &change.revision
 FROM application_endpoint AS ae
 JOIN application AS a ON ae.application_uuid = a.uuid
 JOIN relation_endpoint AS re ON ae.uuid = re.endpoint_uuid 
@@ -1372,10 +1343,10 @@ FROM   identities AS i`, getUnit{}, rel, uuids{})
 
 	return domainrelation.RelationUnitsChange{
 		Changed: transform.SliceToMap(unitChanges, func(c change) (unit.Name, int64) {
-			return unit.Name(c.Name), hashToInt(c.Hash)
+			return unit.Name(c.Name), c.Revision
 		}),
 		AppChanged: transform.SliceToMap(appChanges, func(c change) (string, int64) {
-			return c.Name, hashToInt(c.Hash)
+			return c.Name, c.Revision
 		}),
 		Departed: transform.Slice(departedUnits, func(f getUnit) unit.Name { return f.Name }),
 	}, nil
@@ -2118,21 +2089,6 @@ func (st *State) checkUnitCanEnterScope(ctx context.Context, tx *sqlair.TX, rela
 	return nil
 }
 
-// hashToInt converts the first 8 bytes of a hash string into an int64
-// using little-endian byte order.
-// If the hash is shorter than 8 bytes, it pads it with zero bytes.
-// Returns 0 for an empty hash.
-func hashToInt(hash string) int64 {
-	sha := []byte(hash)
-	if len(sha) < 8 {
-		// Avoid panic in case of empty or short hash.
-		sha = append(sha, make([]byte, 8-len(sha))...)
-	}
-	// Empty hash should return 0, since we will have zero-bits.
-	uintValue := binary.LittleEndian.Uint64(sha[:8])
-	return int64(uintValue)
-}
-
 // isSubordinate returns true if the application is a subordinate application.
 func (st *State) isSubordinate(
 	ctx context.Context,
@@ -2456,10 +2412,36 @@ func (st *State) updateApplicationSettingsHash(
 		RelationEndpointUUID: endpointUUID,
 		Hash:                 hash,
 	}
+	currentStmt, err := st.Prepare(`
+SELECT re.relation_uuid AS &relationSettingsHash.relation_uuid,
+       COALESCE(rash.sha256, '') AS &relationSettingsHash.sha256,
+       COALESCE(rash.revision, 0) AS &relationSettingsHash.revision
+FROM relation_endpoint AS re
+LEFT JOIN relation_application_settings_hash AS rash
+    ON rash.relation_endpoint_uuid = re.uuid
+WHERE re.uuid = $applicationSettingsHash.relation_endpoint_uuid
+`, arg, relationSettingsHash{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+	var current relationSettingsHash
+	if err := tx.Query(ctx, currentStmt, arg).Get(&current); err != nil {
+		return errors.Capture(err)
+	}
+	if current.Hash == hash && current.Revision != 0 {
+		return nil
+	}
+	namespace := domainsequence.MakePrefixNamespace(domainrelation.SettingsSequenceNamespace, current.RelationUUID)
+	revision, err := sequencestate.NextValueWithStart(ctx, st, tx, namespace, 1)
+	if err != nil {
+		return errors.Capture(err)
+	}
+	arg.Revision = int64(revision)
 	stmt, err := st.Prepare(`
 INSERT INTO relation_application_settings_hash (*) 
 VALUES ($applicationSettingsHash.*) 
-ON CONFLICT (relation_endpoint_uuid) DO UPDATE SET sha256 = excluded.sha256
+ON CONFLICT (relation_endpoint_uuid) DO UPDATE
+SET sha256 = excluded.sha256, revision = excluded.revision
 `, applicationSettingsHash{})
 	if err != nil {
 		return errors.Capture(err)
@@ -2472,18 +2454,13 @@ ON CONFLICT (relation_endpoint_uuid) DO UPDATE SET sha256 = excluded.sha256
 	return nil
 }
 
+// hashSettings hashes settings returned in ascending key order by the SQL
+// queries in getApplicationSettings and getRelationUnitSettings.
 func hashSettings(settings []relationSetting) (string, error) {
 	h := sha256.New()
 
-	// Ensure we have a stable order for the keys.
-	sort.Slice(settings, func(i, j int) bool {
-		return settings[i].Key() < settings[j].Key()
-	})
-
-	for _, s := range settings {
-		if _, err := h.Write([]byte(s.Key() + " " + s.Value() + " ")); err != nil {
-			return "", errors.Errorf("writing relation setting: %w", err)
-		}
+	if err := json.MarshalWrite(h, settings, json.DefaultOptionsV2()); err != nil {
+		return "", errors.Errorf("encoding relation settings: %w", err)
 	}
 
 	return hex.EncodeToString(h.Sum(nil)), nil
@@ -2496,9 +2473,10 @@ func (st *State) getApplicationSettings(
 ) ([]relationSetting, error) {
 	id := relationEndpointUUID{UUID: endpointUUID}
 	stmt, err := st.Prepare(`
-SELECT &relationSetting.*
-FROM   relation_application_setting
-WHERE  relation_endpoint_uuid = $relationEndpointUUID.uuid
+SELECT   &relationSetting.*
+FROM     relation_application_setting AS ras
+WHERE    ras.relation_endpoint_uuid = $relationEndpointUUID.uuid
+ORDER BY ras.key ASC
 `, id, relationSetting{})
 	if err != nil {
 		return nil, errors.Capture(err)
@@ -2569,9 +2547,10 @@ func (st *State) getRelationUnitSettings(
 ) ([]relationSetting, error) {
 	id := entityUUID{UUID: relUnitUUID}
 	stmt, err := st.Prepare(`
-SELECT &relationSetting.*
-FROM   relation_unit_setting
-WHERE  relation_unit_uuid = $entityUUID.uuid
+SELECT   &relationSetting.*
+FROM     relation_unit_setting AS rus
+WHERE    rus.relation_unit_uuid = $entityUUID.uuid
+ORDER BY rus.key ASC
 `, id, relationSetting{})
 	if err != nil {
 		return nil, errors.Capture(err)
@@ -2645,10 +2624,36 @@ func (st *State) updateUnitSettingsHash(ctx context.Context, tx *sqlair.TX, unit
 		RelationUnitUUID: unitUUID,
 		Hash:             hash,
 	}
+	currentStmt, err := st.Prepare(`
+SELECT re.relation_uuid AS &relationSettingsHash.relation_uuid,
+       COALESCE(rush.sha256, '') AS &relationSettingsHash.sha256,
+       COALESCE(rush.revision, 0) AS &relationSettingsHash.revision
+FROM relation_unit AS ru
+JOIN relation_endpoint AS re ON ru.relation_endpoint_uuid = re.uuid
+LEFT JOIN relation_unit_settings_hash AS rush ON rush.relation_unit_uuid = ru.uuid
+WHERE ru.uuid = $unitSettingsHash.relation_unit_uuid
+`, arg, relationSettingsHash{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+	var current relationSettingsHash
+	if err := tx.Query(ctx, currentStmt, arg).Get(&current); err != nil {
+		return errors.Capture(err)
+	}
+	if current.Hash == hash && current.Revision != 0 {
+		return nil
+	}
+	namespace := domainsequence.MakePrefixNamespace(domainrelation.SettingsSequenceNamespace, current.RelationUUID)
+	revision, err := sequencestate.NextValueWithStart(ctx, st, tx, namespace, 1)
+	if err != nil {
+		return errors.Capture(err)
+	}
+	arg.Revision = int64(revision)
 	stmt, err := st.Prepare(`
 INSERT INTO relation_unit_settings_hash (*) 
 VALUES ($unitSettingsHash.*) 
-ON CONFLICT (relation_unit_uuid) DO UPDATE SET sha256 = excluded.sha256
+ON CONFLICT (relation_unit_uuid) DO UPDATE
+SET sha256 = excluded.sha256, revision = excluded.revision
 `, unitSettingsHash{})
 	if err != nil {
 		return errors.Capture(err)
@@ -3046,14 +3051,14 @@ func (st *State) getApplicationSettingsVersion(
 	relationUUID, applicationUUID string,
 ) (map[string]int64, error) {
 	stmt, err := st.Prepare(`
-SELECT (rash.sha256, a.name) AS (&nameAndHash.*)
+SELECT (rash.revision, a.name) AS (&nameAndRevision.*)
 FROM   relation_application_settings_hash AS rash
 JOIN   relation_endpoint AS re ON rash.relation_endpoint_uuid = re.uuid
 JOIN   application_endpoint AS ae ON re.endpoint_uuid = ae.uuid
 JOIN   application AS a ON ae.application_uuid = a.uuid
 WHERE  a.uuid = $relationAndApplicationUUID.application_uuid
 AND    re.relation_uuid = $relationAndApplicationUUID.relation_uuid
-`, relationAndApplicationUUID{}, nameAndHash{})
+`, relationAndApplicationUUID{}, nameAndRevision{})
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
@@ -3062,14 +3067,14 @@ AND    re.relation_uuid = $relationAndApplicationUUID.relation_uuid
 		RelationUUID:  relationUUID,
 		ApplicationID: applicationUUID,
 	}
-	var result nameAndHash
+	var result nameAndRevision
 	err = tx.Query(ctx, stmt, relAndApp).Get(&result)
 	if errors.Is(err, sqlair.ErrNoRows) {
 		return nil, nil
 	} else if err != nil {
 		return nil, errors.Capture(err)
 	}
-	return map[string]int64{result.Name: hashToInt(result.Hash)}, nil
+	return map[string]int64{result.Name: result.Revision}, nil
 }
 
 func (st *State) getUnitsSettingsVersions(
@@ -3078,7 +3083,7 @@ func (st *State) getUnitsSettingsVersions(
 	relationUUID, applicationUUID string,
 ) (map[string]int64, error) {
 	stmt, err := st.Prepare(`
-SELECT (rush.sha256, u.name) AS (&nameAndHash.*)
+SELECT (rush.revision, u.name) AS (&nameAndRevision.*)
 FROM   relation_unit_settings_hash AS rush
 JOIN   relation_unit AS ru ON rush.relation_unit_uuid = ru.uuid
 JOIN   relation_endpoint AS re ON ru.relation_endpoint_uuid = re.uuid
@@ -3087,7 +3092,7 @@ JOIN   application AS a ON ae.application_uuid = a.uuid
 JOIN   unit AS u ON a.uuid = u.application_uuid AND ru.unit_uuid = u.uuid
 WHERE  a.uuid = $relationAndApplicationUUID.application_uuid
 AND    re.relation_uuid = $relationAndApplicationUUID.relation_uuid
-`, relationAndApplicationUUID{}, nameAndHash{})
+`, relationAndApplicationUUID{}, nameAndRevision{})
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
@@ -3096,15 +3101,15 @@ AND    re.relation_uuid = $relationAndApplicationUUID.relation_uuid
 		RelationUUID:  relationUUID,
 		ApplicationID: applicationUUID,
 	}
-	var result []nameAndHash
+	var result []nameAndRevision
 	err = tx.Query(ctx, stmt, relAndApp).GetAll(&result)
 	if errors.Is(err, sqlair.ErrNoRows) {
 		return nil, nil
 	} else if err != nil {
 		return nil, errors.Capture(err)
 	}
-	return transform.SliceToMap(result, func(in nameAndHash) (string, int64) {
-		return in.Name, hashToInt(in.Hash)
+	return transform.SliceToMap(result, func(in nameAndRevision) (string, int64) {
+		return in.Name, in.Revision
 	}), nil
 }
 
@@ -3653,15 +3658,18 @@ WHERE  re.relation_uuid = $getCount.uuid
 	return count.Count, nil
 }
 
-// inferEndpoints determines and validates the endpoints of a given relation
-// based on the provided identifiers. It tries to find matching endpoint for both
-// application, regarding the name of endpoint if provided, their interfaces,
-// their roles and their scopes.
+// inferEndpoints chooses the endpoints of a new relation based on the provided
+// identifiers. It tries to find matching endpoint for both application,
+// regarding the name of endpoint if provided, their interfaces, their roles
+// and their scopes.
 // If there is several matches or none, it will return an error.
+// If there are several matches, those using an implicit endpoint (juju-info)
+// are discarded when that leaves exactly one.
 func (st *State) inferEndpoints(
 	ctx context.Context,
 	tx *sqlair.TX,
-	identifier1, identifier2 domainrelation.CandidateEndpointIdentifier) (Endpoint, Endpoint, error) {
+	identifier1, identifier2 domainrelation.CandidateEndpointIdentifier,
+) (Endpoint, Endpoint, error) {
 
 	// Get candidate endpoints.
 	endpoints1, err := st.getCandidateEndpoints(ctx, tx, identifier1)
@@ -3718,6 +3726,20 @@ func (st *State) inferEndpoints(
 			if ep1.CanRelateTo(ep2) {
 				matches = append(matches, match{ep1: &e1, ep2: &e2})
 			}
+		}
+	}
+
+	if len(matches) > 1 {
+		var explicit []match
+		for _, m := range matches {
+			if m.ep1.toRelationEndpoint().IsImplicit() ||
+				m.ep2.toRelationEndpoint().IsImplicit() {
+				continue
+			}
+			explicit = append(explicit, m)
+		}
+		if len(explicit) == 1 {
+			matches = explicit
 		}
 	}
 

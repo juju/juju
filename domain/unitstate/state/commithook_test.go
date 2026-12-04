@@ -28,6 +28,7 @@ import (
 	domainstorage "github.com/juju/juju/domain/storage"
 	storageerrors "github.com/juju/juju/domain/storage/errors"
 	"github.com/juju/juju/domain/unitstate"
+	unitstateerrors "github.com/juju/juju/domain/unitstate/errors"
 	"github.com/juju/juju/domain/unitstate/internal"
 	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/uuid"
@@ -2239,6 +2240,359 @@ func (s *commitHookSuite) TestCreateSecretsApplicationOwned(c *tc.C) {
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(roleID, tc.Equals, int(secret.RoleManage))
+}
+
+// addSecretReservation records a reservation for a secret ID held by a unit.
+func (s *commitHookSuite) addSecretReservation(c *tc.C, secretID, unitUUID string) {
+	s.query(c, `
+INSERT INTO secret_reservation (secret_id, unit_uuid, created_at)
+VALUES (?, ?, DATETIME('now', 'utc'))`, secretID, unitUUID)
+}
+
+func (s *commitHookSuite) TestCreateSecretsConsumesMatchingReservation(c *tc.C) {
+	ctx := c.Context()
+	secretID := "create-test-reserved"
+	revUUID := tc.Must(c, uuid.NewUUID).String()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	s.addSecretReservation(c, secretID, s.unitUUID)
+
+	arg := internal.CommitHookChangesArg{
+		UnitUUID: s.unitUUID,
+		SecretCreates: []internal.CreateSecretArg{{
+			SecretID:  secretID,
+			Version:   1,
+			OwnerKind: secret.UnitCharmSecretOwner,
+			OwnerUUID: s.unitUUID,
+			Params: secret.UpsertSecretParams{
+				RevisionUUID: &revUUID,
+				CreateTime:   now,
+				UpdateTime:   now,
+				Data:         coresecrets.SecretData{"key": "val"},
+				Checksum:     "checksum",
+			},
+		}},
+	}
+
+	c.Assert(s.state.CommitHookChanges(ctx, arg), tc.ErrorIsNil)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", secretID), tc.Equals, 1)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", secretID), tc.Equals, 0)
+}
+
+func (s *commitHookSuite) TestCreateSecretsForeignReservationRefused(c *tc.C) {
+	ctx := c.Context()
+	secretID := "create-test-stolen"
+	revUUID := tc.Must(c, uuid.NewUUID).String()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	// The reservation is held by a different unit; a unit-owned create
+	// may only claim its own reservation.
+	otherUnit := s.addUnitAndNetNode(
+		c, coreunit.Name(s.fakeApplicationName1+"/1"), s.fakeApplicationUUID1, s.fakeCharmUUID1).String()
+	s.addSecretReservation(c, secretID, otherUnit)
+
+	arg := internal.CommitHookChangesArg{
+		UnitUUID: s.unitUUID,
+		SecretCreates: []internal.CreateSecretArg{{
+			SecretID:  secretID,
+			Version:   1,
+			OwnerKind: secret.UnitCharmSecretOwner,
+			OwnerUUID: s.unitUUID,
+			Params: secret.UpsertSecretParams{
+				RevisionUUID: &revUUID,
+				CreateTime:   now,
+				UpdateTime:   now,
+				Data:         coresecrets.SecretData{"key": "val"},
+				Checksum:     "checksum",
+			},
+		}},
+	}
+
+	err := s.state.CommitHookChanges(ctx, arg)
+	c.Assert(err, tc.ErrorIs, unitstateerrors.SecretReservationNotOwned)
+
+	// The transaction rolled back: no secret, and the reservation still
+	// belongs to its original holder.
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", secretID), tc.Equals, 0)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", secretID), tc.Equals, 1)
+}
+
+func (s *commitHookSuite) TestCreateSecretsWithoutReservationProceeds(c *tc.C) {
+	ctx := c.Context()
+	secretID := "create-test-unreserved"
+	revUUID := tc.Must(c, uuid.NewUUID).String()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	// No reservation exists for this ID: creation proceeds as before.
+	arg := internal.CommitHookChangesArg{
+		UnitUUID: s.unitUUID,
+		SecretCreates: []internal.CreateSecretArg{{
+			SecretID:  secretID,
+			Version:   1,
+			OwnerKind: secret.UnitCharmSecretOwner,
+			OwnerUUID: s.unitUUID,
+			Params: secret.UpsertSecretParams{
+				RevisionUUID: &revUUID,
+				CreateTime:   now,
+				UpdateTime:   now,
+				Data:         coresecrets.SecretData{"key": "val"},
+				Checksum:     "checksum",
+			},
+		}},
+	}
+
+	c.Assert(s.state.CommitHookChanges(ctx, arg), tc.ErrorIsNil)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", secretID), tc.Equals, 1)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", secretID), tc.Equals, 0)
+}
+
+func (s *commitHookSuite) TestCreateSecretsApplicationOwnedClaimsOwnUnitReservation(c *tc.C) {
+	ctx := c.Context()
+	secretID := "create-test-app-claim"
+	revUUID := tc.Must(c, uuid.NewUUID).String()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	// The reservation is held by a unit of the owning application: an
+	// application-owned create may claim it.
+	siblingUnit := s.addUnitAndNetNode(
+		c, coreunit.Name(s.fakeApplicationName1+"/1"), s.fakeApplicationUUID1, s.fakeCharmUUID1).String()
+	s.addSecretReservation(c, secretID, siblingUnit)
+
+	arg := internal.CommitHookChangesArg{
+		UnitUUID: s.unitUUID,
+		SecretCreates: []internal.CreateSecretArg{{
+			SecretID:  secretID,
+			Version:   1,
+			OwnerKind: secret.ApplicationCharmSecretOwner,
+			OwnerUUID: s.fakeApplicationUUID1,
+			Params: secret.UpsertSecretParams{
+				RevisionUUID: &revUUID,
+				CreateTime:   now,
+				UpdateTime:   now,
+				Data:         coresecrets.SecretData{"key": "val"},
+				Checksum:     "checksum",
+			},
+		}},
+	}
+
+	c.Assert(s.state.CommitHookChanges(ctx, arg), tc.ErrorIsNil)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", secretID), tc.Equals, 1)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", secretID), tc.Equals, 0)
+}
+
+func (s *commitHookSuite) TestCreateSecretsApplicationOwnedForeignReservationRefused(c *tc.C) {
+	ctx := c.Context()
+	secretID := "create-test-app-stolen"
+	revUUID := tc.Must(c, uuid.NewUUID).String()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	// The reservation is held by a unit of another application: an
+	// application-owned create may not claim it.
+	otherAppUnit := s.addUnitAndNetNode(
+		c, coreunit.Name(s.fakeApplicationName2+"/0"), s.fakeApplicationUUID2, s.fakeCharmUUID2).String()
+	s.addSecretReservation(c, secretID, otherAppUnit)
+
+	arg := internal.CommitHookChangesArg{
+		UnitUUID: s.unitUUID,
+		SecretCreates: []internal.CreateSecretArg{{
+			SecretID:  secretID,
+			Version:   1,
+			OwnerKind: secret.ApplicationCharmSecretOwner,
+			OwnerUUID: s.fakeApplicationUUID1,
+			Params: secret.UpsertSecretParams{
+				RevisionUUID: &revUUID,
+				CreateTime:   now,
+				UpdateTime:   now,
+				Data:         coresecrets.SecretData{"key": "val"},
+				Checksum:     "checksum",
+			},
+		}},
+	}
+
+	err := s.state.CommitHookChanges(ctx, arg)
+	c.Assert(err, tc.ErrorIs, unitstateerrors.SecretReservationNotOwned)
+
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", secretID), tc.Equals, 0)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", secretID), tc.Equals, 1)
+}
+
+func (s *commitHookSuite) TestCreateSecretsExistingSecretPrecedesReservationCheck(c *tc.C) {
+	ctx := c.Context()
+	secretID := "create-test-exists-and-reserved"
+	revUUID := tc.Must(c, uuid.NewUUID).String()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	// Both preconditions at once: the secret already exists, and the
+	// reservation is held by another unit.
+	s.addSecret(c, secretID)
+	otherUnit := s.addUnitAndNetNode(
+		c, coreunit.Name(s.fakeApplicationName1+"/1"), s.fakeApplicationUUID1, s.fakeCharmUUID1).String()
+	s.addSecretReservation(c, secretID, otherUnit)
+
+	arg := internal.CommitHookChangesArg{
+		UnitUUID: s.unitUUID,
+		SecretCreates: []internal.CreateSecretArg{{
+			SecretID:  secretID,
+			Version:   1,
+			OwnerKind: secret.UnitCharmSecretOwner,
+			OwnerUUID: s.unitUUID,
+			Params: secret.UpsertSecretParams{
+				RevisionUUID: &revUUID,
+				CreateTime:   now,
+				UpdateTime:   now,
+				Data:         coresecrets.SecretData{"key": "val"},
+				Checksum:     "checksum",
+			},
+		}},
+	}
+
+	err := s.state.CommitHookChanges(ctx, arg)
+	c.Assert(err, tc.Not(tc.IsNil))
+	c.Check(err, tc.ErrorMatches, `.*secret already exists.*`)
+	c.Check(errors.Is(err, unitstateerrors.SecretReservationNotOwned), tc.IsFalse)
+
+	// Nothing changed: the pre-existing secret and the foreign
+	// reservation are both intact.
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", secretID), tc.Equals, 1)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", secretID), tc.Equals, 1)
+}
+
+func (s *commitHookSuite) TestCreateSecretsMidBatchReservationRefusalRollsBackBatch(c *tc.C) {
+	ctx := c.Context()
+	firstID := "create-test-batch-first"
+	secondID := "create-test-batch-second"
+	firstRevUUID := tc.Must(c, uuid.NewUUID).String()
+	secondRevUUID := tc.Must(c, uuid.NewUUID).String()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	// The first create is clean: its reservation is held by the
+	// committing unit. The second create claims a reservation held by a
+	// unit of another application.
+	s.addSecretReservation(c, firstID, s.unitUUID)
+	otherAppUnit := s.addUnitAndNetNode(
+		c, coreunit.Name(s.fakeApplicationName2+"/0"), s.fakeApplicationUUID2, s.fakeCharmUUID2).String()
+	s.addSecretReservation(c, secondID, otherAppUnit)
+
+	arg := internal.CommitHookChangesArg{
+		UnitUUID: s.unitUUID,
+		SecretCreates: []internal.CreateSecretArg{{
+			SecretID:  firstID,
+			Version:   1,
+			OwnerKind: secret.UnitCharmSecretOwner,
+			OwnerUUID: s.unitUUID,
+			Params: secret.UpsertSecretParams{
+				RevisionUUID: &firstRevUUID,
+				CreateTime:   now,
+				UpdateTime:   now,
+				Data:         coresecrets.SecretData{"key": "val"},
+				Checksum:     "checksum",
+			},
+		}, {
+			SecretID:  secondID,
+			Version:   1,
+			OwnerKind: secret.UnitCharmSecretOwner,
+			OwnerUUID: s.unitUUID,
+			Params: secret.UpsertSecretParams{
+				RevisionUUID: &secondRevUUID,
+				CreateTime:   now,
+				UpdateTime:   now,
+				Data:         coresecrets.SecretData{"key": "val"},
+				Checksum:     "checksum",
+			},
+		}},
+	}
+
+	err := s.state.CommitHookChanges(ctx, arg)
+	c.Assert(err, tc.ErrorIs, unitstateerrors.SecretReservationNotOwned)
+
+	// No partial batch: neither secret persisted.
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", firstID), tc.Equals, 0)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", secondID), tc.Equals, 0)
+	// Both reservations are intact, including the first create's
+	// consumed one, restored by the rollback.
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", firstID), tc.Equals, 1)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", secondID), tc.Equals, 1)
+}
+
+func (s *commitHookSuite) TestCreateSecretsDuplicateIDRollsBackBatch(c *tc.C) {
+	ctx := c.Context()
+	secretID := "create-test-batch-duplicate"
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	s.addSecretReservation(c, secretID, s.unitUUID)
+
+	dupCreate := func(revUUID string) internal.CreateSecretArg {
+		return internal.CreateSecretArg{
+			SecretID:  secretID,
+			Version:   1,
+			OwnerKind: secret.UnitCharmSecretOwner,
+			OwnerUUID: s.unitUUID,
+			Params: secret.UpsertSecretParams{
+				RevisionUUID: &revUUID,
+				CreateTime:   now,
+				UpdateTime:   now,
+				Data:         coresecrets.SecretData{"key": "val"},
+				Checksum:     "checksum",
+			},
+		}
+	}
+
+	err := s.state.CommitHookChanges(ctx, internal.CommitHookChangesArg{
+		UnitUUID: s.unitUUID,
+		SecretCreates: []internal.CreateSecretArg{
+			dupCreate(tc.Must(c, uuid.NewUUID).String()),
+			dupCreate(tc.Must(c, uuid.NewUUID).String()),
+		},
+	})
+	c.Assert(err, tc.Not(tc.IsNil))
+	// The second create fails the exists-check, not the reservation
+	// guard: the first create already consumed the reservation.
+	c.Check(err, tc.ErrorMatches, `.*secret already exists.*`)
+	c.Check(errors.Is(err, unitstateerrors.SecretReservationNotOwned), tc.IsFalse)
+
+	// The whole batch rolled back: no secret, and the reservation the
+	// first create consumed was restored.
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", secretID), tc.Equals, 0)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", secretID), tc.Equals, 1)
+}
+
+func (s *commitHookSuite) TestCreateSecretsApplicationOwnedConsumesOnlyClaimedReservation(c *tc.C) {
+	ctx := c.Context()
+	claimedID := "create-test-app-claim"
+	siblingID := "create-test-app-claim-sibling"
+	revUUID := tc.Must(c, uuid.NewUUID).String()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	// A sibling unit of the owning application holds two reservations.
+	siblingUnit := s.addUnitAndNetNode(
+		c, coreunit.Name(s.fakeApplicationName1+"/1"), s.fakeApplicationUUID1, s.fakeCharmUUID1).String()
+	s.addSecretReservation(c, claimedID, siblingUnit)
+	s.addSecretReservation(c, siblingID, siblingUnit)
+
+	arg := internal.CommitHookChangesArg{
+		UnitUUID: s.unitUUID,
+		SecretCreates: []internal.CreateSecretArg{{
+			SecretID:  claimedID,
+			Version:   1,
+			OwnerKind: secret.ApplicationCharmSecretOwner,
+			OwnerUUID: s.fakeApplicationUUID1,
+			Params: secret.UpsertSecretParams{
+				RevisionUUID: &revUUID,
+				CreateTime:   now,
+				UpdateTime:   now,
+				Data:         coresecrets.SecretData{"key": "val"},
+				Checksum:     "checksum",
+			},
+		}},
+	}
+
+	c.Assert(s.state.CommitHookChanges(ctx, arg), tc.ErrorIsNil)
+
+	// The claimed reservation is consumed
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", claimedID), tc.Equals, 1)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", claimedID), tc.Equals, 0)
+	// Sibling's other reservation survives.
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", siblingID), tc.Equals, 1)
 }
 
 func (s *commitHookSuite) TestCreateSecretsWithRotatePolicy(c *tc.C) {

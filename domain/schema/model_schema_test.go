@@ -340,6 +340,7 @@ func (s *modelSchemaSuite) TestModelTables(c *tc.C) {
 		"secret_permission",
 		"secret_role",
 		"secret_reservation",
+		"secret_backend_issued_token",
 		"secret_grant_subject_type",
 		"secret_grant_scope_type",
 
@@ -446,6 +447,7 @@ func (s *modelSchemaSuite) TestModelViews(c *tc.C) {
 		"v_endpoint",
 		"v_hardware_characteristics",
 		"v_ip_address_with_names",
+		"v_ip_address_selection",
 		"v_machine_agent_version",
 		"v_machine_cloud_instance_status",
 		"v_machine_constraint",
@@ -756,6 +758,7 @@ func (s *modelSchemaSuite) TestModelTriggers(c *tc.C) {
 		"trg_log_custom_machine_uuid_lifecycle_with_dependants_machine_parent_delete",
 		"trg_log_custom_machine_uuid_lifecycle_with_dependants_machine_parent_update",
 
+		"trg_log_custom_secret_backend_issued_token_insert",
 		"trg_log_custom_secret_revision_delete",
 
 		"trg_log_custom_storage_attachment_unit_uuid_lifecycle_delete",

@@ -7,7 +7,7 @@ Offer application endpoints for use in other models.
 
 ## Usage
 ```text
-juju offer [options] [model-name.]<application-name>:<endpoint-name>[,...] [offer-name]
+juju offer [options] [[<dot-free-model-qualifier>/]<model-name>.]<application-name>:<endpoint-name>[,<endpoint-name>...] [<offer-name>]
 ```
 
 ### Options
@@ -29,3 +29,13 @@ juju offer [options] [model-name.]<application-name>:<endpoint-name>[,...] [offe
 Deployed application endpoints are offered for use by consumers.
 By default, the offer is named after the application, unless
 an offer name is explicitly specified.
+
+Without a model prefix, Juju uses the current model on the controller
+selected with `-c` (this command does not accept `-m`).
+
+If the model's qualifier contains a dot, switch to that model first and
+give the application and endpoints without a model prefix.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/offer/

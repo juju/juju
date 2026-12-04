@@ -358,7 +358,7 @@ type CharmContainer struct {
 type CharmContainerMount struct {
 	ArrayIndex        int64   `db:"array_index" json:"array_index" yaml:"array_index"`
 	CharmUUID         string  `db:"charm_uuid" json:"charm_uuid" yaml:"charm_uuid"`
-	CharmContainerKey *string `db:"charm_container_key" json:"charm_container_key" yaml:"charm_container_key"`
+	CharmContainerKey string  `db:"charm_container_key" json:"charm_container_key" yaml:"charm_container_key"`
 	Storage           *string `db:"storage" json:"storage" yaml:"storage"`
 	Location          *string `db:"location" json:"location" yaml:"location"`
 }
@@ -786,6 +786,7 @@ type Machine struct {
 type MachineAgentPresence struct {
 	MachineUUID string     `db:"machine_uuid" json:"machine_uuid" yaml:"machine_uuid"`
 	LastSeen    *time.Time `db:"last_seen" json:"last_seen" yaml:"last_seen"`
+	Token       *string    `db:"token" json:"token" yaml:"token"`
 }
 
 type MachineAgentVersion struct {
@@ -1159,6 +1160,7 @@ type RelationApplicationSetting struct {
 type RelationApplicationSettingsHash struct {
 	RelationEndpointUUID string `db:"relation_endpoint_uuid" json:"relation_endpoint_uuid" yaml:"relation_endpoint_uuid"`
 	Sha256               string `db:"sha256" json:"sha256" yaml:"sha256"`
+	Revision             int64  `db:"revision" json:"revision" yaml:"revision"`
 }
 
 type RelationEndpoint struct {
@@ -1218,6 +1220,7 @@ type RelationUnitSettingArchive struct {
 type RelationUnitSettingsHash struct {
 	RelationUnitUUID string `db:"relation_unit_uuid" json:"relation_unit_uuid" yaml:"relation_unit_uuid"`
 	Sha256           string `db:"sha256" json:"sha256" yaml:"sha256"`
+	Revision         int64  `db:"revision" json:"revision" yaml:"revision"`
 }
 
 type Removal struct {
@@ -1307,6 +1310,15 @@ type SecretApplicationOwner struct {
 	SecretID        string  `db:"secret_id" json:"secret_id" yaml:"secret_id"`
 	ApplicationUUID string  `db:"application_uuid" json:"application_uuid" yaml:"application_uuid"`
 	Label           *string `db:"label" json:"label" yaml:"label"`
+}
+
+type SecretBackendIssuedToken struct {
+	TokenUUID    string    `db:"token_uuid" json:"token_uuid" yaml:"token_uuid"`
+	BackendUUID  string    `db:"backend_uuid" json:"backend_uuid" yaml:"backend_uuid"`
+	ConsumerKind string    `db:"consumer_kind" json:"consumer_kind" yaml:"consumer_kind"`
+	ConsumerID   string    `db:"consumer_id" json:"consumer_id" yaml:"consumer_id"`
+	ExpireTime   time.Time `db:"expire_time" json:"expire_time" yaml:"expire_time"`
+	ScopeHash    string    `db:"scope_hash" json:"scope_hash" yaml:"scope_hash"`
 }
 
 type SecretContent struct {
@@ -1626,6 +1638,7 @@ type Unit struct {
 type UnitAgentPresence struct {
 	UnitUUID string     `db:"unit_uuid" json:"unit_uuid" yaml:"unit_uuid"`
 	LastSeen *time.Time `db:"last_seen" json:"last_seen" yaml:"last_seen"`
+	Token    *string    `db:"token" json:"token" yaml:"token"`
 }
 
 type UnitAgentStatus struct {
@@ -1679,7 +1692,7 @@ type UnitStateCharm struct {
 
 type UnitStateRelation struct {
 	UnitUUID string `db:"unit_uuid" json:"unit_uuid" yaml:"unit_uuid"`
-	Key      string `db:"key" json:"key" yaml:"key"`
+	Key      int64  `db:"key" json:"key" yaml:"key"`
 	Value    string `db:"value" json:"value" yaml:"value"`
 }
 
@@ -1921,6 +1934,7 @@ type ModelExport struct {
 	Schema                                   []Schema                                   `json:"schema" yaml:"schema"`
 	Secret                                   []Secret                                   `json:"secret" yaml:"secret"`
 	SecretApplicationOwner                   []SecretApplicationOwner                   `json:"secret_application_owner" yaml:"secret_application_owner"`
+	SecretBackendIssuedToken                 []SecretBackendIssuedToken                 `json:"secret_backend_issued_token" yaml:"secret_backend_issued_token"`
 	SecretContent                            []SecretContent                            `json:"secret_content" yaml:"secret_content"`
 	SecretDeletedValueRef                    []SecretDeletedValueRef                    `json:"secret_deleted_value_ref" yaml:"secret_deleted_value_ref"`
 	SecretGrantScopeType                     []SecretGrantScopeType                     `json:"secret_grant_scope_type" yaml:"secret_grant_scope_type"`

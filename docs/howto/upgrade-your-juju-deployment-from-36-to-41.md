@@ -225,7 +225,7 @@ Since `4.0`, after creating a new model, add SSH keys manually if you want `juju
 **Juju 4.1**
 ```bash
 juju add-model mymodel
-juju add-ssh-key "ssh-ed25519 AAAA... yourkeycomment"
+juju add-ssh-key "$(cat ~/.ssh/id_ed25519.pub)"
 ```
 
 ### 4. Status filtering is limited to exact names
@@ -453,6 +453,11 @@ Juju `4.0` and `4.1` allow a maximum of one SAAS per remote offer in a consuming
 
 If importing multiple SAAS entities for the same offer, Juju will unify them into a single SAAS.
 
+If automation checks the consuming model after removing an offer, do not wait
+for the `terminated` status reported by Juju 3.6 when it detected the missing
+offer. {ref}`Check the consuming model <remove-an-offer>` until the consumed
+application disappears from `juju status`.
+
 ### 18. `add-k8s --storage` removed; `workload-storage` cloud keys ignored
 
 Juju `3.6` recorded the storage class for Kubernetes workload storage with `juju add-k8s --storage`, or with the
@@ -502,9 +507,12 @@ juju create-backup
 # Plan for controller recovery without `juju create-backup`.
 ```
 
+(juju-ssh-and-juju-scp-go-through-the-controller-by-default)=
 ### 20. `juju ssh` and `juju scp` go through the controller by default
 
-New in `4.1`: `juju ssh` and `juju scp` proxy the connection through the controller's SSH server (`ssh-server-port`, default `17022`, which must be open on the controller machine). Connecting to nested containers running on machines is not supported this way. Use `--direct` to connect directly, as in `3.6`; this is required for Juju 3 controllers.
+New in `4.1`: `juju ssh` and `juju scp` use the {ref}`controller's SSH server <ssh-server-connections>` by default. The client must be able to reach the {ref}`current SSH listener port <ssh-server-listener>` on a controller node. This route refuses {ref}`nested machine IDs <ssh-server-targets>`. Use `--direct` to connect directly, as in `3.6`; this is required for Juju 3 controllers.
+
+The following examples target machine `0` in a machine model. For the default route in a Kubernetes model, use a unit name instead, for example `juju ssh mysql/0`.
 
 **Juju 3.6**
 ```bash

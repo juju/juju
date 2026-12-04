@@ -22,17 +22,26 @@ import (
 var usageConsumeSummary = `
 Add a remote offer to the model.`[1:]
 
-var usageConsumeDetails = `
+var usageConsumeDetails = (`
 Adds a remote offer to the model. Relations can be created later using ` + "`juju integrate`" + `.
 
 The path to the remote offer is formatted as follows:
 
-    [<controller name>:][<model qualifier>/]<model name>.<application name>
+    [<controller name>:][<model qualifier>/]<model name>.<offer name>
 
-If the controller name is omitted, Juju will use the currently active
-controller. Similarly, if the model qualifier is omitted, Juju will use the user
-that is currently logged in to the controller providing the offer.
-`[1:]
+If the controller name is omitted, Juju uses the target model's controller.
+If the model qualifier is omitted, Juju uses the user logged in to that
+controller, even when the offer is on another controller.
+
+` + "`<local application name>`" + ` defaults to the offer name. If the model has
+already consumed the offer, the command still prints the requested or default
+name without changing the existing SAAS application's name; check ` + "`juju status`" + `
+for the name in use.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/offer/
+`)[1:]
 
 const usageConsumeExamples = `
     juju consume othermodel.mysql
@@ -60,7 +69,7 @@ type consumeCommand struct {
 func (c *consumeCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "consume",
-		Args:     "<remote offer path> [<local application name>]",
+		Args:     "[<controller>:]<remote offer path> [<local application name>]",
 		Purpose:  usageConsumeSummary,
 		Doc:      usageConsumeDetails,
 		Examples: usageConsumeExamples,
