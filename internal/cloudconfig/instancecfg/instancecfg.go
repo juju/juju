@@ -422,7 +422,8 @@ type StateInitializationParams struct {
 
 	// RecoveryMode marks a controller allocated from a recovery archive. Agent
 	// setup then runs recover-state and writes the recovery marker instead of
-	// running a fresh bootstrap. It initialises Dqlite but does not import state.
+	// running a fresh bootstrap. It initialises Dqlite and replays archived
+	// controller and model state.
 	RecoveryMode bool
 
 	// RecoveryArchivePath is the local path of the verified recovery archive.
