@@ -39,4 +39,4 @@ sphinx-structured-toc
 
 # Architecture diagrams (docs/*.ggarch), pinned to a known-good revision.
 # Bump the revision when a diagram needs a newer renderer.
-ggarch @ git+https://github.com/tmihoc/ggarch@668e1be9f600f519b3981462fbd8f21ee36c4acc
+ggarch @ git+https://github.com/tmihoc/ggarch@2c641595312b736b481d80dc9d587535bea5055c#subdirectory=tool

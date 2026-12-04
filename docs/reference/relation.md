@@ -99,6 +99,13 @@ A relation is global unless either endpoint has container scope. On a global rel
 
 Container scope restricts unit membership to the same principal unit. A principal and its subordinate see each other. If two subordinate applications are related, their units on principal `database/0` see each other but not their counterparts on `database/1`, even if both principals share a machine. A subordinate's unit number need not match the principal's number. Entering container scope can {ref}`bring up the subordinate on the principal <subordinate-charm>`.
 
+```{ggarch}
+:file: ../juju.ggarch
+:view: Unit membership by relation scope
+:caption: Both principal units, database/0 and database/1, run on the same machine. In global scope, monitor/2 sees both audit units. In container scope, it sees only audit/4, the audit unit on its own principal.
+:alt: Two panels compare the same three subordinate units. In global scope, arrows run from monitor/2 to audit/4 and audit/7. In container scope, only the arrow to audit/4 remains; both units are on database/0.
+```
+
 This membership determines which counterpart's join, departure or unit settings can trigger a {ref}`relation hook <relation-hooks>`. It does not change when the leader changes. Application settings apply to the endpoint as a whole, not just to units grouped under one principal. An application settings change can trigger a hook with no remote unit.
 
 (joining-a-relation)=

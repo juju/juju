@@ -42,9 +42,9 @@ All hooks get a common set of environment variables; in addition, some hooks (or
 
 A hook runs as one pass of a fixed cycle: A state change on the controller wakes the unit agent, the unit agent runs the hook, and it serves every hook command the charm calls on the charm's behalf. The charm keeps no memory between runs: Everything it needs arrives through hook commands, on demand, from the controller database. Four guarantees follow from the way the unit agent runs a hook:
 
-- **One hook at a time per machine.** Running a hook, like running `juju exec` commands, takes the machine's execution lock, so the hooks of different units on the same machine run one after another. Different machines run independently, and no order holds across them.
+- **One hook at a time per machine.** Hooks of different units on one machine share its execution lock, so they run one after another. Hooks on different machines run independently.
 - **Config is read once.** The unit agent fetches the application configuration when a hook command first needs it and reuses that value for the rest of the hook.
-- **Writes are all-or-nothing.** Relation settings, secrets, charm state and opened or closed ports are buffered and sent to the controller in a single commit when the hook exits with code 0. If the hook fails, the unit agent discards them, so a retry starts from the state the controller holds. `status-set` is the exception: It takes effect immediately.
+- **Hook writes are buffered.** Relation settings, charm state and port changes are sent to the controller in a single commit when the hook exits successfully. A failed hook does not submit those changes. `status-set` takes effect immediately.
 - **Leadership is a lease.** A successful leadership check holds for about 30 seconds, so the answer can change during a longer hook. A unit that finds it is not the leader stays a minion for the rest of the hook.
 
 The guarantees are independent: None builds on another, and none implies an order across machines or across the hooks of different units. Timing of access within a hook:
@@ -624,7 +624,7 @@ The `upgrade-charm` hook always runs once immediately after the charm directory 
 
 The event is emitted after the new charm code has been unpacked - therefore this event is handled by the callback method bound to the event in the new codebase.
 
-The associated callback should be used to reconcile the current state written by an older version into whatever form is required by the current charm version. For example, it might migrate the keys and values the charm uses in its relation settings.
+The associated callback should be used to reconcile the current state written by an older version into whatever form is required by the current charm version. An example of a reconciliation that needs to take place is to migrate an old relation data schema to a new one.
 
 ```{important}
 
@@ -642,7 +642,7 @@ The associated callback should be used to reconcile the current state written by
 
 ```{important}
 
-An upgrade does NOT trigger any relation hooks (unless relation settings are intentionally modified in one of the upgrade sequence hooks).
+An upgrade does NOT trigger any relation hooks (unless relation data is intentionally modified in one of the upgrade sequence hooks).
 ```
 
 *Who gets it*?
