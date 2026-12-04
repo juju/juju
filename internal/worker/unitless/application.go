@@ -231,7 +231,7 @@ func (r *applicationRunner) handleEvent(ctx context.Context, eventName string) e
 		return internalerrors.Errorf("getting event snapshot: %w", err)
 	}
 
-	intents, err := r.executor.Handle(ctx, event)
+	collectors, err := r.executor.Handle(ctx, event)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			select {
@@ -254,11 +254,7 @@ func (r *applicationRunner) handleEvent(ctx context.Context, eventName string) e
 		}
 		return nil
 	}
-	for _, intent := range intents {
-		r.config.Logger.Infof(
-			ctx, "scriptlet application %q event %q intent: %s", r.config.ApplicationUUID, event.Name, intent.Type)
-	}
-	if err := r.applyIntents(ctx, intents); err != nil {
+	if err := r.applyIntents(ctx, event.Name.String(), collectors); err != nil {
 		r.config.Logger.Errorf(
 			ctx, "applying intents for application %q event %q: %v",
 			r.config.ApplicationUUID, event.Name, err)
@@ -266,28 +262,18 @@ func (r *applicationRunner) handleEvent(ctx context.Context, eventName string) e
 	return nil
 }
 
-// applyIntents applies the given intents, logging and skipping unknown
-// types. It returns the errors of any intents that failed to apply.
-func (r *applicationRunner) applyIntents(ctx context.Context, intents []scriptlet.Intent) error {
-	var errs []error
-	for _, intent := range intents {
-		switch intent.Type {
-		case scriptlet.IntentSetStatus:
-			if err := r.applySetStatusIntent(ctx, intent); err != nil {
-				errs = append(errs, internalerrors.Errorf("applying intent %q: %w", intent.Type, err))
-			}
-		default:
-			r.config.Logger.Warningf(ctx, "ignoring unknown intent type %q", intent.Type)
+// applyIntents applies the given event's collected intents. It returns
+// the errors of any intents that failed to apply.
+func (r *applicationRunner) applyIntents(ctx context.Context, eventName string, collectors *scriptlet.IntentCollectors) error {
+	statusCollector := collectors.Get[scriptlet.StatusCollector]()
+	if statusCollector.Set {
+		r.config.Logger.Infof(
+			ctx, "scriptlet application %q event %q intent: set-status", r.config.ApplicationUUID, eventName)
+		if err := r.setStatus(ctx, corestatus.Status(statusCollector.Status), statusCollector.Message); err != nil {
+			return internalerrors.Errorf("applying set-status intent: %w", err)
 		}
 	}
-	return internalerrors.Join(errs...)
-}
-
-// applySetStatusIntent applies the given set-status intent.
-func (r *applicationRunner) applySetStatusIntent(ctx context.Context, intent scriptlet.Intent) error {
-	statusName, _ := intent.Args["status"].(string)
-	message, _ := intent.Args["message"].(string)
-	return r.setStatus(ctx, corestatus.Status(statusName), message)
+	return nil
 }
 
 // setStatus sets the given application's status and message.

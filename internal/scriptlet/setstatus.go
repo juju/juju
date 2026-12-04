@@ -14,9 +14,6 @@ import (
 	"github.com/juju/juju/internal/errors"
 )
 
-// IntentSetStatus indicates an application status update.
-const IntentSetStatus IntentType = "set-status"
-
 const setStatusSafety = starlark.MemSafe | starlark.CPUSafe | starlark.TimeSafe | starlark.IOSafe
 
 // allowedStatusKinds is the set of workload status kinds a scriptlet may
@@ -35,6 +32,14 @@ var allowedStatusKindNames = strings.Join(transform.Slice(allowedStatusKinds, co
 
 var setStatusBuiltin = starlark.NewBuiltinWithSafety("set_status", setStatusSafety, setStatus)
 
+// StatusCollector retains the last status set during an event.
+type StatusCollector struct {
+	// Indicates whether any call to setStatus has been made.
+	Set     bool
+	Status  string
+	Message string
+}
+
 func setStatus(
 	thread *starlark.Thread, fn *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple,
 ) (starlark.Value, error) {
@@ -49,23 +54,12 @@ func setStatus(
 			kind, allowedStatusKindNames)
 	}
 
-	collector, err := intentCollectorForThread(thread)
+	statusCollector, err := intentCollectorForThread[StatusCollector](thread)
 	if err != nil {
-		return nil, errors.Errorf("getting IntentCollector from thread: %w", err)
+		return nil, errors.Errorf("getting status collector from thread: %w", err)
 	}
-	intentArgs := map[string]any{
-		"status":  kind,
-		"message": message,
-	}
-	if err := thread.AddAllocs(starlark.EstimateSize(intentArgs)); err != nil {
-		return nil, errors.Errorf("adding allocations for set-status arguments: %w", err)
-	}
-	err = collector.append(thread, Intent{
-		Type: IntentSetStatus,
-		Args: intentArgs,
-	})
-	if err != nil {
-		return nil, errors.Errorf("appending set-status intent: %w", err)
-	}
+	statusCollector.Set = true
+	statusCollector.Status = kind
+	statusCollector.Message = message
 	return starlark.None, nil
 }
