@@ -59,7 +59,7 @@ See more: {ref}`List of supported Kubernetes clouds <list-of-supported-kubernete
 (cloud-definition)=
 ## Cloud definition
 
-A cloud definition identifies the provider type and the connection settings Juju uses to reach the cloud. The definition can include API endpoints, certificate authorities for TLS, supported authentication types, and {ref}`regions <cloud-regions>`. The {ref}`supported cloud references <list-of-supported-clouds>` give the fields and values for each provider. A {ref}`credential <credential>` supplies authentication material separately from the definition.
+A cloud definition tells Juju which provider to use and how to connect to the cloud. The {ref}`supported cloud references <list-of-supported-clouds>` give the fields and values for each provider. A {ref}`credential <credential>` supplies authentication material separately from the definition.
 
 At bootstrap, Juju can use model settings from the cloud definition to seed defaults for the bootstrap cloud. Settings for the selected region override cloud-wide settings, and explicit model defaults supplied at bootstrap can override both. Registering or updating a definition on an existing controller does not set model defaults. On that controller, {ref}`model configuration <list-of-model-configuration-keys>` defaults are managed separately from the cloud definition.
 

@@ -264,7 +264,9 @@ To reuse the client's existing definition on the controller, omit `-f`. To updat
 See more: {ref}`command-juju-update-cloud`
 ```
 
-For a Kubernetes cloud, use `juju update-k8s` and pass a Juju cloud definition file, not a kubeconfig. If a cloud definition is already known to the client, you can omit `-f`; for a built-in cloud such as MicroK8s, update by name because it does not accept a replacement file. To replace a controller's definition from a file, run:
+For a Kubernetes cloud, use `juju update-k8s`. To replace a personal cloud definition on the client, use `--client` with `-f` and a Juju cloud definition file, not a kubeconfig. With `--controller <controller>`, you can omit `-f` to reuse a definition the client already knows. For a built-in cloud such as MicroK8s, update by name without a file.
+
+To replace a controller's definition from a file, run:
 
 ```text
 juju update-k8s --controller <controller> myk8s -f ./cloud.yaml
@@ -295,7 +297,13 @@ Use `--client` in place of `--controller <controller>` to remove a personal defi
 See more: {ref}`command-juju-remove-cloud`
 ```
 
-For a Kubernetes cloud, check the cloud name and target before running `juju remove-k8s`. Use only `--controller <controller>` to keep the local definition and credentials, or only `--client` to remove them locally. Avoid targeting both while any model still uses the cloud: the CLI can attempt cluster credential cleanup before the controller refuses removal. To remove the controller's definition, run:
+For a Kubernetes cloud, use `juju remove-k8s`. To keep the local definition and credentials, target only the controller. To remove the local definition and credentials without removing the controller's copy, use `--client` alone.
+
+```{warning}
+With both `--client` and `--controller`, Juju attempts to clean up access on the Kubernetes cluster, then removes the local definition and credentials before requesting removal on the controller. If the controller refuses, the local definition and credentials stay deleted.
+```
+
+To remove the controller's definition, run:
 
 ```text
 juju remove-k8s --controller <controller> myk8s
