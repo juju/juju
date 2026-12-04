@@ -513,48 +513,6 @@ func (st *State) AddIAASUnits(
 	return unitNames, machineNames, errors.Capture(err)
 }
 
-// AddCAASUnits adds the specified units to the application.
-//   - If any of the units already exists [applicationerrors.UnitAlreadyExists] is returned.
-//   - If the application is not alive, [applicationerrors.ApplicationNotAlive] is returned.
-//   - If the application is not found, [applicationerrors.ApplicationNotFound] is returned.
-func (st *State) AddCAASUnits(
-	ctx context.Context,
-	appUUID coreapplication.UUID,
-	args ...application.AddCAASUnitArg,
-) ([]coreunit.Name, error) {
-	if len(args) == 0 {
-		return nil, nil
-	}
-
-	db, err := st.DB(ctx)
-	if err != nil {
-		return nil, errors.Capture(err)
-	}
-
-	var unitNames []coreunit.Name
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
-		var txnUnitNames []coreunit.Name
-
-		charmUUID, err := st.getCharmIDByApplicationUUID(ctx, tx, appUUID.String())
-		if err != nil {
-			return errors.Errorf("getting application %q charm uuid: %w", appUUID, err)
-		}
-
-		for _, arg := range args {
-			unitName, err := st.insertCAASUnit(ctx, tx, appUUID.String(), charmUUID, arg)
-			if err != nil {
-				return errors.Errorf("inserting unit %q: %w ", unitName, err)
-			}
-
-			txnUnitNames = append(txnUnitNames, coreunit.Name(unitName))
-		}
-
-		unitNames = txnUnitNames
-		return nil
-	})
-	return unitNames, errors.Capture(err)
-}
-
 // GetUnitPrincipal gets the subordinates principal unit. If no principal unit
 // is found, for example, when the unit is not a subordinate, then false is
 // returned.

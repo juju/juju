@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json/v2"
 
 	"github.com/canonical/sqlair"
 	"github.com/juju/collections/transform"
@@ -424,13 +425,13 @@ ORDER BY key ASC
 	return settings, nil
 }
 
+// hashSettings hashes settings returned in ascending key order by the SQL
+// queries in getApplicationSettings and getRelationUnitSettings.
 func hashSettings(settings []relationSetting) (string, error) {
 	h := sha256.New()
 
-	for _, s := range settings {
-		if _, err := h.Write([]byte(s.Key() + " " + s.Value() + " ")); err != nil {
-			return "", errors.Errorf("writing relation setting: %w", err)
-		}
+	if err := json.MarshalWrite(h, settings, json.DefaultOptionsV2()); err != nil {
+		return "", errors.Errorf("encoding relation settings: %w", err)
 	}
 
 	return hex.EncodeToString(h.Sum(nil)), nil

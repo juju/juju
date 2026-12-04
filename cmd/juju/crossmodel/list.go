@@ -29,18 +29,24 @@ List information about applications' endpoints that have been shared and who is 
 The default tabular output shows each user connected (relating to) the offer, and the
 relation id of the relation.
 
-The summary output shows one row per offer, with a count of active/total relations.
+The summary output shows one row per offered endpoint, with the offer's
+joined/total connection count on its first row.
 
 The YAML output shows additional information about the source of connections, including
 the source model UUID.
 
-The output can be filtered by:
- - interface: the interface name of the endpoint
- - application: the name of the offered application
- - connected user: the name of a user who has a relation to the offer
- - allowed consumer: the name of a user allowed to consume the offer
- - active only: only show offers which are in use (are related to)
+The optional ` + "`<offer-name>`" + ` matches offer names containing that text, while
+` + "`--application`" + ` matches the application name exactly; when both are given,
+an offer must match both. ` + "`--interface`" + ` instead adds any offer with a
+matching endpoint, and ` + "`--allowed-consumer`" + ` adds any offer on which the user
+has a ` + "`consume`" + ` or ` + "`admin`" + ` grant, independent of the name and
+` + "`--application`" + ` filters. ` + "`--active-only`" + ` restricts the result to offers
+with at least one connection, even if none are joined. ` + "`--connected-user`" + `
+currently has no effect.
 
+Further reading:
+
+- ` + furtherReadingOfferURL + `
 `
 
 const listCommandExamples = `
@@ -48,7 +54,6 @@ const listCommandExamples = `
     juju offers -m model
     juju offers --interface db2
     juju offers --application mysql
-    juju offers --connected-user fred
     juju offers --allowed-consumer mary
     juju offers hosted-mysql
     juju offers hosted-mysql --active-only
@@ -123,9 +128,9 @@ func (c *listCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.ModelCommandBase.SetFlags(f)
 	f.StringVar(&c.applicationName, "application", "", "Return results matching the application")
 	f.StringVar(&c.interfaceName, "interface", "", "Return results matching the interface name")
-	f.StringVar(&c.consumerName, "allowed-consumer", "", "Return results where the user is allowed to consume the offer")
-	f.StringVar(&c.connectedUserName, "connected-user", "", "Return results where the user has a connection to the offer")
-	f.BoolVar(&c.activeOnly, "active-only", false, "Only return results where the offer is in use")
+	f.StringVar(&c.consumerName, "allowed-consumer", "", "Return results where the user has a consume or admin grant on the offer")
+	f.StringVar(&c.connectedUserName, "connected-user", "", "Currently has no effect; see the User column instead")
+	f.BoolVar(&c.activeOnly, "active-only", false, "Only return results with at least one connection, even if none are joined")
 	c.out.AddFlags(f, "tabular", map[string]cmd.Formatter{
 		"yaml":    cmd.FormatYaml,
 		"json":    cmd.FormatJson,

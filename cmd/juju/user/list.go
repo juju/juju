@@ -26,11 +26,22 @@ import (
 var usageListUsersSummary = `
 Lists Juju users allowed to connect to a controller or model.`[1:]
 
-var usageListUsersDetails = `
-When used without a model name argument, users relevant to a controller are printed.
-When used with a model name, users relevant to the specified model are printed.
+var usageListUsersDetails = (`
+When used without a model name argument, users on the selected controller
+are printed.
 
-`[1:]
+When used with a model name, enabled users who hold direct grants on the
+specified model are printed; callers without model ` + "`admin`" + ` or controller
+` + "`superuser`" + ` access who can read the model only through ` + "`everyone@external`" + `
+have no direct grant and receive ` + "`user not found on model`" + `. With a model
+name, ` + "`--all`" + ` and ` + "`--exact-time`" + ` have no effect (model listings omit
+disabled users and use relative connection times).
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/user/
+
+`)[1:]
 
 const usageListUsersExamples = `
 Print the users relevant to the current controller:
