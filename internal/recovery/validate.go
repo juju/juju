@@ -86,15 +86,11 @@ func parseArchiveInfo(ctx context.Context, logger corelogger.Logger, contents *A
 func buildArchiveInfo(ctx context.Context, logger corelogger.Logger, meta *corebackups.Metadata, payload *recoveryservice.ControllerPreflightDump, modelDumps map[string]string) (*domainrecovery.ArchiveInfo, error) {
 	cloudTypes := make(map[int64]string)
 	for _, ct := range payload.CloudType {
-		if ct.ID != nil {
-			cloudTypes[*ct.ID] = ct.Type
-		}
+		cloudTypes[ct.ID] = ct.Type
 	}
 	modelTypes := make(map[int64]string)
 	for _, mt := range payload.ModelType {
-		if mt.ID != nil {
-			modelTypes[*mt.ID] = mt.Type
-		}
+		modelTypes[mt.ID] = mt.Type
 	}
 	cloudRegions := make(map[string]string, len(payload.CloudRegion))
 	for _, cr := range payload.CloudRegion {
