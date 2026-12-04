@@ -801,6 +801,73 @@ func (s *watcherSuite) TestWatchRelatedUnitsSettingsNoRemoteUnits(c *tc.C) {
 	harness.Run(c, initialEvents(config.initialAppUUID, config.initialUnitUUIDs))
 }
 
+func (s *watcherSuite) TestWatchRelatedUnitsApplicationSettings(c *tc.C) {
+	factory := changestream.NewWatchableDBFactoryForNamespace(s.GetWatchableDB, "relation_application_settings_hash")
+	config := s.setupTestWatchRelationUnitNoRemoteUnits(c)
+
+	svc := s.setupService(c, factory)
+	watcher, err := svc.WatchRelatedUnits(c.Context(), config.watched0UUID, config.relationUUID)
+	c.Assert(err, tc.ErrorIsNil)
+
+	harness := watchertest.NewHarness(s, watchertest.NewWatcherC(c, watcher))
+	for _, test := range []struct {
+		name     string
+		settings map[string]string
+		changed  bool
+	}{
+		{
+			name: "absent settings before the first write",
+		},
+		{
+			name:     "first explicitly empty settings",
+			settings: map[string]string{},
+			changed:  true,
+		},
+		{
+			name:     "repeated empty settings",
+			settings: map[string]string{},
+		},
+		{
+			name:     "populated settings",
+			settings: map[string]string{"key": "value"},
+			changed:  true,
+		},
+		{
+			name: "absent settings leave populated settings unchanged",
+		},
+		{
+			name:     "clearing populated settings",
+			settings: map[string]string{},
+			changed:  true,
+		},
+		{
+			name:     "repeated clear",
+			settings: map[string]string{},
+		},
+		{
+			name: "absent settings after clearing",
+		},
+	} {
+		harness.AddTest(c, func(c *tc.C) {
+			c.Logf("updating application settings: %s", test.name)
+			err := svc.SetRelationRemoteApplicationAndUnitSettings(
+				c.Context(), config.otherUUID, config.relationUUID, test.settings, nil,
+			)
+			c.Assert(err, tc.ErrorIsNil)
+		}, func(w watchertest.WatcherC[[]string]) {
+			if test.changed {
+				w.Check(watchertest.StringSliceAssert(
+					domainrelation.EncodeApplicationUUID(config.otherUUID.String()),
+				))
+			} else {
+				w.AssertNoChange()
+			}
+		})
+	}
+
+	harness.Run(c, initialEvents(config.initialAppUUID, config.initialUnitUUIDs))
+}
+
 func (s *watcherSuite) TestWatchRelatedUnitsPeerSettings(c *tc.C) {
 	// Arrange:
 	factory := changestream.NewWatchableDBFactoryForNamespace(s.GetWatchableDB, "relation_unit_settings_hash")
