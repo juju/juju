@@ -111,6 +111,9 @@ func (i *Importer) applyPostImportFixups(ctx context.Context, payload latest.Mod
 	if err := i.state.MergeModelAgentPassword(ctx, payload.ModelAgent[0]); err != nil {
 		return errors.Errorf("merging model agent password: %w", err)
 	}
+	if payload.Model[0].Type != coremodel.CAAS.String() {
+		return nil
+	}
 	log := internallogger.GetLogger("juju.domain.modelimport")
 	appService := applicationservice.NewMigrationService(
 		applicationstate.NewState(i.modelDB, coremodel.UUID(payload.ModelAgent[0].ModelUUID), clock.WallClock, log),
