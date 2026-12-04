@@ -66,7 +66,7 @@ The risk names, from most to least stable, are `stable`, `candidate`, `beta` and
 The `<branch>` is an optional subdivision of a channel for short-lived releases such as fixes or experiments. The full name of a branch includes its track and risk.
 
 (charm-taxonomy)=
-## Charm taxonomy
+## Types of charms
 
 (charm-taxonomy-by-substrate)=
 ### By substrate
