@@ -102,14 +102,14 @@ Examples:
 (principal-charm)=
 #### Principal charm
 
-In {ref}`machine charms <machine-charm>`, a **principal charm** is any charm that has a {ref}`subordinate <subordinate-charm>`.
+In {ref}`machine charms <machine-charm>`, a principal charm is any charm that is not a subordinate and so can have a {ref}`subordinate <subordinate-charm>` related to it. Its units are {ref}`principal units <principal-and-subordinate-units>`.
 
 (subordinate-charm)=
 #### Subordinate charm
 
 In {ref}`machine charms <machine-charm>`, a **subordinate charm** is a charm designed to be deployed adjacent to another charm and to augment the functionality of that charm, known as its {ref}`principal <principal-charm>`.
 
-When a subordinate charm is deployed, no units are created; this happens only once a relation has been established between the principal and the subordinate.
+When a subordinate charm is deployed, no units are created. A subordinate unit is created when a principal unit {ref}`enters scope of a relation <principal-and-subordinate-units>` with the subordinate application; the principal does not need to have had a subordinate beforehand.
 
 Examples:
 - [Telegraf](https://charmhub.io/telegraf)

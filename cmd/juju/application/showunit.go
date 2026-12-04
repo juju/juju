@@ -20,14 +20,23 @@ import (
 )
 
 const showUnitDoc = `
-The command takes deployed unit names as an argument.
+Supply one or more numbered unit names as separate arguments. The default YAML
+report is keyed by unit name; use --format json for JSON. If any lookup fails,
+the command does not print partial results. The charm URL is the application
+charm, not necessarily the revision running on the unit.
 
-Optionally, relation data for only a specified endpoint
-or related unit may be shown, or just the application data.
+Relation filters affect only the relation part of the report. --endpoint selects
+a local endpoint. --related-unit narrows unit entries without filtering out
+application settings. --app skips populating unit entries even if --related-unit
+is set. An unpopulated local-unit in JSON is not proof that the unit is out of scope.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/unit/
 `
 
 const showUnitExamples = `
-To show information about a unit:
+Inspect mysql/0:
 
     juju show-unit mysql/0
 
@@ -35,15 +44,15 @@ To show information about multiple units:
 
     juju show-unit mysql/0 wordpress/1
 
-To show only the application relation data for a unit:
+Show relation settings for applications without populating unit entries:
 
     juju show-unit mysql/0 --app
 
-To show only the relation data for a specific endpoint:
+Select the local db endpoint in the mysql/0 report:
 
     juju show-unit mysql/0 --endpoint db
 
-To show only the relation data for a specific related unit:
+Filter related unit entries to wordpress/2 in the mysql/0 report:
 
     juju show-unit mysql/0 --related-unit wordpress/2
 `
@@ -73,8 +82,8 @@ type showUnitCommand struct {
 func (c *showUnitCommand) Info() *cmd.Info {
 	showCmd := &cmd.Info{
 		Name:     "show-unit",
-		Args:     "<unit name>",
-		Purpose:  "Displays information about a unit.",
+		Args:     "<unit name> [...]",
+		Purpose:  "Display details of one or more named units.",
 		Doc:      showUnitDoc,
 		Examples: showUnitExamples,
 		SeeAlso: []string{
@@ -114,9 +123,9 @@ func (c *showUnitCommand) Init(args []string) error {
 func (c *showUnitCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.ModelCommandBase.SetFlags(f)
 	c.out.AddFlags(f, "yaml", cmd.DefaultFormatters.Formatters())
-	f.StringVar(&c.endpoint, "endpoint", "", "Only show relation data for the specified endpoint")
-	f.StringVar(&c.relatedUnit, "related-unit", "", "Only show relation data for the specified unit")
-	f.BoolVar(&c.appOnly, "app", false, "Only show application relation data")
+	f.StringVar(&c.endpoint, "endpoint", "", "Filter relation details by local endpoint")
+	f.StringVar(&c.relatedUnit, "related-unit", "", "Filter relation unit entries by related unit name")
+	f.BoolVar(&c.appOnly, "app", false, "Skip populating unit entries in relation details")
 }
 
 // UnitsInfoAPI defines the API methods that show-unit command uses.

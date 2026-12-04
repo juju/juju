@@ -589,13 +589,15 @@ type ScaleApplicationParams struct {
 	// will be forced, i.e. ignore removal errors.
 	Force bool
 
-	// AttachStorage contains IDs of existing storage that should be
-	// attached to the application unit that will be deployed. This
-	// may be non-empty only if NumUnits is 1.
+	// AttachStorage carries storage IDs only for a scale increase of one.
+	// See ScaleApplication for facade and controller limits.
 	AttachStorage []string
 }
 
-// ScaleApplication sets the desired unit count for one or more applications.
+// ScaleApplication sets or adjusts the desired unit count for one application.
+// An existing-storage request needs facade v21 or later and a delta of one.
+// Encoding the field does not imply controller support: the Kubernetes scale
+// operation rejects nonempty attachments.
 func (c *Client) ScaleApplication(ctx context.Context, in ScaleApplicationParams) (params.ScaleApplicationResult, error) {
 	if len(in.AttachStorage) > 0 && c.BestAPIVersion() < 21 {
 		// ScaleApplication with attach storage was introduced in ApplicationAPIV21.

@@ -33,13 +33,19 @@ type listSecretsCommand struct {
 }
 
 var listSecretsDoc = `
-Displays the secrets available for charms to use if granted access.
+List secret metadata in the model. --owner takes an application or unit tag,
+not a slash-separated unit name. For a unit owner, structured output shows the
+unit name rather than the tag. The filter selects ownership, not grants.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/
 `
 
 const listSecretsExamples = `
-    juju secrets
-    juju secrets --format yaml
-    juju secrets --revisions --format yaml
+List secrets owned by mysql/0:
+
+    juju secrets --owner unit-mysql-0
 `
 
 // ListSecretsAPI is the secrets client API.
@@ -84,7 +90,7 @@ func (c *listSecretsCommand) Info() *cmd.Info {
 
 // SetFlags implements cmd.SetFlags.
 func (c *listSecretsCommand) SetFlags(f *gnuflag.FlagSet) {
-	f.StringVar(&c.owner, "owner", "", "Include secrets for the specified owner")
+	f.StringVar(&c.owner, "owner", "", "Filter by owner tag, such as unit-mysql-0 or application-mysql")
 	f.BoolVar(&c.revisions, "revisions", false, "Show the secret revisions metadata")
 	c.out.AddFlags(f, "tabular", map[string]cmd.Formatter{
 		"yaml": cmd.FormatYaml,
