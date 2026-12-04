@@ -40,7 +40,7 @@ func (s *recoveryRunnerSuite) SetUpTest(c *tc.C) {
 	_, err = db.ExecContext(c.Context(), "CREATE TABLE replay (n INT)")
 	c.Assert(err, tc.ErrorIsNil)
 	s.db = db
-	s.runner = txn.NewRecoveryRunner(db)
+	s.runner = txn.NewRecoveryRunner(db, c.Context().Done())
 }
 
 func (s *recoveryRunnerSuite) TestStdTxnUsesCallerDeadline(c *tc.C) {

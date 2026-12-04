@@ -110,14 +110,14 @@ func RecoverDqlite(
 ) error {
 	return WithDqlite(ctx, mgr, bindAddress, logger, func(ctx context.Context, session *DqliteSession) error {
 		return session.withRecoveryDatabase(ctx, coredatabase.ControllerNS, schema.ControllerDDL(),
-			func(controller *recoveryDatabase) error {
+			func(controller *txn.RecoveryRunner) error {
 				nodes := newControllerNodeService(controller)
 				if err := nodes.AddDqliteNode(
 					ctx, machineName, session.NodeID(), session.BindAddress(),
 				); err != nil {
 					return errors.Capture(err)
 				}
-				return replay(ctx, session, controller.RecoveryRunner)
+				return replay(ctx, session, controller)
 			})
 	})
 }
@@ -127,13 +127,11 @@ func RecoverDqlite(
 func (s *DqliteSession) WithRecoveryModelDatabase(
 	ctx context.Context, modelUUID string, fn func(*txn.RecoveryRunner) error,
 ) error {
-	return s.withRecoveryDatabase(ctx, modelUUID, schema.ModelDDL(), func(db *recoveryDatabase) error {
-		return fn(db.RecoveryRunner)
-	})
+	return s.withRecoveryDatabase(ctx, modelUUID, schema.ModelDDL(), fn)
 }
 
 func (s *DqliteSession) withRecoveryDatabase(
-	ctx context.Context, namespace string, schema Schema, fn func(*recoveryDatabase) error,
+	ctx context.Context, namespace string, schema Schema, fn func(*txn.RecoveryRunner) error,
 ) error {
 	db, err := s.openDatabase(ctx, namespace)
 	if err != nil {
@@ -141,23 +139,13 @@ func (s *DqliteSession) withRecoveryDatabase(
 	}
 	defer s.closeDatabase(ctx, db)
 
-	runner := &recoveryDatabase{RecoveryRunner: txn.NewRecoveryRunner(db), dying: make(chan struct{})}
-	defer close(runner.dying)
+	dying := make(chan struct{})
+	defer close(dying)
+	runner := txn.NewRecoveryRunner(db, dying)
 	if err := NewDBMigration(runner, s.logger, schema).Apply(ctx); err != nil {
 		return errors.Errorf("applying recovery schema: %w", err)
 	}
 	return fn(runner)
-}
-
-// recoveryDatabase supplies the session lifetime to schema and node services
-// that consume a core database.TxnRunner.
-type recoveryDatabase struct {
-	*txn.RecoveryRunner
-	dying chan struct{}
-}
-
-func (db *recoveryDatabase) Dying() <-chan struct{} {
-	return db.dying
 }
 
 // withControllerDatabase runs fn inside a Dqlite initialisation session,

@@ -19,12 +19,19 @@ import (
 // commit and rollback, so finalisation can outlast the caller's deadline.
 // A nil result means the transaction committed.
 type RecoveryRunner struct {
-	db *sqlair.DB
+	db    *sqlair.DB
+	dying <-chan struct{}
 }
 
-// NewRecoveryRunner constructs a recovery runner for db.
-func NewRecoveryRunner(db *sql.DB) *RecoveryRunner {
-	return &RecoveryRunner{db: sqlair.NewDB(db)}
+// NewRecoveryRunner constructs a runner for db. Its owner closes dying when
+// the database goes out of scope.
+func NewRecoveryRunner(db *sql.DB, dying <-chan struct{}) *RecoveryRunner {
+	return &RecoveryRunner{db: sqlair.NewDB(db), dying: dying}
+}
+
+// Dying signals the end of the recovery database's scope.
+func (r *RecoveryRunner) Dying() <-chan struct{} {
+	return r.dying
 }
 
 // Txn runs fn in a SQLair recovery transaction.
