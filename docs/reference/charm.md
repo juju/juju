@@ -1,7 +1,7 @@
 ---
 myst:
   html_meta:
-    description: "Juju charm reference: identify a charm by source, revision and channel, and understand how Juju registers, deploys, inspects, updates and removes charm revisions."
+    description: "Juju charm reference: identify a charm by source, revision and channel, and understand how Juju selects, inspects, updates and removes charm revisions."
 ---
 
 (charm)=
@@ -254,16 +254,9 @@ Examples:
 :alt: Charmhub returns the revision and metadata to the controller. The controller records them, then fetches the archive after selection and marks it available.
 ```
 
-Juju can read the stored metadata of a Charmhub revision while its archive is still pending. When an application selects a pending revision, Juju fetches its archive in the background. The revision is available for use after that download succeeds and Juju stores the archive.
+Juju can record a Charmhub revision's metadata before fetching its archive. When an application selects a revision with a pending archive, Juju fetches it in the background. The revision is ready to use after Juju stores the archive.
 
-(registering-a-charm)=
-## Registering a charm in a model
-
-A client can register a charm in the model without creating an application. Uploading a local charm stores the archive, {ref}`assigns a revision <charm-revision>`, and returns its local charm URL.
-
-A client can also register a Charmhub charm. The request names a base, and Juju returns the resolved origin after recording the revision's metadata. A registered revision can still be {ref}`waiting for its archive <charm-archive-availability>`.
-
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`, or a {ref}`controller superuser <user-access-controller-superuser>`.
+An API client can call `Charms.AddCharm` with the charm and a {ref}`base <machine-base>`. Juju records the revision's metadata and returns the resolved origin without creating an application. The request requires {ref}`model write access <user-access-model-write>` or {ref}`controller superuser access <user-access-controller-superuser>`.
 
 (deploying-a-charm)=
 ## Deploying a charm
@@ -272,7 +265,9 @@ A client can also register a Charmhub charm. The request names a base, and Juju 
 See also: {ref}`Juju CLI | Deploy a charm <deploy-a-charm>`, {ref}`Terraform Provider for Juju | Deploy a Charmhub charm <tfjuju:deploy-a-charm>`
 ```
 
-Deploying a charm creates an {ref}`application <application>` with a selected charm revision. For a local charm, the selection can use the URL returned by an upload or the URL of a revision already recorded in the target model.
+Deploying a charm creates an {ref}`application <application>` with a selected charm revision.
+
+When deploying from a local archive, Juju first stores it in the target model and {ref}`assigns it a revision <charm-revision>`. The upload returns a {ref}`local charm URL <charm-url>`. If the revision is already recorded in the target model, a client can use that URL instead of uploading the archive again.
 
 For a Charmhub charm, Juju resolves the name for the requested channel, {ref}`base <machine-base>` and architecture. The request can name a specific revision. If the request omits the channel, Juju asks for `stable`; the track can come from Charmhub's resolution. Juju records the application's tracked channel separately from its selected revision. The selected revision's archive can still be {ref}`pending <charm-archive-availability>`.
 
