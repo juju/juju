@@ -46,9 +46,14 @@ The {ref}`default-space <model-config-default-space>` model setting names a defa
 
 Which space operations Juju supports depends on the type of model and the cloud's networking capabilities.
 
-Juju can {ref}`create <creating-a-space>` a space in a machine model if the cloud supports spaces. If the cloud exposes networking to Juju, Juju can {ref}`reload <reloading-spaces>` spaces in machine and Kubernetes models. {ref}`Listing <listing-spaces>` and {ref}`inspecting <inspecting-a-space>` spaces work in both model types, including on clouds where Juju cannot create spaces.
+| Operation | Machine model | Kubernetes model |
+| --- | --- | --- |
+| {ref}`List <listing-spaces>` or {ref}`inspect <inspecting-a-space>` | Supported | Supported |
+| {ref}`Reload <reloading-spaces>` | If the cloud exposes networking to Juju | If the cloud exposes networking to Juju |
+| {ref}`Create <creating-a-space>` | If the cloud supports spaces | Unavailable |
+| {ref}`Rename <renaming-a-space>`, {ref}`move subnets <moving-subnets-between-spaces>`, or {ref}`remove <removing-a-space>` | If the cloud supports spaces and does not supply its own | Unavailable |
 
-To {ref}`rename <renaming-a-space>` a space, {ref}`move subnets between spaces <moving-subnets-between-spaces>` or {ref}`remove <removing-a-space>` a space, Juju must manage the spaces in a machine model: the cloud supports spaces but does not supply its own. If the cloud supplies its own spaces, Juju refuses these changes even for spaces created through Juju.
+When the cloud supplies its own spaces, Juju refuses to rename or remove spaces or move subnets between them, even for spaces created through Juju.
 
 Cloud networking: {ref}`MAAS networking behavior <maas-machine-networking-behavior>` · {ref}`List of supported clouds <list-of-supported-clouds>`.
 
@@ -139,7 +144,9 @@ See also: {ref}`Juju CLI | Remove a space <remove-a-space>`, [Terraform Provider
 
 In a {ref}`machine model where Juju manages spaces <space-support-by-model-and-cloud>`, you can remove a space except for `alpha` or a space whose name matches the controller's {ref}`juju-mgmt-space <controller-config-juju-mgmt-space>` setting. Forcing removal does not override either protection.
 
-For other spaces, Juju reports the dependencies that prevent ordinary removal: model or application space constraints, application default bindings, explicit endpoint bindings and endpoint exposure settings. Forcing removal bypasses these dependency checks. A dry run checks dependencies without changing the model.
+For other spaces, Juju reports the dependencies that prevent ordinary removal: model or application space constraints, application default bindings, explicit endpoint bindings and endpoint exposure settings. Forcing removal bypasses these restrictions. Machine space constraints do not block removal and are not reported in a removal preview.
+
+The model's `default-space` setting does not block removal and is not updated by it. If the setting still names the removed space, Juju uses `alpha` for new applications that rely on the model default.
 
 When Juju removes a space, it:
 

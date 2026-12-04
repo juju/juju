@@ -20,7 +20,7 @@ This document shows how to work with spaces.
 See also: {ref}`Creating a space <creating-a-space>`
 ```
 
-To create a space in a {ref}`machine model where Juju manages spaces <space-support-by-model-and-cloud>`, use the `add-space` command followed by an unused name and any existing subnet CIDRs you want to assign. For example, to create `db-space` with subnet `172.31.0.0/20`:
+To create a space in a {ref}`machine model whose cloud supports spaces <space-support-by-model-and-cloud>`, use the `add-space` command followed by an unused name and any existing subnet CIDRs you want to assign. For example, to create `db-space` with subnet `172.31.0.0/20`:
 
 ```text
 juju add-space db-space 172.31.0.0/20
@@ -78,7 +78,7 @@ alpha  656b4a82-e28c-53d6-a014-f0dd53417eb6  172.31.0.0/20
 ```
 ````
 
-To list only the space names, use `--short`. To list spaces in another model, use `--model`.
+Use `--short` to omit the IDs and subnets. The default table still prints a `Space` header above the names. To list spaces in another model, use `--model`.
 
 ```{ibnote}
 See more: {ref}`command-juju-spaces`
@@ -111,7 +111,10 @@ See more: {ref}`command-juju-show-space`
 See also: {ref}`Renaming a space <renaming-a-space>`
 ```
 
-To rename a space in a machine model where Juju manages spaces, first check whether the {ref}`juju-mgmt-space <controller-config-juju-mgmt-space>` or {ref}`default-space <model-config-default-space>` setting names it. These settings select a space by name and keep the old name after a rename.
+To rename a space in a machine model where Juju manages spaces, first check whether the {ref}`juju-mgmt-space <controller-config-juju-mgmt-space>` or {ref}`default-space <model-config-default-space>` setting names it:
+
+- In the controller model, leave the space named by `juju-mgmt-space` in place. Renaming it can prevent the controller from refreshing the addresses used by its agents and peers.
+- If `default-space` names the space, plan to {ref}`update the model setting <configure-a-model>` to the new name immediately after renaming, before deploying applications that rely on the model default.
 
 Then pass the old name and an unused new name to the `rename-space` command. For example, to rename `db-space` to `public-space`:
 
@@ -145,9 +148,11 @@ To change the space of an existing subnet, {ref}`move the subnet by CIDR <move-a
 See also: {ref}`Removing a space <removing-a-space>`
 ```
 
-To remove a space, first check that you are in a machine model where Juju manages spaces and that the name is neither `alpha` nor the controller's {ref}`juju-mgmt-space <controller-config-juju-mgmt-space>`. Juju moves the space's subnets to `alpha` when it removes the space.
+To remove a space, first check that you are in a machine model where Juju manages spaces and that the name is neither `alpha` nor the controller's {ref}`juju-mgmt-space <controller-config-juju-mgmt-space>`. If {ref}`default-space <model-config-default-space>` names the space, {ref}`set it to another existing space <configure-a-model>` before removal. Juju moves the space's subnets to `alpha` when it removes the space.
 
 ```{warning}
+Check the `constraints` field in `juju show-machine <machine-id>` for each machine in the model. If a machine's `spaces` constraint names the space, keep the space until dropping that constraint entry is acceptable. Ordinary removal can drop these entries without warning, and the dependency preview from `--force` without `--yes` does not report them.
+
 If Juju reports a constraint or binding that uses the space, resolve that dependency before retrying. A reported binding can come from an application's endpoint exposure.
 ```
 
