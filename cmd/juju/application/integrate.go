@@ -26,8 +26,8 @@ import (
 )
 
 const integrateDoc = `
-Integrate two applications through compatible endpoints. A successful
-integration does not test whether the workloads can reach each other.
+Integrate two applications through compatible endpoints to create a relation.
+This command does not test whether the workloads can reach each other.
 
 ### Integrating applications in the same model
 
@@ -45,9 +45,9 @@ consumed offer. Qualify that name to select one of the offered endpoints.
 
 Alternatively, give one offer URL of the form
 ` + "`" + `[controller:][qualifier/]model.offer` + "`" + ` without an endpoint suffix. The
-command consumes the offer first, so a failed integration can leave a local
-SAAS application. If you already consumed the offer under an alias, use that
-alias instead of the URL.
+command consumes the offer first, so a local SAAS application can remain even
+if Juju fails to create the relation. If you already consumed the offer under
+an alias, use that alias instead of the URL.
 
 ### Cross-model relations: network management
 
@@ -69,8 +69,8 @@ Select the MediaWiki endpoint when that resolves the pair:
 
     juju integrate mediawiki:db mysql
 
-Integrate an etcd instance within the current model to centrally managed
-EasyRSA Certificate Authority hosted in the ` + "`" + `secrets` + "`" + ` model:
+Integrate a local etcd application with an EasyRSA Certificate Authority
+offered from the ` + "`" + `secrets` + "`" + ` model:
 
     juju integrate etcd secrets.easyrsa
 

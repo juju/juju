@@ -11,7 +11,7 @@ relation-get [options] <key> <unit-or-application>
 ### Options
 | Flag | Default | Usage |
 | --- | --- | --- |
-| `--app` | false | Get the relation data for the overall application, not just a unit |
+| `--app` | false | Read the application's relation settings instead of a unit's |
 | `--format` | smart | Specify output format (json&#x7c;smart&#x7c;yaml) |
 | `-o`, `--output` |  | Specify an output file |
 | `-r`, `--relation` |  | Specify a relation by id |
@@ -29,10 +29,10 @@ Read a key from the named application on a selected relation:
 
 ## Details
 
-Read one key from the selected relation bag. With no key, or with
-`-` as the key, read the whole bag.
+Read one key from the named unit's or application's relation settings.
+With no key, or with `-` as the key, read all those settings.
 
-Use `--app` for an application bag. In unit mode, give a unit name; in
+Use `--app` to read application settings. In unit mode, give a unit name; in
 application mode, give an application name or the name of one of its units.
 Without an explicit target, use the hook's remote application with `--app`.
 Otherwise Juju defaults to the hook's remote unit, then its remote application.
