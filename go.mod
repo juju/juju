@@ -31,8 +31,8 @@ require (
 	github.com/canonical/lxd v0.0.0-20260715195557-cb924b1ad286
 	github.com/canonical/pebble v1.32.1
 	github.com/canonical/sqlair v0.0.0-20260218132926-bd54c4999dea
-	github.com/canonical/starform v0.0.0-20260521120235-5b4249f3efd2
-	github.com/canonical/starlark v0.0.0-20250127110116-8c33ed2b410b
+	github.com/canonical/starform v0.0.0-20261013120004-91a93f2b0bd5
+	github.com/canonical/starlark v0.0.0-20260428155828-9a81051fac39
 	github.com/chzyer/readline v1.5.1
 	github.com/coreos/go-systemd/v22 v22.7.0
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc

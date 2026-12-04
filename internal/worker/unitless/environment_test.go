@@ -9,6 +9,7 @@ import (
 
 	"github.com/juju/tc"
 
+	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/internal/testhelpers"
 	coretesting "github.com/juju/juju/internal/testing"
 )
@@ -33,6 +34,17 @@ func (s *environmentSuite) TestGlobalEnvContainsCommonBuiltins(c *tc.C) {
 
 	// One representative builtin per package contributing RegisterEnv.
 	c.Check(slices.Contains(names, "set_status"), tc.IsTrue)
+}
+
+func (s *environmentSuite) TestGlobalEnvDeclaresConfigChanged(c *tc.C) {
+	// config_changed is among the events the environment supports.
+	err := globalEnv().CheckObservedEvents(
+		[]string{"config_changed"})
+	c.Assert(err, tc.ErrorIsNil)
+
+	// Undeclared events are not supported.
+	err = globalEnv().CheckObservedEvents([]string{"non_existent_event"})
+	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
 }
 
 func (s *environmentSuite) TestGlobalEnvReturnsSameRegistry(c *tc.C) {
