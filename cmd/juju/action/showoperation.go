@@ -37,19 +37,15 @@ type showOperationCommand struct {
 }
 
 const showOperationDoc = `
-Use the exact operation ID to show the operation's status and its tasks.
-To read stored task output, pass a task ID from the operation to juju show-task.
+Show the status and tasks of the operation with the given ID.
+To read stored task output, use ` + "`juju show-task`" + ` with the task ID.
+To poll while the operation is pending or running, use
+the ` + "`--wait`" + ` option with a positive duration, as in ` + "`--wait 5s`" + ` or ` + "`--wait 1h`" + `.
+Use ` + "`--watch`" + ` to wait indefinitely.
 
-Omit --wait or use a negative duration to check once. To poll while the
-operation is pending or running, give a positive duration such as ` + "`--wait 5s`" + `
-or ` + "`--wait 1h`" + `. If it expires, the command returns an error without a
-formatted result. Use --watch or --wait=0 to poll without a deadline. Polling
-stops when the operation is no longer pending or running, including if
-it becomes aborting. With --watch, omit --wait or leave it at -1s.
-
-Further reading:
-
-- https://canonical.com/juju/docs/juju-cli/latest/reference/script/
+The default behavior without ` + "`--wait`" + ` or ` + "`--watch`" + ` is to immediately check and return;
+if the results are ` + "`pending`" + `, then only the available information will be
+displayed.  This is also the behavior when any negative time is given.
 `
 
 const showOperationExamples = `

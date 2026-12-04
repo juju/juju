@@ -30,13 +30,5 @@ juju actions [options] <application>
 
 ## Details
 
-Pass the deployed application's name. The default table shows action names
-and descriptions; YAML and JSON return a name-to-description map. An
-empty table is reported as no actions defined, not as a lookup failure.
-
-Use --schema for the full parameter schemas. With --schema the default
-format is YAML; JSON is also supported, but tabular output is not.
-
-Further reading:
-
-- https://canonical.com/juju/docs/juju-cli/latest/reference/action/
+List the actions available to run on the target application, with a short
+description.

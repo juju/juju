@@ -59,41 +59,42 @@ type execCommand struct {
 }
 
 const execDoc = `
-Run a shell command on the specified targets. Use --machine for machine IDs,
---application (or --app or -a) for application names, or --unit (or -u) for
-unit names such as mysql/0 and mysql/leader. Separate multiple values for
-one target type with commas. Repeating a flag for that type replaces its
-previous values.
-You must specify at least one target or use --all.
+Run a shell command on the specified targets.
 
-On a machine model, --all targets all machines, and cannot be combined
-with other targets. On a Kubernetes model, specify applications or units.
-To pass options to the shell command, put -- before the command.
+Targets are specified using either machine ids, application names or unit
+names.  At least one target specifier is needed.
 
-If mysql has exactly two units, mysql/0 and mysql/1, --application mysql
-is equivalent to --unit mysql/0,mysql/1.
+Multiple values can be set for ` + "`--machine`" + `, ` + "`--application`" + `, and ` + "`--unit`" + ` by using
+comma separated values.
 
-The CLI accepts --parallel and --execution-group, but does not send them
-to the controller. Neither flag changes scheduling.
+Some options are shortened for usabilty purpose in CLI
 
-In the foreground, the default wait is five minutes (also used for
---wait=0). The CLI sends the wait value as the shell execution timeout
-and starts a separate polling deadline shared by all tasks after enqueue.
-A negative wait disables CLI polling expiry but makes the agent execution
-timeout due immediately. If polling expires, no final results are formatted
-and the CLI does not cancel the tasks. Use --background to skip polling and
-see IDs for any tasks that were queued. Do not combine it with a positive
---wait.
+- ` + "`--application`" + ` can also be specified as ` + "`--app`" + ` and ` + "`-a`" + `
+- ` + "`--unit`" + ` can also be specified as ` + "`-u`" + `
 
-Check per-target errors and IDs: the command can exit successfully even if
-no tasks were queued. It streams progress if exactly one task was queued.
-After collecting results it fails if a task reports a positive return code;
-check the task status too, since the status alone may not cause failure.
+Valid unit identifiers are:
 
-Plain output prints available stdout followed by stderr. It labels the
-targets when more than one target contributed stream output.
-To find the operation later, use juju operations; for a machine target,
-use juju operations --machines <id> without an action-name filter.
+  - a standard unit ID, such as ` + "`mysql/0`" + ` or;
+  - leader syntax of the form ` + "`<application>/leader`" + `, such as ` + "`mysql/leader`" + `.
+
+If the target is an application, the command is run on all units for that
+application. For example, if there was an application ` + "`mysql`" + ` and that application
+had two units, ` + "`mysql/0`" + ` and ` + "`mysql/1`" + `, then ` + "`--application mysql`" + `
+is equivalent to ` + "`--unit mysql/0,mysql/1`" + `.
+
+The ` + "`--parallel`" + ` and ` + "`--execution-group`" + ` options do not change scheduling.
+
+On a machine model, ` + "`--all`" + ` targets all machines.
+If you specify ` + "`--all`" + ` you cannot provide additional targets.
+
+Since ` + "`juju exec`" + ` creates tasks, you can query for the status of commands
+started on machines by calling ` + "`juju operations --machines <id>,...`" + `.
+
+If you need to pass options to the command being run, you must precede the
+command and its arguments with ` + "`--`" + `, to tell ` + "`juju exec`" + ` to stop processing
+those arguments. For example:
+
+    juju exec --all -- hostname -f
 
 Further reading:
 
@@ -105,6 +106,8 @@ const example = `
     juju exec --all -- hostname -f
 
     juju exec --unit hello/0 env
+
+    juju exec --unit controller/0 juju-engine-report
 `
 
 // Info implements Command.Info.

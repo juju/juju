@@ -5,7 +5,7 @@
 **Aliases:** list-operations
 
 ## Summary
-List operations for charm actions and shell commands.
+Lists operations for specified application, units, machines, or all.
 
 ## Usage
 ```text
@@ -43,21 +43,9 @@ juju operations [options]
 
 ## Details
 
-List operations for charm actions and shell commands. Use --applications
-(or --apps), --units or --machines to filter by receiver. An application
-filter matches through that application's units. Use --actions for charm
-action names; juju-exec is not a match for shell commands.
+List the operations with the specified query criteria.
+When an application is specified, all units from that application are relevant.
 
-The --status flag takes task states: pending, running, completed, failed,
-cancelled, aborting, aborted or error. The operation shown in the results
-can have a different status.
-
-Use --limit and --offset to page through results. Omit --limit for the
-default of 50 or use a value from 1 to 50. A larger value can cause the
-next-page command shown in plain output to skip results.
-YAML and JSON results are keyed by operation ID and contain no paging
-cursor. If nothing matches, the CLI reports it without a result object.
-
-Further reading:
-
-- https://canonical.com/juju/docs/juju-cli/latest/reference/script/
+Without filters, the list includes operations for charm actions and shell
+commands. The `--actions` filter matches charm action names, not shell
+commands.

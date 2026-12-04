@@ -40,21 +40,26 @@ const cancelDoc = `
 Pass one or more exact task IDs. Use full UUIDs, not prefixes, for legacy
 tasks.
 
-This command does not change task state. It can exit successfully without
-a result object when every cancellation fails. Use juju show-task with
-the task ID to check its current state.
+This command does not change task state.
+`
 
-Further reading:
+const cancelExamples = `
+Request cancellation for one task by ID:
 
-- https://canonical.com/juju/docs/juju-cli/latest/reference/script/
+    juju cancel-task 1
+
+Request cancellation for multiple tasks by ID:
+
+    juju cancel-task 1 2 3
 `
 
 func (c *cancelCommand) Info() *cmd.Info {
 	info := &cmd.Info{
-		Name:    "cancel-task",
-		Args:    "<task-id> [<task-id> ...]",
-		Purpose: "Request cancellation by exact task ID (cancellation unavailable).",
-		Doc:     cancelDoc,
+		Name:     "cancel-task",
+		Args:     "<task-id> [<task-id> ...]",
+		Purpose:  "Request cancellation by exact task ID.",
+		Doc:      cancelDoc,
+		Examples: cancelExamples,
 		SeeAlso: []string{
 			"show-task",
 		},

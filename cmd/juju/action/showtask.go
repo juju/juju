@@ -43,19 +43,16 @@ type showTaskCommand struct {
 }
 
 const showTaskDoc = `
-Use the exact task ID, not an operation ID or a prefix, to read its state
-and available stored output. A legacy UUID must be supplied in full.
+Show the results returned by a task with the given ID.
+To poll while the task is pending or running, use
+the ` + "`--wait`" + ` option with a positive duration, as in ` + "`--wait 5s`" + ` or ` + "`--wait 1h`" + `.
+Use ` + "`--watch`" + ` to wait indefinitely.
 
-Omit --wait or use a negative duration to check once. If the task is still
-pending or running, use a positive duration such as ` + "`--wait 5s`" + ` or
-` + "`--wait 1h`" + ` to poll and stream available progress.
-If it expires, the command returns an error without a formatted result.
-Use --watch or --wait=0 to poll without a deadline while the task is
-pending or running. With --watch, omit --wait or leave it at -1s.
+The default behavior without ` + "`--wait`" + ` or ` + "`--watch`" + ` is to immediately check and return;
+if the results are ` + "`pending`" + `, then only the available information will be
+displayed.  This is also the behavior when any negative time is given.
 
-Further reading:
-
-- https://canonical.com/juju/docs/juju-cli/latest/reference/script/
+Use the exact task ID. For a UUID, supply the whole ID, not a prefix.
 `
 
 const showTaskExamples = `
