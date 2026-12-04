@@ -78,25 +78,18 @@ The config file can contain definitions for different Kubernetes clusters,
 use ` + "`--cluster-name` " + `to pick which one to use.
 It's also possible to select a context by name using ` + "`--context-name`" + `.
 
-When running ` + "`add-k8s` " + `the underlying cloud/region hosting the cluster needs to be
-detected to enable storage to be correctly configured. If the cloud/region cannot
-be detected automatically, use either
-  ` + "`--cloud <cloudType|cloudName> `" + `to specify the host cloud
-or
-  ` + "`--region <cloudType|cloudName>/<someregion>` " + `to specify the host
-  cloud type and region.
+Juju queries the cluster to detect its hosting cloud, region and
+recommended storage defaults. Use ` + "`--cloud`" + ` to specify a host
+cloud, or ` + "`--region <cloud>/<region>`" + ` to specify the host cloud
+and region. When passing both flags, give just the region name to
+` + "`--region`" + `.
 
-Region is strictly necessary only when adding a Kubernetes cluster to a JAAS controller.
-When using a standalone Juju controller, usually just ` + "`--cloud` " + `is required.
+If Juju finds no suitable storage class, it still adds the cloud with a
+warning. At bootstrap, you can nominate a class by scheduling a Kubernetes
+storage pool and setting ` + "`storage-default-filesystem-source`" + ` to that pool.
 
-Once Juju is aware of the underlying cloud type, it looks for a suitably
-configured storage class to provide workload storage. A cluster where none is
-found is still added, with a warning: the storage class is nominated at
-bootstrap time, by scheduling a Kubernetes storage pool and setting the
-` + "`storage-default-filesystem-source` " + `model configuration to that pool.
-
-If the cluster does not have a storage provisioning capability, use the
-` + "`--skip-storage` " + `option to add the cluster without any workload storage configured.
+Use ` + "`--skip-storage`" + ` to skip the cluster metadata query, including
+automatic detection of the host cloud and region.
 
 Specify a destination with ` + "`--client`" + `, ` + "`--controller`" + `, or both
 when piping kubeconfig on stdin.
@@ -237,7 +230,7 @@ func (c *AddCAASCommand) SetFlags(f *gnuflag.FlagSet) {
 	f.StringVar(&c.contextName, "context-name", "", "Specify the Kubernetes context to import")
 	f.StringVar(&c.hostCloudRegion, "region", "", "Specify the Kubernetes cluster region or cloud/region")
 	f.StringVar(&c.hostCloud, "cloud", "", "Specify the Kubernetes cluster cloud")
-	f.BoolVar(&c.skipStorage, "skip-storage", false, "Skip storage provisioning for clusters that don't have storage")
+	f.BoolVar(&c.skipStorage, "skip-storage", false, "Skip discovery of the cluster's storage defaults, host cloud and region")
 	f.StringVar(&c.credential, "credential", "", "Reserved for Google Kubernetes Engine (GKE) discovery; unavailable for kubeconfig imports")
 	// TODO(k8s) - support k8s tooling in strict snap
 	// f.StringVar(&c.project, "project", "", "project to which the cluster belongs")

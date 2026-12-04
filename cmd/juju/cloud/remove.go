@@ -15,6 +15,7 @@ import (
 	"github.com/juju/juju/cloud"
 	jujucmd "github.com/juju/juju/cmd"
 	"github.com/juju/juju/cmd/cmd"
+	"github.com/juju/juju/cmd/juju/common"
 	"github.com/juju/juju/cmd/modelcmd"
 )
 
@@ -22,12 +23,13 @@ var usageRemoveCloudSummary = `
 Removes a cloud from Juju.`[1:]
 
 var usageRemoveCloudDetails = `
-Remove a cloud from Juju.
+Use ` + "`--controller <controller>`" + ` to remove a definition from a
+named controller or ` + "`--client`" + ` to remove a personal definition
+from this client.
 
-If ` + "`--controller`" + ` is used, also remove the cloud from the specified controller,
-if it is not in use.
+Further reading:
 
-If ` + "`--client`" + ` is specified, Juju removes the cloud from this client.
+- ` + common.CloudReferenceURL + `
 
 `
 

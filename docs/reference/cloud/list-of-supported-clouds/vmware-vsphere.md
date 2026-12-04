@@ -168,7 +168,7 @@ As for all machine clouds, credentials are stored in `credentials.yaml` on the c
 
 ```yaml
 credentials:
-  <your-vsphere-cloud>        # Cloud name as defined above
+  <your-vsphere-cloud>:            # Cloud name as defined above
     <credential-name>:             # User-defined credential name
       auth-type: <auth-type>       # userpass (the only type)
       <attribute>: <value>         # Auth-type-specific attributes (see below)
