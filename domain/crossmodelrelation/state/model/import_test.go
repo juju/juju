@@ -232,7 +232,7 @@ func (s *importRemoteApplicationOfferersSuite) TestImportRemoteApplicationOffere
 			SELECT offer_uuid, offer_url, offerer_model_uuid, macaroon
 			FROM application_remote_offerer rao
 			JOIN application a ON rao.application_uuid = a.uuid
-			WHERE a.name = ?
+			WHERE a.name = $1
 		`, args[0].Name).Scan(&offerUUID, &offerURL, &offererModelUUID, &macaroon)
 	})
 	c.Assert(err, tc.IsNil)
@@ -249,7 +249,7 @@ func (s *importRemoteApplicationOfferersSuite) TestImportRemoteApplicationOffere
 			FROM charm_relation cr
 			JOIN charm c ON cr.charm_uuid = c.uuid
 			JOIN application a ON a.charm_uuid = c.uuid
-			WHERE a.name = ? AND cr.name != 'juju-info'
+			WHERE a.name = $1 AND cr.name != 'juju-info'
 		`, args[0].Name).Scan(&endpointCount)
 	})
 	c.Assert(err, tc.IsNil)
@@ -294,7 +294,7 @@ func (s *importRemoteApplicationOfferersSuite) TestImportRemoteApplicationOffere
 			SELECT u.name
 			FROM unit u
 			JOIN application a ON u.application_uuid = a.uuid
-			WHERE a.name = ?
+			WHERE a.name = $1
 			ORDER BY u.name
 		`, args[0].Name)
 		if err != nil {
@@ -633,7 +633,7 @@ FROM application_remote_consumer
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `
 SELECT uuid, name FROM application
-WHERE uuid IN (?, ?)
+WHERE uuid IN ($1, $2)
 `, synthAppUUID1, synthAppUUID2)
 		if err != nil {
 			return err
@@ -675,7 +675,7 @@ WHERE uuid IN (?, ?)
 		rows, err := tx.QueryContext(ctx, `
 SELECT name, application_uuid
 FROM unit
-WHERE application_uuid IN (?, ?)
+WHERE application_uuid IN ($1, $2)
 `, synthAppUUID1, synthAppUUID2)
 		if err != nil {
 			return err
@@ -714,8 +714,8 @@ WHERE application_uuid IN (?, ?)
 		return tx.QueryRowContext(ctx, `
 SELECT COUNT(*)
 FROM offer_connection
-WHERE offer_uuid IN (?, ?)
-AND remote_relation_uuid IN (?, ?)
+WHERE offer_uuid IN ($1, $2)
+AND remote_relation_uuid IN ($3, $4)
 `, offerers[0].offerUUID, offerers[1].offerUUID, input[0].RelationUUID, input[1].RelationUUID).
 			Scan(&offerConnections)
 	})
@@ -864,7 +864,7 @@ func (s *importSecretSuite) TestImportRemoteApplicationSecretGrants(c *tc.C) {
 		return tx.QueryRowContext(ctx, `
 			SELECT secret_id, role_id, subject_uuid, subject_type_id, scope_uuid, scope_type_id
 			FROM secret_permission
-			WHERE secret_id = ?
+			WHERE secret_id = $1
 		`, secretID).Scan(&obtainedSecretID, &obtainedRoleID, &obtainedSubjectUUID, &obtainedSubjectType, &obtainedScopeUUID, &obtainedScopeType)
 	})
 	c.Assert(err, tc.IsNil)
@@ -921,7 +921,7 @@ func (s *importSecretSuite) TestImportRemoteApplicationSecretGrantsMultipleAppli
 		rows, err := tx.QueryContext(ctx, `
 			SELECT subject_uuid, scope_uuid
 			FROM secret_permission
-			WHERE secret_id = ?
+			WHERE secret_id = $1
 			ORDER BY subject_uuid
 		`, secretID)
 		if err != nil {
@@ -1016,7 +1016,7 @@ func (s *importSecretSuite) TestImportRemoteSecretConsumers(c *tc.C) {
 		return tx.QueryRowContext(ctx, `
 			SELECT secret_id, unit_name, current_revision
 			FROM secret_remote_unit_consumer
-			WHERE secret_id = ?
+			WHERE secret_id = $1
 		`, secretID).Scan(&obtainedSecretID, &obtainedUnitName, &obtainedCurrentRev)
 	})
 	c.Assert(err, tc.IsNil)
@@ -1054,7 +1054,7 @@ func (s *importSecretSuite) TestImportRemoteSecret(c *tc.C) {
 	// Verify secret exists
 	var obtainedSecretID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT id FROM secret WHERE id = ?", secretID).Scan(&obtainedSecretID)
+		return tx.QueryRowContext(ctx, "SELECT id FROM secret WHERE id = $1", secretID).Scan(&obtainedSecretID)
 	})
 	c.Assert(err, tc.IsNil)
 	c.Check(obtainedSecretID, tc.Equals, secretID)
@@ -1070,7 +1070,7 @@ func (s *importSecretSuite) TestImportRemoteSecret(c *tc.C) {
 		return tx.QueryRowContext(ctx, `
 			SELECT unit_uuid, source_model_uuid, label, current_revision
 			FROM secret_unit_consumer
-			WHERE secret_id = ?
+			WHERE secret_id = $1
 		`, secretID).Scan(&obtainedUnitUUID, &obtainedSourceModel, &obtainedLabel, &obtainedRev)
 	})
 	c.Assert(err, tc.IsNil)
@@ -1089,7 +1089,7 @@ func (s *importSecretSuite) TestImportRemoteSecret(c *tc.C) {
 		return tx.QueryRowContext(ctx, `
 			SELECT secret_id, latest_revision, migrated
 			FROM secret_reference
-			WHERE secret_id = ?
+			WHERE secret_id = $1
 		`, secretID).Scan(&obtainedRefSecretID, &obtainedRefLatestRevision, &obtainedRefMigrated)
 	})
 	c.Assert(err, tc.IsNil)
@@ -1139,7 +1139,7 @@ func (s *importSecretSuite) TestImportRemoteSecretTwoConsumerUnit(c *tc.C) {
 	// Verify secret exists
 	var obtainedSecretID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT id FROM secret WHERE id = ?", secretID).Scan(&obtainedSecretID)
+		return tx.QueryRowContext(ctx, "SELECT id FROM secret WHERE id = $1", secretID).Scan(&obtainedSecretID)
 	})
 	c.Assert(err, tc.IsNil)
 	c.Check(obtainedSecretID, tc.Equals, secretID)
@@ -1154,8 +1154,8 @@ func (s *importSecretSuite) TestImportRemoteSecretTwoConsumerUnit(c *tc.C) {
 		return tx.QueryRowContext(ctx, `
 			SELECT source_model_uuid, label, current_revision
 			FROM secret_unit_consumer
-			WHERE secret_id = ?
-			AND unit_uuid = ?
+			WHERE secret_id = $1
+			AND unit_uuid = $2
 		`, secretID, unitUUID2).Scan(&obtainedSourceModel, &obtainedLabel, &obtainedRev)
 	})
 	c.Assert(err, tc.IsNil)
@@ -1173,7 +1173,7 @@ func (s *importSecretSuite) TestImportRemoteSecretTwoConsumerUnit(c *tc.C) {
 		return tx.QueryRowContext(ctx, `
 			SELECT secret_id, latest_revision, migrated
 			FROM secret_reference
-			WHERE secret_id = ?
+			WHERE secret_id = $1
 		`, secretID).Scan(&obtainedRefSecretID, &obtainedRefLatestRevision, &obtainedRefMigrated)
 	})
 	c.Assert(err, tc.IsNil)
@@ -1185,14 +1185,14 @@ func (s *importSecretSuite) TestImportRemoteSecretTwoConsumerUnit(c *tc.C) {
 func (s *importSecretSuite) createSecretWithMetadata(c *tc.C, secretID string) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		// base secret
-		if _, err := tx.ExecContext(ctx, "INSERT INTO secret (id) VALUES (?)", secretID); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO secret (id) VALUES ($1)", secretID); err != nil {
 			return err
 		}
 		now := time.Now().UTC()
 		// metadata requires rotate policy id to exist; schema seeds it. Use 0 (never).
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO secret_metadata (secret_id, version, description, rotate_policy_id, auto_prune, create_time, update_time)
-			VALUES (?, 1, '', 0, 0, ?, ?)
+			VALUES ($1, 1, '', 0, 0, $2, $3)
 		`, secretID, now, now); err != nil {
 			return err
 		}
@@ -1200,7 +1200,7 @@ func (s *importSecretSuite) createSecretWithMetadata(c *tc.C, secretID string) {
 		revUUID := internaluuid.MustNewUUID().String()
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO secret_revision (uuid, secret_id, revision, create_time)
-			VALUES (?, ?, 1, ?)
+			VALUES ($1, $2, 1, $3)
 		`, revUUID, secretID, now); err != nil {
 			return err
 		}
@@ -1212,13 +1212,13 @@ func (s *importSecretSuite) createSecretWithMetadata(c *tc.C, secretID string) {
 func (s *importSecretSuite) addUnitWithUUID(c *tc.C, unitUUID string, unitName string, appUUID string, charmUUID string) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		netNodeUUID := internaluuid.MustNewUUID().String()
-		_, err := tx.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", netNodeUUID)
+		_, err := tx.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", netNodeUUID)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
             INSERT INTO unit (uuid, name, application_uuid, charm_uuid, net_node_uuid, life_id)
-            VALUES (?, ?, ?, ?, ?, ?)`, unitUUID, unitName, appUUID, charmUUID, netNodeUUID, life.Alive)
+            VALUES ($1, $2, $3, $4, $5, $6)`, unitUUID, unitName, appUUID, charmUUID, netNodeUUID, life.Alive)
 		return err
 	})
 	c.Assert(err, tc.IsNil)

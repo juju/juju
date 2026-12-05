@@ -62,7 +62,7 @@ func (s *modelStateSuite) addMachineWithPlatform(c *tc.C, name, osName, channel 
 	// Get OS ID.
 	var osID int
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, `SELECT id FROM os WHERE name = ?`, osName).Scan(&osID)
+		return tx.QueryRowContext(ctx, `SELECT id FROM os WHERE name = $1`, osName).Scan(&osID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -125,7 +125,7 @@ func (s *modelStateSuite) addAvailabilityZone(c *tc.C, subnetUUID, azName string
 	// Get actual UUID (might already exist).
 	var actualUUID string
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, `SELECT uuid FROM availability_zone WHERE name = ?`, azName).Scan(&actualUUID)
+		return tx.QueryRowContext(ctx, `SELECT uuid FROM availability_zone WHERE name = $1`, azName).Scan(&actualUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	s.runQuery(c, `INSERT INTO availability_zone_subnet (availability_zone_uuid, subnet_uuid) VALUES (?,?)`,

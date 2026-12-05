@@ -227,7 +227,7 @@ func (s *importSuite) TestImportLegacyOfferRelationPreservesIdentityAndData(c *t
 	err = runner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx, `
 SELECT relation_id, suspended, COALESCE(suspended_reason, '')
-FROM relation WHERE uuid = ?`, offer.relationUUID).
+FROM relation WHERE uuid = $1`, offer.relationUUID).
 			Scan(&relationID, &suspended, &suspendedReason); err != nil {
 			return err
 		}
@@ -235,7 +235,7 @@ FROM relation WHERE uuid = ?`, offer.relationUUID).
 SELECT rst.name
 FROM relation_status AS rs
 JOIN relation_status_type AS rst ON rs.relation_status_type_id = rst.id
-WHERE rs.relation_uuid = ?`, offer.relationUUID).Scan(&relationStatus)
+WHERE rs.relation_uuid = $1`, offer.relationUUID).Scan(&relationStatus)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(relationID, tc.Equals, offer.relationID)
@@ -252,7 +252,7 @@ WHERE rs.relation_uuid = ?`, offer.relationUUID).Scan(&relationStatus)
 	var localRelationUUID string
 	err = runner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `
-SELECT uuid FROM relation WHERE relation_id = ?`, 1).Scan(&localRelationUUID)
+SELECT uuid FROM relation WHERE relation_id = $1`, 1).Scan(&localRelationUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	localData := readRelationData(c, runner, localRelationUUID)
@@ -323,7 +323,7 @@ FROM relation_application_setting AS s
 JOIN relation_endpoint AS re ON re.uuid = s.relation_endpoint_uuid
 JOIN application_endpoint AS ae ON ae.uuid = re.endpoint_uuid
 JOIN application AS a ON a.uuid = ae.application_uuid
-WHERE re.relation_uuid = ?`, relationUUID)
+WHERE re.relation_uuid = $1`, relationUUID)
 		if err != nil {
 			return err
 		}
@@ -345,7 +345,7 @@ FROM relation_unit_setting AS s
 JOIN relation_unit AS ru ON ru.uuid = s.relation_unit_uuid
 JOIN relation_endpoint AS re ON re.uuid = ru.relation_endpoint_uuid
 JOIN unit AS u ON u.uuid = ru.unit_uuid
-WHERE re.relation_uuid = ?`, relationUUID)
+WHERE re.relation_uuid = $1`, relationUUID)
 		if err != nil {
 			return err
 		}
@@ -366,7 +366,7 @@ SELECT u.name
 FROM relation_unit AS ru
 JOIN relation_endpoint AS re ON re.uuid = ru.relation_endpoint_uuid
 JOIN unit AS u ON u.uuid = ru.unit_uuid
-WHERE re.relation_uuid = ?`, relationUUID)
+WHERE re.relation_uuid = $1`, relationUUID)
 		if err != nil {
 			return err
 		}
@@ -620,7 +620,7 @@ func (s *importSuite) TestImportLegacyProxyTwoOfferConnections(c *tc.C) {
 	var relationID1 int
 	err = runner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `
-SELECT relation_id FROM relation WHERE uuid = ?`, offer.relationUUID1).Scan(&relationID1)
+SELECT relation_id FROM relation WHERE uuid = $1`, offer.relationUUID1).Scan(&relationID1)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(relationID1, tc.Equals, offer.relationID1)
@@ -642,7 +642,7 @@ SELECT name FROM application WHERE name LIKE 'remote-%' AND name != ?`, offer.re
 	var relationID2 int
 	err = runner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `
-SELECT relation_id FROM relation WHERE uuid = ?`, offer.relationUUID2).Scan(&relationID2)
+SELECT relation_id FROM relation WHERE uuid = $1`, offer.relationUUID2).Scan(&relationID2)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(relationID2, tc.Equals, offer.relationID2)
@@ -860,7 +860,7 @@ VALUES ('ed736d84-0007-438c-8c0e-eac6e0d6dad1', 'ed736d84-0007-438c-8c0e-eac6e0d
 	err = runner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `
 SELECT subject_uuid, scope_uuid FROM secret_permission
-WHERE secret_id = ? AND scope_uuid = ?`, secretID, offer.relationUUID2).
+WHERE secret_id = $1 AND scope_uuid = $2`, secretID, offer.relationUUID2).
 			Scan(&subjectUUID, &scopeUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -884,7 +884,7 @@ SELECT uuid, name FROM application WHERE name LIKE 'remote-%' AND name != ?`, of
 SELECT sruc.unit_name
 FROM   secret_remote_unit_consumer AS sruc
 JOIN   application app ON app.name = substr(sruc.unit_name, 1, instr(sruc.unit_name, '/')-1)
-WHERE  sruc.secret_id = ? AND app.uuid = ?`, secretID, syntheticUUID).Scan(&consumerUnit)
+WHERE  sruc.secret_id = $1 AND app.uuid = $2`, secretID, syntheticUUID).Scan(&consumerUnit)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(consumerUnit, tc.Equals, syntheticName+"/0")

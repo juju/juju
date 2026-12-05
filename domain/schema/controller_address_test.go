@@ -117,7 +117,7 @@ VALUES ('address', '0', '10.0.0.1:17070', 'local-cloud', 0)`, table))
 		err := s.DB().QueryRowContext(c.Context(), `
 SELECT COUNT(*) FROM change_log AS log
 JOIN change_log_namespace AS namespace ON namespace.id = log.namespace_id
-WHERE namespace.namespace = ?`, table).Scan(&count)
+WHERE namespace.namespace = $1`, table).Scan(&count)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(count, tc.Equals, 0)
 

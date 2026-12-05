@@ -65,7 +65,7 @@ func (s *stateSuite) SetUpTest(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-VALUES (?, ?, 'test', 'prod', 'iaas', 'test-model', 'ec2')
+VALUES ($1, $2, 'test', 'prod', 'iaas', 'test-model', 'ec2')
 		`, modelUUID.String(), coretesting.ControllerTag.Id())
 		return err
 	})
@@ -173,7 +173,7 @@ func (s *baseSuite) createUnit(c *tc.C, netNodeUUID, appName string) (coreunit.U
 	)
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, `
-SELECT uuid, name FROM machine WHERE net_node_uuid = ?
+SELECT uuid, name FROM machine WHERE net_node_uuid = $1
 `, netNodeUUID).Scan(&machineUUID, &machineName)
 		return err
 	})

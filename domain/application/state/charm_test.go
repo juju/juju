@@ -51,14 +51,14 @@ func (s *charmStateSuite) TestGetCharmIDCharmhubCharm(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO charm (uuid, reference_name, architecture_id, revision) 
-VALUES (?, 'foo', 0, 1)`, id.String())
+VALUES ($1, 'foo', 0, 1)`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO charm_metadata (charm_uuid, name) 
-VALUES (?, 'foo')
+VALUES ($1, 'foo')
 `, id.String())
 		if err != nil {
 			return errors.Capture(err)
@@ -81,14 +81,14 @@ func (s *charmStateSuite) TestGetCharmIDLocalCharm(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO charm (uuid, reference_name, architecture_id, revision, source_id) 
-VALUES (?, 'foo', 0, 1, 0)`, id.String())
+VALUES ($1, 'foo', 0, 1, 0)`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO charm_metadata (charm_uuid, name) 
-VALUES (?, 'foo')`, id.String())
+VALUES ($1, 'foo')`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
@@ -120,7 +120,7 @@ func (s *charmStateSuite) TestAddCharmWithMigrationProvenance(c *tc.C) {
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size) VALUES (?, 'foo', 'bar', 42)
+INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size) VALUES ($1, 'foo', 'bar', 42)
 `, objectStoreUUID.String())
 		return err
 	})
@@ -162,7 +162,7 @@ func (s *charmStateSuite) TestAddCharmObjectStoreUUID(c *tc.C) {
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size) VALUES (?, 'foo', 'bar', 42)
+INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size) VALUES ($1, 'foo', 'bar', 42)
 `, objectStoreUUID.String())
 		return err
 	})
@@ -331,12 +331,12 @@ func (s *charmStateSuite) TestIsControllerCharmWithControllerCharm(c *tc.C) {
 	id := charmtesting.GenCharmID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, 'ubuntu', 0)`, id.String())
+		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, 'ubuntu', 0)`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
 
-		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name) VALUES (?, 'juju-controller')`, id.String())
+		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name) VALUES ($1, 'juju-controller')`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
@@ -355,12 +355,12 @@ func (s *charmStateSuite) TestIsControllerCharmWithNoControllerCharm(c *tc.C) {
 	id := charmtesting.GenCharmID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, 'ubuntu', 0)`, id.String())
+		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, 'ubuntu', 0)`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
 
-		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name) VALUES (?, 'ubuntu')`, id.String())
+		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name) VALUES ($1, 'ubuntu')`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
@@ -388,12 +388,12 @@ func (s *charmStateSuite) TestIsSubordinateCharmWithSubordinateCharm(c *tc.C) {
 	id := charmtesting.GenCharmID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, 'ubuntu', 0)`, id.String())
+		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, 'ubuntu', 0)`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
 
-		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name, subordinate) VALUES (?, 'ubuntu', true)`, id.String())
+		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name, subordinate) VALUES ($1, 'ubuntu', true)`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
@@ -412,12 +412,12 @@ func (s *charmStateSuite) TestIsSubordinateCharmWithNoSubordinateCharm(c *tc.C) 
 	id := charmtesting.GenCharmID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, 'ubuntu', 0)`, id.String())
+		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, 'ubuntu', 0)`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
 
-		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name, subordinate) VALUES (?, 'ubuntu', false)`, id.String())
+		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name, subordinate) VALUES ($1, 'ubuntu', false)`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
@@ -446,12 +446,12 @@ func (s *charmStateSuite) TestSupportsContainersWithContainers(c *tc.C) {
 	id := charmtesting.GenCharmID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, 'ubuntu', 0)`, id.String())
+		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, 'ubuntu', 0)`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
 
-		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name) VALUES (?, 'ubuntu')`, id.String())
+		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name) VALUES ($1, 'ubuntu')`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
@@ -480,12 +480,12 @@ func (s *charmStateSuite) TestSupportsContainersWithNoContainers(c *tc.C) {
 	id := charmtesting.GenCharmID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, 'ubuntu', 0)`, id.String())
+		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, 'ubuntu', 0)`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
 
-		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name, subordinate) VALUES (?, 'ubuntu', false)`, id.String())
+		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name, subordinate) VALUES ($1, 'ubuntu', false)`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
@@ -513,12 +513,12 @@ func (s *charmStateSuite) TestIsCharmAvailableWithAvailable(c *tc.C) {
 	id := charmtesting.GenCharmID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id, available) VALUES (?, 'ubuntu', 0, true)`, id.String())
+		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id, available) VALUES ($1, 'ubuntu', 0, true)`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
 
-		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name) VALUES (?, 'ubuntu')`, id.String())
+		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name) VALUES ($1, 'ubuntu')`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
@@ -537,12 +537,12 @@ func (s *charmStateSuite) TestIsCharmAvailableWithNotAvailable(c *tc.C) {
 	id := charmtesting.GenCharmID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id, available) VALUES (?, 'ubuntu', 0, false)`, id.String())
+		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id, available) VALUES ($1, 'ubuntu', 0, false)`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
 
-		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name) VALUES (?, 'ubuntu')`, id.String())
+		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name) VALUES ($1, 'ubuntu')`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
@@ -570,12 +570,12 @@ func (s *charmStateSuite) TestSetCharmAvailable(c *tc.C) {
 	id := charmtesting.GenCharmID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, available, reference_name, architecture_id) VALUES (?, false, 'ubuntu', 0)`, id.String())
+		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, available, reference_name, architecture_id) VALUES ($1, false, 'ubuntu', 0)`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
 
-		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name) VALUES (?, 'ubuntu')`, id.String())
+		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name) VALUES ($1, 'ubuntu')`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
@@ -699,7 +699,7 @@ func (s *charmStateSuite) TestGetCharmMetadataWithTagsAndCategories(c *tc.C) {
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO charm_category (charm_uuid, array_index, value)
-VALUES (?, 0, 'data'), (?, 1, 'kubernetes'), (?, 2, 'kubernetes')
+VALUES ($1, 0, 'data'), ($2, 1, 'kubernetes'), ($3, 2, 'kubernetes')
 `, uuid, uuid, uuid)
 		if err != nil {
 			return errors.Capture(err)
@@ -707,7 +707,7 @@ VALUES (?, 0, 'data'), (?, 1, 'kubernetes'), (?, 2, 'kubernetes')
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO charm_tag (charm_uuid, array_index, value)
-VALUES (?, 0, 'foo'), (?, 1, 'foo'), (?, 2,'bar')
+VALUES ($1, 0, 'foo'), ($2, 1, 'foo'), ($3, 2,'bar')
 `, uuid, uuid, uuid)
 		if err != nil {
 			return errors.Capture(err)
@@ -744,7 +744,7 @@ func (s *charmStateSuite) TestGetCharmMetadataWithTerms(c *tc.C) {
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO charm_term (charm_uuid, array_index, value)
-VALUES (?, 0, 'alpha'), (?, 1, 'beta'), (?, 2, 'beta')
+VALUES ($1, 0, 'alpha'), ($2, 1, 'beta'), ($3, 2, 'beta')
 `, uuid, uuid, uuid)
 		if err != nil {
 			return errors.Capture(err)
@@ -781,10 +781,10 @@ func (s *charmStateSuite) TestGetCharmMetadataWithRelation(c *tc.C) {
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, scope_id)
 VALUES
-    (?, ?, 'foo', 0, 0),
-    (?, ?, 'fred', 0, 1),
-    (?, ?, 'faa', 1, 1),
-    (?, ?, 'fee', 2, 0);`,
+    ($1, $2, 'foo', 0, 0),
+    ($3, $4, 'fred', 0, 1),
+    ($5, $6, 'faa', 1, 1),
+    ($7, $8, 'fee', 2, 0);`,
 			uuid.MustNewUUID().String(), charmUUID,
 			uuid.MustNewUUID().String(), charmUUID,
 			uuid.MustNewUUID().String(), charmUUID,
@@ -850,8 +850,8 @@ func (s *charmStateSuite) TestGetCharmMetadataWithExtraBindings(c *tc.C) {
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO charm_extra_binding (uuid, charm_uuid, name)
 VALUES
-    (?, ?, 'bar'),
-    (?, ?, 'baz');`,
+    ($1, $2, 'bar'),
+    ($3, $4, 'baz');`,
 			uuid2, uuid, uuid3, uuid)
 		if err != nil {
 			return errors.Capture(err)
@@ -905,8 +905,8 @@ INSERT INTO charm_storage (
     minimum_size_mib,
     location
 ) VALUES
-    (?, 'foo', 'description 1', 1, true, true, 1, 2, 3, '/tmp'),
-    (?, 'fred', 'description 2', 0, false, false, 4, 5, 6, '/var/mount');`,
+    ($1, 'foo', 'description 1', 1, true, true, 1, 2, 3, '/tmp'),
+    ($2, 'fred', 'description 2', 0, false, false, 4, 5, 6, '/var/mount');`,
 			uuid, uuid)
 		if err != nil {
 			return errors.Capture(err)
@@ -982,8 +982,8 @@ INSERT INTO charm_storage (
     minimum_size_mib,
     location
 ) VALUES
-    (?, 'foo', 'description 1', 1, true, true, 1, 2, 3, '/tmp'),
-    (?, 'fred', 'description 2', 0, false, false, 4, 5, 6, '/var/mount');`,
+    ($1, 'foo', 'description 1', 1, true, true, 1, 2, 3, '/tmp'),
+    ($2, 'fred', 'description 2', 0, false, false, 4, 5, 6, '/var/mount');`,
 			uuid, uuid)
 		if err != nil {
 			return errors.Capture(err)
@@ -996,9 +996,9 @@ INSERT INTO charm_storage_property (
     array_index,
     value
 ) VALUES
-    (?, 'foo', 0, 'alpha'),
-    (?, 'foo', 1, 'beta'),
-    (?, 'foo', 2, 'beta');`,
+    ($1, 'foo', 0, 'alpha'),
+    ($2, 'foo', 1, 'beta'),
+    ($3, 'foo', 2, 'beta');`,
 			uuid, uuid, uuid)
 		if err != nil {
 			return errors.Capture(err)
@@ -1070,8 +1070,8 @@ INSERT INTO charm_device (
     count_min,
     count_max
 ) VALUES
-    (?, 'foo', 'bar', 'description 1', 'gpu', 1, 2),
-    (?, 'fred', 'baz', 'description 2', 'tpu', 3, 4);`,
+    ($1, 'foo', 'bar', 'description 1', 'gpu', 1, 2),
+    ($2, 'fred', 'baz', 'description 2', 'tpu', 3, 4);`,
 			uuid, uuid)
 		if err != nil {
 			return errors.Capture(err)
@@ -1126,8 +1126,8 @@ INSERT INTO charm_resource (
     path,
     description
 ) VALUES
-    (?, 'foo', 0, '/tmp/file.txt', 'description 1'),
-    (?, 'bar', 1, 'hub.docker.io/jujusolutions', 'description 2');`,
+    ($1, 'foo', 0, '/tmp/file.txt', 'description 1'),
+    ($2, 'bar', 1, 'hub.docker.io/jujusolutions', 'description 2');`,
 			uuid, uuid)
 		if err != nil {
 			return errors.Capture(err)
@@ -1251,9 +1251,9 @@ INSERT INTO charm_container_mount (
     storage,
     location
 ) VALUES
-    (?, 0, 'foo', 'block', '/tmp'),
-    (?, 1, 'foo', 'block', '/dev/nvme0n1'),
-    (?, 0, 'fred', 'file', '/var/log');`,
+    ($1, 0, 'foo', 'block', '/tmp'),
+    ($2, 1, 'foo', 'block', '/dev/nvme0n1'),
+    ($3, 0, 'fred', 'file', '/var/log');`,
 			uuid, uuid, uuid)
 		if err != nil {
 			return errors.Capture(err)
@@ -2429,10 +2429,10 @@ INSERT INTO charm_manifest_base (
     branch,
     architecture_id
 ) VALUES
-    (?, 0, 1, 0, '', 'stable', '', 1),
-    (?, 1, 0, 0, '', 'edge', 'foo', 0),
-    (?, 0, 0, 0, '', 'stable', '', 0),
-    (?, 2, 0, 0, '4.0', 'beta', 'baz', 2);`,
+    ($1, 0, 1, 0, '', 'stable', '', 1),
+    ($2, 1, 0, 0, '', 'edge', 'foo', 0),
+    ($3, 0, 0, 0, '', 'stable', '', 0),
+    ($4, 2, 0, 0, '4.0', 'beta', 'baz', 2);`,
 			uuid, uuid, uuid, uuid)
 		if err != nil {
 			return errors.Capture(err)
@@ -2559,12 +2559,12 @@ INSERT INTO charm_config (
     default_value,
     description
 ) VALUES
-    (?, 'foo', 0, 'string', 'this is a string'),
-    (?, 'bar', 1, '42', 'this is an int'),
-	(?, 'baz', 3, 'true', 'this is a bool'),
-	(?, 'alpha', 2, '3.42', 'this is a float'),
-	(?, 'beta', 2, '3', 'this is also a float'),
-	(?, 'shh', 4, 'secret', 'this is a secret');`,
+    ($1, 'foo', 0, 'string', 'this is a string'),
+    ($2, 'bar', 1, '42', 'this is an int'),
+	($3, 'baz', 3, 'true', 'this is a bool'),
+	($4, 'alpha', 2, '3.42', 'this is a float'),
+	($5, 'beta', 2, '3', 'this is also a float'),
+	($6, 'shh', 4, 'secret', 'this is a secret');`,
 			uuid, uuid, uuid, uuid, uuid, uuid)
 		if err != nil {
 			return errors.Capture(err)
@@ -2719,8 +2719,8 @@ INSERT INTO charm_action (
     execution_group,
 	params
 ) VALUES
-    (?, 'foo', 'description1', true, 'group1', '{}'),
-    (?, 'bar', 'description2', false, 'group2', null);`,
+    ($1, 'foo', 'description1', true, 'group1', '{}'),
+    ($2, 'bar', 'description2', false, 'group2', null);`,
 			uuid, uuid)
 		if err != nil {
 			return errors.Capture(err)
@@ -3344,7 +3344,7 @@ func (s *charmStateSuite) TestResolveMigratingUploadedCharmAlreadyAvailable(c *t
 	objectStoreUUID := objectstoretesting.GenObjectStoreUUID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO charm_hash (charm_uuid, hash) VALUES (?, ?)`, charmID.String(), "hash")
+		_, err := tx.ExecContext(ctx, `INSERT INTO charm_hash (charm_uuid, hash) VALUES ($1, $2)`, charmID.String(), "hash")
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -3611,7 +3611,7 @@ func insertCharmState(ctx context.Context, c *tc.C, tx *sql.Tx, uuid string) err
 func insertCharmStateWithRevision(ctx context.Context, c *tc.C, tx *sql.Tx, uuid string, revision int) error {
 	_, err := tx.ExecContext(ctx, `
 INSERT INTO charm (uuid, archive_path, available, reference_name, revision, version, architecture_id) 
-VALUES (?, 'archive', false, 'ubuntu', ?, 'deadbeef', 0)
+VALUES ($1, 'archive', false, 'ubuntu', $2, 'deadbeef', 0)
 `, uuid, revision)
 	if err != nil {
 		return errors.Capture(err)
@@ -3619,7 +3619,7 @@ VALUES (?, 'archive', false, 'ubuntu', ?, 'deadbeef', 0)
 
 	_, err = tx.ExecContext(ctx, `
 INSERT INTO charm_metadata (charm_uuid, name, description, summary, subordinate, min_juju_version, run_as_id, assumes)
-VALUES (?, 'ubuntu', 'description', 'summary', true, '4.0.0', 1, 'null')`, uuid)
+VALUES ($1, 'ubuntu', 'description', 'summary', true, '4.0.0', 1, 'null')`, uuid)
 	if err != nil {
 		return errors.Capture(err)
 	}
@@ -3654,7 +3654,7 @@ func insertCharmManifest(ctx context.Context, c *tc.C, tx *sql.Tx, uuid string) 
 func insertMinimalApplication(ctx context.Context, c *tc.C, tx *sql.Tx, uuid, charm_uuid string) error {
 	_, err := tx.ExecContext(ctx, `
 INSERT INTO application (uuid, charm_uuid, name, life_id, space_uuid)
-VALUES (?, ?, 'ubuntu', 0, ?);
+VALUES ($1, $2, 'ubuntu', 0, $3);
 `, uuid, charm_uuid, network.AlphaSpaceId)
 	if err != nil {
 		return errors.Capture(err)
@@ -3702,7 +3702,7 @@ func (s *charmStateIsImportingSuite) TestIsImportingModelNotImporting(c *tc.C) {
 	err := s.modelRunner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type) 
-VALUES (?, ?, 'test-model', 'admin', 'iaas', 'test-cloud', 'ec2')
+VALUES ($1, $2, 'test-model', 'admin', 'iaas', 'test-cloud', 'ec2')
 		`, s.modelUUID, "controller-uuid")
 		return err
 	})
@@ -3723,7 +3723,7 @@ func (s *charmStateIsImportingSuite) TestIsImportingModelImporting(c *tc.C) {
 	err := s.modelRunner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type) 
-VALUES (?, ?, 'test-model', 'admin', 'iaas', 'test-cloud', 'ec2')
+VALUES ($1, $2, 'test-model', 'admin', 'iaas', 'test-cloud', 'ec2')
 		`, s.modelUUID, "controller-uuid")
 		return err
 	})
@@ -3732,7 +3732,7 @@ VALUES (?, ?, 'test-model', 'admin', 'iaas', 'test-cloud', 'ec2')
 	// Insert a migration record in the model_migrating table
 	err = s.modelRunner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO model_migrating (uuid, model_uuid) VALUES (?, ?)
+INSERT INTO model_migrating (uuid, model_uuid) VALUES ($1, $2)
 		`, utils.MustNewUUID().String(), s.modelUUID)
 		return err
 	})

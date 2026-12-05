@@ -101,7 +101,7 @@ func (s *migrationSuite) insertLease(
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO lease (uuid, lease_type_id, model_uuid, name, holder, start, expiry)
-VALUES (?, ?, ?, ?, ?, datetime('now', ?), datetime('now', ?))
+VALUES ($1, $2, $3, $4, $5, datetime('now', $6), datetime('now', $7))
 `, uuid, leaseType, modelUUID, name, holder, startOffset, expiryOffset)
 		return err
 	})

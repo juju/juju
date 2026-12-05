@@ -31,9 +31,9 @@ func (s *nullableExportSuite) TestExportStorageFilesystemPreservesNullableValues
 INSERT INTO storage_filesystem
     (uuid, filesystem_id, life_id, provision_scope_id, obliterate_on_cleanup)
 VALUES
-    ('fs-null', 'fs-null', ?, 0, NULL),
-    ('fs-false', 'fs-false', ?, 0, FALSE),
-    ('fs-true', 'fs-true', ?, 0, TRUE)
+    ('fs-null', 'fs-null', $1, 0, NULL),
+    ('fs-false', 'fs-false', $2, 0, FALSE),
+    ('fs-true', 'fs-true', $3, 0, TRUE)
 `, life.Alive, life.Dying, life.Dead)
 		return err
 	})
@@ -62,8 +62,8 @@ func (s *nullableExportSuite) TestExportStorageFilesystemStatusPreservesNullable
 INSERT INTO storage_filesystem
     (uuid, filesystem_id, life_id, provision_scope_id)
 VALUES
-    ('fs-null', 'fs-null', ?, 0),
-    ('fs-true', 'fs-true', ?, 0)
+    ('fs-null', 'fs-null', $1, 0),
+    ('fs-true', 'fs-true', $2, 0)
 `, life.Alive, life.Alive); err != nil {
 			return err
 		}
@@ -191,9 +191,9 @@ func (s *nullableExportSuite) TestExportStorageVolumePreservesNullableValues(c *
 INSERT INTO storage_volume
     (uuid, volume_id, life_id, provision_scope_id, obliterate_on_cleanup)
 VALUES
-    ('vol-null', 'vol-null', ?, 0, NULL),
-    ('vol-false', 'vol-false', ?, 0, FALSE),
-    ('vol-true', 'vol-true', ?, 0, TRUE)
+    ('vol-null', 'vol-null', $1, 0, NULL),
+    ('vol-false', 'vol-false', $2, 0, FALSE),
+    ('vol-true', 'vol-true', $3, 0, TRUE)
 `, life.Alive, life.Dying, life.Dead)
 		return err
 	})

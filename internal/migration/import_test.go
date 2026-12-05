@@ -436,7 +436,7 @@ func (s *controllerImportSuite) TestRemoveOnAbortImportCleansSuccessfulImport(c 
 		extControllerUUID), tc.Equals, 1)
 
 	_, err = s.DB().ExecContext(c.Context(),
-		"UPDATE model_migration_import SET phase_type_id = 2 WHERE model_uuid = ?",
+		"UPDATE model_migration_import SET phase_type_id = 2 WHERE model_uuid = $1",
 		modelUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -559,7 +559,7 @@ func (s *controllerImportSuite) TestRemoveOnAbortImportAfterEarlyFailure(c *tc.C
 		modelUUID.String()), tc.Equals, 0)
 
 	_, err = s.DB().ExecContext(c.Context(),
-		"UPDATE model_migration_import SET phase_type_id = 2 WHERE model_uuid = ?",
+		"UPDATE model_migration_import SET phase_type_id = 2 WHERE model_uuid = $1",
 		modelUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -628,7 +628,7 @@ func (s *controllerImportSuite) TestImportModelRecordsOfferIntentBeforePermissio
 		activeOfferUUID), tc.Equals, 0)
 
 	_, err = s.DB().ExecContext(c.Context(),
-		"UPDATE model_migration_import SET phase_type_id = 2 WHERE model_uuid = ?",
+		"UPDATE model_migration_import SET phase_type_id = 2 WHERE model_uuid = $1",
 		modelUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 

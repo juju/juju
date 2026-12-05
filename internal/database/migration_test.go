@@ -41,3 +41,22 @@ func (s *migrationSuite) TestMigrationSuccess(c *tc.C) {
 	c.Assert(rows.Scan(&band), tc.ErrorIsNil)
 	c.Check(band, tc.Equals, "Blood Incantation")
 }
+
+func (s *migrationSuite) TestRawNumberedPlaceholderBinding(c *tc.C) {
+	var first, second, repeated string
+	err := s.DB().QueryRowContext(c.Context(),
+		"SELECT $1, $2, $1", "first", "second",
+	).Scan(&first, &second, &repeated)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(first, tc.Equals, "first")
+	c.Check(second, tc.Equals, "second")
+	c.Check(repeated, tc.Equals, "first")
+
+	err = s.DB().QueryRowContext(c.Context(),
+		"SELECT $2, $1, $2", "first", "second",
+	).Scan(&first, &second, &repeated)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(first, tc.Equals, "first")
+	c.Check(second, tc.Equals, "second")
+	c.Check(repeated, tc.Equals, "first")
+}

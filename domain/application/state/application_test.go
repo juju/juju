@@ -585,7 +585,7 @@ func (s *applicationStateSuite) TestCreateApplicationWithResolvedResources(c *tc
 		return tx.QueryRowContext(ctx, `
 SELECT uuid, charm_uuid
 FROM application
-WHERE name=?`, "666").Scan(&appUUID, &charmUUID)
+WHERE name=$1`, "666").Scan(&appUUID, &charmUUID)
 	})
 	var (
 		foundCharmResources        []charm.Resource
@@ -599,7 +599,7 @@ WHERE name=?`, "666").Scan(&appUUID, &charmUUID)
 SELECT cr.name, crk.name as kind, path, description
 FROM charm_resource cr
 JOIN charm_resource_kind crk ON crk.id=cr.kind_id
-WHERE charm_uuid=?`, charmUUID)
+WHERE charm_uuid=$1`, charmUUID)
 		defer func() { _ = rows.Close() }()
 		if err != nil {
 			return errors.Capture(err)
@@ -619,7 +619,7 @@ WHERE charm_uuid=?`, charmUUID)
 		rows, err := tx.QueryContext(ctx, `
 SELECT vr.name, revision, origin_type
 FROM v_application_resource vr
-WHERE application_uuid = ?
+WHERE application_uuid = $1
 AND state = 'available'`, appUUID)
 		if err != nil {
 			return errors.Capture(err)
@@ -645,7 +645,7 @@ AND state = 'available'`, appUUID)
 		rows, err := tx.QueryContext(ctx, `
 SELECT vr.name, revision, origin_type
 FROM v_application_resource vr
-WHERE application_uuid = ?
+WHERE application_uuid = $1
 AND state = 'potential'`, appUUID)
 		if err != nil {
 			return errors.Capture(err)
@@ -737,7 +737,7 @@ func (s *applicationStateSuite) TestCreateApplicationWithPendingResources(c *tc.
 		return tx.QueryRowContext(ctx, `
 SELECT uuid, charm_uuid
 FROM application
-WHERE name=?`, appName).Scan(&appUUID, &charmUUID)
+WHERE name=$1`, appName).Scan(&appUUID, &charmUUID)
 	})
 	var (
 		foundCharmResources        []charm.Resource
@@ -751,7 +751,7 @@ WHERE name=?`, appName).Scan(&appUUID, &charmUUID)
 SELECT cr.name, crk.name as kind, path, description
 FROM charm_resource cr
 JOIN charm_resource_kind crk ON crk.id=cr.kind_id
-WHERE charm_uuid=?`, charmUUID)
+WHERE charm_uuid=$1`, charmUUID)
 		defer func() { _ = rows.Close() }()
 		if err != nil {
 			return errors.Capture(err)
@@ -771,7 +771,7 @@ WHERE charm_uuid=?`, charmUUID)
 		rows, err := tx.QueryContext(ctx, `
 SELECT vr.name, revision
 FROM v_application_resource vr
-WHERE application_uuid = ?
+WHERE application_uuid = $1
 AND state = 'available'`, appUUID)
 		if err != nil {
 			return errors.Capture(err)
@@ -794,7 +794,7 @@ AND state = 'available'`, appUUID)
 		rows, err := tx.QueryContext(ctx, `
 SELECT vr.name, revision
 FROM v_application_resource vr
-WHERE application_uuid = ?
+WHERE application_uuid = $1
 AND state = 'potential'`, appUUID)
 		if err != nil {
 			return errors.Capture(err)
@@ -824,7 +824,7 @@ AND state = 'potential'`, appUUID)
 		tc.Commentf("(Assert) mismatch between potential app resources and inserted resources"))
 
 	assertTxn("No pending application resources", func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT resource_uuid FROM pending_application_resource WHERE application_name = ?", appName).Scan(nil)
+		err := tx.QueryRowContext(ctx, "SELECT resource_uuid FROM pending_application_resource WHERE application_name = $1", appName).Scan(nil)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -993,7 +993,7 @@ func (s *applicationStateSuite) TestIsControllerApplication(c *tc.C) {
 	appUUID := s.createIAASApplication(c, "foo", life.Dying)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.Exec(`INSERT INTO application_controller (application_uuid) VALUES (?)`,
+		_, err := tx.Exec(`INSERT INTO application_controller (application_uuid) VALUES ($1)`,
 			appUUID.String())
 		return err
 	})
@@ -1148,7 +1148,7 @@ func (s *applicationStateSuite) TestUpsertK8sServiceNew(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	var providerID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT provider_id FROM k8s_service WHERE application_uuid = ?", appUUID).Scan(&providerID)
+		err := tx.QueryRowContext(ctx, "SELECT provider_id FROM k8s_service WHERE application_uuid = $1", appUUID).Scan(&providerID)
 		if err != nil {
 			return err
 		}
@@ -1167,7 +1167,7 @@ func (s *applicationStateSuite) TestUpsertK8sServiceExisting(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	var providerID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT provider_id FROM k8s_service WHERE application_uuid = ?", appUUID).Scan(&providerID)
+		err := tx.QueryRowContext(ctx, "SELECT provider_id FROM k8s_service WHERE application_uuid = $1", appUUID).Scan(&providerID)
 		if err != nil {
 			return err
 		}
@@ -1212,7 +1212,7 @@ func (s *applicationStateSuite) testUpsertK8sServiceChangeProviderID(
 		err := s.DB().QueryRowContext(c.Context(), `
 SELECT ks.uuid, ks.application_uuid, ks.net_node_uuid, ks.provider_id
 FROM k8s_service AS ks
-WHERE ks.application_uuid = ?`, appUUID).Scan(
+WHERE ks.application_uuid = $1`, appUUID).Scan(
 			&svc.UUID, &svc.ApplicationUUID, &svc.NetNodeUUID, &svc.ProviderID)
 		c.Assert(err, tc.ErrorIsNil)
 		return svc
@@ -1235,7 +1235,7 @@ WHERE ks.application_uuid = ?`, appUUID).Scan(
 
 	var serviceCount, nodeCount, addressCount int
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM k8s_service AS ks WHERE ks.application_uuid = ?", appUUID).Scan(&serviceCount)
+		"SELECT COUNT(*) FROM k8s_service AS ks WHERE ks.application_uuid = $1", appUUID).Scan(&serviceCount)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(serviceCount, tc.Equals, 1)
 	err = s.DB().QueryRowContext(c.Context(), "SELECT COUNT(*) FROM net_node AS nn").Scan(&nodeCount)
@@ -1255,7 +1255,7 @@ WHERE ks.application_uuid = ?`, appUUID).Scan(
 	} {
 		var address string
 		err = s.DB().QueryRowContext(c.Context(),
-			"SELECT ip.address_value FROM ip_address AS ip WHERE ip.net_node_uuid = ?", nodeUUID).Scan(&address)
+			"SELECT ip.address_value FROM ip_address AS ip WHERE ip.net_node_uuid = $1", nodeUUID).Scan(&address)
 		if expected == "" {
 			c.Check(err, tc.ErrorIs, sql.ErrNoRows)
 			continue
@@ -1291,7 +1291,7 @@ SELECT ks.uuid, ks.application_uuid, ks.net_node_uuid, ks.provider_id,
        ip.address_value
 FROM k8s_service AS ks
 JOIN ip_address AS ip ON ip.net_node_uuid = ks.net_node_uuid
-WHERE ks.application_uuid = ?`, appUUID).Scan(
+WHERE ks.application_uuid = $1`, appUUID).Scan(
 			&svc.UUID, &svc.ApplicationUUID, &svc.NetNodeUUID, &svc.ProviderID, &svc.Address)
 		c.Assert(err, tc.ErrorIsNil)
 		return svc
@@ -1315,11 +1315,11 @@ func (s *applicationStateSuite) TestK8sServiceUniqueApplication(c *tc.C) {
 
 	// Other writers, including migration, must also obey the invariant.
 	nodeUUID := tc.Must(c, domainnetwork.NewNetNodeUUID)
-	_, err = s.DB().ExecContext(c.Context(), "INSERT INTO net_node (uuid) VALUES (?)", nodeUUID)
+	_, err = s.DB().ExecContext(c.Context(), "INSERT INTO net_node (uuid) VALUES ($1)", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(c.Context(), `
 INSERT INTO k8s_service (uuid, application_uuid, net_node_uuid, provider_id)
-VALUES (?, ?, ?, ?)`, tc.Must(c, uuid.NewUUID).String(), appUUID, nodeUUID, "another-provider-id")
+VALUES ($1, $2, $3, $4)`, tc.Must(c, uuid.NewUUID).String(), appUUID, nodeUUID, "another-provider-id")
 	c.Check(err, tc.ErrorMatches, ".*UNIQUE constraint failed: k8s_service.application_uuid.*")
 }
 
@@ -1387,7 +1387,7 @@ FROM ip_address
 JOIN link_layer_device AS lld ON lld.uuid = ip_address.device_uuid
 JOIN net_node ON net_node.uuid = lld.net_node_uuid
 JOIN k8s_service ON k8s_service.net_node_uuid = net_node.uuid
-WHERE application_uuid = ?
+WHERE application_uuid = $1
 			`, appUUID)
 			if err != nil {
 				return err
@@ -1458,7 +1458,7 @@ FROM ip_address
 JOIN link_layer_device AS lld ON lld.uuid = ip_address.device_uuid
 JOIN net_node ON net_node.uuid = lld.net_node_uuid
 JOIN k8s_service ON k8s_service.net_node_uuid = net_node.uuid
-WHERE application_uuid = ?
+WHERE application_uuid = $1
 			`, appUUID)
 			if err != nil {
 				return err
@@ -1514,7 +1514,7 @@ WHERE application_uuid = ?
 func (s *applicationStateSuite) TestUpsertCloudServiceWithDiscoveredSubnet(c *tc.C) {
 	subnetUUID := uuid.MustNewUUID().String()
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr) VALUES (?, ?)", subnetUUID, "10.0.0.0/24")
+		_, err := tx.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr) VALUES ($1, $2)", subnetUUID, "10.0.0.0/24")
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1543,7 +1543,7 @@ JOIN link_layer_device ON link_layer_device.uuid = ip_address.device_uuid
 JOIN net_node ON net_node.uuid = link_layer_device.net_node_uuid
 JOIN k8s_service ON k8s_service.net_node_uuid = net_node.uuid
 JOIN subnet ON subnet.uuid = ip_address.subnet_uuid
-WHERE k8s_service.application_uuid = ?
+WHERE k8s_service.application_uuid = $1
 `, appUUID).Scan(&gotCIDR)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1564,7 +1564,7 @@ func (s *applicationStateSuite) TestSetApplicationHasK8sResources(c *tc.C) {
 	var count int
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT COUNT(*) FROM application_k8s_resources_managed WHERE application_uuid = ?",
+			"SELECT COUNT(*) FROM application_k8s_resources_managed WHERE application_uuid = $1",
 			appUUID).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1598,7 +1598,7 @@ func (s *applicationStateSuite) TestDeleteAppHasK8sResourcesEntry(c *tc.C) {
 	var count int
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT COUNT(*) FROM application_k8s_resources_managed WHERE application_uuid = ?",
+			"SELECT COUNT(*) FROM application_k8s_resources_managed WHERE application_uuid = $1",
 			appUUID).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1682,7 +1682,7 @@ func (s *applicationStateSuite) TestSetDesiredApplicationScale(c *tc.C) {
 
 	var gotScale int
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT scale FROM application_scale WHERE application_uuid=?", appUUID).
+		err := tx.QueryRowContext(ctx, "SELECT scale FROM application_scale WHERE application_uuid=$1", appUUID).
 			Scan(&gotScale)
 		return err
 	})
@@ -1701,7 +1701,7 @@ func (s *applicationStateSuite) TestUpdateApplicationScale(c *tc.C) {
 
 	var gotScale int
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT scale FROM application_scale WHERE application_uuid=?", appUUID).
+		err := tx.QueryRowContext(ctx, "SELECT scale FROM application_scale WHERE application_uuid=$1", appUUID).
 			Scan(&gotScale)
 		return err
 	})
@@ -1744,7 +1744,7 @@ func (s *applicationStateSuite) TestSetApplicationScalingStateAlreadyScaling(c *
 	checkResult := func(want application.ScaleState) {
 		var got application.ScaleState
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			err := tx.QueryRowContext(ctx, "SELECT scale, scaling, scale_target FROM application_scale WHERE application_uuid=?", appUUID).
+			err := tx.QueryRowContext(ctx, "SELECT scale, scaling, scale_target FROM application_scale WHERE application_uuid=$1", appUUID).
 				Scan(&got.Scale, &got.Scaling, &got.ScaleTarget)
 			return err
 		})
@@ -1817,7 +1817,7 @@ func (s *applicationStateSuite) TestSetApplicationScalingStateAppDying(c *tc.C) 
 	checkResult := func(want application.ScaleState) {
 		var got application.ScaleState
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			err := tx.QueryRowContext(ctx, "SELECT scale, scaling, scale_target FROM application_scale WHERE application_uuid=?", appUUID).
+			err := tx.QueryRowContext(ctx, "SELECT scale, scaling, scale_target FROM application_scale WHERE application_uuid=$1", appUUID).
 				Scan(&got.Scale, &got.Scaling, &got.ScaleTarget)
 			return err
 		})
@@ -1846,7 +1846,7 @@ func (s *applicationStateSuite) TestSetApplicationScalingStateAppDead(c *tc.C) {
 	checkResult := func(want application.ScaleState) {
 		var got application.ScaleState
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			err := tx.QueryRowContext(ctx, "SELECT scale, scaling, scale_target FROM application_scale WHERE application_uuid=?", appUUID).
+			err := tx.QueryRowContext(ctx, "SELECT scale, scaling, scale_target FROM application_scale WHERE application_uuid=$1", appUUID).
 				Scan(&got.Scale, &got.Scaling, &got.ScaleTarget)
 			return err
 		})
@@ -1873,7 +1873,7 @@ func (s *applicationStateSuite) TestSetApplicationScalingStateNotScaling(c *tc.C
 	checkResult := func(want application.ScaleState) {
 		var got application.ScaleState
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			err := tx.QueryRowContext(ctx, "SELECT scale, scaling, scale_target FROM application_scale WHERE application_uuid=?", appUUID).
+			err := tx.QueryRowContext(ctx, "SELECT scale, scaling, scale_target FROM application_scale WHERE application_uuid=$1", appUUID).
 				Scan(&got.Scale, &got.Scaling, &got.ScaleTarget)
 			return err
 		})
@@ -2031,7 +2031,7 @@ func (s *applicationStateSuite) TestGetCharmIDByUnitName(c *tc.C) {
 	// During a rolling charm refresh, the application advances before units do.
 	_, err = s.DB().ExecContext(
 		c.Context(),
-		"UPDATE application SET charm_uuid = ? WHERE uuid = ?",
+		"UPDATE application SET charm_uuid = $1 WHERE uuid = $2",
 		applicationCharmID.String(), appUUID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -2146,7 +2146,7 @@ func (s *applicationStateSuite) TestGetCharmByApplicationUUID(c *tc.C) {
 
 SELECT os_id, channel, architecture_id
 FROM application_platform
-WHERE application_uuid = ?
+WHERE application_uuid = $1
 `, appUUID.String()).Scan(&gotPlatform.OSType, &gotPlatform.Channel, &gotPlatform.Architecture)
 
 		if err != nil {
@@ -2300,7 +2300,7 @@ func (s *applicationStateSuite) TestInitialWatchStatementApplicationsWithPending
 UPDATE charm SET available = TRUE
 FROM application AS a
 INNER JOIN charm AS c ON a.charm_uuid = c.uuid
-WHERE a.uuid=?`, id1.String())
+WHERE a.uuid=$1`, id1.String())
 
 		return err
 	})
@@ -2337,7 +2337,7 @@ func (s *applicationStateSuite) TestGetApplicationsWithPendingCharmsFromUUIDsIfA
 UPDATE charm SET available = TRUE
 FROM application AS a
 INNER JOIN charm AS c ON a.charm_uuid = c.uuid
-WHERE a.uuid=?`, id.String())
+WHERE a.uuid=$1`, id.String())
 
 		return err
 	})
@@ -2362,7 +2362,7 @@ func (s *applicationStateSuite) TestGetApplicationsWithPendingCharmsFromUUIDsSyn
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = (
-SELECT charm_uuid FROM application WHERE uuid = ?
+SELECT charm_uuid FROM application WHERE uuid = $1
 )`, synthAppUUID)
 		return err
 	})
@@ -2386,7 +2386,7 @@ func (s *applicationStateSuite) TestGetApplicationsWithPendingCharmsFromUUIDsFor
 UPDATE charm SET available = TRUE
 FROM application AS a
 INNER JOIN charm AS c ON a.charm_uuid = c.uuid
-WHERE a.uuid=?`, id1.String())
+WHERE a.uuid=$1`, id1.String())
 
 		return err
 	})
@@ -2646,7 +2646,7 @@ func (s *applicationStateSuite) TestGetApplicationConfigAndSettingsForSyntheticC
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = (
-SELECT charm_uuid FROM application WHERE uuid = ?
+SELECT charm_uuid FROM application WHERE uuid = $1
 )`, id)
 		return err
 	})
@@ -3298,7 +3298,7 @@ func (s *applicationStateSuite) TestGetCharmConfigByApplicationUUIDSyntheticCMRA
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = (
-SELECT charm_uuid FROM application WHERE uuid = ?
+SELECT charm_uuid FROM application WHERE uuid = $1
 )`, id)
 		return err
 	})
@@ -3633,12 +3633,12 @@ func (s *applicationStateSuite) TestSetConstraintFull(c *tc.C) {
 		constraintTags = nil
 		constraintZones = nil
 
-		err := tx.QueryRowContext(ctx, "SELECT application_uuid, constraint_uuid FROM application_constraint WHERE application_uuid=?", id).Scan(&applicationUUID, &constraintUUID)
+		err := tx.QueryRowContext(ctx, "SELECT application_uuid, constraint_uuid FROM application_constraint WHERE application_uuid=$1", id).Scan(&applicationUUID, &constraintUUID)
 		if err != nil {
 			return err
 		}
 
-		rows, err := tx.QueryContext(ctx, "SELECT space,exclude FROM constraint_space WHERE constraint_uuid=?", constraintUUID)
+		rows, err := tx.QueryContext(ctx, "SELECT space,exclude FROM constraint_space WHERE constraint_uuid=$1", constraintUUID)
 		if err != nil {
 			return err
 		}
@@ -3654,7 +3654,7 @@ func (s *applicationStateSuite) TestSetConstraintFull(c *tc.C) {
 			return rows.Err()
 		}
 
-		rows, err = tx.QueryContext(ctx, "SELECT tag FROM constraint_tag WHERE constraint_uuid=?", constraintUUID)
+		rows, err = tx.QueryContext(ctx, "SELECT tag FROM constraint_tag WHERE constraint_uuid=$1", constraintUUID)
 		if err != nil {
 			return err
 		}
@@ -3670,7 +3670,7 @@ func (s *applicationStateSuite) TestSetConstraintFull(c *tc.C) {
 			return rows.Err()
 		}
 
-		rows, err = tx.QueryContext(ctx, "SELECT zone FROM constraint_zone WHERE constraint_uuid=?", constraintUUID)
+		rows, err = tx.QueryContext(ctx, "SELECT zone FROM constraint_zone WHERE constraint_uuid=$1", constraintUUID)
 		if err != nil {
 			return err
 		}
@@ -3686,7 +3686,7 @@ func (s *applicationStateSuite) TestSetConstraintFull(c *tc.C) {
 			return err
 		}
 
-		row := tx.QueryRowContext(ctx, "SELECT arch, cpu_cores, cpu_power, mem, root_disk, root_disk_source, instance_role, instance_type, container_type_id, virt_type, allocate_public_ip, image_id FROM \"constraint\" WHERE uuid=?", constraintUUID)
+		row := tx.QueryRowContext(ctx, "SELECT arch, cpu_cores, cpu_power, mem, root_disk, root_disk_source, instance_role, instance_type, container_type_id, virt_type, allocate_public_ip, image_id FROM \"constraint\" WHERE uuid=$1", constraintUUID)
 		err = row.Err()
 		if err != nil {
 			return err
@@ -3828,7 +3828,7 @@ func (s *applicationStateSuite) TestGetConstraintsPreservesInsertionOrder(c *tc.
 		{"beta-uuid", "beta"},
 		{"aaa-uuid", "aaa"},
 	} {
-		_, err := s.DB().ExecContext(c.Context(), "INSERT INTO space (uuid, name) VALUES (?, ?)", sp.uuid, sp.name)
+		_, err := s.DB().ExecContext(c.Context(), "INSERT INTO space (uuid, name) VALUES ($1, $2)", sp.uuid, sp.name)
 		c.Assert(err, tc.ErrorIsNil)
 	}
 
@@ -3901,7 +3901,7 @@ func (s *applicationStateSuite) TestGetApplicationCharmOriginEmptyChannel(c *tc.
 	id := s.createIAASApplication(c, "foo", life.Alive)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "DELETE FROM application_channel WHERE application_uuid=?", id)
+		_, err := tx.ExecContext(ctx, "DELETE FROM application_channel WHERE application_uuid=$1", id)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -3926,7 +3926,7 @@ func (s *applicationStateSuite) TestGetApplicationCharmOriginRiskOnlyChannel(c *
 	id := s.createIAASApplication(c, "foo", life.Alive)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application_channel SET track = '', branch = '' WHERE application_uuid=?", id)
+		_, err := tx.ExecContext(ctx, "UPDATE application_channel SET track = '', branch = '' WHERE application_uuid=$1", id)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -3954,7 +3954,7 @@ func (s *applicationStateSuite) TestGetApplicationCharmOriginInvalidRisk(c *tc.C
 	id := s.createIAASApplication(c, "foo", life.Alive)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application_channel SET track = '', risk = 'boom', branch = '' WHERE application_uuid=?", id)
+		_, err := tx.ExecContext(ctx, "UPDATE application_channel SET track = '', risk = 'boom', branch = '' WHERE application_uuid=$1", id)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -3970,7 +3970,7 @@ func (s *applicationStateSuite) TestGetApplicationCharmOriginNoRevision(c *tc.C)
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE charm SET revision = -1 WHERE uuid=?", charmUUID.String())
+		_, err := tx.ExecContext(ctx, "UPDATE charm SET revision = -1 WHERE uuid=$1", charmUUID.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -4003,7 +4003,7 @@ func (s *applicationStateSuite) TestGetApplicationCharmOriginNoCharmhubIdentifie
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE charm_download_info SET charmhub_identifier = NULL WHERE charm_uuid=?", charmUUID.String())
+		_, err := tx.ExecContext(ctx, "UPDATE charm_download_info SET charmhub_identifier = NULL WHERE charm_uuid=$1", charmUUID.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -4225,7 +4225,7 @@ func (s *applicationStateSuite) TestGetAddressesHashK8sService(c *tc.C) {
 
 	var netNodeUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT net_node_uuid FROM k8s_service WHERE application_uuid=?", appUUID).Scan(&netNodeUUID)
+		err := tx.QueryRowContext(ctx, "SELECT net_node_uuid FROM k8s_service WHERE application_uuid=$1", appUUID).Scan(&netNodeUUID)
 		if err != nil {
 			return err
 		}
@@ -4249,7 +4249,7 @@ func (s *applicationStateSuite) TestGetAddressesHashK8sServiceWithEndpointBindin
 
 	var netNodeUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT net_node_uuid FROM k8s_service WHERE application_uuid=?", appUUID).Scan(&netNodeUUID)
+		err := tx.QueryRowContext(ctx, "SELECT net_node_uuid FROM k8s_service WHERE application_uuid=$1", appUUID).Scan(&netNodeUUID)
 		if err != nil {
 			return err
 		}
@@ -4417,8 +4417,8 @@ func (s *applicationStateSuite) setCharmUpgradeOnError(c *tc.C, appUUID coreappl
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.Exec(`
 UPDATE application
-SET    charm_upgrade_on_error = ?
-WHERE  uuid = ?
+SET    charm_upgrade_on_error = $1
+WHERE  uuid = $2
 `, v, appUUID)
 		return err
 	})
@@ -4441,21 +4441,21 @@ func (s *applicationStateSuite) assertIAASApplication(
 		gotAvailable bool
 	)
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT uuid, charm_uuid, name FROM application WHERE name=?", name).Scan(&gotUUID, &gotCharmUUID, &gotName)
+		err := tx.QueryRowContext(ctx, "SELECT uuid, charm_uuid, name FROM application WHERE name=$1", name).Scan(&gotUUID, &gotCharmUUID, &gotName)
 		if err != nil {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, "SELECT channel, os_id, architecture_id FROM application_platform WHERE application_uuid=?", gotUUID).
+		err = tx.QueryRowContext(ctx, "SELECT channel, os_id, architecture_id FROM application_platform WHERE application_uuid=$1", gotUUID).
 			Scan(&gotPlatform.Channel, &gotPlatform.OSType, &gotPlatform.Architecture)
 		if err != nil {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, "SELECT track, risk, branch FROM application_channel WHERE application_uuid=?", gotUUID).
+		err = tx.QueryRowContext(ctx, "SELECT track, risk, branch FROM application_channel WHERE application_uuid=$1", gotUUID).
 			Scan(&gotChannel.Track, &gotChannel.Risk, &gotChannel.Branch)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, "SELECT available FROM charm WHERE uuid=?", gotCharmUUID).Scan(&gotAvailable)
+		err = tx.QueryRowContext(ctx, "SELECT available FROM charm WHERE uuid=$1", gotCharmUUID).Scan(&gotAvailable)
 		if err != nil {
 			return err
 		}
@@ -4494,26 +4494,26 @@ func (s *applicationStateSuite) assertCAASApplication(
 		gotAvailable bool
 	)
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT uuid, charm_uuid, name FROM application WHERE name=?", name).Scan(&gotUUID, &gotCharmUUID, &gotName)
+		err := tx.QueryRowContext(ctx, "SELECT uuid, charm_uuid, name FROM application WHERE name=$1", name).Scan(&gotUUID, &gotCharmUUID, &gotName)
 		if err != nil {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, "SELECT scale, scaling, scale_target FROM application_scale WHERE application_uuid=?", gotUUID).
+		err = tx.QueryRowContext(ctx, "SELECT scale, scaling, scale_target FROM application_scale WHERE application_uuid=$1", gotUUID).
 			Scan(&gotScale.Scale, &gotScale.Scaling, &gotScale.ScaleTarget)
 		if err != nil {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, "SELECT channel, os_id, architecture_id FROM application_platform WHERE application_uuid=?", gotUUID).
+		err = tx.QueryRowContext(ctx, "SELECT channel, os_id, architecture_id FROM application_platform WHERE application_uuid=$1", gotUUID).
 			Scan(&gotPlatform.Channel, &gotPlatform.OSType, &gotPlatform.Architecture)
 		if err != nil {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, "SELECT track, risk, branch FROM application_channel WHERE application_uuid=?", gotUUID).
+		err = tx.QueryRowContext(ctx, "SELECT track, risk, branch FROM application_channel WHERE application_uuid=$1", gotUUID).
 			Scan(&gotChannel.Track, &gotChannel.Risk, &gotChannel.Branch)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, "SELECT available FROM charm WHERE uuid=?", gotCharmUUID).Scan(&gotAvailable)
+		err = tx.QueryRowContext(ctx, "SELECT available FROM charm WHERE uuid=$1", gotCharmUUID).Scan(&gotAvailable)
 		if err != nil {
 			return err
 		}
@@ -4537,7 +4537,7 @@ func (s *applicationStateSuite) assertCAASApplication(
 
 func (s *applicationStateSuite) addCharmModifiedVersion(c *tc.C, appUUID coreapplication.UUID, charmModifiedVersion int) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application SET charm_modified_version = ? WHERE uuid = ?", charmModifiedVersion, appUUID)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET charm_modified_version = $1 WHERE uuid = $2", charmModifiedVersion, appUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -4555,9 +4555,9 @@ func (s *applicationStateSuite) insertCharmConfig(c *tc.C, appUUID coreapplicati
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO charm_config (charm_uuid, key, default_value, type_id)
-SELECT charm_uuid, ?, ?, ?
+SELECT charm_uuid, $1, $2, $3
 FROM application
-WHERE uuid = ?
+WHERE uuid = $4
 `, key, defaultValue, t, appUUID)
 		return err
 	})
@@ -4570,7 +4570,7 @@ func (s *applicationStateSuite) insertApplicationConfig(c *tc.C, appUUID coreapp
 
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO application_config (application_uuid, key, value, type_id) VALUES (?, ?, ?, ?)
+INSERT INTO application_config (application_uuid, key, value, type_id) VALUES ($1, $2, $3, $4)
 `, appUUID, key, value, t)
 		return err
 	})
@@ -4672,7 +4672,7 @@ func (s *applicationStateSuite) TestGetDefaultSpaceUUIDFromModelConfig(c *tc.C) 
 
 	// Insert a new space and set it as the model's default space.
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO model_config (key, value) VALUES ('default-space', ?)", spaceName); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO model_config (key, value) VALUES ('default-space', $1)", spaceName); err != nil {
 			return err
 		}
 		return nil
@@ -4737,7 +4737,7 @@ func (s *applicationStateSuite) checkNoApplicationSequence(c *tc.C, appName stri
 	c.Helper()
 
 	row := s.DB().QueryRow(
-		"SELECT EXISTS(SELECT 1 FROM sequence WHERE namespace = CONCAT('application_', ?))",
+		"SELECT EXISTS(SELECT 1 FROM sequence WHERE namespace = CONCAT('application_', $1))",
 		appName,
 	)
 	var exists bool
@@ -4750,7 +4750,7 @@ func (s *applicationStateSuite) checkApplicationSequence(c *tc.C, appName string
 	c.Helper()
 
 	row := s.DB().QueryRow(
-		"SELECT value FROM sequence WHERE namespace = CONCAT('application_', ?)",
+		"SELECT value FROM sequence WHERE namespace = CONCAT('application_', $1)",
 		appName,
 	)
 	var got int

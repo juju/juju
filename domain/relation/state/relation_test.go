@@ -2392,12 +2392,12 @@ func (s *relationSuite) TestGetAllRelationDetailsFiltersSyntheticRelations(c *tc
 	// synthetic
 	offerUUID := tc.Must(c, uuid.NewUUID).String()
 	s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO offer (uuid, name) VALUES (?, ?)`, offerUUID, "test-offer")
+		_, err := tx.ExecContext(ctx, `INSERT INTO offer (uuid, name) VALUES ($1, $2)`, offerUUID, "test-offer")
 		return err
 	})
 	connUUID := tc.Must(c, uuid.NewUUID).String()
 	s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO offer_connection (uuid, offer_uuid, remote_relation_uuid, username) VALUES (?, ?, ?, ?)`,
+		_, err := tx.ExecContext(ctx, `INSERT INTO offer_connection (uuid, offer_uuid, remote_relation_uuid, username) VALUES ($1, $2, $3, $4)`,
 			connUUID, offerUUID, syntheticRelationUUID.String(), "test-user")
 		return err
 	})
@@ -3454,9 +3454,9 @@ func (s *relationSuite) TestGetRelationUnitChangesUsesDepartureTombstone(c *tc.C
 	unitUUID := s.addUnit(c, "application/0", applicationUUID, charmUUID)
 	s.addRelationUnit(c, unitUUID, relationEndpointUUID)
 
-	_, err := s.DB().ExecContext(c.Context(), "DELETE FROM relation_unit WHERE unit_uuid = ?", unitUUID)
+	_, err := s.DB().ExecContext(c.Context(), "DELETE FROM relation_unit WHERE unit_uuid = $1", unitUUID)
 	c.Assert(err, tc.ErrorIsNil)
-	_, err = s.DB().ExecContext(c.Context(), "DELETE FROM unit WHERE uuid = ?", unitUUID)
+	_, err = s.DB().ExecContext(c.Context(), "DELETE FROM unit WHERE uuid = $1", unitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	changes, err := s.state.GetRelationUnitChanges(

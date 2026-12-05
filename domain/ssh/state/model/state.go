@@ -664,7 +664,7 @@ func (st *State) PruneExpiredSSHConnRequests(ctx context.Context, now time.Time)
 // parameterised by the machine UUID so that the watcher's initial event only
 // reports requests targeting that machine.
 func (*State) InitialWatchSSHConnRequestsStatement() (string, string) {
-	return "ssh_connection_request", "SELECT tunnel_id FROM ssh_connection_request WHERE machine_uuid = ?"
+	return "ssh_connection_request", "SELECT tunnel_id FROM ssh_connection_request WHERE machine_uuid = $1"
 }
 
 // GetMachineUUIDByName returns the UUID of the named machine.

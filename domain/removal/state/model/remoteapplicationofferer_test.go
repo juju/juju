@@ -208,7 +208,7 @@ func (s *remoteApplicationOffererSuite) TestRemoteApplicationOffererScheduleRemo
 	row := s.DB().QueryRow(`
 SELECT t.name, r.entity_uuid, r.force, r.scheduled_for
 FROM   removal r JOIN removal_type t ON r.removal_type_id = t.id
-where  r.uuid = ?`, "removal-uuid",
+where  r.uuid = $1`, "removal-uuid",
 	)
 
 	var (
@@ -241,7 +241,7 @@ func (s *remoteApplicationOffererSuite) TestRemoteApplicationOffererScheduleRemo
 	row := s.DB().QueryRow(`
 SELECT t.name, r.entity_uuid, r.force, r.scheduled_for
 FROM   removal r JOIN removal_type t ON r.removal_type_id = t.id
-where  r.uuid = ?`, "removal-uuid",
+where  r.uuid = $1`, "removal-uuid",
 	)
 
 	var (
@@ -272,7 +272,7 @@ func (s *remoteApplicationOffererSuite) TestGetRemoteApplicationOffererLifeSucce
 func (s *remoteApplicationOffererSuite) TestGetRemoteApplicationOffererLifeDying(c *tc.C) {
 	_, remoteAppUUID := s.createRemoteApplicationOfferer(c, "foo")
 
-	_, err := s.DB().Exec(`UPDATE application_remote_offerer SET life_id = 1 WHERE uuid = ?`, remoteAppUUID.String())
+	_, err := s.DB().Exec(`UPDATE application_remote_offerer SET life_id = 1 WHERE uuid = $1`, remoteAppUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
@@ -422,7 +422,7 @@ func (s *remoteApplicationOffererSuite) TestDeleteRemoteApplicationOffererWithSe
 
 	var unitUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name = ?", "foo/0").Scan(&unitUUID)
+		return tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name = $1", "foo/0").Scan(&unitUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 

@@ -67,7 +67,7 @@ func (s *operationSchemaSuite) TestOperationTablesPresent(c *tc.C) {
 	for _, table := range expectedTables {
 		var found string
 		err := s.DB().QueryRowContext(c.Context(),
-			`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`,
+			`SELECT name FROM sqlite_master WHERE type = 'table' AND name = $1`,
 			table,
 		).Scan(&found)
 		c.Assert(err, tc.ErrorIsNil,
@@ -101,7 +101,7 @@ func (s *operationSchemaSuite) TestOperationTriggersPresent(c *tc.C) {
 	for _, name := range expectedTriggers {
 		var found string
 		err := s.DB().QueryRowContext(c.Context(),
-			`SELECT name FROM sqlite_master WHERE type = 'trigger' AND name = ?`,
+			`SELECT name FROM sqlite_master WHERE type = 'trigger' AND name = $1`,
 			name,
 		).Scan(&found)
 		c.Assert(err, tc.ErrorIsNil,
@@ -123,7 +123,7 @@ func (s *operationSchemaSuite) TestOperationIndexesPresent(c *tc.C) {
 	for _, name := range expectedIndexes {
 		var found string
 		err := s.DB().QueryRowContext(c.Context(),
-			`SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?`,
+			`SELECT name FROM sqlite_master WHERE type = 'index' AND name = $1`,
 			name,
 		).Scan(&found)
 		c.Assert(err, tc.ErrorIsNil,

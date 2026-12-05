@@ -1446,7 +1446,7 @@ func (s *subordinateUnitSuite) getUnitNetNode(c *tc.C, unitUUID string) network.
 	var netNodeUUID string
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		row := tx.QueryRowContext(
-			ctx, "SELECT net_node_uuid FROM unit WHERE uuid = ?", unitUUID)
+			ctx, "SELECT net_node_uuid FROM unit WHERE uuid = $1", unitUUID)
 		if row.Err() != nil {
 			return row.Err()
 		}

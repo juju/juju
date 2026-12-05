@@ -425,7 +425,7 @@ func (s *recoveryMachineSuite) TestRecoverMachineReplaysArchivedDatabases(c *tc.
 			var bootstrapFlags int
 			err = ctrl.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 				return tx.QueryRowContext(ctx, `
-SELECT controller.uuid, controller_node.controller_id, (SELECT COUNT(*) FROM flag WHERE name = ?)
+SELECT controller.uuid, controller_node.controller_id, (SELECT COUNT(*) FROM flag WHERE name = $1)
 FROM controller, controller_node`, flags.BootstrapFlag).Scan(&controllerUUID, &machine, &bootstrapFlags)
 			})
 			c.Assert(err, tc.ErrorIsNil)
@@ -439,7 +439,7 @@ FROM controller, controller_node`, flags.BootstrapFlag).Scan(&controllerUUID, &m
 			} {
 				var modelName string
 				err := ctrl.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-					return tx.QueryRowContext(ctx, "SELECT name FROM model WHERE uuid = ?", uuid).Scan(&modelName)
+					return tx.QueryRowContext(ctx, "SELECT name FROM model WHERE uuid = $1", uuid).Scan(&modelName)
 				})
 				c.Assert(err, tc.ErrorIsNil)
 				c.Check(modelName, tc.Equals, name)

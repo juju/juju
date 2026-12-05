@@ -376,7 +376,7 @@ func (s *baseRelationSuite) fetchRelationUUIDByRelationID(c *tc.C, id uint64) st
 		err := tx.QueryRow(`
 SELECT r.uuid
 FROM   relation AS r
-WHERE  r.relation_id = ?
+WHERE  r.relation_id = $1
 `, id).Scan(&relationUUID)
 		if err != nil {
 			return err
@@ -397,7 +397,7 @@ func (s *baseRelationSuite) getRelationApplicationSettings(c *tc.C, relationEndp
 		rows, err := tx.QueryContext(ctx, `
 SELECT key, value
 FROM relation_application_setting 
-WHERE relation_endpoint_uuid = ?
+WHERE relation_endpoint_uuid = $1
 `, relationEndpointUUID)
 		if err != nil {
 			return errors.Capture(err)
@@ -425,7 +425,7 @@ func (s *baseRelationSuite) getRelationApplicationSettingsHash(c *tc.C, relation
 		err := tx.QueryRow(`
 SELECT sha256
 FROM   relation_application_settings_hash
-WHERE  relation_endpoint_uuid = ?
+WHERE  relation_endpoint_uuid = $1
 `, relationEndpointUUID).Scan(&hash)
 		if err != nil {
 			return err
@@ -450,8 +450,8 @@ func (s *baseRelationSuite) getRelationUnitInScope(
 SELECT ru.uuid
 FROM   relation_unit AS ru
 JOIN   relation_endpoint AS re ON ru.relation_endpoint_uuid = re.uuid
-WHERE  re.relation_uuid = ?
-AND    ru.unit_uuid = ?
+WHERE  re.relation_uuid = $1
+AND    ru.unit_uuid = $2
 `, relationUUID, unitUUID).Scan(&relationUnitUUID)
 		if err != nil {
 			return err
@@ -472,7 +472,7 @@ func (s *baseRelationSuite) getRelationUnitSettings(c *tc.C, relationUnitUUID co
 		rows, err := tx.QueryContext(ctx, `
 SELECT key, value
 FROM relation_unit_setting 
-WHERE relation_unit_uuid = ?
+WHERE relation_unit_uuid = $1
 `, relationUnitUUID)
 		if err != nil {
 			return errors.Capture(err)
@@ -500,7 +500,7 @@ func (s *baseRelationSuite) getRelationUnitSettingsHash(c *tc.C, relationUnitUUI
 		err := tx.QueryRow(`
 SELECT sha256
 FROM   relation_unit_settings_hash
-WHERE  relation_unit_uuid = ?
+WHERE  relation_unit_uuid = $1
 `, relationUnitUUID).Scan(&hash)
 		if err != nil {
 			return err

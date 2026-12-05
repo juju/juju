@@ -44,7 +44,7 @@ func getRevUUID(c *tc.C, db *sql.DB, uri *coresecrets.URI, rev int) string {
 	row := db.QueryRowContext(c.Context(), `
 SELECT uuid
 FROM secret_revision
-WHERE secret_id = ? AND revision = ?
+WHERE secret_id = $1 AND revision = $2
 `, uri.ID, rev)
 	err := row.Scan(&uuid)
 	c.Assert(err, tc.ErrorIsNil)
@@ -58,7 +58,7 @@ func (s *modelSecretsSuite) getObsolete(c *tc.C, uri *coresecrets.URI, rev int) 
 SELECT obsolete, pending_delete
 FROM secret_revision_obsolete sro
 INNER JOIN secret_revision sr ON sro.revision_uuid = sr.uuid
-WHERE sr.secret_id = ? AND sr.revision = ?`, uri.ID, rev)
+WHERE sr.secret_id = $1 AND sr.revision = $2`, uri.ID, rev)
 		err := row.Scan(&obsolete, &pendingDelete)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -75,7 +75,7 @@ func (s *modelSecretsSuite) setupRemoteApp(c *tc.C, appName string) string {
 		charmUUID := internaluuid.MustNewUUID().String()
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO charm (uuid, reference_name, architecture_id)
-VALUES (?, ?, 0);
+VALUES ($1, $2, 0);
 `, charmUUID, appName)
 		if err != nil {
 			return errors.Capture(err)
@@ -83,7 +83,7 @@ VALUES (?, ?, 0);
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO charm_metadata (charm_uuid, name)
-VALUES (?, ?);
+VALUES ($1, $2);
 		`, charmUUID, appName)
 		if err != nil {
 			return errors.Capture(err)
@@ -91,7 +91,7 @@ VALUES (?, ?);
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO application (uuid, charm_uuid, name, life_id, space_uuid)
-VALUES (?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5)
 `, appUUID, charmUUID, appName, life.Alive, network.AlphaSpaceId)
 		if err != nil {
 			return errors.Capture(err)
@@ -109,13 +109,13 @@ func (s *modelSecretsSuite) createSecret(c *tc.C, uri *coresecrets.URI, content 
 
 	now := time.Now().UTC()
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO secret (id) VALUES (?)`, uri.ID)
+		_, err := tx.ExecContext(ctx, `INSERT INTO secret (id) VALUES ($1)`, uri.ID)
 		if err != nil {
 			return err
 		}
 
 		_, err = tx.ExecContext(ctx,
-			`INSERT INTO secret_metadata (secret_id, version, rotate_policy_id, auto_prune, create_time, update_time) VALUES (?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO secret_metadata (secret_id, version, rotate_policy_id, auto_prune, create_time, update_time) VALUES ($1, $2, $3, $4, $5, $6)`,
 			uri.ID, 1, 0, false, now, now,
 		)
 		if err != nil {
@@ -123,7 +123,7 @@ func (s *modelSecretsSuite) createSecret(c *tc.C, uri *coresecrets.URI, content 
 		}
 		revisionUUID := internaluuid.MustNewUUID().String()
 		_, err = tx.ExecContext(ctx,
-			`INSERT INTO secret_revision (uuid, secret_id, revision, create_time, update_time) VALUES (?, ?, ?, ?, ?)`,
+			`INSERT INTO secret_revision (uuid, secret_id, revision, create_time, update_time) VALUES ($1, $2, $3, $4, $5)`,
 			revisionUUID, uri.ID, 1, now, now,
 		)
 		if err != nil {
@@ -131,7 +131,7 @@ func (s *modelSecretsSuite) createSecret(c *tc.C, uri *coresecrets.URI, content 
 		}
 		for k, v := range content {
 			_, err = tx.ExecContext(ctx,
-				`INSERT INTO secret_content (revision_uuid, name, content) VALUES (?, ?, ?)`,
+				`INSERT INTO secret_content (revision_uuid, name, content) VALUES ($1, $2, $3)`,
 				revisionUUID, k, v,
 			)
 			if err != nil {
@@ -144,7 +144,7 @@ func (s *modelSecretsSuite) createSecret(c *tc.C, uri *coresecrets.URI, content 
 		}
 
 		_, err = tx.ExecContext(ctx,
-			`INSERT INTO secret_value_ref (revision_uuid, backend_uuid, revision_id) VALUES (?, ?, ?)`,
+			`INSERT INTO secret_value_ref (revision_uuid, backend_uuid, revision_id) VALUES ($1, $2, $3)`,
 			revisionUUID, valueRef.BackendID, valueRef.RevisionID,
 		)
 		return err
@@ -161,7 +161,7 @@ func (s *modelSecretsSuite) addRevision(c *tc.C, uri *coresecrets.URI, content m
 		_, err := tx.ExecContext(ctx,
 			`
 INSERT INTO secret_revision (uuid, secret_id, revision, create_time, update_time) 
-VALUES (?, ?, (SELECT MAX(revision)+1 FROM secret_revision WHERE secret_id=?), ?, ?)`,
+VALUES ($1, $2, (SELECT MAX(revision)+1 FROM secret_revision WHERE secret_id=$3), $4, $5)`,
 			revisionUUID, uri.ID, uri.ID, now, now,
 		)
 		if err != nil {
@@ -169,7 +169,7 @@ VALUES (?, ?, (SELECT MAX(revision)+1 FROM secret_revision WHERE secret_id=?), ?
 		}
 		for k, v := range content {
 			_, err = tx.ExecContext(ctx,
-				`INSERT INTO secret_content (revision_uuid, name, content) VALUES (?, ?, ?)`,
+				`INSERT INTO secret_content (revision_uuid, name, content) VALUES ($1, $2, $3)`,
 				revisionUUID, k, v,
 			)
 			if err != nil {
@@ -329,23 +329,23 @@ func (s *modelSecretsSuite) setupRemoteAppAndRelation(c *tc.C, db database.TxnRu
 		offerModelUUID := tc.Must(c, internaluuid.NewUUID).String()
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO application_remote_offerer (uuid, life_id, application_uuid, offer_uuid, offer_url, offerer_model_uuid, macaroon)
-VALUES (?, 0, ?, ?, 'offerurl', ?, 'macaroon')`, remoteOffererUUUID, remoteAppUUID, offerUUID, offerModelUUID)
+VALUES ($1, 0, $2, $3, 'offerurl', $4, 'macaroon')`, remoteOffererUUUID, remoteAppUUID, offerUUID, offerModelUUID)
 		if err != nil {
 			return errors.Capture(err)
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO relation (uuid, life_id, relation_id, scope_id)
-VALUES (?, 0, 1, 0)`, relUUID); err != nil {
+VALUES ($1, 0, 1, 0)`, relUUID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, tc.Must(c, internaluuid.NewUUID).String(), relUUID, remoteEpUUID); err != nil {
+VALUES ($1, $2, $3)`, tc.Must(c, internaluuid.NewUUID).String(), relUUID, remoteEpUUID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, tc.Must(c, internaluuid.NewUUID).String(), relUUID, localEpUUID); err != nil {
+VALUES ($1, $2, $3)`, tc.Must(c, internaluuid.NewUUID).String(), relUUID, localEpUUID); err != nil {
 			return err
 		}
 		return nil
@@ -363,28 +363,28 @@ func (s *modelSecretsSuite) createApplicationForRole(c *tc.C, db database.TxnRun
 	err := db.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO charm (uuid, reference_name, architecture_id, revision)
-VALUES (?, ?, 0, 1)`, charmUUID, charmUUID); err != nil {
+VALUES ($1, $2, 0, 1)`, charmUUID, charmUUID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO charm_metadata (charm_uuid, name, subordinate, description)
-VALUES (?, ?, false, 'test app')`, charmUUID, appName); err != nil {
+VALUES ($1, $2, false, 'test app')`, charmUUID, appName); err != nil {
 			return err
 		}
 		charmRelationUUID := internaluuid.MustNewUUID().String()
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, interface, capacity, scope_id)
-VALUES (?, ?, 'db', ?, 'db', 0, 0)`, charmRelationUUID, charmUUID, roleID); err != nil {
+VALUES ($1, $2, 'db', $3, 'db', 0, 0)`, charmRelationUUID, charmUUID, roleID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid)
-VALUES (?, ?, 0, ?, ?)`, appUUID, appName, charmUUID, network.AlphaSpaceId); err != nil {
+VALUES ($1, $2, 0, $3, $4)`, appUUID, appName, charmUUID, network.AlphaSpaceId); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO application_endpoint (uuid, application_uuid, charm_relation_uuid, space_uuid)
-VALUES (?, ?, ?, ?)`, appEndpointUUID, appUUID, charmRelationUUID, network.AlphaSpaceId); err != nil {
+VALUES ($1, $2, $3, $4)`, appEndpointUUID, appUUID, charmRelationUUID, network.AlphaSpaceId); err != nil {
 			return err
 		}
 		return nil
@@ -397,13 +397,13 @@ func (s *modelSecretsSuite) createUnit(c *tc.C, db database.TxnRunner, unitName,
 	unitUUID := tc.Must(c, internaluuid.NewUUID).String()
 	err := db.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		netNodeUUID := tc.Must(c, internaluuid.NewUUID).String()
-		_, err := tx.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", netNodeUUID)
+		_, err := tx.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", netNodeUUID)
 		if err != nil {
 			return errors.Capture(err)
 		}
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO unit (uuid, life_id, name, net_node_uuid, application_uuid, charm_uuid)
-VALUES (?, 0, ?, ?, ?, ?)
+VALUES ($1, 0, $2, $3, $4, $5)
 `, unitUUID, unitName, netNodeUUID, appUUID, charmUUID)
 		if err != nil {
 			return errors.Capture(err)
@@ -435,13 +435,13 @@ func (s *modelSecretsSuite) TestSaveRemoteSecretConsumer(c *tc.C) {
 		)
 		err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			err := tx.QueryRowContext(ctx, `
-SELECT secret_id FROM secret_reference WHERE owner_application_uuid = ?
+SELECT secret_id FROM secret_reference WHERE owner_application_uuid = $1
 `, remoteAppUUID).Scan(&secretID)
 			if err != nil {
 				return err
 			}
 			err = tx.QueryRowContext(ctx, `
-SELECT label, current_revision FROM secret_unit_consumer WHERE secret_id = ?
+SELECT label, current_revision FROM secret_unit_consumer WHERE secret_id = $1
 `, secretID).Scan(&label, &currentRevision)
 			return err
 		})
@@ -473,7 +473,7 @@ func (s *modelSecretsSuite) TestUpdateRemoteSecretRevision(c *tc.C) {
 		var got int
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			row := tx.QueryRowContext(ctx, `
-			SELECT latest_revision FROM secret_reference WHERE secret_id = ?
+			SELECT latest_revision FROM secret_reference WHERE secret_id = $1
 		`, uri.ID)
 			if err := row.Scan(&got); err != nil {
 				return err
@@ -557,21 +557,21 @@ func (s *modelSecretsSuite) setupSecretAccess(c *tc.C, uri *coresecrets.URI, uni
 		modelUUID := tc.Must0(c, coremodel.NewUUID)
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO model (uuid, controller_uuid,  name, qualifier, type, cloud, cloud_type)
-			VALUES (?, ?, 'test', 'prod', 'iaas', 'test-model', 'ec2')
+			VALUES ($1, $2, 'test', 'prod', 'iaas', 'test-model', 'ec2')
 		`, modelUUID.String(), coretesting.ControllerTag.Id())
 		if err != nil {
 			return err
 		}
 
 		var unitUUID string
-		err = tx.QueryRowContext(ctx, `SELECT uuid FROM unit WHERE name = ?`, unitName).Scan(&unitUUID)
+		err = tx.QueryRowContext(ctx, `SELECT uuid FROM unit WHERE name = $1`, unitName).Scan(&unitUUID)
 		if err != nil {
 			return err
 		}
 
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO secret_permission(secret_id, role_id, subject_uuid, subject_type_id, scope_uuid, scope_type_id)
-			VALUES(?, ?, ?, ?, ?, ?)
+			VALUES($1, $2, $3, $4, $5, $6)
 		`, uri.ID, domainsecret.RoleView, unitUUID, domainsecret.SubjectUnit, relationUUID, domainsecret.ScopeRelation)
 		return err
 	})

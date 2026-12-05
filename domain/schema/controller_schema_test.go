@@ -492,7 +492,7 @@ func (s *controllerSchemaSuite) TestVModelStateMigratingForImportPhases(c *tc.C)
 
 	migrating := func() int {
 		var migrating int
-		row := s.DB().QueryRow("SELECT migrating FROM v_model_state WHERE uuid = ?", modelUUID)
+		row := s.DB().QueryRow("SELECT migrating FROM v_model_state WHERE uuid = $1", modelUUID)
 		c.Assert(row.Scan(&migrating), tc.ErrorIsNil)
 		return migrating
 	}

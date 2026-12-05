@@ -19,7 +19,7 @@ import (
 // (0=importing, 1=activating, 2=aborting) directly, for arranging test state.
 func (s *stateSuite) setImportPhase(c *tc.C, modelUUID string, phaseID int) {
 	_, err := s.DB().ExecContext(c.Context(),
-		"UPDATE model_migration_import SET phase_type_id = ? WHERE model_uuid = ?",
+		"UPDATE model_migration_import SET phase_type_id = $1 WHERE model_uuid = $2",
 		phaseID, modelUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
@@ -29,7 +29,7 @@ func (s *stateSuite) setImportPhase(c *tc.C, modelUUID string, phaseID int) {
 func (s *stateSuite) insertClaim(c *tc.C, modelUUID string) string {
 	claimUUID := uuid.MustNewUUID().String()
 	_, err := s.DB().ExecContext(c.Context(),
-		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES (?, ?, ?, '2026-01-02T03:04:05Z')",
+		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES ($1, $2, $3, '2026-01-02T03:04:05Z')",
 		claimUUID, modelUUID, uuid.MustNewUUID().String())
 	c.Assert(err, tc.ErrorIsNil)
 	return claimUUID
@@ -170,7 +170,7 @@ func (s *stateSuite) TestIsModelNotAlive(c *tc.C) {
 // setModelLife forces the model's life_id directly, for arranging test state.
 func (s *stateSuite) setModelLife(c *tc.C, modelUUID string, lifeID int) {
 	_, err := s.DB().ExecContext(c.Context(),
-		"UPDATE model SET life_id = ? WHERE uuid = ?", lifeID, modelUUID)
+		"UPDATE model SET life_id = $1 WHERE uuid = $2", lifeID, modelUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -236,7 +236,7 @@ func (s *stateSuite) TestStageAbortedModelDatabaseDeletion(c *tc.C) {
 	s.insertClaim(c, modelUUID)
 	s.setImportPhase(c, modelUUID, 2) // aborting
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO namespace_list (namespace) VALUES (?)", modelUUID)
+		"INSERT INTO namespace_list (namespace) VALUES ($1)", modelUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = st.StageAbortedModelDatabaseDeletion(c.Context(), modelUUID)
@@ -245,11 +245,11 @@ func (s *stateSuite) TestStageAbortedModelDatabaseDeletion(c *tc.C) {
 	// The namespace registration is gone and a deletion is staged.
 	var nsCount, delCount int
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM namespace_list WHERE namespace = ?", modelUUID).Scan(&nsCount)
+		"SELECT COUNT(*) FROM namespace_list WHERE namespace = $1", modelUUID).Scan(&nsCount)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(nsCount, tc.Equals, 0)
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_database_deletion WHERE namespace = ?", modelUUID).Scan(&delCount)
+		"SELECT COUNT(*) FROM model_database_deletion WHERE namespace = $1", modelUUID).Scan(&delCount)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(delCount, tc.Equals, 1)
 
@@ -257,7 +257,7 @@ func (s *stateSuite) TestStageAbortedModelDatabaseDeletion(c *tc.C) {
 	err = st.StageAbortedModelDatabaseDeletion(c.Context(), modelUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_database_deletion WHERE namespace = ?", modelUUID).Scan(&delCount)
+		"SELECT COUNT(*) FROM model_database_deletion WHERE namespace = $1", modelUUID).Scan(&delCount)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(delCount, tc.Equals, 1)
 }
@@ -286,7 +286,7 @@ func (s *stateSuite) TestFinalizeAbortedImportDeletionPending(c *tc.C) {
 	s.insertClaim(c, modelUUID)
 	s.setImportPhase(c, modelUUID, 2) // aborting
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO model_database_deletion (namespace, created_at) VALUES (?, DATETIME('now'))", modelUUID)
+		"INSERT INTO model_database_deletion (namespace, created_at) VALUES ($1, DATETIME('now'))", modelUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = st.FinalizeAbortedImport(c.Context(), modelUUID)
@@ -313,17 +313,17 @@ func (s *stateSuite) TestFinalizeAbortedImport(c *tc.C) {
 	// Companion rows that must be removed with the claim.
 	offerUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO model_migration_import_offer (migration_uuid, offer_uuid) VALUES (?, ?)",
+		"INSERT INTO model_migration_import_offer (migration_uuid, offer_uuid) VALUES ($1, $2)",
 		claimUUID, offerUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	extCtrlUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO external_controller (uuid, alias, ca_cert) VALUES (?, 'other-ctrl', 'CACERT')",
+		"INSERT INTO external_controller (uuid, alias, ca_cert) VALUES ($1, 'other-ctrl', 'CACERT')",
 		extCtrlUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
 		`INSERT INTO model_migration_import_external_controller_model
-		 (migration_uuid, offerer_model_uuid, controller_uuid) VALUES (?, ?, ?)`,
+		 (migration_uuid, offerer_model_uuid, controller_uuid) VALUES ($1, $2, $3)`,
 		claimUUID, uuid.MustNewUUID().String(), extCtrlUUID)
 	c.Assert(err, tc.ErrorIsNil)
 

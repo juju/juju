@@ -227,7 +227,7 @@ func (s *relationNetworkStateSuite) createTestRelationWithNamesAndLife(c *tc.C, 
 
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO relation (uuid, life_id, relation_id, scope_id)
-VALUES (?, ?, ?, ?)`, relUUID.String(), lifeID, s.relationCount, globalScopeID); err != nil {
+VALUES ($1, $2, $3, $4)`, relUUID.String(), lifeID, s.relationCount, globalScopeID); err != nil {
 			return err
 		}
 
@@ -249,12 +249,12 @@ WHERE  ae.application_uuid = ? AND cr.name = ?`
 		// Insert relation endpoints
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), relUUID.String(), ep1); err != nil {
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), relUUID.String(), ep1); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), relUUID.String(), ep2); err != nil {
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), relUUID.String(), ep2); err != nil {
 			return err
 		}
 		return nil
@@ -470,7 +470,7 @@ func (s *relationNetworkStateSuite) TestGetRelationNetworkIngressAfterMultipleAd
 func (s *relationNetworkStateSuite) readRelationNetworkIngress(c *tc.C, relationUUID string) []string {
 	rows, err := s.DB().QueryContext(c.Context(), `
 SELECT cidr FROM relation_network_ingress
-WHERE relation_uuid = ?
+WHERE relation_uuid = $1
 ORDER BY cidr`, relationUUID)
 	c.Assert(err, tc.IsNil)
 	defer func() { _ = rows.Close() }()
@@ -521,7 +521,7 @@ func (s *relationNetworkStateSuite) TestAddRelationNetworkEgressDuplicateCIDR(c 
 func (s *relationNetworkStateSuite) readRelationNetworkEgress(c *tc.C, relationUUID string) []string {
 	rows, err := s.DB().QueryContext(c.Context(), `
 SELECT cidr FROM relation_network_egress
-WHERE relation_uuid = ?
+WHERE relation_uuid = $1
 ORDER BY cidr`, relationUUID)
 	c.Assert(err, tc.IsNil)
 	defer func() { _ = rows.Close() }()

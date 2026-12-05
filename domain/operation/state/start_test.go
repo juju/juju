@@ -67,7 +67,7 @@ func (s *startSuite) TestAddExecOperationWithMachinesOnly(c *tc.C) {
 	// Verify machine tasks were created.
 	var machineTaskCount int
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRow("SELECT COUNT(*) FROM operation_machine_task WHERE machine_uuid = ?", machineUUID).Scan(&machineTaskCount)
+		return tx.QueryRow("SELECT COUNT(*) FROM operation_machine_task WHERE machine_uuid = $1", machineUUID).Scan(&machineTaskCount)
 	})
 	c.Assert(err, tc.IsNil)
 	c.Check(machineTaskCount, tc.Equals, 1)
@@ -102,7 +102,7 @@ func (s *startSuite) TestAddExecOperationWithUnitsOnly(c *tc.C) {
 	// Verify unit task was created.
 	var unitTaskCount int
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRow("SELECT COUNT(*) FROM operation_unit_task WHERE unit_uuid = ?", unitUUID).Scan(&unitTaskCount)
+		return tx.QueryRow("SELECT COUNT(*) FROM operation_unit_task WHERE unit_uuid = $1", unitUUID).Scan(&unitTaskCount)
 	})
 	c.Assert(err, tc.IsNil)
 	c.Check(unitTaskCount, tc.Equals, 1)
@@ -254,12 +254,12 @@ func (s *startSuite) TestAddExecOperationParametersStored(c *tc.C) {
 		timeoutValue int64
 	)
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRow("SELECT value FROM operation_parameter WHERE operation_uuid = ? AND key = 'command'",
+		err := tx.QueryRow("SELECT value FROM operation_parameter WHERE operation_uuid = $1 AND key = 'command'",
 			operationUUID.String()).Scan(&commandValue)
 		if err != nil {
 			return err
 		}
-		return tx.QueryRow("SELECT value FROM operation_parameter WHERE operation_uuid = ? AND key = 'timeout'",
+		return tx.QueryRow("SELECT value FROM operation_parameter WHERE operation_uuid = $1 AND key = 'timeout'",
 			operationUUID.String()).Scan(&timeoutValue)
 	})
 	c.Assert(err, tc.IsNil)
@@ -556,7 +556,7 @@ func (s *startSuite) TestAddActionOperationParametersStored(c *tc.C) {
 	// Verify all parameters were stored.
 	var paramCount int
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRow("SELECT COUNT(*) FROM operation_parameter WHERE operation_uuid = ?",
+		return tx.QueryRow("SELECT COUNT(*) FROM operation_parameter WHERE operation_uuid = $1",
 			operationUUID.String()).Scan(&paramCount)
 	})
 	c.Assert(err, tc.IsNil)
@@ -565,17 +565,17 @@ func (s *startSuite) TestAddActionOperationParametersStored(c *tc.C) {
 	// Verify specific parameter values.
 	var param1Value, param2Value, param3Value string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRow("SELECT value FROM operation_parameter WHERE operation_uuid = ? AND key = 'param1'",
+		err := tx.QueryRow("SELECT value FROM operation_parameter WHERE operation_uuid = $1 AND key = 'param1'",
 			operationUUID.String()).Scan(&param1Value)
 		if err != nil {
 			return err
 		}
-		err = tx.QueryRow("SELECT value FROM operation_parameter WHERE operation_uuid = ? AND key = 'param2'",
+		err = tx.QueryRow("SELECT value FROM operation_parameter WHERE operation_uuid = $1 AND key = 'param2'",
 			operationUUID.String()).Scan(&param2Value)
 		if err != nil {
 			return err
 		}
-		return tx.QueryRow("SELECT value FROM operation_parameter WHERE operation_uuid = ? AND key = 'param3'",
+		return tx.QueryRow("SELECT value FROM operation_parameter WHERE operation_uuid = $1 AND key = 'param3'",
 			operationUUID.String()).Scan(&param3Value)
 	})
 	c.Assert(err, tc.IsNil)
@@ -672,7 +672,7 @@ func (s *startSuite) TestOperationSummaryGeneration(c *tc.C) {
 	// Verify operation summary was generated correctly.
 	var summary string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRow("SELECT summary FROM operation WHERE operation_id = ?",
+		return tx.QueryRow("SELECT summary FROM operation WHERE operation_id = $1",
 			operationId).Scan(&summary)
 	})
 	c.Assert(err, tc.IsNil)
@@ -697,7 +697,7 @@ func (s *startSuite) TestOperationSummaryGeneration(c *tc.C) {
 
 	var actionSummary string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRow("SELECT summary FROM operation WHERE operation_id = ?",
+		return tx.QueryRow("SELECT summary FROM operation WHERE operation_id = $1",
 			actionOperationId).Scan(&actionSummary)
 	})
 	c.Assert(err, tc.IsNil)
@@ -730,7 +730,7 @@ func (s *startSuite) TestTaskStatusAndLinksCreated(c *tc.C) {
 			SELECT COUNT(*) FROM operation_task_status ots
 			JOIN operation_task ot ON ots.task_uuid = ot.uuid
 			JOIN operation_machine_task omt ON ot.uuid = omt.task_uuid
-			WHERE omt.machine_uuid = ?`, machineUUID).Scan(&machineTaskStatusCount)
+			WHERE omt.machine_uuid = $1`, machineUUID).Scan(&machineTaskStatusCount)
 		if err != nil {
 			return err
 		}
@@ -739,7 +739,7 @@ func (s *startSuite) TestTaskStatusAndLinksCreated(c *tc.C) {
 			SELECT COUNT(*) FROM operation_task_status ots
 			JOIN operation_task ot ON ots.task_uuid = ot.uuid
 			JOIN operation_unit_task out ON ot.uuid = out.task_uuid
-			WHERE out.unit_uuid = ?`, unitUUID).Scan(&unitTaskStatusCount)
+			WHERE out.unit_uuid = $1`, unitUUID).Scan(&unitTaskStatusCount)
 	})
 	c.Assert(err, tc.IsNil)
 	c.Check(machineTaskStatusCount, tc.Equals, 1)
@@ -748,11 +748,11 @@ func (s *startSuite) TestTaskStatusAndLinksCreated(c *tc.C) {
 	// Verify links were created.
 	var machineLinks, unitLinks int
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRow("SELECT COUNT(*) FROM operation_machine_task WHERE machine_uuid = ?", machineUUID).Scan(&machineLinks)
+		err := tx.QueryRow("SELECT COUNT(*) FROM operation_machine_task WHERE machine_uuid = $1", machineUUID).Scan(&machineLinks)
 		if err != nil {
 			return err
 		}
-		return tx.QueryRow("SELECT COUNT(*) FROM operation_unit_task WHERE unit_uuid = ?", unitUUID).Scan(&unitLinks)
+		return tx.QueryRow("SELECT COUNT(*) FROM operation_unit_task WHERE unit_uuid = $1", unitUUID).Scan(&unitLinks)
 	})
 	c.Assert(err, tc.IsNil)
 	c.Check(machineLinks, tc.Equals, 1)

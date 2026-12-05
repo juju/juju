@@ -56,7 +56,7 @@ func (s *watcherSuite) SetUpTest(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-VALUES (?, ?, 'test', 'prod', 'iaas', 'fluffy', 'ec2')
+VALUES ($1, $2, 'test', 'prod', 'iaas', 'fluffy', 'ec2')
 		`, s.ModelUUID(), coretesting.ControllerTag.Id())
 		return err
 	})
@@ -657,12 +657,12 @@ func (s *watcherSuite) TestWatchConsumedSecretsChanges(c *tc.C) {
 
 func (s *watcherSuite) updateRemoteSecretRevisionInConsumingModel(c *tc.C, uri *coresecrets.URI, latestRevision int, appUUID string) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO secret (id) VALUES (?) ON CONFLICT(id) DO NOTHING`, uri.ID)
+		_, err := tx.ExecContext(ctx, `INSERT INTO secret (id) VALUES ($1) ON CONFLICT(id) DO NOTHING`, uri.ID)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
-INSERT INTO secret_reference (secret_id, latest_revision, owner_application_uuid, updated_at) VALUES (?, ?, ?, ?)
+INSERT INTO secret_reference (secret_id, latest_revision, owner_application_uuid, updated_at) VALUES ($1, $2, $3, $4)
 ON CONFLICT(secret_id) DO UPDATE SET
     latest_revision=excluded.latest_revision
 `,
@@ -676,7 +676,7 @@ func (s *watcherSuite) TestWatchConsumedRemoteSecretsChanges(c *tc.C) {
 	appUUID := s.setupUnits(c, "mediawiki")
 	var unitUUID string
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name = ?", "mediawiki/0").Scan(&unitUUID)
+		return tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name = $1", "mediawiki/0").Scan(&unitUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -685,12 +685,12 @@ func (s *watcherSuite) TestWatchConsumedRemoteSecretsChanges(c *tc.C) {
 
 	saveConsumer := func(uri *coresecrets.URI, revision int, consumerUUID string) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, `INSERT INTO secret (id) VALUES (?) ON CONFLICT(id) DO NOTHING`, uri.ID)
+			_, err := tx.ExecContext(ctx, `INSERT INTO secret (id) VALUES ($1) ON CONFLICT(id) DO NOTHING`, uri.ID)
 			if err != nil {
 				return err
 			}
 			_, err = tx.ExecContext(ctx, `
-INSERT INTO secret_reference (secret_id, latest_revision, owner_application_uuid, updated_at) VALUES (?, ?, ?, ?)
+INSERT INTO secret_reference (secret_id, latest_revision, owner_application_uuid, updated_at) VALUES ($1, $2, $3, $4)
 ON CONFLICT(secret_id) DO UPDATE SET
     latest_revision=excluded.latest_revision
 `, uri.ID, revision, appUUID, time.Now().UTC())
@@ -699,7 +699,7 @@ ON CONFLICT(secret_id) DO UPDATE SET
 			}
 			_, err = tx.ExecContext(ctx, `
 INSERT INTO secret_unit_consumer(secret_id, unit_uuid, source_model_uuid, current_revision)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 ON CONFLICT(secret_id, unit_uuid) DO UPDATE SET
     label=excluded.label,
     current_revision=excluded.current_revision`,
@@ -1088,7 +1088,7 @@ func createNewRevision(c *tc.C, st *state.State, uri *coresecrets.URI) {
 // secret metadata (with minimal dependent rows) so deleted-secret events fire.
 func (s *watcherSuite) deleteSecretForWatcher(c *tc.C, uri *coresecrets.URI, revisions []int) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT uuid, revision FROM secret_revision WHERE secret_id = ?", uri.ID)
+		rows, err := tx.QueryContext(ctx, "SELECT uuid, revision FROM secret_revision WHERE secret_id = $1", uri.ID)
 		if err != nil {
 			return err
 		}

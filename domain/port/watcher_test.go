@@ -83,7 +83,7 @@ func (s *watcherSuite) SetUpTest(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-VALUES (?, ?, 'test', 'prod', 'iaas', 'test-model', 'ec2')
+VALUES ($1, $2, 'test', 'prod', 'iaas', 'test-model', 'ec2')
 		`, modelUUID.String(), coretesting.ControllerTag.Id())
 		return err
 	})
@@ -167,7 +167,7 @@ func (s *watcherSuite) createUnit(c *tc.C, netNodeUUID, appName string) coreunit
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		err := tx.QueryRowContext(
 			ctx,
-			"SELECT uuid, name FROM machine WHERE net_node_uuid = ?",
+			"SELECT uuid, name FROM machine WHERE net_node_uuid = $1",
 			netNodeUUID,
 		).Scan(&machineUUID, &machineName)
 		return err
@@ -196,7 +196,7 @@ func (s *watcherSuite) createUnit(c *tc.C, netNodeUUID, appName string) coreunit
 func (s *watcherSuite) createNetNode(c *tc.C) string {
 	netNodeUUID := tc.Must0(c, coreunit.NewUUID).String()
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO net_node (uuid) VALUES (?)`, netNodeUUID)
+		_, err := tx.ExecContext(ctx, `INSERT INTO net_node (uuid) VALUES ($1)`, netNodeUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -214,7 +214,7 @@ func (s *watcherSuite) createUnitWithoutMachine(c *tc.C, netNodeUUID, appName, a
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		// Get the charm UUID from the application name.
 		var charmUUID string
-		err := tx.QueryRowContext(ctx, `SELECT charm_uuid FROM application WHERE uuid = ?`, appUUID).Scan(&charmUUID)
+		err := tx.QueryRowContext(ctx, `SELECT charm_uuid FROM application WHERE uuid = $1`, appUUID).Scan(&charmUUID)
 		if err != nil {
 			return err
 		}
@@ -222,7 +222,7 @@ func (s *watcherSuite) createUnitWithoutMachine(c *tc.C, netNodeUUID, appName, a
 		// Insert the unit without an associated machine.
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO unit (uuid, name, application_uuid, net_node_uuid, life_id, charm_uuid)
-VALUES (?, ?, ?, ?, 0, ?)
+VALUES ($1, $2, $3, $4, 0, $5)
 		`, unitUUID, unitName, appUUID, netNodeUUID, charmUUID)
 		return err
 	})
@@ -418,7 +418,7 @@ func (s *watcherSuite) TestWatchOpenedPortsForApplication(c *tc.C) {
 func (s *watcherSuite) assertClosePort(c *tc.C, unitUUID string, from, to int) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx,
-			"DELETE FROM port_range WHERE unit_uuid = ? AND from_port = ? AND to_port = ?",
+			"DELETE FROM port_range WHERE unit_uuid = $1 AND from_port = $2 AND to_port = $3",
 			unitUUID, from, to,
 		); err != nil {
 			return errors.Capture(err)

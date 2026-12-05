@@ -62,19 +62,19 @@ func (s *relationWithRemoteConsumer) TestEnsureRelationWithRemoteConsumerNotAliv
 	c.Assert(err, tc.ErrorIsNil)
 
 	var lifeID int
-	row := s.DB().QueryRowContext(c.Context(), "SELECT life_id FROM relation where uuid = ?", relUUID.String())
+	row := s.DB().QueryRowContext(c.Context(), "SELECT life_id FROM relation where uuid = $1", relUUID.String())
 	err = row.Scan(&lifeID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(lifeID, tc.Equals, int(life.Dying))
 
 	// The synth app should still be alive
-	row = s.DB().QueryRowContext(c.Context(), "SELECT life_id FROM application where uuid = ?", synthAppUUID.String())
+	row = s.DB().QueryRowContext(c.Context(), "SELECT life_id FROM application where uuid = $1", synthAppUUID.String())
 	err = row.Scan(&lifeID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(lifeID, tc.Equals, int(life.Alive))
 
 	// But the synth units should all be dead
-	rows, err := s.DB().QueryContext(c.Context(), "SELECT life_id FROM unit where application_uuid = ?", synthAppUUID.String())
+	rows, err := s.DB().QueryContext(c.Context(), "SELECT life_id FROM unit where application_uuid = $1", synthAppUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
@@ -95,7 +95,7 @@ func (s *relationWithRemoteConsumer) TestEnsureRelationWithRemoteConsumerNotAliv
 SELECT DISTINCT u.application_uuid
 FROM            relation_unit AS ru
 JOIN            unit AS u ON ru.unit_uuid = u.uuid
-WHERE           ru.uuid IN (?, ?, ?)
+WHERE           ru.uuid IN ($1, $2, $3)
 `, synthRelUnitUUIDs[0], synthRelUnitUUIDs[1], synthRelUnitUUIDs[2]).Scan(&gotAppUUID)
 		return err
 	})
@@ -113,7 +113,7 @@ func (s *relationWithRemoteConsumer) TestEnsureRelationWithRemoteConsumerNotAliv
 SELECT ru.uuid
 FROM   relation_unit AS ru
 JOIN   unit AS u ON ru.unit_uuid = u.uuid
-WHERE  u.application_uuid = ?
+WHERE  u.application_uuid = $1
 LIMIT  1`, synthAppUUID.String()).Scan(&departedRelationUnitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -131,8 +131,8 @@ LIMIT  1`, synthAppUUID.String()).Scan(&departedRelationUnitUUID)
 	err = s.DB().QueryRowContext(c.Context(), `
 SELECT COUNT(*)
 FROM   unit
-WHERE  application_uuid = ?
-AND    life_id = ?`, synthAppUUID.String(), int(life.Dead)).Scan(&remainingSyntheticUnits)
+WHERE  application_uuid = $1
+AND    life_id = $2`, synthAppUUID.String(), int(life.Dead)).Scan(&remainingSyntheticUnits)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(remainingSyntheticUnits, tc.Equals, 2)
 }
@@ -159,7 +159,7 @@ func (s *relationWithRemoteConsumer) TestRelationWithRemoteConsumerScheduleRemov
 	row := s.DB().QueryRowContext(c.Context(), `
 SELECT t.name, r.entity_uuid, r.force, r.scheduled_for
 FROM   removal r JOIN removal_type t ON r.removal_type_id = t.id
-where  r.uuid = ?`, "removal-uuid",
+where  r.uuid = $1`, "removal-uuid",
 	)
 
 	var (
@@ -189,7 +189,7 @@ func (s *relationWithRemoteConsumer) TestRelationWithRemoteConsumerScheduleRemov
 	row := s.DB().QueryRowContext(c.Context(), `
 SELECT t.name, r.entity_uuid, r.force, r.scheduled_for
 FROM   removal r JOIN removal_type t ON r.removal_type_id = t.id
-where  r.uuid = ?`, "removal-uuid",
+where  r.uuid = $1`, "removal-uuid",
 	)
 
 	var (
@@ -237,7 +237,7 @@ func (s *relationWithRemoteConsumer) TestDeleteRelationWithRemoteConsumerUnits(c
 	c.Assert(err, tc.ErrorIsNil)
 
 	// The synth app should be deleted.
-	row := s.DB().QueryRow("SELECT COUNT(*) FROM application WHERE uuid = ?", synthAppUUID.String())
+	row := s.DB().QueryRow("SELECT COUNT(*) FROM application WHERE uuid = $1", synthAppUUID.String())
 	var count int
 	err = row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)

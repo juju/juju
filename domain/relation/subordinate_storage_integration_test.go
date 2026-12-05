@@ -382,7 +382,7 @@ func (s *subordinateStorageIntegrationSuite) getUnitNetNode(c *tc.C, unitUUID st
 	var netNodeUUID string
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(
-			ctx, "SELECT net_node_uuid FROM unit WHERE uuid = ?", unitUUID,
+			ctx, "SELECT net_node_uuid FROM unit WHERE uuid = $1", unitUUID,
 		).Scan(&netNodeUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -394,7 +394,7 @@ func (s *subordinateStorageIntegrationSuite) getUnitUUIDByName(c *tc.C, name str
 	var unitUUID string
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(
-			ctx, "SELECT uuid FROM unit WHERE name = ?", name,
+			ctx, "SELECT uuid FROM unit WHERE name = $1", name,
 		).Scan(&unitUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -420,8 +420,8 @@ func (s *subordinateStorageIntegrationSuite) checkStorageInstanceCount(c *tc.C, 
 SELECT count(*)
 FROM   storage_instance AS si
 JOIN   storage_unit_owner AS suo ON suo.storage_instance_uuid = si.uuid
-WHERE  suo.unit_uuid = ?
-AND    si.storage_name = ?
+WHERE  suo.unit_uuid = $1
+AND    si.storage_name = $2
 `, unitUUID, storageName)
 	var count int
 	err := row.Scan(&count)

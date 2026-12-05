@@ -90,7 +90,7 @@ func (s *watcherSuite) TestWatchRelationUnitApplicationLifeSuspendedStatusPrinci
 	// Act 0: change the relation life.
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "UPDATE relation SET life_id = 1 WHERE uuid=?", relationUUID); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE relation SET life_id = 1 WHERE uuid=$1", relationUUID); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -107,7 +107,7 @@ func (s *watcherSuite) TestWatchRelationUnitApplicationLifeSuspendedStatusPrinci
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx,
-				"UPDATE relation SET suspended = FALSE WHERE uuid=?", relationUUID,
+				"UPDATE relation SET suspended = FALSE WHERE uuid=$1", relationUUID,
 			); err != nil {
 				return errors.Capture(err)
 			}
@@ -124,7 +124,7 @@ func (s *watcherSuite) TestWatchRelationUnitApplicationLifeSuspendedStatusPrinci
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx,
-				"UPDATE relation SET suspended = TRUE WHERE uuid=?", relationUUID,
+				"UPDATE relation SET suspended = TRUE WHERE uuid=$1", relationUUID,
 			); err != nil {
 				return errors.Capture(err)
 			}
@@ -150,11 +150,11 @@ func (s *watcherSuite) TestWatchRelationUnitApplicationLifeSuspendedStatusPrinci
 	// changes on both tables watched.
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "UPDATE relation SET life_id = 2 WHERE uuid=?", relationUUID); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE relation SET life_id = 2 WHERE uuid=$1", relationUUID); err != nil {
 				return errors.Capture(err)
 			}
 			if _, err := tx.ExecContext(
-				ctx, "UPDATE relation SET suspended = FALSE WHERE uuid=?", relationUUID,
+				ctx, "UPDATE relation SET suspended = FALSE WHERE uuid=$1", relationUUID,
 			); err != nil {
 				return errors.Capture(err)
 			}
@@ -197,7 +197,7 @@ func (s *watcherSuite) TestWatchRelationUnitApplicationLifeSuspendedStatusSubord
 	// Act 0: change the relation life.
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "UPDATE relation SET life_id = 1 WHERE uuid=?", relationUUID); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE relation SET life_id = 1 WHERE uuid=$1", relationUUID); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -214,7 +214,7 @@ func (s *watcherSuite) TestWatchRelationUnitApplicationLifeSuspendedStatusSubord
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx,
-				"UPDATE relation SET suspended = FALSE WHERE uuid=?", relationUUID,
+				"UPDATE relation SET suspended = FALSE WHERE uuid=$1", relationUUID,
 			); err != nil {
 				return errors.Capture(err)
 			}
@@ -231,7 +231,7 @@ func (s *watcherSuite) TestWatchRelationUnitApplicationLifeSuspendedStatusSubord
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx,
-				"UPDATE relation SET suspended = TRUE WHERE uuid=?", relationUUID,
+				"UPDATE relation SET suspended = TRUE WHERE uuid=$1", relationUUID,
 			); err != nil {
 				return errors.Capture(err)
 			}
@@ -258,16 +258,16 @@ func (s *watcherSuite) TestWatchRelationUnitApplicationLifeSuspendedStatusSubord
 	// only the first relation should trigger an event.
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "UPDATE relation SET life_id = 2 WHERE uuid=?", relationUUID); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE relation SET life_id = 2 WHERE uuid=$1", relationUUID); err != nil {
 				return errors.Capture(err)
 			}
 			if _, err := tx.ExecContext(
-				ctx, "UPDATE relation SET suspended = FALSE WHERE uuid=?", relationUUID,
+				ctx, "UPDATE relation SET suspended = FALSE WHERE uuid=$1", relationUUID,
 			); err != nil {
 				return errors.Capture(err)
 			}
 			if _, err := tx.ExecContext(ctx,
-				"UPDATE relation SET life_id = 2 WHERE uuid=?", relationTwoUUID,
+				"UPDATE relation SET life_id = 2 WHERE uuid=$1", relationTwoUUID,
 			); err != nil {
 				return errors.Capture(err)
 			}
@@ -342,19 +342,19 @@ func (s *watcherSuite) TestWatchRelationUnitApplicationLifeSuspendedStatusSubord
 		newRelEndpointThirdUUID := relationtesting.GenEndpointUUID(c)
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES (?,0,?,0)`,
+				`INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES ($1,0,$2,0)`,
 				newRelUUID, s.relationCount,
 			); err != nil {
 				return errors.Capture(err)
 			}
 			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES (?,?,?)`,
+				`INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES ($1,$2,$3)`,
 				newRelEndpointSubUUID, newRelUUID, s.appEndpointUUID.String(),
 			); err != nil {
 				return errors.Capture(err)
 			}
 			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES (?,?,?)`,
+				`INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES ($1,$2,$3)`,
 				newRelEndpointThirdUUID, newRelUUID, appEndpointThirdUUID.String(),
 			); err != nil {
 				return errors.Capture(err)
@@ -394,7 +394,7 @@ func (s *watcherSuite) TestWatchRelationsLifeSuspendedStatusForApplication(c *tc
 	// Act 0: change the relation life.
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "UPDATE relation SET life_id = 1 WHERE uuid=?", relationUUID); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE relation SET life_id = 1 WHERE uuid=$1", relationUUID); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -411,7 +411,7 @@ func (s *watcherSuite) TestWatchRelationsLifeSuspendedStatusForApplication(c *tc
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx,
-				"UPDATE relation SET suspended = FALSE WHERE uuid=?", relationUUID,
+				"UPDATE relation SET suspended = FALSE WHERE uuid=$1", relationUUID,
 			); err != nil {
 				return errors.Capture(err)
 			}
@@ -428,7 +428,7 @@ func (s *watcherSuite) TestWatchRelationsLifeSuspendedStatusForApplication(c *tc
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx,
-				"UPDATE relation SET suspended = TRUE WHERE uuid=?", relationUUID,
+				"UPDATE relation SET suspended = TRUE WHERE uuid=$1", relationUUID,
 			); err != nil {
 				return errors.Capture(err)
 			}
@@ -454,11 +454,11 @@ func (s *watcherSuite) TestWatchRelationsLifeSuspendedStatusForApplication(c *tc
 	// changes on both tables watched.
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "UPDATE relation SET life_id = 2 WHERE uuid=?", relationUUID); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE relation SET life_id = 2 WHERE uuid=$1", relationUUID); err != nil {
 				return errors.Capture(err)
 			}
 			if _, err := tx.ExecContext(
-				ctx, "UPDATE relation SET suspended = FALSE WHERE uuid=?", relationUUID,
+				ctx, "UPDATE relation SET suspended = FALSE WHERE uuid=$1", relationUUID,
 			); err != nil {
 				return errors.Capture(err)
 			}
@@ -494,7 +494,7 @@ func (s *watcherSuite) TestWatchRelationLifeSuspendedStatus(c *tc.C) {
 	// Act 0: change the relation life.
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "UPDATE relation SET life_id = 1 WHERE uuid=?", relationUUID); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE relation SET life_id = 1 WHERE uuid=$1", relationUUID); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -508,7 +508,7 @@ func (s *watcherSuite) TestWatchRelationLifeSuspendedStatus(c *tc.C) {
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx,
-				"UPDATE relation SET suspended = TRUE WHERE uuid=?", relationUUID,
+				"UPDATE relation SET suspended = TRUE WHERE uuid=$1", relationUUID,
 			); err != nil {
 				return errors.Capture(err)
 			}
@@ -1456,11 +1456,11 @@ func (s *watcherSuite) TestWatchRelatedUnitsContainerScopedSubordinateView(c *tc
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx,
-				"DELETE FROM relation_unit_settings_hash WHERE relation_unit_uuid = ?",
+				"DELETE FROM relation_unit_settings_hash WHERE relation_unit_uuid = $1",
 				principal1RelUnitUUID); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM relation_unit WHERE uuid = ?",
+			if _, err := tx.ExecContext(ctx, "DELETE FROM relation_unit WHERE uuid = $1",
 				principal1RelUnitUUID); err != nil {
 				return errors.Capture(err)
 			}
@@ -1478,11 +1478,11 @@ func (s *watcherSuite) TestWatchRelatedUnitsContainerScopedSubordinateView(c *tc
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx,
-				"DELETE FROM relation_unit_settings_hash WHERE relation_unit_uuid = ?",
+				"DELETE FROM relation_unit_settings_hash WHERE relation_unit_uuid = $1",
 				principal0RelUnitUUID); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM relation_unit WHERE uuid = ?",
+			if _, err := tx.ExecContext(ctx, "DELETE FROM relation_unit WHERE uuid = $1",
 				principal0RelUnitUUID); err != nil {
 				return errors.Capture(err)
 			}

@@ -279,7 +279,7 @@ func (s *commitHookBaseSuite) getRelationUnitSettings(c *tc.C, relationUnitUUID 
 		rows, err := tx.QueryContext(ctx, `
 SELECT key, value
 FROM relation_unit_setting
-WHERE relation_unit_uuid = ?
+WHERE relation_unit_uuid = $1
 `, relationUnitUUID)
 		if err != nil {
 			return errors.Capture(err)
@@ -310,7 +310,7 @@ func (s *commitHookBaseSuite) getRelationApplicationSettings(c *tc.C, relationEn
 		rows, err := tx.QueryContext(ctx, `
 SELECT key, value
 FROM relation_application_setting 
-WHERE relation_endpoint_uuid = ?
+WHERE relation_endpoint_uuid = $1
 `, relationEndpointUUID)
 		if err != nil {
 			return errors.Capture(err)

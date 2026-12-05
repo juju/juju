@@ -295,7 +295,7 @@ func (w *dbReplWorker) execSwitch(ctx context.Context, args []string) {
 
 	var uuid string
 	if err := w.controllerDB.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		row := tx.QueryRowContext(ctx, "SELECT uuid FROM model WHERE name=?", name)
+		row := tx.QueryRowContext(ctx, "SELECT uuid FROM model WHERE name=$1", name)
 		if err := row.Scan(&uuid); err != nil {
 			return err
 		}
@@ -470,7 +470,7 @@ SELECT t.name AS child_table,
 	fk.id AS fk_id, 
 	fk.seq AS fk_seq 
 FROM tbls t, pragma_foreign_key_list(t.name) AS fk 
-WHERE fk."table" = ? AND fk."to" = ?
+WHERE fk."table" = $1 AND fk."to" = $2
 ORDER BY child_table, fk_id, fk_seq;
 `
 		rows, err := tx.QueryContext(ctx, fkListQuery, tableName, columnName)
@@ -580,7 +580,7 @@ func (w *dbReplWorker) execShowDDL(ctx context.Context, args []string) {
 	name := args[0]
 	var ddl string
 	if err := w.currentDB.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		row := tx.QueryRowContext(ctx, "SELECT sql FROM sqlite_master WHERE name=?", name)
+		row := tx.QueryRowContext(ctx, "SELECT sql FROM sqlite_master WHERE name=$1", name)
 		if err := row.Scan(&ddl); err != nil {
 			return err
 		}

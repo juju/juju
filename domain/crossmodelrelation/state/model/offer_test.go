@@ -153,7 +153,7 @@ func (s *modelOfferSuite) TestCreateOfferNoDescriptionFallsBackToCharmMetadata(c
 	c.Assert(err, tc.ErrorIsNil)
 	var description sql.NullString
 	err = s.DB().QueryRowContext(c.Context(),
-		`SELECT description FROM offer WHERE uuid = ?`, args.UUID.String()).Scan(&description)
+		`SELECT description FROM offer WHERE uuid = $1`, args.UUID.String()).Scan(&description)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(description.Valid, tc.IsFalse)
 
@@ -188,7 +188,7 @@ func (s *modelOfferSuite) TestCreateOfferDyingAplication(c *tc.C) {
 	s.addApplicationEndpoint(c, appUUID, relationUUID2)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = 1 WHERE uuid = ?", appUUID)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = 1 WHERE uuid = $1", appUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -232,7 +232,7 @@ func (s *modelOfferSuite) TestCreateOfferDeadAplication(c *tc.C) {
 	s.addApplicationEndpoint(c, appUUID, relationUUID2)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = 2 WHERE uuid = ?", appUUID)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = 2 WHERE uuid = $1", appUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1293,7 +1293,7 @@ func (s *modelOfferSuite) TestValidateApplicationAndEndpointsForOfferDeadApplica
 	s.addApplicationEndpoint(c, appUUID, relationUUID)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = 2 WHERE uuid = ?", appUUID)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = 2 WHERE uuid = $1", appUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1324,7 +1324,7 @@ func (s *modelOfferSuite) TestValidateApplicationAndEndpointsForOfferDyingApplic
 	s.addApplicationEndpoint(c, appUUID, relationUUID)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = 1 WHERE uuid = ?", appUUID)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = 1 WHERE uuid = $1", appUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1473,7 +1473,7 @@ func (s *modelOfferSuite) readRelationSuspension(c *tc.C, relUUID string) (bool,
 		return tx.QueryRowContext(ctx, `
 SELECT suspended, suspended_reason
 FROM   relation
-WHERE  uuid = ?
+WHERE  uuid = $1
 `, relUUID).Scan(&suspended, &reason)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1496,7 +1496,7 @@ func (s *modelOfferSuite) assertRelationSuspendStatus(c *tc.C, relUUID, message 
 		return tx.QueryRowContext(ctx, `
 SELECT relation_status_type_id, message, updated_at
 FROM   relation_status
-WHERE  relation_uuid = ?
+WHERE  relation_uuid = $1
 `, relUUID).Scan(&statusID, &gotMsg, &updated)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1516,7 +1516,7 @@ func (s *modelOfferSuite) assertNoRelationStatus(c *tc.C, relUUID string) {
 		return tx.QueryRowContext(ctx, `
 SELECT COUNT(*)
 FROM   relation_status
-WHERE  relation_uuid = ?
+WHERE  relation_uuid = $1
 `, relUUID).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)

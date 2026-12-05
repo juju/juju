@@ -139,7 +139,7 @@ func (s *stateSuite) SetUpTest(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT uuid FROM cloud_credential WHERE owner_uuid = ? AND name = ? AND cloud_uuid = ?", s.userUUID, "foobar", s.cloudUUID).
+			"SELECT uuid FROM cloud_credential WHERE owner_uuid = $1 AND name = $2 AND cloud_uuid = $3", s.userUUID, "foobar", s.cloudUUID).
 			Scan(&s.credentialUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -171,14 +171,14 @@ func (s *stateSuite) TestDeleteModelImportingStatusSuccess(c *tc.C) {
 	migratingUUID := uuid.MustNewUUID().String()
 	sourceMigrationUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES (?, ?, ?, '2026-01-02T03:04:05Z')",
+		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES ($1, $2, $3, '2026-01-02T03:04:05Z')",
 		migratingUUID, s.modelUUID, sourceMigrationUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Verify the entry exists.
 	var count int
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = $1",
 		s.modelUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 1)
@@ -189,7 +189,7 @@ func (s *stateSuite) TestDeleteModelImportingStatusSuccess(c *tc.C) {
 
 	// Verify the entry has been deleted.
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = $1",
 		s.modelUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
@@ -207,14 +207,14 @@ func (s *stateSuite) TestDeleteModelImportingStatusWithCompanions(c *tc.C) {
 	migratingUUID := uuid.MustNewUUID().String()
 	sourceMigrationUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES (?, ?, ?, '2026-01-02T03:04:05Z')",
+		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES ($1, $2, $3, '2026-01-02T03:04:05Z')",
 		migratingUUID, s.modelUUID, sourceMigrationUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Companion: an offer permission recorded during the import.
 	offerUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO model_migration_import_offer (migration_uuid, offer_uuid) VALUES (?, ?)",
+		"INSERT INTO model_migration_import_offer (migration_uuid, offer_uuid) VALUES ($1, $2)",
 		migratingUUID, offerUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -223,12 +223,12 @@ func (s *stateSuite) TestDeleteModelImportingStatusWithCompanions(c *tc.C) {
 	extCtrlUUID := uuid.MustNewUUID().String()
 	consumedModelUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO external_controller (uuid, alias, ca_cert) VALUES (?, 'other-ctrl', 'CACERT')",
+		"INSERT INTO external_controller (uuid, alias, ca_cert) VALUES ($1, 'other-ctrl', 'CACERT')",
 		extCtrlUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
 		`INSERT INTO model_migration_import_external_controller_model
-		 (migration_uuid, offerer_model_uuid, controller_uuid) VALUES (?, ?, ?)`,
+		 (migration_uuid, offerer_model_uuid, controller_uuid) VALUES ($1, $2, $3)`,
 		migratingUUID, consumedModelUUID, extCtrlUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -260,7 +260,7 @@ func (s *stateSuite) TestGetKnownSecretBackends(c *tc.C) {
 
 	// backend_type_id 2 is 'vault' from the seeded secret_backend_type rows.
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO secret_backend (uuid, name, backend_type_id) VALUES (?, 'b1', 2), (?, 'b2', 2)",
+		"INSERT INTO secret_backend (uuid, name, backend_type_id) VALUES ($1, 'b1', 2), ($2, 'b2', 2)",
 		"backend-1", "backend-2")
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -305,7 +305,7 @@ func (s *stateSuite) TestDeleteModelImportingStatusNoEntry(c *tc.C) {
 	// Verify no entry exists.
 	var count int
 	err := db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = $1",
 		s.modelUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
@@ -316,7 +316,7 @@ func (s *stateSuite) TestDeleteModelImportingStatusNoEntry(c *tc.C) {
 
 	// Verify still no entries.
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = $1",
 		s.modelUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
@@ -332,14 +332,14 @@ func (s *stateSuite) TestDeleteModelImportingStatusVerifyCorrectEntry(c *tc.C) {
 	migratingUUID := uuid.MustNewUUID().String()
 	sourceMigrationUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES (?, ?, ?, '2026-01-02T03:04:05Z')",
+		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES ($1, $2, $3, '2026-01-02T03:04:05Z')",
 		migratingUUID, s.modelUUID, sourceMigrationUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Verify we can query the specific entry by its UUID.
 	var retrievedModelUUID string
 	err = db.QueryRowContext(c.Context(),
-		"SELECT model_uuid FROM model_migration_import WHERE uuid = ?",
+		"SELECT model_uuid FROM model_migration_import WHERE uuid = $1",
 		migratingUUID).Scan(&retrievedModelUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(retrievedModelUUID, tc.Equals, s.modelUUID.String())
@@ -351,7 +351,7 @@ func (s *stateSuite) TestDeleteModelImportingStatusVerifyCorrectEntry(c *tc.C) {
 	// Verify the entry no longer exists.
 	var count int
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migration_import WHERE uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import WHERE uuid = $1",
 		migratingUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
@@ -368,7 +368,7 @@ func (s *stateSuite) TestDeleteModelImportingStatusWrongModelUUID(c *tc.C) {
 	migratingUUID := uuid.MustNewUUID().String()
 	sourceMigrationUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES (?, ?, ?, '2026-01-02T03:04:05Z')",
+		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES ($1, $2, $3, '2026-01-02T03:04:05Z')",
 		migratingUUID, s.modelUUID, sourceMigrationUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -380,7 +380,7 @@ func (s *stateSuite) TestDeleteModelImportingStatusWrongModelUUID(c *tc.C) {
 	// Verify the original entry still exists.
 	var count int
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = $1",
 		s.modelUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 1)
@@ -396,7 +396,7 @@ func (s *stateSuite) TestDeleteModelImportingStatusIdempotent(c *tc.C) {
 	migratingUUID := uuid.MustNewUUID().String()
 	sourceMigrationUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES (?, ?, ?, '2026-01-02T03:04:05Z')",
+		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES ($1, $2, $3, '2026-01-02T03:04:05Z')",
 		migratingUUID, s.modelUUID, sourceMigrationUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -413,7 +413,7 @@ func (s *stateSuite) TestDeleteModelImportingStatusIdempotent(c *tc.C) {
 	// Verify no entries exist.
 	var count int
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = $1",
 		s.modelUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
@@ -463,7 +463,7 @@ func (s *stateSuite) TestInsertExport(c *tc.C) {
 		phaseID    int
 	)
 	err = db.QueryRowContext(c.Context(),
-		"SELECT model_uuid, target_controller_uuid, current_phase_id FROM model_migration_export WHERE uuid = ?",
+		"SELECT model_uuid, target_controller_uuid, current_phase_id FROM model_migration_export WHERE uuid = $1",
 		spec.MigrationUUID).Scan(&modelUUID, &targetUUID, &phaseID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(modelUUID, tc.Equals, s.modelUUID.String())
@@ -473,7 +473,7 @@ func (s *stateSuite) TestInsertExport(c *tc.C) {
 	// Target auth companion row exists.
 	var user, token string
 	err = db.QueryRowContext(c.Context(),
-		"SELECT target_user, target_token FROM model_migration_export_target_auth WHERE migration_uuid = ?",
+		"SELECT target_user, target_token FROM model_migration_export_target_auth WHERE migration_uuid = $1",
 		spec.MigrationUUID).Scan(&user, &token)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(user, tc.Equals, "admin")
@@ -482,7 +482,7 @@ func (s *stateSuite) TestInsertExport(c *tc.C) {
 	// Phase history seeded with QUIESCE.
 	var phaseCount int
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migration_export_phase WHERE migration_uuid = ? AND phase_id = 1",
+		"SELECT COUNT(*) FROM model_migration_export_phase WHERE migration_uuid = $1 AND phase_id = 1",
 		spec.MigrationUUID).Scan(&phaseCount)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(phaseCount, tc.Equals, 1)
@@ -490,13 +490,13 @@ func (s *stateSuite) TestInsertExport(c *tc.C) {
 	// Target external controller + addresses created.
 	var caCert string
 	err = db.QueryRowContext(c.Context(),
-		"SELECT ca_cert FROM external_controller WHERE uuid = ?", spec.TargetControllerUUID).Scan(&caCert)
+		"SELECT ca_cert FROM external_controller WHERE uuid = $1", spec.TargetControllerUUID).Scan(&caCert)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(caCert, tc.Equals, "ca-cert-data")
 
 	var addrCount int
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM external_controller_address WHERE controller_uuid = ?", spec.TargetControllerUUID).Scan(&addrCount)
+		"SELECT COUNT(*) FROM external_controller_address WHERE controller_uuid = $1", spec.TargetControllerUUID).Scan(&addrCount)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(addrCount, tc.Equals, 2)
 }
@@ -591,7 +591,7 @@ func (s *stateSuite) TestInsertExportUpdatesExternalController(c *tc.C) {
 
 	var alias, caCert string
 	err = db.QueryRowContext(c.Context(),
-		"SELECT alias, ca_cert FROM external_controller WHERE uuid = ?",
+		"SELECT alias, ca_cert FROM external_controller WHERE uuid = $1",
 		first.TargetControllerUUID).Scan(&alias, &caCert)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(alias, tc.Equals, "updated-controller")
@@ -599,7 +599,7 @@ func (s *stateSuite) TestInsertExportUpdatesExternalController(c *tc.C) {
 
 	var addresses []string
 	rows, err := db.QueryContext(c.Context(),
-		"SELECT address FROM external_controller_address WHERE controller_uuid = ?",
+		"SELECT address FROM external_controller_address WHERE controller_uuid = $1",
 		first.TargetControllerUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	defer rows.Close()
@@ -636,7 +636,7 @@ func (s *stateSuite) TestInsertExportExternalControllerMatchNoDuplicate(c *tc.C)
 
 	var addrCount int
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM external_controller_address WHERE controller_uuid = ?",
+		"SELECT COUNT(*) FROM external_controller_address WHERE controller_uuid = $1",
 		first.TargetControllerUUID).Scan(&addrCount)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(addrCount, tc.Equals, 2)
@@ -687,13 +687,13 @@ func (s *stateSuite) TestSetPhaseValidTransition(c *tc.C) {
 
 	var phaseID int
 	err = db.QueryRowContext(c.Context(),
-		"SELECT current_phase_id FROM model_migration_export WHERE uuid = ?", spec.MigrationUUID).Scan(&phaseID)
+		"SELECT current_phase_id FROM model_migration_export WHERE uuid = $1", spec.MigrationUUID).Scan(&phaseID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(phaseID, tc.Equals, 2)
 
 	var historyCount int
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migration_export_phase WHERE migration_uuid = ? AND phase_id = 2",
+		"SELECT COUNT(*) FROM model_migration_export_phase WHERE migration_uuid = $1 AND phase_id = 2",
 		spec.MigrationUUID).Scan(&historyCount)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(historyCount, tc.Equals, 1)
@@ -715,7 +715,7 @@ func (s *stateSuite) TestSetPhaseInvalidTransition(c *tc.C) {
 
 	var phaseID int
 	err = db.QueryRowContext(c.Context(),
-		"SELECT current_phase_id FROM model_migration_export WHERE uuid = ?", spec.MigrationUUID).Scan(&phaseID)
+		"SELECT current_phase_id FROM model_migration_export WHERE uuid = $1", spec.MigrationUUID).Scan(&phaseID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(phaseID, tc.Equals, 1)
 }
@@ -757,7 +757,7 @@ func (s *stateSuite) TestSetPhaseFullSuccessCycle(c *tc.C) {
 	// Reaching DONE ends the export.
 	var phaseID int
 	err = db.QueryRowContext(c.Context(),
-		"SELECT current_phase_id FROM model_migration_export WHERE uuid = ?", spec.MigrationUUID).Scan(&phaseID)
+		"SELECT current_phase_id FROM model_migration_export WHERE uuid = $1", spec.MigrationUUID).Scan(&phaseID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(phaseID, tc.Equals, 8)
 
@@ -782,13 +782,13 @@ func (s *stateSuite) TestSetStatusMessage(c *tc.C) {
 
 	var count int
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migration_export_status WHERE migration_uuid = ?", spec.MigrationUUID).Scan(&count)
+		"SELECT COUNT(*) FROM model_migration_export_status WHERE migration_uuid = $1", spec.MigrationUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 1)
 
 	var message string
 	err = db.QueryRowContext(c.Context(),
-		"SELECT message FROM model_migration_export_status WHERE migration_uuid = ?", spec.MigrationUUID).Scan(&message)
+		"SELECT message FROM model_migration_export_status WHERE migration_uuid = $1", spec.MigrationUUID).Scan(&message)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(message, tc.Equals, "import complete")
 }
@@ -874,7 +874,7 @@ func (s *stateSuite) TestMarkExportEnded(c *tc.C) {
 
 	var phaseID int
 	err = db.QueryRowContext(c.Context(),
-		"SELECT current_phase_id FROM model_migration_export WHERE uuid = ?", spec.MigrationUUID).Scan(&phaseID)
+		"SELECT current_phase_id FROM model_migration_export WHERE uuid = $1", spec.MigrationUUID).Scan(&phaseID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(phaseID, tc.Equals, 10)
 
@@ -905,7 +905,7 @@ func (s *stateSuite) TestGetMigrationMode(c *tc.C) {
 	err = st.MarkExportEnded(c.Context(), spec.MigrationUUID, migration.DONE)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(c.Context(),
-		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES (?, ?, 'src', '2026-01-02T03:04:05Z')",
+		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES ($1, $2, 'src', '2026-01-02T03:04:05Z')",
 		uuid.MustNewUUID().String(), s.modelUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 	mode, err = st.GetMigrationMode(c.Context(), s.modelUUID.String())
@@ -936,7 +936,7 @@ func (s *stateSuite) TestGetMigrationPhase(c *tc.C) {
 	// An import claim takes precedence over the active export: a model with
 	// both is inconsistent, and IMPORT keeps it frozen.
 	_, err = s.DB().ExecContext(c.Context(),
-		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES (?, ?, 'src', '2026-01-02T03:04:05Z')",
+		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES ($1, $2, 'src', '2026-01-02T03:04:05Z')",
 		uuid.MustNewUUID().String(), s.modelUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 	phase, err = st.GetMigrationPhase(c.Context(), s.modelUUID.String())
@@ -953,7 +953,7 @@ func (s *stateSuite) TestGetMigrationPhase(c *tc.C) {
 	// Deleting the claim - the moment the imported model becomes usable -
 	// reports none.
 	_, err = s.DB().ExecContext(c.Context(),
-		"DELETE FROM model_migration_import WHERE model_uuid = ?", s.modelUUID.String())
+		"DELETE FROM model_migration_import WHERE model_uuid = $1", s.modelUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 	phase, err = st.GetMigrationPhase(c.Context(), s.modelUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
@@ -1157,11 +1157,11 @@ func (s *stateSuite) TestGetControllerModelInfoIncludesCredentialOwner(c *tc.C) 
 
 	var credUUID string
 	err = db.QueryRowContext(c.Context(),
-		`SELECT uuid FROM cloud_credential WHERE owner_uuid = ? AND name = ? AND cloud_uuid = ?`,
+		`SELECT uuid FROM cloud_credential WHERE owner_uuid = $1 AND name = $2 AND cloud_uuid = $3`,
 		ownerUUID, "owner-only", s.cloudUUID).Scan(&credUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		`UPDATE model SET cloud_credential_uuid = ? WHERE uuid = ?`,
+		`UPDATE model SET cloud_credential_uuid = $1 WHERE uuid = $2`,
 		credUUID, s.modelUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1220,11 +1220,11 @@ func (s *stateSuite) TestGetControllerModelInfoIncludesExternalCredentialOwner(c
 
 	var credUUID string
 	err = db.QueryRowContext(c.Context(),
-		`SELECT uuid FROM cloud_credential WHERE owner_uuid = ? AND name = ? AND cloud_uuid = ?`,
+		`SELECT uuid FROM cloud_credential WHERE owner_uuid = $1 AND name = $2 AND cloud_uuid = $3`,
 		ownerUUID, "owner-only-external", s.cloudUUID).Scan(&credUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		`UPDATE model SET cloud_credential_uuid = ? WHERE uuid = ?`,
+		`UPDATE model SET cloud_credential_uuid = $1 WHERE uuid = $2`,
 		credUUID, s.modelUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1277,7 +1277,7 @@ func (s *stateSuite) TestGetControllerModelInfoIncludesModelQualifierUser(c *tc.
 	))
 
 	_, err = db.ExecContext(c.Context(),
-		`UPDATE user SET removed = TRUE WHERE uuid = ?`,
+		`UPDATE user SET removed = TRUE WHERE uuid = $1`,
 		ownerUUID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1353,17 +1353,17 @@ func (s *stateSuite) TestGetControllerModelInfoIncludesAuthorizedKeyOwner(c *tc.
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = db.ExecContext(c.Context(),
-		`INSERT OR IGNORE INTO user_authentication (user_uuid, disabled) VALUES (?, FALSE)`,
+		`INSERT OR IGNORE INTO user_authentication (user_uuid, disabled) VALUES ($1, FALSE)`,
 		ownerUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 	var keyID int64
 	err = db.QueryRowContext(c.Context(),
 		`INSERT INTO user_public_ssh_key (comment, fingerprint_hash_algorithm_id, fingerprint, public_key, user_uuid)
-		 VALUES ('comment', 1, 'fp-owner', 'ssh-ed25519 AAAAownerkey', ?) RETURNING id`,
+		 VALUES ('comment', 1, 'fp-owner', 'ssh-ed25519 AAAAownerkey', $1) RETURNING id`,
 		ownerUUID.String()).Scan(&keyID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		`INSERT INTO model_authorized_keys (model_uuid, user_public_ssh_key_id) VALUES (?, ?)`,
+		`INSERT INTO model_authorized_keys (model_uuid, user_public_ssh_key_id) VALUES ($1, $2)`,
 		s.modelUUID.String(), keyID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1409,7 +1409,7 @@ func (s *stateSuite) TestGetControllerModelInfoFullSet(c *tc.C) {
 	var keyID int64
 	err := db.QueryRowContext(c.Context(),
 		`INSERT INTO user_public_ssh_key (comment, fingerprint_hash_algorithm_id, fingerprint, public_key, user_uuid)
-		 VALUES ('comment', 1, 'fp', 'ssh-ed25519 AAAAkey', ?) RETURNING id`, userUUID).Scan(&keyID)
+		 VALUES ('comment', 1, 'fp', 'ssh-ed25519 AAAAkey', $1) RETURNING id`, userUUID).Scan(&keyID)
 	c.Assert(err, tc.ErrorIsNil)
 	exec(`INSERT INTO model_authorized_keys (model_uuid, user_public_ssh_key_id) VALUES (?, ?)`, modelUUID, keyID)
 
@@ -1430,11 +1430,11 @@ func (s *stateSuite) TestGetControllerModelInfoFullSet(c *tc.C) {
 	// Secret backend reference for the model, against the internal backend.
 	var backendUUID string
 	err = db.QueryRowContext(c.Context(),
-		`SELECT secret_backend_uuid FROM model_secret_backend WHERE model_uuid = ?`, modelUUID).Scan(&backendUUID)
+		`SELECT secret_backend_uuid FROM model_secret_backend WHERE model_uuid = $1`, modelUUID).Scan(&backendUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	var backendName string
 	err = db.QueryRowContext(c.Context(),
-		`SELECT name FROM secret_backend WHERE uuid = ?`, backendUUID).Scan(&backendName)
+		`SELECT name FROM secret_backend WHERE uuid = $1`, backendUUID).Scan(&backendName)
 	c.Assert(err, tc.ErrorIsNil)
 	revUUID := uuid.MustNewUUID().String()
 	secretID := "secret:" + uuid.MustNewUUID().String()
@@ -1552,7 +1552,7 @@ func (s *stateSuite) TestGetControllerModelInfoExternalModelMissing(c *tc.C) {
 	extCtrlUUID := uuid.MustNewUUID().String()
 	consumedModelUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		`INSERT INTO external_controller (uuid, alias, ca_cert) VALUES (?, 'other-ctrl', 'CACERT')`,
+		`INSERT INTO external_controller (uuid, alias, ca_cert) VALUES ($1, 'other-ctrl', 'CACERT')`,
 		extCtrlUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1606,7 +1606,7 @@ func (s *stateSuite) TestGetControllerModelInfoModelNotFound(c *tc.C) {
 func (s *stateSuite) seedControllerName(c *tc.C, name string) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			`INSERT INTO controller_config (key, value) VALUES ('controller-name', ?)`, name)
+			`INSERT INTO controller_config (key, value) VALUES ('controller-name', $1)`, name)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1620,13 +1620,13 @@ func (s *stateSuite) seedControllerAPIAddresses(c *tc.C, addrs []sourceAPIAddres
 		for _, addr := range addrs {
 			if addr.ControllerID != "" && !seenNodes[addr.ControllerID] {
 				if _, err := tx.ExecContext(ctx,
-					`INSERT INTO controller_node (controller_id) VALUES (?) ON CONFLICT DO NOTHING`, addr.ControllerID); err != nil {
+					`INSERT INTO controller_node (controller_id) VALUES ($1) ON CONFLICT DO NOTHING`, addr.ControllerID); err != nil {
 					return err
 				}
 				seenNodes[addr.ControllerID] = true
 			}
 			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO controller_client_address (uuid, controller_id, address, scope) VALUES (?, NULLIF(?, ''), ?, ?)`,
+				`INSERT INTO controller_client_address (uuid, controller_id, address, scope) VALUES ($1, NULLIF($2, ''), $3, $4)`,
 				uuid.MustNewUUID().String(), addr.ControllerID, addr.Address, addr.Scope); err != nil {
 				return err
 			}

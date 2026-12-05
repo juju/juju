@@ -816,7 +816,7 @@ func (s *updateUnitPortsSuite) createUnit(c *tc.C, netNodeUUID, appName string) 
 	)
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, `
-SELECT uuid, name FROM machine WHERE net_node_uuid = ?
+SELECT uuid, name FROM machine WHERE net_node_uuid = $1
 `, netNodeUUID).Scan(&machineUUID, &machineName)
 		return err
 	})

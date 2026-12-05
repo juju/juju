@@ -63,27 +63,27 @@ SELECT 'local-relation-unit', re.uuid, u.uuid
 FROM relation_endpoint AS re
 JOIN application_endpoint AS ae ON re.endpoint_uuid = ae.uuid
 JOIN unit AS u ON ae.application_uuid = u.application_uuid
-WHERE re.relation_uuid = ? AND u.name = 'bar/0'`, relUUID.String())
+WHERE re.relation_uuid = $1 AND u.name = 'bar/0'`, relUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = st.EnsureRelationWithRemoteOffererNotAliveCascade(c.Context(), relUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
 	var lifeID int
-	row := s.DB().QueryRowContext(c.Context(), "SELECT life_id FROM relation where uuid = ?", relUUID.String())
+	row := s.DB().QueryRowContext(c.Context(), "SELECT life_id FROM relation where uuid = $1", relUUID.String())
 	err = row.Scan(&lifeID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(lifeID, tc.Equals, int(life.Dying))
 
 	// The synth app should still be alive
-	row = s.DB().QueryRowContext(c.Context(), "SELECT life_id FROM application where uuid = ?", synthAppUUID.String())
+	row = s.DB().QueryRowContext(c.Context(), "SELECT life_id FROM application where uuid = $1", synthAppUUID.String())
 	err = row.Scan(&lifeID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(lifeID, tc.Equals, int(life.Alive))
 
 	var units int
 	err = s.DB().QueryRowContext(c.Context(), `
-SELECT COUNT(*) FROM unit WHERE application_uuid = ?`, synthAppUUID.String()).Scan(&units)
+SELECT COUNT(*) FROM unit WHERE application_uuid = $1`, synthAppUUID.String()).Scan(&units)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(units, tc.Equals, 0)
 	var settings int
@@ -99,7 +99,7 @@ SELECT COUNT(*) FROM relation_unit_settings_hash`).Scan(&settingsHash)
 	var archived int
 	err = s.DB().QueryRowContext(c.Context(), `
 SELECT COUNT(*) FROM relation_unit_setting_archive
-WHERE relation_uuid = ? AND key = 'do' AND value = 'da'`, relUUID.String()).Scan(&archived)
+WHERE relation_uuid = $1 AND key = 'do' AND value = 'da'`, relUUID.String()).Scan(&archived)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(archived, tc.Equals, 3)
 	inScope, err := st.UnitNamesInScope(c.Context(), relUUID.String())
@@ -137,7 +137,7 @@ END`)
 	var aliveUnits int
 	err = s.DB().QueryRowContext(ctx, `
 SELECT COUNT(*) FROM unit
-WHERE application_uuid = ? AND life_id = 0`, synthAppUUID.String()).Scan(&aliveUnits)
+WHERE application_uuid = $1 AND life_id = 0`, synthAppUUID.String()).Scan(&aliveUnits)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(aliveUnits, tc.Equals, 3)
 	for _, table := range []string{"relation_unit", "relation_unit_setting", "relation_unit_settings_hash"} {
@@ -148,7 +148,7 @@ WHERE application_uuid = ? AND life_id = 0`, synthAppUUID.String()).Scan(&aliveU
 	}
 	var archived int
 	err = s.DB().QueryRowContext(ctx, `
-SELECT COUNT(*) FROM relation_unit_setting_archive WHERE relation_uuid = ?`, relUUID.String()).Scan(&archived)
+SELECT COUNT(*) FROM relation_unit_setting_archive WHERE relation_uuid = $1`, relUUID.String()).Scan(&archived)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(archived, tc.Equals, 0)
 
@@ -158,7 +158,7 @@ SELECT COUNT(*) FROM relation_unit_setting_archive WHERE relation_uuid = ?`, rel
 	c.Assert(err, tc.ErrorIsNil)
 	var totalUnits int
 	err = s.DB().QueryRowContext(ctx, `
-SELECT COUNT(*) FROM unit WHERE application_uuid = ?`, synthAppUUID.String()).Scan(&totalUnits)
+SELECT COUNT(*) FROM unit WHERE application_uuid = $1`, synthAppUUID.String()).Scan(&totalUnits)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(totalUnits, tc.Equals, 0)
 }
@@ -177,7 +177,7 @@ func (s *relationWithRemoteOfferer) TestRelationWithRemoteOffererScheduleRemoval
 	row := s.DB().QueryRowContext(c.Context(), `
 SELECT t.name, r.entity_uuid, r.force, r.scheduled_for
 FROM   removal r JOIN removal_type t ON r.removal_type_id = t.id
-where  r.uuid = ?`, "removal-uuid",
+where  r.uuid = $1`, "removal-uuid",
 	)
 
 	var (
@@ -207,7 +207,7 @@ func (s *relationWithRemoteOfferer) TestRelationWithRemoteOffererScheduleRemoval
 	row := s.DB().QueryRowContext(c.Context(), `
 SELECT t.name, r.entity_uuid, r.force, r.scheduled_for
 FROM   removal r JOIN removal_type t ON r.removal_type_id = t.id
-where  r.uuid = ?`, "removal-uuid",
+where  r.uuid = $1`, "removal-uuid",
 	)
 
 	var (
@@ -255,14 +255,14 @@ func (s *relationWithRemoteOfferer) TestDeleteRelationWithRemoteOffererUnits(c *
 	c.Assert(err, tc.ErrorIsNil)
 
 	// The synth app should NOT be deleted.
-	row := s.DB().QueryRow("SELECT COUNT(*) FROM application WHERE uuid = ?", synthAppUUID.String())
+	row := s.DB().QueryRow("SELECT COUNT(*) FROM application WHERE uuid = $1", synthAppUUID.String())
 	var count int
 	err = row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 1)
 
 	// But the synth units should be cleaned up.
-	row = s.DB().QueryRow("SELECT COUNT(*) FROM unit WHERE application_uuid = ?", synthAppUUID.String())
+	row = s.DB().QueryRow("SELECT COUNT(*) FROM unit WHERE application_uuid = $1", synthAppUUID.String())
 	err = row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
@@ -273,11 +273,11 @@ func (s *relationWithRemoteOfferer) TestDeleteRelationWithRemoteOffererDeletesCM
 
 	_, err := s.DB().Exec(`
 INSERT INTO application_remote_offerer_relation_macaroon (relation_uuid, macaroon)
-VALUES (?, ?)`, relUUID.String(), "macaroon")
+VALUES ($1, $2)`, relUUID.String(), "macaroon")
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().Exec(`
 INSERT INTO relation_network_egress (relation_uuid, cidr)
-VALUES (?, ?)`, relUUID.String(), "10.0.0.0/24")
+VALUES ($1, $2)`, relUUID.String(), "10.0.0.0/24")
 	c.Assert(err, tc.ErrorIsNil)
 
 	s.advanceRelationLife(c, relUUID, life.Dying)
@@ -316,14 +316,14 @@ func (s *relationWithRemoteOfferer) TestDeleteRelationWithRemoteOffererWhenRemot
 	c.Assert(err, tc.ErrorIsNil)
 
 	// The synth app should NOT be deleted.
-	row := s.DB().QueryRow("SELECT COUNT(*) FROM application WHERE uuid = ?", synthAppUUID.String())
+	row := s.DB().QueryRow("SELECT COUNT(*) FROM application WHERE uuid = $1", synthAppUUID.String())
 	var count int
 	err = row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 1)
 
 	// And the synth units should also NOT be deleted.
-	row = s.DB().QueryRow("SELECT COUNT(*) FROM unit WHERE application_uuid = ?", synthAppUUID.String())
+	row = s.DB().QueryRow("SELECT COUNT(*) FROM unit WHERE application_uuid = $1", synthAppUUID.String())
 	err = row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 3)

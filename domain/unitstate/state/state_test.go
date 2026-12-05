@@ -353,7 +353,7 @@ func (s *stateSuite) TestUpdateUnitStateRelation(c *tc.C) {
 	var keyType string
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			`SELECT typeof("key") FROM unit_state_relation WHERE unit_uuid = ? LIMIT 1`,
+			`SELECT typeof("key") FROM unit_state_relation WHERE unit_uuid = $1 LIMIT 1`,
 			s.unitUUID,
 		).Scan(&keyType)
 	})
