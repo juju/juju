@@ -58,7 +58,7 @@ func (s *stateSuite) TestSetUnitStateFiltersMissingRelations(c *tc.C) {
 	s.addRelation(c, 0, life.Alive)
 	s.addRelation(c, 1, life.Dying)
 	s.addRelation(c, 2, life.Dead)
-	s.query(c, `INSERT INTO unit_state_relation (unit_uuid, "key", value) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO unit_state_relation (unit_uuid, "key", value) VALUES ($1, $2, $3)`,
 		s.unitUUID, 3, "old checkpoint")
 
 	agentState := unitstate.UnitState{
@@ -183,7 +183,7 @@ func (s *stateSuite) TestUpdateUnitStateUniter(c *tc.C) {
 
 	var gotState string
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		q := "SELECT uniter_state FROM unit_state where unit_uuid = ?"
+		q := "SELECT uniter_state FROM unit_state where unit_uuid = $1"
 		return tx.QueryRowContext(ctx, q, s.unitUUID).Scan(&gotState)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -204,7 +204,7 @@ func (s *stateSuite) TestUpdateUnitStateStorage(c *tc.C) {
 
 	var gotState string
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		q := "SELECT storage_state FROM unit_state where unit_uuid = ?"
+		q := "SELECT storage_state FROM unit_state where unit_uuid = $1"
 		return tx.QueryRowContext(ctx, q, s.unitUUID).Scan(&gotState)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -225,7 +225,7 @@ func (s *stateSuite) TestUpdateUnitStateSecret(c *tc.C) {
 
 	var gotState string
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		q := "SELECT secret_state FROM unit_state where unit_uuid = ?"
+		q := "SELECT secret_state FROM unit_state where unit_uuid = $1"
 		return tx.QueryRowContext(ctx, q, s.unitUUID).Scan(&gotState)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -252,7 +252,7 @@ func (s *stateSuite) TestUpdateUnitStateCharm(c *tc.C) {
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		gotState = map[string]string{}
 
-		q := "SELECT key, value FROM unit_state_charm WHERE unit_uuid = ?"
+		q := "SELECT key, value FROM unit_state_charm WHERE unit_uuid = $1"
 		rows, err := tx.QueryContext(ctx, q, s.unitUUID)
 		if err != nil {
 			return err
@@ -288,7 +288,7 @@ func (s *stateSuite) TestUpdateUnitStateCharmEmptyMap(c *tc.C) {
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		rowCount = 0
 
-		q := "SELECT key, value FROM unit_state_charm WHERE unit_uuid = ?"
+		q := "SELECT key, value FROM unit_state_charm WHERE unit_uuid = $1"
 		rows, err := tx.QueryContext(ctx, q, s.unitUUID)
 		if err != nil {
 			return err
@@ -312,7 +312,7 @@ func (s *stateSuite) TestUpdateUnitStateRelation(c *tc.C) {
 	s.addRelation(c, 3, life.Alive)
 
 	// Set some initial state. This should be overwritten.
-	s.query(c, `INSERT INTO unit_state_relation (unit_uuid, "key", value) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO unit_state_relation (unit_uuid, "key", value) VALUES ($1, $2, $3)`,
 		s.unitUUID, 1, "one-val")
 
 	expState := map[int]string{
@@ -329,7 +329,7 @@ func (s *stateSuite) TestUpdateUnitStateRelation(c *tc.C) {
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		gotState = map[int]string{}
 
-		q := "SELECT key, value FROM unit_state_relation WHERE unit_uuid = ?"
+		q := "SELECT key, value FROM unit_state_relation WHERE unit_uuid = $1"
 		rows, err := tx.QueryContext(ctx, q, s.unitUUID)
 		if err != nil {
 			return err
@@ -366,7 +366,7 @@ func (s *stateSuite) TestUpdateUnitStateRelationEmptyMap(c *tc.C) {
 	s.addRelation(c, 1, life.Alive)
 
 	// Set some initial state. This should be deleted.
-	s.query(c, `INSERT INTO unit_state_relation (unit_uuid, "key", value) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO unit_state_relation (unit_uuid, "key", value) VALUES ($1, $2, $3)`,
 		s.unitUUID, 1, "one-val")
 
 	err := s.TxnRunner().Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
@@ -378,7 +378,7 @@ func (s *stateSuite) TestUpdateUnitStateRelationEmptyMap(c *tc.C) {
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		rowCount = 0
 
-		q := "SELECT key, value FROM unit_state_relation WHERE unit_uuid = ?"
+		q := "SELECT key, value FROM unit_state_relation WHERE unit_uuid = $1"
 		rows, err := tx.QueryContext(ctx, q, s.unitUUID)
 		if err != nil {
 			return err
@@ -397,7 +397,7 @@ func (s *stateSuite) TestUpdateUnitStateRelationEmptyMap(c *tc.C) {
 
 func (s *stateSuite) addRelation(c *tc.C, relationID int, relationLife life.Life) string {
 	relationUUID := tc.Must(c, uuid.NewUUID).String()
-	s.query(c, `INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES (?, ?, ?, 0)`,
+	s.query(c, `INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES ($1, $2, $3, 0)`,
 		relationUUID, relationLife, relationID)
 	return relationUUID
 }

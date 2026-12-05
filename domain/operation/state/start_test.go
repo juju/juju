@@ -316,9 +316,9 @@ func (s *startSuite) TestAddExecOperationOnAllMachinesWithDeadMachine(c *tc.C) {
 
 	// Add a dead machine (life_id = 1)
 	netNodeUUID := internaluuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO net_node (uuid) VALUES (?)`, netNodeUUID)
+	s.query(c, `INSERT INTO net_node (uuid) VALUES ($1)`, netNodeUUID)
 	deadMachineUUID := internaluuid.MustNewUUID()
-	s.query(c, `INSERT INTO machine (uuid, name, life_id, net_node_uuid) VALUES (?, ?, ?, ?)`,
+	s.query(c, `INSERT INTO machine (uuid, name, life_id, net_node_uuid) VALUES ($1, $2, $3, $4)`,
 		deadMachineUUID.String(), "1", 1, netNodeUUID) // life_id = 1 (dead)
 
 	operationUUID := internaluuid.MustNewUUID()

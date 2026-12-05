@@ -3263,7 +3263,7 @@ func (s *modelStateSuite) assertUnitStatus(c *tc.C, statusType, unitUUID coreuni
 		gotSince    *time.Time
 		gotData     []byte
 	)
-	queryInfo := fmt.Sprintf(`SELECT status_id, message, data, updated_at FROM %s_status WHERE unit_uuid = ?`, statusType)
+	queryInfo := fmt.Sprintf(`SELECT status_id, message, data, updated_at FROM %s_status WHERE unit_uuid = $1`, statusType)
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx, queryInfo, unitUUID).
 			Scan(&gotStatusID, &gotMessage, &gotData, &gotSince); err != nil {

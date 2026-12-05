@@ -104,7 +104,7 @@ func (s *watcherSuite) TestWatchRemovals(c *tc.C) {
 	// Insert 2 new jobs and check that the watcher emits their UUIDs.
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			q := `INSERT INTO removal (uuid, removal_type_id, entity_uuid) VALUES (?, ?, ?)`
+			q := `INSERT INTO removal (uuid, removal_type_id, entity_uuid) VALUES ($1, $2, $3)`
 
 			if _, err := tx.ExecContext(ctx, q, "job-uuid-1", 1, "rel-uuid-1"); err != nil {
 				return err

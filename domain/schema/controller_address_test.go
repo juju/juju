@@ -33,7 +33,7 @@ func (s *controllerSchemaSuite) TestControllerDiscoveryAddressesAllowSharedEndpo
 	} {
 		query := fmt.Sprintf(`
 INSERT INTO %s (uuid, address, scope)
-VALUES (?, 'api.example.com:17070', 'public')`, table)
+VALUES ($1, 'api.example.com:17070', 'public')`, table)
 		// Shared endpoints do not require a controller node. The same endpoint
 		// may occur in both audience projections, but only once in each.
 		s.assertExecSQL(c, query, "shared")
@@ -60,7 +60,7 @@ func (s *controllerSchemaSuite) TestControllerAddressControllerIdentity(c *tc.C)
 	} {
 		query := fmt.Sprintf(`
 INSERT INTO %s (uuid, controller_id, address, scope, priority)
-VALUES (?, ?, '[2001:db8::1]:17070', 'local-cloud', 1)`, table)
+VALUES ($1, $2, '[2001:db8::1]:17070', 'local-cloud', 1)`, table)
 		s.assertExecSQL(c, query, "first", "0")
 		s.assertExecSQL(c, query, "second", "1")
 		s.assertExecSQLError(c, query,

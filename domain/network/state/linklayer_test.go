@@ -35,7 +35,7 @@ func (s *linkLayerSuite) TestGetMachineNetNodeUUID(c *tc.C) {
 	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
-	q := "INSERT INTO machine (uuid, name, net_node_uuid, life_id) VALUES (?, ?, ?, ?)"
+	q := "INSERT INTO machine (uuid, name, net_node_uuid, life_id) VALUES ($1, $2, $3, $4)"
 	_, err = db.ExecContext(ctx, q, machineUUID, "666", nodeUUID, 0)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -85,7 +85,7 @@ func (s *linkLayerSuite) TestGetAllLinkLayerDevicesByNetNodeUUIDs(c *tc.C) {
 	// Create IP addresses for each device
 	insertIPAddress := `
 INSERT INTO ip_address (uuid, device_uuid, address_value, type_id, scope_id, origin_id, config_type_id, subnet_uuid, net_node_uuid) 
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
 	s.query(c, insertIPAddress, "ip-uuid-1", eth0UUID, "192.168.1.10/24", 0, 2, 0, 4, subnet1UUID, nodeUUID1)
 	s.query(c, insertIPAddress, "ip-uuid-2", eth0UUID, "192.168.1.11/24", 0, 2, 0, 4, subnet1UUID, nodeUUID1)
 	s.query(c, insertIPAddress, "ip-uuid-3", bridgeUUID, "192.168.2.10/24", 0, 2, 0, 4, subnet2UUID, nodeUUID1)

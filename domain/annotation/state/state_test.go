@@ -368,7 +368,7 @@ VALUES ($1, $2)
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, fmt.Sprintf(`
 INSERT INTO annotation_%[1]s (uuid, key, value)
-VALUES (?, ?, ?)
+VALUES ($1, $2, $3)
 				`, id), uuid, key, value)
 			return err
 		})

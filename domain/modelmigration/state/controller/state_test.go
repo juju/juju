@@ -245,7 +245,7 @@ func (s *stateSuite) TestDeleteModelImportingStatusWithCompanions(c *tc.C) {
 	for table, keyColumn := range tableKeyColumns {
 		var count int
 		err = db.QueryRowContext(c.Context(),
-			fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s = ?", table, keyColumn),
+			fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s = $1", table, keyColumn),
 			migratingUUID).Scan(&count)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(count, tc.Equals, 0, tc.Commentf("expected table %q to have no rows for migration %q", table, migratingUUID))
@@ -1399,19 +1399,19 @@ func (s *stateSuite) TestGetControllerModelInfoFullSet(c *tc.C) {
 	// Offer permission: consume on an offer hosted by this model.
 	offerUUID := uuid.MustNewUUID().String()
 	exec(`INSERT INTO permission (uuid, access_type_id, object_type_id, grant_on, grant_to)
-	      VALUES (?, 2, 3, ?, ?)`, uuid.MustNewUUID().String(), offerUUID, userUUID)
+	      VALUES ($1, 2, 3, $2, $3)`, uuid.MustNewUUID().String(), offerUUID, userUUID)
 
 	exec(`UPDATE cloud_credential SET invalid = TRUE, invalid_reason = 'expired'
-	      WHERE uuid = ?`, s.credentialUUID.String())
+	      WHERE uuid = $1`, s.credentialUUID.String())
 
 	// Authorized key: requires user_authentication (for the view) + a public key.
-	exec(`INSERT OR IGNORE INTO user_authentication (user_uuid, disabled) VALUES (?, FALSE)`, userUUID)
+	exec(`INSERT OR IGNORE INTO user_authentication (user_uuid, disabled) VALUES ($1, FALSE)`, userUUID)
 	var keyID int64
 	err := db.QueryRowContext(c.Context(),
 		`INSERT INTO user_public_ssh_key (comment, fingerprint_hash_algorithm_id, fingerprint, public_key, user_uuid)
 		 VALUES ('comment', 1, 'fp', 'ssh-ed25519 AAAAkey', $1) RETURNING id`, userUUID).Scan(&keyID)
 	c.Assert(err, tc.ErrorIsNil)
-	exec(`INSERT INTO model_authorized_keys (model_uuid, user_public_ssh_key_id) VALUES (?, ?)`, modelUUID, keyID)
+	exec(`INSERT INTO model_authorized_keys (model_uuid, user_public_ssh_key_id) VALUES ($1, $2)`, modelUUID, keyID)
 
 	// Leases: an application-leadership lease must surface as a leader; a
 	// singular-controller lease and a lease pin are source-local runtime state
@@ -1420,11 +1420,11 @@ func (s *stateSuite) TestGetControllerModelInfoFullSet(c *tc.C) {
 	start := time.Now().UTC().Truncate(time.Second)
 	expiry := start.Add(time.Hour)
 	exec(`INSERT INTO lease (uuid, lease_type_id, model_uuid, name, holder, start, expiry)
-	      VALUES (?, 1, ?, 'app', 'app/0', ?, ?)`, leaseUUID, modelUUID, start, expiry)
-	exec(`INSERT INTO lease_pin (uuid, lease_uuid, entity_id) VALUES (?, ?, 'machine-0')`,
+	      VALUES ($1, 1, $2, 'app', 'app/0', $3, $4)`, leaseUUID, modelUUID, start, expiry)
+	exec(`INSERT INTO lease_pin (uuid, lease_uuid, entity_id) VALUES ($1, $2, 'machine-0')`,
 		uuid.MustNewUUID().String(), leaseUUID)
 	exec(`INSERT INTO lease (uuid, lease_type_id, model_uuid, name, holder, start, expiry)
-	      VALUES (?, 0, ?, ?, 'controller-0', ?, ?)`,
+	      VALUES ($1, 0, $2, $3, 'controller-0', $4, $5)`,
 		uuid.MustNewUUID().String(), modelUUID, modelUUID, start, expiry)
 
 	// Secret backend reference for the model, against the internal backend.
@@ -1439,11 +1439,11 @@ func (s *stateSuite) TestGetControllerModelInfoFullSet(c *tc.C) {
 	revUUID := uuid.MustNewUUID().String()
 	secretID := "secret:" + uuid.MustNewUUID().String()
 	exec(`INSERT INTO secret_backend_reference (secret_backend_uuid, model_uuid, secret_revision_uuid, secret_id)
-	      VALUES (?, ?, ?, ?)`, backendUUID, modelUUID, revUUID, secretID)
+	      VALUES ($1, $2, $3, $4)`, backendUUID, modelUUID, revUUID, secretID)
 
 	// Last login.
 	loginTime := start.Add(-time.Hour)
-	exec(`INSERT INTO model_last_login (model_uuid, user_uuid, time) VALUES (?, ?, ?)`,
+	exec(`INSERT INTO model_last_login (model_uuid, user_uuid, time) VALUES ($1, $2, $3)`,
 		modelUUID, userUUID, loginTime)
 
 	// Custom cloud image metadata is controller-global, but must be carried so
@@ -1453,24 +1453,24 @@ func (s *stateSuite) TestGetControllerModelInfoFullSet(c *tc.C) {
 	exec(`INSERT INTO cloud_image_metadata
 	      (uuid, created_at, source, stream, region, version, architecture_id,
 	       virt_type, root_storage_type, root_storage_size, priority, image_id)
-	      VALUES (?, ?, ?, 'released', 'us-east-1', '22.04', 0, 'hvm', 'ebs',
-	              ?, 10, 'ami-custom')`,
+	      VALUES ($1, $2, $3, 'released', 'us-east-1', '22.04', 0, 'hvm', 'ebs',
+	              $4, 10, 'ami-custom')`,
 		uuid.MustNewUUID().String(), createdAt,
 		cloudimagemetadata.CustomSource, rootStorageSize)
 	exec(`INSERT INTO cloud_image_metadata
 	      (uuid, created_at, source, stream, region, version, architecture_id,
 	       virt_type, root_storage_type, priority, image_id)
-	      VALUES (?, ?, 'simplestreams', 'released', 'us-east-1', '22.04', 0,
+	      VALUES ($1, $2, 'simplestreams', 'released', 'us-east-1', '22.04', 0,
 	              'hvm', 'ebs', 20, 'ami-cached')`,
 		uuid.MustNewUUID().String(), createdAt)
 
 	// Third-party external controller with an address and a consumed model.
 	extCtrlUUID := uuid.MustNewUUID().String()
 	consumedModelUUID := uuid.MustNewUUID().String()
-	exec(`INSERT INTO external_controller (uuid, alias, ca_cert) VALUES (?, 'other-ctrl', 'CACERT')`, extCtrlUUID)
-	exec(`INSERT INTO external_controller_address (uuid, controller_uuid, address) VALUES (?, ?, '1.2.3.4:17070')`,
+	exec(`INSERT INTO external_controller (uuid, alias, ca_cert) VALUES ($1, 'other-ctrl', 'CACERT')`, extCtrlUUID)
+	exec(`INSERT INTO external_controller_address (uuid, controller_uuid, address) VALUES ($1, $2, '1.2.3.4:17070')`,
 		uuid.MustNewUUID().String(), extCtrlUUID)
-	exec(`INSERT INTO external_model (uuid, controller_uuid) VALUES (?, ?)`,
+	exec(`INSERT INTO external_model (uuid, controller_uuid) VALUES ($1, $2)`,
 		consumedModelUUID, extCtrlUUID)
 
 	offererModels := []modelmigrationinternal.OffererModel{

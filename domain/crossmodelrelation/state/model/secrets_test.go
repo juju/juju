@@ -667,7 +667,7 @@ func (s *modelSecretsSuite) addOfferConnection(
 
 	s.query(c, `
 INSERT INTO offer_connection (uuid, offer_uuid, remote_relation_uuid, username)
-VALUES (?, ?, ?, 'bob')`, synthAppUUID, offerUUID, relUUID)
+VALUES ($1, $2, $3, 'bob')`, synthAppUUID, offerUUID, relUUID)
 
 	s.query(c, `
 INSERT INTO application_remote_consumer (
@@ -676,7 +676,7 @@ INSERT INTO application_remote_consumer (
     consumer_application_uuid,
     consumer_model_uuid,
     life_id)
-VALUES (?, ?, ?, ?, 0)`,
+VALUES ($1, $2, $3, $4, 0)`,
 		synthAppUUID, offererAppUUID, consumeAppUUID, tc.Must0(c, coremodel.NewUUID))
 
 	return offerUUID, relUUID, synthAppUUID
@@ -689,7 +689,7 @@ VALUES (?, ?, ?, ?, 0)`,
 func (s *modelSecretsSuite) grantSecretToConsumer(c *tc.C, uri *coresecrets.URI, synthAppUUID, relUUID string) {
 	s.query(c, `
 INSERT INTO secret_permission (secret_id, role_id, subject_uuid, subject_type_id, scope_uuid, scope_type_id)
-VALUES (?, ?, ?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4, $5, $6)`,
 		uri.ID, domainsecret.RoleView, synthAppUUID, domainsecret.SubjectApplication, relUUID, domainsecret.ScopeRelation)
 }
 
@@ -875,7 +875,7 @@ func (s *modelSecretsSuite) TestGetRemoteConsumerSecretGrantsInvalidOfferUUID(c 
 
 	s.query(c, `
 INSERT INTO offer_connection (uuid, offer_uuid, remote_relation_uuid, username)
-VALUES (?, ?, ?, 'bob')`, synthAppUUID, "not a uuid", relUUID)
+VALUES ($1, $2, $3, 'bob')`, synthAppUUID, "not a uuid", relUUID)
 
 	s.query(c, `
 INSERT INTO application_remote_consumer (
@@ -884,7 +884,7 @@ INSERT INTO application_remote_consumer (
     consumer_application_uuid,
     consumer_model_uuid,
     life_id)
-VALUES (?, ?, ?, ?, 0)`,
+VALUES ($1, $2, $3, $4, 0)`,
 		synthAppUUID, offererAppUUID, consumeAppUUID, tc.Must0(c, coremodel.NewUUID))
 
 	s.grantSecretToConsumer(c, uri, synthAppUUID, relUUID)

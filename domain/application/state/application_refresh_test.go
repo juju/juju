@@ -852,7 +852,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmChangeChannel(c *tc.C) 
 
 	var channel applicationChannel
 	applicationChannelStmt := `
-SELECT track, risk, branch FROM application_channel WHERE application_uuid = ?`
+SELECT track, risk, branch FROM application_channel WHERE application_uuid = $1`
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, applicationChannelStmt, appID).Scan(&channel.Track, &channel.Risk, &channel.Branch)
 	})
@@ -966,7 +966,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmFromEmptyChannel(c *tc.
 
 	var channel applicationChannel
 	applicationChannelStmt := `
-SELECT track, risk, branch FROM application_channel WHERE application_uuid = ?`
+SELECT track, risk, branch FROM application_channel WHERE application_uuid = $1`
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, applicationChannelStmt, appID).Scan(&channel.Track, &channel.Risk, &channel.Branch)
 	})
@@ -1992,8 +1992,8 @@ func (s *applicationRefreshSuite) establishRelationWith(c *tc.C, currentAppID co
 			SELECT ae.uuid
 			FROM application_endpoint AS ae
 			JOIN charm_relation AS cr ON ae.charm_relation_uuid = cr.uuid 
-			WHERE ae.application_uuid = ?
-			AND cr.name = ?
+			WHERE ae.application_uuid = $1
+			AND cr.name = $2
 		`
 		// Get the endpoint for the original application.
 		err := tx.QueryRowContext(ctx, getEndpointUUIDQuery, currentAppID.String(), relationName).Scan(&origEndpointUUID)
@@ -2024,7 +2024,7 @@ func (s *applicationRefreshSuite) establishRelationWith(c *tc.C, currentAppID co
 		// Insert relation endpoints for both applications.
 		insertRelationEndpointQuery := `
 			INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-			VALUES (?, ?, ?)`
+			VALUES ($1, $2, $3)`
 		_, err = tx.ExecContext(ctx, insertRelationEndpointQuery, endpointUUID1, relUUID, origEndpointUUID)
 		if err != nil {
 			return errors.Errorf("inserting first relation endpoint: %w", err)
@@ -2050,8 +2050,8 @@ func (s *applicationRefreshSuite) establishPeerRelation(c *tc.C, appID coreappli
 			SELECT ae.uuid
 			FROM application_endpoint AS ae
 			JOIN charm_relation AS cr ON ae.charm_relation_uuid = cr.uuid 
-			WHERE ae.application_uuid = ?
-			AND cr.name = ?
+			WHERE ae.application_uuid = $1
+			AND cr.name = $2
 		`
 		// Get the endpoint for the original application.
 		err := tx.QueryRowContext(ctx, getEndpointUUIDQuery, appID.String(), relationName).Scan(&appEndpointUUID)
@@ -2075,7 +2075,7 @@ func (s *applicationRefreshSuite) establishPeerRelation(c *tc.C, appID coreappli
 		// Insert relation endpoints for the application.
 		insertRelationEndpointQuery := `
 			INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-			VALUES (?, ?, ?)`
+			VALUES ($1, $2, $3)`
 		_, err = tx.ExecContext(ctx, insertRelationEndpointQuery, endpointUUID1, relUUID, appEndpointUUID)
 		if err != nil {
 			return errors.Errorf("inserting first relation endpoint: %w", err)

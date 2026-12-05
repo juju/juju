@@ -84,7 +84,7 @@ CREATE TABLE schema (
 	for i := range 10 {
 		_, err = db.ExecContext(
 			c.Context(),
-			"INSERT INTO schema (version, hash, updated_at) VALUES (?, ?, strftime('%s'))",
+			"INSERT INTO schema (version, hash, updated_at) VALUES ($1, $2, strftime('%s'))",
 			i,
 			fmt.Sprintf("hash%d", i),
 		)

@@ -889,7 +889,7 @@ func (s *modelRemoteApplicationSuite) TestAddConsumedRelationTwiceDyingApplicati
 	err := s.state.AddConsumedRelation(c.Context(), "foo", args)
 	c.Assert(err, tc.ErrorIsNil)
 
-	s.query(c, `UPDATE application SET life_id = ? WHERE uuid = ?`, int(life.Dying), offerApplicationUUID)
+	s.query(c, `UPDATE application SET life_id = $1 WHERE uuid = $2`, int(life.Dying), offerApplicationUUID)
 
 	err = s.state.AddConsumedRelation(c.Context(), "foo", args)
 	c.Assert(err, tc.ErrorIs, crossmodelrelationerrors.RemoteRelationAlreadyRegistered)
@@ -1019,7 +1019,7 @@ func (s *baseSuite) setupRemoteApplicationConsumer(c *tc.C) (offerUUID, relation
 
 	s.query(c, `
 INSERT INTO offer_connection (uuid, offer_uuid, remote_relation_uuid, username)
-VALUES (?, ?, ?, 'bob')`, synthApplicationUUID, offUUID, relUUID)
+VALUES ($1, $2, $3, 'bob')`, synthApplicationUUID, offUUID, relUUID)
 
 	s.query(c, `
 INSERT INTO application_remote_consumer (
@@ -1028,7 +1028,7 @@ INSERT INTO application_remote_consumer (
     consumer_application_uuid,
     consumer_model_uuid,
     life_id)
-VALUES (?, ?, ?, ?, 0)`,
+VALUES ($1, $2, $3, $4, 0)`,
 		synthApplicationUUID,
 		realApplicationUUID,
 		consumerApplicationUUID,
@@ -1077,7 +1077,7 @@ func (s *modelRemoteApplicationSuite) TestGetSyntheticApplicationUUIDByRemoteTok
 
 	s.query(c, `
 INSERT INTO offer_connection (uuid, offer_uuid, remote_relation_uuid, username)
-VALUES (?, ?, ?, 'bob')`, synthApplicationUUID2, offerUUID2, relUUID2)
+VALUES ($1, $2, $3, 'bob')`, synthApplicationUUID2, offerUUID2, relUUID2)
 
 	s.query(c, `
 INSERT INTO application_remote_consumer (
@@ -1086,7 +1086,7 @@ INSERT INTO application_remote_consumer (
     consumer_application_uuid,
     consumer_model_uuid,
     life_id)
-VALUES (?, ?, ?, ?, 0)`,
+VALUES ($1, $2, $3, $4, 0)`,
 		synthApplicationUUID2,
 		offererAppUUID,
 		consumeAppUUID,
@@ -1972,10 +1972,10 @@ func (s *modelRemoteApplicationSuite) TestGetConsumerRelationUUIDsFiltering(c *t
 
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), remoteRelUUID, remoteEndpointUUID)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), remoteRelUUID, remoteEndpointUUID)
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), localRelUUID, localEndpointUUID)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), localRelUUID, localEndpointUUID)
 
 	// Filter both relation UUIDs; expect only the remote relation returned.
 	got, err := s.state.GetConsumerRelationUUIDs(ctx, remoteRelUUID, localRelUUID)
@@ -2029,10 +2029,10 @@ func (s *modelRemoteApplicationSuite) TestGetConsumerRelationUUIDsEmptyArgsRetur
 
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), rel1, epJujuInfo)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), rel1, epJujuInfo)
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), rel2, epDB)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), rel2, epDB)
 
 	// Call with no args; expect both relation UUIDs returned (order not
 	// guaranteed).
@@ -2061,7 +2061,7 @@ func (s *modelRemoteApplicationSuite) TestGetConsumerRelationUUIDsNoMatches(c *t
 	relLocal := s.addRelation(c).String()
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), relLocal, localEndpointUUID)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), relLocal, localEndpointUUID)
 
 	// Pass only non-offerer relation UUIDs; expect empty result.
 	got, err := s.state.GetConsumerRelationUUIDs(ctx, relLocal)
@@ -2114,10 +2114,10 @@ func (s *modelRemoteApplicationSuite) TestGetConsumerRelationUUIDsDeduplicates(c
 	rel := s.addRelation(c).String()
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), rel, epJujuInfo)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), rel, epJujuInfo)
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), rel, epDB)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), rel, epDB)
 
 	// Provide duplicate relation UUIDs in input; expect a single entry in
 	// output.
@@ -2172,13 +2172,13 @@ func (s *modelRemoteApplicationSuite) setupRelationSuspended(c *tc.C, appName, a
 
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), relUUID, localEndpointUUID2)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), relUUID, localEndpointUUID2)
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), relUUID, localEndpointUUID)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), relUUID, localEndpointUUID)
 
 	s.query(c, `
-UPDATE relation SET suspended = ? WHERE uuid = ?`, suspended, relUUID)
+UPDATE relation SET suspended = $1 WHERE uuid = $2`, suspended, relUUID)
 	return relUUID
 }
 
@@ -2231,7 +2231,7 @@ func (s *modelRemoteApplicationSuite) TestIsRelationWithEndpointIdentifiersSuspe
 	relUUID := s.setupRelationSuspended(c, "test", "remote-test", true)
 	s.query(c, `
 INSERT INTO relation_status (relation_uuid, relation_status_type_id, updated_at)
-VALUES (?, ?, 0)`, relUUID, 3)
+VALUES ($1, $2, 0)`, relUUID, 3)
 
 	isSuspended, err := s.state.IsRelationWithEndpointIdentifiersSuspended(
 		c.Context(),

@@ -856,7 +856,7 @@ func (s *applicationStateSuite) addResourcesBeforeApplication(
 			insertStmt := `
 INSERT INTO resource (uuid, charm_uuid, charm_resource_name, revision,
        origin_type_id, state_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 			_, err := tx.ExecContext(ctx, insertStmt,
 				res.UUID, charmUUID, res.Name, res.Revision, 1, 0, res.CreatedAt)
@@ -866,7 +866,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?)
 
 			linkStmt := `
 INSERT INTO pending_application_resource (application_name, resource_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `
 			_, err = tx.ExecContext(ctx, linkStmt, appName, res.UUID)
 			if err != nil {
@@ -2588,7 +2588,7 @@ func (s *applicationStateSuite) TestGetApplicationConfigAndSettings(c *tc.C) {
 	id := s.createIAASApplication(c, "foo", life.Alive)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		stmt := `INSERT INTO application_config (application_uuid, key, value, type_id) VALUES (?, ?, ?, ?)`
+		stmt := `INSERT INTO application_config (application_uuid, key, value, type_id) VALUES ($1, $2, $3, $4)`
 		_, err := tx.ExecContext(ctx, stmt, id.String(), "key", "value", 0)
 		return err
 	})
@@ -2609,7 +2609,7 @@ func (s *applicationStateSuite) TestGetApplicationConfigAndSettingsWithTrust(c *
 	id := s.createIAASApplication(c, "foo", life.Alive)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		stmt := `INSERT INTO application_config (application_uuid, key, value, type_id) VALUES (?, ?, ?, ?)`
+		stmt := `INSERT INTO application_config (application_uuid, key, value, type_id) VALUES ($1, $2, $3, $4)`
 		_, err := tx.ExecContext(ctx, stmt, id.String(), "key", "value", 0)
 		if err != nil {
 			return err
@@ -2617,7 +2617,7 @@ func (s *applicationStateSuite) TestGetApplicationConfigAndSettingsWithTrust(c *
 
 		stmt = `
 INSERT INTO application_setting (application_uuid, trust)
-VALUES (?, true)
+VALUES ($1, true)
 ON CONFLICT(application_uuid) DO UPDATE SET
 	trust = excluded.trust;
 `
@@ -2680,15 +2680,15 @@ func (s *applicationStateSuite) TestGetApplicationConfigAndSettingsForApplicatio
 	id1 := s.createIAASApplication(c, "bar", life.Alive)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		stmt := `INSERT INTO application_config (application_uuid, key, value, type_id) VALUES (?, ?, ?, ?)`
+		stmt := `INSERT INTO application_config (application_uuid, key, value, type_id) VALUES ($1, $2, $3, $4)`
 		if _, err := tx.ExecContext(ctx, stmt, id0.String(), "a", "b", 0); err != nil {
 			return err
 		}
-		stmt = `INSERT INTO application_config (application_uuid, key, value, type_id) VALUES (?, ?, ?, ?)`
+		stmt = `INSERT INTO application_config (application_uuid, key, value, type_id) VALUES ($1, $2, $3, $4)`
 		if _, err := tx.ExecContext(ctx, stmt, id0.String(), "c", "d", 2); err != nil {
 			return err
 		}
-		stmt = `INSERT INTO application_config (application_uuid, key, value, type_id) VALUES (?, ?, ?, ?)`
+		stmt = `INSERT INTO application_config (application_uuid, key, value, type_id) VALUES ($1, $2, $3, $4)`
 		if _, err := tx.ExecContext(ctx, stmt, id1.String(), "e", "f", 1); err != nil {
 			return err
 		}
@@ -2798,7 +2798,7 @@ func (s *applicationStateSuite) TestGetApplicationTrustSetting(c *tc.C) {
 	id := s.createIAASApplication(c, "foo", life.Alive)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		stmt := `INSERT INTO application_config (application_uuid, key, value, type_id) VALUES (?, ?, ?, ?)`
+		stmt := `INSERT INTO application_config (application_uuid, key, value, type_id) VALUES ($1, $2, $3, $4)`
 		_, err := tx.ExecContext(ctx, stmt, id.String(), "key", "value", 0)
 		if err != nil {
 			return err
@@ -2806,7 +2806,7 @@ func (s *applicationStateSuite) TestGetApplicationTrustSetting(c *tc.C) {
 
 		stmt = `
 INSERT INTO application_setting (application_uuid, trust)
-VALUES (?, true)
+VALUES ($1, true)
 ON CONFLICT(application_uuid) DO UPDATE SET
 	trust = excluded.trust;
 `
@@ -2824,7 +2824,7 @@ func (s *applicationStateSuite) TestGetApplicationTrustSettingNoRow(c *tc.C) {
 	id := s.createIAASApplication(c, "foo", life.Alive)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		stmt := `INSERT INTO application_config (application_uuid, key, value, type_id) VALUES (?, ?, ?, ?)`
+		stmt := `INSERT INTO application_config (application_uuid, key, value, type_id) VALUES ($1, $2, $3, $4)`
 		_, err := tx.ExecContext(ctx, stmt, id.String(), "key", "value", 0)
 		if err != nil {
 			return err
@@ -3269,7 +3269,7 @@ func (s *applicationStateSuite) TestGetCharmConfigByApplicationUUID(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		stmt := `INSERT INTO charm_config (charm_uuid, key, default_value, type_id) VALUES (?, ?, ?, ?)`
+		stmt := `INSERT INTO charm_config (charm_uuid, key, default_value, type_id) VALUES ($1, $2, $3, $4)`
 		_, err := tx.ExecContext(ctx, stmt, cid.String(), "key", "value", 0)
 		return err
 	})
@@ -3437,13 +3437,13 @@ func (s *applicationStateSuite) TestConstraintFull(c *tc.C) {
 	id := s.createIAASApplication(c, "foo", life.Alive)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		addConstraintStmt := `INSERT INTO "constraint" (uuid, arch, cpu_cores, cpu_power, mem, root_disk, root_disk_source, instance_role, instance_type, container_type_id, virt_type, allocate_public_ip, image_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		addConstraintStmt := `INSERT INTO "constraint" (uuid, arch, cpu_cores, cpu_power, mem, root_disk, root_disk_source, instance_role, instance_type, container_type_id, virt_type, allocate_public_ip, image_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`
 		_, err := tx.ExecContext(ctx, addConstraintStmt, "constraint-uuid", "amd64", 2, 42, 8, 256, "root-disk-source", "instance-role", "instance-type", 1, "virt-type", true, "image-id")
 		if err != nil {
 			return err
 		}
 
-		addTagConsStmt := `INSERT INTO constraint_tag (constraint_uuid, tag) VALUES (?, ?)`
+		addTagConsStmt := `INSERT INTO constraint_tag (constraint_uuid, tag) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, addTagConsStmt, "constraint-uuid", "tag0")
 		if err != nil {
 			return err
@@ -3452,7 +3452,7 @@ func (s *applicationStateSuite) TestConstraintFull(c *tc.C) {
 		if err != nil {
 			return err
 		}
-		addSpaceStmt := `INSERT INTO space (uuid, name) VALUES (?, ?)`
+		addSpaceStmt := `INSERT INTO space (uuid, name) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, addSpaceStmt, "space0-uuid", "space0")
 		if err != nil {
 			return err
@@ -3461,7 +3461,7 @@ func (s *applicationStateSuite) TestConstraintFull(c *tc.C) {
 		if err != nil {
 			return err
 		}
-		addSpaceConsStmt := `INSERT INTO constraint_space (constraint_uuid, space, exclude) VALUES (?, ?, ?)`
+		addSpaceConsStmt := `INSERT INTO constraint_space (constraint_uuid, space, exclude) VALUES ($1, $2, $3)`
 		_, err = tx.ExecContext(ctx, addSpaceConsStmt, "constraint-uuid", "space0", false)
 		if err != nil {
 			return err
@@ -3470,7 +3470,7 @@ func (s *applicationStateSuite) TestConstraintFull(c *tc.C) {
 		if err != nil {
 			return err
 		}
-		addZoneConsStmt := `INSERT INTO constraint_zone (constraint_uuid, zone) VALUES (?, ?)`
+		addZoneConsStmt := `INSERT INTO constraint_zone (constraint_uuid, zone) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, addZoneConsStmt, "constraint-uuid", "zone0")
 		if err != nil {
 			return err
@@ -3600,12 +3600,12 @@ func (s *applicationStateSuite) TestSetConstraintFull(c *tc.C) {
 	}
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertSpace0Stmt := `INSERT INTO space (uuid, name) VALUES (?, ?)`
+		insertSpace0Stmt := `INSERT INTO space (uuid, name) VALUES ($1, $2)`
 		_, err := tx.ExecContext(ctx, insertSpace0Stmt, "space0-uuid", "space0")
 		if err != nil {
 			return err
 		}
-		insertSpace1Stmt := `INSERT INTO space (uuid, name) VALUES (?, ?)`
+		insertSpace1Stmt := `INSERT INTO space (uuid, name) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, insertSpace1Stmt, "space1-uuid", "space1")
 		return err
 	})
@@ -4043,13 +4043,13 @@ func (s *applicationStateSuite) TestGetDeviceConstraintsDeadApp(c *tc.C) {
 func (s *applicationStateSuite) TestGetDeviceConstraints(c *tc.C) {
 	id := s.createIAASApplication(c, "foo", life.Alive)
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertDeviceConstraint0 := `INSERT INTO device_constraint (uuid, application_uuid, name, type, count) VALUES (?, ?, ?, ?, ?)`
+		insertDeviceConstraint0 := `INSERT INTO device_constraint (uuid, application_uuid, name, type, count) VALUES ($1, $2, $3, $4, $5)`
 		_, err := tx.ExecContext(ctx, insertDeviceConstraint0, "dev3-uuid", id.String(), "dev3", "type3", 666)
 		if err != nil {
 			return err
 		}
 
-		insertDeviceConstraintAttrs0 := `INSERT INTO device_constraint_attribute (device_constraint_uuid, "key", value) VALUES (?, ?, ?)`
+		insertDeviceConstraintAttrs0 := `INSERT INTO device_constraint_attribute (device_constraint_uuid, "key", value) VALUES ($1, $2, $3)`
 		_, err = tx.ExecContext(ctx, insertDeviceConstraintAttrs0, "dev3-uuid", "k666", "v666")
 		if err != nil {
 			return err
@@ -4114,32 +4114,32 @@ func (s *applicationStateSuite) TestGetAddressesHash(c *tc.C) {
 	appUUID, _ := s.createIAASApplicationWithNUnits(c, "foo", life.Alive, 1)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertNetNode := `INSERT INTO net_node (uuid) VALUES (?)`
+		insertNetNode := `INSERT INTO net_node (uuid) VALUES ($1)`
 		_, err := tx.ExecContext(ctx, insertNetNode, "net-node-uuid")
 		if err != nil {
 			return err
 		}
-		updateUnit := `UPDATE unit SET net_node_uuid = ? WHERE name = ?`
+		updateUnit := `UPDATE unit SET net_node_uuid = $1 WHERE name = $2`
 		_, err = tx.ExecContext(ctx, updateUnit, "net-node-uuid", "foo/0")
 		if err != nil {
 			return err
 		}
-		insertLLD := `INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id) VALUES (?, ?, ?, ?, ?, ?, ?)`
+		insertLLD := `INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`
 		_, err = tx.ExecContext(ctx, insertLLD, "lld-uuid", "net-node-uuid", "lld-name", 1500, "00:11:22:33:44:55", 0, 0)
 		if err != nil {
 			return err
 		}
-		insertSpace := `INSERT INTO space (uuid, name) VALUES (?, ?)`
+		insertSpace := `INSERT INTO space (uuid, name) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, insertSpace, "space0-uuid", "space0")
 		if err != nil {
 			return err
 		}
-		insertSubnet := `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES (?, ?, ?)`
+		insertSubnet := `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ($1, $2, $3)`
 		_, err = tx.ExecContext(ctx, insertSubnet, "subnet-uuid", "10.0.0.0/24", "space0-uuid")
 		if err != nil {
 			return err
 		}
-		insertIPAddress := `INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id, subnet_uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		insertIPAddress := `INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id, subnet_uuid) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
 		_, err = tx.ExecContext(ctx, insertIPAddress, "ip-address-uuid", "lld-uuid", "10.0.0.1", "net-node-uuid", 0, 0, 0, 0, "subnet-uuid")
 		if err != nil {
 			return err
@@ -4157,48 +4157,48 @@ func (s *applicationStateSuite) TestGetAddressesHashWithEndpointBindings(c *tc.C
 	appUUID, _ := s.createIAASApplicationWithNUnits(c, "foo", life.Alive, 1)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertNetNode := `INSERT INTO net_node (uuid) VALUES (?)`
+		insertNetNode := `INSERT INTO net_node (uuid) VALUES ($1)`
 		_, err := tx.ExecContext(ctx, insertNetNode, "net-node-uuid")
 		if err != nil {
 			return err
 		}
-		updateUnit := `UPDATE unit SET net_node_uuid = ? WHERE name = ?`
+		updateUnit := `UPDATE unit SET net_node_uuid = $1 WHERE name = $2`
 		_, err = tx.ExecContext(ctx, updateUnit, "net-node-uuid", "foo/0")
 		if err != nil {
 			return err
 		}
-		insertLLD := `INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id) VALUES (?, ?, ?, ?, ?, ?, ?)`
+		insertLLD := `INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`
 		_, err = tx.ExecContext(ctx, insertLLD, "lld-uuid", "net-node-uuid", "lld-name", 1500, "00:11:22:33:44:55", 0, 0)
 		if err != nil {
 			return err
 		}
-		insertSpace := `INSERT INTO space (uuid, name) VALUES (?, ?)`
+		insertSpace := `INSERT INTO space (uuid, name) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, insertSpace, "space0-uuid", "space0")
 		if err != nil {
 			return err
 		}
-		insertSubnet := `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES (?, ?, ?)`
+		insertSubnet := `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ($1, $2, $3)`
 		_, err = tx.ExecContext(ctx, insertSubnet, "subnet-uuid", "10.0.0.0/24", "space0-uuid")
 		if err != nil {
 			return err
 		}
-		insertIPAddress := `INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id, subnet_uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		insertIPAddress := `INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id, subnet_uuid) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
 		_, err = tx.ExecContext(ctx, insertIPAddress, "ip-address-uuid", "lld-uuid", "10.0.0.1", "net-node-uuid", 0, 0, 0, 0, "subnet-uuid")
 		if err != nil {
 			return err
 		}
 
-		insertCharm := `INSERT INTO charm (uuid, reference_name) VALUES (?, ?)`
+		insertCharm := `INSERT INTO charm (uuid, reference_name) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, insertCharm, "charm0-uuid", "foo-charm")
 		if err != nil {
 			return err
 		}
-		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid,  scope_id, role_id, name) VALUES (?, ?, ?, ?, ?)`
+		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid,  scope_id, role_id, name) VALUES ($1, $2, $3, $4, $5)`
 		_, err = tx.ExecContext(ctx, insertCharmRelation, "charm-relation0-uuid", "charm0-uuid", "0", "0", "endpoint0")
 		if err != nil {
 			return err
 		}
-		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES (?, ?, ?, ?)`
+		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES ($1, $2, $3, $4)`
 		_, err = tx.ExecContext(ctx, insertEndpoint, "app-endpoint0-uuid", appUUID, "space0-uuid", "charm-relation0-uuid")
 		if err != nil {
 			return err
@@ -4254,23 +4254,23 @@ func (s *applicationStateSuite) TestGetAddressesHashK8sServiceWithEndpointBindin
 			return err
 		}
 
-		insertSpace := `INSERT INTO space (uuid, name) VALUES (?, ?)`
+		insertSpace := `INSERT INTO space (uuid, name) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, insertSpace, "space0-uuid", "space0")
 		if err != nil {
 			return err
 		}
 
-		insertCharm := `INSERT INTO charm (uuid, reference_name) VALUES (?, ?)`
+		insertCharm := `INSERT INTO charm (uuid, reference_name) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, insertCharm, "charm0-uuid", "foo-charm")
 		if err != nil {
 			return err
 		}
-		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES (?, ?, ?, ?, ?)`
+		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES ($1, $2, $3, $4, $5)`
 		_, err = tx.ExecContext(ctx, insertCharmRelation, "charm-relation0-uuid", "charm0-uuid", "0", "0", "endpoint0")
 		if err != nil {
 			return err
 		}
-		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES (?, ?, ?, ?)`
+		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES ($1, $2, $3, $4)`
 		_, err = tx.ExecContext(ctx, insertEndpoint, "app-endpoint0-uuid", appUUID, "space0-uuid", "charm-relation0-uuid")
 		if err != nil {
 			return err
@@ -4338,12 +4338,12 @@ func (s *applicationStateSuite) TestGetNetNodeFromK8sService(c *tc.C) {
 	// Also insert the unit net node to make sure the k8s service one is
 	// returned.
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertNetNode := `INSERT INTO net_node (uuid) VALUES (?)`
+		insertNetNode := `INSERT INTO net_node (uuid) VALUES ($1)`
 		_, err := tx.ExecContext(ctx, insertNetNode, "net-node-uuid")
 		if err != nil {
 			return err
 		}
-		updateUnit := `UPDATE unit SET net_node_uuid = ? WHERE uuid = ?`
+		updateUnit := `UPDATE unit SET net_node_uuid = $1 WHERE uuid = $2`
 		_, err = tx.ExecContext(ctx, updateUnit, "net-node-uuid", unitUUID.String())
 		if err != nil {
 			return err
@@ -4367,12 +4367,12 @@ func (s *applicationStateSuite) TestGetNetNodeFromUnit(c *tc.C) {
 	// Insert the unit net node to make sure the k8s service one is
 	// returned.
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertNetNode := `INSERT INTO net_node (uuid) VALUES (?)`
+		insertNetNode := `INSERT INTO net_node (uuid) VALUES ($1)`
 		_, err := tx.ExecContext(ctx, insertNetNode, expectedNetNodeUUID)
 		if err != nil {
 			return err
 		}
-		updateUnit := `UPDATE unit SET net_node_uuid = ? WHERE uuid = ?`
+		updateUnit := `UPDATE unit SET net_node_uuid = $1 WHERE uuid = $2`
 		_, err = tx.ExecContext(ctx, updateUnit, expectedNetNodeUUID, unitUUID.String())
 		if err != nil {
 			return err
@@ -4605,7 +4605,7 @@ JOIN relation_endpoint re ON  re.endpoint_uuid = ae.uuid
 JOIN relation r ON r.uuid = re.relation_uuid
 LEFT JOIN relation_status rs ON rs.relation_uuid = re.relation_uuid
 LEFT JOIN relation_status_type rst ON rs.relation_status_type_id = rst.id
-WHERE a.name = ?
+WHERE a.name = $1
 AND cr.role_id = 2 -- peer relation
 ORDER BY r.relation_id
 `, appName)

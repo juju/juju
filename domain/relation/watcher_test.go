@@ -597,7 +597,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsUnitScope(c *tc.C) {
 
 	// Act: insert relation_unit for watched/0 (enter scope) => no event
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES (?, ?, ?)",
+		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES ($1, $2, $3)",
 			relationtesting.GenRelationUnitUUID(c), config.otherRelationUUID, config.watched0UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.AssertNoChange()
@@ -605,7 +605,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsUnitScope(c *tc.C) {
 
 	// Act: delete relation_unit for watched/0 (leave scope) => no event
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "DELETE FROM relation_unit WHERE unit_uuid = ?", config.watched0UUID)
+		s.act(c, "DELETE FROM relation_unit WHERE unit_uuid = $1", config.watched0UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.AssertNoChange()
 	})
@@ -613,7 +613,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsUnitScope(c *tc.C) {
 	// Act: insert relation_unit for other/0 (enter scope) => event with other/0
 	// unit_uuid
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES (?, ?, ?)",
+		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES ($1, $2, $3)",
 			relationtesting.GenRelationUnitUUID(c), config.otherRelationUUID, config.other0UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.Check(
@@ -624,7 +624,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsUnitScope(c *tc.C) {
 	// Act: delete relation_unit for other/0 (leave scope) => event with other/0
 	// unit_uuid
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "DELETE FROM relation_unit WHERE unit_uuid = ?", config.other0UUID)
+		s.act(c, "DELETE FROM relation_unit WHERE unit_uuid = $1", config.other0UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.Check(
 			watchertest.StringSliceAssert(domainrelation.EncodeUnitUUID(config.other0UUID.String())),
@@ -633,7 +633,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsUnitScope(c *tc.C) {
 
 	// Act: insert relation_unit for watched/1 (enter scope) => no event
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES (?, ?, ?)",
+		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES ($1, $2, $3)",
 			relationtesting.GenRelationUnitUUID(c), config.watchedRelationUUID, config.watched1UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.AssertNoChange()
@@ -641,7 +641,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsUnitScope(c *tc.C) {
 
 	// Act: delete relation_unit for watched/1 (leave scope) => no event
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "DELETE FROM relation_unit WHERE unit_uuid = ?", config.watched1UUID)
+		s.act(c, "DELETE FROM relation_unit WHERE unit_uuid = $1", config.watched1UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.AssertNoChange()
 	})
@@ -649,7 +649,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsUnitScope(c *tc.C) {
 	// Act: insert relation_unit for other/1 (enter scope) => event with other/1
 	// unit_uuid
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES (?, ?, ?)",
+		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES ($1, $2, $3)",
 			relationtesting.GenRelationUnitUUID(c), config.otherRelationUUID, config.other1UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.Check(
@@ -660,7 +660,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsUnitScope(c *tc.C) {
 	// Act: delete relation_unit for other/1 (leave scope) => event with other/1
 	// unit_uuid
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "DELETE FROM relation_unit WHERE unit_uuid = ?", config.other1UUID)
+		s.act(c, "DELETE FROM relation_unit WHERE unit_uuid = $1", config.other1UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.Check(
 			watchertest.StringSliceAssert(domainrelation.EncodeUnitUUID(config.other1UUID.String())),
@@ -693,10 +693,10 @@ func (s *watcherSuite) TestWatchRelatedUnitsSettings(c *tc.C) {
 	harness.AddTest(c, func(c *tc.C) {
 		s.arrange(c, `
 INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid)
-VALUES (?,?,?),
-       (?,?,?),
-       (?,?,?),
-       (?,?,?)`,
+VALUES ($1,$2,$3),
+       ($4,$5,$6),
+       ($7,$8,$9),
+       ($10,$11,$12)`,
 			watchedRelUnit0UUID, config.watchedRelationUUID, config.watched0UUID,
 			watchedRelUnit1UUID, config.watchedRelationUUID, config.watched1UUID,
 			otherRelUnit0UUID, config.otherRelationUUID, config.other0UUID,
@@ -710,7 +710,7 @@ VALUES (?,?,?),
 
 	// Act: update setting_hash in watched/0 unit setting => no event
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES (?, 'hash')",
+		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES ($1, 'hash')",
 			watchedRelUnit0UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.AssertNoChange()
@@ -719,7 +719,7 @@ VALUES (?,?,?),
 	// Act: update setting_hash in other/0 unit setting => event with other/0
 	// unit_uuid
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES (?, 'hash')",
+		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES ($1, 'hash')",
 			otherRelUnit0UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.Check(
@@ -730,7 +730,7 @@ VALUES (?,?,?),
 	// Act: update setting_hash in other/1 unit setting => event with other/1
 	// unit_uuid
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES (?, 'hash')",
+		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES ($1, 'hash')",
 			otherRelUnit1UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.Check(
@@ -740,7 +740,7 @@ VALUES (?,?,?),
 
 	// Act: update setting_hash in watched/1 unit setting => no event
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES (?, 'hash')",
+		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES ($1, 'hash')",
 			watchedRelUnit1UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.AssertNoChange()
@@ -748,7 +748,7 @@ VALUES (?,?,?),
 
 	// Act: update settings hash for "other" application => event with other app UUID.
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256) VALUES (?, 'hash')",
+		s.act(c, "INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256) VALUES ($1, 'hash')",
 			config.otherRelationUUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.Check(
@@ -758,7 +758,7 @@ VALUES (?,?,?),
 
 	// Act: update settings hash for watched application => no event.
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256) VALUES (?, 'hash')",
+		s.act(c, "INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256) VALUES ($1, 'hash')",
 			config.watchedRelationUUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.AssertNoChange()
@@ -782,7 +782,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsSettingsNoRemoteUnits(c *tc.C) {
 
 	// Act: update settings hash for remote application => event with remote app UUID.
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256) VALUES (?, 'hash')",
+		s.act(c, "INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256) VALUES ($1, 'hash')",
 			config.otherRelationUUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.Check(
@@ -792,7 +792,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsSettingsNoRemoteUnits(c *tc.C) {
 
 	// Act: update settings hash for local application => no event.
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256) VALUES (?, 'hash')",
+		s.act(c, "INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256) VALUES ($1, 'hash')",
 			config.watchedRelationUUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.AssertNoChange()
@@ -821,8 +821,8 @@ func (s *watcherSuite) TestWatchRelatedUnitsPeerSettings(c *tc.C) {
 	harness.AddTest(c, func(c *tc.C) {
 		s.arrange(c, `
 INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid)
-VALUES (?,?,?),
-       (?,?,?)`,
+VALUES ($1,$2,$3),
+       ($4,$5,$6)`,
 			watchedRelUnit0UUID, config.watchedRelationUUID, config.watched0UUID,
 			watchedRelUnit1UUID, config.watchedRelationUUID, config.watched1UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
@@ -835,7 +835,7 @@ VALUES (?,?,?),
 	// Act: update settings hash for watched application =>
 	// event with watched app UUID.
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256) VALUES (?, 'hash')",
+		s.act(c, "INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256) VALUES ($1, 'hash')",
 			config.watchedRelationUUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.Check(
@@ -846,7 +846,7 @@ VALUES (?,?,?),
 	// Act: update settings hash for peer units =>
 	// event with peer unit UUID.
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES (?, 'hash')",
+		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES ($1, 'hash')",
 			watchedRelUnit1UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.Check(
@@ -856,7 +856,7 @@ VALUES (?,?,?),
 
 	// Act: update settings hash for current unit => no event
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES (?, 'hash')",
+		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES ($1, 'hash')",
 			watchedRelUnit0UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.AssertNoChange()
@@ -880,7 +880,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsPeerEnterScope(c *tc.C) {
 
 	// Act: insert relation_unit for watched/0 (enter scope) => no event
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES (?, ?, ?)",
+		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES ($1, $2, $3)",
 			relationtesting.GenRelationUnitUUID(c), config.watchedRelationUUID, config.watched0UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.AssertNoChange()
@@ -888,14 +888,14 @@ func (s *watcherSuite) TestWatchRelatedUnitsPeerEnterScope(c *tc.C) {
 
 	// Act: delete relation_unit for watched/0 (leave scope) => no event
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "DELETE FROM relation_unit WHERE unit_uuid = ?", config.watched0UUID)
+		s.act(c, "DELETE FROM relation_unit WHERE unit_uuid = $1", config.watched0UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.AssertNoChange()
 	})
 
 	// Act: insert relation_unit for watched/1 (enter scope) => event with watched/1 uuid
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES (?, ?, ?)",
+		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES ($1, $2, $3)",
 			relationtesting.GenRelationUnitUUID(c), config.watchedRelationUUID, config.watched1UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.Check(
@@ -905,7 +905,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsPeerEnterScope(c *tc.C) {
 
 	// Act: delete relation_unit for watched/1 (leave scope) => event with watched/1 uuid
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "DELETE FROM relation_unit WHERE unit_uuid = ?", config.watched1UUID)
+		s.act(c, "DELETE FROM relation_unit WHERE unit_uuid = $1", config.watched1UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.Check(
 			watchertest.StringSliceAssert[string](domainrelation.EncodeUnitUUID(config.watched1UUID.String())),
@@ -935,8 +935,8 @@ func (s *watcherSuite) TestWatchRelationUnits(c *tc.C) {
 	harness.AddTest(c, func(c *tc.C) {
 		s.arrange(c, `
 INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid)
-VALUES (?,?,?),
-       (?,?,?)`,
+VALUES ($1,$2,$3),
+       ($4,$5,$6)`,
 			relationUnitUUID, config.watchedRelationEndpointUUID, config.watched0UUID,
 			uuid.MustNewUUID().String(), config.watchedRelationEndpointUUID, config.watched1UUID)
 	}, func(w watchertest.WatcherC[struct{}]) {
@@ -946,7 +946,7 @@ VALUES (?,?,?),
 	// Act: update the unit settings hash.
 	// Assert: change seen
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES (?, 'hash')",
+		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES ($1, 'hash')",
 			relationUnitUUID)
 	}, func(w watchertest.WatcherC[struct{}]) {
 		w.AssertChange()
@@ -958,7 +958,7 @@ VALUES (?,?,?),
 	harness.AddTest(c, func(c *tc.C) {
 		s.arrange(c, `
 INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid)
-VALUES (?,?,?)`,
+VALUES ($1,$2,$3)`,
 			ignoredRelationUnitUUID, config.otherRelationEndpointUUID, config.other0UUID)
 	}, func(w watchertest.WatcherC[struct{}]) {
 		w.AssertNoChange()
@@ -967,7 +967,7 @@ VALUES (?,?,?)`,
 	// Act: update the unit settings hash of unwatched endpoint.
 	// Assert: change seen
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES (?, 'hash')",
+		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES ($1, 'hash')",
 			ignoredRelationUnitUUID)
 	}, func(w watchertest.WatcherC[struct{}]) {
 		w.AssertNoChange()
@@ -976,7 +976,7 @@ VALUES (?,?,?)`,
 	// Act: update the application settings hash.
 	// Assert: change seen
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256) VALUES (?, 'hash')",
+		s.act(c, "INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256) VALUES ($1, 'hash')",
 			config.watchedRelationEndpointUUID)
 	}, func(w watchertest.WatcherC[struct{}]) {
 		w.AssertChange()
@@ -1000,8 +1000,8 @@ func (s *watcherSuite) TestWatchRelationUnitsInitial(c *tc.C) {
 	relationUnitUUID := uuid.MustNewUUID().String()
 	s.arrange(c, `
 INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid)
-VALUES (?,?,?),
-       (?,?,?)`,
+VALUES ($1,$2,$3),
+       ($4,$5,$6)`,
 		relationUnitUUID, config.watchedRelationEndpointUUID, config.watched0UUID,
 		uuid.MustNewUUID().String(), config.watchedRelationEndpointUUID, config.watched1UUID)
 
@@ -1015,7 +1015,7 @@ VALUES (?,?,?),
 	// Act: update the unit settings hash.
 	// Assert: change seen
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES (?, 'hash')",
+		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES ($1, 'hash')",
 			relationUnitUUID)
 	}, func(w watchertest.WatcherC[struct{}]) {
 		w.AssertChange()
@@ -1234,8 +1234,8 @@ func (s *watcherSuite) setupService(c *tc.C, factory domain.WatchableDBFactory) 
 func (s *watcherSuite) setCharmSubordinate(c *tc.C, charmUUID corecharm.ID, subordinate bool) {
 	s.arrange(c, `
 INSERT INTO charm_metadata (charm_uuid, name, subordinate)
-VALUES (?,?,true)
-ON CONFLICT DO UPDATE SET subordinate = ?
+VALUES ($1,$2,true)
+ON CONFLICT DO UPDATE SET subordinate = $3
 `, charmUUID, charmUUID, subordinate)
 }
 
@@ -1243,7 +1243,7 @@ ON CONFLICT DO UPDATE SET subordinate = ?
 func (s *watcherSuite) setUnitSubordinate(c *tc.C, subordinate, principal coreunit.UUID) {
 	s.arrange(c, `
 INSERT INTO unit_principal (unit_uuid, principal_uuid)
-VALUES (?,?)
+VALUES ($1,$2)
 `, subordinate, principal)
 }
 
@@ -1252,7 +1252,7 @@ VALUES (?,?)
 func (s *watcherSuite) addApplication(c *tc.C, charmUUID corecharm.ID, appUUID coreapplication.UUID, appName string) {
 	s.arrange(c, `
 INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) 
-VALUES (?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5)
 `, appUUID, appName, 0 /* alive */, charmUUID, network.AlphaSpaceId)
 }
 
@@ -1261,7 +1261,7 @@ VALUES (?, ?, ?, ?, ?)
 func (s *watcherSuite) addApplicationEndpoint(c *tc.C, applicationEndpointUUID uuid.UUID, applicationUUID coreapplication.UUID, charmRelationUUID uuid.UUID) {
 	s.arrange(c, `
 INSERT INTO application_endpoint (uuid, application_uuid, charm_relation_uuid,space_uuid)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 `, applicationEndpointUUID.String(), applicationUUID, charmRelationUUID.String(), network.AlphaSpaceId)
 }
 
@@ -1270,7 +1270,7 @@ VALUES (?, ?, ?, ?)
 func (s *watcherSuite) addCharm(c *tc.C, charmUUID corecharm.ID, charmName string) {
 	s.arrange(c, `
 INSERT INTO charm (uuid, reference_name, architecture_id) 
-VALUES (?, ?, 0)
+VALUES ($1, $2, 0)
 `, charmUUID, charmName)
 }
 
@@ -1286,7 +1286,7 @@ func (s *watcherSuite) addCharmRelationWithScope(c *tc.C, charmUUID corecharm.ID
 	name := fmt.Sprintf("fake-%d", roleID)
 	s.arrange(c, `
 INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name)
-VALUES (?, ?, ?,?, ?)
+VALUES ($1, $2, $3,$4, $5)
 `, charmRelationUUID.String(), charmUUID, scopeID, roleID, name)
 }
 
@@ -1295,7 +1295,7 @@ VALUES (?, ?, ?,?, ?)
 func (s *watcherSuite) addRelation(c *tc.C, relationUUID relation.UUID) {
 	s.arrange(c, `
 INSERT INTO relation (uuid, life_id, relation_id, scope_id)
-VALUES (?,0,?, 0)
+VALUES ($1,0,$2, 0)
 `, relationUUID, s.relationCount)
 	s.relationCount++
 }
@@ -1307,7 +1307,7 @@ func (s *watcherSuite) addRelationEndpoint(
 ) {
 	s.arrange(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?,?,?)
+VALUES ($1,$2,$3)
 `, relationEndpointUUID, relationUUID, applicationEndpointUUID.String())
 }
 
@@ -1316,7 +1316,7 @@ VALUES (?,?,?)
 func (s *watcherSuite) addRelationStatus(c *tc.C, relationUUID relation.UUID, status_id int) {
 	s.arrange(c, `
 INSERT INTO relation_status (relation_uuid, relation_status_type_id, updated_at)
-VALUES (?,?,?)
+VALUES ($1,$2,$3)
 `, relationUUID, status_id, time.Now())
 }
 
@@ -1332,13 +1332,13 @@ func (s *watcherSuite) addUnit(
 	fakeNetNodeUUID := "fake-net-node-uuid"
 	s.arrange(c, `
 INSERT INTO net_node (uuid) 
-VALUES (?)
+VALUES ($1)
 ON CONFLICT DO NOTHING
 `, fakeNetNodeUUID)
 
 	s.arrange(c, `
 INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid)
-VALUES (?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6)
 `, unitUUID, unitName, 0 /* alive */, appUUID, charmUUID, fakeNetNodeUUID)
 }
 
@@ -1402,7 +1402,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsContainerScopedSubordinateView(c *tc
 	// Act: principal/0 (not co-located) enters scope => no event.
 	harness.AddTest(c, func(c *tc.C) {
 		principal0RelUnitUUID = relationtesting.GenRelationUnitUUID(c)
-		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES (?, ?, ?)",
+		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES ($1, $2, $3)",
 			principal0RelUnitUUID, config.principalRelEndpointUUID, config.principal0UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.AssertNoChange()
@@ -1411,7 +1411,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsContainerScopedSubordinateView(c *tc
 	// Act: settings change for a principal unit that is not co-located =>
 	// no event.
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES (?, 'hash')",
+		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES ($1, 'hash')",
 			principal0RelUnitUUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.AssertNoChange()
@@ -1421,7 +1421,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsContainerScopedSubordinateView(c *tc
 	// unit UUID.
 	harness.AddTest(c, func(c *tc.C) {
 		principal1RelUnitUUID = relationtesting.GenRelationUnitUUID(c)
-		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES (?, ?, ?)",
+		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES ($1, $2, $3)",
 			principal1RelUnitUUID, config.principalRelEndpointUUID, config.principal1UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.Check(
@@ -1432,7 +1432,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsContainerScopedSubordinateView(c *tc
 	// Act: settings change for the co-located principal unit => event with
 	// its unit UUID.
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES (?, 'hash')",
+		s.act(c, "INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256) VALUES ($1, 'hash')",
 			principal1RelUnitUUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.Check(
@@ -1443,7 +1443,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsContainerScopedSubordinateView(c *tc
 	// Act: the other subordinate unit (same side of the relation) enters
 	// scope => no event.
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES (?, ?, ?)",
+		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES ($1, $2, $3)",
 			relationtesting.GenRelationUnitUUID(c), config.subordinateRelEndpointUUID, config.subordinate0UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.AssertNoChange()
@@ -1520,7 +1520,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsContainerScopedPrincipalView(c *tc.C
 	// Act: subordinate/1 (co-located with principal/1) enters scope => no
 	// event.
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES (?, ?, ?)",
+		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES ($1, $2, $3)",
 			relationtesting.GenRelationUnitUUID(c), config.subordinateRelEndpointUUID, config.subordinate1UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.AssertNoChange()
@@ -1529,7 +1529,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsContainerScopedPrincipalView(c *tc.C
 	// Act: subordinate/0 (co-located with the watching principal) enters
 	// scope => event with its unit UUID.
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES (?, ?, ?)",
+		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES ($1, $2, $3)",
 			relationtesting.GenRelationUnitUUID(c), config.subordinateRelEndpointUUID, config.subordinate0UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.Check(
@@ -1540,7 +1540,7 @@ func (s *watcherSuite) TestWatchRelatedUnitsContainerScopedPrincipalView(c *tc.C
 	// Act: the other principal unit (same side of the relation) enters
 	// scope => no event.
 	harness.AddTest(c, func(c *tc.C) {
-		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES (?, ?, ?)",
+		s.act(c, "INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES ($1, $2, $3)",
 			relationtesting.GenRelationUnitUUID(c), config.principalRelEndpointUUID, config.principal1UUID)
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.AssertNoChange()
@@ -1610,7 +1610,7 @@ func (s *watcherSuite) setupTestWatchContainerScopedRelationUnit(c *tc.C) testWa
 	// is recorded on the relation itself (scope_id 1).
 	s.arrange(c, `
 INSERT INTO relation (uuid, life_id, relation_id, scope_id)
-VALUES (?,0,?,1)
+VALUES ($1,0,$2,1)
 `, config.relationUUID, s.relationCount)
 	s.relationCount++
 	s.addRelationEndpoint(c, principalRelEndpointUUID, config.relationUUID, principalEndpointUUID)

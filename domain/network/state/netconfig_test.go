@@ -24,7 +24,7 @@ func TestNetConfigSuite(t *testing.T) {
 func (s *netConfigSuite) TestIsMachineUnmanaged(c *tc.C) {
 	netNodeUUID := s.addNetNode(c)
 	machineUUID := s.addMachine(c, "0", netNodeUUID)
-	s.query(c, "INSERT INTO machine_manual (machine_uuid) VALUES (?)", machineUUID.String())
+	s.query(c, "INSERT INTO machine_manual (machine_uuid) VALUES ($1)", machineUUID.String())
 
 	got, err := s.state.IsMachineUnmanaged(c.Context(), machineUUID.String())
 	c.Assert(err, tc.ErrorIsNil)

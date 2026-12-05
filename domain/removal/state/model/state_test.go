@@ -86,7 +86,7 @@ func (s *stateSuite) TestGetAllJobsNoRows(c *tc.C) {
 func (s *stateSuite) TestGetAllJobsWithData(c *tc.C) {
 	ins := `
 INSERT INTO removal (uuid, removal_type_id, entity_uuid, force, scheduled_for, arg)
-VALUES (?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6)`
 
 	jID1, _ := removal.NewUUID()
 	jID2, _ := removal.NewUUID()
@@ -127,7 +127,7 @@ VALUES (?, ?, ?, ?, ?, ?)`
 func (s *stateSuite) TestDeleteJob(c *tc.C) {
 	ins := `
 INSERT INTO removal (uuid, removal_type_id, entity_uuid, force, scheduled_for, arg)
-VALUES (?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6)`
 
 	jID1, _ := removal.NewUUID()
 	now := time.Now().UTC()
@@ -881,51 +881,51 @@ func (s *baseSuite) advanceModelLife(c *tc.C, modelUUID string, newLife life.Lif
 }
 
 func (s *baseSuite) checkApplicationLife(c *tc.C, appUUID string, expectedLife life.Life) {
-	s.checkLife(c, "SELECT life_id FROM application WHERE uuid = ?", appUUID, expectedLife)
+	s.checkLife(c, "SELECT life_id FROM application WHERE uuid = $1", appUUID, expectedLife)
 }
 
 func (s *baseSuite) checkUnitLife(c *tc.C, unitUUID string, expectedLife life.Life) {
-	s.checkLife(c, "SELECT life_id FROM unit WHERE uuid = ?", unitUUID, expectedLife)
+	s.checkLife(c, "SELECT life_id FROM unit WHERE uuid = $1", unitUUID, expectedLife)
 }
 
 func (s *baseSuite) checkMachineLife(c *tc.C, machineUUID string, expectedLife life.Life) {
-	s.checkLife(c, "SELECT life_id FROM machine WHERE uuid = ?", machineUUID, expectedLife)
+	s.checkLife(c, "SELECT life_id FROM machine WHERE uuid = $1", machineUUID, expectedLife)
 }
 
 func (s *baseSuite) checkInstanceLife(c *tc.C, machineUUID string, expectedLife life.Life) {
-	s.checkLife(c, "SELECT life_id FROM machine_cloud_instance WHERE machine_uuid = ?", machineUUID, expectedLife)
+	s.checkLife(c, "SELECT life_id FROM machine_cloud_instance WHERE machine_uuid = $1", machineUUID, expectedLife)
 }
 
 func (s *baseSuite) checkModelLife(c *tc.C, modelUUID string, expectedLife life.Life) {
-	s.checkLife(c, "SELECT life_id FROM model_life WHERE model_uuid = ?", modelUUID, expectedLife)
+	s.checkLife(c, "SELECT life_id FROM model_life WHERE model_uuid = $1", modelUUID, expectedLife)
 }
 
 func (s *baseSuite) checkStorageInstanceLife(c *tc.C, uuid string, expectedLife life.Life) {
-	s.checkLife(c, "SELECT life_id FROM storage_instance WHERE uuid = ?", uuid, expectedLife)
+	s.checkLife(c, "SELECT life_id FROM storage_instance WHERE uuid = $1", uuid, expectedLife)
 }
 
 func (s *baseSuite) checkStorageAttachmentLife(c *tc.C, uuid string, expectedLife life.Life) {
-	s.checkLife(c, "SELECT life_id FROM storage_attachment WHERE uuid = ?", uuid, expectedLife)
+	s.checkLife(c, "SELECT life_id FROM storage_attachment WHERE uuid = $1", uuid, expectedLife)
 }
 
 func (s *baseSuite) checkFileSystemLife(c *tc.C, uuid string, expectedLife life.Life) {
-	s.checkLife(c, "SELECT life_id FROM storage_filesystem WHERE uuid = ?", uuid, expectedLife)
+	s.checkLife(c, "SELECT life_id FROM storage_filesystem WHERE uuid = $1", uuid, expectedLife)
 }
 
 func (s *baseSuite) checkFileSystemAttachmentLife(c *tc.C, uuid string, expectedLife life.Life) {
-	s.checkLife(c, "SELECT life_id FROM storage_filesystem_attachment WHERE uuid = ?", uuid, expectedLife)
+	s.checkLife(c, "SELECT life_id FROM storage_filesystem_attachment WHERE uuid = $1", uuid, expectedLife)
 }
 
 func (s *baseSuite) checkVolumeLife(c *tc.C, uuid string, expectedLife life.Life) {
-	s.checkLife(c, "SELECT life_id FROM storage_volume WHERE uuid = ?", uuid, expectedLife)
+	s.checkLife(c, "SELECT life_id FROM storage_volume WHERE uuid = $1", uuid, expectedLife)
 }
 
 func (s *baseSuite) checkVolumeAttachmentLife(c *tc.C, uuid string, expectedLife life.Life) {
-	s.checkLife(c, "SELECT life_id FROM storage_volume_attachment WHERE uuid = ?", uuid, expectedLife)
+	s.checkLife(c, "SELECT life_id FROM storage_volume_attachment WHERE uuid = $1", uuid, expectedLife)
 }
 
 func (s *baseSuite) checkVolumeAttachmentPlanLife(c *tc.C, uuid string, expectedLife life.Life) {
-	s.checkLife(c, "SELECT life_id FROM storage_volume_attachment_plan WHERE uuid = ?", uuid, expectedLife)
+	s.checkLife(c, "SELECT life_id FROM storage_volume_attachment_plan WHERE uuid = $1", uuid, expectedLife)
 }
 
 func (s *baseSuite) checkLife(c *tc.C, qry, uuid string, expectedLife life.Life) {

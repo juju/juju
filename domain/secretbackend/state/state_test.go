@@ -263,7 +263,7 @@ func (s *stateSuite) assertSecretBackend(
 SELECT uuid, name, bt.type, token_rotate_interval
 FROM secret_backend sb
 JOIN secret_backend_type bt ON sb.backend_type_id = bt.id
-WHERE uuid = ?`[1:], expectedSecretBackend.ID)
+WHERE uuid = $1`[1:], expectedSecretBackend.ID)
 	c.Assert(row.Err(), tc.IsNil)
 
 	var (
@@ -281,7 +281,7 @@ WHERE uuid = ?`[1:], expectedSecretBackend.ID)
 		row = db.QueryRow(`
 SELECT next_rotation_time
 FROM secret_backend_rotation
-WHERE backend_uuid = ?`[1:], expectedSecretBackend.ID)
+WHERE backend_uuid = $1`[1:], expectedSecretBackend.ID)
 		c.Check(row.Err(), tc.IsNil)
 		err = row.Scan(&actualNextRotationTime)
 		c.Check(err, tc.IsNil)
@@ -291,7 +291,7 @@ WHERE backend_uuid = ?`[1:], expectedSecretBackend.ID)
 		row = db.QueryRow(`
 SELECT COUNT(*)
 FROM secret_backend_rotation
-WHERE backend_uuid = ?`[1:], expectedSecretBackend.ID)
+WHERE backend_uuid = $1`[1:], expectedSecretBackend.ID)
 		var count int
 		err = row.Scan(&count)
 		c.Check(err, tc.IsNil)
@@ -303,7 +303,7 @@ WHERE backend_uuid = ?`[1:], expectedSecretBackend.ID)
 		rows, err := db.Query(`
 SELECT name, content
 FROM secret_backend_config
-WHERE backend_uuid = ?`[1:], expectedSecretBackend.ID)
+WHERE backend_uuid = $1`[1:], expectedSecretBackend.ID)
 		c.Check(err, tc.IsNil)
 		c.Check(rows.Err(), tc.IsNil)
 		defer rows.Close()
@@ -318,7 +318,7 @@ WHERE backend_uuid = ?`[1:], expectedSecretBackend.ID)
 		row = db.QueryRow(`
 SELECT COUNT(*)
 FROM secret_backend_config
-WHERE backend_uuid = ?`[1:], expectedSecretBackend.ID)
+WHERE backend_uuid = $1`[1:], expectedSecretBackend.ID)
 		err = row.Scan(&count)
 		c.Check(err, tc.IsNil)
 		c.Check(count, tc.Equals, 0)
@@ -660,7 +660,7 @@ func (s *stateSuite) TestDeleteSecretBackend(c *tc.C) {
 	row := db.QueryRow(`
 SELECT secret_backend_uuid
 FROM model_secret_backend
-WHERE model_uuid = ?`[1:], modelUUID)
+WHERE model_uuid = $1`[1:], modelUUID)
 	var configuredBackendUUID string
 	err := row.Scan(&configuredBackendUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -672,7 +672,7 @@ WHERE model_uuid = ?`[1:], modelUUID)
 	row = db.QueryRow(`
 SELECT COUNT(*)
 FROM secret_backend
-WHERE uuid = ?`[1:], s.vaultBackendID)
+WHERE uuid = $1`[1:], s.vaultBackendID)
 	var count int
 	err = row.Scan(&count)
 	c.Assert(err, tc.IsNil)
@@ -681,7 +681,7 @@ WHERE uuid = ?`[1:], s.vaultBackendID)
 	row = db.QueryRow(`
 SELECT COUNT(*)
 FROM secret_backend_config
-WHERE backend_uuid = ?`[1:], s.vaultBackendID)
+WHERE backend_uuid = $1`[1:], s.vaultBackendID)
 	err = row.Scan(&count)
 	c.Assert(err, tc.IsNil)
 	c.Assert(count, tc.Equals, 0)
@@ -689,7 +689,7 @@ WHERE backend_uuid = ?`[1:], s.vaultBackendID)
 	row = db.QueryRow(`
 SELECT COUNT(*)
 FROM secret_backend_rotation
-WHERE backend_uuid = ?`[1:], s.vaultBackendID)
+WHERE backend_uuid = $1`[1:], s.vaultBackendID)
 	err = row.Scan(&count)
 	c.Assert(err, tc.IsNil)
 	c.Assert(count, tc.Equals, 0)
@@ -699,7 +699,7 @@ WHERE backend_uuid = ?`[1:], s.vaultBackendID)
 SELECT sb.name
 FROM model_secret_backend msb
 JOIN secret_backend sb ON sb.uuid = msb.secret_backend_uuid
-WHERE model_uuid = ?`[1:], modelUUID)
+WHERE model_uuid = $1`[1:], modelUUID)
 	err = row.Scan(&configuredBackend)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(configuredBackend, tc.Equals, "internal")
@@ -731,7 +731,7 @@ func (s *stateSuite) TestDeleteSecretBackendWithNoConfigNoNextRotationTime(c *tc
 	row := db.QueryRow(`
 SELECT COUNT(*)
 FROM secret_backend
-WHERE uuid = ?`[1:], backendID)
+WHERE uuid = $1`[1:], backendID)
 	var count int
 	err = row.Scan(&count)
 	c.Assert(err, tc.IsNil)
@@ -740,7 +740,7 @@ WHERE uuid = ?`[1:], backendID)
 	row = db.QueryRow(`
 SELECT COUNT(*)
 FROM secret_backend_config
-WHERE backend_uuid = ?`[1:], backendID)
+WHERE backend_uuid = $1`[1:], backendID)
 	err = row.Scan(&count)
 	c.Assert(err, tc.IsNil)
 	c.Assert(count, tc.Equals, 0)
@@ -748,7 +748,7 @@ WHERE backend_uuid = ?`[1:], backendID)
 	row = db.QueryRow(`
 SELECT COUNT(*)
 FROM secret_backend_rotation
-WHERE backend_uuid = ?`[1:], backendID)
+WHERE backend_uuid = $1`[1:], backendID)
 	err = row.Scan(&count)
 	c.Assert(err, tc.IsNil)
 	c.Assert(count, tc.Equals, 0)
@@ -769,7 +769,7 @@ func (s *stateSuite) TestDeleteSecretBackendInUseFail(c *tc.C) {
 	row := db.QueryRow(`
 SELECT secret_backend_uuid
 FROM model_secret_backend
-WHERE model_uuid = ?`[1:], modelUUID)
+WHERE model_uuid = $1`[1:], modelUUID)
 	var configuredBackendUUID string
 	err := row.Scan(&configuredBackendUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -791,7 +791,7 @@ func (s *stateSuite) TestDeleteSecretBackendInUseWithForce(c *tc.C) {
 	row := db.QueryRow(`
 SELECT secret_backend_uuid
 FROM model_secret_backend
-WHERE model_uuid = ?`[1:], modelUUID)
+WHERE model_uuid = $1`[1:], modelUUID)
 	var configuredBackendUUID string
 	err := row.Scan(&configuredBackendUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -811,7 +811,7 @@ WHERE model_uuid = ?`[1:], modelUUID)
 	row = db.QueryRow(`
 SELECT COUNT(*)
 FROM secret_backend
-WHERE uuid = ?`[1:], s.vaultBackendID)
+WHERE uuid = $1`[1:], s.vaultBackendID)
 	var count int
 	err = row.Scan(&count)
 	c.Assert(err, tc.IsNil)
@@ -820,7 +820,7 @@ WHERE uuid = ?`[1:], s.vaultBackendID)
 	row = db.QueryRow(`
 SELECT COUNT(*)
 FROM secret_backend_config
-WHERE backend_uuid = ?`[1:], s.vaultBackendID)
+WHERE backend_uuid = $1`[1:], s.vaultBackendID)
 	err = row.Scan(&count)
 	c.Assert(err, tc.IsNil)
 	c.Assert(count, tc.Equals, 0)
@@ -828,7 +828,7 @@ WHERE backend_uuid = ?`[1:], s.vaultBackendID)
 	row = db.QueryRow(`
 SELECT COUNT(*)
 FROM secret_backend_rotation
-WHERE backend_uuid = ?`[1:], s.vaultBackendID)
+WHERE backend_uuid = $1`[1:], s.vaultBackendID)
 	err = row.Scan(&count)
 	c.Assert(err, tc.IsNil)
 	c.Assert(count, tc.Equals, 0)
@@ -838,7 +838,7 @@ WHERE backend_uuid = ?`[1:], s.vaultBackendID)
 SELECT sb.name
 FROM model_secret_backend msb
 JOIN secret_backend sb ON sb.uuid = msb.secret_backend_uuid
-WHERE model_uuid = ?`[1:], modelUUID)
+WHERE model_uuid = $1`[1:], modelUUID)
 	err = row.Scan(&configuredBackend)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(configuredBackend, tc.Equals, "internal")
@@ -1571,7 +1571,7 @@ func (s *stateSuite) TestSetModelSecretBackend(c *tc.C) {
 	q := `
 SELECT secret_backend_uuid
 FROM model_secret_backend
-WHERE model_uuid = ?`
+WHERE model_uuid = $1`
 	row := s.DB().QueryRow(q, modelUUID)
 	var actualBackendID string
 	err := row.Scan(&actualBackendID)
@@ -1600,7 +1600,7 @@ WHERE model_uuid = ?`
 	q = `
 SELECT secret_backend_uuid
 FROM model_secret_backend
-WHERE model_uuid = ?`
+WHERE model_uuid = $1`
 	row = s.DB().QueryRow(q, modelUUID)
 	err = row.Scan(&actualBackendID)
 	c.Assert(err, tc.IsNil)
@@ -1659,7 +1659,7 @@ func assertSecretBackendReference(c *tc.C, db *sql.DB, backendID string, expecte
 	q := `
 SELECT COUNT(*)
 FROM secret_backend_reference
-WHERE secret_backend_uuid = ?`
+WHERE secret_backend_uuid = $1`
 	row := db.QueryRow(q, backendID)
 	var refCount int
 	err := row.Scan(&refCount)

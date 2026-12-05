@@ -522,7 +522,7 @@ func (w *dbReplWorker) displayForeignKeysWithCounts(ctx context.Context, relatio
 		relationsWithCounts = nil
 
 		for _, rel := range relations {
-			countQuery := fmt.Sprintf("SELECT COUNT(*) FROM `%s` WHERE `%s` = ?", rel.childTable, rel.childColumn)
+			countQuery := fmt.Sprintf("SELECT COUNT(*) FROM `%s` WHERE `%s` = $1", rel.childTable, rel.childColumn)
 
 			var count int64
 			row := tx.QueryRowContext(ctx, countQuery, identifier)
@@ -620,7 +620,7 @@ func (w *dbReplWorker) changeStream(ctx context.Context) {
 WITH latest AS (
     SELECT MAX(id) AS id
     FROM change_log
-    WHERE id > ?
+    WHERE id > $1
     GROUP BY namespace_id, changed
 )
 SELECT c.id, t.edit_type, n.namespace, c.changed, c.created_at

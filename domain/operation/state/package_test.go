@@ -166,7 +166,7 @@ func (s *baseSuite) selectDistinctValues(c *tc.C, field, table string) []string 
 // addCharm inserts a new charm record into the database and returns its UUID as a string.
 func (s *baseSuite) addCharm(c *tc.C) string {
 	charmUUID := internaluuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO charm (uuid, reference_name, create_time) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO charm (uuid, reference_name, create_time) VALUES ($1, $2, $3)`,
 		charmUUID, charmUUID, s.state.clock.Now())
 	return charmUUID
 }
@@ -175,7 +175,7 @@ func (s *baseSuite) addCharm(c *tc.C) string {
 func (s *baseSuite) addCharmAction(c *tc.C, charmUUID string) {
 	s.query(c, `
 INSERT INTO charm_action (charm_uuid, "key", description, parallel, execution_group, params)
-VALUES (?, ?, ?, false, NULL, NULL)`, charmUUID, "test-action", "Test action")
+VALUES ($1, $2, $3, false, NULL, NULL)`, charmUUID, "test-action", "Test action")
 }
 
 // addMachine inserts a new machine record and its associated net_node into the
@@ -183,8 +183,8 @@ VALUES (?, ?, ?, false, NULL, NULL)`, charmUUID, "test-action", "Test action")
 func (s *baseSuite) addMachine(c *tc.C, name string) string {
 	netNodeUUID := internaluuid.MustNewUUID().String()
 	machineUUID := internaluuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO net_node (uuid) VALUES (?)`, netNodeUUID)
-	s.query(c, "INSERT INTO machine (uuid, net_node_uuid, name, life_id) VALUES (?, ?, ? ,?)",
+	s.query(c, `INSERT INTO net_node (uuid) VALUES ($1)`, netNodeUUID)
+	s.query(c, "INSERT INTO machine (uuid, net_node_uuid, name, life_id) VALUES ($1, $2, $3 ,$4)",
 		machineUUID, netNodeUUID, name, 0)
 	return machineUUID
 }
@@ -209,8 +209,8 @@ func (s *baseSuite) addUnitWithName(c *tc.C, charmUUID, name string) string {
 	appUUID := s.getOrCreateApplication(c, charmUUID, unitName.Application())
 	nodeUUID := internaluuid.MustNewUUID().String()
 	unitUUID := internaluuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO net_node (uuid) VALUES (?)`, nodeUUID)
-	s.query(c, `INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES (?, ?, ?, ?, ?, ?)`,
+	s.query(c, `INSERT INTO net_node (uuid) VALUES ($1)`, nodeUUID)
+	s.query(c, `INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES ($1, $2, $3, $4, $5, $6)`,
 		unitUUID, unitName.String(), life.Alive, appUUID, charmUUID, nodeUUID)
 	return unitUUID
 }
@@ -219,7 +219,7 @@ func (s *baseSuite) addUnitWithName(c *tc.C, charmUUID, name string) string {
 func (s *baseSuite) getOrCreateApplication(c *tc.C, charmUUID, appName string) string {
 	// First try to find existing application
 	var existingAppUUID string
-	rows := s.queryRows(c, `SELECT uuid FROM application WHERE name = ?`, appName)
+	rows := s.queryRows(c, `SELECT uuid FROM application WHERE name = $1`, appName)
 	if len(rows) > 0 {
 		existingAppUUID = rows[0]["uuid"].(string)
 		return existingAppUUID
@@ -227,7 +227,7 @@ func (s *baseSuite) getOrCreateApplication(c *tc.C, charmUUID, appName string) s
 
 	// Create new application if it doesn't exist.
 	appUUID := internaluuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, ?, ?, ?)`,
+	s.query(c, `INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, $3, $4, $5)`,
 		appUUID, appName, life.Alive, charmUUID, network.AlphaSpaceId)
 	return appUUID
 }
@@ -243,7 +243,7 @@ func (s *baseSuite) addOperationWithExecutionGroup(c *tc.C, execGroup string) st
 	opID := s.nextID()
 	enqueued := s.state.clock.Now()
 	s.query(c, `INSERT INTO operation (uuid, operation_id, summary, execution_group, enqueued_at) 
-VALUES (?, ?, ?, ?,?)`, opUUID, opID,
+VALUES ($1, $2, $3, $4,$5)`, opUUID, opID,
 		"", execGroup, enqueued)
 	return opUUID
 }
@@ -261,7 +261,7 @@ func (s *baseSuite) addOperationTaskWithUUIDAndID(
 ) string {
 	s.query(c, `
 INSERT INTO operation_task (uuid, operation_uuid, task_id, enqueued_at)
-VALUES (?, ?, ?, datetime('now'))`, taskUUID, operationUUID, taskID)
+VALUES ($1, $2, $3, datetime('now'))`, taskUUID, operationUUID, taskID)
 	s.addOperationTaskStatus(c, taskUUID, status)
 	return taskUUID
 }
@@ -276,16 +276,16 @@ func (s *baseSuite) addCompletedOperation(c *tc.C, completedSince time.Duration)
 	enqueuedAt := startedAt.Add(-time.Second)
 	s.query(c, `
 INSERT INTO operation (uuid, operation_id, enqueued_at, started_at, completed_at)
-VALUES (?, ?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4, $5)`,
 		opUUID, opID, enqueuedAt, startedAt, completedAt)
 	return opUUID
 }
 
 // addOperationAction links an operation to a charm action; creates charm_action if necessary.
 func (s *baseSuite) addOperationAction(c *tc.C, operationUUID, charmUUID, key string) {
-	s.query(c, `INSERT INTO charm_action (charm_uuid, "key") VALUES (?, ?) ON CONFLICT DO NOTHING`, charmUUID, key)
+	s.query(c, `INSERT INTO charm_action (charm_uuid, "key") VALUES ($1, $2) ON CONFLICT DO NOTHING`, charmUUID, key)
 	// Insert operation_action
-	s.query(c, `INSERT INTO operation_action (operation_uuid, charm_uuid, charm_action_key) VALUES (?, ?, ?)`, operationUUID, charmUUID, key)
+	s.query(c, `INSERT INTO operation_action (operation_uuid, charm_uuid, charm_action_key) VALUES ($1, $2, $3)`, operationUUID, charmUUID, key)
 }
 
 // addOperationTask inserts a minimal operation_task for the given operation.
@@ -293,25 +293,25 @@ func (s *baseSuite) addOperationTask(c *tc.C, operationUUID string) string {
 	taskUUID := internaluuid.MustNewUUID().String()
 	taskID := s.nextID()
 	enqueued := s.state.clock.Now()
-	s.query(c, `INSERT INTO operation_task (uuid, operation_uuid, task_id, enqueued_at) VALUES (?, ?, ?, ?)`, taskUUID, operationUUID, taskID, enqueued)
+	s.query(c, `INSERT INTO operation_task (uuid, operation_uuid, task_id, enqueued_at) VALUES ($1, $2, $3, $4)`, taskUUID, operationUUID, taskID, enqueued)
 	return taskUUID
 }
 
 // addOperationUnitTask links a task to a unit
 func (s *baseSuite) addOperationUnitTask(c *tc.C, taskUUID, unitUUID string) {
-	s.query(c, `INSERT INTO operation_unit_task (task_uuid, unit_uuid) VALUES (?, ?)`, taskUUID, unitUUID)
+	s.query(c, `INSERT INTO operation_unit_task (task_uuid, unit_uuid) VALUES ($1, $2)`, taskUUID, unitUUID)
 }
 
 // addOperationMachineTask links a task to a machine
 func (s *baseSuite) addOperationMachineTask(c *tc.C, taskUUID, machineUUID string) {
-	s.query(c, `INSERT INTO operation_machine_task (task_uuid, machine_uuid) VALUES (?, ?)`, taskUUID, machineUUID)
+	s.query(c, `INSERT INTO operation_machine_task (task_uuid, machine_uuid) VALUES ($1, $2)`, taskUUID, machineUUID)
 }
 
 func (s *baseSuite) addFakeMetadataStore(c *tc.C, size int) string {
 	storeUUID := internaluuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size)
-VALUES (?, ?, ?, ?)`, storeUUID, storeUUID, storeUUID, size)
+VALUES ($1, $2, $3, $4)`, storeUUID, storeUUID, storeUUID, size)
 	return storeUUID
 }
 
@@ -321,7 +321,7 @@ func (s *baseSuite) addOperationTaskOutputWithData(c *tc.C, taskUUID, sha256, sh
 	storeUUID := internaluuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size)
-VALUES (?, ?, ?, ?)`, storeUUID, sha256, sha384, size)
+VALUES ($1, $2, $3, $4)`, storeUUID, sha256, sha384, size)
 	s.linkMetadataStorePath(c, storeUUID, path)
 	s.linkOperationTaskOutput(c, taskUUID, path)
 	return storeUUID
@@ -348,12 +348,12 @@ func (s *baseSuite) addOperationTaskOutput(c *tc.C, taskUUID string) string {
 
 // linkMetadataStorePath links a store metadata to a path
 func (s *baseSuite) linkMetadataStorePath(c *tc.C, storeUUID, path string) {
-	s.query(c, `INSERT INTO object_store_metadata_path (path, metadata_uuid) VALUES (?, ?)`, path, storeUUID)
+	s.query(c, `INSERT INTO object_store_metadata_path (path, metadata_uuid) VALUES ($1, $2)`, path, storeUUID)
 }
 
 // linkOperationTaskOutput links an operation task to an object store metadata entry in the database.
 func (s *baseSuite) linkOperationTaskOutput(c *tc.C, taskUUID, path string) {
-	s.query(c, `INSERT INTO operation_task_output (task_uuid, store_path) VALUES (?, ?)`, taskUUID, path)
+	s.query(c, `INSERT INTO operation_task_output (task_uuid, store_path) VALUES ($1, $2)`, taskUUID, path)
 }
 
 // addOperationTaskStatus sets a status for the task with the given textual status name.
@@ -361,7 +361,7 @@ func (s *baseSuite) addOperationTaskStatus(c *tc.C, taskUUID, status string) {
 	beforeCount := s.getRowCount(c, "operation_task_status")
 	// Map status to id via the table
 	s.query(c, `INSERT INTO operation_task_status (task_uuid, status_id, updated_at) 
-		SELECT ?, id, ? FROM operation_task_status_value WHERE status = ?`, taskUUID, s.state.clock.Now(), status)
+		SELECT $1, id, $2 FROM operation_task_status_value WHERE status = $3`, taskUUID, s.state.clock.Now(), status)
 	afterCount := s.getRowCount(c, "operation_task_status")
 	c.Assert(afterCount, tc.Equals, beforeCount+1, tc.Commentf("status %q is not valid, is any of %v", status,
 		s.selectDistinctValues(c, "status", "operation_task_status_value")))
@@ -369,19 +369,19 @@ func (s *baseSuite) addOperationTaskStatus(c *tc.C, taskUUID, status string) {
 
 // addOperationTaskLog inserts a log message for a task.
 func (s *baseSuite) addOperationTaskLog(c *tc.C, taskUUID, content string) {
-	s.query(c, `INSERT INTO operation_task_log (task_uuid, content, created_at) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO operation_task_log (task_uuid, content, created_at) VALUES ($1, $2, $3)`,
 		taskUUID, content, s.state.clock.Now().UTC())
 }
 
 // addOperationParameter inserts a parameter key/value for an operation.
 func (s *baseSuite) addOperationParameter(c *tc.C, operationUUID, key, value string) {
-	s.query(c, `INSERT INTO operation_parameter (operation_uuid, "key", value) VALUES (?, ?, ?)`, operationUUID, key, value)
+	s.query(c, `INSERT INTO operation_parameter (operation_uuid, "key", value) VALUES ($1, $2, $3)`, operationUUID, key, value)
 }
 
 // addApplication creates a new application and returns its UUID
 func (s *startSuite) addApplication(c *tc.C, charmUUID, appName string) string {
 	appUUID := internaluuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, ?, ?, ?)`,
+	s.query(c, `INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, $3, $4, $5)`,
 		appUUID, appName, 0, charmUUID, "656b4a82-e28c-53d6-a014-f0dd53417eb6")
 	return appUUID
 }
@@ -390,8 +390,8 @@ func (s *startSuite) addApplication(c *tc.C, charmUUID, appName string) string {
 func (s *startSuite) addUnitToApplication(c *tc.C, charmUUID, appUUID, unitName string) string {
 	nodeUUID := internaluuid.MustNewUUID().String()
 	unitUUID := internaluuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO net_node (uuid) VALUES (?)`, nodeUUID)
-	s.query(c, `INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES (?, ?, ?, ?, ?, ?)`,
+	s.query(c, `INSERT INTO net_node (uuid) VALUES ($1)`, nodeUUID)
+	s.query(c, `INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES ($1, $2, $3, $4, $5, $6)`,
 		unitUUID, unitName, 0, appUUID, charmUUID, nodeUUID)
 	return unitUUID
 }

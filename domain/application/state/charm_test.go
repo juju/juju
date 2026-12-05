@@ -456,12 +456,12 @@ func (s *charmStateSuite) TestSupportsContainersWithContainers(c *tc.C) {
 			return errors.Capture(err)
 		}
 
-		_, err = tx.ExecContext(ctx, `INSERT INTO charm_container (charm_uuid, "key") VALUES (?, 'ubuntu@22.04')`, id.String())
+		_, err = tx.ExecContext(ctx, `INSERT INTO charm_container (charm_uuid, "key") VALUES ($1, 'ubuntu@22.04')`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
 
-		_, err = tx.ExecContext(ctx, `INSERT INTO charm_container (charm_uuid, "key") VALUES (?, 'ubuntu@20.04')`, id.String())
+		_, err = tx.ExecContext(ctx, `INSERT INTO charm_container (charm_uuid, "key") VALUES ($1, 'ubuntu@20.04')`, id.String())
 		if err != nil {
 			return errors.Capture(err)
 		}
@@ -1186,8 +1186,8 @@ INSERT INTO charm_container (
     uid,
     gid
 ) VALUES
-    (?, 'foo', 'ubuntu@22.04', 100, 100),
-    (?, 'fred', 'ubuntu@20.04', -1, -1);`,
+    ($1, 'foo', 'ubuntu@22.04', 100, 100),
+    ($2, 'fred', 'ubuntu@20.04', -1, -1);`,
 			uuid, uuid)
 		if err != nil {
 			return errors.Capture(err)
@@ -1236,8 +1236,8 @@ INSERT INTO charm_container (
     uid,
     gid
 ) VALUES
-    (?, 'foo', 'ubuntu@22.04', 100, 100),
-    (?, 'fred', 'ubuntu@20.04', -1, -1);`,
+    ($1, 'foo', 'ubuntu@22.04', 100, 100),
+    ($2, 'fred', 'ubuntu@20.04', -1, -1);`,
 			uuid, uuid)
 		if err != nil {
 			return errors.Capture(err)

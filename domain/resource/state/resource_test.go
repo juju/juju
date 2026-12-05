@@ -3155,7 +3155,7 @@ func (s *resourceSuite) TestListAllModelResourcesNoResources(c *tc.C) {
 func (s *resourceSuite) addLocalCharmAndApp(c *tc.C, charmUUID, appName, appUUID string) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO charm (uuid, reference_name, source_id) VALUES (?, 'app', 0 /* local */)
+INSERT INTO charm (uuid, reference_name, source_id) VALUES ($1, 'app', 0 /* local */)
 `, charmUUID)
 		if err != nil {
 			return errors.Capture(err)
@@ -3199,10 +3199,10 @@ func (s *resourceSuite) checkResourceSet(
 		return tx.QueryRow(`
 SELECT uuid, created_at
 FROM   resource
-WHERE  charm_resource_name = ?
-AND    charm_uuid = ?
-AND    COALESCE(revision, '') = COALESCE(?, '') -- Revision may be NULL
-AND    origin_type_id = ?
+WHERE  charm_resource_name = $1
+AND    charm_uuid = $2
+AND    COALESCE(revision, '') = COALESCE($3, '') -- Revision may be NULL
+AND    origin_type_id = $4
 AND    state_id = 0 -- "available"
 `, res.Name, charmUUID, NullableRevision(res.Revision), OriginTypeID(res.Origin.String())).Scan(
 			&uuid, &createdAt,
@@ -3249,8 +3249,8 @@ func (s *resourceSuite) checkRepoResourceSet(
 		return tx.QueryRow(`
 SELECT uuid, revision, origin_type_id, last_polled
 FROM   resource
-WHERE  charm_resource_name = ?
-AND    charm_uuid = ?
+WHERE  charm_resource_name = $1
+AND    charm_uuid = $2
 AND    state_id = 1 -- "potential"
 `, res.Name, fakeCharmUUID).Scan(&repoResourceUUID, &revision, &originTypeID, &lastPolled)
 	})
@@ -3307,8 +3307,8 @@ func (s *resourceSuite) checkRepoResourceNotSet(
 		return tx.QueryRow(`
 SELECT uuid
 FROM   resource
-WHERE  charm_resource_name = ?
-AND    charm_uuid = ?
+WHERE  charm_resource_name = $1
+AND    charm_uuid = $2
 AND    state_id = 1 -- "potential"
 `, res.Name, charmUUID).Scan(&repoResourceUUID)
 	})
@@ -3395,7 +3395,7 @@ func (s *resourceSuite) addContainerImage(c *tc.C, storageKey string) error {
 	return s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO resource_container_image_metadata_store (storage_key, registry_path)
-VALUES      (?, 'testing@sha256:beef-deed')`, storageKey)
+VALUES      ($1, 'testing@sha256:beef-deed')`, storageKey)
 		return err
 	})
 }

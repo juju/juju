@@ -105,7 +105,7 @@ func (s *stateSuite) TestSetInstanceData(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	s.runQuery(c, `
 INSERT INTO machine_reprovision (machine_name, requested_at)
-VALUES (?, ?)`, machineName.String(), time.Now())
+VALUES ($1, $2)`, machineName.String(), time.Now())
 
 	err = s.state.SetMachineCloudInstance(
 		c.Context(),
@@ -181,7 +181,7 @@ func (s *stateSuite) TestSetInstanceDataEmptyInstanceID(c *tc.C) {
 	machineUUID, machineName := s.addMachine(c)
 	s.runQuery(c, `
 INSERT INTO machine_reprovision (machine_name, requested_at)
-VALUES (?, ?)`, machineName.String(), time.Now())
+VALUES ($1, $2)`, machineName.String(), time.Now())
 
 	err := s.state.SetMachineCloudInstance(
 		c.Context(),
@@ -232,7 +232,7 @@ func (s *stateSuite) TestSetInstanceDataEmptyDisplayName(c *tc.C) {
 
 func (s *stateSuite) TestSetInstanceDataNonceOnlyUpdatesTargetMachine(c *tc.C) {
 	otherMachineUUID, _ := s.addMachine(c)
-	s.runQuery(c, "UPDATE machine SET nonce = '' WHERE uuid = ?", otherMachineUUID.String())
+	s.runQuery(c, "UPDATE machine SET nonce = '' WHERE uuid = $1", otherMachineUUID.String())
 	targetMachineUUID, _ := s.addMachine(c)
 
 	err := s.state.SetMachineCloudInstance(

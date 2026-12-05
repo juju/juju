@@ -167,7 +167,7 @@ func (s *subordinateUnitSuite) TestAddSubordinateUnitWithStorage(c *tc.C) {
 	// machine to have hardware characteristics.
 	s.query(c, `
 INSERT INTO machine_cloud_instance (machine_uuid, life_id, instance_id, arch)
-VALUES (?, ?, ?, 'amd64')
+VALUES ($1, $2, $3, 'amd64')
 `, principalMachineUUID, 0 /* alive */, "instance-0")
 
 	// Arrange: add a subordinate application
@@ -273,11 +273,11 @@ VALUES (?, ?, ?, 'amd64')
 	// charm storage definition of the subordinate application must exist for
 	// the storage directive and instance foreign keys.
 	s.query(c, `
-INSERT INTO storage_pool (uuid, name, type) VALUES (?, ?, ?)
+INSERT INTO storage_pool (uuid, name, type) VALUES ($1, $2, $3)
 `, poolUUID, "test-pool", "loop")
 	s.query(c, `
 INSERT INTO charm_storage (charm_uuid, name, description, storage_kind_id, shared, read_only, count_min, count_max, minimum_size_mib, location)
-VALUES (?, 'data', 'data', 1, false, false, 1, 1, 1024, '/')
+VALUES ($1, 'data', 'data', 1, false, false, 1, 1, 1024, '/')
 `, subordinateCharmUUID)
 
 	// Act
@@ -331,7 +331,7 @@ func (s *subordinateUnitSuite) TestAddSubordinateUnitWithVolumeStorage(c *tc.C) 
 	// machine to have hardware characteristics.
 	s.query(c, `
 INSERT INTO machine_cloud_instance (machine_uuid, life_id, instance_id, arch)
-VALUES (?, ?, ?, 'amd64')
+VALUES ($1, $2, $3, 'amd64')
 `, principalMachineUUID, 0 /* alive */, "instance-0")
 
 	// Arrange: add a subordinate application
@@ -438,11 +438,11 @@ VALUES (?, ?, ?, 'amd64')
 	// the storage directive and instance foreign keys. The charm storage is
 	// of block kind (0).
 	s.query(c, `
-INSERT INTO storage_pool (uuid, name, type) VALUES (?, ?, ?)
+INSERT INTO storage_pool (uuid, name, type) VALUES ($1, $2, $3)
 `, poolUUID, "test-pool", "loop")
 	s.query(c, `
 INSERT INTO charm_storage (charm_uuid, name, description, storage_kind_id, shared, read_only, count_min, count_max, minimum_size_mib, location)
-VALUES (?, 'data', 'data', 0, false, false, 1, 1, 1024, '/')
+VALUES ($1, 'data', 'data', 0, false, false, 1, 1, 1024, '/')
 `, subordinateCharmUUID)
 
 	// Act
@@ -583,7 +583,7 @@ func (s *subordinateUnitSuite) TestAddSubordinateUnitAlreadyExistsWithStorageArg
 	// Arrange: key the subordinate unit to the principal unit.
 	s.query(c, `
 INSERT INTO unit_principal (unit_uuid, principal_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `, subordinateUnitUUID, principalUnitUUID)
 
 	// Arrange: make non-empty storage arguments, as the pre-read would have
@@ -677,7 +677,7 @@ func (s *subordinateUnitSuite) TestAddSubordinateUnitEnteringUnitIsSubordinate(c
 	s.setUnitNetNode(c, subordinate1UnitUUID.String(), principalUnitNetNode)
 	s.query(c, `
 INSERT INTO unit_principal (unit_uuid, principal_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `, subordinate1UnitUUID, principalUnitUUID)
 
 	// Arrange: add a second subordinate application, with no unit yet.
@@ -779,7 +779,7 @@ func (s *subordinateUnitSuite) TestAddSubordinateUnitAlreadyExistsUnderEnteringU
 	s.setUnitNetNode(c, subordinate1UnitUUID.String(), principalUnitNetNode)
 	s.query(c, `
 INSERT INTO unit_principal (unit_uuid, principal_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `, subordinate1UnitUUID, principalUnitUUID)
 
 	// Arrange: add a second subordinate application, with a unit already
@@ -791,7 +791,7 @@ VALUES (?, ?)
 	subordinate2UnitUUID := s.addUnit(c, subordinate2UnitName, subordinate2ApplicationUUID, subordinate2CharmUUID)
 	s.query(c, `
 INSERT INTO unit_principal (unit_uuid, principal_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `, subordinate2UnitUUID, principalUnitUUID)
 
 	// Arrange: relate the two subordinate applications in a container
@@ -867,7 +867,7 @@ func (s *subordinateUnitSuite) addStoragePool(c *tc.C) domainstorage.StoragePool
 	poolUUID := tc.Must(c, domainstorage.NewStoragePoolUUID)
 	s.query(c, `
 INSERT INTO storage_pool (uuid, name, type)
-VALUES (?, 'test-pool', 'test-provider')
+VALUES ($1, 'test-pool', 'test-provider')
 `, poolUUID)
 	return poolUUID
 }
@@ -886,7 +886,7 @@ func (s *subordinateUnitSuite) addCharmStorage(
 	}[storageType]
 	s.query(c, `
 INSERT INTO charm_storage (charm_uuid, name, description, storage_kind_id, shared, read_only, count_min, count_max, minimum_size_mib, location)
-VALUES (?, ?, 'test storage', ?, false, false, 0, ?, 0, '/')
+VALUES ($1, $2, 'test storage', $3, false, false, 0, $4, 0, '/')
 `, charmUUID, storageName, storageKindID, domainapplicationcharm.StorageNoMaxCount)
 }
 
@@ -897,7 +897,7 @@ func (s *subordinateUnitSuite) addApplicationStorageDirective(
 ) {
 	s.query(c, `
 INSERT INTO application_storage_directive (application_uuid, charm_uuid, storage_name, storage_pool_uuid, size_mib, count)
-VALUES (?, ?, ?, ?, 1024, 1)
+VALUES ($1, $2, $3, $4, 1024, 1)
 `, appUUID, charmUUID, storageName, poolUUID)
 }
 
@@ -1040,7 +1040,7 @@ func (s *subordinateUnitSuite) TestGetSubordinateUnitCreationInfoSubordinateExis
 	subordinateUnitUUID := s.addUnit(c, subordinateUnitName, subordinateApplicationUUID, subordinateCharmUUID)
 	s.query(c, `
 INSERT INTO unit_principal (unit_uuid, principal_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `, subordinateUnitUUID, principalUnitUUID)
 
 	// Arrange: relate the principal and subordinate applications
@@ -1084,7 +1084,7 @@ func (s *subordinateUnitSuite) TestGetSubordinateUnitCreationInfoEnteringUnitIsS
 	s.setUnitNetNode(c, subordinate1UnitUUID.String(), principalUnitNetNode)
 	s.query(c, `
 INSERT INTO unit_principal (unit_uuid, principal_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `, subordinate1UnitUUID, principalUnitUUID)
 
 	// Arrange: add a second subordinate application, with no unit yet.
@@ -1166,7 +1166,7 @@ func (s *subordinateUnitSuite) TestGetSubordinateUnitCreationInfoSubordinateNotA
 	relationUUID, _, _ := s.addContainerScopedRelation(c, principalApplicationUUID, principalCharmUUID, subordinateApplicationUUID, subordinateCharmUUID)
 	s.query(c, `
 INSERT INTO unit_principal (unit_uuid, principal_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `, subordinateUnitUUID, principalUnitUUID)
 
 	// Act
@@ -1374,9 +1374,9 @@ func (s *subordinateUnitSuite) addMachineToUnit(c *tc.C, unitUUID string) (corem
 	machineName := "0"
 	s.query(c, `
 INSERT INTO machine (uuid, name, life_id, net_node_uuid)
-SELECT ?, ?, ?, net_node_uuid
+SELECT $1, $2, $3, net_node_uuid
 FROM unit
-WHERE uuid = ?
+WHERE uuid = $4
 `, machineUUID, machineName, 0 /* alive */, unitUUID)
 	return coremachine.Name(machineName), coremachine.UUID(machineUUID)
 }
@@ -1462,7 +1462,7 @@ func (s *subordinateUnitSuite) getUnitNetNode(c *tc.C, unitUUID string) network.
 }
 
 func (s *subordinateUnitSuite) checkUnitPrincipal(c *tc.C, principal, subordinate string) {
-	qry := `SELECT count(*) FROM unit_principal WHERE principal_uuid = ? AND unit_uuid = ?`
+	qry := `SELECT count(*) FROM unit_principal WHERE principal_uuid = $1 AND unit_uuid = $2`
 	row := s.DB().QueryRow(qry, principal, subordinate)
 	var count int
 	err := row.Scan(&count)
@@ -1473,7 +1473,7 @@ func (s *subordinateUnitSuite) checkUnitPrincipal(c *tc.C, principal, subordinat
 // checkUnitPrincipalCount checks the number of units keyed to the given
 // principal unit in the unit_principal table.
 func (s *subordinateUnitSuite) checkUnitPrincipalCount(c *tc.C, principal string, expected int) {
-	qry := `SELECT count(*) FROM unit_principal WHERE principal_uuid = ?`
+	qry := `SELECT count(*) FROM unit_principal WHERE principal_uuid = $1`
 	row := s.DB().QueryRow(qry, principal)
 	var count int
 	err := row.Scan(&count)
@@ -1485,7 +1485,7 @@ func (s *subordinateUnitSuite) checkUnitPrincipalCount(c *tc.C, principal string
 // given column value.
 func (s *subordinateUnitSuite) checkRowCount(c *tc.C, table, column, value string, expected int) {
 	row := s.DB().QueryRow(
-		fmt.Sprintf(`SELECT count(*) FROM %s WHERE %s = ?`, table, column), value)
+		fmt.Sprintf(`SELECT count(*) FROM %s WHERE %s = $1`, table, column), value)
 	var count int
 	err := row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1496,7 +1496,7 @@ func (s *subordinateUnitSuite) checkRowCount(c *tc.C, table, column, value strin
 // setUnitNetNode updates the net node of a unit.
 func (s *subordinateUnitSuite) setUnitNetNode(c *tc.C, unitUUID string, netNodeUUID network.NetNodeUUID) {
 	s.query(c, `
-UPDATE unit SET net_node_uuid = ? WHERE uuid = ?
+UPDATE unit SET net_node_uuid = $1 WHERE uuid = $2
 `, netNodeUUID, unitUUID)
 }
 

@@ -494,27 +494,27 @@ func exportRecoveryDumps(c *tc.C, modelType coremodel.ModelType) []corebackups.D
 			c.Assert(err, tc.ErrorIsNil)
 			execRecoverySQL(c, ctrl, `
 INSERT INTO controller (uuid, model_uuid, target_version, ca_cert, ca_private_key, system_identity)
-VALUES (?, ?, ?, 'source-ca-cert', 'source-ca-key', 'source-system-identity')`,
+VALUES ($1, $2, $3, 'source-ca-cert', 'source-ca-key', 'source-system-identity')`,
 				recoveryControllerUUID, recoveryControllerModelUUID, jujuversion.Current.String())
-			execRecoverySQL(c, ctrl, `INSERT INTO flag (name, value, description) VALUES (?, true, ?)`,
+			execRecoverySQL(c, ctrl, `INSERT INTO flag (name, value, description) VALUES ($1, true, $2)`,
 				flags.BootstrapFlag, flags.BootstrapFlagDescription)
 			execRecoverySQL(c, ctrl, `
 INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
-SELECT 'cloud', ?, id, '', false FROM cloud_type WHERE type = ?`, cloudName, cloudType)
+SELECT 'cloud', $1, id, '', false FROM cloud_type WHERE type = $2`, cloudName, cloudType)
 			for _, m := range []struct{ uuid, name string }{
 				{recoveryControllerModelUUID, "controller"},
 				{recoveryWorkloadModelUUID, "workload"},
 			} {
 				execRecoverySQL(c, ctrl, `
 INSERT INTO model (uuid, activated, cloud_uuid, model_type_id, life_id, name, qualifier)
-SELECT ?, true, 'cloud', id, 0, ?, 'admin' FROM model_type WHERE type = ?`, m.uuid, m.name, modelType)
+SELECT $1, true, 'cloud', id, 0, $2, 'admin' FROM model_type WHERE type = $3`, m.uuid, m.name, modelType)
 				model, err := session.OpenDatabase(ctx, m.uuid, schema.ModelDDL())
 				c.Assert(err, tc.ErrorIsNil)
 				execRecoverySQL(c, model, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type, is_controller_model)
-VALUES (?, ?, ?, 'admin', ?, ?, ?, ?)`, m.uuid, recoveryControllerUUID, m.name, modelType,
+VALUES ($1, $2, $3, 'admin', $4, $5, $6, $7)`, m.uuid, recoveryControllerUUID, m.name, modelType,
 					cloudName, cloudType, m.uuid == recoveryControllerModelUUID)
-				execRecoverySQL(c, model, `INSERT INTO space (uuid, name) VALUES ('space', ?)`, m.name+"-space")
+				execRecoverySQL(c, model, `INSERT INTO space (uuid, name) VALUES ('space', $1)`, m.name+"-space")
 				if modelType == coremodel.CAAS && m.uuid == recoveryWorkloadModelUUID {
 					seedRecoveryK8sService(c, model)
 				}

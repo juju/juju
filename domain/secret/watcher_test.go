@@ -1124,11 +1124,11 @@ func (s *watcherSuite) deleteSecretForWatcher(c *tc.C, uri *coresecrets.URI, rev
 		}
 
 		deleteRevisionQueries := []string{
-			`DELETE FROM secret_revision_expire WHERE revision_uuid = ?`,
-			`DELETE FROM secret_content WHERE revision_uuid = ?`,
-			`DELETE FROM secret_value_ref WHERE revision_uuid = ?`,
-			`DELETE FROM secret_revision_obsolete WHERE revision_uuid = ?`,
-			`DELETE FROM secret_revision WHERE uuid = ?`,
+			`DELETE FROM secret_revision_expire WHERE revision_uuid = $1`,
+			`DELETE FROM secret_content WHERE revision_uuid = $1`,
+			`DELETE FROM secret_value_ref WHERE revision_uuid = $1`,
+			`DELETE FROM secret_revision_obsolete WHERE revision_uuid = $1`,
+			`DELETE FROM secret_revision WHERE uuid = $1`,
 		}
 		for _, revisionUUID := range toDelete {
 			for _, q := range deleteRevisionQueries {
@@ -1139,7 +1139,7 @@ func (s *watcherSuite) deleteSecretForWatcher(c *tc.C, uri *coresecrets.URI, rev
 		}
 
 		var remaining int
-		q := "SELECT count(*) FROM secret_revision WHERE secret_id = ?"
+		q := "SELECT count(*) FROM secret_revision WHERE secret_id = $1"
 		if err := tx.QueryRowContext(ctx, q, uri.ID).Scan(&remaining); err != nil {
 			return err
 		}
@@ -1148,13 +1148,13 @@ func (s *watcherSuite) deleteSecretForWatcher(c *tc.C, uri *coresecrets.URI, rev
 		}
 
 		deleteSecretMetadataQueries := []string{
-			`DELETE FROM secret_rotation WHERE secret_id = ?`,
-			`DELETE FROM secret_unit_owner WHERE secret_id = ?`,
-			`DELETE FROM secret_application_owner WHERE secret_id = ?`,
-			`DELETE FROM secret_model_owner WHERE secret_id = ?`,
-			`DELETE FROM secret_remote_unit_consumer WHERE secret_id = ?`,
-			`DELETE FROM secret_permission WHERE secret_id = ?`,
-			`DELETE FROM secret_metadata WHERE secret_id = ?`,
+			`DELETE FROM secret_rotation WHERE secret_id = $1`,
+			`DELETE FROM secret_unit_owner WHERE secret_id = $1`,
+			`DELETE FROM secret_application_owner WHERE secret_id = $1`,
+			`DELETE FROM secret_model_owner WHERE secret_id = $1`,
+			`DELETE FROM secret_remote_unit_consumer WHERE secret_id = $1`,
+			`DELETE FROM secret_permission WHERE secret_id = $1`,
+			`DELETE FROM secret_metadata WHERE secret_id = $1`,
 		}
 		for _, q := range deleteSecretMetadataQueries {
 			if _, err := tx.ExecContext(ctx, q, uri.ID); err != nil {

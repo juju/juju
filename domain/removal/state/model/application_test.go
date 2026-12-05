@@ -119,11 +119,11 @@ VALUES ('instance-uuid', 'does-not-matter', 'pool-uuid', 100, 'charm-name', 'sto
 
 	attach := `
 INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id)
-VALUES ('storage-attachment-uuid', 'instance-uuid', ?, 0)`
+VALUES ('storage-attachment-uuid', 'instance-uuid', $1, 0)`
 	_, err = db.ExecContext(ctx, attach, allUnitUUIDs[0])
 	c.Assert(err, tc.ErrorIsNil)
 
-	owned := "INSERT INTO storage_unit_owner (storage_instance_uuid, unit_uuid) VALUES ('instance-uuid', ?)"
+	owned := "INSERT INTO storage_unit_owner (storage_instance_uuid, unit_uuid) VALUES ('instance-uuid', $1)"
 	_, err = db.ExecContext(ctx, owned, allUnitUUIDs[0])
 	c.Assert(err, tc.ErrorIsNil)
 

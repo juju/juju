@@ -361,5 +361,5 @@ func (s *issuedTokenSuite) watchChanges(c *tc.C) []map[string]any {
 SELECT cl.changed
 FROM   change_log cl
 JOIN   change_log_namespace n ON n.id = cl.namespace_id
-WHERE  n.namespace = ?`, SecretBackendIssuedTokenCreatedNamespace)
+WHERE  n.namespace = $1`, SecretBackendIssuedTokenCreatedNamespace)
 }

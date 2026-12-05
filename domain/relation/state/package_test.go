@@ -83,7 +83,7 @@ func (s *baseRelationSuite) addApplication(c *tc.C, charmUUID corecharm.ID, appN
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 	s.query(c, `
 INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) 
-VALUES (?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5)
 `, appUUID, appName, 0 /* alive */, charmUUID.String(), network.AlphaSpaceId)
 	return appUUID
 }
@@ -97,7 +97,7 @@ func (s *baseRelationSuite) addApplicationEndpoint(c *tc.C, applicationUUID core
 	applicationEndpointUUID := uuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO application_endpoint (uuid, application_uuid, charm_relation_uuid,space_uuid)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 `, applicationEndpointUUID, applicationUUID, charmRelationUUID, network.AlphaSpaceId)
 	return applicationEndpointUUID
 }
@@ -109,7 +109,7 @@ func (s *baseRelationSuite) addCharm(c *tc.C) corecharm.ID {
 	// constraint on the reference_name, revision and source_id.
 	s.query(c, `
 INSERT INTO charm (uuid, reference_name, architecture_id) 
-VALUES (?, ?, 0)
+VALUES ($1, $2, 0)
 `, charmUUID, charmUUID)
 	return charmUUID
 }
@@ -117,7 +117,7 @@ VALUES (?, ?, 0)
 func (s *baseRelationSuite) addCharmMetadata(c *tc.C, charmUUID corecharm.ID, subordinate bool) {
 	s.query(c, `
 INSERT INTO charm_metadata (charm_uuid, name, subordinate) 
-VALUES (?, ?, ?)
+VALUES ($1, $2, $3)
 `, charmUUID, charmUUID, subordinate)
 }
 
@@ -128,7 +128,7 @@ func (s *baseRelationSuite) addCharmRelation(c *tc.C, charmUUID corecharm.ID, r 
 	charmRelationUUID := uuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, interface, optional, capacity, scope_id) 
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `, charmRelationUUID, charmUUID, r.Name, s.encodeRoleID(r.Role), r.Interface, r.Optional, r.Limit, s.encodeScopeID(r.Scope))
 	return charmRelationUUID
 }
@@ -140,7 +140,7 @@ func (s *baseRelationSuite) addCharmRelationWithDefaults(c *tc.C, charmUUID core
 	charmRelationUUID := uuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) 
-VALUES (?, ?, 0, 0, 'fake-provides')
+VALUES ($1, $2, 0, 0, 'fake-provides')
 `, charmRelationUUID, charmUUID)
 	return charmRelationUUID
 }
@@ -151,7 +151,7 @@ func (s *baseRelationSuite) doesUUIDExist(c *tc.C, table, uuid string) bool {
 		err := tx.QueryRow(fmt.Sprintf(`
 SELECT uuid
 FROM   %s
-WHERE  uuid = ?
+WHERE  uuid = $1
 `, table), uuid).Scan(&uuid)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -206,8 +206,8 @@ func (s *baseRelationSuite) newEndpointIdentifier(c *tc.C, endpoint string) doma
 
 func (s *baseRelationSuite) setLife(c *tc.C, table string, uuid string, dying life.Life) {
 	s.query(c, fmt.Sprintf(`
-UPDATE %s SET life_id = ?
-WHERE uuid = ?`, table), dying, uuid)
+UPDATE %s SET life_id = $1
+WHERE uuid = $2`, table), dying, uuid)
 }
 
 // addRelation inserts a new relation into the database with default relation
@@ -216,7 +216,7 @@ func (s *baseRelationSuite) addRelation(c *tc.C) corerelation.UUID {
 	relationUUID := corerelationtesting.GenRelationUUID(c)
 	s.query(c, `
 INSERT INTO relation (uuid, life_id, relation_id, scope_id) 
-VALUES (?,0,?,0)
+VALUES ($1,0,$2,0)
 `, relationUUID, s.relationCount)
 	s.relationCount++
 	return relationUUID
@@ -230,7 +230,7 @@ func (s *baseRelationSuite) addRelationEndpoint(c *tc.C, relationUUID corerelati
 	relationEndpointUUID := uuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?,?,?)
+VALUES ($1,$2,$3)
 `, relationEndpointUUID, relationUUID, applicationEndpointUUID)
 	return relationEndpointUUID
 }
@@ -241,7 +241,7 @@ func (s *baseRelationSuite) addRelationUnit(c *tc.C, unitUUID coreunit.UUID, rel
 	relationUnitUUID := corerelationtesting.GenRelationUnitUUID(c)
 	s.query(c, `
 INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid)
-VALUES (?,?,?)
+VALUES ($1,$2,$3)
 `, relationUnitUUID, relationEndpointUUID, unitUUID)
 	return relationUnitUUID
 }
@@ -252,7 +252,7 @@ func (s *baseRelationSuite) addRelationWithID(c *tc.C, relationID int) corerelat
 	relationUUID := corerelationtesting.GenRelationUUID(c)
 	s.query(c, `
 INSERT INTO relation (uuid, life_id, relation_id, scope_id) 
-VALUES (?,0,?,0)
+VALUES ($1,0,$2,0)
 `, relationUUID, relationID)
 	// avoid clashes when unit both addRelationHelper in the same method (even it should be avoided)
 	if s.relationCount < relationID {
@@ -267,9 +267,9 @@ func (s *baseRelationSuite) addRelationWithLifeAndID(c *tc.C, life corelife.Valu
 	relationUUID := corerelationtesting.GenRelationUUID(c)
 	s.query(c, `
 INSERT INTO relation (uuid, relation_id, life_id, scope_id)
-SELECT ?, ?, id, 0
+SELECT $1, $2, id, 0
 FROM life
-WHERE value = ?
+WHERE value = $3
 `, relationUUID, relationID, life)
 	// avoid clashes when unit both addRelationHelper in the same method (even it should be avoided)
 	if s.relationCount < relationID {
@@ -288,7 +288,7 @@ func (s *baseRelationSuite) addRelationWithScope(c *tc.C, scope charm.RelationSc
 	scopeID := s.encodeScopeID(scope)
 	s.query(c, `
 INSERT INTO relation (uuid, life_id, relation_id, scope_id) 
-VALUES (?,0,?,?)
+VALUES ($1,0,$2,$3)
 `, relationUUID, s.relationCount, scopeID)
 	s.relationCount++
 	return relationUUID
@@ -299,8 +299,8 @@ func (s *baseRelationSuite) setRelationStatus(c *tc.C, relationUUID corerelation
 	encodedStatus := s.encodeStatusID(status)
 	s.query(c, `
 INSERT INTO relation_status (relation_uuid, relation_status_type_id, updated_at)
-VALUES (?,?,?)
-ON CONFLICT (relation_uuid) DO UPDATE SET relation_status_type_id = ?, updated_at = ?
+VALUES ($1,$2,$3)
+ON CONFLICT (relation_uuid) DO UPDATE SET relation_status_type_id = $4, updated_at = $5
 `, relationUUID, encodedStatus, since, encodedStatus, since)
 }
 
@@ -309,7 +309,7 @@ func (s *baseRelationSuite) setRelationSuspended(c *tc.C, relationUUID corerelat
 	s.query(c, `
 UPDATE relation
 SET suspended = TRUE
-WHERE uuid = ?
+WHERE uuid = $1
 `, relationUUID)
 }
 
@@ -318,7 +318,7 @@ WHERE uuid = ?
 func (s *baseRelationSuite) addRelationUnitSetting(c *tc.C, relationUnitUUID corerelation.UnitUUID, key, value string) {
 	s.query(c, `
 INSERT INTO relation_unit_setting (relation_unit_uuid, key, value)
-VALUES (?,?,?)
+VALUES ($1,$2,$3)
 `, relationUnitUUID, key, value)
 }
 
@@ -327,7 +327,7 @@ VALUES (?,?,?)
 func (s *baseRelationSuite) addRelationApplicationSetting(c *tc.C, relationEndpointUUID, key, value string) {
 	s.query(c, `
 INSERT INTO relation_application_setting (relation_endpoint_uuid, key, value)
-VALUES (?,?,?)
+VALUES ($1,$2,$3)
 `, relationEndpointUUID, key, value)
 }
 
@@ -338,13 +338,13 @@ func (s *baseRelationSuite) addUnit(c *tc.C, unitName coreunit.Name, appUUID cor
 	netNodeUUID := uuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO net_node (uuid) 
-VALUES (?)
+VALUES ($1)
 ON CONFLICT DO NOTHING
 `, netNodeUUID)
 
 	s.query(c, `
 INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid)
-VALUES (?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6)
 `, unitUUID, unitName, 0 /* alive */, appUUID, charmUUID, netNodeUUID)
 	return unitUUID
 }
@@ -357,15 +357,15 @@ func (s *baseRelationSuite) addUnitWithLife(c *tc.C, unitName coreunit.Name, app
 	netNodeUUID := uuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO net_node (uuid) 
-VALUES (?)
+VALUES ($1)
 ON CONFLICT DO NOTHING
 `, netNodeUUID)
 
 	s.query(c, `
 INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid)
-SELECT ?, ?, id, ?, ?, ?
+SELECT $1, $2, id, $3, $4, $5
 FROM life
-WHERE value = ?
+WHERE value = $6
 `, unitUUID, unitName, appUUID, charmUUID, netNodeUUID, life)
 	return unitUUID
 }
@@ -516,6 +516,6 @@ WHERE  relation_unit_uuid = $1
 func (s *baseRelationSuite) setUnitSubordinate(c *tc.C, unitUUID1, unitUUID2 coreunit.UUID) {
 	s.query(c, `
 INSERT INTO unit_principal (unit_uuid, principal_uuid)
-VALUES (?,?)
+VALUES ($1,$2)
 `, unitUUID1, unitUUID2)
 }
