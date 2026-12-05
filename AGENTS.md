@@ -36,6 +36,15 @@ this index.
 - Verify that intended side effects reach their destination; a method named
   to save, repair or persist something does not establish that it does so.
 
+## Raw SQL Parameters
+
+For raw `database/sql` queries, number `$N` parameters in their order of first
+appearance, beginning with `$1`, and pass arguments in that order. SQLite
+assigns named parameters by first appearance, not by the number in the name:
+`SELECT $2, $1` binds its first argument to `$2`. Repeated occurrences of the
+same name share a binding. Do not mix placeholder styles. Sqlair statements use
+Sqlair input expressions rather than raw `$N` parameters.
+
 ## Unit Test Conventions
 
 - Always use `tc` for writing unit tests.

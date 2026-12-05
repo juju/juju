@@ -67,7 +67,7 @@ func (s *ControllerSuite) SeedControllerTable(c *tc.C, controllerModelUUID corem
 			ctx,
 			`
 INSERT INTO controller (uuid, model_uuid, target_version, api_port, cert, private_key, ca_cert, ca_private_key, system_identity) 
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `,
 			controllerUUID,
 			controllerModelUUID,
@@ -90,7 +90,7 @@ func (s *ControllerSuite) SeedControllerUUID(c *tc.C) (controllerUUID string) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(
 			ctx,
-			`INSERT INTO controller (uuid, model_uuid, target_version) VALUES (?, ?, ?)`,
+			`INSERT INTO controller (uuid, model_uuid, target_version) VALUES ($1, $2, $3)`,
 			controllerUUID,
 			jujutesting.ControllerModelTag.Id(),
 			jujuversion.Current.String(),

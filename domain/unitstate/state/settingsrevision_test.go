@@ -190,7 +190,7 @@ func (s *commitHookSuite) settingsRevisionSnapshot(
 SELECT rush.sha256, rush.revision, rash.sha256, rash.revision
 FROM relation_unit_settings_hash AS rush
 CROSS JOIN relation_application_settings_hash AS rash
-WHERE rush.relation_unit_uuid = ? AND rash.relation_endpoint_uuid = ?
+WHERE rush.relation_unit_uuid = $1 AND rash.relation_endpoint_uuid = $2
 `, relationUnitUUID, endpointUUID).Scan(
 			&snapshot.unitHash, &snapshot.unitRevision,
 			&snapshot.applicationHash, &snapshot.applicationRevision,

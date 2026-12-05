@@ -133,7 +133,7 @@ func (s *operationSuite) newOperationTaskStatus(c *tc.C, msg string, status core
 		c.Context(),
 		`
 INSERT INTO operation (uuid, operation_id, enqueued_at)
-VALUES (?, ?, DATETIME('now'))
+VALUES ($1, $2, DATETIME('now'))
 `,
 		operationUUID, s.nextSeq())
 	c.Assert(err, tc.ErrorIsNil)
@@ -142,7 +142,7 @@ VALUES (?, ?, DATETIME('now'))
 		c.Context(),
 		`
 INSERT INTO operation_task (uuid, operation_uuid, task_id, enqueued_at)
-VALUES (?, ?, ?, DATETIME('now'))
+VALUES ($1, $2, $3, DATETIME('now'))
 `,
 		taskUUID, operationUUID, s.nextSeq())
 	c.Assert(err, tc.ErrorIsNil)
@@ -151,9 +151,9 @@ VALUES (?, ?, ?, DATETIME('now'))
 		c.Context(),
 		`
 INSERT INTO operation_task_status (task_uuid, status_id, message, updated_at)
-SELECT ?, otsv.id, ?, DATETIME('now')
+SELECT $1, otsv.id, $2, DATETIME('now')
 FROM   operation_task_status_value AS otsv
-WHERE  otsv.status = ?
+WHERE  otsv.status = $3
 `,
 		taskUUID, msg, status)
 	c.Assert(err, tc.ErrorIsNil)
@@ -166,10 +166,10 @@ func (s *operationSuite) updateOperationTaskStatus(c *tc.C, taskUUID, msg string
 		c.Context(),
 		`
 UPDATE operation_task_status
-SET    status_id = (SELECT id FROM operation_task_status_value WHERE status = ?),
-       message = ?,
+SET    status_id = (SELECT id FROM operation_task_status_value WHERE status = $1),
+       message = $2,
        updated_at = DATETIME('now')
-WHERE  task_uuid = ?
+WHERE  task_uuid = $3
 `,
 		status, msg, taskUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -179,7 +179,7 @@ func (s *operationSuite) deleteOperationTaskStatus(c *tc.C, taskUUID string) {
 	_, err := s.DB().ExecContext(
 		c.Context(),
 		`
-DELETE FROM operation_task_status WHERE task_uuid = ?
+DELETE FROM operation_task_status WHERE task_uuid = $1
 `,
 		taskUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -195,8 +195,8 @@ func (s *operationSuite) assertChangeEventCountNoType(
 	row := s.DB().QueryRow(`
 SELECT COUNT(*)
 FROM   change_log
-WHERE  namespace_id = ?
-AND    changed = ?`, nsID, changed)
+WHERE  namespace_id = $1
+AND    changed = $2`, nsID, changed)
 	var count int
 	err := row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)

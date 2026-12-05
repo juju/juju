@@ -28,11 +28,11 @@ func (s *bootstrapSuite) TestCreateDefaultBackendsIAAS(c *tc.C) {
 		name   string
 		typeID int
 	)
-	row := s.DB().QueryRow("SELECT name, backend_type_id FROM secret_backend where backend_type_id = ?", 0) // 0 = internal
+	row := s.DB().QueryRow("SELECT name, backend_type_id FROM secret_backend where backend_type_id = $1", 0) // 0 = internal
 	c.Assert(row.Scan(&name, &typeID), tc.ErrorIsNil)
 	c.Assert(name, tc.Equals, "internal")
 	c.Assert(typeID, tc.Equals, 0)
-	row = s.DB().QueryRow("SELECT name, backend_type_id FROM secret_backend where backend_type_id = ?", 1) // 1 = kubernetes
+	row = s.DB().QueryRow("SELECT name, backend_type_id FROM secret_backend where backend_type_id = $1", 1) // 1 = kubernetes
 	c.Assert(row.Scan(&name, &typeID), tc.ErrorIsNil)
 	c.Assert(name, tc.Equals, "kubernetes")
 	c.Assert(typeID, tc.Equals, 1)
@@ -46,11 +46,11 @@ func (s *bootstrapSuite) TestCreateDefaultBackendsCAAS(c *tc.C) {
 		name   string
 		typeID int
 	)
-	row := s.DB().QueryRow("SELECT name, backend_type_id FROM secret_backend where backend_type_id = ?", 0) // 0 = internal
+	row := s.DB().QueryRow("SELECT name, backend_type_id FROM secret_backend where backend_type_id = $1", 0) // 0 = internal
 	c.Assert(row.Scan(&name, &typeID), tc.ErrorIsNil)
 	c.Assert(name, tc.Equals, "internal")
 	c.Assert(typeID, tc.Equals, 0)
-	row = s.DB().QueryRow("SELECT name, backend_type_id FROM secret_backend where backend_type_id = ?", 1) // 1 = kubernetes
+	row = s.DB().QueryRow("SELECT name, backend_type_id FROM secret_backend where backend_type_id = $1", 1) // 1 = kubernetes
 	c.Assert(row.Scan(&name, &typeID), tc.ErrorIsNil)
 	c.Assert(name, tc.Equals, "kubernetes")
 	c.Assert(typeID, tc.Equals, 1)

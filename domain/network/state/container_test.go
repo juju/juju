@@ -33,7 +33,7 @@ func (s *containerSuite) TestGetMachineInstanceID(c *tc.C) {
 	// The machine has a cloud instance with an identifier: it is returned.
 	nUUID := s.addNetNode(c)
 	mUUID := s.addMachine(c, "0", nUUID)
-	s.query(c, "INSERT INTO machine_cloud_instance (machine_uuid, life_id, instance_id) VALUES (?, ?, ?)",
+	s.query(c, "INSERT INTO machine_cloud_instance (machine_uuid, life_id, instance_id) VALUES ($1, $2, $3)",
 		mUUID.String(), 0, "i-0123")
 
 	id, err := s.state.GetMachineInstanceID(c.Context(), mUUID.String())
@@ -54,7 +54,7 @@ func (s *containerSuite) TestGetMachineInstanceIDNullInstanceID(c *tc.C) {
 	// The instance record exists, but the instance has not been created.
 	nUUID := s.addNetNode(c)
 	mUUID := s.addMachine(c, "0", nUUID)
-	s.query(c, "INSERT INTO machine_cloud_instance (machine_uuid, life_id) VALUES (?, ?)",
+	s.query(c, "INSERT INTO machine_cloud_instance (machine_uuid, life_id) VALUES ($1, $2)",
 		mUUID.String(), 0)
 
 	_, err := s.state.GetMachineInstanceID(c.Context(), mUUID.String())
@@ -66,7 +66,7 @@ func (s *containerSuite) TestGetMachineInstanceIDEmptyInstanceID(c *tc.C) {
 	// treated the same as an instance that has not been created.
 	nUUID := s.addNetNode(c)
 	mUUID := s.addMachine(c, "0", nUUID)
-	s.query(c, "INSERT INTO machine_cloud_instance (machine_uuid, life_id, instance_id) VALUES (?, ?, ?)",
+	s.query(c, "INSERT INTO machine_cloud_instance (machine_uuid, life_id, instance_id) VALUES ($1, $2, $3)",
 		mUUID.String(), 0, "")
 
 	_, err := s.state.GetMachineInstanceID(c.Context(), mUUID.String())
@@ -86,17 +86,17 @@ func (s *containerSuite) TestGetMachineSpaceConstraints(c *tc.C) {
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, `INSERT INTO "constraint" (uuid) VALUES (?)`, conUUID)
+	_, err := db.ExecContext(ctx, `INSERT INTO "constraint" (uuid) VALUES ($1)`, conUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = db.ExecContext(ctx, "INSERT INTO machine_constraint (machine_uuid, constraint_uuid) VALUES (?, ?)",
+	_, err = db.ExecContext(ctx, "INSERT INTO machine_constraint (machine_uuid, constraint_uuid) VALUES ($1, $2)",
 		mUUID, conUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	for i, s := range []string{posSpace, negSpace} {
 		exclude := i != 0
 
-		_, err := db.ExecContext(ctx, "INSERT INTO constraint_space (constraint_uuid, space, exclude) VALUES (?, ?, ?)",
+		_, err := db.ExecContext(ctx, "INSERT INTO constraint_space (constraint_uuid, space, exclude) VALUES ($1, $2, $3)",
 			conUUID, s, exclude)
 		c.Assert(err, tc.ErrorIsNil)
 	}
@@ -161,7 +161,7 @@ func (s *containerSuite) TestGetMachineAppBindingsDefaultBinding(c *tc.C) {
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "UPDATE application SET space_uuid = ?", spUUID)
+	_, err := db.ExecContext(ctx, "UPDATE application SET space_uuid = $1", spUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	nUUID := s.addNetNode(c)
@@ -246,13 +246,13 @@ func (s *containerSuite) TestNICsInSpaces(c *tc.C) {
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "UPDATE ip_address SET subnet_uuid = ? WHERE uuid = ?", subUUID1, addrUUID1)
+	_, err := db.ExecContext(ctx, "UPDATE ip_address SET subnet_uuid = $1 WHERE uuid = $2", subUUID1, addrUUID1)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = db.ExecContext(ctx, "UPDATE ip_address SET subnet_uuid = ? WHERE uuid = ?", subUUID2, addrUUID2)
+	_, err = db.ExecContext(ctx, "UPDATE ip_address SET subnet_uuid = $1 WHERE uuid = $2", subUUID2, addrUUID2)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = db.ExecContext(ctx, "UPDATE link_layer_device SET virtual_port_type_id = 1 WHERE uuid = ?", dUUID1)
+	_, err = db.ExecContext(ctx, "UPDATE link_layer_device SET virtual_port_type_id = 1 WHERE uuid = $1", dUUID1)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Act.
@@ -299,7 +299,7 @@ func (s *containerSuite) TestGetSubnetCIDRForDevice(c *tc.C) {
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "UPDATE ip_address SET subnet_uuid = ? WHERE uuid = ?", subUUID, addrUUID)
+	_, err := db.ExecContext(ctx, "UPDATE ip_address SET subnet_uuid = $1 WHERE uuid = $2", subUUID, addrUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Act.
@@ -344,9 +344,9 @@ func (s *containerSuite) addCharm(c *tc.C, subordinate bool) corecharm.ID {
 
 	// The UUID is also used as the reference_name as there is a unique
 	// constraint on the reference_name, revision and source_id.
-	s.query(c, "INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, ?, 0)",
+	s.query(c, "INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, $2, 0)",
 		charmUUID, charmUUID)
-	s.query(c, "INSERT INTO charm_metadata (charm_uuid, name, subordinate) VALUES (?, ?, ?)",
+	s.query(c, "INSERT INTO charm_metadata (charm_uuid, name, subordinate) VALUES ($1, $2, $3)",
 		charmUUID, charmUUID, subordinate)
 
 	return charmUUID
@@ -358,7 +358,7 @@ func (s *containerSuite) addApplication(c *tc.C, charmUUID corecharm.ID, appName
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 	s.query(c, `
 INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) 
-VALUES (?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5)
 `, appUUID, appName, 0 /* alive */, charmUUID.String(), corenetwork.AlphaSpaceId)
 	return appUUID
 }
@@ -371,7 +371,7 @@ func (s *containerSuite) addUnit(
 	unitUUID := coreunittesting.GenUnitUUID(c)
 	s.query(c, `
 INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid)
-VALUES (?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6)
 `, unitUUID, unitName, 0 /* alive */, appUUID, charmUUID, nodeUUID)
 	return unitUUID
 }

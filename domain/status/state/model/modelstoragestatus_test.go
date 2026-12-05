@@ -39,13 +39,13 @@ func (s *modelStorageStatusSuite) newMachineFilesystem(
 
 	_, err := s.DB().Exec(`
 INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, 1)
+VALUES ($1, $2, 0, 1)
 `, fsUUID.String(), fsID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().Exec(`
 INSERT INTO storage_instance_filesystem (storage_instance_uuid, storage_filesystem_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `, siUUID.String(), fsUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -64,13 +64,13 @@ func (s *modelStorageStatusSuite) newMachineVolume(
 
 	_, err := s.DB().Exec(`
 INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, 1)
+VALUES ($1, $2, 0, 1)
 	`, volumeUUID.String(), volumeID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().Exec(`
 INSERT INTO storage_instance_volume (storage_instance_uuid, storage_volume_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 	`, storageInstanceUUID.String(), volumeUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -90,13 +90,13 @@ func (s *modelStorageStatusSuite) newDeadModelVolume(
 
 	_, err := s.DB().Exec(`
 INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id, persistent)
-VALUES (?, ?, ?, 0, true)
+VALUES ($1, $2, $3, 0, true)
 	`, volumeUUID.String(), volumeID, int(life.Dead))
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().Exec(`
 INSERT INTO storage_instance_volume (storage_instance_uuid, storage_volume_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 	`, storageInstanceUUID.String(), volumeUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -114,7 +114,7 @@ func (s *modelStorageStatusSuite) newOrphanModelFilesystem(
 
 	_, err := s.DB().Exec(`
 INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, 0)
+VALUES ($1, $2, 0, 0)
 `, fsUUID.String(), fsID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -130,7 +130,7 @@ func (s *modelStorageStatusSuite) newOrphanModelVolume(c *tc.C) (storage.VolumeU
 
 	_, err := s.DB().Exec(`
 INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id, persistent)
-VALUES (?, ?, 0, 0, true)
+VALUES ($1, $2, 0, 0, true)
 `, volumeUUID.String(), volumeID)
 	c.Assert(err, tc.ErrorIsNil)
 

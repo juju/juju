@@ -79,7 +79,7 @@ func (s *storageSuite) TestEnsureStorageAttachmentNotAliveSuccess(c *tc.C) {
 	})
 
 	// Attachment had life "alive" and should now be "dying".
-	row := s.DB().QueryRowContext(ctx, "SELECT life_id FROM storage_attachment WHERE uuid = ?", saUUID)
+	row := s.DB().QueryRowContext(ctx, "SELECT life_id FROM storage_attachment WHERE uuid = $1", saUUID)
 	var lifeID int
 	err = row.Scan(&lifeID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -94,7 +94,7 @@ func (s *storageSuite) TestEnsureStorageAttachmentNotAliveSuccess(c *tc.C) {
 		VolumeAttachmentPlanUUID: &vapUUID,
 	})
 
-	row = s.DB().QueryRow("SELECT life_id FROM storage_attachment WHERE uuid = ?", saUUID)
+	row = s.DB().QueryRow("SELECT life_id FROM storage_attachment WHERE uuid = $1", saUUID)
 	err = row.Scan(&lifeID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(lifeID, tc.Equals, int(life.Dying))
@@ -113,7 +113,7 @@ func (s *storageSuite) TestScheduleStorageAttachmentRemovalSuccess(c *tc.C) {
 
 	// We should have a removal job scheduled immediately.
 	row := s.DB().QueryRow(
-		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal WHERE uuid = ?",
+		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal WHERE uuid = $1",
 		"removal-uuid",
 	)
 	var (
@@ -219,7 +219,7 @@ func (s *storageSuite) TestEnsureStorageAttachmentDeadCascade(c *tc.C) {
 	)
 
 	res := s.DB().QueryRow(
-		"SELECT life_id FROM storage_attachment WHERE uuid = ?", saUUID)
+		"SELECT life_id FROM storage_attachment WHERE uuid = $1", saUUID)
 	var lifeId int
 	c.Assert(res.Scan(&lifeId), tc.ErrorIsNil)
 	c.Check(lifeId, tc.Equals, int(life.Dead))
@@ -235,12 +235,12 @@ func (s *storageSuite) TestDeleteStorageAttachmentSuccess(c *tc.C) {
 
 	// Attachment is gone.
 	var dummy string
-	row := s.DB().QueryRowContext(ctx, "SELECT uuid FROM storage_attachment WHERE uuid = ?", saUUID)
+	row := s.DB().QueryRowContext(ctx, "SELECT uuid FROM storage_attachment WHERE uuid = $1", saUUID)
 	c.Check(row.Scan(&dummy), tc.ErrorIs, sql.ErrNoRows)
 
 	// The attached unit was the owner, so the owner record is gone.
 	row = s.DB().QueryRowContext(
-		ctx, "SELECT unit_uuid FROM storage_unit_owner WHERE storage_instance_uuid = ?", siUUID)
+		ctx, "SELECT unit_uuid FROM storage_unit_owner WHERE storage_instance_uuid = $1", siUUID)
 	c.Check(row.Scan(&dummy), tc.ErrorIs, sql.ErrNoRows)
 }
 
@@ -322,9 +322,9 @@ func (s *storageSuite) TestCheckStorageAttachmentHasNoDyingChildrenOtherNetNode(
 	s.addStorageInstanceFilesystem(c, siUUID, fsUUID)
 
 	ctx := c.Context()
-	_, err := s.DB().ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", "other-net-node-uuid")
+	_, err := s.DB().ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", "other-net-node-uuid")
 	c.Assert(err, tc.ErrorIsNil)
-	_, err = s.DB().ExecContext(ctx, "INSERT INTO storage_filesystem_attachment (uuid, storage_filesystem_uuid, net_node_uuid, life_id, provision_scope_id) VALUES (?, ?, ?, ?, ?)",
+	_, err = s.DB().ExecContext(ctx, "INSERT INTO storage_filesystem_attachment (uuid, storage_filesystem_uuid, net_node_uuid, life_id, provision_scope_id) VALUES ($1, $2, $3, $4, $5)",
 		"other-fsa-uuid", fsUUID, "other-net-node-uuid", 1, indeterminateProvisioningScope())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -375,27 +375,27 @@ func (s *storageSuite) TestEnsureStorageInstanceNotAliveCascadeAttached(c *tc.C)
 	)
 
 	var storageInstanceLife int
-	res := s.DB().QueryRow("SELECT life_id FROM storage_instance WHERE uuid = ?", siUUID)
+	res := s.DB().QueryRow("SELECT life_id FROM storage_instance WHERE uuid = $1", siUUID)
 	c.Assert(res.Scan(&storageInstanceLife), tc.ErrorIsNil)
 	c.Check(storageInstanceLife, tc.Equals, 1)
 
 	var filesystemLife int
-	res = s.DB().QueryRow("SELECT life_id FROM storage_filesystem WHERE uuid = ?", fsUUID)
+	res = s.DB().QueryRow("SELECT life_id FROM storage_filesystem WHERE uuid = $1", fsUUID)
 	c.Assert(res.Scan(&filesystemLife), tc.ErrorIsNil)
 	c.Check(filesystemLife, tc.Equals, 1)
 
 	var volumeLife int
-	res = s.DB().QueryRow("SELECT life_id FROM storage_volume WHERE uuid = ?", volUUID)
+	res = s.DB().QueryRow("SELECT life_id FROM storage_volume WHERE uuid = $1", volUUID)
 	c.Assert(res.Scan(&volumeLife), tc.ErrorIsNil)
 	c.Check(volumeLife, tc.Equals, 1)
 
 	var filesystemObliterate bool
-	res = s.DB().QueryRow("SELECT ifnull(obliterate_on_cleanup, false) FROM storage_filesystem WHERE uuid = ?", fsUUID)
+	res = s.DB().QueryRow("SELECT ifnull(obliterate_on_cleanup, false) FROM storage_filesystem WHERE uuid = $1", fsUUID)
 	c.Assert(res.Scan(&filesystemObliterate), tc.ErrorIsNil)
 	c.Check(filesystemObliterate, tc.IsFalse)
 
 	var volumeObliterate bool
-	res = s.DB().QueryRow("SELECT ifnull(obliterate_on_cleanup, false) FROM storage_volume WHERE uuid = ?", volUUID)
+	res = s.DB().QueryRow("SELECT ifnull(obliterate_on_cleanup, false) FROM storage_volume WHERE uuid = $1", volUUID)
 	c.Assert(res.Scan(&volumeObliterate), tc.ErrorIsNil)
 	c.Check(volumeObliterate, tc.IsFalse)
 }
@@ -463,27 +463,27 @@ func (s *storageSuite) TestEnsureStorageInstanceNotAliveCascadeDetached(c *tc.C)
 	)
 
 	var storageInstanceLife int
-	res := s.DB().QueryRow("SELECT life_id FROM storage_instance WHERE uuid = ?", siUUID)
+	res := s.DB().QueryRow("SELECT life_id FROM storage_instance WHERE uuid = $1", siUUID)
 	c.Assert(res.Scan(&storageInstanceLife), tc.ErrorIsNil)
 	c.Check(storageInstanceLife, tc.Equals, 1)
 
 	var filesystemLife int
-	res = s.DB().QueryRow("SELECT life_id FROM storage_filesystem WHERE uuid = ?", fsUUID)
+	res = s.DB().QueryRow("SELECT life_id FROM storage_filesystem WHERE uuid = $1", fsUUID)
 	c.Assert(res.Scan(&filesystemLife), tc.ErrorIsNil)
 	c.Check(filesystemLife, tc.Equals, 2)
 
 	var volumeLife int
-	res = s.DB().QueryRow("SELECT life_id FROM storage_volume WHERE uuid = ?", volUUID)
+	res = s.DB().QueryRow("SELECT life_id FROM storage_volume WHERE uuid = $1", volUUID)
 	c.Assert(res.Scan(&volumeLife), tc.ErrorIsNil)
 	c.Check(volumeLife, tc.Equals, 2)
 
 	var filesystemObliterate bool
-	res = s.DB().QueryRow("SELECT ifnull(obliterate_on_cleanup, false) FROM storage_filesystem WHERE uuid = ?", fsUUID)
+	res = s.DB().QueryRow("SELECT ifnull(obliterate_on_cleanup, false) FROM storage_filesystem WHERE uuid = $1", fsUUID)
 	c.Assert(res.Scan(&filesystemObliterate), tc.ErrorIsNil)
 	c.Check(filesystemObliterate, tc.IsFalse)
 
 	var volumeObliterate bool
-	res = s.DB().QueryRow("SELECT ifnull(obliterate_on_cleanup, false) FROM storage_volume WHERE uuid = ?", volUUID)
+	res = s.DB().QueryRow("SELECT ifnull(obliterate_on_cleanup, false) FROM storage_volume WHERE uuid = $1", volUUID)
 	c.Assert(res.Scan(&volumeObliterate), tc.ErrorIsNil)
 	c.Check(volumeObliterate, tc.IsFalse)
 }
@@ -508,27 +508,27 @@ func (s *storageSuite) TestEnsureStorageInstanceNotAliveCascadeWithObliterate(c 
 	)
 
 	var storageInstanceLife int
-	res := s.DB().QueryRow("SELECT life_id FROM storage_instance WHERE uuid = ?", siUUID)
+	res := s.DB().QueryRow("SELECT life_id FROM storage_instance WHERE uuid = $1", siUUID)
 	c.Assert(res.Scan(&storageInstanceLife), tc.ErrorIsNil)
 	c.Check(storageInstanceLife, tc.Equals, 1)
 
 	var filesystemLife int
-	res = s.DB().QueryRow("SELECT life_id FROM storage_filesystem WHERE uuid = ?", fsUUID)
+	res = s.DB().QueryRow("SELECT life_id FROM storage_filesystem WHERE uuid = $1", fsUUID)
 	c.Assert(res.Scan(&filesystemLife), tc.ErrorIsNil)
 	c.Check(filesystemLife, tc.Equals, 2)
 
 	var volumeLife int
-	res = s.DB().QueryRow("SELECT life_id FROM storage_volume WHERE uuid = ?", volUUID)
+	res = s.DB().QueryRow("SELECT life_id FROM storage_volume WHERE uuid = $1", volUUID)
 	c.Assert(res.Scan(&volumeLife), tc.ErrorIsNil)
 	c.Check(volumeLife, tc.Equals, 2)
 
 	var filesystemObliterate bool
-	res = s.DB().QueryRow("SELECT ifnull(obliterate_on_cleanup, false) FROM storage_filesystem WHERE uuid = ?", fsUUID)
+	res = s.DB().QueryRow("SELECT ifnull(obliterate_on_cleanup, false) FROM storage_filesystem WHERE uuid = $1", fsUUID)
 	c.Assert(res.Scan(&filesystemObliterate), tc.ErrorIsNil)
 	c.Check(filesystemObliterate, tc.IsTrue)
 
 	var volumeObliterate bool
-	res = s.DB().QueryRow("SELECT ifnull(obliterate_on_cleanup, false) FROM storage_volume WHERE uuid = ?", volUUID)
+	res = s.DB().QueryRow("SELECT ifnull(obliterate_on_cleanup, false) FROM storage_volume WHERE uuid = $1", volUUID)
 	c.Assert(res.Scan(&volumeObliterate), tc.ErrorIsNil)
 	c.Check(volumeObliterate, tc.IsTrue)
 }
@@ -587,7 +587,7 @@ func (s *storageSuite) TestStorageInstanceScheduleRemoval(c *tc.C) {
 
 	// We should have a removal job scheduled immediately.
 	row := s.DB().QueryRow(
-		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal WHERE uuid = ?",
+		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal WHERE uuid = $1",
 		"removal-uuid",
 	)
 	var (
@@ -651,7 +651,7 @@ func (s *storageSuite) TestDeleteStorageInstance(c *tc.C) {
 
 	// Instance is gone.
 	var dummy string
-	row := s.DB().QueryRowContext(ctx, "SELECT uuid FROM storage_instance WHERE uuid = ?", siUUID)
+	row := s.DB().QueryRowContext(ctx, "SELECT uuid FROM storage_instance WHERE uuid = $1", siUUID)
 	c.Check(row.Scan(&dummy), tc.ErrorIs, sql.ErrNoRows)
 }
 
@@ -668,12 +668,12 @@ func (s *storageSuite) TestDeleteStorageInstanceWithUnitOwned(c *tc.C) {
 
 	// Instance is gone.
 	var dummy string
-	row := s.DB().QueryRowContext(ctx, "SELECT uuid FROM storage_instance WHERE uuid = ?", siUUID)
+	row := s.DB().QueryRowContext(ctx, "SELECT uuid FROM storage_instance WHERE uuid = $1", siUUID)
 	c.Check(row.Scan(&dummy), tc.ErrorIs, sql.ErrNoRows)
 
 	// The attached unit was the owner, so the owner record is gone.
 	row = s.DB().QueryRowContext(
-		ctx, "SELECT unit_uuid FROM storage_unit_owner WHERE storage_instance_uuid = ?", siUUID)
+		ctx, "SELECT unit_uuid FROM storage_unit_owner WHERE storage_instance_uuid = $1", siUUID)
 	c.Check(row.Scan(&dummy), tc.ErrorIs, sql.ErrNoRows)
 }
 
@@ -707,7 +707,7 @@ func (s *storageSuite) TestVolumeScheduleRemovalSuccess(c *tc.C) {
 
 	// We should have a removal job scheduled immediately.
 	row := s.DB().QueryRow(
-		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal WHERE uuid = ?",
+		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal WHERE uuid = $1",
 		"removal-uuid",
 	)
 	var (
@@ -767,7 +767,7 @@ func (s *storageSuite) TestDeleteVolume(c *tc.C) {
 	// Volume is gone.
 	var dummy string
 	row := s.DB().QueryRow(
-		"SELECT uuid FROM storage_volume WHERE uuid = ?", volUUID)
+		"SELECT uuid FROM storage_volume WHERE uuid = $1", volUUID)
 	c.Check(row.Scan(&dummy), tc.ErrorIs, sql.ErrNoRows)
 }
 
@@ -784,11 +784,11 @@ func (s *storageSuite) TestDeleteVolumeWithInstance(c *tc.C) {
 	// Volume is gone.
 	var dummy string
 	row := s.DB().QueryRow(
-		"SELECT uuid FROM storage_volume WHERE uuid = ?", volUUID)
+		"SELECT uuid FROM storage_volume WHERE uuid = $1", volUUID)
 	c.Check(row.Scan(&dummy), tc.ErrorIs, sql.ErrNoRows)
 	// Storage instance volume is gone.
 	row = s.DB().QueryRow(
-		"SELECT storage_volume_uuid FROM storage_instance_volume WHERE storage_volume_uuid = ?",
+		"SELECT storage_volume_uuid FROM storage_instance_volume WHERE storage_volume_uuid = $1",
 		volUUID)
 	c.Check(row.Scan(&dummy), tc.ErrorIs, sql.ErrNoRows)
 }
@@ -806,11 +806,11 @@ func (s *storageSuite) TestDeleteVolumeWithMachineVolume(c *tc.C) {
 	// Volume is gone.
 	var dummy string
 	row := s.DB().QueryRow(
-		"SELECT uuid FROM storage_volume WHERE uuid = ?", volUUID)
+		"SELECT uuid FROM storage_volume WHERE uuid = $1", volUUID)
 	c.Check(row.Scan(&dummy), tc.ErrorIs, sql.ErrNoRows)
 	// Machine volume is gone.
 	row = s.DB().QueryRow(
-		"SELECT volume_uuid FROM machine_volume WHERE volume_uuid = ?",
+		"SELECT volume_uuid FROM machine_volume WHERE volume_uuid = $1",
 		volUUID)
 	c.Check(row.Scan(&dummy), tc.ErrorIs, sql.ErrNoRows)
 }
@@ -890,7 +890,7 @@ func (s *storageSuite) TestFilesystemScheduleRemovalSuccess(c *tc.C) {
 
 	// We should have a removal job scheduled immediately.
 	row := s.DB().QueryRow(
-		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal WHERE uuid = ?",
+		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal WHERE uuid = $1",
 		"removal-uuid",
 	)
 	var (
@@ -1043,7 +1043,7 @@ func (s *storageSuite) TestDeleteFilesystem(c *tc.C) {
 	// Filesystem is gone.
 	var dummy string
 	row := s.DB().QueryRow(
-		"SELECT uuid FROM storage_filesystem WHERE uuid = ?", fsUUID)
+		"SELECT uuid FROM storage_filesystem WHERE uuid = $1", fsUUID)
 	c.Check(row.Scan(&dummy), tc.ErrorIs, sql.ErrNoRows)
 }
 
@@ -1060,11 +1060,11 @@ func (s *storageSuite) TestDeleteFilesystemWithMachineFilesystem(c *tc.C) {
 	// Filesystem is gone.
 	var dummy string
 	row := s.DB().QueryRow(
-		"SELECT uuid FROM storage_filesystem WHERE uuid = ?", fsUUID)
+		"SELECT uuid FROM storage_filesystem WHERE uuid = $1", fsUUID)
 	c.Check(row.Scan(&dummy), tc.ErrorIs, sql.ErrNoRows)
 	// Machine filesystem is gone.
 	row = s.DB().QueryRow(
-		"SELECT filesystem_uuid FROM machine_filesystem WHERE filesystem_uuid = ?",
+		"SELECT filesystem_uuid FROM machine_filesystem WHERE filesystem_uuid = $1",
 		fsUUID)
 	c.Check(row.Scan(&dummy), tc.ErrorIs, sql.ErrNoRows)
 }
@@ -1082,11 +1082,11 @@ func (s *storageSuite) TestDeleteFilesystemWithInstance(c *tc.C) {
 	// Filesystem is gone.
 	var dummy string
 	row := s.DB().QueryRow(
-		"SELECT uuid FROM storage_filesystem WHERE uuid = ?", fsUUID)
+		"SELECT uuid FROM storage_filesystem WHERE uuid = $1", fsUUID)
 	c.Check(row.Scan(&dummy), tc.ErrorIs, sql.ErrNoRows)
 	// Storage instance filesystem is gone.
 	row = s.DB().QueryRow(
-		"SELECT storage_filesystem_uuid FROM storage_instance_filesystem WHERE storage_filesystem_uuid = ?",
+		"SELECT storage_filesystem_uuid FROM storage_instance_filesystem WHERE storage_filesystem_uuid = $1",
 		fsUUID)
 	c.Check(row.Scan(&dummy), tc.ErrorIs, sql.ErrNoRows)
 }
@@ -1156,7 +1156,7 @@ func (s *storageSuite) TestMarkFilesystemAttachmentAsDead(c *tc.C) {
 
 	// Filesystem Attachment should be Dead
 	row := s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_filesystem_attachment WHERE uuid = ?",
+		"SELECT life_id FROM storage_filesystem_attachment WHERE uuid = $1",
 		fsaUUID,
 	)
 	var lifeID int
@@ -1165,7 +1165,7 @@ func (s *storageSuite) TestMarkFilesystemAttachmentAsDead(c *tc.C) {
 
 	// Filesystem should still be Alive
 	row = s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_filesystem WHERE uuid = ?", fsUUID,
+		"SELECT life_id FROM storage_filesystem WHERE uuid = $1", fsUUID,
 	)
 	c.Assert(row.Scan(&lifeID), tc.ErrorIsNil)
 	c.Check(lifeID, tc.Equals, int(life.Alive))
@@ -1183,7 +1183,7 @@ func (s *storageSuite) TestMarkFilesystemAttachmentAsDeadWithDyingFilesystem(c *
 
 	// Filesystem Attachment should be Dead
 	row := s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_filesystem_attachment WHERE uuid = ?",
+		"SELECT life_id FROM storage_filesystem_attachment WHERE uuid = $1",
 		fsaUUID,
 	)
 	var lifeID int
@@ -1192,7 +1192,7 @@ func (s *storageSuite) TestMarkFilesystemAttachmentAsDeadWithDyingFilesystem(c *
 
 	// Filesystem should be Dead too
 	row = s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_filesystem WHERE uuid = ?", fsUUID,
+		"SELECT life_id FROM storage_filesystem WHERE uuid = $1", fsUUID,
 	)
 	c.Assert(row.Scan(&lifeID), tc.ErrorIsNil)
 	c.Check(lifeID, tc.Equals, int(life.Dead))
@@ -1210,7 +1210,7 @@ func (s *storageSuite) TestDeleteFilesystemAttachment(c *tc.C) {
 
 	// Attachment is gone.
 	var dummy string
-	row := s.DB().QueryRowContext(ctx, "SELECT uuid FROM storage_filesystem_attachment WHERE uuid = ?", fsaUUID)
+	row := s.DB().QueryRowContext(ctx, "SELECT uuid FROM storage_filesystem_attachment WHERE uuid = $1", fsaUUID)
 	c.Check(row.Scan(&dummy), tc.ErrorIs, sql.ErrNoRows)
 }
 
@@ -1227,7 +1227,7 @@ func (s *storageSuite) TestFilesystemAttachmentScheduleRemoval(c *tc.C) {
 
 	// We should have a removal job scheduled immediately.
 	row := s.DB().QueryRow(
-		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal WHERE uuid = ?",
+		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal WHERE uuid = $1",
 		"removal-uuid",
 	)
 	var (
@@ -1265,7 +1265,7 @@ func (s *storageSuite) TestMarkVolumeAttachmentAsDead(c *tc.C) {
 
 	// Volume Attachment should be Dead
 	row := s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_volume_attachment WHERE uuid = ?", vaUUID,
+		"SELECT life_id FROM storage_volume_attachment WHERE uuid = $1", vaUUID,
 	)
 	var lifeID int
 	c.Assert(row.Scan(&lifeID), tc.ErrorIsNil)
@@ -1273,7 +1273,7 @@ func (s *storageSuite) TestMarkVolumeAttachmentAsDead(c *tc.C) {
 
 	// Volume should be Alive still
 	row = s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_volume WHERE uuid = ?", volUUID,
+		"SELECT life_id FROM storage_volume WHERE uuid = $1", volUUID,
 	)
 	c.Assert(row.Scan(&lifeID), tc.ErrorIsNil)
 	c.Check(lifeID, tc.Equals, int(life.Alive))
@@ -1291,7 +1291,7 @@ func (s *storageSuite) TestMarkVolumeAttachmentAsDeadWithDyingVolume(c *tc.C) {
 
 	// Volume Attachment should be Dead
 	row := s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_volume_attachment WHERE uuid = ?", vaUUID,
+		"SELECT life_id FROM storage_volume_attachment WHERE uuid = $1", vaUUID,
 	)
 	var lifeID int
 	c.Assert(row.Scan(&lifeID), tc.ErrorIsNil)
@@ -1299,7 +1299,7 @@ func (s *storageSuite) TestMarkVolumeAttachmentAsDeadWithDyingVolume(c *tc.C) {
 
 	// Volume should be Dead too
 	row = s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_volume WHERE uuid = ?", volUUID,
+		"SELECT life_id FROM storage_volume WHERE uuid = $1", volUUID,
 	)
 	c.Assert(row.Scan(&lifeID), tc.ErrorIsNil)
 	c.Check(lifeID, tc.Equals, int(life.Dead))
@@ -1317,7 +1317,7 @@ func (s *storageSuite) TestMarkVolumeAttachmentAsDeadWithDyingVolumeButPlanBlock
 
 	// Volume Attachment should be Dead
 	row := s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_volume_attachment WHERE uuid = ?", vaUUID,
+		"SELECT life_id FROM storage_volume_attachment WHERE uuid = $1", vaUUID,
 	)
 	var lifeID int
 	c.Assert(row.Scan(&lifeID), tc.ErrorIsNil)
@@ -1325,7 +1325,7 @@ func (s *storageSuite) TestMarkVolumeAttachmentAsDeadWithDyingVolumeButPlanBlock
 
 	// Volume should be Dying still
 	row = s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_volume WHERE uuid = ?", volUUID,
+		"SELECT life_id FROM storage_volume WHERE uuid = $1", volUUID,
 	)
 	c.Assert(row.Scan(&lifeID), tc.ErrorIsNil)
 	c.Check(lifeID, tc.Equals, int(life.Dying))
@@ -1344,7 +1344,7 @@ func (s *storageSuite) TestMarkVolumeAttachmentAsDeadWithDyingVolumeDeadPlanNotB
 
 	// Volume Attachment should be Dead.
 	row := s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_volume_attachment WHERE uuid = ?",
+		"SELECT life_id FROM storage_volume_attachment WHERE uuid = $1",
 		vaUUID,
 	)
 	var lifeID int
@@ -1354,7 +1354,7 @@ func (s *storageSuite) TestMarkVolumeAttachmentAsDeadWithDyingVolumeDeadPlanNotB
 	// Volume should be Dead too; the plan is already dead and
 	// does not block advancement.
 	row = s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_volume WHERE uuid = ?", volUUID,
+		"SELECT life_id FROM storage_volume WHERE uuid = $1", volUUID,
 	)
 	c.Assert(row.Scan(&lifeID), tc.ErrorIsNil)
 	c.Check(lifeID, tc.Equals, int(life.Dead))
@@ -1372,7 +1372,7 @@ func (s *storageSuite) TestDeleteVolumeAttachment(c *tc.C) {
 
 	// Attachment is gone.
 	var dummy string
-	row := s.DB().QueryRowContext(ctx, "SELECT uuid FROM storage_volume_attachment WHERE uuid = ?", vaUUID)
+	row := s.DB().QueryRowContext(ctx, "SELECT uuid FROM storage_volume_attachment WHERE uuid = $1", vaUUID)
 	c.Check(row.Scan(&dummy), tc.ErrorIs, sql.ErrNoRows)
 }
 
@@ -1389,7 +1389,7 @@ func (s *storageSuite) TestVolumeAttachmentScheduleRemoval(c *tc.C) {
 
 	// We should have a removal job scheduled immediately.
 	row := s.DB().QueryRow(
-		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal WHERE uuid = ?",
+		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal WHERE uuid = $1",
 		"removal-uuid",
 	)
 	var (
@@ -1429,7 +1429,7 @@ func (s *storageSuite) TestMarkVolumeAttachmentPlanAsDeadWithDyingVolume(c *tc.C
 
 	// Volume Attachment plan should be Dead
 	row := s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_volume_attachment_plan WHERE uuid = ?", vapUUID,
+		"SELECT life_id FROM storage_volume_attachment_plan WHERE uuid = $1", vapUUID,
 	)
 	var lifeID int
 	c.Assert(row.Scan(&lifeID), tc.ErrorIsNil)
@@ -1437,7 +1437,7 @@ func (s *storageSuite) TestMarkVolumeAttachmentPlanAsDeadWithDyingVolume(c *tc.C
 
 	// Volume should be Dead too
 	row = s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_volume WHERE uuid = ?", volUUID,
+		"SELECT life_id FROM storage_volume WHERE uuid = $1", volUUID,
 	)
 	c.Assert(row.Scan(&lifeID), tc.ErrorIsNil)
 	c.Check(lifeID, tc.Equals, int(life.Dead))
@@ -1455,7 +1455,7 @@ func (s *storageSuite) TestMarkVolumeAttachmentPlanAsDeadWithDyingVolumeButVolum
 
 	// Volume Attachment plan should be Dead
 	row := s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_volume_attachment_plan WHERE uuid = ?", vapUUID,
+		"SELECT life_id FROM storage_volume_attachment_plan WHERE uuid = $1", vapUUID,
 	)
 	var lifeID int
 	c.Assert(row.Scan(&lifeID), tc.ErrorIsNil)
@@ -1463,7 +1463,7 @@ func (s *storageSuite) TestMarkVolumeAttachmentPlanAsDeadWithDyingVolumeButVolum
 
 	// Volume should be Dying still
 	row = s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_volume WHERE uuid = ?", volUUID,
+		"SELECT life_id FROM storage_volume WHERE uuid = $1", volUUID,
 	)
 	c.Assert(row.Scan(&lifeID), tc.ErrorIsNil)
 	c.Check(lifeID, tc.Equals, int(life.Dying))
@@ -1482,7 +1482,7 @@ func (s *storageSuite) TestMarkVolumeAttachmentPlanAsDeadWithDyingVolumeDeadAtta
 
 	// Volume Attachment plan should be Dead.
 	row := s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_volume_attachment_plan WHERE uuid = ?",
+		"SELECT life_id FROM storage_volume_attachment_plan WHERE uuid = $1",
 		vapUUID,
 	)
 	var lifeID int
@@ -1492,7 +1492,7 @@ func (s *storageSuite) TestMarkVolumeAttachmentPlanAsDeadWithDyingVolumeDeadAtta
 	// Volume should be Dead too; the attachment is already dead and
 	// does not block advancement.
 	row = s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_volume WHERE uuid = ?", volUUID,
+		"SELECT life_id FROM storage_volume WHERE uuid = $1", volUUID,
 	)
 	c.Assert(row.Scan(&lifeID), tc.ErrorIsNil)
 	c.Check(lifeID, tc.Equals, int(life.Dead))
@@ -1509,7 +1509,7 @@ func (s *storageSuite) TestMarkVolumeAttachmentPlanAsDead(c *tc.C) {
 
 	// Volume Attachment Plan should be Dead
 	row := s.DB().QueryRowContext(ctx,
-		"SELECT life_id FROM storage_volume_attachment_plan WHERE uuid = ?",
+		"SELECT life_id FROM storage_volume_attachment_plan WHERE uuid = $1",
 		vapUUID,
 	)
 	var lifeID int
@@ -1651,7 +1651,7 @@ func (s *storageSuite) TestEnsureStorageAttachmentNotAliveWithFulfilment(c *tc.C
 		VolumeAttachmentPlanUUID: &uuids.VolumeAttachmentPlanUUID,
 	})
 
-	row := s.DB().QueryRowContext(ctx, "SELECT life_id FROM storage_attachment WHERE uuid = ?", uuids.StorageAttachmentUUID)
+	row := s.DB().QueryRowContext(ctx, "SELECT life_id FROM storage_attachment WHERE uuid = $1", uuids.StorageAttachmentUUID)
 	var lifeID int
 	err = row.Scan(&lifeID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1679,7 +1679,7 @@ func (s *storageSuite) TestEnsureStorageAttachmentNotAliveWithFulfilmentNotMet(c
 	c.Assert(err, tc.ErrorIs, removalerrors.StorageFulfilmentNotMet)
 
 	// Check that the attachment is still alive.
-	row := s.DB().QueryRowContext(ctx, "SELECT life_id FROM storage_attachment WHERE uuid = ?", attachmentUUID)
+	row := s.DB().QueryRowContext(ctx, "SELECT life_id FROM storage_attachment WHERE uuid = $1", attachmentUUID)
 	var lifeID int
 	err = row.Scan(&lifeID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1713,7 +1713,7 @@ func (s *storageSuite) TestEnsureStorageAttachmentNotAliveWithFulfilmentOnlyAliv
 	// Check that the attachment is still alive.
 	row := s.DB().QueryRowContext(
 		ctx,
-		"SELECT life_id FROM storage_attachment WHERE uuid = ?",
+		"SELECT life_id FROM storage_attachment WHERE uuid = $1",
 		uuids.StorageAttachmentUUID,
 	)
 	var lifeID int
@@ -1762,7 +1762,7 @@ func (s *storageSuite) addAppUnitWithCharmStorage(
 
 	_, err := s.DB().ExecContext(
 		ctx,
-		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, ?, 0)",
+		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, $2, 0)",
 		charmUUID.String(), "testcharm",
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1774,7 +1774,7 @@ func (s *storageSuite) addAppUnitWithCharmStorage(
 			`
 INSERT INTO charm_storage (charm_uuid, name, storage_kind_id, count_min,
                            count_max, shared)
-VALUES (?, ?, 1, ?, -1, false)
+VALUES ($1, $2, 1, $3, -1, false)
 `,
 			charmUUID.String(), name, cs.CharmMin,
 		)
@@ -1783,20 +1783,20 @@ VALUES (?, ?, 1, ?, -1, false)
 
 	_, err = s.DB().ExecContext(
 		ctx,
-		"INSERT INTO application (uuid, charm_uuid, name, life_id, space_uuid) VALUES (?, ?, ?, 0, ?)",
+		"INSERT INTO application (uuid, charm_uuid, name, life_id, space_uuid) VALUES ($1, $2, $3, 0, $4)",
 		appUUID.String(), charmUUID, "testapp", corenetwork.AlphaSpaceId,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(
-		ctx, "INSERT INTO net_node VALUES (?)", unitNetNodeUUID.String())
+		ctx, "INSERT INTO net_node VALUES ($1)", unitNetNodeUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(
 		ctx,
 		`
 INSERT INTO unit (uuid, name, application_uuid, charm_uuid, net_node_uuid, life_id)
-VALUES (?, ?, ?, ?, ?, 0)
+VALUES ($1, $2, $3, $4, $5, 0)
 `,
 		unitUUID.String(),
 		"testapp/0",
@@ -1810,7 +1810,7 @@ VALUES (?, ?, ?, ?, ?, 0)
 		ctx,
 		`
 INSERT INTO storage_pool (uuid, name, type)
-VALUES (?, 'removal-storage-pool', 'removal-storage-provider')
+VALUES ($1, 'removal-storage-pool', 'removal-storage-provider')
 `,
 		storagePoolUUID.String(),
 	)
@@ -1826,7 +1826,7 @@ VALUES (?, 'removal-storage-pool', 'removal-storage-provider')
 INSERT INTO storage_instance (uuid, charm_name, storage_name, storage_kind_id,
                               storage_id, life_id, storage_pool_uuid,
                               requested_size_mib)
-VALUES (?, 'testcharm', ?, 1, ?, 1, ?, 1024)
+VALUES ($1, 'testcharm', $2, 1, $3, 1, $4, 1024)
 `,
 			siUUID.String(),
 			name,
@@ -1840,7 +1840,7 @@ VALUES (?, 'testcharm', ?, 1, ?, 1, ?, 1024)
 			ctx,
 			`
 INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id)
-VALUES (?, ?, ?, 0)
+VALUES ($1, $2, $3, 0)
 			`,
 			saUUID.String(), siUUID.String(), unitUUID.String(),
 		)
@@ -1851,7 +1851,7 @@ VALUES (?, ?, ?, 0)
 			ctx,
 			`
 INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, ?)
+VALUES ($1, $2, 0, $3)
 			`,
 			fsUUID.String(), strconv.Itoa(id), indeterminateProvisioningScope(),
 		)
@@ -1861,7 +1861,7 @@ VALUES (?, ?, 0, ?)
 			ctx,
 			`
 INSERT INTO storage_instance_filesystem (storage_instance_uuid, storage_filesystem_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 			`,
 			siUUID.String(), fsUUID.String(),
 		)
@@ -1872,7 +1872,7 @@ VALUES (?, ?)
 			ctx,
 			`
 INSERT INTO storage_filesystem_attachment (uuid, storage_filesystem_uuid, net_node_uuid, life_id, provision_scope_id)
-VALUES (?, ?, ?, 0, ?)
+VALUES ($1, $2, $3, 0, $4)
 			`,
 			fsaUUID.String(), fsUUID.String(), unitNetNodeUUID.String(), indeterminateProvisioningScope(),
 		)
@@ -1883,7 +1883,7 @@ VALUES (?, ?, ?, 0, ?)
 			ctx,
 			`
 INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, ?)
+VALUES ($1, $2, 0, $3)
 			`,
 			volUUID.String(), strconv.Itoa(id), indeterminateProvisioningScope(),
 		)
@@ -1893,7 +1893,7 @@ VALUES (?, ?, 0, ?)
 			ctx,
 			`
 INSERT INTO storage_instance_volume (storage_instance_uuid, storage_volume_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 			`,
 			siUUID.String(), volUUID.String(),
 		)
@@ -1904,7 +1904,7 @@ VALUES (?, ?)
 			ctx,
 			`
 INSERT INTO storage_volume_attachment (uuid, storage_volume_uuid, net_node_uuid, life_id, provision_scope_id)
-VALUES (?, ?, ?, 0, ?)
+VALUES ($1, $2, $3, 0, $4)
 			`,
 			vaUUID.String(), volUUID.String(), unitNetNodeUUID.String(), indeterminateProvisioningScope(),
 		)
@@ -1915,7 +1915,7 @@ VALUES (?, ?, ?, 0, ?)
 			ctx,
 			`
 INSERT INTO storage_volume_attachment_plan (uuid, storage_volume_uuid, net_node_uuid, life_id, provision_scope_id)
-VALUES (?, ?, ?, 0, ?)
+VALUES ($1, $2, $3, 0, $4)
 			`,
 			vapUUID.String(), volUUID.String(), unitNetNodeUUID.String(), indeterminateProvisioningScope(),
 		)
@@ -1951,7 +1951,7 @@ func (s *storageSuite) TestDeleteVolumeAttachmentPlan(c *tc.C) {
 
 	// Attachment is gone.
 	var dummy string
-	row := s.DB().QueryRowContext(ctx, "SELECT uuid FROM storage_volume_attachment_plan WHERE uuid = ?", vapUUID)
+	row := s.DB().QueryRowContext(ctx, "SELECT uuid FROM storage_volume_attachment_plan WHERE uuid = $1", vapUUID)
 	c.Check(row.Scan(&dummy), tc.ErrorIs, sql.ErrNoRows)
 }
 
@@ -1968,7 +1968,7 @@ func (s *storageSuite) TestVolumeAttachmentPlanScheduleRemoval(c *tc.C) {
 
 	// We should have a removal job scheduled immediately.
 	row := s.DB().QueryRow(
-		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal WHERE uuid = ?",
+		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal WHERE uuid = $1",
 		"removal-uuid",
 	)
 	var (
@@ -2035,7 +2035,7 @@ func (s *storageSuite) bindVolumeToStorageInstance(c *tc.C, siUUID, volUUID stri
 	ctx := c.Context()
 
 	_, err := s.DB().ExecContext(ctx,
-		"INSERT INTO storage_instance_volume (storage_instance_uuid, storage_volume_uuid) VALUES (?, ?)",
+		"INSERT INTO storage_instance_volume (storage_instance_uuid, storage_volume_uuid) VALUES ($1, $2)",
 		siUUID, volUUID,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -2048,7 +2048,7 @@ func (s *storageSuite) addUnit(c *tc.C, unitUUID string) {
 	charm := "some-charm-uuid"
 	_, err := s.DB().ExecContext(ctx, `
 INSERT INTO charm (uuid, reference_name, architecture_id)
-VALUES (?, ?, ?)
+VALUES ($1, $2, $3)
 ON CONFLICT DO NOTHING`,
 		charm, charm, 0)
 	c.Assert(err, tc.ErrorIsNil)
@@ -2056,17 +2056,17 @@ ON CONFLICT DO NOTHING`,
 	app := "some-app-uuid"
 	_, err = s.DB().ExecContext(ctx, `
 INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid)
-VALUES (?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (uuid) DO NOTHING`,
 		app, app, 0, charm, corenetwork.AlphaSpaceId)
 	c.Assert(err, tc.ErrorIsNil)
 
 	node := "net-node-" + unitUUID
-	_, err = s.DB().ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", node)
+	_, err = s.DB().ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", node)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(ctx,
-		"INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES (?, ?, ?, ?, ?, ?)",
+		"INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES ($1, $2, $3, $4, $5, $6)",
 		unitUUID, unitUUID, 0, app, charm, node)
 	c.Assert(err, tc.ErrorIsNil)
 }
@@ -2079,7 +2079,7 @@ func (s *storageSuite) addStorageAttachment(c *tc.C, saUUID, unitUUID string) {
 	storagePool := "some-storage-pool-uuid"
 	_, err := s.DB().ExecContext(ctx, `
 INSERT INTO storage_pool (uuid, name, type)
-VALUES (?, ?, ?)
+VALUES ($1, $2, $3)
 ON CONFLICT (uuid) DO NOTHING`,
 		storagePool, "loop", "loop")
 	c.Assert(err, tc.ErrorIsNil)
@@ -2090,12 +2090,12 @@ INSERT INTO storage_instance (
     uuid, storage_id, storage_kind_id, storage_pool_uuid, requested_size_mib,
     charm_name, storage_name, life_id
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 		storageInstance, "storage-"+saUUID, 1, storagePool, 100, "some-charm-uuid", "storage", 0)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(ctx,
-		"INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id) VALUES (?, ?, ?, ?)",
+		"INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id) VALUES ($1, $2, $3, $4)",
 		saUUID, storageInstance, unitUUID, 0)
 	c.Assert(err, tc.ErrorIsNil)
 }
@@ -2106,30 +2106,30 @@ func (s *storageSuite) addAppUnitStorage(c *tc.C) (string, string) {
 	ctx := c.Context()
 
 	charm := "some-charm-uuid"
-	_, err := s.DB().ExecContext(ctx, "INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, ?, ?)",
+	_, err := s.DB().ExecContext(ctx, "INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, $2, $3)",
 		charm, charm, 0)
 	c.Assert(err, tc.ErrorIsNil)
 
 	app := "some-app-uuid"
 	_, err = s.DB().ExecContext(
-		ctx, "INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, ?, ?, ?)",
+		ctx, "INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, $3, $4, $5)",
 		app, app, 0, charm, corenetwork.AlphaSpaceId,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
 	node := "some-net-node-uuid"
-	_, err = s.DB().ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", node)
+	_, err = s.DB().ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", node)
 	c.Assert(err, tc.ErrorIsNil)
 
 	unit := "some-unit-uuid"
 	_, err = s.DB().ExecContext(
 		ctx,
-		"INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES (?, ?, ?, ?, ?, ?)",
+		"INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES ($1, $2, $3, $4, $5, $6)",
 		unit, unit, 0, app, charm, node)
 	c.Assert(err, tc.ErrorIsNil)
 
 	storagePool := "some-storage-pool-uuid"
-	_, err = s.DB().ExecContext(ctx, "INSERT INTO storage_pool (uuid, name, type) VALUES (?, ?, ?)",
+	_, err = s.DB().ExecContext(ctx, "INSERT INTO storage_pool (uuid, name, type) VALUES ($1, $2, $3)",
 		storagePool, "loop", "loop")
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -2139,18 +2139,18 @@ INSERT INTO storage_instance (
     uuid, storage_id, storage_kind_id, storage_pool_uuid, requested_size_mib,
     charm_name, storage_name, life_id
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 		storageInstance, charm+"/0", 1, storagePool, 100, charm, "storage", 0)
 	c.Assert(err, tc.ErrorIsNil)
 
 	storageAttachment := "some-storage-attachment-uuid"
 	_, err = s.DB().ExecContext(ctx,
-		"INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id) VALUES (?, ?, ?, ?)",
+		"INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id) VALUES ($1, $2, $3, $4)",
 		storageAttachment, storageInstance, unit, 0)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(ctx,
-		"INSERT INTO storage_unit_owner (storage_instance_uuid, unit_uuid) VALUES (?, ?)", storageInstance, unit)
+		"INSERT INTO storage_unit_owner (storage_instance_uuid, unit_uuid) VALUES ($1, $2)", storageInstance, unit)
 	c.Assert(err, tc.ErrorIsNil)
 
 	return storageInstance, storageAttachment
@@ -2161,13 +2161,13 @@ func (s *storageSuite) addVolume(c *tc.C) string {
 
 	volUUID := "some-vol-uuid"
 	_, err := s.DB().ExecContext(ctx,
-		"INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id) VALUES (?, ?, ?, ?)",
+		"INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id) VALUES ($1, $2, $3, $4)",
 		volUUID, "some-vol", 0, indeterminateProvisioningScope(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(ctx,
-		"INSERT INTO storage_volume_status (volume_uuid, status_id) VALUES (?, ?)",
+		"INSERT INTO storage_volume_status (volume_uuid, status_id) VALUES ($1, $2)",
 		volUUID, 0,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -2180,12 +2180,12 @@ func (s *storageSuite) addMachineProvisionedVolume(c *tc.C) string {
 
 	volUUID := "some-vol-uuid"
 	_, err := s.DB().ExecContext(ctx,
-		"INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id) VALUES (?, ?, ?, ?)",
+		"INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id) VALUES ($1, $2, $3, $4)",
 		volUUID, "some-vol", 0, 1,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(ctx,
-		"INSERT INTO storage_volume_status (volume_uuid, status_id) VALUES (?, ?)",
+		"INSERT INTO storage_volume_status (volume_uuid, status_id) VALUES ($1, $2)",
 		volUUID, 0,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -2198,13 +2198,13 @@ func (s *storageSuite) addFilesystem(c *tc.C) string {
 
 	fsUUID := "some-fs-uuid"
 	_, err := s.DB().ExecContext(ctx,
-		"INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id) VALUES (?, ?, ?, ?)",
+		"INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id) VALUES ($1, $2, $3, $4)",
 		fsUUID, "some-fs", 0, indeterminateProvisioningScope(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(ctx,
-		"INSERT INTO storage_filesystem_status (filesystem_uuid, status_id) VALUES (?, ?)",
+		"INSERT INTO storage_filesystem_status (filesystem_uuid, status_id) VALUES ($1, $2)",
 		fsUUID, 0,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -2217,12 +2217,12 @@ func (s *storageSuite) addMachineProvisionedFilesystem(c *tc.C) string {
 
 	fsUUID := "some-fs-uuid"
 	_, err := s.DB().ExecContext(ctx,
-		"INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id) VALUES (?, ?, ?, ?)",
+		"INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id) VALUES ($1, $2, $3, $4)",
 		fsUUID, "some-fs", 0, 1,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(ctx,
-		"INSERT INTO storage_filesystem_status (filesystem_uuid, status_id) VALUES (?, ?)",
+		"INSERT INTO storage_filesystem_status (filesystem_uuid, status_id) VALUES ($1, $2)",
 		fsUUID, 0,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -2234,7 +2234,7 @@ func (s *storageSuite) bindFilesystemToStorageInstance(c *tc.C, siUUID, fsUUID s
 	ctx := c.Context()
 
 	_, err := s.DB().ExecContext(ctx,
-		"INSERT INTO storage_instance_filesystem (storage_instance_uuid, storage_filesystem_uuid) VALUES (?, ?)",
+		"INSERT INTO storage_instance_filesystem (storage_instance_uuid, storage_filesystem_uuid) VALUES ($1, $2)",
 		siUUID, fsUUID,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -2246,23 +2246,23 @@ func (s *storageSuite) addAttachedFilesystem(c *tc.C) (string, string) {
 	ctx := c.Context()
 
 	netNodeUUID := "some-net-node-uuid"
-	_, err := s.DB().ExecContext(ctx, "INSERT OR IGNORE INTO net_node (uuid) VALUES (?)",
+	_, err := s.DB().ExecContext(ctx, "INSERT OR IGNORE INTO net_node (uuid) VALUES ($1)",
 		netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	fsUUID := "some-fs-uuid"
-	_, err = s.DB().ExecContext(ctx, "INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id) VALUES (?, ?, ?, ?)",
+	_, err = s.DB().ExecContext(ctx, "INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id) VALUES ($1, $2, $3, $4)",
 		fsUUID, "some-fs", 0, indeterminateProvisioningScope())
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(ctx,
-		"INSERT INTO storage_filesystem_status (filesystem_uuid, status_id) VALUES (?, ?)",
+		"INSERT INTO storage_filesystem_status (filesystem_uuid, status_id) VALUES ($1, $2)",
 		fsUUID, 0,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
 	fsaUUID := "some-fsa-uuid"
-	_, err = s.DB().ExecContext(ctx, "INSERT INTO storage_filesystem_attachment (uuid, storage_filesystem_uuid, net_node_uuid, life_id, provision_scope_id) VALUES (?, ?, ?, ?, ?)",
+	_, err = s.DB().ExecContext(ctx, "INSERT INTO storage_filesystem_attachment (uuid, storage_filesystem_uuid, net_node_uuid, life_id, provision_scope_id) VALUES ($1, $2, $3, $4, $5)",
 		fsaUUID, fsUUID, netNodeUUID, 0, indeterminateProvisioningScope())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -2275,23 +2275,23 @@ func (s *storageSuite) addAttachedVolume(c *tc.C) (string, string) {
 	ctx := c.Context()
 
 	netNodeUUID := "some-net-node-uuid"
-	_, err := s.DB().ExecContext(ctx, "INSERT OR IGNORE INTO net_node (uuid) VALUES (?)",
+	_, err := s.DB().ExecContext(ctx, "INSERT OR IGNORE INTO net_node (uuid) VALUES ($1)",
 		netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	volUUID := "some-vol-uuid"
-	_, err = s.DB().ExecContext(ctx, "INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id) VALUES (?, ?, ?, ?)",
+	_, err = s.DB().ExecContext(ctx, "INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id) VALUES ($1, $2, $3, $4)",
 		volUUID, "some-vol", 0, indeterminateProvisioningScope())
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(ctx,
-		"INSERT INTO storage_volume_status (volume_uuid, status_id) VALUES (?, ?)",
+		"INSERT INTO storage_volume_status (volume_uuid, status_id) VALUES ($1, $2)",
 		volUUID, 0,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
 	vaUUID := "some-va-uuid"
-	_, err = s.DB().ExecContext(ctx, "INSERT INTO storage_volume_attachment (uuid, storage_volume_uuid, net_node_uuid, life_id, provision_scope_id) VALUES (?, ?, ?, ?, ?)",
+	_, err = s.DB().ExecContext(ctx, "INSERT INTO storage_volume_attachment (uuid, storage_volume_uuid, net_node_uuid, life_id, provision_scope_id) VALUES ($1, $2, $3, $4, $5)",
 		vaUUID, volUUID, netNodeUUID, 0, indeterminateProvisioningScope())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -2306,22 +2306,22 @@ func (s *storageSuite) addAttachedVolumeWithPlan(c *tc.C) (string, string, strin
 	ctx := c.Context()
 
 	netNodeUUID := "some-net-node-uuid"
-	_, err := s.DB().ExecContext(ctx, "INSERT OR IGNORE INTO net_node (uuid) VALUES (?)",
+	_, err := s.DB().ExecContext(ctx, "INSERT OR IGNORE INTO net_node (uuid) VALUES ($1)",
 		netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	volUUID := "some-vol-uuid"
-	_, err = s.DB().ExecContext(ctx, "INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id) VALUES (?, ?, ?, ?)",
+	_, err = s.DB().ExecContext(ctx, "INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id) VALUES ($1, $2, $3, $4)",
 		volUUID, "some-vol", 0, indeterminateProvisioningScope())
 	c.Assert(err, tc.ErrorIsNil)
 
 	vaUUID := "some-va-uuid"
-	_, err = s.DB().ExecContext(ctx, "INSERT INTO storage_volume_attachment (uuid, storage_volume_uuid, net_node_uuid, life_id, provision_scope_id) VALUES (?, ?, ?, ?, ?)",
+	_, err = s.DB().ExecContext(ctx, "INSERT INTO storage_volume_attachment (uuid, storage_volume_uuid, net_node_uuid, life_id, provision_scope_id) VALUES ($1, $2, $3, $4, $5)",
 		vaUUID, volUUID, netNodeUUID, 0, indeterminateProvisioningScope())
 	c.Assert(err, tc.ErrorIsNil)
 
 	vapUUID := "some-vap-uuid"
-	_, err = s.DB().ExecContext(ctx, "INSERT INTO storage_volume_attachment_plan (uuid, storage_volume_uuid, net_node_uuid, life_id, provision_scope_id) VALUES (?, ?, ?, ?, ?)",
+	_, err = s.DB().ExecContext(ctx, "INSERT INTO storage_volume_attachment_plan (uuid, storage_volume_uuid, net_node_uuid, life_id, provision_scope_id) VALUES ($1, $2, $3, $4, $5)",
 		vapUUID, volUUID, netNodeUUID, 0, indeterminateProvisioningScope())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -2333,7 +2333,7 @@ func (s *storageSuite) addAttachedVolumeWithPlan(c *tc.C) (string, string, strin
 func (s *storageSuite) setStorageAttachmentDead(c *tc.C, saUUID string) {
 	_, err := s.DB().ExecContext(
 		c.Context(),
-		"UPDATE storage_attachment SET life_id = 1 WHERE uuid = ?",
+		"UPDATE storage_attachment SET life_id = 1 WHERE uuid = $1",
 		saUUID,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -2342,49 +2342,49 @@ func (s *storageSuite) setStorageAttachmentDead(c *tc.C, saUUID string) {
 func (s *storageSuite) setStorageAttachmentLife(
 	c *tc.C, saUUID string, lifeId int,
 ) {
-	_, err := s.DB().Exec("UPDATE storage_attachment SET life_id = ? WHERE uuid = ?", lifeId, saUUID)
+	_, err := s.DB().Exec("UPDATE storage_attachment SET life_id = $1 WHERE uuid = $2", lifeId, saUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *storageSuite) setStorageInstanceLife(
 	c *tc.C, siUUID string, lifeId int,
 ) {
-	_, err := s.DB().Exec("UPDATE storage_instance SET life_id = ? WHERE uuid = ?", lifeId, siUUID)
+	_, err := s.DB().Exec("UPDATE storage_instance SET life_id = $1 WHERE uuid = $2", lifeId, siUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *storageSuite) setVolumeLife(
 	c *tc.C, volUUID string, lifeId int,
 ) {
-	_, err := s.DB().Exec("UPDATE storage_volume SET life_id = ? WHERE uuid = ?", lifeId, volUUID)
+	_, err := s.DB().Exec("UPDATE storage_volume SET life_id = $1 WHERE uuid = $2", lifeId, volUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *storageSuite) setFilesystemLife(
 	c *tc.C, fsUUID string, lifeId int,
 ) {
-	_, err := s.DB().Exec("UPDATE storage_filesystem SET life_id = ? WHERE uuid = ?", lifeId, fsUUID)
+	_, err := s.DB().Exec("UPDATE storage_filesystem SET life_id = $1 WHERE uuid = $2", lifeId, fsUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *storageSuite) setFilesystemAttachmentLife(
 	c *tc.C, fsaUUID string, lifeId int,
 ) {
-	_, err := s.DB().Exec("UPDATE storage_filesystem_attachment SET life_id = ? WHERE uuid = ?", lifeId, fsaUUID)
+	_, err := s.DB().Exec("UPDATE storage_filesystem_attachment SET life_id = $1 WHERE uuid = $2", lifeId, fsaUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *storageSuite) setVolumeAttachmentLife(
 	c *tc.C, vaUUID string, lifeId int,
 ) {
-	_, err := s.DB().Exec("UPDATE storage_volume_attachment SET life_id = ? WHERE uuid = ?", lifeId, vaUUID)
+	_, err := s.DB().Exec("UPDATE storage_volume_attachment SET life_id = $1 WHERE uuid = $2", lifeId, vaUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *storageSuite) setVolumeAttachmentPlanLife(
 	c *tc.C, vapUUID string, lifeId int,
 ) {
-	_, err := s.DB().Exec("UPDATE storage_volume_attachment_plan SET life_id = ? WHERE uuid = ?", lifeId, vapUUID)
+	_, err := s.DB().Exec("UPDATE storage_volume_attachment_plan SET life_id = $1 WHERE uuid = $2", lifeId, vapUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -2393,7 +2393,7 @@ func (s *storageSuite) addStorageInstanceVolume(
 ) {
 	_, err := s.DB().Exec(`
 INSERT INTO storage_instance_volume (storage_instance_uuid, storage_volume_uuid)
-VALUES (?, ?)`, siUUID, volUUID)
+VALUES ($1, $2)`, siUUID, volUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -2402,21 +2402,21 @@ func (s *storageSuite) addStorageInstanceFilesystem(
 ) {
 	_, err := s.DB().Exec(`
 INSERT INTO storage_instance_filesystem (storage_instance_uuid, storage_filesystem_uuid)
-VALUES (?, ?)`, siUUID, fsUUID)
+VALUES ($1, $2)`, siUUID, fsUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *storageSuite) deleteStorageAttachment(
 	c *tc.C, saUUID string,
 ) {
-	_, err := s.DB().Exec("DELETE FROM storage_attachment WHERE uuid = ?", saUUID)
+	_, err := s.DB().Exec("DELETE FROM storage_attachment WHERE uuid = $1", saUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *storageSuite) deleteVolumeAttachment(
 	c *tc.C, vaUUID string,
 ) {
-	_, err := s.DB().Exec("DELETE FROM storage_volume_attachment WHERE uuid = ?", vaUUID)
+	_, err := s.DB().Exec("DELETE FROM storage_volume_attachment WHERE uuid = $1", vaUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -2424,13 +2424,13 @@ func (s *storageSuite) addMachine(c *tc.C) string {
 	ctx := c.Context()
 
 	node := "some-net-node-uuid"
-	_, err := s.DB().ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", node)
+	_, err := s.DB().ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", node)
 	c.Assert(err, tc.ErrorIsNil)
 
 	machine := "some-machine-uuid"
 	_, err = s.DB().ExecContext(
 		ctx,
-		"INSERT INTO machine (uuid, name, life_id, net_node_uuid) VALUES (?, ?, ?, ?)",
+		"INSERT INTO machine (uuid, name, life_id, net_node_uuid) VALUES ($1, $2, $3, $4)",
 		machine, machine, 0, node)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -2441,7 +2441,7 @@ func (s *storageSuite) addMachineVolume(c *tc.C, machineUUID, volUUID string) {
 	ctx := c.Context()
 
 	_, err := s.DB().ExecContext(ctx,
-		"INSERT INTO machine_volume (machine_uuid, volume_uuid) VALUES (?, ?)",
+		"INSERT INTO machine_volume (machine_uuid, volume_uuid) VALUES ($1, $2)",
 		machineUUID, volUUID,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -2451,7 +2451,7 @@ func (s *storageSuite) addMachineFilesystem(c *tc.C, machineUUID, fsUUID string)
 	ctx := c.Context()
 
 	_, err := s.DB().ExecContext(ctx,
-		"INSERT INTO machine_filesystem (machine_uuid, filesystem_uuid) VALUES (?, ?)",
+		"INSERT INTO machine_filesystem (machine_uuid, filesystem_uuid) VALUES ($1, $2)",
 		machineUUID, fsUUID,
 	)
 	c.Assert(err, tc.ErrorIsNil)

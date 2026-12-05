@@ -207,7 +207,7 @@ func (s *stateSuite) TestUpdateControllerConfigNewData(c *tc.C) {
 	db := s.DB()
 
 	// Check the controller record.
-	row := db.QueryRow("SELECT value FROM controller_config WHERE key = ?", controller.AuditLogMaxBackups)
+	row := db.QueryRow("SELECT value FROM controller_config WHERE key = $1", controller.AuditLogMaxBackups)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 
 	var auditLogMaxBackups string
@@ -237,7 +237,7 @@ func (s *stateSuite) TestUpdateControllerUpsertAndReplace(c *tc.C) {
 	db := s.DB()
 
 	// Check the DNS address.
-	row := db.QueryRow("SELECT value FROM controller_config WHERE key = ?", controller.PublicDNSAddress)
+	row := db.QueryRow("SELECT value FROM controller_config WHERE key = $1", controller.PublicDNSAddress)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 
 	var dnsAddress string
@@ -271,7 +271,7 @@ func (s *stateSuite) TestUpdateControllerUpsertAndReplaceAPIPort(c *tc.C) {
 	c.Check(cfg[controller.APIPort], tc.Equals, "5678")
 
 	// Ensure that the API port is *not* in the controller config table.
-	row := s.DB().QueryRow("SELECT COUNT(*) FROM controller_config WHERE key = ?", controller.APIPort)
+	row := s.DB().QueryRow("SELECT COUNT(*) FROM controller_config WHERE key = $1", controller.APIPort)
 	var count int
 	err = row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)

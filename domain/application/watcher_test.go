@@ -69,7 +69,7 @@ func (s *watcherSuite) SetUpTest(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-			VALUES (?, ?, 'test', 'prod',  'iaas', 'test-model', 'ec2')
+			VALUES ($1, $2, 'test', 'prod',  'iaas', 'test-model', 'ec2')
 		`, s.modelUUID.String(), testing.ControllerTag.Id())
 		return err
 	})
@@ -169,13 +169,13 @@ func (s *watcherSuite) TestWatchApplicationUnitLife(c *tc.C) {
 		c.Assert(err, tc.ErrorIsNil)
 
 		err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=?", "foo/0").Scan(&unitID1); err != nil {
+			if err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=$1", "foo/0").Scan(&unitID1); err != nil {
 				return errors.Capture(err)
 			}
-			if err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=?", "foo/1").Scan(&unitID2); err != nil {
+			if err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=$1", "foo/1").Scan(&unitID2); err != nil {
 				return errors.Capture(err)
 			}
-			if err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=?", "bar/1").Scan(&unitID3); err != nil {
+			if err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=$1", "bar/1").Scan(&unitID3); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -192,7 +192,7 @@ func (s *watcherSuite) TestWatchApplicationUnitLife(c *tc.C) {
 		setup(c)
 		// Update non app unit first up.
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 1 WHERE name=?", "bar/0"); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 1 WHERE name=$1", "bar/0"); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -206,7 +206,7 @@ func (s *watcherSuite) TestWatchApplicationUnitLife(c *tc.C) {
 	})
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 1 WHERE name=?", "foo/0"); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 1 WHERE name=$1", "foo/0"); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -219,7 +219,7 @@ func (s *watcherSuite) TestWatchApplicationUnitLife(c *tc.C) {
 	})
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 2 WHERE name=?", "foo/0"); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 2 WHERE name=$1", "foo/0"); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -233,16 +233,16 @@ func (s *watcherSuite) TestWatchApplicationUnitLife(c *tc.C) {
 	harness.AddTest(c, func(c *tc.C) {
 		// Removing dead unit, no change.
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_agent_status WHERE unit_uuid=?", unitID1); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_agent_status WHERE unit_uuid=$1", unitID1); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_status WHERE unit_uuid=?", unitID1); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_status WHERE unit_uuid=$1", unitID1); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_version WHERE unit_uuid=?", unitID1); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_version WHERE unit_uuid=$1", unitID1); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit WHERE name=?", "foo/0"); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit WHERE name=$1", "foo/0"); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -254,7 +254,7 @@ func (s *watcherSuite) TestWatchApplicationUnitLife(c *tc.C) {
 	harness.AddTest(c, func(c *tc.C) {
 		// Updating different app unit with > 0 app units remaining - no change.
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 1 WHERE name=?", "bar/1"); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 1 WHERE name=$1", "bar/1"); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -266,7 +266,7 @@ func (s *watcherSuite) TestWatchApplicationUnitLife(c *tc.C) {
 	harness.AddTest(c, func(c *tc.C) {
 		// Removing non app unit - no change.
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 1 WHERE name=?", "bar/0"); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 1 WHERE name=$1", "bar/0"); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -278,16 +278,16 @@ func (s *watcherSuite) TestWatchApplicationUnitLife(c *tc.C) {
 	harness.AddTest(c, func(c *tc.C) {
 		// Removing non dead unit - change.
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_agent_status WHERE unit_uuid=?", unitID2); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_agent_status WHERE unit_uuid=$1", unitID2); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_status WHERE unit_uuid=?", unitID2); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_status WHERE unit_uuid=$1", unitID2); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_version WHERE unit_uuid=?", unitID2); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_version WHERE unit_uuid=$1", unitID2); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit WHERE name=?", "foo/1"); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit WHERE name=$1", "foo/1"); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -301,7 +301,7 @@ func (s *watcherSuite) TestWatchApplicationUnitLife(c *tc.C) {
 	harness.AddTest(c, func(c *tc.C) {
 		// Updating different app unit with no app units remaining - no change.
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 1 WHERE name=?", "bar/667"); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 1 WHERE name=$1", "bar/667"); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -313,16 +313,16 @@ func (s *watcherSuite) TestWatchApplicationUnitLife(c *tc.C) {
 	harness.AddTest(c, func(c *tc.C) {
 		// Deleting different app unit with no app units remaining - no change.
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_agent_status WHERE unit_uuid=?", unitID3); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_agent_status WHERE unit_uuid=$1", unitID3); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_status WHERE unit_uuid=?", unitID3); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_status WHERE unit_uuid=$1", unitID3); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_version WHERE unit_uuid=?", unitID3); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_version WHERE unit_uuid=$1", unitID3); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit WHERE name=?", "bar/667"); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit WHERE name=$1", "bar/667"); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -345,10 +345,10 @@ func (s *watcherSuite) TestWatchApplicationUnitLifeInitial(c *tc.C) {
 		s.createIAASApplication(c, svc, "bar", service.AddIAASUnitArg{})
 
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=?", "foo/0").Scan(&unitID1); err != nil {
+			if err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=$1", "foo/0").Scan(&unitID1); err != nil {
 				return errors.Capture(err)
 			}
-			if err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=?", "foo/1").Scan(&unitID2); err != nil {
+			if err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=$1", "foo/1").Scan(&unitID2); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -387,7 +387,7 @@ func (s *watcherSuite) TestWatchUnitLife(c *tc.C) {
 	harness.AddTest(c, func(c *tc.C) {
 		// Test unit life going to dying fires.
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 1 WHERE name=?", "foo/0"); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 1 WHERE name=$1", "foo/0"); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -400,7 +400,7 @@ func (s *watcherSuite) TestWatchUnitLife(c *tc.C) {
 	harness.AddTest(c, func(c *tc.C) {
 		// Test unit life going to dead fires.
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 2 WHERE name=?", "foo/0"); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 2 WHERE name=$1", "foo/0"); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -414,19 +414,19 @@ func (s *watcherSuite) TestWatchUnitLife(c *tc.C) {
 		// Test unit removal fires.
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			var unitID1 string
-			if err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=?", "foo/0").Scan(&unitID1); err != nil {
+			if err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=$1", "foo/0").Scan(&unitID1); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_agent_status WHERE unit_uuid=?", unitID1); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_agent_status WHERE unit_uuid=$1", unitID1); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_status WHERE unit_uuid=?", unitID1); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_status WHERE unit_uuid=$1", unitID1); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_version WHERE unit_uuid=?", unitID1); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_version WHERE unit_uuid=$1", unitID1); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit WHERE name=?", "foo/0"); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit WHERE name=$1", "foo/0"); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -439,7 +439,7 @@ func (s *watcherSuite) TestWatchUnitLife(c *tc.C) {
 	harness.AddTest(c, func(c *tc.C) {
 		// Test annother unit life going to dying does not fire.
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 1 WHERE name=?", "foo/1"); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 1 WHERE name=$1", "foo/1"); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -529,7 +529,7 @@ func (s *watcherSuite) TestWatchApplicationsWithPendingCharms(c *tc.C) {
 UPDATE charm SET available = TRUE
 FROM application AS a
 INNER JOIN charm AS c ON a.charm_uuid = c.uuid
-WHERE a.uuid=?`, id0.String())
+WHERE a.uuid=$1`, id0.String())
 			return err
 		})
 		c.Assert(err, tc.ErrorIsNil)
@@ -546,7 +546,7 @@ WHERE a.uuid=?`, id0.String())
 		err = db.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, `
 UPDATE application SET charm_modified_version = 1
-WHERE uuid=?`, id0.String())
+WHERE uuid=$1`, id0.String())
 			return err
 		})
 		c.Assert(err, tc.ErrorIsNil)
@@ -598,7 +598,7 @@ func (s *watcherSuite) TestWatchApplication(c *tc.C) {
 		err = db.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, `
 UPDATE application SET charm_modified_version = 1
-WHERE uuid=?`, appUUID)
+WHERE uuid=$1`, appUUID)
 			return err
 		})
 		c.Assert(err, tc.ErrorIsNil)
@@ -613,8 +613,8 @@ WHERE uuid=?`, appUUID)
 
 		err = db.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, `
-UPDATE application SET name = ?
-WHERE uuid=?`, appName, appUUID)
+UPDATE application SET name = $1
+WHERE uuid=$2`, appName, appUUID)
 			return err
 		})
 		c.Assert(err, tc.ErrorIsNil)
@@ -912,47 +912,47 @@ func (s *watcherSuite) TestWatchUnitAddressesHash(c *tc.C) {
 	appID := s.createIAASApplication(c, svc, appName, service.AddIAASUnitArg{})
 	// Create an ip address for the unit.
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertNetNode := `INSERT INTO net_node (uuid) VALUES (?)`
+		insertNetNode := `INSERT INTO net_node (uuid) VALUES ($1)`
 		_, err := tx.ExecContext(ctx, insertNetNode, "net-node-uuid")
 		if err != nil {
 			return err
 		}
-		updateUnit := `UPDATE unit SET net_node_uuid = ? WHERE name = ?`
+		updateUnit := `UPDATE unit SET net_node_uuid = $1 WHERE name = $2`
 		_, err = tx.ExecContext(ctx, updateUnit, "net-node-uuid", "foo/0")
 		if err != nil {
 			return err
 		}
-		insertLLD := `INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id) VALUES (?, ?, ?, ?, ?, ?, ?)`
+		insertLLD := `INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`
 		_, err = tx.ExecContext(ctx, insertLLD, "lld-uuid", "net-node-uuid", "lld-name", 1500, "00:11:22:33:44:55", 0, 0)
 		if err != nil {
 			return err
 		}
-		insertSpace := `INSERT INTO space (uuid, name) VALUES (?, ?)`
+		insertSpace := `INSERT INTO space (uuid, name) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, insertSpace, "space0-uuid", "space0")
 		if err != nil {
 			return err
 		}
-		insertSubnet := `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES (?, ?, ?)`
+		insertSubnet := `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ($1, $2, $3)`
 		_, err = tx.ExecContext(ctx, insertSubnet, "subnet-uuid", "10.0.0.0/24", "space0-uuid")
 		if err != nil {
 			return err
 		}
-		insertIPAddress := `INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id, subnet_uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		insertIPAddress := `INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id, subnet_uuid) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
 		_, err = tx.ExecContext(ctx, insertIPAddress, "ip-address-uuid", "lld-uuid", "10.0.0.1", "net-node-uuid", 0, 0, 0, 0, "subnet-uuid")
 		if err != nil {
 			return err
 		}
-		insertCharm := `INSERT INTO charm (uuid, reference_name) VALUES (?, ?)`
+		insertCharm := `INSERT INTO charm (uuid, reference_name) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, insertCharm, "charm0-uuid", "foo-charm")
 		if err != nil {
 			return err
 		}
-		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES (?, ?, ?, ?, ?)`
+		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES ($1, $2, $3, $4, $5)`
 		_, err = tx.ExecContext(ctx, insertCharmRelation, "charm-relation0-uuid", "charm0-uuid", "0", "0", "endpoint0")
 		if err != nil {
 			return err
 		}
-		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES (?, ?, ?, ?)`
+		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES ($1, $2, $3, $4)`
 		_, err = tx.ExecContext(ctx, insertEndpoint, "app-endpoint0-uuid", appID, "space0-uuid", "charm-relation0-uuid")
 		if err != nil {
 			return err
@@ -971,7 +971,7 @@ func (s *watcherSuite) TestWatchUnitAddressesHash(c *tc.C) {
 	harness.AddTest(c, func(c *tc.C) {
 		// Change the address for that net node should trigger a change.
 		err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			updateIPAddress := `UPDATE ip_address SET address_value = ? WHERE uuid = ?`
+			updateIPAddress := `UPDATE ip_address SET address_value = $1 WHERE uuid = $2`
 			_, err = tx.ExecContext(ctx, updateIPAddress, "192.168.0.1", "ip-address-uuid")
 			if err != nil {
 				return err
@@ -1030,17 +1030,17 @@ func (s *watcherSuite) TestWatchK8sServiceAddressesHash(c *tc.C) {
 	harness.AddTest(c, func(c *tc.C) {
 		// Add an endpoint binding should trigger a change.
 		err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			insertCharm := `INSERT INTO charm (uuid, reference_name) VALUES (?, ?)`
+			insertCharm := `INSERT INTO charm (uuid, reference_name) VALUES ($1, $2)`
 			_, err = tx.ExecContext(ctx, insertCharm, "charm0-uuid", "foo-charm")
 			if err != nil {
 				return err
 			}
-			insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES (?, ?, ?, ?, ?)`
+			insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES ($1, $2, $3, $4, $5)`
 			_, err = tx.ExecContext(ctx, insertCharmRelation, "charm-relation0-uuid", "charm0-uuid", "0", "0", "endpoint0")
 			if err != nil {
 				return err
 			}
-			insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES (?, ?, ?, ?)`
+			insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES ($1, $2, $3, $4)`
 			_, err = tx.ExecContext(ctx, insertEndpoint, "app-endpoint0-uuid", appID, network.AlphaSpaceId, "charm-relation0-uuid")
 			if err != nil {
 				return err
@@ -1139,19 +1139,19 @@ func (s *watcherSuite) TestWatchUnitAddRemoveOnMachine(c *tc.C) {
 	deleteUnit := func(c *tc.C, name string) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			var unitUUID string
-			if err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=?", name).Scan(&unitUUID); err != nil {
+			if err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=$1", name).Scan(&unitUUID); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_agent_status WHERE unit_uuid=?", unitUUID); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_agent_status WHERE unit_uuid=$1", unitUUID); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_status WHERE unit_uuid=?", unitUUID); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_status WHERE unit_uuid=$1", unitUUID); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_version WHERE unit_uuid=?", unitUUID); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit_workload_version WHERE unit_uuid=$1", unitUUID); err != nil {
 				return errors.Capture(err)
 			}
-			if _, err := tx.ExecContext(ctx, "DELETE FROM unit WHERE uuid=?", unitUUID); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM unit WHERE uuid=$1", unitUUID); err != nil {
 				return errors.Capture(err)
 			}
 			return nil
@@ -1271,8 +1271,8 @@ func (s *watcherSuite) TestWatchApplications(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, `
 UPDATE application
-SET name = ?
-WHERE uuid=?
+SET name = $1
+WHERE uuid=$2
 `, "bar", appID)
 			return err
 		})
@@ -1337,22 +1337,22 @@ func (s *watcherSuite) TestWatchApplicationExposed(c *tc.C) {
 
 	// Create a new endpoint
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertSpace := `INSERT INTO space (uuid, name) VALUES (?, ?)`
+		insertSpace := `INSERT INTO space (uuid, name) VALUES ($1, $2)`
 		_, err := tx.ExecContext(ctx, insertSpace, "space0-uuid", "space0")
 		if err != nil {
 			return err
 		}
-		insertCharm := `INSERT INTO charm (uuid, reference_name) VALUES (?, ?)`
+		insertCharm := `INSERT INTO charm (uuid, reference_name) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, insertCharm, "charm0-uuid", "foo-charm")
 		if err != nil {
 			return err
 		}
-		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES (?, ?, ?, ?, ?)`
+		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES ($1, $2, $3, $4, $5)`
 		_, err = tx.ExecContext(ctx, insertCharmRelation, "charm-relation0-uuid", "charm0-uuid", "0", "0", "endpoint0")
 		if err != nil {
 			return err
 		}
-		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES (?, ?, ?, ?)`
+		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES ($1, $2, $3, $4)`
 		_, err = tx.ExecContext(ctx, insertEndpoint, "app-endpoint0-uuid", appID, "space0-uuid", "charm-relation0-uuid")
 		if err != nil {
 			return err
@@ -1471,7 +1471,7 @@ func (s *watcherSuite) TestWatchUnitForLegacyUniter(c *tc.C) {
 	// NOTE: refresh has not been implemented yet, so change the charm_uuid value
 	// manually
 	harness.AddTest(c, func(c *tc.C) {
-		stmt := `UPDATE unit SET charm_uuid = ? WHERE uuid = ?`
+		stmt := `UPDATE unit SET charm_uuid = $1 WHERE uuid = $2`
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, stmt, alternateCharmID, unitUUID)
 			return err
@@ -1485,7 +1485,7 @@ func (s *watcherSuite) TestWatchUnitForLegacyUniter(c *tc.C) {
 	// NOTE: subordinate units have not been implemented yet, so insert directly into
 	// the unit_principal table
 	harness.AddTest(c, func(c *tc.C) {
-		stmt := `INSERT INTO unit_principal (unit_uuid, principal_uuid) VALUES (?, ?)`
+		stmt := `INSERT INTO unit_principal (unit_uuid, principal_uuid) VALUES ($1, $2)`
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, stmt, otherUnitUUID, unitUUID)
 			return err
@@ -1517,7 +1517,7 @@ func (s *watcherSuite) TestWatchUnitForLegacyUniter(c *tc.C) {
 
 	// Assert that refreshing another unit's charm does not trigger a change.
 	harness.AddTest(c, func(c *tc.C) {
-		stmt := `UPDATE unit SET charm_uuid = ? WHERE uuid = ?`
+		stmt := `UPDATE unit SET charm_uuid = $1 WHERE uuid = $2`
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, stmt, alternateCharmID, otherUnitUUID)
 			return err
@@ -1554,12 +1554,12 @@ func (s *watcherSuite) TestWatchUnitAddresses(c *tc.C) {
 
 	// Insert a net node first.
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertNetNode0 := `INSERT INTO net_node (uuid) VALUES (?)`
+		insertNetNode0 := `INSERT INTO net_node (uuid) VALUES ($1)`
 		_, err := tx.ExecContext(ctx, insertNetNode0, netNodeUUID)
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE unit SET net_node_uuid = ? WHERE name = ?", netNodeUUID, "foo/0")
+		_, err = tx.ExecContext(ctx, "UPDATE unit SET net_node_uuid = $1 WHERE name = $2", netNodeUUID, "foo/0")
 		if err != nil {
 			return err
 		}
@@ -1576,22 +1576,22 @@ func (s *watcherSuite) TestWatchUnitAddresses(c *tc.C) {
 	// Assert that an insertion to the net node address triggers the watcher.
 	harness.AddTest(c, func(c *tc.C) {
 		err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			insertLLD := `INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id) VALUES (?, ?, ?, ?, ?, ?, ?)`
+			insertLLD := `INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`
 			_, err = tx.ExecContext(ctx, insertLLD, "lld0-uuid", netNodeUUID, "lld0-name", 1500, "00:11:22:33:44:55", 0, 0)
 			if err != nil {
 				return err
 			}
-			insertSpace := `INSERT INTO space (uuid, name) VALUES (?, ?)`
+			insertSpace := `INSERT INTO space (uuid, name) VALUES ($1, $2)`
 			_, err = tx.ExecContext(ctx, insertSpace, "space0-uuid", "space0")
 			if err != nil {
 				return err
 			}
-			insertSubnet := `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES (?, ?, ?)`
+			insertSubnet := `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ($1, $2, $3)`
 			_, err = tx.ExecContext(ctx, insertSubnet, "subnet-uuid", "10.0.0.0/24", "space0-uuid")
 			if err != nil {
 				return err
 			}
-			insertIPAddress := `INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id, subnet_uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			insertIPAddress := `INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id, subnet_uuid) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
 			_, err = tx.ExecContext(ctx, insertIPAddress, "ip-address0-uuid", "lld0-uuid", "10.0.0.1", netNodeUUID, 0, 3, 1, 1, "subnet-uuid")
 			if err != nil {
 				return err
@@ -1606,7 +1606,7 @@ func (s *watcherSuite) TestWatchUnitAddresses(c *tc.C) {
 	// Assert that a change of value to the net node address triggers the watcher.
 	harness.AddTest(c, func(c *tc.C) {
 		err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			updateIPAddress := `UPDATE ip_address SET address_value = ? WHERE net_node_uuid = ?`
+			updateIPAddress := `UPDATE ip_address SET address_value = $1 WHERE net_node_uuid = $2`
 			_, err = tx.ExecContext(ctx, updateIPAddress, "10.0.0.255", netNodeUUID)
 			if err != nil {
 				return err
@@ -1621,7 +1621,7 @@ func (s *watcherSuite) TestWatchUnitAddresses(c *tc.C) {
 	// Assert that a change of scope to the net node address triggers the watcher.
 	harness.AddTest(c, func(c *tc.C) {
 		err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			updateIPAddress := `UPDATE ip_address SET scope_id = ? WHERE net_node_uuid = ?`
+			updateIPAddress := `UPDATE ip_address SET scope_id = $1 WHERE net_node_uuid = $2`
 			_, err = tx.ExecContext(ctx, updateIPAddress, 1, netNodeUUID)
 			if err != nil {
 				return err
@@ -1644,7 +1644,7 @@ func (s *watcherSuite) TestWatchUnitAddresses(c *tc.C) {
 func (s *watcherSuite) getApplicationConfigHash(c *tc.C, db changestream.WatchableDB, appUUID coreapplication.UUID) string {
 	var hash string
 	err := db.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		row := tx.QueryRowContext(ctx, `SELECT sha256 FROM application_config_hash WHERE application_uuid=?`, appUUID.String())
+		row := tx.QueryRowContext(ctx, `SELECT sha256 FROM application_config_hash WHERE application_uuid=$1`, appUUID.String())
 		err := row.Scan(&hash)
 		return err
 	})
@@ -1780,12 +1780,12 @@ func (s *watcherSuite) createSubnetForCAASModel(c *tc.C) {
 		}
 
 		subnetUUID := uuid.MustNewUUID().String()
-		_, err := tx.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr) VALUES (?, ?)", subnetUUID, "0.0.0.0/0")
+		_, err := tx.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr) VALUES ($1, $2)", subnetUUID, "0.0.0.0/0")
 		if err != nil {
 			return err
 		}
 		subnetUUID2 := uuid.MustNewUUID().String()
-		_, err = tx.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr) VALUES (?, ?)", subnetUUID2, "::/0")
+		_, err = tx.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr) VALUES ($1, $2)", subnetUUID2, "::/0")
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)

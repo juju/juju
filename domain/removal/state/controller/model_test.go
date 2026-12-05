@@ -75,7 +75,7 @@ func (s *modelSuite) TestIsMigratingModel(c *tc.C) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at)
-VALUES ('foo', ?, 'source-migration-uuid', '2026-01-02T03:04:05Z')`, modelUUID)
+VALUES ('foo', $1, 'source-migration-uuid', '2026-01-02T03:04:05Z')`, modelUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -111,7 +111,7 @@ func (s *modelSuite) TestEnsureModelNotAliveUnlessMigratingRefusesMigratingModel
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at)
-VALUES ('claim-uuid', ?, 'source-migration-uuid', '2026-01-02T03:04:05Z')`, modelUUID)
+VALUES ('claim-uuid', $1, 'source-migration-uuid', '2026-01-02T03:04:05Z')`, modelUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -149,7 +149,7 @@ func (s *modelSuite) TestMarkMigratingModelAsDeadStillAlive(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at)
-VALUES ('foo', ?, 'source-migration-uuid', '2026-01-02T03:04:05Z')`, modelUUID); err != nil {
+VALUES ('foo', $1, 'source-migration-uuid', '2026-01-02T03:04:05Z')`, modelUUID); err != nil {
 			return err
 		}
 		return nil
@@ -166,12 +166,12 @@ func (s *modelSuite) TestMarkMigratingModelAsDeadDying(c *tc.C) {
 	modelUUID := s.getModelUUID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 1 WHERE uuid = ?", modelUUID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 1 WHERE uuid = $1", modelUUID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at)
-VALUES ('foo', ?, 'source-migration-uuid', '2026-01-02T03:04:05Z')`, modelUUID); err != nil {
+VALUES ('foo', $1, 'source-migration-uuid', '2026-01-02T03:04:05Z')`, modelUUID); err != nil {
 			return err
 		}
 		return nil
@@ -188,7 +188,7 @@ func (s *modelSuite) TestMarkMigratingModelAsDeadAlreadyDead(c *tc.C) {
 	modelUUID := s.getModelUUID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 2 WHERE uuid = ?", modelUUID)
+		_, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 2 WHERE uuid = $1", modelUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -212,7 +212,7 @@ func (s *modelSuite) TestMarkMigratingModelAsDeadTakesAbortLock(c *tc.C) {
 		// phase_type_id defaults to 0 (importing).
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at)
-VALUES ('claim', ?, 'source-migration-uuid', '2026-01-02T03:04:05Z')`, modelUUID)
+VALUES ('claim', $1, 'source-migration-uuid', '2026-01-02T03:04:05Z')`, modelUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -225,7 +225,7 @@ VALUES ('claim', ?, 'source-migration-uuid', '2026-01-02T03:04:05Z')`, modelUUID
 	c.Check(phaseID, tc.Equals, 2) // aborting
 	var updatedAt string
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT updated_at FROM model_migration_import WHERE model_uuid = ?", modelUUID,
+		"SELECT updated_at FROM model_migration_import WHERE model_uuid = $1", modelUUID,
 	).Scan(&updatedAt)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(updatedAt, tc.Equals, importAbortUpdatedAt)
@@ -241,7 +241,7 @@ func (s *modelSuite) TestMarkMigratingModelAsDeadAbortingClaimIsIdempotent(c *tc
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, phase_type_id, updated_at)
-VALUES ('claim', ?, 'source-migration-uuid', 2, '2026-01-02T03:04:05Z')`, modelUUID) // aborting
+VALUES ('claim', $1, 'source-migration-uuid', 2, '2026-01-02T03:04:05Z')`, modelUUID) // aborting
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -265,7 +265,7 @@ func (s *modelSuite) TestMarkMigratingModelAsDeadKillsActivatingClaim(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, phase_type_id, updated_at)
-VALUES ('claim', ?, 'source-migration-uuid', 1, '2026-01-02T03:04:05Z')`, modelUUID) // activating
+VALUES ('claim', $1, 'source-migration-uuid', 1, '2026-01-02T03:04:05Z')`, modelUUID) // activating
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -287,12 +287,12 @@ func (s *modelSuite) TestDeleteModelDeletesAbortingClaim(c *tc.C) {
 	modelUUID := s.getModelUUID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 2 WHERE uuid = ?", modelUUID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 2 WHERE uuid = $1", modelUUID); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, phase_type_id, updated_at)
-VALUES ('claim', ?, 'source-migration-uuid', 2, '2026-01-02T03:04:05Z')`, modelUUID) // aborting
+VALUES ('claim', $1, 'source-migration-uuid', 2, '2026-01-02T03:04:05Z')`, modelUUID) // aborting
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -311,17 +311,17 @@ func (s *modelSuite) TestDeleteModelDeletesStagedAbortingClaim(c *tc.C) {
 	modelUUID := s.getModelUUID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 2 WHERE uuid = ?", modelUUID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 2 WHERE uuid = $1", modelUUID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, phase_type_id, updated_at)
-VALUES ('claim', ?, 'source-migration-uuid', 2, '2026-01-02T03:04:05Z')`, modelUUID); err != nil { // aborting
+VALUES ('claim', $1, 'source-migration-uuid', 2, '2026-01-02T03:04:05Z')`, modelUUID); err != nil { // aborting
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model_database_deletion (namespace, created_at)
-VALUES (?, DATETIME('now'))`, modelUUID)
+VALUES ($1, DATETIME('now'))`, modelUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -340,12 +340,12 @@ func (s *modelSuite) TestDeleteModelDeletesActivatingClaim(c *tc.C) {
 	modelUUID := s.getModelUUID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 2 WHERE uuid = ?", modelUUID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 2 WHERE uuid = $1", modelUUID); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, phase_type_id, updated_at)
-VALUES ('claim', ?, 'source-migration-uuid', 1, '2026-01-02T03:04:05Z')`, modelUUID) // activating
+VALUES ('claim', $1, 'source-migration-uuid', 1, '2026-01-02T03:04:05Z')`, modelUUID) // activating
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -377,7 +377,7 @@ func (s *modelSuite) TestMarkModelAsDeadDying(c *tc.C) {
 	modelUUID := s.getModelUUID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 1 WHERE uuid = ?", modelUUID)
+		_, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 1 WHERE uuid = $1", modelUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -392,7 +392,7 @@ func (s *modelSuite) TestMarkModelAsDeadAlreadyDead(c *tc.C) {
 	modelUUID := s.getModelUUID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 2 WHERE uuid = ?", modelUUID)
+		_, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 2 WHERE uuid = $1", modelUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -407,7 +407,7 @@ func (s *modelSuite) TestDeleteModel(c *tc.C) {
 	modelUUID := s.getModelUUID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 2 WHERE uuid = ?", modelUUID)
+		_, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 2 WHERE uuid = $1", modelUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -427,7 +427,7 @@ func (s *modelSuite) TestDeleteModelDyingModel(c *tc.C) {
 	modelUUID := s.getModelUUID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 1 WHERE uuid = ?", modelUUID)
+		_, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 1 WHERE uuid = $1", modelUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -442,11 +442,11 @@ func (s *modelSuite) TestDeleteMigratingModel(c *tc.C) {
 	modelUUID := s.getModelUUID(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 2 WHERE uuid = ?", modelUUID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 2 WHERE uuid = $1", modelUUID); err != nil {
 			return err
 		}
 
-		_, err := tx.ExecContext(ctx, "INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES ('blah', ?, 'source-migration-uuid', '2026-01-02T03:04:05Z')", modelUUID)
+		_, err := tx.ExecContext(ctx, "INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES ('blah', $1, 'source-migration-uuid', '2026-01-02T03:04:05Z')", modelUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -464,7 +464,7 @@ func (s *modelSuite) TestDeleteMigratingModel(c *tc.C) {
 	// Ensure the migration entry is also gone.
 	var count int
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = ?", modelUUID).Scan(&count)
+		return tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = $1", modelUUID).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
@@ -480,16 +480,16 @@ func (s *modelSuite) TestDeleteMigratingModelWithImportCompanions(c *tc.C) {
 
 	const claimUUID = "import-claim-uuid"
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 2 WHERE uuid = ?", modelUUID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 2 WHERE uuid = $1", modelUUID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx,
-			"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES (?, ?, 'source-migration-uuid', '2026-01-02T03:04:05Z')",
+			"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES ($1, $2, 'source-migration-uuid', '2026-01-02T03:04:05Z')",
 			claimUUID, modelUUID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx,
-			"INSERT INTO model_migration_import_offer (migration_uuid, offer_uuid) VALUES (?, 'offer-uuid')",
+			"INSERT INTO model_migration_import_offer (migration_uuid, offer_uuid) VALUES ($1, 'offer-uuid')",
 			claimUUID); err != nil {
 			return err
 		}
@@ -500,7 +500,7 @@ func (s *modelSuite) TestDeleteMigratingModelWithImportCompanions(c *tc.C) {
 			return err
 		}
 		_, err := tx.ExecContext(ctx,
-			"INSERT INTO model_migration_import_external_controller_model (migration_uuid, offerer_model_uuid, controller_uuid) VALUES (?, 'offerer-model-uuid', 'ext-ctrl-uuid')",
+			"INSERT INTO model_migration_import_external_controller_model (migration_uuid, offerer_model_uuid, controller_uuid) VALUES ($1, 'offerer-model-uuid', 'ext-ctrl-uuid')",
 			claimUUID)
 		return err
 	})
@@ -546,11 +546,11 @@ func (s *modelSuite) getModelUUID(c *tc.C) string {
 func (s *modelSuite) modelLifeAndClaimPhase(c *tc.C, modelUUID string) (lifeID, phaseID int) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx,
-			"SELECT life_id FROM model WHERE uuid = ?", modelUUID).Scan(&lifeID); err != nil {
+			"SELECT life_id FROM model WHERE uuid = $1", modelUUID).Scan(&lifeID); err != nil {
 			return err
 		}
 		return tx.QueryRowContext(ctx,
-			"SELECT phase_type_id FROM model_migration_import WHERE model_uuid = ?", modelUUID).Scan(&phaseID)
+			"SELECT phase_type_id FROM model_migration_import WHERE model_uuid = $1", modelUUID).Scan(&phaseID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	return lifeID, phaseID
@@ -561,7 +561,7 @@ func (s *modelSuite) claimCount(c *tc.C, modelUUID string) int {
 	var count int
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = ?", modelUUID).Scan(&count)
+			"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = $1", modelUUID).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	return count

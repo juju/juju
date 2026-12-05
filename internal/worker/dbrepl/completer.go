@@ -181,7 +181,7 @@ func (c *sqlCompleter) columns(table string) []string {
 	var out []string
 	err := db.StdTxn(c.ctx, func(ctx context.Context, tx *sql.Tx) error {
 		out = nil
-		rows, err := tx.QueryContext(ctx, "SELECT name FROM pragma_table_info(?) ORDER BY cid", table)
+		rows, err := tx.QueryContext(ctx, "SELECT name FROM pragma_table_info($1) ORDER BY cid", table)
 		if err != nil {
 			return err
 		}

@@ -43,12 +43,12 @@ func (s *stateSuite) createMachineWithLife(
 	c *tc.C, name string, life life.Life,
 ) machine.UUID {
 	netNodeUUID := uuid.MustNewUUID().String()
-	_, err := s.DB().Exec("INSERT INTO net_node (uuid) VALUES (?)", netNodeUUID)
+	_, err := s.DB().Exec("INSERT INTO net_node (uuid) VALUES ($1)", netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	machineUUID := tc.Must(c, machine.NewUUID)
 	_, err = s.DB().Exec(`
 INSERT INTO machine (uuid, life_id, name, net_node_uuid)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 `, machineUUID, life, name, netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	return machineUUID
@@ -67,7 +67,7 @@ INSERT INTO block_device (
 	uuid, machine_uuid, name, filesystem_label,
 	host_filesystem_uuid, hardware_id, wwn, bus_address, serial_id,
 	mount_point, filesystem_type, size_mib, in_use, provenance_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 `, blockDeviceUUID, machineUUID, bd.DeviceName, bd.FilesystemLabel,
 		bd.FilesystemUUID, bd.HardwareId, bd.WWN, bd.BusAddress, bd.SerialId,
 		bd.MountPoint, bd.FilesystemType, bd.SizeMiB, inUse,
@@ -77,7 +77,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	for _, link := range bd.DeviceLinks {
 		_, err = s.DB().Exec(`
 INSERT INTO block_device_link_device (block_device_uuid, machine_uuid, name)
-VALUES (?, ?, ?)
+VALUES ($1, $2, $3)
 `, blockDeviceUUID, machineUUID, link)
 		c.Assert(err, tc.ErrorIsNil)
 	}

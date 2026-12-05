@@ -485,7 +485,7 @@ const (
 WITH latest AS (
 	SELECT MAX(c.id) AS id
 	FROM change_log c
-	WHERE c.id > ?
+	WHERE c.id > $1
 	GROUP BY c.namespace_id, c.changed
 )
 SELECT c.id, c.edit_type_id, n.namespace, c.changed, c.created_at
@@ -566,7 +566,7 @@ const (
 INSERT INTO change_log_witness
 	(controller_id, lower_bound, upper_bound, updated_at)
 VALUES
-	(?, -1, -1, DATETIME('now', 'utc'))
+	($1, -1, -1, DATETIME('now', 'utc'))
 ON CONFLICT (controller_id) DO NOTHING;
 `
 )
@@ -595,10 +595,10 @@ const (
 	watermarkUpdateQuery = `
 UPDATE change_log_witness
 SET
-	lower_bound = ?,
-	upper_bound = ?,
+	lower_bound = $1,
+	upper_bound = $2,
 	updated_at = DATETIME('now', 'utc')
-WHERE controller_id = ?;
+WHERE controller_id = $3;
 `
 )
 

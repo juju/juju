@@ -882,15 +882,15 @@ func (s *modelSchemaSuite) TestModelTriggersForImmutableTables(c *tc.C) {
 	controllerUUID := utils.MustNewUUID().String()
 	s.assertExecSQL(c, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type, cloud_region)
-VALUES (?, ?, 'my-model', 'prod', 'caas', 'cloud-1', 'kubernetes', 'cloud-region-1');`,
+VALUES ($1, $2, 'my-model', 'prod', 'caas', 'cloud-1', 'kubernetes', 'cloud-region-1');`,
 		modelUUID, controllerUUID)
 
 	s.assertExecSQLError(c,
-		"UPDATE model SET name = 'new-name' WHERE uuid = ?",
+		"UPDATE model SET name = 'new-name' WHERE uuid = $1",
 		"model table is immutable, only insertions are allowed", modelUUID)
 
 	s.assertExecSQLError(c,
-		"DELETE FROM model WHERE uuid = ?;",
+		"DELETE FROM model WHERE uuid = $1;",
 		"model table is immutable, only insertions are allowed", modelUUID)
 }
 
@@ -901,17 +901,17 @@ func (s *modelSchemaSuite) TestTriggersForUnmodifiableTables(c *tc.C) {
 
 	s.assertExecSQL(c, `
 INSERT INTO charm (uuid, reference_name, architecture_id, revision)
-VALUES (?, 'foo', 0, 1)
+VALUES ($1, 'foo', 0, 1)
 `, id.String())
 	s.assertExecSQL(c, `
 INSERT INTO charm_metadata (charm_uuid, name)
-VALUES (?, 'foo');`,
+VALUES ($1, 'foo');`,
 		id)
 	s.assertExecSQLError(c,
-		"UPDATE charm_metadata SET name = 'new-name' WHERE charm_uuid = ?",
+		"UPDATE charm_metadata SET name = 'new-name' WHERE charm_uuid = $1",
 		"charm_metadata table is unmodifiable, only insertions and deletions are allowed", id)
 
-	s.assertExecSQL(c, "DELETE FROM charm_metadata WHERE charm_uuid = ?;", id)
+	s.assertExecSQL(c, "DELETE FROM charm_metadata WHERE charm_uuid = $1;", id)
 }
 
 func (s *modelSchemaSuite) TestTriggerGuardForLife(c *tc.C) {

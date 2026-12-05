@@ -47,7 +47,7 @@ func (s *stateSuite) SetUpTest(c *tc.C) {
 
 	var cloudUUIDStr, cloudName, cloudRegionName string
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		stmt := "SELECT cloud_uuid, cloud_name, cloud_region_name FROM v_model WHERE uuid = ?"
+		stmt := "SELECT cloud_uuid, cloud_name, cloud_region_name FROM v_model WHERE uuid = $1"
 		err := tx.QueryRowContext(ctx, stmt, s.modelUUID).Scan(&cloudUUIDStr, &cloudName, &cloudRegionName)
 		if err != nil {
 			return err

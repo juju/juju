@@ -828,7 +828,7 @@ func (s *modelRemoteApplicationSuite) TestAddConsumedRelationDyingApplication(c 
 	var count int
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM application WHERE uuid = ?
+SELECT COUNT(*) FROM application WHERE uuid = $1
 `, synthApplicationUUID).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -889,7 +889,7 @@ func (s *modelRemoteApplicationSuite) TestAddConsumedRelationTwiceDyingApplicati
 	err := s.state.AddConsumedRelation(c.Context(), "foo", args)
 	c.Assert(err, tc.ErrorIsNil)
 
-	s.query(c, `UPDATE application SET life_id = ? WHERE uuid = ?`, int(life.Dying), offerApplicationUUID)
+	s.query(c, `UPDATE application SET life_id = $1 WHERE uuid = $2`, int(life.Dying), offerApplicationUUID)
 
 	err = s.state.AddConsumedRelation(c.Context(), "foo", args)
 	c.Assert(err, tc.ErrorIs, crossmodelrelationerrors.RemoteRelationAlreadyRegistered)
@@ -1019,7 +1019,7 @@ func (s *baseSuite) setupRemoteApplicationConsumer(c *tc.C) (offerUUID, relation
 
 	s.query(c, `
 INSERT INTO offer_connection (uuid, offer_uuid, remote_relation_uuid, username)
-VALUES (?, ?, ?, 'bob')`, synthApplicationUUID, offUUID, relUUID)
+VALUES ($1, $2, $3, 'bob')`, synthApplicationUUID, offUUID, relUUID)
 
 	s.query(c, `
 INSERT INTO application_remote_consumer (
@@ -1028,7 +1028,7 @@ INSERT INTO application_remote_consumer (
     consumer_application_uuid,
     consumer_model_uuid,
     life_id)
-VALUES (?, ?, ?, ?, 0)`,
+VALUES ($1, $2, $3, $4, 0)`,
 		synthApplicationUUID,
 		realApplicationUUID,
 		consumerApplicationUUID,
@@ -1077,7 +1077,7 @@ func (s *modelRemoteApplicationSuite) TestGetSyntheticApplicationUUIDByRemoteTok
 
 	s.query(c, `
 INSERT INTO offer_connection (uuid, offer_uuid, remote_relation_uuid, username)
-VALUES (?, ?, ?, 'bob')`, synthApplicationUUID2, offerUUID2, relUUID2)
+VALUES ($1, $2, $3, 'bob')`, synthApplicationUUID2, offerUUID2, relUUID2)
 
 	s.query(c, `
 INSERT INTO application_remote_consumer (
@@ -1086,7 +1086,7 @@ INSERT INTO application_remote_consumer (
     consumer_application_uuid,
     consumer_model_uuid,
     life_id)
-VALUES (?, ?, ?, ?, 0)`,
+VALUES ($1, $2, $3, $4, 0)`,
 		synthApplicationUUID2,
 		offererAppUUID,
 		consumeAppUUID,
@@ -1340,7 +1340,7 @@ func (s *modelRemoteApplicationSuite) TestGetRemoteApplicationConsumersFiltersDe
 		_, e := tx.ExecContext(ctx, `
 UPDATE application_remote_consumer
 SET life_id = 2
-WHERE consumer_application_uuid = ?`, consumerApplicationUUID)
+WHERE consumer_application_uuid = $1`, consumerApplicationUUID)
 		return e
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1403,7 +1403,7 @@ func (s *modelRemoteApplicationSuite) TestGetOffererRelationUUIDsForConsumersSin
 	var consumerUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `
-SELECT offer_connection_uuid FROM application_remote_consumer WHERE consumer_application_uuid = ?`, consumerApplicationUUID).Scan(&consumerUUID)
+SELECT offer_connection_uuid FROM application_remote_consumer WHERE consumer_application_uuid = $1`, consumerApplicationUUID).Scan(&consumerUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1415,7 +1415,7 @@ SELECT r.uuid
 FROM   application_remote_consumer AS arc
 JOIN   offer_connection AS oc ON oc.uuid = arc.offer_connection_uuid
 JOIN   relation AS r ON r.uuid = oc.remote_relation_uuid
-WHERE  arc.offer_connection_uuid = ?`, consumerUUID).Scan(&offererRelationUUID)
+WHERE  arc.offer_connection_uuid = $1`, consumerUUID).Scan(&offererRelationUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1533,11 +1533,11 @@ func (s *modelRemoteApplicationSuite) TestGetOffererRelationUUIDsForConsumersMul
 	var consumerUUID1, consumerUUID2, offererRelationUUID1, offererRelationUUID2 string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx, `
-SELECT offer_connection_uuid FROM application_remote_consumer WHERE consumer_application_uuid = ?`, consumerApplicationUUID0).Scan(&consumerUUID1); err != nil {
+SELECT offer_connection_uuid FROM application_remote_consumer WHERE consumer_application_uuid = $1`, consumerApplicationUUID0).Scan(&consumerUUID1); err != nil {
 			return err
 		}
 		if err := tx.QueryRowContext(ctx, `
-SELECT offer_connection_uuid FROM application_remote_consumer WHERE consumer_application_uuid = ?`, consumerApplicationUUID1).Scan(&consumerUUID2); err != nil {
+SELECT offer_connection_uuid FROM application_remote_consumer WHERE consumer_application_uuid = $1`, consumerApplicationUUID1).Scan(&consumerUUID2); err != nil {
 			return err
 		}
 		if err := tx.QueryRowContext(ctx, `
@@ -1545,7 +1545,7 @@ SELECT r.uuid
 FROM   application_remote_consumer AS arc
 JOIN   offer_connection AS oc ON oc.uuid = arc.offer_connection_uuid
 JOIN   relation AS r ON r.uuid = oc.remote_relation_uuid
-WHERE  arc.offer_connection_uuid = ?`, consumerUUID1).Scan(&offererRelationUUID1); err != nil {
+WHERE  arc.offer_connection_uuid = $1`, consumerUUID1).Scan(&offererRelationUUID1); err != nil {
 			return err
 		}
 		return tx.QueryRowContext(ctx, `
@@ -1553,7 +1553,7 @@ SELECT r.uuid
 FROM   application_remote_consumer AS arc
 JOIN   offer_connection AS oc ON oc.uuid = arc.offer_connection_uuid
 JOIN   relation AS r ON r.uuid = oc.remote_relation_uuid
-WHERE  arc.offer_connection_uuid = ?`, consumerUUID2).Scan(&offererRelationUUID2)
+WHERE  arc.offer_connection_uuid = $1`, consumerUUID2).Scan(&offererRelationUUID2)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1633,7 +1633,7 @@ func (s *modelRemoteApplicationSuite) TestGetOffererRelationUUIDsForConsumersMix
 	var consumerUUID, offererRelationUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx, `
-SELECT offer_connection_uuid FROM application_remote_consumer WHERE consumer_application_uuid = ?
+SELECT offer_connection_uuid FROM application_remote_consumer WHERE consumer_application_uuid = $1
 `, consumerApplicationUUID).Scan(&consumerUUID); err != nil {
 			return err
 		}
@@ -1643,7 +1643,7 @@ SELECT r.uuid
 FROM   application_remote_consumer AS arc
 JOIN   offer_connection AS oc ON oc.uuid = arc.offer_connection_uuid
 JOIN   relation AS r ON r.uuid = oc.remote_relation_uuid
-WHERE  arc.offer_connection_uuid = ?`, consumerUUID).Scan(&offererRelationUUID)
+WHERE  arc.offer_connection_uuid = $1`, consumerUUID).Scan(&offererRelationUUID)
 
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1709,7 +1709,7 @@ func (s *modelRemoteApplicationSuite) TestGetOffererRelationUUIDsForConsumersDup
 	var consumerUUID, offererRelationUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx, `
-SELECT offer_connection_uuid FROM application_remote_consumer WHERE consumer_application_uuid = ?`, consumerApplicationUUID).Scan(&consumerUUID); err != nil {
+SELECT offer_connection_uuid FROM application_remote_consumer WHERE consumer_application_uuid = $1`, consumerApplicationUUID).Scan(&consumerUUID); err != nil {
 			return err
 		}
 		return tx.QueryRowContext(ctx, `
@@ -1718,7 +1718,7 @@ SELECT r.uuid
 FROM   application_remote_consumer AS arc
 JOIN   offer_connection AS oc ON oc.uuid = arc.offer_connection_uuid
 JOIN   relation AS r ON r.uuid = oc.remote_relation_uuid
-WHERE  arc.offer_connection_uuid = ?`, consumerUUID).Scan(&offererRelationUUID)
+WHERE  arc.offer_connection_uuid = $1`, consumerUUID).Scan(&offererRelationUUID)
 
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1812,7 +1812,7 @@ func (s *modelRemoteApplicationSuite) TestEnsureUnitsExistDying(c *tc.C) {
 		_, e := tx.ExecContext(ctx, `
 UPDATE application
 SET life_id = 1
-WHERE uuid = ?`, applicationUUID)
+WHERE uuid = $1`, applicationUUID)
 		return e
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1834,7 +1834,7 @@ func (s *modelRemoteApplicationSuite) TestEnsureUnitsExistDead(c *tc.C) {
 		_, e := tx.ExecContext(ctx, `
 UPDATE application
 SET life_id = 2
-WHERE uuid = ?`, applicationUUID)
+WHERE uuid = $1`, applicationUUID)
 		return e
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1972,10 +1972,10 @@ func (s *modelRemoteApplicationSuite) TestGetConsumerRelationUUIDsFiltering(c *t
 
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), remoteRelUUID, remoteEndpointUUID)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), remoteRelUUID, remoteEndpointUUID)
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), localRelUUID, localEndpointUUID)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), localRelUUID, localEndpointUUID)
 
 	// Filter both relation UUIDs; expect only the remote relation returned.
 	got, err := s.state.GetConsumerRelationUUIDs(ctx, remoteRelUUID, localRelUUID)
@@ -2029,10 +2029,10 @@ func (s *modelRemoteApplicationSuite) TestGetConsumerRelationUUIDsEmptyArgsRetur
 
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), rel1, epJujuInfo)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), rel1, epJujuInfo)
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), rel2, epDB)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), rel2, epDB)
 
 	// Call with no args; expect both relation UUIDs returned (order not
 	// guaranteed).
@@ -2061,7 +2061,7 @@ func (s *modelRemoteApplicationSuite) TestGetConsumerRelationUUIDsNoMatches(c *t
 	relLocal := s.addRelation(c).String()
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), relLocal, localEndpointUUID)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), relLocal, localEndpointUUID)
 
 	// Pass only non-offerer relation UUIDs; expect empty result.
 	got, err := s.state.GetConsumerRelationUUIDs(ctx, relLocal)
@@ -2114,10 +2114,10 @@ func (s *modelRemoteApplicationSuite) TestGetConsumerRelationUUIDsDeduplicates(c
 	rel := s.addRelation(c).String()
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), rel, epJujuInfo)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), rel, epJujuInfo)
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), rel, epDB)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), rel, epDB)
 
 	// Provide duplicate relation UUIDs in input; expect a single entry in
 	// output.
@@ -2136,7 +2136,7 @@ func (s *modelRemoteApplicationSuite) getAppEndpointUUID(c *tc.C, applicationUUI
 SELECT ae.uuid
 FROM application_endpoint AS ae
 JOIN charm_relation AS cr ON cr.uuid = ae.charm_relation_uuid
-WHERE ae.application_uuid = ? AND cr.name = ?`, applicationUUID, endpointName).Scan(&epUUID)
+WHERE ae.application_uuid = $1 AND cr.name = $2`, applicationUUID, endpointName).Scan(&epUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	return epUUID
@@ -2172,13 +2172,13 @@ func (s *modelRemoteApplicationSuite) setupRelationSuspended(c *tc.C, appName, a
 
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), relUUID, localEndpointUUID2)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), relUUID, localEndpointUUID2)
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), relUUID, localEndpointUUID)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), relUUID, localEndpointUUID)
 
 	s.query(c, `
-UPDATE relation SET suspended = ? WHERE uuid = ?`, suspended, relUUID)
+UPDATE relation SET suspended = $1 WHERE uuid = $2`, suspended, relUUID)
 	return relUUID
 }
 
@@ -2231,7 +2231,7 @@ func (s *modelRemoteApplicationSuite) TestIsRelationWithEndpointIdentifiersSuspe
 	relUUID := s.setupRelationSuspended(c, "test", "remote-test", true)
 	s.query(c, `
 INSERT INTO relation_status (relation_uuid, relation_status_type_id, updated_at)
-VALUES (?, ?, 0)`, relUUID, 3)
+VALUES ($1, $2, 0)`, relUUID, 3)
 
 	isSuspended, err := s.state.IsRelationWithEndpointIdentifiersSuspended(
 		c.Context(),
@@ -2444,7 +2444,7 @@ func (s *modelRemoteApplicationSuite) TestGetRelationRemoteModelUUIDConsumerSide
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.Exec(`
 INSERT INTO relation (uuid, life_id, relation_id, scope_id)
-VALUES (?, 0, 1, 0)
+VALUES ($1, 0, 1, 0)
 `, relationUUID.String())
 		if err != nil {
 			return err
@@ -2452,7 +2452,7 @@ VALUES (?, 0, 1, 0)
 
 		_, err = tx.Exec(`
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?), (?, ?, ?)
+VALUES ($1, $2, $3), ($4, $5, $6)
 `, tc.Must(c, internaluuid.NewUUID).String(), relationUUID.String(), localEndpointUUID,
 			tc.Must(c, internaluuid.NewUUID).String(), relationUUID.String(), remoteEndpointUUID)
 		return err
@@ -2548,7 +2548,7 @@ func (s *modelRemoteApplicationSuite) TestGetRelationRemoteModelUUIDNotCrossMode
 		// Insert relation
 		_, err := tx.Exec(`
 INSERT INTO relation (uuid, life_id, relation_id, scope_id)
-VALUES (?, 0, 1, 0)
+VALUES ($1, 0, 1, 0)
 `, relationUUID.String())
 		if err != nil {
 			return err
@@ -2556,7 +2556,7 @@ VALUES (?, 0, 1, 0)
 
 		_, err = tx.Exec(`
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)
+VALUES ($1, $2, $3)
 `, tc.Must(c, internaluuid.NewUUID).String(), relationUUID.String(), endpointUUID)
 		return err
 	})
@@ -2598,7 +2598,7 @@ func (s *modelRemoteApplicationSuite) offererControllerUUID(c *tc.C, offererMode
 	var got sql.NullString
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT offerer_controller_uuid FROM application_remote_offerer WHERE offerer_model_uuid = ?",
+			"SELECT offerer_controller_uuid FROM application_remote_offerer WHERE offerer_model_uuid = $1",
 			offererModelUUID).Scan(&got)
 	})
 	c.Assert(err, tc.ErrorIsNil)

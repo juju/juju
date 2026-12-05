@@ -24,7 +24,7 @@ func (s *controllerNetworkSuite) TestPodAddressesExcludeService(c *tc.C) {
 	node, app := s.controllerUnit(c, model.CAAS)
 	device := s.addLinkLayerDevice(c, node, "eth0", "", network.EthernetDevice)
 	s.query(c, `INSERT INTO ip_address (uuid, net_node_uuid, device_uuid, address_value, type_id, config_type_id, origin_id, scope_id)
-VALUES ('ipv4', ?, ?, '10.0.0.2/24', 0, 4, 1, 3), ('ipv6', ?, ?, '2001:db8::2/64', 1, 4, 1, 3)`, node, device, node, device)
+VALUES ('ipv4', $1, $2, '10.0.0.2/24', 0, 4, 1, 3), ('ipv6', $3, $4, '2001:db8::2/64', 1, 4, 1, 3)`, node, device, node, device)
 	s.addFQDNAddress(c, node, "controller-0.controller-service-endpoints.controller-test.svc.cluster.local")
 	serviceNode := s.addNetNode(c)
 	s.addK8sService(c, serviceNode, app)
@@ -51,7 +51,7 @@ func (s *controllerNetworkSuite) TestMachineAddresses(c *tc.C) {
 	node, _ := s.controllerUnit(c, model.IAAS)
 	s.addMachine(c, "0", node)
 	space := s.addSpace(c)
-	s.query(c, `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ('subnet', '10.0.0.0/24', ?)`, space)
+	s.query(c, `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ('subnet', '10.0.0.0/24', $1)`, space)
 	device := s.addLinkLayerDevice(c, node, "eth0", "", network.EthernetDevice)
 	s.addIPAddressWithSubnetAndScope(c, device, node, "subnet", "10.0.0.2/24", network.ScopeCloudLocal)
 	addresses, err := s.state.GetControllerUnitNetwork(c.Context(), "controller/0")
@@ -108,7 +108,7 @@ func (s *controllerNetworkSuite) TestReassociatedNode(c *tc.C) {
 	s.addFQDNAddress(c, old, "old.example.com")
 	replacement := s.addNetNode(c)
 	s.addFQDNAddress(c, replacement, "new.example.com")
-	s.query(c, `UPDATE unit SET net_node_uuid = ?`, replacement)
+	s.query(c, `UPDATE unit SET net_node_uuid = $1`, replacement)
 	addresses, err := s.state.GetControllerUnitNetwork(c.Context(), "controller/0")
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(addresses, tc.HasLen, 1)
@@ -149,7 +149,7 @@ func (s *controllerNetworkSuite) TestServiceAddressesIndependentOfControllerUnit
 	s.query(c, `UPDATE fqdn_address SET scope_id = 2 WHERE address = 'api.example.test'`)
 	device := s.addLinkLayerDevice(c, serviceNode, "svc", "", network.EthernetDevice)
 	s.query(c, `INSERT INTO ip_address (uuid, net_node_uuid, device_uuid, address_value, type_id, config_type_id, origin_id, scope_id)
-VALUES ('ipv4', ?, ?, '10.0.0.2/24', 0, 4, 1, 2), ('ipv6', ?, ?, '2001:db8::2/64', 1, 4, 1, 2)`, serviceNode, device, serviceNode, device)
+VALUES ('ipv4', $1, $2, '10.0.0.2/24', 0, 4, 1, 2), ('ipv6', $3, $4, '2001:db8::2/64', 1, 4, 1, 2)`, serviceNode, device, serviceNode, device)
 	// Ordinary discovery must survive removal of the last controller unit.
 	s.query(c, `DELETE FROM unit`)
 	addresses, err := s.state.GetControllerServiceAddresses(c.Context())
@@ -187,7 +187,7 @@ func (s *controllerNetworkSuite) TestServiceAssociationLifecycle(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(addresses, tc.HasLen, 1)
 	c.Check(addresses[0].Value, tc.Equals, "old.example.test")
-	s.query(c, `UPDATE k8s_service SET net_node_uuid = ?`, replacement)
+	s.query(c, `UPDATE k8s_service SET net_node_uuid = $1`, replacement)
 	addresses, err = s.state.GetControllerServiceAddresses(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(addresses, tc.HasLen, 1)
@@ -225,13 +225,13 @@ func (s *controllerNetworkSuite) controllerUnit(c *tc.C, modelType model.ModelTy
 	node := s.addNetNode(c)
 	charm := s.addCharm(c)
 	app := s.addApplicationWithName(c, charm, network.AlphaSpaceId.String(), "controller")
-	s.query(c, `INSERT INTO application_controller (application_uuid) VALUES (?)`, app)
+	s.query(c, `INSERT INTO application_controller (application_uuid) VALUES ($1)`, app)
 	id := s.addUnit(c, app, charm, node)
-	s.query(c, `UPDATE unit SET name = 'controller/0' WHERE uuid = ?`, id)
+	s.query(c, `UPDATE unit SET name = 'controller/0' WHERE uuid = $1`, id)
 	return node, app
 }
 
 func (s *controllerNetworkSuite) insertModel(c *tc.C, modelType model.ModelType, controller bool) {
 	s.query(c, `INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type, is_controller_model)
-VALUES (?, ?, 'controller', 'admin', ?, 'test', 'test', ?)`, uuid.MustNewUUID().String(), uuid.MustNewUUID().String(), modelType, controller)
+VALUES ($1, $2, 'controller', 'admin', $3, 'test', 'test', $4)`, uuid.MustNewUUID().String(), uuid.MustNewUUID().String(), modelType, controller)
 }
