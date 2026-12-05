@@ -53,8 +53,8 @@ func (s *controllerSuite) TestRoundTripRestoresControllerK8sService(c *tc.C) {
 
 func (s *controllerSuite) TestRoundTripPreservesBinaryStorage(c *tc.C) {
 	key := []byte{0, 128, 255}
-	execSQL(c, s.DB(), `INSERT INTO macaroon_root_key VALUES (?, '2026-01-01', '2027-01-01', ?)`, key, key)
-	execSQL(c, s.DB(), `INSERT INTO controller_ssh_host_key VALUES ('key', 0, 'ssh-key', ?)`, key)
+	execSQL(c, s.DB(), `INSERT INTO macaroon_root_key VALUES ($1, '2026-01-01', '2027-01-01', $2)`, key, key)
+	execSQL(c, s.DB(), `INSERT INTO controller_ssh_host_key VALUES ('key', 0, 'ssh-key', $1)`, key)
 	before, after := s.roundTripController(c, "0", func(*recovery.ControllerDump) {
 		execSQL(c, s.DB(), `DELETE FROM macaroon_root_key`)
 		execSQL(c, s.DB(), `DELETE FROM controller_ssh_host_key`)
@@ -162,9 +162,9 @@ VALUES ('machine1', '0', 'node1', 0, NULL),
        ('machine2', '1', 'node2', 0, FALSE),
        ('machine3', '2', 'node3', 0, TRUE)`)
 	updated := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	execSQL(c, s.DB(), `UPDATE machine SET agent_started_at = ? WHERE uuid = 'machine3'`, updated)
+	execSQL(c, s.DB(), `UPDATE machine SET agent_started_at = $1 WHERE uuid = 'machine3'`, updated)
 	execSQL(c, s.DB(), `INSERT INTO machine_status (machine_uuid, status_id, data, updated_at)
-VALUES ('machine1', 0, NULL, NULL), ('machine2', 1, ?, NULL), ('machine3', 2, ?, ?)`,
+VALUES ('machine1', 0, NULL, NULL), ('machine2', 1, $1, NULL), ('machine3', 2, $2, $3)`,
 		[]byte{}, []byte{0, 128, 255}, updated)
 	before, after := s.roundTripModel(c, "target", func(*recovery.ModelDump) {
 		execSQL(c, s.DB(), `DELETE FROM machine_status WHERE machine_uuid IN ('machine1', 'machine2', 'machine3')`)
@@ -185,7 +185,7 @@ func (s *modelSuite) TestRoundTripPreservesRelationStatusIDs(c *tc.C) {
 	execSQL(c, s.DB(), `INSERT INTO relation (uuid, relation_id, life_id, scope_id)
 VALUES ('joining', 0, 0, 0), ('joined', 1, 0, 0)`)
 	execSQL(c, s.DB(), `INSERT INTO relation_status (relation_uuid, relation_status_type_id, message, updated_at)
-VALUES ('joining', 0, NULL, NULL), ('joined', 1, 'joined', ?)`, updated)
+VALUES ('joining', 0, NULL, NULL), ('joined', 1, 'joined', $1)`, updated)
 	before, after := s.roundTripModel(c, "target", func(*recovery.ModelDump) {
 		execSQL(c, s.DB(), `DELETE FROM relation_status WHERE relation_uuid IN ('joining', 'joined')`)
 	})
@@ -254,7 +254,7 @@ VALUES ('unit', 0, 'zero'), ('unit', 1, 'one')`)
 func (s *modelSuite) TestRoundTripPreservesRemovalForce(c *tc.C) {
 	updated := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	execSQL(c, s.DB(), `INSERT INTO removal (uuid, removal_type_id, entity_uuid, force, scheduled_for)
-VALUES ('removal1', 0, 'entity1', FALSE, ?), ('removal2', 0, 'entity2', TRUE, ?)`, updated, updated)
+VALUES ('removal1', 0, 'entity1', FALSE, $1), ('removal2', 0, 'entity2', TRUE, $2)`, updated, updated)
 	before, after := s.roundTripModel(c, "target", func(*recovery.ModelDump) {
 		execSQL(c, s.DB(), `DELETE FROM removal WHERE uuid IN ('removal1', 'removal2')`)
 	})
@@ -334,7 +334,7 @@ func (s *controllerSuite) TestExplicitNullAndBooleanValues(c *tc.C) {
 		// Dqlite maps a NULL BOOLEAN to false on reads. Query nullness
 		// explicitly to distinguish storage from that driver conversion.
 		var got, isNull bool
-		err := s.DB().QueryRowContext(c.Context(), `SELECT value IS NULL, COALESCE(value, FALSE) FROM flag WHERE name = ?`, test.name).Scan(&isNull, &got)
+		err := s.DB().QueryRowContext(c.Context(), `SELECT value IS NULL, COALESCE(value, FALSE) FROM flag WHERE name = $1`, test.name).Scan(&isNull, &got)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(isNull, tc.Equals, !test.want.Valid)
 		c.Check(got, tc.Equals, test.want.Bool)
@@ -444,7 +444,7 @@ func (s *controllerSuite) TestMissingNodeRejectedBeforeWrites(c *tc.C) {
 }
 
 func (s *controllerSuite) TestNullBinaryDoesNotUseDefault(c *tc.C) {
-	execSQL(c, s.DB(), `INSERT INTO controller_ssh_host_key VALUES ('original', 0, 'key', ?)`, []byte{1})
+	execSQL(c, s.DB(), `INSERT INTO controller_ssh_host_key VALUES ('original', 0, 'key', $1)`, []byte{1})
 	dump, err := service.DecodeControllerDump([]byte(`payload:
   controller_ssh_host_key:
     - {id: replacement, algorithm_type_id: 0, ssh_key: key, public_key: null}
@@ -529,7 +529,7 @@ func (s *modelSuite) roundTripModel(
 
 func seedBlob(c *tc.C, db *sql.DB, node string) {
 	execSQL(c, db, `INSERT INTO object_store_metadata VALUES ('blob', 'sha256', 'sha384', 3)`)
-	execSQL(c, db, `INSERT INTO object_store_placement VALUES ('blob', ?)`, node)
+	execSQL(c, db, `INSERT INTO object_store_placement VALUES ('blob', $1)`, node)
 }
 
 func checkPlacement(c *tc.C, db *sql.DB, node string) {

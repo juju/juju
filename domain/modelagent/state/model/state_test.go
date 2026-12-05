@@ -340,7 +340,7 @@ SELECT machine_uuid,
        name
 FROM machine_agent_version
 INNER JOIN architecture ON machine_agent_version.architecture_id = architecture.id
-WHERE machine_uuid = ?
+WHERE machine_uuid = $1
 	`
 
 		return tx.QueryRowContext(ctx, stmt, machineUUID).Scan(
@@ -383,7 +383,7 @@ SELECT machine_uuid,
        name
 FROM machine_agent_version
 INNER JOIN architecture ON machine_agent_version.architecture_id = architecture.id
-WHERE machine_uuid = ?
+WHERE machine_uuid = $1
 	`
 
 		return tx.QueryRowContext(ctx, stmt, machineUUID).Scan(
@@ -1600,16 +1600,16 @@ func (s *modelStateSuite) addMachineWithBaseAndArch(
 	machineUUID := tc.Must(c, machine.NewUUID)
 
 	netNodeInsert := `
-INSERT INTO net_node(uuid) VALUES (?)
+INSERT INTO net_node(uuid) VALUES ($1)
 `
 	machineInsert := `
 INSERT INTO machine (uuid, name, net_node_uuid, life_id)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 `
 
 	machinePlatform := `
 INSERT INTO machine_platform (machine_uuid, os_id, channel, architecture_id)
-VALUES (?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4)`
 
 	err = s.ModelTxnRunner().StdTxn(
 		c.Context(), func(ctx context.Context, tx *sql.Tx) error {
@@ -1654,16 +1654,16 @@ func (s *modelStateSuite) addMachineWithNullChannelBase(c *tc.C) machine.UUID {
 	machineUUID := tc.Must(c, machine.NewUUID)
 
 	netNodeInsert := `
-INSERT INTO net_node(uuid) VALUES (?)
+INSERT INTO net_node(uuid) VALUES ($1)
 `
 	machineInsert := `
 INSERT INTO machine (uuid, name, net_node_uuid, life_id)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 `
 
 	machinePlatform := `
 INSERT INTO machine_platform (machine_uuid, os_id, channel, architecture_id)
-VALUES (?, ?, ?, 0)`
+VALUES ($1, $2, $3, 0)`
 
 	channel := sql.NullString{String: "", Valid: false}
 

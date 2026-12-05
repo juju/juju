@@ -284,7 +284,7 @@ WHERE m.net_node_uuid = $1
 				"machine_platform",
 				"machine_container_type",
 			} {
-				_, err := tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %q WHERE machine_uuid = ?`, table), child)
+				_, err := tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %q WHERE machine_uuid = $1`, table), child)
 				if err != nil {
 					return errors.Capture(err)
 				}
@@ -579,11 +579,11 @@ WHERE m.net_node_uuid = $1
 				"machine_platform",
 				"machine_container_type",
 			} {
-				_, err = tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %q WHERE machine_uuid = ?`, table), child)
+				_, err = tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %q WHERE machine_uuid = $1`, table), child)
 				if err != nil {
 					return errors.Capture(err)
 				}
-				_, err = tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %q WHERE machine_uuid = ?`, table), parent)
+				_, err = tx.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %q WHERE machine_uuid = $1`, table), parent)
 				if err != nil {
 					return errors.Capture(err)
 				}

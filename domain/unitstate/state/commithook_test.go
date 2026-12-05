@@ -89,7 +89,7 @@ func (s *commitHookSuite) TestUpdateCharmState(c *tc.C) {
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		gotState = map[string]string{}
 
-		q := "SELECT key, value FROM unit_state_charm WHERE unit_uuid = ?"
+		q := "SELECT key, value FROM unit_state_charm WHERE unit_uuid = $1"
 		rows, err := tx.QueryContext(ctx, q, s.unitUUID)
 		if err != nil {
 			return err
@@ -229,13 +229,13 @@ func (s *commitHookSuite) TestCommitHookAddStorage(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	c.Check(
-		s.countRows(c, "SELECT count(*) FROM storage_instance WHERE uuid = ?", storageInstanceUUID.String()),
+		s.countRows(c, "SELECT count(*) FROM storage_instance WHERE uuid = $1", storageInstanceUUID.String()),
 		tc.Equals,
 		1,
 	)
 	c.Check(
 		s.countRows(
-			c, "SELECT count(*) FROM storage_attachment WHERE storage_instance_uuid = ? AND unit_uuid = ?",
+			c, "SELECT count(*) FROM storage_attachment WHERE storage_instance_uuid = $1 AND unit_uuid = $2",
 			storageInstanceUUID.String(),
 			s.unitUUID,
 		),
@@ -244,7 +244,7 @@ func (s *commitHookSuite) TestCommitHookAddStorage(c *tc.C) {
 	)
 	c.Check(
 		s.countRows(
-			c, "SELECT count(*) FROM storage_unit_owner WHERE storage_instance_uuid = ? AND unit_uuid = ?",
+			c, "SELECT count(*) FROM storage_unit_owner WHERE storage_instance_uuid = $1 AND unit_uuid = $2",
 			storageInstanceUUID.String(),
 			s.unitUUID,
 		),
@@ -252,13 +252,13 @@ func (s *commitHookSuite) TestCommitHookAddStorage(c *tc.C) {
 		1,
 	)
 	c.Check(
-		s.countRows(c, "SELECT count(*) FROM storage_volume WHERE uuid = ?", volumeUUID.String()),
+		s.countRows(c, "SELECT count(*) FROM storage_volume WHERE uuid = $1", volumeUUID.String()),
 		tc.Equals,
 		1,
 	)
 	c.Check(
 		s.countRows(
-			c, "SELECT count(*) FROM machine_volume WHERE machine_uuid = ? AND volume_uuid = ?",
+			c, "SELECT count(*) FROM machine_volume WHERE machine_uuid = $1 AND volume_uuid = $2",
 			machineUUID,
 			volumeUUID.String(),
 		),
@@ -336,13 +336,13 @@ func (s *commitHookSuite) TestCommitHookAddStorageVolumeBackedFilesystem(c *tc.C
 	c.Assert(err, tc.ErrorIsNil)
 
 	c.Check(
-		s.countRows(c, "SELECT count(*) FROM storage_instance WHERE uuid = ?", storageInstanceUUID.String()),
+		s.countRows(c, "SELECT count(*) FROM storage_instance WHERE uuid = $1", storageInstanceUUID.String()),
 		tc.Equals,
 		1,
 	)
 	c.Check(
 		s.countRows(
-			c, "SELECT count(*) FROM storage_attachment WHERE storage_instance_uuid = ? AND unit_uuid = ?",
+			c, "SELECT count(*) FROM storage_attachment WHERE storage_instance_uuid = $1 AND unit_uuid = $2",
 			storageInstanceUUID.String(),
 			s.unitUUID,
 		),
@@ -351,7 +351,7 @@ func (s *commitHookSuite) TestCommitHookAddStorageVolumeBackedFilesystem(c *tc.C
 	)
 	c.Check(
 		s.countRows(
-			c, "SELECT count(*) FROM storage_unit_owner WHERE storage_instance_uuid = ? AND unit_uuid = ?",
+			c, "SELECT count(*) FROM storage_unit_owner WHERE storage_instance_uuid = $1 AND unit_uuid = $2",
 			storageInstanceUUID.String(),
 			s.unitUUID,
 		),
@@ -359,13 +359,13 @@ func (s *commitHookSuite) TestCommitHookAddStorageVolumeBackedFilesystem(c *tc.C
 		1,
 	)
 	c.Check(
-		s.countRows(c, "SELECT count(*) FROM storage_volume WHERE uuid = ?", volumeUUID.String()),
+		s.countRows(c, "SELECT count(*) FROM storage_volume WHERE uuid = $1", volumeUUID.String()),
 		tc.Equals,
 		1,
 	)
 	c.Check(
 		s.countRows(
-			c, "SELECT count(*) FROM machine_volume WHERE machine_uuid = ? AND volume_uuid = ?",
+			c, "SELECT count(*) FROM machine_volume WHERE machine_uuid = $1 AND volume_uuid = $2",
 			machineUUID,
 			volumeUUID.String(),
 		),
@@ -424,18 +424,18 @@ func (s *commitHookSuite) TestCommitHookAddStorageWithoutMachineOwnership(c *tc.
 	c.Assert(err, tc.ErrorIsNil)
 
 	c.Check(
-		s.countRows(c, "SELECT count(*) FROM storage_instance WHERE uuid = ?", storageInstanceUUID.String()),
+		s.countRows(c, "SELECT count(*) FROM storage_instance WHERE uuid = $1", storageInstanceUUID.String()),
 		tc.Equals,
 		1,
 	)
 	c.Check(
-		s.countRows(c, "SELECT count(*) FROM storage_filesystem WHERE uuid = ?", filesystemUUID.String()),
+		s.countRows(c, "SELECT count(*) FROM storage_filesystem WHERE uuid = $1", filesystemUUID.String()),
 		tc.Equals,
 		1,
 	)
 	c.Check(
 		s.countRows(
-			c, "SELECT count(*) FROM storage_attachment WHERE storage_instance_uuid = ? AND unit_uuid = ?",
+			c, "SELECT count(*) FROM storage_attachment WHERE storage_instance_uuid = $1 AND unit_uuid = $2",
 			storageInstanceUUID.String(),
 			unitUUID.String(),
 		),
@@ -445,7 +445,7 @@ func (s *commitHookSuite) TestCommitHookAddStorageWithoutMachineOwnership(c *tc.
 	c.Check(
 		s.countRows(
 			c,
-			"SELECT count(*) FROM storage_filesystem_attachment WHERE storage_filesystem_uuid = ? AND net_node_uuid = ?",
+			"SELECT count(*) FROM storage_filesystem_attachment WHERE storage_filesystem_uuid = $1 AND net_node_uuid = $2",
 			filesystemUUID.String(),
 			netNodeUUID,
 		),
@@ -454,7 +454,7 @@ func (s *commitHookSuite) TestCommitHookAddStorageWithoutMachineOwnership(c *tc.
 	)
 	c.Check(
 		s.countRows(
-			c, "SELECT count(*) FROM storage_unit_owner WHERE storage_instance_uuid = ? AND unit_uuid = ?",
+			c, "SELECT count(*) FROM storage_unit_owner WHERE storage_instance_uuid = $1 AND unit_uuid = $2",
 			storageInstanceUUID.String(),
 			unitUUID.String(),
 		),
@@ -462,7 +462,7 @@ func (s *commitHookSuite) TestCommitHookAddStorageWithoutMachineOwnership(c *tc.
 		1,
 	)
 	c.Check(
-		s.countRows(c, "SELECT count(*) FROM machine_filesystem WHERE filesystem_uuid = ?", filesystemUUID.String()),
+		s.countRows(c, "SELECT count(*) FROM machine_filesystem WHERE filesystem_uuid = $1", filesystemUUID.String()),
 		tc.Equals,
 		0,
 	)
@@ -476,13 +476,13 @@ func (s *commitHookSuite) TestCommitHookAddStorageCountPreconditionFailed(c *tc.
 INSERT INTO storage_instance
     (uuid, charm_name, storage_name, storage_kind_id, storage_id, life_id,
      storage_pool_uuid, requested_size_mib)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `, existingStorageUUID.String(), "app", "data",
 		int(domainstorage.StorageKindBlock), "data/0", 0,
 		poolUUID.String(), 1024)
 	s.query(c, `
 INSERT INTO storage_unit_owner (storage_instance_uuid, unit_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `, existingStorageUUID.String(), s.unitUUID)
 
 	arg := internal.CommitHookChangesArg{
@@ -500,7 +500,7 @@ VALUES (?, ?)
 	err := s.state.CommitHookChanges(c.Context(), arg)
 	c.Assert(err, tc.ErrorIs, storageerrors.MaxStorageCountPreconditionFailed)
 	c.Check(
-		s.countRows(c, "SELECT count(*) FROM storage_instance WHERE storage_name = ?", "data"), tc.Equals, 1)
+		s.countRows(c, "SELECT count(*) FROM storage_instance WHERE storage_name = $1", "data"), tc.Equals, 1)
 }
 
 func (s *commitHookSuite) TestCommitHookAddStorageRollsBackEarlierChanges(c *tc.C) {
@@ -511,13 +511,13 @@ func (s *commitHookSuite) TestCommitHookAddStorageRollsBackEarlierChanges(c *tc.
 INSERT INTO storage_instance
     (uuid, charm_name, storage_name, storage_kind_id, storage_id, life_id,
      storage_pool_uuid, requested_size_mib)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `, existingStorageUUID.String(), "app", "data",
 		int(domainstorage.StorageKindBlock), "data/0", 0,
 		poolUUID.String(), 1024)
 	s.query(c, `
 INSERT INTO storage_unit_owner (storage_instance_uuid, unit_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `, existingStorageUUID.String(), s.unitUUID)
 
 	charmState := map[string]string{"foo": "bar"}
@@ -537,12 +537,12 @@ VALUES (?, ?)
 	err := s.state.CommitHookChanges(c.Context(), arg)
 	c.Assert(err, tc.ErrorIs, storageerrors.MaxStorageCountPreconditionFailed)
 	c.Check(
-		s.countRows(c, "SELECT count(*) FROM unit_state_charm WHERE unit_uuid = ? AND key = ?", s.unitUUID, "foo"),
+		s.countRows(c, "SELECT count(*) FROM unit_state_charm WHERE unit_uuid = $1 AND key = $2", s.unitUUID, "foo"),
 		tc.Equals,
 		0,
 	)
 	c.Check(
-		s.countRows(c, "SELECT count(*) FROM storage_instance WHERE storage_name = ?", "data"),
+		s.countRows(c, "SELECT count(*) FROM storage_instance WHERE storage_name = $1", "data"),
 		tc.Equals,
 		1,
 	)
@@ -760,7 +760,7 @@ func (s *commitHookSuite) TestRevokeSecretsAccess(c *tc.C) {
 	// Verify the permission row was deleted.
 	c.Check(
 		s.countRows(c,
-			"SELECT count(*) FROM secret_permission WHERE secret_id = ? AND subject_uuid = ?",
+			"SELECT count(*) FROM secret_permission WHERE secret_id = $1 AND subject_uuid = $2",
 			secretID, subjectUUID),
 		tc.Equals, 0,
 	)
@@ -795,7 +795,7 @@ func (s *commitHookSuite) TestRevokeSecretsAccessMultiple(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(
 		s.countRows(c,
-			"SELECT count(*) FROM secret_permission WHERE secret_id IN (?, ?)",
+			"SELECT count(*) FROM secret_permission WHERE secret_id IN ($1, $2)",
 			secretID1, secretID2),
 		tc.Equals, 0,
 	)
@@ -873,7 +873,7 @@ func (s *commitHookSuite) TestGrantSecretsAccess(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(
 		s.countRows(c,
-			"SELECT count(*) FROM secret_permission WHERE secret_id = ? AND subject_uuid = ? AND role_id = 0",
+			"SELECT count(*) FROM secret_permission WHERE secret_id = $1 AND subject_uuid = $2 AND role_id = 0",
 			secretID, subjectUUID),
 		tc.Equals, 1,
 	)
@@ -907,7 +907,7 @@ func (s *commitHookSuite) TestGrantSecretsAccessMultiple(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(
 		s.countRows(c,
-			"SELECT count(*) FROM secret_permission WHERE secret_id IN (?, ?)",
+			"SELECT count(*) FROM secret_permission WHERE secret_id IN ($1, $2)",
 			secretID1, secretID2),
 		tc.Equals, 2,
 	)
@@ -935,7 +935,7 @@ func (s *commitHookSuite) TestGrantSecretsAccessSecretNotFoundIsSkipped(c *tc.C)
 	// Assert
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(
-		s.countRows(c, "SELECT count(*) FROM secret_permission WHERE subject_uuid = ?", s.fakeApplicationUUID1),
+		s.countRows(c, "SELECT count(*) FROM secret_permission WHERE subject_uuid = $1", s.fakeApplicationUUID1),
 		tc.Equals, 0,
 	)
 }
@@ -1002,7 +1002,7 @@ func (s *commitHookSuite) TestGrantSecretsAccessSubjectGoneIsSkipped(c *tc.C) {
 	// Assert
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(
-		s.countRows(c, "SELECT count(*) FROM secret_permission WHERE secret_id = ?", secretID),
+		s.countRows(c, "SELECT count(*) FROM secret_permission WHERE secret_id = $1", secretID),
 		tc.Equals, 0,
 	)
 }
@@ -1036,14 +1036,14 @@ func (s *commitHookSuite) TestGrantSecretsAccessScopeGoneIsSkipped(c *tc.C) {
 	// Assert
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(
-		s.countRows(c, "SELECT count(*) FROM secret_permission WHERE secret_id = ?", secretID),
+		s.countRows(c, "SELECT count(*) FROM secret_permission WHERE secret_id = $1", secretID),
 		tc.Equals, 0,
 	)
 }
 
 func (s *commitHookSuite) addSecret(c *tc.C, secretID string) {
-	s.query(c, `INSERT INTO secret (id) VALUES (?)`, secretID)
-	s.query(c, `INSERT INTO secret_metadata (secret_id, version, rotate_policy_id, create_time, update_time) VALUES (?, 1, 0, DATETIME('now', 'utc'), DATETIME('now', 'utc'))`,
+	s.query(c, `INSERT INTO secret (id) VALUES ($1)`, secretID)
+	s.query(c, `INSERT INTO secret_metadata (secret_id, version, rotate_policy_id, create_time, update_time) VALUES ($1, 1, 0, DATETIME('now', 'utc'), DATETIME('now', 'utc'))`,
 		secretID)
 }
 
@@ -1053,7 +1053,7 @@ func (s *commitHookSuite) addSecretPermission(
 ) {
 	s.query(c, `
 INSERT INTO secret_permission (secret_id, subject_uuid, subject_type_id, scope_uuid, scope_type_id, role_id)
-VALUES (?, ?, ?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4, $5, $6)`,
 		secretID, subjectUUID, subjectTypeID, scopeUUID, scopeTypeID, roleID)
 }
 
@@ -1062,7 +1062,7 @@ func (s *commitHookSuite) addStoragePool(
 	name, providerType string,
 ) domainstorage.StoragePoolUUID {
 	poolUUID := tc.Must(c, domainstorage.NewStoragePoolUUID)
-	s.query(c, `INSERT INTO storage_pool (uuid, name, type) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO storage_pool (uuid, name, type) VALUES ($1, $2, $3)`,
 		poolUUID.String(), name, providerType)
 	return poolUUID
 }
@@ -1109,7 +1109,7 @@ func (s *commitHookSuite) addSecretRevision(c *tc.C, secretID string, revision i
 	revUUID := tc.Must(c, uuid.NewUUID).String()
 	s.query(c, `
 INSERT INTO secret_revision (uuid, secret_id, revision, create_time)
-VALUES (?, ?, ?, DATETIME('now'))
+VALUES ($1, $2, $3, DATETIME('now'))
 `, revUUID, secretID, revision)
 	return revUUID
 }
@@ -1164,7 +1164,7 @@ func (s *commitHookSuite) TestTrackSecretsUnknownID(c *tc.C) {
 
 	// No consumer row must have been created.
 	c.Check(
-		s.countRows(c, "SELECT count(*) FROM secret_unit_consumer WHERE unit_uuid = ?", s.unitUUID),
+		s.countRows(c, "SELECT count(*) FROM secret_unit_consumer WHERE unit_uuid = $1", s.unitUUID),
 		tc.Equals, 0,
 	)
 }
@@ -1183,7 +1183,7 @@ func (s *commitHookSuite) TestTrackSecretsNoRevisions(c *tc.C) {
 
 	// No consumer row because there are no revisions.
 	c.Check(
-		s.countRows(c, "SELECT count(*) FROM secret_unit_consumer WHERE secret_id = ?", secretID),
+		s.countRows(c, "SELECT count(*) FROM secret_unit_consumer WHERE secret_id = $1", secretID),
 		tc.Equals, 0,
 	)
 }
@@ -1221,7 +1221,7 @@ func (s *commitHookSuite) TestTrackSecretsUpdatesConsumerRow(c *tc.C) {
 	// Pre-insert a consumer row that tracks revision 1.
 	s.query(c, `
 INSERT INTO secret_unit_consumer (secret_id, source_model_uuid, unit_uuid, label, current_revision)
-VALUES (?, '', ?, 'my-label', 1)
+VALUES ($1, '', $2, 'my-label', 1)
 `, secretID, s.unitUUID)
 
 	// Add a new revision.
@@ -1248,7 +1248,7 @@ func (s *commitHookSuite) TestTrackSecretsPreservesLabel(c *tc.C) {
 	s.addSecretRevision(c, secretID, 2)
 	s.query(c, `
 INSERT INTO secret_unit_consumer (secret_id, source_model_uuid, unit_uuid, label, current_revision)
-VALUES (?, '', ?, 'keep-this-label', 1)
+VALUES ($1, '', $2, 'keep-this-label', 1)
 `, secretID, s.unitUUID)
 
 	err := s.state.CommitHookChanges(c.Context(), internal.CommitHookChangesArg{
@@ -1281,7 +1281,7 @@ func (s *commitHookSuite) TestTrackSecretsMarksObsoleteRevisions(c *tc.C) {
 	// Pre-insert consumer row tracking revision 1 — it will be moved to 2.
 	s.query(c, `
 INSERT INTO secret_unit_consumer (secret_id, source_model_uuid, unit_uuid, label, current_revision)
-VALUES (?, '', ?, '', 1)
+VALUES ($1, '', $2, '', 1)
 `, secretID, s.unitUUID)
 
 	err := s.state.CommitHookChanges(c.Context(), internal.CommitHookChangesArg{
@@ -1365,11 +1365,11 @@ func (s *commitHookSuite) TestTrackSecretsMultiUnitObsoleteRevision(c *tc.C) {
 	// Both consumers start at revision 1.
 	s.query(c, `
 INSERT INTO secret_unit_consumer (secret_id, source_model_uuid, unit_uuid, label, current_revision)
-VALUES (?, '', ?, '', 1)
+VALUES ($1, '', $2, '', 1)
 `, secretID, s.unitUUID)
 	s.query(c, `
 INSERT INTO secret_unit_consumer (secret_id, source_model_uuid, unit_uuid, label, current_revision)
-VALUES (?, '', ?, '', 1)
+VALUES ($1, '', $2, '', 1)
 `, secretID, unitBUUID)
 
 	// Advance consumer A to the latest revision.
@@ -1386,7 +1386,7 @@ VALUES (?, '', ?, '', 1)
 	// Revision 1 must NOT be obsolete yet — unit B still tracks it.
 	c.Check(
 		s.countRows(c,
-			"SELECT count(*) FROM secret_revision_obsolete WHERE revision_uuid = ?",
+			"SELECT count(*) FROM secret_revision_obsolete WHERE revision_uuid = $1",
 			rev1UUID),
 		tc.Equals, 0,
 	)
@@ -1917,7 +1917,7 @@ func (s *commitHookSuite) TestUpdateSecretsRotatePolicyMoreFrequent(c *tc.C) {
 
 	oldNextRotate := time.Now().UTC().Truncate(time.Microsecond).Add(24 * time.Hour)
 	s.query(c,
-		"INSERT INTO secret_rotation (secret_id, next_rotation_time) VALUES (?, ?)",
+		"INSERT INTO secret_rotation (secret_id, next_rotation_time) VALUES ($1, $2)",
 		secretID, oldNextRotate)
 
 	policy := secret.RotateHourly
@@ -1962,7 +1962,7 @@ func (s *commitHookSuite) TestUpdateSecretsRotatePolicyToNever(c *tc.C) {
 
 	nextRotate := time.Now().UTC().Truncate(time.Microsecond).Add(time.Hour)
 	s.query(c,
-		"INSERT INTO secret_rotation (secret_id, next_rotation_time) VALUES (?, ?)",
+		"INSERT INTO secret_rotation (secret_id, next_rotation_time) VALUES ($1, $2)",
 		secretID, nextRotate)
 
 	policy := secret.RotateNever
@@ -2005,7 +2005,7 @@ func (s *commitHookSuite) TestUpdateSecretsRotatePolicyLessFrequentKeepsExisting
 
 	oldNextRotate := time.Now().UTC().Truncate(time.Microsecond).Add(time.Hour)
 	s.query(c,
-		"INSERT INTO secret_rotation (secret_id, next_rotation_time) VALUES (?, ?)",
+		"INSERT INTO secret_rotation (secret_id, next_rotation_time) VALUES ($1, $2)",
 		secretID, oldNextRotate)
 
 	policy := secret.RotateDaily
@@ -2143,13 +2143,13 @@ func (s *commitHookSuite) TestUpdateSecretsWithExpireTimeAndNewData(c *tc.C) {
 
 // addSecretWithOwner inserts a secret with an owner row.
 func (s *commitHookSuite) addSecretWithOwner(c *tc.C, secretID, ownerUUID, ownerKind string) {
-	s.query(c, `INSERT INTO secret (id) VALUES (?)`, secretID)
-	s.query(c, `INSERT INTO secret_metadata (secret_id, version, rotate_policy_id, create_time, update_time) VALUES (?, 1, 0, DATETIME('now', 'utc'), DATETIME('now', 'utc'))`, secretID)
+	s.query(c, `INSERT INTO secret (id) VALUES ($1)`, secretID)
+	s.query(c, `INSERT INTO secret_metadata (secret_id, version, rotate_policy_id, create_time, update_time) VALUES ($1, 1, 0, DATETIME('now', 'utc'), DATETIME('now', 'utc'))`, secretID)
 	switch ownerKind {
 	case "unit":
-		s.query(c, `INSERT INTO secret_unit_owner (secret_id, unit_uuid) VALUES (?, ?)`, secretID, ownerUUID)
+		s.query(c, `INSERT INTO secret_unit_owner (secret_id, unit_uuid) VALUES ($1, $2)`, secretID, ownerUUID)
 	case "application":
-		s.query(c, `INSERT INTO secret_application_owner (secret_id, application_uuid) VALUES (?, ?)`, secretID, ownerUUID)
+		s.query(c, `INSERT INTO secret_application_owner (secret_id, application_uuid) VALUES ($1, $2)`, secretID, ownerUUID)
 	}
 }
 
@@ -2246,7 +2246,7 @@ func (s *commitHookSuite) TestCreateSecretsApplicationOwned(c *tc.C) {
 func (s *commitHookSuite) addSecretReservation(c *tc.C, secretID, unitUUID string) {
 	s.query(c, `
 INSERT INTO secret_reservation (secret_id, unit_uuid, created_at)
-VALUES (?, ?, DATETIME('now', 'utc'))`, secretID, unitUUID)
+VALUES ($1, $2, DATETIME('now', 'utc'))`, secretID, unitUUID)
 }
 
 func (s *commitHookSuite) TestCreateSecretsConsumesMatchingReservation(c *tc.C) {
@@ -2275,8 +2275,8 @@ func (s *commitHookSuite) TestCreateSecretsConsumesMatchingReservation(c *tc.C) 
 	}
 
 	c.Assert(s.state.CommitHookChanges(ctx, arg), tc.ErrorIsNil)
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", secretID), tc.Equals, 1)
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", secretID), tc.Equals, 0)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = $1", secretID), tc.Equals, 1)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = $1", secretID), tc.Equals, 0)
 }
 
 func (s *commitHookSuite) TestCreateSecretsForeignReservationRefused(c *tc.C) {
@@ -2313,8 +2313,8 @@ func (s *commitHookSuite) TestCreateSecretsForeignReservationRefused(c *tc.C) {
 
 	// The transaction rolled back: no secret, and the reservation still
 	// belongs to its original holder.
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", secretID), tc.Equals, 0)
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", secretID), tc.Equals, 1)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = $1", secretID), tc.Equals, 0)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = $1", secretID), tc.Equals, 1)
 }
 
 func (s *commitHookSuite) TestCreateSecretsWithoutReservationProceeds(c *tc.C) {
@@ -2342,8 +2342,8 @@ func (s *commitHookSuite) TestCreateSecretsWithoutReservationProceeds(c *tc.C) {
 	}
 
 	c.Assert(s.state.CommitHookChanges(ctx, arg), tc.ErrorIsNil)
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", secretID), tc.Equals, 1)
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", secretID), tc.Equals, 0)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = $1", secretID), tc.Equals, 1)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = $1", secretID), tc.Equals, 0)
 }
 
 func (s *commitHookSuite) TestCreateSecretsApplicationOwnedClaimsOwnUnitReservation(c *tc.C) {
@@ -2376,8 +2376,8 @@ func (s *commitHookSuite) TestCreateSecretsApplicationOwnedClaimsOwnUnitReservat
 	}
 
 	c.Assert(s.state.CommitHookChanges(ctx, arg), tc.ErrorIsNil)
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", secretID), tc.Equals, 1)
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", secretID), tc.Equals, 0)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = $1", secretID), tc.Equals, 1)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = $1", secretID), tc.Equals, 0)
 }
 
 func (s *commitHookSuite) TestCreateSecretsApplicationOwnedForeignReservationRefused(c *tc.C) {
@@ -2412,8 +2412,8 @@ func (s *commitHookSuite) TestCreateSecretsApplicationOwnedForeignReservationRef
 	err := s.state.CommitHookChanges(ctx, arg)
 	c.Assert(err, tc.ErrorIs, unitstateerrors.SecretReservationNotOwned)
 
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", secretID), tc.Equals, 0)
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", secretID), tc.Equals, 1)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = $1", secretID), tc.Equals, 0)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = $1", secretID), tc.Equals, 1)
 }
 
 func (s *commitHookSuite) TestCreateSecretsExistingSecretPrecedesReservationCheck(c *tc.C) {
@@ -2453,8 +2453,8 @@ func (s *commitHookSuite) TestCreateSecretsExistingSecretPrecedesReservationChec
 
 	// Nothing changed: the pre-existing secret and the foreign
 	// reservation are both intact.
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", secretID), tc.Equals, 1)
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", secretID), tc.Equals, 1)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = $1", secretID), tc.Equals, 1)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = $1", secretID), tc.Equals, 1)
 }
 
 func (s *commitHookSuite) TestCreateSecretsMidBatchReservationRefusalRollsBackBatch(c *tc.C) {
@@ -2506,12 +2506,12 @@ func (s *commitHookSuite) TestCreateSecretsMidBatchReservationRefusalRollsBackBa
 	c.Assert(err, tc.ErrorIs, unitstateerrors.SecretReservationNotOwned)
 
 	// No partial batch: neither secret persisted.
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", firstID), tc.Equals, 0)
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", secondID), tc.Equals, 0)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = $1", firstID), tc.Equals, 0)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = $1", secondID), tc.Equals, 0)
 	// Both reservations are intact, including the first create's
 	// consumed one, restored by the rollback.
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", firstID), tc.Equals, 1)
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", secondID), tc.Equals, 1)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = $1", firstID), tc.Equals, 1)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = $1", secondID), tc.Equals, 1)
 }
 
 func (s *commitHookSuite) TestCreateSecretsDuplicateIDRollsBackBatch(c *tc.C) {
@@ -2552,8 +2552,8 @@ func (s *commitHookSuite) TestCreateSecretsDuplicateIDRollsBackBatch(c *tc.C) {
 
 	// The whole batch rolled back: no secret, and the reservation the
 	// first create consumed was restored.
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", secretID), tc.Equals, 0)
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", secretID), tc.Equals, 1)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = $1", secretID), tc.Equals, 0)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = $1", secretID), tc.Equals, 1)
 }
 
 func (s *commitHookSuite) TestCreateSecretsApplicationOwnedConsumesOnlyClaimedReservation(c *tc.C) {
@@ -2589,10 +2589,10 @@ func (s *commitHookSuite) TestCreateSecretsApplicationOwnedConsumesOnlyClaimedRe
 	c.Assert(s.state.CommitHookChanges(ctx, arg), tc.ErrorIsNil)
 
 	// The claimed reservation is consumed
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = ?", claimedID), tc.Equals, 1)
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", claimedID), tc.Equals, 0)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret WHERE id = $1", claimedID), tc.Equals, 1)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = $1", claimedID), tc.Equals, 0)
 	// Sibling's other reservation survives.
-	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = ?", siblingID), tc.Equals, 1)
+	c.Check(s.countRows(c, "SELECT count(*) FROM secret_reservation WHERE secret_id = $1", siblingID), tc.Equals, 1)
 }
 
 func (s *commitHookSuite) TestCreateSecretsWithRotatePolicy(c *tc.C) {
@@ -2870,13 +2870,13 @@ func (s *commitHookSuite) TestCreateSecretsRollsBackOnStorageFailure(c *tc.C) {
 INSERT INTO storage_instance
     (uuid, charm_name, storage_name, storage_kind_id, storage_id, life_id,
      storage_pool_uuid, requested_size_mib)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `, existingStorageUUID.String(), "app", "data",
 		int(domainstorage.StorageKindBlock), "data/0", 0,
 		poolUUID.String(), 1024)
 	s.query(c, `
 INSERT INTO storage_unit_owner (storage_instance_uuid, unit_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `, existingStorageUUID.String(), s.unitUUID)
 
 	arg := internal.CommitHookChangesArg{
@@ -2923,7 +2923,7 @@ func (s *commitHookSuite) TestCreateSecretsLabelConflictApplication(c *tc.C) {
 	ctx := c.Context()
 	existingID := "existing-app-label-conflict"
 	s.addSecretWithOwner(c, existingID, s.fakeApplicationUUID1, "application")
-	s.query(c, `UPDATE secret_application_owner SET label = ? WHERE secret_id = ?`,
+	s.query(c, `UPDATE secret_application_owner SET label = $1 WHERE secret_id = $2`,
 		"dup-app-label", existingID)
 
 	revUUID := tc.Must(c, uuid.NewUUID).String()
@@ -2957,7 +2957,7 @@ func (s *commitHookSuite) TestCreateSecretsLabelConflictUnit(c *tc.C) {
 	ctx := c.Context()
 	existingID := "existing-unit-label-conflict"
 	s.addSecretWithOwner(c, existingID, s.unitUUID, "unit")
-	s.query(c, `UPDATE secret_unit_owner SET label = ? WHERE secret_id = ?`,
+	s.query(c, `UPDATE secret_unit_owner SET label = $1 WHERE secret_id = $2`,
 		"dup-unit-label", existingID)
 
 	revUUID := tc.Must(c, uuid.NewUUID).String()
@@ -2998,7 +2998,7 @@ func (s *commitHookSuite) TestCreateSecretsLabelConflictCrossKind(c *tc.C) {
 	// Seed a unit-owned secret with label "cross-label".
 	existingID := "existing-cross-label"
 	s.addSecretWithOwner(c, existingID, crossUnitUUID, "unit")
-	s.query(c, `UPDATE secret_unit_owner SET label = ? WHERE secret_id = ?`,
+	s.query(c, `UPDATE secret_unit_owner SET label = $1 WHERE secret_id = $2`,
 		"cross-label", existingID)
 
 	// Attempt to create an application-owned secret with the same label
@@ -3033,7 +3033,7 @@ func (s *commitHookSuite) TestCreateSecretsLabelNoConflictDifferentOwner(c *tc.C
 	ctx := c.Context()
 	existingID := "existing-diff-owner-label"
 	s.addSecretWithOwner(c, existingID, s.fakeApplicationUUID1, "application")
-	s.query(c, `UPDATE secret_application_owner SET label = ? WHERE secret_id = ?`,
+	s.query(c, `UPDATE secret_application_owner SET label = $1 WHERE secret_id = $2`,
 		"shared-label", existingID)
 
 	revUUID := tc.Must(c, uuid.NewUUID).String()
@@ -3071,7 +3071,7 @@ func (s *commitHookSuite) TestUpdateSecretsLabelConflict(c *tc.C) {
 	secretB := "update-label-conflict-b"
 	s.addSecretWithOwner(c, secretA, s.unitUUID, "unit")
 	s.addSecretRevision(c, secretA, 1)
-	s.query(c, `UPDATE secret_unit_owner SET label = ? WHERE secret_id = ?`,
+	s.query(c, `UPDATE secret_unit_owner SET label = $1 WHERE secret_id = $2`,
 		"taken-label", secretA)
 
 	s.addSecretWithOwner(c, secretB, s.unitUUID, "unit")
@@ -3101,7 +3101,7 @@ func (s *commitHookSuite) TestUpdateSecretsLabelNoConflict(c *tc.C) {
 	secretB := "update-label-noconflict-b"
 	s.addSecretWithOwner(c, secretA, s.unitUUID, "unit")
 	s.addSecretRevision(c, secretA, 1)
-	s.query(c, `UPDATE secret_unit_owner SET label = ? WHERE secret_id = ?`,
+	s.query(c, `UPDATE secret_unit_owner SET label = $1 WHERE secret_id = $2`,
 		"existing-label", secretA)
 
 	s.addSecretWithOwner(c, secretB, s.unitUUID, "unit")
@@ -3133,13 +3133,13 @@ func (s *commitHookSuite) TestCommitHookDeletesSecretReservations(c *tc.C) {
 	ctx := c.Context()
 
 	// Arrange: seed two reservations for the unit.
-	s.query(c, `INSERT INTO secret_reservation (secret_id, unit_uuid, created_at) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO secret_reservation (secret_id, unit_uuid, created_at) VALUES ($1, $2, $3)`,
 		"secret-a", s.unitUUID, time.Now().UTC())
-	s.query(c, `INSERT INTO secret_reservation (secret_id, unit_uuid, created_at) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO secret_reservation (secret_id, unit_uuid, created_at) VALUES ($1, $2, $3)`,
 		"secret-b", s.unitUUID, time.Now().UTC())
 
 	c.Check(s.countRows(c,
-		"SELECT COUNT(*) FROM secret_reservation WHERE unit_uuid = ?", s.unitUUID), tc.Equals, 2)
+		"SELECT COUNT(*) FROM secret_reservation WHERE unit_uuid = $1", s.unitUUID), tc.Equals, 2)
 
 	arg := internal.CommitHookChangesArg{
 		UnitUUID: s.unitUUID,
@@ -3151,7 +3151,7 @@ func (s *commitHookSuite) TestCommitHookDeletesSecretReservations(c *tc.C) {
 
 	// Assert: all reservations for this unit are gone.
 	c.Check(s.countRows(c,
-		"SELECT COUNT(*) FROM secret_reservation WHERE unit_uuid = ?", s.unitUUID), tc.Equals, 0)
+		"SELECT COUNT(*) FROM secret_reservation WHERE unit_uuid = $1", s.unitUUID), tc.Equals, 0)
 }
 
 func (s *commitHookSuite) TestCommitHookDeletesLeakedSecretReservations(c *tc.C) {
@@ -3160,7 +3160,7 @@ func (s *commitHookSuite) TestCommitHookDeletesLeakedSecretReservations(c *tc.C)
 	// Arrange: simulate leaked reservations from a prior failed hook —
 	// they exist in the table but the current CommitHookChangesArg has
 	// no SecretCreates referencing them.
-	s.query(c, `INSERT INTO secret_reservation (secret_id, unit_uuid, created_at) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO secret_reservation (secret_id, unit_uuid, created_at) VALUES ($1, $2, $3)`,
 		"leaked-secret", s.unitUUID, time.Now().UTC())
 
 	arg := internal.CommitHookChangesArg{
@@ -3174,5 +3174,5 @@ func (s *commitHookSuite) TestCommitHookDeletesLeakedSecretReservations(c *tc.C)
 
 	// Assert: leaked reservations are still cleaned up.
 	c.Check(s.countRows(c,
-		"SELECT COUNT(*) FROM secret_reservation WHERE unit_uuid = ?", s.unitUUID), tc.Equals, 0)
+		"SELECT COUNT(*) FROM secret_reservation WHERE unit_uuid = $1", s.unitUUID), tc.Equals, 0)
 }

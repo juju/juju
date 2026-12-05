@@ -237,7 +237,7 @@ VALUES ($1, $2, $3, $4)`, relUUID.String(), lifeID, s.relationCount, globalScope
 SELECT ae.uuid
 FROM   application_endpoint ae
 JOIN   charm_relation cr ON cr.uuid = ae.charm_relation_uuid
-WHERE  ae.application_uuid = ? AND cr.name = ?`
+WHERE  ae.application_uuid = $1 AND cr.name = $2`
 
 		if err := tx.QueryRowContext(ctx, qEP, appUUID1.String(), "db").Scan(&ep1); err != nil {
 			return err
@@ -702,7 +702,7 @@ func (s *relationNetworkStateSuite) addRelationNetworkEgress(c *tc.C, relationUU
 	for _, cidr := range cidrs {
 		s.query(c, `
 INSERT INTO relation_network_egress (relation_uuid, cidr)
-VALUES (?, ?)
+VALUES ($1, $2)
 ON CONFLICT (relation_uuid, cidr) DO NOTHING
 `, relationUUID, cidr)
 	}

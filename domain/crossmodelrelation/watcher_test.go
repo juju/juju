@@ -241,12 +241,12 @@ VALUES ($1, $2, $3, $4, $5)
 		charmEndpointUUID := tc.Must(c, uuid.NewUUID).String()
 
 		// Insert charm_relation and application_endpoint records
-		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES (?, ?, ?, ?, ?)`
+		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES ($1, $2, $3, $4, $5)`
 		_, err = tx.ExecContext(ctx, insertCharmRelation, charmRelationUUID, charmUUID, "0", "0", "endpoint0")
 		if err != nil {
 			return err
 		}
-		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES (?, ?, ?, ?)`
+		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES ($1, $2, $3, $4)`
 		_, err = tx.ExecContext(ctx, insertEndpoint, charmEndpointUUID, applicationUUID, network.AlphaSpaceId, charmRelationUUID)
 		if err != nil {
 			return err
@@ -255,7 +255,7 @@ VALUES ($1, $2, $3, $4, $5)
 		if offerUUID == "" {
 			return nil
 		}
-		insertOfferEndpoint := `INSERT INTO offer_endpoint (offer_uuid, endpoint_uuid) VALUES (?, ?)`
+		insertOfferEndpoint := `INSERT INTO offer_endpoint (offer_uuid, endpoint_uuid) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, insertOfferEndpoint, offerUUID, charmEndpointUUID)
 		return err
 	})
@@ -810,7 +810,7 @@ func (s *watcherSuite) setupRemoteOffererLocalAndRelation(c *tc.C, db database.T
 SELECT ae.uuid
 FROM   application_endpoint ae
 JOIN   charm_relation cr ON cr.uuid = ae.charm_relation_uuid
-WHERE  ae.application_uuid = ? AND cr.name = ?`
+WHERE  ae.application_uuid = $1 AND cr.name = $2`
 		var remoteEP string
 		if err := tx.QueryRowContext(ctx, qEP, remoteAppUUID, "db").Scan(&remoteEP); err != nil {
 			return err

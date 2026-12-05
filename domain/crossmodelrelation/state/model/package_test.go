@@ -97,7 +97,7 @@ func (s *baseSuite) addApplication(c *tc.C, charmUUID corecharm.ID, appName stri
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 	s.query(c, `
 INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid)
-VALUES (?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5)
 `, appUUID, appName, 0 /* alive */, charmUUID.String(), network.AlphaSpaceId)
 	return appUUID
 }
@@ -109,7 +109,7 @@ func (s *baseSuite) addApplicationEndpoint(c *tc.C, applicationUUID coreapplicat
 	applicationEndpointUUID := internaluuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO application_endpoint (uuid, application_uuid, charm_relation_uuid,space_uuid)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 `, applicationEndpointUUID, applicationUUID, charmRelationUUID, network.AlphaSpaceId)
 	return applicationEndpointUUID
 }
@@ -125,7 +125,7 @@ func (s *baseSuite) addCharmWithReferenceName(c *tc.C, referenceName string) cor
 	charmUUID := corecharmtesting.GenCharmID(c)
 	s.query(c, `
 INSERT INTO charm (uuid, reference_name, revision)
-VALUES (?, ?, 42)
+VALUES ($1, $2, 42)
 `, charmUUID, referenceName)
 	return charmUUID
 }
@@ -138,7 +138,7 @@ func (s *baseSuite) addCMRCharm(c *tc.C) corecharm.ID {
 	// constraint on the reference_name, revision.
 	s.query(c, `
 INSERT INTO charm (uuid, reference_name, source_id, revision)
-VALUES (?, ?, 
+VALUES ($1, $2,
         (SELECT id FROM charm_source WHERE name = 'cmr'),
         42)
 `, charmUUID, charmUUID)
@@ -151,14 +151,14 @@ func (s *baseSuite) addCharmMetadataWithDescription(c *tc.C, charmUUID corecharm
 	// constraint on the reference_name, revision and source_id.
 	s.query(c, `
 INSERT INTO charm_metadata (charm_uuid, name, subordinate, description)
-VALUES (?, ?, false, ?)
+VALUES ($1, $2, false, $3)
 `, charmUUID, charmUUID, description)
 }
 
 func (s *baseSuite) addCharmMetadata(c *tc.C, charmUUID corecharm.ID, subordinate bool) {
 	s.query(c, `
 INSERT INTO charm_metadata (charm_uuid, name, subordinate)
-VALUES (?, ?, ?)
+VALUES ($1, $2, $3)
 `, charmUUID, charmUUID, subordinate)
 }
 
@@ -168,7 +168,7 @@ func (s *baseSuite) addCharmRelation(c *tc.C, charmUUID corecharm.ID, r charm.Re
 	charmRelationUUID := tc.Must(c, internaluuid.NewUUID).String()
 	s.query(c, `
 INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, interface, optional, capacity, scope_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `, charmRelationUUID, charmUUID, r.Name, s.encodeRoleID(r.Role), r.Interface, r.Optional, r.Limit, s.encodeScopeID(r.Scope))
 	return charmRelationUUID
 }
@@ -179,7 +179,7 @@ func (s *baseSuite) addRelation(c *tc.C) corerelation.UUID {
 	relationUUID := tc.Must(c, corerelation.NewUUID)
 	s.query(c, `
 INSERT INTO relation (uuid, life_id, relation_id, scope_id) 
-VALUES (?, 0, ?, 0)
+VALUES ($1, 0, $2, 0)
 `, relationUUID, s.relationCount)
 	s.relationCount++
 	return relationUUID
@@ -188,7 +188,7 @@ VALUES (?, 0, ?, 0)
 func (s *baseSuite) addRelationEndpoint(c *tc.C, relationUUID, endpointUUID string) {
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, internaluuid.MustNewUUID().String(), relationUUID, endpointUUID)
+VALUES ($1, $2, $3)`, internaluuid.MustNewUUID().String(), relationUUID, endpointUUID)
 }
 
 // addOffer inserts a new offer with offer_endpoints into the database. Returns
@@ -197,10 +197,10 @@ func (s *baseSuite) addOffer(c *tc.C, offerName string, endpointUUIDs []string) 
 	offerUUID := tc.Must(c, offer.NewUUID)
 
 	s.query(c, `
-INSERT INTO offer (uuid, name) VALUES (?, ?)`, offerUUID, offerName)
+INSERT INTO offer (uuid, name) VALUES ($1, $2)`, offerUUID, offerName)
 	for _, endpoint := range endpointUUIDs {
 		s.query(c, `
-INSERT INTO offer_endpoint (offer_uuid, endpoint_uuid) VALUES (?, ?)`, offerUUID, endpoint)
+INSERT INTO offer_endpoint (offer_uuid, endpoint_uuid) VALUES ($1, $2)`, offerUUID, endpoint)
 	}
 
 	return offerUUID
@@ -212,11 +212,11 @@ func (s *baseSuite) addOfferConnection(c *tc.C, offerUUID offer.UUID, statusID s
 	connUUID := tc.Must(c, internaluuid.NewUUID).String()
 	s.query(c, `
 INSERT INTO offer_connection (uuid, offer_uuid, remote_relation_uuid, username)
-VALUES (?, ?, ?, 'bob')`, connUUID, offerUUID, relUUID)
+VALUES ($1, $2, $3, 'bob')`, connUUID, offerUUID, relUUID)
 
 	s.query(c, `
 INSERT INTO relation_status (relation_uuid, relation_status_type_id, updated_at)
-VALUES (?, ?, 0)`, relUUID, statusID)
+VALUES ($1, $2, 0)`, relUUID, statusID)
 	return relUUID.String()
 }
 
@@ -324,12 +324,12 @@ VALUES ($1, $2, $3, $4, $5)
 		charmEndpointUUID := tc.Must(c, internaluuid.NewUUID).String()
 
 		// Insert charm_relation and application_endpoint records
-		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES (?, ?, ?, ?, ?)`
+		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES ($1, $2, $3, $4, $5)`
 		_, err = tx.ExecContext(ctx, insertCharmRelation, charmRelationUUID, charmUUID, "0", "0", "endpoint0")
 		if err != nil {
 			return err
 		}
-		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES (?, ?, ?, ?)`
+		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES ($1, $2, $3, $4)`
 		_, err = tx.ExecContext(ctx, insertEndpoint, charmEndpointUUID, applicationUUID, network.AlphaSpaceId, charmRelationUUID)
 		if err != nil {
 			return err
@@ -338,7 +338,7 @@ VALUES ($1, $2, $3, $4, $5)
 		if offerUUID == "" {
 			return nil
 		}
-		insertOfferEndpoint := `INSERT INTO offer_endpoint (offer_uuid, endpoint_uuid) VALUES (?, ?)`
+		insertOfferEndpoint := `INSERT INTO offer_endpoint (offer_uuid, endpoint_uuid) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, insertOfferEndpoint, offerUUID, charmEndpointUUID)
 		return err
 	})

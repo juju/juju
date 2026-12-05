@@ -1125,7 +1125,7 @@ func (s *addRelationSuite) addRemoteApplication(
 	// Note: architecture_id must be NULL for CMR charms per chk_charm_architecture constraint
 	s.query(c, `
 INSERT INTO charm (uuid, reference_name, architecture_id, source_id) 
-VALUES (?, ?, NULL, 2)
+VALUES ($1, $2, NULL, 2)
 `, charmUUID, charmUUID)
 	s.addCharmMetadata(c, charmUUID, false)
 	appUUID := s.baseRelationSuite.addApplication(c, charmUUID, applicationName)
@@ -1142,7 +1142,7 @@ func (s *addRelationSuite) addRemoteApplicationOfferer(
 INSERT INTO application_remote_offerer (
     uuid, life_id, application_uuid, offer_uuid, offer_url,
     offerer_model_uuid, macaroon
-) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 		uuid.MustNewUUID().String(), appLife, appUUID.String(),
 		uuid.MustNewUUID().String(), "controller:admin/model.offer",
 		uuid.MustNewUUID().String(), "macaroon")
@@ -1158,7 +1158,7 @@ func (s *addRelationSuite) addApplicationPlatform(
 ) {
 	s.query(c, `
 INSERT INTO application_platform (application_uuid, os_id, channel, architecture_id)
-VALUES (?, 0, ?, 0)`, appUUID, channel.String())
+VALUES ($1, 0, $2, 0)`, appUUID, channel.String())
 }
 
 // addSubordinateApplication creates and adds a new subordinate application
@@ -1207,17 +1207,17 @@ func (s *addRelationSuite) addApplicationEndpointFromRelation(c *tc.C,
 	// Add relation to charm
 	s.query(c, `
 INSERT INTO charm_relation (uuid, charm_uuid, name, interface, capacity, role_id,  scope_id)
-SELECT ?, ?, ?, ?, ?, crr.id, crs.id
+SELECT $1, $2, $3, $4, $5, crr.id, crs.id
 FROM charm_relation_scope crs
-JOIN charm_relation_role crr ON crr.name = ?
-WHERE crs.name = ?
+JOIN charm_relation_role crr ON crr.name = $6
+WHERE crs.name = $7
 `, charmRelationUUID.String(), charmUUID.String(), relation.Name,
 		relation.Interface, relation.Limit, relation.Role, relation.Scope)
 
 	// application endpoint
 	s.query(c, `
 INSERT INTO application_endpoint (uuid, application_uuid, charm_relation_uuid,space_uuid)
-VALUES (?,?,?,?)
+VALUES ($1,$2,$3,$4)
 `, relationEndpointUUID.String(), appUUID.String(), charmRelationUUID.String(), network.AlphaSpaceId)
 
 	return relationEndpointUUID
@@ -2858,7 +2858,7 @@ func (s *relationSuite) TestGetRelationUnitSettingsArchiveSuccess(c *tc.C) {
 
 	s.query(c, `
 INSERT INTO relation_unit_setting_archive (relation_uuid, unit_name, "key", value)
-VALUES (?, ?, 'a-key', 'a-value')`, relationUUID.String(), unitName)
+VALUES ($1, $2, 'a-key', 'a-value')`, relationUUID.String(), unitName)
 
 	settings, err := s.state.GetRelationUnitSettingsArchive(c.Context(), relationUUID.String(), unitName)
 	c.Assert(err, tc.ErrorIsNil)
@@ -5130,7 +5130,7 @@ func (s *relationSuite) TestGetRelationUUIDsByUnitUUIDEmpty(c *tc.C) {
 func (s *relationSuite) addRelationUnitSettingsHash(c *tc.C, relationUnitUUID corerelation.UnitUUID, hash string, revision int64) {
 	s.query(c, `
 INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256, revision)
-VALUES (?,?,?)
+VALUES ($1,$2,$3)
 `, relationUnitUUID, hash, revision)
 }
 
@@ -5139,7 +5139,7 @@ VALUES (?,?,?)
 func (s *relationSuite) addRelationApplicationSettingsHash(c *tc.C, relationEndpointUUID string, hash string, revision int64) {
 	s.query(c, `
 INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256, revision)
-VALUES (?,?,?)
+VALUES ($1,$2,$3)
 `, relationEndpointUUID, hash, revision)
 }
 

@@ -106,8 +106,8 @@ func (s *unitAddressSuite) TestGetUnitPublicAddressesCombinesPodAndService(c *tc
 	subnetUUID, _ := s.addsubnet(c, spaceUUID)
 	s.addKubernetesIPAddress(c, podNode, podDevice, subnetUUID, 1, 0)
 	s.addKubernetesIPAddress(c, svcNode, svcDevice, subnetUUID, 1, 1)
-	s.query(c, `UPDATE ip_address SET address_value = '1.1.1.1' WHERE net_node_uuid = ?`, podNode)
-	s.query(c, `UPDATE ip_address SET address_value = '8.8.8.8' WHERE net_node_uuid = ?`, svcNode)
+	s.query(c, `UPDATE ip_address SET address_value = '1.1.1.1' WHERE net_node_uuid = $1`, podNode)
+	s.query(c, `UPDATE ip_address SET address_value = '8.8.8.8' WHERE net_node_uuid = $1`, svcNode)
 	charmUUID := s.addCharm(c)
 	appUUID := s.addApplication(c, charmUUID, spaceUUID)
 	unitUUID := s.addUnit(c, appUUID, charmUUID, podNode)
@@ -121,7 +121,7 @@ func (s *unitAddressSuite) TestGetUnitPublicAddressesCombinesPodAndService(c *tc
 	// preferred public IPv4 family supplied by the pod.
 	s.query(c, `
 UPDATE ip_address SET address_value = '2001:db8::1', type_id = 1
-WHERE net_node_uuid = ?`, svcNode)
+WHERE net_node_uuid = $1`, svcNode)
 	addresses, err = s.state.GetUnitPublicAddresses(c.Context(), unitUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(addresses.Values(), tc.DeepEquals, []string{"1.1.1.1"})
@@ -165,7 +165,7 @@ func (s *unitAddressSuite) TestGetUnitPublicAddressesDefaultRouteOrdering(c *tc.
 		"10.1.0.123", corenetwork.ScopeCloudLocal)
 	secondaryUUID := s.addIPAddressWithSubnetAndScope(c, eth0UUID, nodeUUID,
 		eth0SubnetUUID, "10.1.0.124", corenetwork.ScopeCloudLocal)
-	s.query(c, `UPDATE ip_address SET is_secondary = true WHERE uuid = ?`, secondaryUUID)
+	s.query(c, `UPDATE ip_address SET is_secondary = true WHERE uuid = $1`, secondaryUUID)
 	s.addIPAddressWithSubnetAndScope(c, eth1UUID, nodeUUID, eth1SubnetUUID,
 		"10.0.0.123", corenetwork.ScopeCloudLocal)
 
@@ -220,7 +220,7 @@ func (s *unitAddressSuite) TestPublicAddressSelection(c *tc.C) {
 INSERT INTO ip_address (
     uuid, net_node_uuid, device_uuid, address_value, type_id, scope_id,
     origin_id, config_type_id
-) VALUES (?, ?, ?, '9.9.9.9', 0, 1, 1, 0)`,
+) VALUES ($1, $2, $3, '9.9.9.9', 0, 1, 1, 0)`,
 		uuid.MustNewUUID().String(), unrelatedNode, unrelatedDevice)
 
 	type candidate struct {
@@ -331,7 +331,7 @@ INSERT INTO ip_address (
 		},
 	} {
 		c.Logf("%s", test.name)
-		s.query(c, `DELETE FROM ip_address WHERE net_node_uuid = ?`, nodeUUID)
+		s.query(c, `DELETE FROM ip_address WHERE net_node_uuid = $1`, nodeUUID)
 		var allValues []string
 		for _, addr := range test.candidates {
 			deviceUUID := otherDevice
@@ -353,9 +353,9 @@ INSERT INTO ip_address (
     uuid, net_node_uuid, device_uuid, address_value, type_id, scope_id,
     origin_id, config_type_id, is_secondary
 )
-SELECT ?, ?, ?, ?, ?, scope.id, ?, 0, ?
+SELECT $1, $2, $3, $4, $5, scope.id, $6, 0, $7
 FROM ip_address_scope AS scope
-WHERE scope.name = ?`, uuid.MustNewUUID().String(), nodeUUID, deviceUUID,
+WHERE scope.name = $8`, uuid.MustNewUUID().String(), nodeUUID, deviceUUID,
 				addr.value, typeID, addr.provider, addr.secondary, scope)
 			allValues = append(allValues, addr.value)
 		}
@@ -464,7 +464,7 @@ func (s *unitAddressSuite) TestGetControllerAPIAddressesUsesK8sPodAddress(c *tc.
 		corenetwork.EthernetDevice,
 	)
 	// Kubernetes service devices are placeholders without a discovered type.
-	s.query(c, `UPDATE link_layer_device SET device_type_id = 0 WHERE uuid = ?`,
+	s.query(c, `UPDATE link_layer_device SET device_type_id = 0 WHERE uuid = $1`,
 		svcDeviceUUID)
 
 	spaceUUID := s.addSpace(c)
@@ -758,7 +758,7 @@ func (s *unitAddressSuite) TestGetUnitAddressesNotFound(c *tc.C) {
 func (s *unitAddressSuite) addIPAddress(c *tc.C, nodeUUID, deviceUUID, subnetUUID string, scopeID, originID int) string {
 	ipAddrUUID := uuid.MustNewUUID().String()
 	addr := "10.0.0.1"
-	s.query(c, `INSERT INTO ip_address (uuid, net_node_uuid, device_uuid, address_value, type_id, scope_id, origin_id, config_type_id, subnet_uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	s.query(c, `INSERT INTO ip_address (uuid, net_node_uuid, device_uuid, address_value, type_id, scope_id, origin_id, config_type_id, subnet_uuid) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 		ipAddrUUID, nodeUUID, deviceUUID, addr+"/24", 0, scopeID, originID, 1, subnetUUID)
 	return addr
 }
@@ -766,27 +766,27 @@ func (s *unitAddressSuite) addIPAddress(c *tc.C, nodeUUID, deviceUUID, subnetUUI
 func (s *unitAddressSuite) addKubernetesIPAddress(c *tc.C, nodeUUID, deviceUUID, subnetUUID string, scopeID, originID int) string {
 	ipAddrUUID := uuid.MustNewUUID().String()
 	addr := "10.0.0.1"
-	s.query(c, `INSERT INTO ip_address (uuid, net_node_uuid, device_uuid, address_value, type_id, scope_id, origin_id, config_type_id, subnet_uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	s.query(c, `INSERT INTO ip_address (uuid, net_node_uuid, device_uuid, address_value, type_id, scope_id, origin_id, config_type_id, subnet_uuid) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 		ipAddrUUID, nodeUUID, deviceUUID, addr, 0, scopeID, originID, 1, subnetUUID)
 	return addr
 }
 
 func (s *unitAddressSuite) addCharm(c *tc.C) string {
 	charmUUID := uuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO charm (uuid, reference_name, create_time) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO charm (uuid, reference_name, create_time) VALUES ($1, $2, $3)`,
 		charmUUID, charmUUID, time.Now())
 	return charmUUID
 }
 
 func (s *unitAddressSuite) addControllerApplication(c *tc.C, applicationUUID string) {
-	s.query(c, `INSERT INTO application_controller (application_uuid) VALUES ( ?)`,
+	s.query(c, `INSERT INTO application_controller (application_uuid) VALUES ( $1)`,
 		applicationUUID)
 }
 
 func (s *unitAddressSuite) addsubnet(c *tc.C, spaceUUID string) (string, string) {
 	subnetUUID := uuid.MustNewUUID().String()
 	cidr := "10.0.0.0/24"
-	s.query(c, `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ($1, $2, $3)`,
 		subnetUUID, cidr, spaceUUID)
 	return subnetUUID, cidr
 }

@@ -311,7 +311,7 @@ VALUES ('filesystem-uuid', 'filesystem-id', 0, 1)`
 
 		mfs := `
 INSERT INTO machine_filesystem(machine_uuid, filesystem_uuid)
-VALUES (?, 'filesystem-uuid')`
+VALUES ($1, 'filesystem-uuid')`
 		if _, err := tx.ExecContext(ctx, mfs, unitMachineUUID.String()); err != nil {
 			return err
 		}
@@ -835,7 +835,7 @@ func (s *unitSuite) TestDeleteIAASUnitConsumingSecret(c *tc.C) {
 
 	q := `
 INSERT INTO secret_unit_consumer(secret_id, source_model_uuid, unit_uuid, current_revision)
-VALUES (?, 'some-model', ?, 0)`
+VALUES ($1, 'some-model', $2, 0)`
 	_, err = s.DB().ExecContext(ctx, q, sID, unitUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1653,7 +1653,7 @@ INSERT INTO storage_instance (
     uuid, storage_id, storage_pool_uuid, storage_kind_id, requested_size_mib,
     charm_name, storage_name, life_id
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
 		if _, err := tx.ExecContext(
 			ctx, inst,
 			storageInstanceUUID, storageID, poolUUID, 1, 100,
@@ -1664,7 +1664,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
 
 		attach := `
 INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id)
-VALUES (?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4)`
 		if _, err := tx.ExecContext(
 			ctx, attach,
 			storageAttachmentUUID, storageInstanceUUID, unitUUID.String(), 0,
@@ -1675,7 +1675,7 @@ VALUES (?, ?, ?, ?)`
 		if unitOwned {
 			owned := `
 INSERT INTO storage_unit_owner (storage_instance_uuid, unit_uuid)
-VALUES (?, ?)`
+VALUES ($1, $2)`
 			if _, err := tx.ExecContext(
 				ctx, owned, storageInstanceUUID, unitUUID.String(),
 			); err != nil {

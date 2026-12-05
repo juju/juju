@@ -1406,7 +1406,7 @@ WHERE a.uuid=$1`, appID).Scan(&spaceName)
 func (s *applicationEndpointStateSuite) addUnitIPWithSpace(c *tc.C, unitUUID, spaceUUID, ip, subnetCIDR string) string {
 	netNodeUUID := uuid.MustNewUUID().String()
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertNetNode := `INSERT INTO net_node (uuid) VALUES (?)`
+		insertNetNode := `INSERT INTO net_node (uuid) VALUES ($1)`
 		_, err := tx.ExecContext(ctx, insertNetNode, netNodeUUID)
 		if err != nil {
 			return err
@@ -1423,22 +1423,22 @@ func (s *applicationEndpointStateSuite) addUnitAnotherIPWithSpace(c *tc.C, unitU
 	lldUUID := uuid.MustNewUUID().String()
 	subnetUUID := uuid.MustNewUUID().String()
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		updateUnit := `UPDATE unit SET net_node_uuid = ? WHERE uuid = ?`
+		updateUnit := `UPDATE unit SET net_node_uuid = $1 WHERE uuid = $2`
 		_, err := tx.ExecContext(ctx, updateUnit, netNodeUUID, unitUUID)
 		if err != nil {
 			return errors.Errorf("failed to update unit net_node_uuid: %v", err)
 		}
-		insertLLD := `INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id) VALUES (?, ?, ?, ?, ?, ?, ?)`
+		insertLLD := `INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`
 		_, err = tx.ExecContext(ctx, insertLLD, lldUUID, netNodeUUID, lldUUID, 1500, "00:11:22:33:44:55", 0, 0)
 		if err != nil {
 			return errors.Errorf("failed to insert link_layer_device: %v", err)
 		}
-		insertSubnet := `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES (?, ?, ?)`
+		insertSubnet := `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ($1, $2, $3)`
 		_, err = tx.ExecContext(ctx, insertSubnet, subnetUUID, subnetCIDR, spaceUUID)
 		if err != nil {
 			return errors.Errorf("failed to insert subnet: %v", err)
 		}
-		insertIPAddress := `INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id, subnet_uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		insertIPAddress := `INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id, subnet_uuid) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
 		_, err = tx.ExecContext(ctx, insertIPAddress, ipAddrUUID, lldUUID, ip, netNodeUUID, 0, 0, 0, 0, subnetUUID)
 		if err != nil {
 			return errors.Errorf("failed to insert ip_address: %v", err)

@@ -722,7 +722,7 @@ func (s *unitStateSuite) assertUnitStatus(c *tc.C, statusType, unitUUID coreunit
 		gotSince    *time.Time
 		gotData     []byte
 	)
-	queryInfo := fmt.Sprintf(`SELECT status_id, message, data, updated_at FROM %s_status WHERE unit_uuid = ?`, statusType)
+	queryInfo := fmt.Sprintf(`SELECT status_id, message, data, updated_at FROM %s_status WHERE unit_uuid = $1`, statusType)
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx, queryInfo, unitUUID).
 			Scan(&gotStatusID, &gotMessage, &gotData, &gotSince); err != nil {
@@ -2244,22 +2244,22 @@ func (s *unitStateSuite) TestGetUnitNetNodesK8s(c *tc.C) {
 	serviceNetNodeUUID := "service-node-uuid"
 
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertNetNode0 := `INSERT INTO net_node (uuid) VALUES (?)`
+		insertNetNode0 := `INSERT INTO net_node (uuid) VALUES ($1)`
 		_, err := tx.ExecContext(ctx, insertNetNode0, unitNetNodeUUID)
 		if err != nil {
 			return err
 		}
-		insertNetNode1 := `INSERT INTO net_node (uuid) VALUES (?)`
+		insertNetNode1 := `INSERT INTO net_node (uuid) VALUES ($1)`
 		_, err = tx.ExecContext(ctx, insertNetNode1, serviceNetNodeUUID)
 		if err != nil {
 			return err
 		}
-		updateUnit := `UPDATE unit SET net_node_uuid = ? WHERE name = ?`
+		updateUnit := `UPDATE unit SET net_node_uuid = $1 WHERE name = $2`
 		_, err = tx.ExecContext(ctx, updateUnit, unitNetNodeUUID, "foo/0")
 		if err != nil {
 			return err
 		}
-		insertSvc := `INSERT INTO k8s_service (uuid, net_node_uuid, application_uuid, provider_id) VALUES (?, ?, ?, ?)`
+		insertSvc := `INSERT INTO k8s_service (uuid, net_node_uuid, application_uuid, provider_id) VALUES ($1, $2, $3, $4)`
 		_, err = tx.ExecContext(ctx, insertSvc, "svc-uuid", serviceNetNodeUUID, appUUID.String(), "provider-id")
 		if err != nil {
 			return err
@@ -2277,12 +2277,12 @@ func (s *unitStateSuite) TestGetUnitNetNodesMachine(c *tc.C) {
 	unitName, _ := s.createNamedIAASUnit(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertNetNode0 := `INSERT INTO net_node (uuid) VALUES (?)`
+		insertNetNode0 := `INSERT INTO net_node (uuid) VALUES ($1)`
 		_, err := tx.ExecContext(ctx, insertNetNode0, "machine-net-node-uuid")
 		if err != nil {
 			return err
 		}
-		updateUnit := `UPDATE unit SET net_node_uuid = ? WHERE name = ?`
+		updateUnit := `UPDATE unit SET net_node_uuid = $1 WHERE name = $2`
 		_, err = tx.ExecContext(ctx, updateUnit, "machine-net-node-uuid", "foo/0")
 		if err != nil {
 			return err
@@ -2804,7 +2804,7 @@ func (s *unitStateSuite) TestGetIAASUnitContextWithPrivateAddress(c *tc.C) {
 		}
 		insertLLD := `
 INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id)
-VALUES (?, ?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6, $7)`
 		_, err = tx.ExecContext(ctx, insertLLD, "lld-uuid", netNodeUUID, "eth0", 1500, "00:11:22:33:44:55", 0, 0)
 		if err != nil {
 			return err
@@ -2812,7 +2812,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`
 		// type_id=0 (ipv4), scope_id=2 (local-cloud), origin_id=0 (machine), config_type_id=1 (dhcp)
 		insertIPAddress := `
 INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
 		_, err = tx.ExecContext(ctx, insertIPAddress, "ip-uuid", "lld-uuid", "10.0.0.1/24", netNodeUUID, 0, 2, 0, 1)
 		return err
 	})
@@ -2844,7 +2844,7 @@ func (s *unitStateSuite) TestGetIAASUnitContextWithPrivateAddressOrderingAndFilt
 
 		insertLLD := `
 INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id)
-VALUES (?, ?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6, $7)`
 		_, err = tx.ExecContext(ctx, insertLLD, "lld-eth0", netNodeUUID, "eth0", 1500, "00:11:22:33:44:55", 2, 0)
 		if err != nil {
 			return err
@@ -2856,7 +2856,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`
 
 		insertIPAddress := `
 INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
 		_, err = tx.ExecContext(ctx, insertIPAddress, "ip-loopback-config", "lld-eth0", "10.0.0.1/24", netNodeUUID, 0, 2, 0, 6)
 		if err != nil {
 			return err
@@ -2900,7 +2900,7 @@ func (s *unitStateSuite) TestGetIAASUnitContextPrivateAddressPrefersIPv4OverIPv6
 
 		insertLLD := `
 INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id)
-VALUES (?, ?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6, $7)`
 		_, err = tx.ExecContext(ctx, insertLLD, "lld-ip-order", netNodeUUID, "eth0", 1500, "00:11:22:33:44:aa", 2, 0)
 		if err != nil {
 			return err
@@ -2908,7 +2908,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`
 
 		insertIPAddress := `
 INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
 		_, err = tx.ExecContext(ctx, insertIPAddress, "ip-order-ipv6", "lld-ip-order", "2001:db8::10/64", netNodeUUID, 1, 2, 0, 5)
 		if err != nil {
 			return err
@@ -2944,7 +2944,7 @@ func (s *unitStateSuite) TestGetIAASUnitContextPrivateAddressPrefersIPv4OverIPv6
 
 		insertLLD := `
 INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id)
-VALUES (?, ?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6, $7)`
 		_, err = tx.ExecContext(ctx, insertLLD, "lld-bucket-order", netNodeUUID, "eth0", 1500, "00:11:22:33:44:bb", 2, 0)
 		if err != nil {
 			return err
@@ -2952,7 +2952,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`
 
 		insertIPAddress := `
 INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
 		// No local-cloud addresses in this setup.
 		_, err = tx.ExecContext(ctx, insertIPAddress, "ip-bucket-public-ipv6", "lld-bucket-order", "2001:db8::20/64", netNodeUUID, 1, 1, 0, 5)
 		if err != nil {
@@ -2989,7 +2989,7 @@ func (s *unitStateSuite) TestGetIAASUnitContextPrivateAddressFiltersCanExcludeIP
 
 		insertLLD := `
 INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id)
-VALUES (?, ?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6, $7)`
 		_, err = tx.ExecContext(ctx, insertLLD, "lld-filter-ipv6", netNodeUUID, "eth0", 1500, "00:11:22:33:44:cc", 2, 0)
 		if err != nil {
 			return err
@@ -2997,7 +2997,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`
 
 		insertIPAddress := `
 INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
 		// This local-cloud IPv6 address is excluded because config_type is loopback.
 		_, err = tx.ExecContext(ctx, insertIPAddress, "ip-filter-ipv6-loopback", "lld-filter-ipv6", "2001:db8::30/64", netNodeUUID, 1, 2, 0, 6)
 		if err != nil {
@@ -3034,7 +3034,7 @@ func (s *unitStateSuite) TestGetIAASUnitContextPrivateAddressPrefersProviderOrig
 
 		insertLLD := `
 INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id)
-VALUES (?, ?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6, $7)`
 		_, err = tx.ExecContext(ctx, insertLLD, "lld-origin", netNodeUUID, "eth0", 1500, "00:11:22:33:44:dd", 2, 0)
 		if err != nil {
 			return err
@@ -3042,7 +3042,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`
 
 		insertIPAddress := `
 INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
 		// Same scope and type, provider origin should rank above machine origin.
 		_, err = tx.ExecContext(ctx, insertIPAddress, "ip-origin-machine", "lld-origin", "10.40.40.10/24", netNodeUUID, 0, 2, 0, 5)
 		if err != nil {
@@ -3079,7 +3079,7 @@ func (s *unitStateSuite) TestGetIAASUnitContextPrivateAddressPrefersEthernetOver
 
 		insertLLD := `
 INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id)
-VALUES (?, ?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6, $7)`
 		_, err = tx.ExecContext(ctx, insertLLD, "lld-eth-choice", netNodeUUID, "eth0", 1500, "00:11:22:33:44:ee", 2, 0)
 		if err != nil {
 			return err
@@ -3091,7 +3091,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`
 
 		insertIPAddress := `
 INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
 		// Same scope, type, and origin; ethernet device type should rank ahead of veth.
 		_, err = tx.ExecContext(ctx, insertIPAddress, "ip-choice-veth", "lld-veth-choice", "10.50.50.2/24", netNodeUUID, 0, 2, 0, 5)
 		if err != nil {
@@ -3128,7 +3128,7 @@ func (s *unitStateSuite) TestGetIAASUnitContextPrivateAddressExcludesLocalMachin
 
 		insertLLD := `
 INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id)
-VALUES (?, ?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6, $7)`
 		_, err = tx.ExecContext(ctx, insertLLD, "lld-excluded-scopes", netNodeUUID, "eth0", 1500, "00:11:22:33:44:11", 2, 0)
 		if err != nil {
 			return err
@@ -3136,7 +3136,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`
 
 		insertIPAddress := `
 INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
 		_, err = tx.ExecContext(ctx, insertIPAddress, "ip-local-machine", "lld-excluded-scopes", "127.0.0.1/8", netNodeUUID, 0, 3, 0, 6)
 		if err != nil {
 			return err

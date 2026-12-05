@@ -1185,17 +1185,17 @@ func (s *stateSuite) TestDeleteSubnet(c *tc.C) {
 func (s *stateSuite) TestCannotAddEmptyProviderSubnet(c *tc.C) {
 	// Act
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertSpace := `INSERT INTO space (uuid, name) VALUES (?, ?)`
+		insertSpace := `INSERT INTO space (uuid, name) VALUES ($1, $2)`
 		_, err := tx.ExecContext(ctx, insertSpace, "space0-uuid", "testing")
 		if err != nil {
 			return err
 		}
-		insertSubnet := `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES (?, ?, ?)`
+		insertSubnet := `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ($1, $2, $3)`
 		_, err = tx.ExecContext(ctx, insertSubnet, "subnet-uuid", "10.0.0.0/24", "space0-uuid")
 		if err != nil {
 			return err
 		}
-		insertSubnetProvider := `INSERT INTO provider_subnet (provider_id, subnet_uuid) VALUES (?, ?)`
+		insertSubnetProvider := `INSERT INTO provider_subnet (provider_id, subnet_uuid) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, insertSubnetProvider, "", "subnet-uuid")
 		return err
 	})

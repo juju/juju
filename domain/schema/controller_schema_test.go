@@ -434,41 +434,41 @@ func (s *controllerSchemaSuite) TestControllerTriggersForImmutableTables(c *tc.C
 	backendUUID3 := utils.MustNewUUID().String()
 	backendUUID4 := utils.MustNewUUID().String()
 	s.assertExecSQL(c,
-		"INSERT INTO secret_backend (uuid, name, backend_type_id, origin_id) VALUES (?, 'controller-sb', 0, 0);",
+		"INSERT INTO secret_backend (uuid, name, backend_type_id, origin_id) VALUES ($1, 'controller-sb', 0, 0);",
 		backendUUID1)
 	s.assertExecSQL(c,
-		"INSERT INTO secret_backend (uuid, name, backend_type_id, origin_id) VALUES (?, 'kubernetes-sb', 1, 0);",
+		"INSERT INTO secret_backend (uuid, name, backend_type_id, origin_id) VALUES ($1, 'kubernetes-sb', 1, 0);",
 		backendUUID2)
 	s.assertExecSQL(c,
-		"INSERT INTO secret_backend (uuid, name, backend_type_id, origin_id) VALUES (?, 'user-k8s-sb', 1, 1);",
+		"INSERT INTO secret_backend (uuid, name, backend_type_id, origin_id) VALUES ($1, 'user-k8s-sb', 1, 1);",
 		backendUUID3)
 	s.assertExecSQL(c,
-		"INSERT INTO secret_backend (uuid, name, backend_type_id, origin_id) VALUES (?, 'user-controller-sb', 0, 1);",
+		"INSERT INTO secret_backend (uuid, name, backend_type_id, origin_id) VALUES ($1, 'user-controller-sb', 0, 1);",
 		backendUUID4)
 	s.assertExecSQLError(c,
-		"UPDATE secret_backend SET name = 'new-name' WHERE uuid = ?",
+		"UPDATE secret_backend SET name = 'new-name' WHERE uuid = $1",
 		"built-in secret backends are immutable", backendUUID1)
 	s.assertExecSQLError(c,
-		"UPDATE secret_backend SET name = 'new-name' WHERE uuid = ?",
+		"UPDATE secret_backend SET name = 'new-name' WHERE uuid = $1",
 		"built-in secret backends are immutable", backendUUID2)
 	s.assertExecSQL(c,
-		"UPDATE secret_backend SET name = 'new-name' WHERE uuid = ?",
+		"UPDATE secret_backend SET name = 'new-name' WHERE uuid = $1",
 		backendUUID3)
 	s.assertExecSQL(c,
-		"UPDATE secret_backend SET name = 'another-name' WHERE uuid = ?",
+		"UPDATE secret_backend SET name = 'another-name' WHERE uuid = $1",
 		backendUUID4)
 
 	s.assertExecSQLError(c,
-		"DELETE FROM secret_backend WHERE uuid = ?;",
+		"DELETE FROM secret_backend WHERE uuid = $1;",
 		"built-in secret backends are immutable", backendUUID1)
 	s.assertExecSQLError(c,
-		"DELETE FROM secret_backend WHERE uuid = ?;",
+		"DELETE FROM secret_backend WHERE uuid = $1;",
 		"built-in secret backends are immutable", backendUUID2)
 	s.assertExecSQL(c,
-		"DELETE FROM secret_backend WHERE uuid = ?;",
+		"DELETE FROM secret_backend WHERE uuid = $1;",
 		backendUUID3)
 	s.assertExecSQL(c,
-		"DELETE FROM secret_backend WHERE uuid = ?;",
+		"DELETE FROM secret_backend WHERE uuid = $1;",
 		backendUUID4)
 }
 
@@ -482,12 +482,12 @@ func (s *controllerSchemaSuite) TestVModelStateMigratingForImportPhases(c *tc.C)
 
 	cloudUUID := utils.MustNewUUID().String()
 	s.assertExecSQL(c,
-		"INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify) VALUES (?, 'test-cloud', 1, '', FALSE);",
+		"INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify) VALUES ($1, 'test-cloud', 1, '', FALSE);",
 		cloudUUID)
 
 	modelUUID := utils.MustNewUUID().String()
 	s.assertExecSQL(c,
-		"INSERT INTO model (uuid, activated, cloud_uuid, model_type_id, life_id, name, qualifier) VALUES (?, TRUE, ?, 0, 0, 'test-model', 'prod');",
+		"INSERT INTO model (uuid, activated, cloud_uuid, model_type_id, life_id, name, qualifier) VALUES ($1, TRUE, $2, 0, 0, 'test-model', 'prod');",
 		modelUUID, cloudUUID)
 
 	migrating := func() int {
@@ -505,16 +505,16 @@ func (s *controllerSchemaSuite) TestVModelStateMigratingForImportPhases(c *tc.C)
 	for _, phaseTypeID := range []int{0, 1, 2} {
 		importUUID := utils.MustNewUUID().String()
 		s.assertExecSQL(c,
-			"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, phase_type_id, updated_at) VALUES (?, ?, 'source-migration-uuid', ?, '2026-01-02T03:04:05Z');",
+			"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, phase_type_id, updated_at) VALUES ($1, $2, 'source-migration-uuid', $3, '2026-01-02T03:04:05Z');",
 			importUUID, modelUUID, phaseTypeID)
 		c.Check(migrating(), tc.Equals, 1, tc.Commentf("expected migrating for phase_type_id %d", phaseTypeID))
 
-		s.assertExecSQL(c, "DELETE FROM model_migration_import WHERE uuid = ?;", importUUID)
+		s.assertExecSQL(c, "DELETE FROM model_migration_import WHERE uuid = $1;", importUUID)
 		c.Check(migrating(), tc.Equals, 0, tc.Commentf("expected not migrating after deleting phase_type_id %d claim", phaseTypeID))
 	}
 
 	// A phase_type_id with no lookup row is rejected by the FK.
 	s.assertExecSQLError(c,
-		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, phase_type_id, updated_at) VALUES (?, ?, 'source-migration-uuid', 99, '2026-01-02T03:04:05Z');",
+		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, phase_type_id, updated_at) VALUES ($1, $2, 'source-migration-uuid', 99, '2026-01-02T03:04:05Z');",
 		"(?s).*FOREIGN KEY constraint failed.*", utils.MustNewUUID().String(), modelUUID)
 }

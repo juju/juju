@@ -266,30 +266,30 @@ func (s *watcherSuite) addUnit(c *tc.C, unitName string) internaluuid.UUID {
 	// Insert net_node first
 	s.runQuery(c, `
 INSERT INTO net_node (uuid)
-VALUES (?)`, netNodeUUID)
+VALUES ($1)`, netNodeUUID)
 
 	// Insert space first (use unique name to avoid conflicts)
 	spaceName := "test-space-" + spaceUUID[:8]
 	s.runQuery(c, `
 INSERT INTO space (uuid, name)
-VALUES (?, ?)`, spaceUUID, spaceName)
+VALUES ($1, $2)`, spaceUUID, spaceName)
 
 	// Insert charm (use unique name to avoid conflicts)
 	charmName := "test-charm-" + charmUUID[:8]
 	s.runQuery(c, `
 INSERT INTO charm (uuid, source_id, reference_name, revision, available)
-VALUES (?, 1, ?, 1, true)`, charmUUID, charmName)
+VALUES ($1, 1, $2, 1, true)`, charmUUID, charmName)
 
 	// Insert application with extracted name from unit name
 	s.runQuery(c, `
 INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid)
-VALUES (?, ?, ?, ?, ?)`, appUUID, appName, "0", charmUUID, spaceUUID)
+VALUES ($1, $2, $3, $4, $5)`, appUUID, appName, "0", charmUUID, spaceUUID)
 
 	unitUUID := internaluuid.MustNewUUID()
 	// Insert unit
 	s.runQuery(c, `
 INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid)
-VALUES (?, ?, ?, ?, ?, ?)`, unitUUID.String(), unitName, "0", appUUID, netNodeUUID, charmUUID)
+VALUES ($1, $2, $3, $4, $5, $6)`, unitUUID.String(), unitName, "0", appUUID, netNodeUUID, charmUUID)
 	return unitUUID
 }
 
@@ -300,13 +300,13 @@ func (s *watcherSuite) addMachine(c *tc.C, machineName string) internaluuid.UUID
 	// Insert net_node first
 	s.runQuery(c, `
 INSERT INTO net_node (uuid)
-VALUES (?)`, netNodeUUID)
+VALUES ($1)`, netNodeUUID)
 
 	machineUUID := internaluuid.MustNewUUID()
 	// Insert machine
 	s.runQuery(c, `
 INSERT INTO machine (uuid, name, life_id, net_node_uuid)
-VALUES (?, ?, ?, ?)`, machineUUID.String(), machineName, "0", netNodeUUID)
+VALUES ($1, $2, $3, $4)`, machineUUID.String(), machineName, "0", netNodeUUID)
 
 	return machineUUID
 }
@@ -316,7 +316,7 @@ func (s *watcherSuite) addOperation(c *tc.C) internaluuid.UUID {
 	uuid := internaluuid.MustNewUUID()
 	s.runQuery(c, `
 INSERT INTO operation (uuid, operation_id, summary, enqueued_at, parallel, execution_group)
-VALUES (?, 1, 'test-operation', datetime('now'), false, 'test-group')`, uuid.String())
+VALUES ($1, 1, 'test-operation', datetime('now'), false, 'test-group')`, uuid.String())
 	return uuid
 }
 
@@ -325,10 +325,10 @@ func (s *watcherSuite) addOperationTaskWithID(c *tc.C, operationUUID internaluui
 	uuid := internaluuid.MustNewUUID()
 	s.runQuery(c, `
 INSERT INTO operation_task (uuid, operation_uuid, task_id, enqueued_at)
-VALUES (?, ?, ?, datetime('now'))`, uuid.String(), operationUUID.String(), taskID)
+VALUES ($1, $2, $3, datetime('now'))`, uuid.String(), operationUUID.String(), taskID)
 	s.runQuery(c, `
 INSERT INTO operation_task_status (task_uuid, status_id)
-SELECT ?, id FROM operation_task_status_value WHERE status = ?`, uuid.String(), string(status))
+SELECT $1, id FROM operation_task_status_value WHERE status = $2`, uuid.String(), string(status))
 	return uuid
 }
 
@@ -336,23 +336,23 @@ SELECT ?, id FROM operation_task_status_value WHERE status = ?`, uuid.String(), 
 func (s *watcherSuite) addOperationUnitTask(c *tc.C, taskUUID, unitUUID internaluuid.UUID) {
 	s.runQuery(c, `
 INSERT INTO operation_unit_task (task_uuid, unit_uuid)
-VALUES (?, ?)`, taskUUID.String(), unitUUID.String())
+VALUES ($1, $2)`, taskUUID.String(), unitUUID.String())
 }
 
 // addOperationMachineTask links an operation task to a machine, copying the pattern from state tests.
 func (s *watcherSuite) addOperationMachineTask(c *tc.C, taskUUID, machineUUID internaluuid.UUID) {
 	s.runQuery(c, `
 INSERT INTO operation_machine_task (task_uuid, machine_uuid)
-VALUES (?, ?)`, taskUUID.String(), machineUUID.String())
+VALUES ($1, $2)`, taskUUID.String(), machineUUID.String())
 }
 
 // setTaskStatus updates the status of an existing task.
 func (s *watcherSuite) setTaskStatus(c *tc.C, taskUUID internaluuid.UUID, status corestatus.Status) {
 	s.runQuery(c, `
 UPDATE operation_task_status
-SET status_id = (SELECT id FROM operation_task_status_value WHERE status = ?),
+SET status_id = (SELECT id FROM operation_task_status_value WHERE status = $1),
     updated_at = datetime('now')
-WHERE task_uuid = ?
+WHERE task_uuid = $2
 `, string(status), taskUUID.String())
 }
 

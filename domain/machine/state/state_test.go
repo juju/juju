@@ -1017,7 +1017,7 @@ func (s *stateSuite) TestCheckMachineReprovisioningEligibilityReprovisionAlready
 	_, machineName := s.addMachine(c)
 	s.runQuery(c, `
 INSERT INTO machine_reprovision (machine_name, requested_at)
-VALUES (?, ?)`, machineName, time.Now())
+VALUES ($1, $2)`, machineName, time.Now())
 
 	err := s.state.CheckMachineReprovisioningEligibility(c.Context(), machineName)
 	c.Assert(err, tc.ErrorIs, machineerrors.MachineReprovisionAlreadyExists)
@@ -1031,7 +1031,7 @@ func (s *stateSuite) TestCheckMachineReprovisioningEligibilityNotFound(c *tc.C) 
 func (s *stateSuite) TestCheckMachineReprovisioningEligibilityNotAlive(c *tc.C) {
 	_, machineName := s.addMachine(c)
 
-	s.runQuery(c, "UPDATE machine SET life_id = ? WHERE name = ?", life.Dying, machineName)
+	s.runQuery(c, "UPDATE machine SET life_id = $1 WHERE name = $2", life.Dying, machineName)
 
 	err := s.state.CheckMachineReprovisioningEligibility(c.Context(), machineName)
 	c.Assert(err, tc.ErrorIs, machineerrors.MachineNotAlive)
@@ -1058,7 +1058,7 @@ func (s *stateSuite) TestCheckMachineReprovisioningEligibilityIsContainer(c *tc.
 func (s *stateSuite) TestCheckMachineReprovisioningEligibilityIsManual(c *tc.C) {
 	machineUUID, machineName := s.addMachine(c)
 
-	s.runQuery(c, "INSERT INTO machine_manual (machine_uuid) VALUES (?)", machineUUID)
+	s.runQuery(c, "INSERT INTO machine_manual (machine_uuid) VALUES ($1)", machineUUID)
 
 	err := s.state.CheckMachineReprovisioningEligibility(c.Context(), machineName)
 	c.Assert(err, tc.ErrorIs, machineerrors.MachineIsManual)
@@ -1127,7 +1127,7 @@ func (s *stateSuite) TestCheckMachineReprovisioningEligibilityHasModelScopedVolu
 
 func (s *stateSuite) TestIsMachineAgentPresent(c *tc.C) {
 	machineUUID, machineName := s.addMachine(c)
-	s.runQuery(c, "INSERT INTO machine_agent_presence (machine_uuid) VALUES (?)", machineUUID)
+	s.runQuery(c, "INSERT INTO machine_agent_presence (machine_uuid) VALUES ($1)", machineUUID)
 
 	present, err := s.state.IsMachineAgentPresent(c.Context(), machineName)
 	c.Assert(err, tc.ErrorIsNil)

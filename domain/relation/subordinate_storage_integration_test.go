@@ -77,7 +77,7 @@ func (s *subordinateStorageIntegrationSuite) TestEnterScopeSubordinateStoragePro
 	// machine to have hardware characteristics.
 	s.query(c, `
 INSERT INTO machine_cloud_instance (machine_uuid, life_id, instance_id, arch)
-VALUES (?, 0, 'instance-0', 'amd64')
+VALUES ($1, 0, 'instance-0', 'amd64')
 `, principalMachineUUID)
 
 	// Arrange: subordinate application with a filesystem storage directive
@@ -189,7 +189,7 @@ func (s *subordinateStorageIntegrationSuite) addCharm(c *tc.C) corecharm.ID {
 	// constraint on the reference_name, revision and source_id.
 	s.query(c, `
 INSERT INTO charm (uuid, reference_name, architecture_id)
-VALUES (?, ?, 0)
+VALUES ($1, $2, 0)
 `, charmUUID, charmUUID)
 	return charmUUID
 }
@@ -199,7 +199,7 @@ VALUES (?, ?, 0)
 func (s *subordinateStorageIntegrationSuite) addCharmMetadata(c *tc.C, charmUUID corecharm.ID, subordinate bool) {
 	s.query(c, `
 INSERT INTO charm_metadata (charm_uuid, name, subordinate)
-VALUES (?, ?, ?)
+VALUES ($1, $2, $3)
 `, charmUUID, charmUUID, subordinate)
 }
 
@@ -209,7 +209,7 @@ func (s *subordinateStorageIntegrationSuite) addApplication(c *tc.C, charmUUID c
 	appUUID := tc.Must(c, coreapplication.NewUUID)
 	s.query(c, `
 INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid)
-VALUES (?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5)
 `, appUUID, appName, 0 /* alive */, charmUUID.String(), corenetwork.AlphaSpaceId)
 	return appUUID
 }
@@ -223,13 +223,13 @@ func (s *subordinateStorageIntegrationSuite) addUnit(
 	netNodeUUID := uuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO net_node (uuid)
-VALUES (?)
+VALUES ($1)
 ON CONFLICT DO NOTHING
 `, netNodeUUID)
 
 	s.query(c, `
 INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid)
-VALUES (?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6)
 `, unitUUID, unitName, 0 /* alive */, appUUID, charmUUID, netNodeUUID)
 	return unitUUID
 }
@@ -240,9 +240,9 @@ func (s *subordinateStorageIntegrationSuite) addMachineToUnit(c *tc.C, unitUUID 
 	machineUUID := tc.Must(c, coremachine.NewUUID).String()
 	s.query(c, `
 INSERT INTO machine (uuid, name, life_id, net_node_uuid)
-SELECT ?, '0', 0, net_node_uuid
+SELECT $1, '0', 0, net_node_uuid
 FROM unit
-WHERE uuid = ?
+WHERE uuid = $2
 `, machineUUID, unitUUID)
 	return machineUUID
 }
@@ -253,7 +253,7 @@ func (s *subordinateStorageIntegrationSuite) addStoragePool(c *tc.C) domainstora
 	poolUUID := tc.Must(c, domainstorage.NewStoragePoolUUID)
 	s.query(c, `
 INSERT INTO storage_pool (uuid, name, type)
-VALUES (?, 'test-pool', 'machinescoped')
+VALUES ($1, 'test-pool', 'machinescoped')
 `, poolUUID)
 	return poolUUID
 }
@@ -263,7 +263,7 @@ VALUES (?, 'test-pool', 'machinescoped')
 func (s *subordinateStorageIntegrationSuite) addCharmStorage(c *tc.C, charmUUID corecharm.ID) {
 	s.query(c, `
 INSERT INTO charm_storage (charm_uuid, name, description, storage_kind_id, shared, read_only, count_min, count_max, minimum_size_mib, location)
-VALUES (?, 'data', 'data', 1, false, false, 1, 1, 1024, '/')
+VALUES ($1, 'data', 'data', 1, false, false, 1, 1, 1024, '/')
 `, charmUUID)
 }
 
@@ -274,7 +274,7 @@ func (s *subordinateStorageIntegrationSuite) addApplicationStorageDirective(
 ) {
 	s.query(c, `
 INSERT INTO application_storage_directive (application_uuid, charm_uuid, storage_name, storage_pool_uuid, size_mib, count)
-VALUES (?, ?, 'data', ?, 1024, 1)
+VALUES ($1, $2, 'data', $3, 1024, 1)
 `, appUUID, charmUUID, poolUUID)
 }
 
@@ -315,7 +315,7 @@ func (s *subordinateStorageIntegrationSuite) addCharmRelation(c *tc.C, charmUUID
 	charmRelationUUID := uuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, interface, optional, capacity, scope_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `, charmRelationUUID, charmUUID, r.Name, s.encodeRoleID(r.Role), r.Interface, r.Optional, r.Limit, s.encodeScopeID(r.Scope))
 	return charmRelationUUID
 }
@@ -328,7 +328,7 @@ func (s *subordinateStorageIntegrationSuite) addApplicationEndpoint(
 	applicationEndpointUUID := uuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO application_endpoint (uuid, application_uuid, charm_relation_uuid, space_uuid)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 `, applicationEndpointUUID, applicationUUID, charmRelationUUID, corenetwork.AlphaSpaceId)
 	return applicationEndpointUUID
 }
@@ -339,7 +339,7 @@ func (s *subordinateStorageIntegrationSuite) addRelation(c *tc.C, scope charm.Re
 	relationUUID := corerelationtesting.GenRelationUUID(c)
 	s.query(c, `
 INSERT INTO relation (uuid, life_id, relation_id, scope_id)
-VALUES (?, 0, ?, ?)
+VALUES ($1, 0, $2, $3)
 `, relationUUID, s.relationCount, s.encodeScopeID(scope))
 	s.relationCount++
 	return relationUUID
@@ -353,7 +353,7 @@ func (s *subordinateStorageIntegrationSuite) addRelationEndpoint(
 	relationEndpointUUID := uuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)
+VALUES ($1, $2, $3)
 `, relationEndpointUUID, relationUUID, applicationEndpointUUID)
 	return relationEndpointUUID
 }
@@ -405,7 +405,7 @@ func (s *subordinateStorageIntegrationSuite) getUnitUUIDByName(c *tc.C, name str
 // given column value.
 func (s *subordinateStorageIntegrationSuite) checkRowCount(c *tc.C, table, column, value string, expected int) {
 	row := s.DB().QueryRow(
-		fmt.Sprintf(`SELECT count(*) FROM %s WHERE %s = ?`, table, column), value)
+		fmt.Sprintf(`SELECT count(*) FROM %s WHERE %s = $1`, table, column), value)
 	var count int
 	err := row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)

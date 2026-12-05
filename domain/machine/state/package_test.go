@@ -49,7 +49,7 @@ func (s *baseSuite) runQuery(c *tc.C, query string, args ...any) {
 // It returns the net node UUID.
 func (s *baseSuite) addNetNode(c *tc.C) string {
 	netNodeUUID := uuid.MustNewUUID().String()
-	s.runQuery(c, `INSERT INTO net_node (uuid) VALUES (?)`, netNodeUUID)
+	s.runQuery(c, `INSERT INTO net_node (uuid) VALUES ($1)`, netNodeUUID)
 	return netNodeUUID
 }
 
@@ -58,7 +58,7 @@ func (s *baseSuite) addNetNode(c *tc.C) string {
 // It returns the machine UUID.
 func (s *baseSuite) addMachine(c *tc.C, machineName, netNodeUUID string) string {
 	machineUUID := uuid.MustNewUUID().String()
-	s.runQuery(c, `INSERT INTO machine (uuid, name, life_id, net_node_uuid) VALUES (?,?,?,?)`,
+	s.runQuery(c, `INSERT INTO machine (uuid, name, life_id, net_node_uuid) VALUES ($1,$2,$3,$4)`,
 		machineUUID, machineName, life.Alive, netNodeUUID)
 	return machineUUID
 }

@@ -280,7 +280,7 @@ VALUES ('instance-uuid', 'does-not-matter', 'pool-uuid', 1, 100, 'charm-name', '
 
 		attach := `
 INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id)
-VALUES ('storage-attachment-uuid', 'instance-uuid', ?, 0)`
+VALUES ('storage-attachment-uuid', 'instance-uuid', $1, 0)`
 		if _, err := tx.ExecContext(ctx, attach, unitUUID); err != nil {
 			return err
 		}
@@ -294,14 +294,14 @@ VALUES ('filesystem-uuid', 'filesystem-id', 0, 1)`
 
 		mfs := `
 INSERT INTO machine_filesystem(machine_uuid, filesystem_uuid)
-VALUES (?, 'filesystem-uuid')`
+VALUES ($1, 'filesystem-uuid')`
 		if _, err := tx.ExecContext(ctx, mfs, machineUUID.String()); err != nil {
 			return err
 		}
 
 		fsa := `
 INSERT INTO storage_filesystem_attachment(uuid, storage_filesystem_uuid, net_node_uuid, life_id, provision_scope_id)
-VALUES ('filesystem-attachment-uuid', 'filesystem-uuid', ?, 0, 1)`
+VALUES ('filesystem-attachment-uuid', 'filesystem-uuid', $1, 0, 1)`
 		if _, err := tx.ExecContext(ctx, fsa, netNodeUUID); err != nil {
 			return err
 		}
@@ -383,7 +383,7 @@ VALUES ('instance-uuid', 'does-not-matter', 'pool-uuid', 1, 100, 'charm-name', '
 
 		attach := `
 INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id)
-VALUES ('storage-attachment-uuid', 'instance-uuid', ?, 0)`
+VALUES ('storage-attachment-uuid', 'instance-uuid', $1, 0)`
 		if _, err := tx.ExecContext(ctx, attach, unitUUID); err != nil {
 			return err
 		}
@@ -397,21 +397,21 @@ VALUES ('volume-uuid', 'volume-id', 0, 1)`
 
 		mv := `
 INSERT INTO machine_volume(machine_uuid, volume_uuid)
-VALUES (?, 'volume-uuid')`
+VALUES ($1, 'volume-uuid')`
 		if _, err := tx.ExecContext(ctx, mv, machineUUID.String()); err != nil {
 			return err
 		}
 
 		vola := `
 iNSERT INTO storage_volume_attachment(uuid, storage_volume_uuid, net_node_uuid, life_id, provision_scope_id)
-VALUES ('volume-attachment-uuid', 'volume-uuid', ?, 0, 1)`
+VALUES ('volume-attachment-uuid', 'volume-uuid', $1, 0, 1)`
 		if _, err := tx.ExecContext(ctx, vola, netNodeUUID); err != nil {
 			return err
 		}
 
 		volap := `
 iNSERT INTO storage_volume_attachment_plan(uuid, storage_volume_uuid, net_node_uuid, life_id, provision_scope_id)
-VALUES ('volume-attachment-plan-uuid', 'volume-uuid', ?, 0, 1)`
+VALUES ('volume-attachment-plan-uuid', 'volume-uuid', $1, 0, 1)`
 		if _, err := tx.ExecContext(ctx, volap, netNodeUUID); err != nil {
 			return err
 		}
@@ -499,7 +499,7 @@ VALUES ('instance-uuid', 'does-not-matter', 'pool-uuid', 1, 100, 'charm-name', '
 
 		attach := `
 INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id)
-VALUES ('storage-attachment-uuid', 'instance-uuid', ?, 0)`
+VALUES ('storage-attachment-uuid', 'instance-uuid', $1, 0)`
 		if _, err := tx.ExecContext(ctx, attach, unitUUID); err != nil {
 			return err
 		}
@@ -513,14 +513,14 @@ VALUES ('filesystem-uuid', 'filesystem-id', 0, 1)`
 
 		mfs := `
 INSERT INTO machine_filesystem(machine_uuid, filesystem_uuid)
-VALUES (?, 'filesystem-uuid')`
+VALUES ($1, 'filesystem-uuid')`
 		if _, err := tx.ExecContext(ctx, mfs, machineUUID.String()); err != nil {
 			return err
 		}
 
 		fsa := `
 iNSERT INTO storage_filesystem_attachment(uuid, storage_filesystem_uuid, net_node_uuid, life_id, provision_scope_id)
-VALUES ('filesystem-attachment-uuid', 'filesystem-uuid', ?, 0, 1)`
+VALUES ('filesystem-attachment-uuid', 'filesystem-uuid', $1, 0, 1)`
 		if _, err := tx.ExecContext(ctx, fsa, netNodeUUID); err != nil {
 			return err
 		}
@@ -541,14 +541,14 @@ VALUES ('volume-uuid', 'volume-id', 0, 0)`
 
 		mv := `
 INSERT INTO machine_volume(machine_uuid, volume_uuid)
-VALUES (?, 'volume-uuid')`
+VALUES ($1, 'volume-uuid')`
 		if _, err := tx.ExecContext(ctx, mv, machineUUID.String()); err != nil {
 			return err
 		}
 
 		vola := `
 iNSERT INTO storage_volume_attachment(uuid, storage_volume_uuid, net_node_uuid, life_id, provision_scope_id)
-VALUES ('volume-attachment-uuid', 'volume-uuid', ?, 0, 0)`
+VALUES ('volume-attachment-uuid', 'volume-uuid', $1, 0, 0)`
 		if _, err := tx.ExecContext(ctx, vola, netNodeUUID); err != nil {
 			return err
 		}
@@ -642,7 +642,7 @@ VALUES ('instance-uuid', 'does-not-matter', 'pool-uuid', 1, 100, 'charm-name', '
 
 		attach := `
 INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id)
-VALUES ('storage-attachment-uuid', 'instance-uuid', ?, 0)`
+VALUES ('storage-attachment-uuid', 'instance-uuid', $1, 0)`
 		if _, err := tx.ExecContext(ctx, attach, unitUUID); err != nil {
 			return err
 		}
@@ -656,14 +656,14 @@ VALUES ('filesystem-uuid', 'filesystem-id', 0, 1)`
 
 		mfs := `
 INSERT INTO machine_filesystem(machine_uuid, filesystem_uuid)
-VALUES (?, 'filesystem-uuid')`
+VALUES ($1, 'filesystem-uuid')`
 		if _, err := tx.ExecContext(ctx, mfs, machineUUID.String()); err != nil {
 			return err
 		}
 
 		fsa := `
 iNSERT INTO storage_filesystem_attachment(uuid, storage_filesystem_uuid, net_node_uuid, life_id, provision_scope_id)
-VALUES ('filesystem-attachment-uuid', 'filesystem-uuid', ?, 0, 1)`
+VALUES ('filesystem-attachment-uuid', 'filesystem-uuid', $1, 0, 1)`
 		if _, err := tx.ExecContext(ctx, fsa, netNodeUUID); err != nil {
 			return err
 		}
@@ -686,7 +686,7 @@ VALUES ('volume-uuid', 'volume-id', 0, 0)`
 
 		vola := `
 iNSERT INTO storage_volume_attachment(uuid, storage_volume_uuid, net_node_uuid, life_id, provision_scope_id)
-VALUES ('volume-attachment-uuid', 'volume-uuid', ?, 0, 0)`
+VALUES ('volume-attachment-uuid', 'volume-uuid', $1, 0, 0)`
 		if _, err := tx.ExecContext(ctx, vola, netNodeUUID); err != nil {
 			return err
 		}
@@ -773,7 +773,7 @@ VALUES ('instance-uuid', 'does-not-matter', 'pool-uuid', 1, 100, 'charm-name', '
 
 		attach := `
 INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id)
-VALUES ('storage-attachment-uuid', 'instance-uuid', ?, 0)`
+VALUES ('storage-attachment-uuid', 'instance-uuid', $1, 0)`
 		if _, err := tx.ExecContext(ctx, attach, unitUUID); err != nil {
 			return err
 		}
@@ -787,7 +787,7 @@ VALUES ('filesystem-uuid', 'filesystem-id', 0, 1)`
 
 		fsa := `
 iNSERT INTO storage_filesystem_attachment(uuid, storage_filesystem_uuid, net_node_uuid, life_id, provision_scope_id)
-VALUES ('filesystem-attachment-uuid', 'filesystem-uuid', ?, 0, 1)`
+VALUES ('filesystem-attachment-uuid', 'filesystem-uuid', $1, 0, 1)`
 		if _, err := tx.ExecContext(ctx, fsa, netNodeUUID); err != nil {
 			return err
 		}
@@ -808,7 +808,7 @@ VALUES ('volume-uuid', 'volume-id', 0, 0)`
 
 		vola := `
 iNSERT INTO storage_volume_attachment(uuid, storage_volume_uuid, net_node_uuid, life_id, provision_scope_id)
-VALUES ('volume-attachment-uuid', 'volume-uuid', ?, 0, 0)`
+VALUES ('volume-attachment-uuid', 'volume-uuid', $1, 0, 0)`
 		if _, err := tx.ExecContext(ctx, vola, netNodeUUID); err != nil {
 			return err
 		}

@@ -46,7 +46,7 @@ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN8h8XBpjS9aBUG5cdoSWubs7wT2Lc/BEZIUQCqoaOZR
 // controllers config with the key defined in [controller.SystemSSHKeys].
 func (s *controllerStateSuite) ensureControllerConfigSSHKeys(c *tc.C, keys string) {
 	stmt := `
-INSERT INTO controller_config (key, value) VALUES(?, ?)
+INSERT INTO controller_config (key, value) VALUES($1, $2)
 `
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {

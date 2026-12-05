@@ -367,22 +367,22 @@ func (s *controllerImportSuite) TestRemoveOnAbortImportCleansSuccessfulImport(c 
 	}{
 		{
 			name:  "permissions",
-			query: "SELECT COUNT(*) FROM permission WHERE grant_on IN (?, ?)",
+			query: "SELECT COUNT(*) FROM permission WHERE grant_on IN ($1, $2)",
 			args:  []any{modelUUID.String(), offerUUID},
 		},
 		{
 			name:  "authorized keys",
-			query: "SELECT COUNT(*) FROM model_authorized_keys WHERE model_uuid = ?",
+			query: "SELECT COUNT(*) FROM model_authorized_keys WHERE model_uuid = $1",
 			args:  []any{modelUUID.String()},
 		},
 		{
 			name:  "leadership leases",
-			query: "SELECT COUNT(*) FROM lease WHERE model_uuid = ?",
+			query: "SELECT COUNT(*) FROM lease WHERE model_uuid = $1",
 			args:  []any{modelUUID.String()},
 		},
 		{
 			name:  "model",
-			query: "SELECT COUNT(*) FROM model WHERE uuid = ?",
+			query: "SELECT COUNT(*) FROM model WHERE uuid = $1",
 			args:  []any{modelUUID.String()},
 		},
 	}
@@ -397,10 +397,10 @@ func (s *controllerImportSuite) TestRemoveOnAbortImportCleansSuccessfulImport(c 
 			tc.Commentf("%s before abort", row.name))
 	}
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = $1",
 		offerUUID), tc.Equals, 1)
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = $1",
 		modelUUID.String()), tc.Equals, 1)
 
 	// Shared controller-scoped rows written by the import. Users,
@@ -413,17 +413,17 @@ func (s *controllerImportSuite) TestRemoveOnAbortImportCleansSuccessfulImport(c 
 	}{
 		{
 			name:  "cloud credential",
-			query: "SELECT COUNT(*) FROM cloud_credential WHERE name = ?",
+			query: "SELECT COUNT(*) FROM cloud_credential WHERE name = $1",
 			args:  []any{"migrated-cred"},
 		},
 		{
 			name:  "external controller",
-			query: "SELECT COUNT(*) FROM external_controller WHERE uuid = ?",
+			query: "SELECT COUNT(*) FROM external_controller WHERE uuid = $1",
 			args:  []any{extControllerUUID},
 		},
 		{
 			name:  "cloud image metadata",
-			query: "SELECT COUNT(*) FROM cloud_image_metadata WHERE image_id = ?",
+			query: "SELECT COUNT(*) FROM cloud_image_metadata WHERE image_id = $1",
 			args:  []any{"ami-1234"},
 		},
 	}
@@ -432,7 +432,7 @@ func (s *controllerImportSuite) TestRemoveOnAbortImportCleansSuccessfulImport(c 
 			tc.Commentf("%s before abort", row.name))
 	}
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM model_migration_import_external_controller_model WHERE controller_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import_external_controller_model WHERE controller_uuid = $1",
 		extControllerUUID), tc.Equals, 1)
 
 	_, err = s.DB().ExecContext(c.Context(),
@@ -460,13 +460,13 @@ func (s *controllerImportSuite) TestRemoveOnAbortImportCleansSuccessfulImport(c 
 		}
 		// The outer abort flow owns the durable claim and its companion rows.
 		c.Check(s.rowCount(c,
-			"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = ?",
+			"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = $1",
 			offerUUID), tc.Equals, 1)
 		c.Check(s.rowCount(c,
-			"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = ?",
+			"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = $1",
 			modelUUID.String()), tc.Equals, 1)
 		c.Check(s.rowCount(c,
-			"SELECT COUNT(*) FROM model_migration_import_external_controller_model WHERE controller_uuid = ?",
+			"SELECT COUNT(*) FROM model_migration_import_external_controller_model WHERE controller_uuid = $1",
 			extControllerUUID), tc.Equals, 1)
 
 		// Shared rows survive the abort; bob stays because external users
@@ -483,13 +483,13 @@ func (s *controllerImportSuite) TestRemoveOnAbortImportCleansSuccessfulImport(c 
 	err = claimState.DeleteModelImportingStatus(c.Context(), modelUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = $1",
 		offerUUID), tc.Equals, 0)
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM model_migration_import_external_controller_model WHERE controller_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import_external_controller_model WHERE controller_uuid = $1",
 		extControllerUUID), tc.Equals, 0)
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = $1",
 		modelUUID.String()), tc.Equals, 0)
 
 	// Shared controller-scoped rows survive claim removal as well.
@@ -518,13 +518,13 @@ func (s *controllerImportSuite) TestRemoveOnAbortImportWithoutClaim(c *tc.C) {
 		c.Assert(err, tc.ErrorIsNil, tc.Commentf("abort attempt %d", attempt))
 
 		c.Check(s.rowCount(c,
-			"SELECT COUNT(*) FROM model WHERE uuid = ?",
+			"SELECT COUNT(*) FROM model WHERE uuid = $1",
 			modelUUID.String()), tc.Equals, 0)
 		c.Check(s.rowCount(c,
-			"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = ?",
+			"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = $1",
 			modelUUID.String()), tc.Equals, 0)
 		c.Check(s.rowCount(c,
-			"SELECT COUNT(*) FROM model_authorized_keys WHERE model_uuid = ?",
+			"SELECT COUNT(*) FROM model_authorized_keys WHERE model_uuid = $1",
 			modelUUID.String()), tc.Equals, 0)
 	}
 }
@@ -552,10 +552,10 @@ func (s *controllerImportSuite) TestRemoveOnAbortImportAfterEarlyFailure(c *tc.C
 
 	// The claim exists; the model row was never written.
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = $1",
 		modelUUID.String()), tc.Equals, 1)
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM model WHERE uuid = ?",
+		"SELECT COUNT(*) FROM model WHERE uuid = $1",
 		modelUUID.String()), tc.Equals, 0)
 
 	_, err = s.DB().ExecContext(c.Context(),
@@ -572,11 +572,11 @@ func (s *controllerImportSuite) TestRemoveOnAbortImportAfterEarlyFailure(c *tc.C
 		c.Assert(err, tc.ErrorIsNil, tc.Commentf("abort attempt %d", attempt))
 
 		c.Check(s.rowCount(c,
-			"SELECT COUNT(*) FROM model WHERE uuid = ?",
+			"SELECT COUNT(*) FROM model WHERE uuid = $1",
 			modelUUID.String()), tc.Equals, 0)
 		// The outer abort flow owns the durable claim anchor.
 		c.Check(s.rowCount(c,
-			"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = ?",
+			"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = $1",
 			modelUUID.String()), tc.Equals, 1)
 	}
 
@@ -584,7 +584,7 @@ func (s *controllerImportSuite) TestRemoveOnAbortImportAfterEarlyFailure(c *tc.C
 	err = claimState.DeleteModelImportingStatus(c.Context(), modelUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = $1",
 		modelUUID.String()), tc.Equals, 0)
 }
 
@@ -618,13 +618,13 @@ func (s *controllerImportSuite) TestImportModelRecordsOfferIntentBeforePermissio
 	c.Assert(err, tc.ErrorMatches, `.*unknown permission object type "invalid".*`)
 
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = $1",
 		activeOfferUUID), tc.Equals, 1)
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = $1",
 		inactiveOfferUUID), tc.Equals, 0)
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM permission WHERE grant_on = ?",
+		"SELECT COUNT(*) FROM permission WHERE grant_on = $1",
 		activeOfferUUID), tc.Equals, 0)
 
 	_, err = s.DB().ExecContext(c.Context(),
@@ -638,13 +638,13 @@ func (s *controllerImportSuite) TestImportModelRecordsOfferIntentBeforePermissio
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM permission WHERE grant_on = ?",
+		"SELECT COUNT(*) FROM permission WHERE grant_on = $1",
 		activeOfferUUID), tc.Equals, 0)
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM model WHERE uuid = ?",
+		"SELECT COUNT(*) FROM model WHERE uuid = $1",
 		modelUUID.String()), tc.Equals, 0)
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = $1",
 		activeOfferUUID), tc.Equals, 1)
 
 	// Removing the durable claim is the last outer-abort step and consumes the
@@ -653,6 +653,6 @@ func (s *controllerImportSuite) TestImportModelRecordsOfferIntentBeforePermissio
 	err = claimState.DeleteModelImportingStatus(c.Context(), modelUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = $1",
 		activeOfferUUID), tc.Equals, 0)
 }

@@ -104,7 +104,7 @@ func (s *migrationSuite) TestImportOperationsWithSingleUnitTask(c *tc.C) {
 		c, `
 SELECT uuid, summary, enqueued_at, started_at, completed_at, parallel, execution_group 
 FROM   operation 
-WHERE  uuid = ?`, opUUID)
+WHERE  uuid = $1`, opUUID)
 	c.Assert(rows, tc.HasLen, 1)
 	row := rows[0]
 	c.Check(row["uuid"], tc.Equals, opUUID)
@@ -120,7 +120,7 @@ WHERE  uuid = ?`, opUUID)
 	taskRows := s.queryRows(c, `
 SELECT uuid, operation_uuid, task_id, enqueued_at, started_at, completed_at 
 FROM   operation_task 
-WHERE  uuid = ?`, taskUUID)
+WHERE  uuid = $1`, taskUUID)
 	c.Assert(taskRows, tc.HasLen, 1)
 	c.Check(taskRows[0]["operation_uuid"], tc.Equals, opUUID)
 	c.Check(taskRows[0]["task_id"], tc.Equals, "t-1")
@@ -133,7 +133,7 @@ WHERE  uuid = ?`, taskUUID)
 SELECT name 
 FROM   unit
 JOIN   operation_unit_task AS out ON unit.uuid = out.unit_uuid
-WHERE  task_uuid = ?`, taskUUID)
+WHERE  task_uuid = $1`, taskUUID)
 	c.Assert(unitRows, tc.HasLen, 1)
 	c.Check(unitRows[0]["name"], tc.Equals, "miniapp/0")
 
@@ -142,7 +142,7 @@ WHERE  task_uuid = ?`, taskUUID)
 SELECT sv.status 
 FROM   operation_task_status AS ts 
 JOIN   operation_task_status_value AS sv ON ts.status_id = sv.id 
-WHERE  ts.task_uuid = ?`, taskUUID)
+WHERE  ts.task_uuid = $1`, taskUUID)
 	c.Assert(statusRows, tc.HasLen, 1)
 	c.Check(statusRows[0]["status"], tc.Equals, "running")
 
@@ -150,7 +150,7 @@ WHERE  ts.task_uuid = ?`, taskUUID)
 	logRows := s.queryRows(c, `
 SELECT content, created_at
 FROM   operation_task_log 
-WHERE  task_uuid = ?`, taskUUID)
+WHERE  task_uuid = $1`, taskUUID)
 	c.Assert(logRows, tc.HasLen, 1)
 	c.Check(logRows[0]["content"], tc.Equals, "hello")
 	c.Check(logRows[0]["created_at"], tc.Equals, logTime)
@@ -159,7 +159,7 @@ WHERE  task_uuid = ?`, taskUUID)
 	paramRows := s.queryRows(c, `
 SELECT key, value 
 FROM   operation_parameter 
-WHERE  operation_uuid = ?`, opUUID)
+WHERE  operation_uuid = $1`, opUUID)
 	c.Assert(paramRows, tc.HasLen, 1)
 	c.Check(paramRows[0]["key"], tc.Equals, "p1")
 	c.Check(paramRows[0]["value"], tc.Equals, `"v1"`)
@@ -168,7 +168,7 @@ WHERE  operation_uuid = ?`, opUUID)
 	actionRows := s.queryRows(c, `
 SELECT charm_uuid, charm_action_key 
 FROM   operation_action 
-WHERE  operation_uuid = ?`, opUUID)
+WHERE  operation_uuid = $1`, opUUID)
 	c.Assert(actionRows, tc.HasLen, 1)
 	c.Check(actionRows[0]["charm_action_key"], tc.Equals, "test-action")
 	c.Check(actionRows[0]["charm_uuid"], tc.Equals, charmUUID)
@@ -274,17 +274,17 @@ func (s *migrationSuite) TestImportOperationsWithSingleMachineTask(c *tc.C) {
 	c.Assert(err, tc.IsNil)
 
 	// Verify machine link exists and points to our machine
-	linkRows := s.queryRows(c, `SELECT machine_uuid FROM operation_machine_task WHERE task_uuid = ?`, taskUUID)
+	linkRows := s.queryRows(c, `SELECT machine_uuid FROM operation_machine_task WHERE task_uuid = $1`, taskUUID)
 	c.Assert(linkRows, tc.HasLen, 1)
 	c.Check(linkRows[0]["machine_uuid"], tc.Equals, machineUUID)
 
 	// Verify output link created
-	outRows := s.queryRows(c, `SELECT store_path FROM operation_task_output WHERE task_uuid = ?`, taskUUID)
+	outRows := s.queryRows(c, `SELECT store_path FROM operation_task_output WHERE task_uuid = $1`, taskUUID)
 	c.Assert(outRows, tc.HasLen, 1)
 	c.Check(outRows[0]["store_path"], tc.Equals, storePath)
 
 	// Verify parameters at operation level were stored
-	paramRows := s.queryRows(c, `SELECT key, value FROM operation_parameter WHERE operation_uuid = ?`, opUUID)
+	paramRows := s.queryRows(c, `SELECT key, value FROM operation_parameter WHERE operation_uuid = $1`, opUUID)
 	c.Assert(paramRows, tc.HasLen, 1)
 	c.Check(paramRows[0]["key"], tc.Equals, "k")
 	c.Check(paramRows[0]["value"], tc.Equals, `"v"`)

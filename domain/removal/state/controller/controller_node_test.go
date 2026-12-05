@@ -47,11 +47,11 @@ func (s *controllerNodeSuite) TestDeleteDqliteNode(c *tc.C) {
 		query string
 		args  []any
 	}{
-		{"SELECT COUNT(*) FROM controller_api_address WHERE controller_id = ?", []any{"99"}},
-		{"SELECT COUNT(*) FROM controller_node_agent_version WHERE controller_id = ?", []any{"99"}},
-		{"SELECT COUNT(*) FROM controller_node_password WHERE controller_id = ?", []any{"99"}},
-		{"SELECT COUNT(*) FROM controller_node_nonce WHERE controller_id = ?", []any{"99"}},
-		{"SELECT COUNT(*) FROM upgrade_info_controller_node WHERE controller_node_id = ?", []any{"99"}},
+		{"SELECT COUNT(*) FROM controller_api_address WHERE controller_id = $1", []any{"99"}},
+		{"SELECT COUNT(*) FROM controller_node_agent_version WHERE controller_id = $1", []any{"99"}},
+		{"SELECT COUNT(*) FROM controller_node_password WHERE controller_id = $1", []any{"99"}},
+		{"SELECT COUNT(*) FROM controller_node_nonce WHERE controller_id = $1", []any{"99"}},
+		{"SELECT COUNT(*) FROM upgrade_info_controller_node WHERE controller_node_id = $1", []any{"99"}},
 	} {
 		var count int
 		err := db.QueryRow(q.query, q.args...).Scan(&count)

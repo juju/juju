@@ -912,47 +912,47 @@ func (s *watcherSuite) TestWatchUnitAddressesHash(c *tc.C) {
 	appID := s.createIAASApplication(c, svc, appName, service.AddIAASUnitArg{})
 	// Create an ip address for the unit.
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertNetNode := `INSERT INTO net_node (uuid) VALUES (?)`
+		insertNetNode := `INSERT INTO net_node (uuid) VALUES ($1)`
 		_, err := tx.ExecContext(ctx, insertNetNode, "net-node-uuid")
 		if err != nil {
 			return err
 		}
-		updateUnit := `UPDATE unit SET net_node_uuid = ? WHERE name = ?`
+		updateUnit := `UPDATE unit SET net_node_uuid = $1 WHERE name = $2`
 		_, err = tx.ExecContext(ctx, updateUnit, "net-node-uuid", "foo/0")
 		if err != nil {
 			return err
 		}
-		insertLLD := `INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id) VALUES (?, ?, ?, ?, ?, ?, ?)`
+		insertLLD := `INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`
 		_, err = tx.ExecContext(ctx, insertLLD, "lld-uuid", "net-node-uuid", "lld-name", 1500, "00:11:22:33:44:55", 0, 0)
 		if err != nil {
 			return err
 		}
-		insertSpace := `INSERT INTO space (uuid, name) VALUES (?, ?)`
+		insertSpace := `INSERT INTO space (uuid, name) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, insertSpace, "space0-uuid", "space0")
 		if err != nil {
 			return err
 		}
-		insertSubnet := `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES (?, ?, ?)`
+		insertSubnet := `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ($1, $2, $3)`
 		_, err = tx.ExecContext(ctx, insertSubnet, "subnet-uuid", "10.0.0.0/24", "space0-uuid")
 		if err != nil {
 			return err
 		}
-		insertIPAddress := `INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id, subnet_uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		insertIPAddress := `INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id, subnet_uuid) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
 		_, err = tx.ExecContext(ctx, insertIPAddress, "ip-address-uuid", "lld-uuid", "10.0.0.1", "net-node-uuid", 0, 0, 0, 0, "subnet-uuid")
 		if err != nil {
 			return err
 		}
-		insertCharm := `INSERT INTO charm (uuid, reference_name) VALUES (?, ?)`
+		insertCharm := `INSERT INTO charm (uuid, reference_name) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, insertCharm, "charm0-uuid", "foo-charm")
 		if err != nil {
 			return err
 		}
-		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES (?, ?, ?, ?, ?)`
+		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES ($1, $2, $3, $4, $5)`
 		_, err = tx.ExecContext(ctx, insertCharmRelation, "charm-relation0-uuid", "charm0-uuid", "0", "0", "endpoint0")
 		if err != nil {
 			return err
 		}
-		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES (?, ?, ?, ?)`
+		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES ($1, $2, $3, $4)`
 		_, err = tx.ExecContext(ctx, insertEndpoint, "app-endpoint0-uuid", appID, "space0-uuid", "charm-relation0-uuid")
 		if err != nil {
 			return err
@@ -971,7 +971,7 @@ func (s *watcherSuite) TestWatchUnitAddressesHash(c *tc.C) {
 	harness.AddTest(c, func(c *tc.C) {
 		// Change the address for that net node should trigger a change.
 		err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			updateIPAddress := `UPDATE ip_address SET address_value = ? WHERE uuid = ?`
+			updateIPAddress := `UPDATE ip_address SET address_value = $1 WHERE uuid = $2`
 			_, err = tx.ExecContext(ctx, updateIPAddress, "192.168.0.1", "ip-address-uuid")
 			if err != nil {
 				return err
@@ -1030,17 +1030,17 @@ func (s *watcherSuite) TestWatchK8sServiceAddressesHash(c *tc.C) {
 	harness.AddTest(c, func(c *tc.C) {
 		// Add an endpoint binding should trigger a change.
 		err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			insertCharm := `INSERT INTO charm (uuid, reference_name) VALUES (?, ?)`
+			insertCharm := `INSERT INTO charm (uuid, reference_name) VALUES ($1, $2)`
 			_, err = tx.ExecContext(ctx, insertCharm, "charm0-uuid", "foo-charm")
 			if err != nil {
 				return err
 			}
-			insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES (?, ?, ?, ?, ?)`
+			insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES ($1, $2, $3, $4, $5)`
 			_, err = tx.ExecContext(ctx, insertCharmRelation, "charm-relation0-uuid", "charm0-uuid", "0", "0", "endpoint0")
 			if err != nil {
 				return err
 			}
-			insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES (?, ?, ?, ?)`
+			insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES ($1, $2, $3, $4)`
 			_, err = tx.ExecContext(ctx, insertEndpoint, "app-endpoint0-uuid", appID, network.AlphaSpaceId, "charm-relation0-uuid")
 			if err != nil {
 				return err
@@ -1337,22 +1337,22 @@ func (s *watcherSuite) TestWatchApplicationExposed(c *tc.C) {
 
 	// Create a new endpoint
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertSpace := `INSERT INTO space (uuid, name) VALUES (?, ?)`
+		insertSpace := `INSERT INTO space (uuid, name) VALUES ($1, $2)`
 		_, err := tx.ExecContext(ctx, insertSpace, "space0-uuid", "space0")
 		if err != nil {
 			return err
 		}
-		insertCharm := `INSERT INTO charm (uuid, reference_name) VALUES (?, ?)`
+		insertCharm := `INSERT INTO charm (uuid, reference_name) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, insertCharm, "charm0-uuid", "foo-charm")
 		if err != nil {
 			return err
 		}
-		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES (?, ?, ?, ?, ?)`
+		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES ($1, $2, $3, $4, $5)`
 		_, err = tx.ExecContext(ctx, insertCharmRelation, "charm-relation0-uuid", "charm0-uuid", "0", "0", "endpoint0")
 		if err != nil {
 			return err
 		}
-		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES (?, ?, ?, ?)`
+		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES ($1, $2, $3, $4)`
 		_, err = tx.ExecContext(ctx, insertEndpoint, "app-endpoint0-uuid", appID, "space0-uuid", "charm-relation0-uuid")
 		if err != nil {
 			return err
@@ -1471,7 +1471,7 @@ func (s *watcherSuite) TestWatchUnitForLegacyUniter(c *tc.C) {
 	// NOTE: refresh has not been implemented yet, so change the charm_uuid value
 	// manually
 	harness.AddTest(c, func(c *tc.C) {
-		stmt := `UPDATE unit SET charm_uuid = ? WHERE uuid = ?`
+		stmt := `UPDATE unit SET charm_uuid = $1 WHERE uuid = $2`
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, stmt, alternateCharmID, unitUUID)
 			return err
@@ -1485,7 +1485,7 @@ func (s *watcherSuite) TestWatchUnitForLegacyUniter(c *tc.C) {
 	// NOTE: subordinate units have not been implemented yet, so insert directly into
 	// the unit_principal table
 	harness.AddTest(c, func(c *tc.C) {
-		stmt := `INSERT INTO unit_principal (unit_uuid, principal_uuid) VALUES (?, ?)`
+		stmt := `INSERT INTO unit_principal (unit_uuid, principal_uuid) VALUES ($1, $2)`
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, stmt, otherUnitUUID, unitUUID)
 			return err
@@ -1517,7 +1517,7 @@ func (s *watcherSuite) TestWatchUnitForLegacyUniter(c *tc.C) {
 
 	// Assert that refreshing another unit's charm does not trigger a change.
 	harness.AddTest(c, func(c *tc.C) {
-		stmt := `UPDATE unit SET charm_uuid = ? WHERE uuid = ?`
+		stmt := `UPDATE unit SET charm_uuid = $1 WHERE uuid = $2`
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, stmt, alternateCharmID, otherUnitUUID)
 			return err
@@ -1554,7 +1554,7 @@ func (s *watcherSuite) TestWatchUnitAddresses(c *tc.C) {
 
 	// Insert a net node first.
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertNetNode0 := `INSERT INTO net_node (uuid) VALUES (?)`
+		insertNetNode0 := `INSERT INTO net_node (uuid) VALUES ($1)`
 		_, err := tx.ExecContext(ctx, insertNetNode0, netNodeUUID)
 		if err != nil {
 			return err
@@ -1576,22 +1576,22 @@ func (s *watcherSuite) TestWatchUnitAddresses(c *tc.C) {
 	// Assert that an insertion to the net node address triggers the watcher.
 	harness.AddTest(c, func(c *tc.C) {
 		err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			insertLLD := `INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id) VALUES (?, ?, ?, ?, ?, ?, ?)`
+			insertLLD := `INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`
 			_, err = tx.ExecContext(ctx, insertLLD, "lld0-uuid", netNodeUUID, "lld0-name", 1500, "00:11:22:33:44:55", 0, 0)
 			if err != nil {
 				return err
 			}
-			insertSpace := `INSERT INTO space (uuid, name) VALUES (?, ?)`
+			insertSpace := `INSERT INTO space (uuid, name) VALUES ($1, $2)`
 			_, err = tx.ExecContext(ctx, insertSpace, "space0-uuid", "space0")
 			if err != nil {
 				return err
 			}
-			insertSubnet := `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES (?, ?, ?)`
+			insertSubnet := `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ($1, $2, $3)`
 			_, err = tx.ExecContext(ctx, insertSubnet, "subnet-uuid", "10.0.0.0/24", "space0-uuid")
 			if err != nil {
 				return err
 			}
-			insertIPAddress := `INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id, subnet_uuid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+			insertIPAddress := `INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id, subnet_uuid) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
 			_, err = tx.ExecContext(ctx, insertIPAddress, "ip-address0-uuid", "lld0-uuid", "10.0.0.1", netNodeUUID, 0, 3, 1, 1, "subnet-uuid")
 			if err != nil {
 				return err
@@ -1606,7 +1606,7 @@ func (s *watcherSuite) TestWatchUnitAddresses(c *tc.C) {
 	// Assert that a change of value to the net node address triggers the watcher.
 	harness.AddTest(c, func(c *tc.C) {
 		err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			updateIPAddress := `UPDATE ip_address SET address_value = ? WHERE net_node_uuid = ?`
+			updateIPAddress := `UPDATE ip_address SET address_value = $1 WHERE net_node_uuid = $2`
 			_, err = tx.ExecContext(ctx, updateIPAddress, "10.0.0.255", netNodeUUID)
 			if err != nil {
 				return err
@@ -1621,7 +1621,7 @@ func (s *watcherSuite) TestWatchUnitAddresses(c *tc.C) {
 	// Assert that a change of scope to the net node address triggers the watcher.
 	harness.AddTest(c, func(c *tc.C) {
 		err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			updateIPAddress := `UPDATE ip_address SET scope_id = ? WHERE net_node_uuid = ?`
+			updateIPAddress := `UPDATE ip_address SET scope_id = $1 WHERE net_node_uuid = $2`
 			_, err = tx.ExecContext(ctx, updateIPAddress, 1, netNodeUUID)
 			if err != nil {
 				return err

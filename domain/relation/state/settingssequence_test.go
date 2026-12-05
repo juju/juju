@@ -34,19 +34,19 @@ VALUES ('relation', 43), ('relation-settings_unrelated', 99)`)
 		{name: "counter without settings", counter: new(int64(30)), want: 30},
 	} {
 		c.Logf("%s", test.name)
-		s.query(c, "DELETE FROM relation_unit_settings_hash WHERE relation_unit_uuid = ?", s.relationUnitUUID)
-		s.query(c, "DELETE FROM relation_application_settings_hash WHERE relation_endpoint_uuid = ?", s.endpointUUID)
-		s.query(c, "DELETE FROM sequence WHERE namespace = ?", namespace)
+		s.query(c, "DELETE FROM relation_unit_settings_hash WHERE relation_unit_uuid = $1", s.relationUnitUUID)
+		s.query(c, "DELETE FROM relation_application_settings_hash WHERE relation_endpoint_uuid = $1", s.endpointUUID)
+		s.query(c, "DELETE FROM sequence WHERE namespace = $1", namespace)
 		if test.unitRevision != nil {
 			s.query(c, `INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256, revision)
-VALUES (?, 'unit-hash', ?)`, s.relationUnitUUID, *test.unitRevision)
+VALUES ($1, 'unit-hash', $2)`, s.relationUnitUUID, *test.unitRevision)
 		}
 		if test.applicationRevision != nil {
 			s.query(c, `INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256, revision)
-VALUES (?, 'application-hash', ?)`, s.endpointUUID, *test.applicationRevision)
+VALUES ($1, 'application-hash', $2)`, s.endpointUUID, *test.applicationRevision)
 		}
 		if test.counter != nil {
-			s.query(c, "INSERT INTO sequence (namespace, value) VALUES (?, ?)", namespace, *test.counter)
+			s.query(c, "INSERT INTO sequence (namespace, value) VALUES ($1, $2)", namespace, *test.counter)
 		}
 		before := s.changes(c)
 		for range 2 {
@@ -66,11 +66,11 @@ func (s *settingsRevisionSuite) TestSetSettingsSequencesAllRelationLives(c *tc.C
 	want := make(map[string]uint64)
 	for _, relationLife := range []life.Life{life.Alive, life.Dying, life.Dead} {
 		relationUUID := s.addRelation(c)
-		s.query(c, "UPDATE relation SET life_id = ? WHERE uuid = ?", relationLife, relationUUID)
+		s.query(c, "UPDATE relation SET life_id = $1 WHERE uuid = $2", relationLife, relationUUID)
 		endpointUUID := s.addRelationEndpoint(c, relationUUID, s.applicationEndpointUUID)
 		revision := int64(20 + relationLife)
 		s.query(c, `INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256, revision)
-VALUES (?, 'application-hash', ?)`, endpointUUID, revision)
+VALUES ($1, 'application-hash', $2)`, endpointUUID, revision)
 		namespace := domainsequence.MakePrefixNamespace(domainrelation.SettingsSequenceNamespace, relationUUID.String()).String()
 		want[namespace] = uint64(revision)
 	}
@@ -86,9 +86,9 @@ func (s *settingsRevisionSuite) TestSetSettingsSequencesAllEndpoints(c *tc.C) {
 	applicationEndpointUUID := s.addApplicationEndpoint(c, applicationUUID, charmRelationUUID)
 	otherEndpointUUID := s.addRelationEndpoint(c, s.relationUUID, applicationEndpointUUID)
 	s.query(c, `INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256, revision)
-VALUES (?, 'application-hash', 10), (?, 'other-application-hash', 40)`, s.endpointUUID, otherEndpointUUID)
+VALUES ($1, 'application-hash', 10), ($2, 'other-application-hash', 40)`, s.endpointUUID, otherEndpointUUID)
 	s.query(c, `INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256, revision)
-VALUES (?, 'unit-hash', 30)`, s.relationUnitUUID)
+VALUES ($1, 'unit-hash', 30)`, s.relationUnitUUID)
 
 	err := s.state.SetSettingsSequences(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
@@ -100,11 +100,11 @@ func (s *settingsRevisionSuite) TestSetSettingsSequencesRollsBackPartialWrites(c
 	otherRelationUUID := s.addRelation(c)
 	otherEndpointUUID := s.addRelationEndpoint(c, otherRelationUUID, s.applicationEndpointUUID)
 	s.query(c, `INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256, revision)
-VALUES (?, 'application-hash', 20), (?, 'other-application-hash', 30)`, s.endpointUUID, otherEndpointUUID)
+VALUES ($1, 'application-hash', 20), ($2, 'other-application-hash', 30)`, s.endpointUUID, otherEndpointUUID)
 
 	firstUUID := min(s.relationUUID.String(), otherRelationUUID.String())
 	firstNamespace := domainsequence.MakePrefixNamespace(domainrelation.SettingsSequenceNamespace, firstUUID).String()
-	s.query(c, "INSERT INTO sequence (namespace, value) VALUES (?, 3)", firstNamespace)
+	s.query(c, "INSERT INTO sequence (namespace, value) VALUES ($1, 3)", firstNamespace)
 	s.query(c, `CREATE TRIGGER reject_settings_sequence BEFORE INSERT ON sequence
 WHEN EXISTS (SELECT 1 FROM sequence AS s WHERE s.value > 3)
 BEGIN SELECT RAISE(ABORT, 'settings sequence write rejected'); END`)

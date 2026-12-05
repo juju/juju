@@ -48,7 +48,7 @@ func (s *baseSuite) SetUpTest(c *tc.C) {
 	s.modelUUID = tc.Must(c, model.NewUUID)
 	s.query(c, `
 			INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-			VALUES (?, ?, 'test', 'prod', 'iaas', 'test-model', 'ec2')
+			VALUES ($1, $2, 'test', 'prod', 'iaas', 'test-model', 'ec2')
 		`, s.modelUUID, coretesting.ControllerTag.Id())
 
 	appState := applicationstate.NewState(s.TxnRunnerFactory(), s.modelUUID, clock.WallClock, loggertesting.WrapCheckLog(c))
@@ -95,13 +95,13 @@ func (s *baseSuite) SetUpTest(c *tc.C) {
 }
 
 func (s *baseSuite) addUnitStateCharm(c *tc.C, key any, value string) {
-	q := "INSERT INTO unit_state_charm VALUES (?, ?, ?)"
+	q := "INSERT INTO unit_state_charm VALUES ($1, $2, $3)"
 	s.query(c, q, s.unitUUID, key, value)
 }
 
 func (s *baseSuite) addApplicationWithName(c *tc.C, charmUUID, appName, spaceUUID string) string {
 	appUUID := tc.Must(c, coreapplication.NewUUID).String()
-	s.query(c, `INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, ?, ?, ?)`,
+	s.query(c, `INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, $3, $4, $5)`,
 		appUUID, appName, life.Alive, charmUUID, spaceUUID)
 	return appUUID
 }
@@ -183,10 +183,10 @@ func (s *commitHookBaseSuite) addCharmRelation(c *tc.C, charmUUID string, r depl
 	charmRelationUUID := tc.Must(c, uuid.NewUUID).String()
 	s.query(c, `
 INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, interface, optional, capacity, scope_id) 
-VALUES (?, ?, ?,
-       (SELECT id FROM charm_relation_role WHERE name = ?),
-       ?, ?, ?,
-       (SELECT id FROM charm_relation_scope WHERE name = ?))
+VALUES ($1, $2, $3,
+       (SELECT id FROM charm_relation_role WHERE name = $4),
+       $5, $6, $7,
+       (SELECT id FROM charm_relation_scope WHERE name = $8))
 `, charmRelationUUID, charmUUID, r.Name, r.Role, r.Interface, r.Optional, r.Limit, r.Scope)
 	return charmRelationUUID
 }
@@ -197,7 +197,7 @@ func (s *commitHookBaseSuite) addRelation(c *tc.C) corerelation.UUID {
 	relationUUID := tc.Must(c, corerelation.NewUUID)
 	s.query(c, `
 INSERT INTO relation (uuid, life_id, relation_id, scope_id) 
-VALUES (?,0,?,0)
+VALUES ($1,0,$2,0)
 `, relationUUID, s.relationCount)
 	s.relationCount++
 	return relationUUID
@@ -209,7 +209,7 @@ func (s *commitHookBaseSuite) addRelationUnit(c *tc.C, unitUUID coreunit.UUID, r
 	relationUnitUUID := corerelationtesting.GenRelationUnitUUID(c)
 	s.query(c, `
 INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid)
-VALUES (?,?,?)
+VALUES ($1,$2,$3)
 `, relationUnitUUID, relationEndpointUUID, unitUUID)
 	return relationUnitUUID
 }
@@ -222,7 +222,7 @@ func (s *commitHookBaseSuite) addRelationEndpoint(
 	relationEndpointUUID := tc.Must(c, corerelation.NewEndpointUUID).String()
 	s.query(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?,?,?)
+VALUES ($1,$2,$3)
 `, relationEndpointUUID, relationUUID, applicationEndpointUUID)
 	return relationEndpointUUID
 }
@@ -236,7 +236,7 @@ func (s *commitHookBaseSuite) addApplicationEndpoint(
 	var spacePtr *string
 	s.query(c, `
 INSERT INTO application_endpoint (uuid, application_uuid, charm_relation_uuid, space_uuid)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 `, applicationEndpointUUID, applicationUUID, charmRelationUUID, spacePtr)
 	return applicationEndpointUUID
 }
@@ -247,7 +247,7 @@ func (s *commitHookBaseSuite) addCharmRelationWithDefaults(c *tc.C, charmUUID st
 	charmRelationUUID := tc.Must(c, uuid.NewUUID).String()
 	s.query(c, `
 INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name)
-VALUES (?, ?, 0, 0, 'fake-provides')
+VALUES ($1, $2, 0, 0, 'fake-provides')
 `, charmRelationUUID, charmUUID)
 	return charmRelationUUID
 }
@@ -257,7 +257,7 @@ VALUES (?, ?, 0, 0, 'fake-provides')
 func (s *commitHookBaseSuite) addRelationApplicationSetting(c *tc.C, relationEndpointUUID, key, value string) {
 	s.query(c, `
 INSERT INTO relation_application_setting (relation_endpoint_uuid, key, value)
-VALUES (?,?,?)
+VALUES ($1,$2,$3)
 `, relationEndpointUUID, key, value)
 }
 
@@ -266,7 +266,7 @@ VALUES (?,?,?)
 func (s *commitHookBaseSuite) addRelationUnitSetting(c *tc.C, relationUnitUUID corerelation.UnitUUID, key, value string) {
 	s.query(c, `
 INSERT INTO relation_unit_setting (relation_unit_uuid, key, value)
-VALUES (?,?,?)
+VALUES ($1,$2,$3)
 `, relationUnitUUID, key, value)
 }
 
@@ -334,7 +334,7 @@ WHERE relation_endpoint_uuid = $1
 
 func (s *commitHookBaseSuite) addCharm(c *tc.C) string {
 	charmUUID := tc.Must(c, uuid.NewUUID).String()
-	s.query(c, `INSERT INTO charm (uuid, reference_name, create_time) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO charm (uuid, reference_name, create_time) VALUES ($1, $2, $3)`,
 		charmUUID, charmUUID, time.Now())
 	return charmUUID
 }
@@ -347,12 +347,12 @@ func (s *commitHookBaseSuite) addUnitAndNetNode(c *tc.C, unitName coreunit.Name,
 	netNodeUUID := tc.Must(c, uuid.NewUUID).String()
 	s.query(c, `
 INSERT INTO net_node (uuid)
-VALUES (?)
+VALUES ($1)
 ON CONFLICT DO NOTHING
 `, netNodeUUID)
 	s.query(c, `
 INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid)
-VALUES (?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6)
 `, unitUUID, unitName, 0 /* alive */, appUUID, charmUUID, netNodeUUID)
 	return unitUUID
 }

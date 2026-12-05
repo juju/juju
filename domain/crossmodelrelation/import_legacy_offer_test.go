@@ -440,14 +440,14 @@ func (s *importSuite) TestImportLegacyOfferRelationNetworks(c *tc.C) {
 		}
 
 		if err := readCIDRs(`
-SELECT cidr FROM relation_network_ingress WHERE relation_uuid = ?`); err != nil {
+SELECT cidr FROM relation_network_ingress WHERE relation_uuid = $1`); err != nil {
 			return err
 		}
 		ingressCIDRs = cidrs
 
 		cidrs = nil
 		if err := readCIDRs(`
-SELECT cidr FROM relation_network_egress WHERE relation_uuid = ?`); err != nil {
+SELECT cidr FROM relation_network_egress WHERE relation_uuid = $1`); err != nil {
 			return err
 		}
 		egressCIDRs = cidrs
@@ -635,7 +635,7 @@ SELECT relation_id FROM relation WHERE uuid = $1`, offer.relationUUID1).Scan(&re
 	var syntheticName string
 	err = runner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `
-SELECT name FROM application WHERE name LIKE 'remote-%' AND name != ?`, offer.remoteApp).Scan(&syntheticName)
+SELECT name FROM application WHERE name LIKE 'remote-%' AND name != $1`, offer.remoteApp).Scan(&syntheticName)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -869,7 +869,7 @@ WHERE secret_id = $1 AND scope_uuid = $2`, secretID, offer.relationUUID2).
 	var syntheticUUID, syntheticName string
 	err = runner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `
-SELECT uuid, name FROM application WHERE name LIKE 'remote-%' AND name != ?`, offer.remoteApp).
+SELECT uuid, name FROM application WHERE name LIKE 'remote-%' AND name != $1`, offer.remoteApp).
 			Scan(&syntheticUUID, &syntheticName)
 	})
 	c.Assert(err, tc.ErrorIsNil)
