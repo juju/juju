@@ -94,14 +94,14 @@ func (s *resourceSuite) SetUpTest(c *tc.C) {
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO charm (uuid, reference_name, architecture_id, source_id)
-VALUES (?, 'app', 0, 1)
+VALUES ($1, 'app', 0, 1)
 `, fakeCharmUUID)
 		if err != nil {
 			return errors.Capture(err)
 		}
 
 		_, err = tx.ExecContext(ctx, `
-INSERT INTO net_node (uuid) VALUES (?)
+INSERT INTO net_node (uuid) VALUES ($1)
 `, fakeNetNodeUUID)
 		if err != nil {
 			return errors.Capture(err)
@@ -109,7 +109,7 @@ INSERT INTO net_node (uuid) VALUES (?)
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid)
-VALUES (?, ?, ?, ?, ?),(?, ?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4, $5),($6, $7, $8, $9, $10)`,
 			s.constants.fakeApplicationUUID1, s.constants.fakeApplicationName1, life.Alive, fakeCharmUUID, network.AlphaSpaceId,
 			s.constants.fakeApplicationUUID2, s.constants.fakeApplicationName2, life.Alive, fakeCharmUUID, network.AlphaSpaceId)
 		if err != nil {
@@ -118,7 +118,7 @@ VALUES (?, ?, ?, ?, ?),(?, ?, ?, ?, ?)`,
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid)
-VALUES (?, ?, ?, ?, ?, ?),(?, ?, ?, ?, ?, ?),(?, ?, ?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4, $5, $6),($7, $8, $9, $10, $11, $12),($13, $14, $15, $16, $17, $18)`,
 			s.constants.fakeUnitUUID1, s.constants.fakeUnitName1, life.Alive, s.constants.fakeApplicationUUID1, fakeCharmUUID, fakeNetNodeUUID,
 			s.constants.fakeUnitUUID2, s.constants.fakeUnitName2, life.Alive, s.constants.fakeApplicationUUID1, fakeCharmUUID, fakeNetNodeUUID,
 			s.constants.fakeUnitUUID3, s.constants.fakeUnitName3, life.Alive, s.constants.fakeApplicationUUID1, fakeCharmUUID, fakeNetNodeUUID,
@@ -261,7 +261,7 @@ func (s *resourceSuite) TestDeleteApplicationResourcesErrorRemainingUnits(c *tc.
 		var discard string
 		return tx.QueryRow(`
 SELECT uuid FROM v_application_resource
-WHERE uuid = ? AND application_uuid = ? AND name = ?`,
+WHERE uuid = $1 AND application_uuid = $2 AND name = $3`,
 			input.UUID, input.ApplicationUUID, input.Name,
 		).Scan(&discard)
 	})
@@ -292,7 +292,7 @@ VALUES ('store-uuid','','',0)`); err != nil {
 		}
 		if _, err := tx.Exec(`
 INSERT INTO resource_file_store (resource_uuid, store_uuid)
-VALUES (?,'store-uuid')`, input.UUID); err != nil {
+VALUES ($1,'store-uuid')`, input.UUID); err != nil {
 			return errors.Capture(err)
 		}
 		return
@@ -310,7 +310,7 @@ VALUES (?,'store-uuid')`, input.UUID); err != nil {
 		var discard string
 		return tx.QueryRow(`
 SELECT uuid FROM v_application_resource
-WHERE uuid = ? AND application_uuid = ? AND name = ?`,
+WHERE uuid = $1 AND application_uuid = $2 AND name = $3`,
 			input.UUID, input.ApplicationUUID, input.Name,
 		).Scan(&discard)
 	})
@@ -341,7 +341,7 @@ VALUES ('store-uuid','')`); err != nil {
 		}
 		if _, err := tx.Exec(`
 INSERT INTO resource_image_store (resource_uuid, store_storage_key)
-VALUES (?,'store-uuid')`, input.UUID); err != nil {
+VALUES ($1,'store-uuid')`, input.UUID); err != nil {
 			return errors.Capture(err)
 		}
 		return
@@ -359,7 +359,7 @@ VALUES (?,'store-uuid')`, input.UUID); err != nil {
 		var discard string
 		return tx.QueryRow(`
 SELECT uuid FROM v_application_resource
-WHERE uuid = ? AND application_uuid = ? AND name = ?`,
+WHERE uuid = $1 AND application_uuid = $2 AND name = $3`,
 			input.UUID, input.ApplicationUUID, input.Name,
 		).Scan(&discard)
 	})
@@ -897,7 +897,7 @@ func (s *resourceSuite) TestSetRepositoryResource(c *tc.C) {
 
 		// add the new charm
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO charm (uuid, reference_name, architecture_id, revision) VALUES (?, 'app',0, 1)
+INSERT INTO charm (uuid, reference_name, architecture_id, revision) VALUES ($1, 'app',0, 1)
 	`, newCharmUUID)
 		if err != nil {
 			return errors.Capture(err)
@@ -906,7 +906,7 @@ INSERT INTO charm (uuid, reference_name, architecture_id, revision) VALUES (?, '
 		for _, d := range resourcesToCheck {
 			_, err = tx.Exec(`
 INSERT INTO charm_resource (charm_uuid, name, kind_id, path, description)
-VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
 				newCharmUUID, d.Name, TypeID(d.Type), nilZero(d.Path), nilZero(d.Description))
 			if err != nil {
 				return errors.Capture(err)
@@ -1016,7 +1016,7 @@ VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 SELECT r.uuid
 FROM   resource AS r
 JOIN   application_resource AS ar ON ar.resource_uuid = r.uuid
-WHERE  ar.application_uuid = ?
+WHERE  ar.application_uuid = $1
 AND    r.state_id = 1`, s.constants.fakeApplicationUUID1)
 	c.Assert(err, tc.ErrorIsNil)
 	defer func() { _ = rows.Close() }()
@@ -1038,7 +1038,7 @@ AND    r.state_id = 1`, s.constants.fakeApplicationUUID1)
 		var removalTypeID uint64
 		var entityUUID string
 		err := s.DB().QueryRowContext(c.Context(), `
-SELECT removal_type_id, entity_uuid FROM removal WHERE uuid = ?`, jobUUID).
+SELECT removal_type_id, entity_uuid FROM removal WHERE uuid = $1`, jobUUID).
 			Scan(&removalTypeID, &entityUUID)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(removalTypeID, tc.Equals, uint64(removal.ResourceJob))
@@ -1124,7 +1124,7 @@ func (s *resourceSuite) TestRecordStoredResourceWithContainerImage(c *tc.C) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRow(`
 SELECT store_storage_key, size, sha384 FROM resource_image_store
-WHERE resource_uuid = ?`, resID).Scan(&foundStorageKey, &foundSize, &foundHash)
+WHERE resource_uuid = $1`, resID).Scan(&foundStorageKey, &foundSize, &foundHash)
 	})
 	c.Assert(err, tc.ErrorIsNil, tc.Commentf("(Assert) resource_image_store table not updated: %v", errors.ErrorStack(err)))
 	storageKey, err := storeID.ContainerImageMetadataStoreID()
@@ -1138,7 +1138,7 @@ WHERE resource_uuid = ?`, resID).Scan(&foundStorageKey, &foundSize, &foundHash)
 SELECT rrb.name, rrbt.name AS type
 FROM   resource_retrieved_by rrb
 JOIN   resource_retrieved_by_type rrbt ON rrb.retrieved_by_type_id = rrbt.id
-WHERE  resource_uuid = ?`, resID).Scan(&foundRetrievedBy, &foundRetrievedByType)
+WHERE  resource_uuid = $1`, resID).Scan(&foundRetrievedBy, &foundRetrievedByType)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(foundRetrievedByType, tc.Equals, string(retrievedByType))
@@ -1178,7 +1178,7 @@ func (s *resourceSuite) TestRecordStoredResourceWithFile(c *tc.C) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRow(`
 SELECT store_uuid, size, sha384 FROM resource_file_store
-WHERE resource_uuid = ?`, resID).Scan(&foundStoreUUID, &foundSize, &foundHash)
+WHERE resource_uuid = $1`, resID).Scan(&foundStoreUUID, &foundSize, &foundHash)
 	})
 	c.Assert(err, tc.ErrorIsNil, tc.Commentf("(Assert) resource_file_store table not updated: %v", errors.ErrorStack(err)))
 	objectStoreUUID, err := storeID.ObjectStoreUUID()
@@ -1194,7 +1194,7 @@ WHERE resource_uuid = ?`, resID).Scan(&foundStoreUUID, &foundSize, &foundHash)
 SELECT rrb.name, rrbt.name AS type
 FROM   resource_retrieved_by rrb
 JOIN   resource_retrieved_by_type rrbt ON rrb.retrieved_by_type_id = rrbt.id
-WHERE  resource_uuid = ?`, resID).Scan(&foundRetrievedBy, &foundRetrievedByType)
+WHERE  resource_uuid = $1`, resID).Scan(&foundRetrievedBy, &foundRetrievedByType)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(foundRetrievedByType, tc.Equals, string(retrievedByType))
@@ -1513,7 +1513,7 @@ func (s *resourceSuite) TestRecordStoredResourceWithRetrievedByNotSet(c *tc.C) {
 SELECT rrb.name, rrbt.name AS type
 FROM   resource_retrieved_by rrb
 JOIN   resource_retrieved_by_type rrbt ON rrb.retrieved_by_type_id = rrbt.id
-WHERE  resource_uuid = ?`, resourceUUID.String()).Scan(&retrievedBy, &retrievedByType)
+WHERE  resource_uuid = $1`, resourceUUID.String()).Scan(&retrievedBy, &retrievedByType)
 	})
 	c.Assert(err, tc.ErrorIs, sql.ErrNoRows)
 }
@@ -1551,7 +1551,7 @@ func (s *resourceSuite) TestSetUnitResource(c *tc.C) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRow(`
 SELECT added_at FROM unit_resource
-WHERE resource_uuid = ? and unit_uuid = ?`,
+WHERE resource_uuid = $1 and unit_uuid = $2`,
 			resID, s.constants.fakeUnitUUID1).Scan(&addedAt)
 	})
 	c.Check(addedAt, tc.TimeBetween(startTime, time.Now()))
@@ -1608,7 +1608,7 @@ func (s *resourceSuite) TestSetUnitResourceUnsetExisting(c *tc.C) {
 
 		rows, err := tx.Query(`
 SELECT added_at, resource_uuid FROM unit_resource
-WHERE  unit_uuid = ?`, s.constants.fakeUnitUUID1)
+WHERE  unit_uuid = $1`, s.constants.fakeUnitUUID1)
 		if err != nil {
 			return err
 		}
@@ -1674,13 +1674,13 @@ func (s *resourceSuite) TestSetUnitResourceReplacesResourceFromDifferentCharm(c 
 		if err := tx.QueryRowContext(ctx, `
 SELECT resource_uuid, charm_resource_name
 FROM   unit_resource
-WHERE  unit_uuid = ?`, s.constants.fakeUnitUUID1).Scan(&resourceUUID, &name); err != nil {
+WHERE  unit_uuid = $1`, s.constants.fakeUnitUUID1).Scan(&resourceUUID, &name); err != nil {
 			return err
 		}
 		return tx.QueryRowContext(ctx, `
 SELECT COUNT(*)
 FROM   unit_resource
-WHERE  unit_uuid = ?`, s.constants.fakeUnitUUID1).Scan(&count)
+WHERE  unit_uuid = $1`, s.constants.fakeUnitUUID1).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(resourceUUID, tc.Equals, newResource.UUID)
@@ -1700,7 +1700,7 @@ func (s *resourceSuite) TestUnitResourceRejectsMismatchedResourceName(c *tc.C) {
 		}
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO unit_resource (resource_uuid, unit_uuid, charm_resource_name, added_at)
-VALUES (?, ?, ?, ?)`, resource.UUID, s.constants.fakeUnitUUID1, "other-name", time.Now().UTC())
+VALUES ($1, $2, $3, $4)`, resource.UUID, s.constants.fakeUnitUUID1, "other-name", time.Now().UTC())
 		return err
 	})
 	c.Check(err, tc.ErrorMatches, `.*FOREIGN KEY constraint failed.*`)
@@ -1767,14 +1767,14 @@ func (s *resourceSuite) TestSetUnitResourceUnsetExistingOtherUnits(c *tc.C) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		err := tx.QueryRow(`
 SELECT added_at, resource_uuid FROM unit_resource
-WHERE  unit_uuid = ?`, s.constants.fakeUnitUUID1).Scan(&unit1AddedAt, &unit1ResUUID)
+WHERE  unit_uuid = $1`, s.constants.fakeUnitUUID1).Scan(&unit1AddedAt, &unit1ResUUID)
 		if err != nil {
 			return err
 		}
 		// Check the second unit is unaffected
 		return tx.QueryRow(`
 SELECT added_at, resource_uuid FROM unit_resource
-WHERE  unit_uuid = ?`, s.constants.fakeUnitUUID2).Scan(&unit2AddedAt, &unit2ResUUID)
+WHERE  unit_uuid = $1`, s.constants.fakeUnitUUID2).Scan(&unit2AddedAt, &unit2ResUUID)
 	})
 	c.Check(err, tc.ErrorIsNil, tc.Commentf("(Assert) cannot check unit_resource table: %v", errors.ErrorStack(err)))
 	c.Check(unit1ResUUID, tc.Equals, resID2)
@@ -1826,7 +1826,7 @@ func (s *resourceSuite) TestSetUnitResourceAlreadySet(c *tc.C) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRow(`
 SELECT added_at FROM unit_resource
-WHERE resource_uuid = ? and unit_uuid = ?`,
+WHERE resource_uuid = $1 and unit_uuid = $2`,
 			resID, s.constants.fakeUnitUUID1).Scan(&addedAt)
 	})
 	c.Check(addedAt, tc.Equals, previousInsertTime)
@@ -1877,7 +1877,7 @@ func (s *resourceSuite) TestGetResourceStorageKeyFile(c *tc.C) {
 		}
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO object_store_metadata_path (path, metadata_uuid)
-VALUES (?, ?)`, "shared-storage-key", input.ObjectStoreUUID)
+VALUES ($1, $2)`, "shared-storage-key", input.ObjectStoreUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2483,7 +2483,7 @@ func (s *resourceSuite) getPendingResource(c *tc.C, resID string) (pendingResour
 SELECT r.uuid, r.charm_uuid, r.charm_resource_name, IFNULL(r.revision , 0) , rot.name
 FROM   resource r
 JOIN   resource_origin_type rot ON r.origin_type_id = rot.id
-WHERE  r.uuid = ?`, resID).Scan(&retVal.UUID, &retVal.CharmUUID, &retVal.Name, &retVal.Revision, &retVal.OriginType)
+WHERE  r.uuid = $1`, resID).Scan(&retVal.UUID, &retVal.CharmUUID, &retVal.Name, &retVal.Revision, &retVal.OriginType)
 	})
 
 	return retVal, err
@@ -2506,7 +2506,7 @@ func (s *resourceSuite) checkPendingApplication(c *tc.C, resID, expectedAppName 
 		return tx.QueryRow(`
 SELECT application_name
 FROM   pending_application_resource
-WHERE  resource_uuid = ?`,
+WHERE  resource_uuid = $1`,
 			resID,
 		).Scan(&obtainedAppName)
 	})
@@ -2520,7 +2520,7 @@ func (s *resourceSuite) checkResourceFileStore(c *tc.C, resID coreresource.UUID,
 		return tx.QueryRow(`
 SELECT store_uuid
 FROM   resource_file_store
-WHERE  resource_uuid = ?`, resID).Scan(&foundStoreUUID)
+WHERE  resource_uuid = $1`, resID).Scan(&foundStoreUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(foundStoreUUID, tc.Equals, expectedStoreUUID)
@@ -2532,7 +2532,7 @@ func (s *resourceSuite) checkResourceImageStore(c *tc.C, resID coreresource.UUID
 		return tx.QueryRow(`
 SELECT store_storage_key
 FROM   resource_image_store
-WHERE  resource_uuid = ?`, resID).Scan(&foundStorageKey)
+WHERE  resource_uuid = $1`, resID).Scan(&foundStorageKey)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(foundStorageKey, tc.Equals, expectedStorageKey)
@@ -2576,11 +2576,11 @@ func (s *resourceSuite) testUpdateUploadResource(c *tc.C, origin charmresource.O
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO charm_resource (charm_uuid, name, kind_id)
-VALUES (?, ?, ?)`, newCharmUUID, input.Name, TypeID(input.Type)); err != nil {
+VALUES ($1, $2, $3)`, newCharmUUID, input.Name, TypeID(input.Type)); err != nil {
 			return errors.Capture(err)
 		}
 		_, err := tx.ExecContext(ctx, `
-UPDATE application SET charm_uuid = ? WHERE uuid = ?`,
+UPDATE application SET charm_uuid = $1 WHERE uuid = $2`,
 			newCharmUUID, s.constants.fakeApplicationUUID1)
 		return err
 	})
@@ -2612,7 +2612,7 @@ func (s *resourceSuite) checkResourceCharm(c *tc.C, resourceUUID coreresource.UU
 	var charmUUID string
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `
-SELECT charm_uuid FROM resource WHERE uuid = ?`, resourceUUID).Scan(&charmUUID)
+SELECT charm_uuid FROM resource WHERE uuid = $1`, resourceUUID).Scan(&charmUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(charmUUID, tc.Equals, expectedCharmUUID)
@@ -2627,7 +2627,7 @@ func (s *resourceSuite) checkApplicationResourceUpdated(c *tc.C, appID, expected
 		return tx.QueryRow(`
 SELECT uuid, origin_type
 FROM   v_application_resource
-WHERE  application_uuid = ?
+WHERE  application_uuid = $1
 `, appID).Scan(&foundUUID, &foundOrigin)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2682,7 +2682,7 @@ func (s *resourceSuite) checkResourceRemovalJob(c *tc.C, jobUUID, resourceUUID s
 	var removalTypeID uint64
 	var entityUUID string
 	err := s.DB().QueryRowContext(c.Context(), `
-SELECT removal_type_id, entity_uuid FROM removal WHERE uuid = ?`, jobUUID).
+SELECT removal_type_id, entity_uuid FROM removal WHERE uuid = $1`, jobUUID).
 		Scan(&removalTypeID, &entityUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(removalTypeID, tc.Equals, uint64(removal.ResourceJob))
@@ -2697,7 +2697,7 @@ func (s *resourceSuite) TestDeleteResourcesAddedBeforeApplication(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) (err error) {
 		_, err = tx.Exec(`
 INSERT INTO charm_resource (charm_uuid, name, kind_id, path, description)
-VALUES (?, ?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4, $5)`,
 			fakeCharmUUID, resourceName, TypeID(charmresource.TypeFile), nilZero(""), nilZero(""))
 		if err != nil {
 			return errors.Capture(err)
@@ -2707,7 +2707,7 @@ VALUES (?, ?, ?, ?, ?)`,
 		// exists.
 		_, err = tx.Exec(`
 INSERT INTO resource (uuid, charm_uuid, charm_resource_name, revision, origin_type_id, state_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)`, resourceUUID.String(), fakeCharmUUID, resourceName, nilZero(3),
+VALUES ($1, $2, $3, $4, $5, $6, $7)`, resourceUUID.String(), fakeCharmUUID, resourceName, nilZero(3),
 			OriginTypeID("uploaded"), StateID("available"), time.Now().Truncate(time.Second).UTC(),
 		)
 		if err != nil {
@@ -2717,7 +2717,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`, resourceUUID.String(), fakeCharmUUID, resourceNam
 		// Populate pending_application_resource table.
 		_, err = tx.Exec(`
 INSERT INTO pending_application_resource (resource_uuid, application_name)
-VALUES (?, ?)`, resourceUUID.String(), "test-app")
+VALUES ($1, $2)`, resourceUUID.String(), "test-app")
 		if err != nil {
 			return errors.Capture(err)
 		}
@@ -3161,7 +3161,7 @@ INSERT INTO charm (uuid, reference_name, source_id) VALUES (?, 'app', 0 /* local
 			return errors.Capture(err)
 		}
 		_, err = tx.ExecContext(ctx, `
-INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, 0, ?, ?)
+INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, 0, $3, $4)
 `, appUUID, appName, charmUUID, network.AlphaSpaceId,
 		)
 		if err != nil {
@@ -3176,7 +3176,7 @@ func (s *resourceSuite) addCharmResource(c *tc.C, charmUUID string, m charmresou
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.Exec(`
 INSERT INTO charm_resource (charm_uuid, name, kind_id, path, description)
-VALUES (?, ?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4, $5)`,
 			charmUUID, m.Name, TypeID(m.Type), nilZero(m.Path), nilZero(m.Description))
 		if err != nil {
 			return errors.Capture(err)
@@ -3225,7 +3225,7 @@ func (s *resourceSuite) checkApplicationResourceSet(
 		return tx.QueryRow(`
 SELECT application_uuid
 FROM   application_resource
-WHERE  resource_uuid = ?
+WHERE  resource_uuid = $1
 `, uuid).Scan(&appID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -3265,7 +3265,7 @@ AND    state_id = 1 -- "potential"
 		return tx.QueryRow(`
 SELECT application_uuid
 FROM   application_resource
-WHERE  resource_uuid = ?
+WHERE  resource_uuid = $1
 `, repoResourceUUID).Scan(&appID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -3286,7 +3286,7 @@ func (s *resourceSuite) checkUnitResourceSet(
 		return tx.QueryRow(`
 SELECT unit_uuid, charm_resource_name, added_at
 FROM   unit_resource
-WHERE  resource_uuid = ?
+WHERE  resource_uuid = $1
 `, resourceUUID).Scan(&unitUUID, &resourceName, &addedAt)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -3404,7 +3404,7 @@ func (s *resourceSuite) addObjectStoreBlobMetadata(c *tc.C, uuid objectstore.UUI
 	return s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		// Use the uuid as the hash to avoid uniqueness issues while testing.
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size) VALUES (?, ?, ?, 42)
+INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size) VALUES ($1, $2, $3, 42)
 `, uuid.String(), uuid.String(), uuid.String())
 		return err
 	})
@@ -3442,7 +3442,7 @@ func (s *resourceSuite) getRetrievedByType(c *tc.C, resourceUUID coreresource.UU
 SELECT rrb.name, rrbt.name AS type
 FROM   resource_retrieved_by rrb
 JOIN   resource_retrieved_by_type rrbt ON rrb.retrieved_by_type_id = rrbt.id
-WHERE  resource_uuid = ?`, resourceUUID.String()).Scan(&retrievedBy, &retrievedByType)
+WHERE  resource_uuid = $1`, resourceUUID.String()).Scan(&retrievedBy, &retrievedByType)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	return retrievedBy, retrievedByType
@@ -3455,7 +3455,7 @@ func (s *resourceSuite) getCharmModifiedVersion(c *tc.C, resID string) int {
 SELECT a.charm_modified_version
 FROM   application a
 JOIN   application_resource ar ON a.uuid = ar.application_uuid
-WHERE  ar.resource_uuid = ?`, resID).Scan(&charmModifiedVersion)
+WHERE  ar.resource_uuid = $1`, resID).Scan(&charmModifiedVersion)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	if charmModifiedVersion.Valid {
@@ -3470,7 +3470,7 @@ func (s *resourceSuite) checkPendingApplicationDeleted(c *tc.C, resID string) {
 		return tx.QueryRow(`
 SELECT application_name
 FROM   pending_application_resource
-WHERE  resource_uuid = ?`, resID).Scan(&foundAppName)
+WHERE  resource_uuid = $1`, resID).Scan(&foundAppName)
 	})
 	c.Check(err, tc.ErrorMatches, "sql: no rows in result set")
 }
@@ -3481,7 +3481,7 @@ func (s *resourceSuite) checkResourceDeleted(c *tc.C, resID string) {
 		return tx.QueryRow(`
 SELECT charm_resource_name
 FROM   resource
-WHERE  uuid = ?`, resID).Scan(&foundResName)
+WHERE  uuid = $1`, resID).Scan(&foundResName)
 	})
 	c.Check(err, tc.ErrorMatches, "sql: no rows in result set")
 }
@@ -3489,7 +3489,7 @@ WHERE  uuid = ?`, resID).Scan(&foundResName)
 func insertCharmStateWithRevision(ctx context.Context, tx *sql.Tx, uuid string, revision int) error {
 	_, err := tx.ExecContext(ctx, `
 INSERT INTO charm (uuid, archive_path, available, reference_name, revision, version, architecture_id)
-VALUES (?, 'archive', true, 'ubuntu', ?, 'deadbeef', 0)
+VALUES ($1, 'archive', true, 'ubuntu', $2, 'deadbeef', 0)
 `, uuid, revision)
 	if err != nil {
 		return errors.Capture(err)
@@ -3497,7 +3497,7 @@ VALUES (?, 'archive', true, 'ubuntu', ?, 'deadbeef', 0)
 
 	_, err = tx.ExecContext(ctx, `
 INSERT INTO charm_metadata (charm_uuid, name, description, summary, subordinate, min_juju_version, run_as_id, assumes)
-VALUES (?, 'ubuntu', 'description', 'summary', true, '4.0.0', 1, 'null')`, uuid)
+VALUES ($1, 'ubuntu', 'description', 'summary', true, '4.0.0', 1, 'null')`, uuid)
 	if err != nil {
 		return errors.Capture(err)
 	}
@@ -3591,7 +3591,7 @@ func (d resourceData) insertCharmResource(tx *sql.Tx) (err error) {
 	// already exists.
 	_, err = tx.Exec(`
 INSERT INTO charm_resource (charm_uuid, name, kind_id, path, description)
-VALUES (?, ?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4, $5)`,
 		d.CharmUUID, d.Name, TypeID(d.Type), nilZero(d.Path), nilZero(d.Description))
 	return
 }
@@ -3616,7 +3616,7 @@ func (d resourceData) insert(ctx context.Context, tx *sql.Tx) (err error) {
 	// already exists.
 	_, err = tx.Exec(`
 INSERT INTO charm_resource (charm_uuid, name, kind_id, path, description)
-VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
 		charmUUID, d.Name, TypeID(d.Type), nilZero(d.Path), nilZero(d.Description))
 	if err != nil {
 		return errors.Capture(err)
@@ -3626,7 +3626,7 @@ VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 	// exists.
 	_, err = tx.Exec(`
 INSERT INTO resource (uuid, charm_uuid, charm_resource_name, revision, origin_type_id, state_id, created_at, last_polled)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, d.UUID, charmUUID, d.Name, nilZero(d.Revision),
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING`, d.UUID, charmUUID, d.Name, nilZero(d.Revision),
 		OriginTypeID(d.OriginType), StateID(d.State), d.CreatedAt, nilZeroTime(d.PolledAt),
 	)
 	if err != nil {
@@ -3638,7 +3638,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, d.UUID, charmUUID, d.Na
 	if d.ApplicationUUID != "" {
 		_, err = tx.Exec(`
 INSERT INTO application_resource (resource_uuid, application_uuid)
-VALUES (?, ?) ON CONFLICT DO NOTHING`, d.UUID, d.ApplicationUUID)
+VALUES ($1, $2) ON CONFLICT DO NOTHING`, d.UUID, d.ApplicationUUID)
 		if err != nil {
 			return errors.Capture(err)
 		}
@@ -3648,7 +3648,7 @@ VALUES (?, ?) ON CONFLICT DO NOTHING`, d.UUID, d.ApplicationUUID)
 	if d.RetrievedByName != "" {
 		_, err = tx.Exec(`
 INSERT INTO resource_retrieved_by (resource_uuid, retrieved_by_type_id, name)
-VALUES (?, ?, ?)`, d.UUID, RetrievedByTypeID(d.RetrievedByType), d.RetrievedByName)
+VALUES ($1, $2, $3)`, d.UUID, RetrievedByTypeID(d.RetrievedByType), d.RetrievedByName)
 		if err != nil {
 			return errors.Capture(err)
 		}
@@ -3658,7 +3658,7 @@ VALUES (?, ?, ?)`, d.UUID, RetrievedByTypeID(d.RetrievedByType), d.RetrievedByNa
 	if d.UnitUUID != "" {
 		_, err = tx.Exec(`
 INSERT INTO unit_resource (resource_uuid, unit_uuid, charm_resource_name, added_at)
-VALUES (?, ?, ?, ?)`, d.UUID, d.UnitUUID, d.Name, d.AddedAt)
+VALUES ($1, $2, $3, $4)`, d.UUID, d.UnitUUID, d.Name, d.AddedAt)
 		if err != nil {
 			return errors.Capture(err)
 		}
@@ -3667,24 +3667,24 @@ VALUES (?, ?, ?, ?)`, d.UUID, d.UnitUUID, d.Name, d.AddedAt)
 	if d.ObjectStoreUUID != "" {
 		if _, err := tx.Exec(`
 INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size)
-VALUES (?, '', '', 0)`, d.ObjectStoreUUID); err != nil {
+VALUES ($1, '', '', 0)`, d.ObjectStoreUUID); err != nil {
 			return errors.Capture(err)
 		}
 		if _, err := tx.Exec(`
 INSERT INTO resource_file_store (resource_uuid, store_uuid, size, sha384)
-VALUES (?, ?, ?, ?)`, d.UUID, d.ObjectStoreUUID, d.Size, d.SHA384); err != nil {
+VALUES ($1, $2, $3, $4)`, d.UUID, d.ObjectStoreUUID, d.Size, d.SHA384); err != nil {
 			return errors.Capture(err)
 		}
 
 	} else if d.ContainerImageStorageKey != "" {
 		if _, err := tx.Exec(`
 INSERT INTO resource_container_image_metadata_store (storage_key, registry_path)
-VALUES (?,'')`, d.ContainerImageStorageKey); err != nil {
+VALUES ($1,'')`, d.ContainerImageStorageKey); err != nil {
 			return errors.Capture(err)
 		}
 		if _, err := tx.Exec(`
 INSERT INTO resource_image_store (resource_uuid, store_storage_key, size, sha384)
-VALUES (?, ?, ?, ?)`, d.UUID, d.ContainerImageStorageKey, d.Size, d.SHA384); err != nil {
+VALUES ($1, $2, $3, $4)`, d.UUID, d.ContainerImageStorageKey, d.Size, d.SHA384); err != nil {
 			return errors.Capture(err)
 		}
 	}

@@ -83,7 +83,7 @@ JOIN unit AS u ON cc.unit_uuid = u.uuid
 JOIN link_layer_device AS lld ON lld.net_node_uuid = u.net_node_uuid
 JOIN ip_address AS a ON a.device_uuid = lld.uuid
 JOIN subnet AS s ON a.subnet_uuid = s.uuid
-WHERE u.name=?`,
+WHERE u.name=$1`,
 
 			unitName).Scan(
 			&gotProviderID,
@@ -121,7 +121,7 @@ SELECT ccp.port
 FROM k8s_pod cc
 JOIN unit u ON cc.unit_uuid = u.uuid
 JOIN k8s_pod_port ccp ON ccp.unit_uuid = cc.unit_uuid
-WHERE u.name=?`,
+WHERE u.name=$1`,
 
 			unitName)
 		if err != nil {
@@ -188,7 +188,7 @@ func (s *unitStateSuite) TestUpdateCAASUnitK8sPod(c *tc.C) {
 
 SELECT provider_id FROM k8s_pod cc
 JOIN unit u ON cc.unit_uuid = u.uuid
-WHERE u.name=?`,
+WHERE u.name=$1`,
 
 			unitNames[0].String()).Scan(&providerId)
 		if err != nil {
@@ -328,7 +328,7 @@ SELECT fa.address, fa.scope_id, 1
 FROM   fqdn_address AS fa
 JOIN   net_node_fqdn_address AS nnfa ON nnfa.address_uuid = fa.uuid
 JOIN   unit AS u ON u.net_node_uuid = nnfa.net_node_uuid
-WHERE  u.name = ?`, "bar/0").Scan(&gotAddress, &gotScopeID, &gotLinked)
+WHERE  u.name = $1`, "bar/0").Scan(&gotAddress, &gotScopeID, &gotLinked)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(gotAddress, tc.Equals, fqdn)
@@ -350,7 +350,7 @@ func (s *unitStateSuite) TestRegisterCAASUnitDuplicateFQDN(c *tc.C) {
 	// Seed a pre-existing fqdn_address row with the same address.
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			"INSERT INTO fqdn_address (uuid, address, scope_id) VALUES (?, ?, ?)",
+			"INSERT INTO fqdn_address (uuid, address, scope_id) VALUES ($1, $2, $3)",
 			"existing-fqdn-uuid", fqdn, 1,
 		)
 		return err
@@ -407,7 +407,7 @@ SELECT fa.address, fa.scope_id, count(*)
 FROM   fqdn_address AS fa
 JOIN   net_node_fqdn_address AS nnfa ON nnfa.address_uuid = fa.uuid
 JOIN   unit AS un ON un.net_node_uuid = nnfa.net_node_uuid
-WHERE  un.name = ?`, unitNames[0].String()).Scan(&gotAddress, &gotScopeID, &gotCount)
+WHERE  un.name = $1`, unitNames[0].String()).Scan(&gotAddress, &gotScopeID, &gotCount)
 		})
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(gotAddress, tc.Equals, fqdn)
@@ -441,7 +441,7 @@ func (s *unitStateSuite) TestRegisterCAASUnitErrorNotScaling(c *tc.C) {
 	// Assert the unit does not exist.
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		name := "foo/0"
-		return tx.QueryRowContext(ctx, "SELECT name FROM unit WHERE name = ?", name).Scan(&name)
+		return tx.QueryRowContext(ctx, "SELECT name FROM unit WHERE name = $1", name).Scan(&name)
 	})
 	c.Assert(err, tc.ErrorIs, sql.ErrNoRows)
 }
@@ -469,7 +469,7 @@ func (s *unitStateSuite) TestRegisterCAASUnitErrorOutsideTargetScale(c *tc.C) {
 	// Assert the unit does not exist.
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		name := "foo/2"
-		return tx.QueryRowContext(ctx, "SELECT name FROM unit WHERE name = ?", name).Scan(&name)
+		return tx.QueryRowContext(ctx, "SELECT name FROM unit WHERE name = $1", name).Scan(&name)
 	})
 	c.Assert(err, tc.ErrorIs, sql.ErrNoRows)
 }
@@ -488,14 +488,14 @@ func (s *unitStateSuite) assertCAASUnit(c *tc.C, name, passwordHash, addressValu
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		gotPorts = nil
 
-		err := tx.QueryRowContext(ctx, "SELECT password_hash FROM unit WHERE name = ?", name).Scan(&gotPasswordHash)
+		err := tx.QueryRowContext(ctx, "SELECT password_hash FROM unit WHERE name = $1", name).Scan(&gotPasswordHash)
 		if err != nil {
 			return errors.Errorf("failed to get password hash: %v", err)
 		}
 		err = tx.QueryRowContext(ctx, `
 SELECT address_value, lld.name, type_id, scope_id, origin_id FROM ip_address ipa
 JOIN link_layer_device lld ON lld.uuid = ipa.device_uuid
-JOIN unit u ON u.net_node_uuid = lld.net_node_uuid WHERE u.name = ?
+JOIN unit u ON u.net_node_uuid = lld.net_node_uuid WHERE u.name = $1
 `, name).
 			Scan(&gotAddress, &gotDeviceName, &gotAddressType, &gotAddressScope, &gotAddressOrigin)
 		if err != nil {
@@ -504,7 +504,7 @@ JOIN unit u ON u.net_node_uuid = lld.net_node_uuid WHERE u.name = ?
 		rows, err := tx.QueryContext(ctx, `
 SELECT port FROM k8s_pod_port ccp
 JOIN k8s_pod cc ON cc.unit_uuid = ccp.unit_uuid
-JOIN unit u ON u.uuid = cc.unit_uuid WHERE u.name = ?
+JOIN unit u ON u.uuid = cc.unit_uuid WHERE u.name = $1
 `, name)
 		if err != nil {
 			return errors.Errorf("failed to get port: %v", err)
@@ -556,7 +556,7 @@ func (s *unitStateSuite) TestRegisterCAASUnitAlreadyExists(c *tc.C) {
 		err = tx.QueryRowContext(ctx, `
 SELECT provider_id FROM k8s_pod cc
 JOIN unit u ON cc.unit_uuid = u.uuid
-WHERE u.name=?`,
+WHERE u.name=$1`,
 			"foo/0").Scan(&providerId)
 		if err != nil {
 			return err
@@ -564,7 +564,7 @@ WHERE u.name=?`,
 
 		err = tx.QueryRowContext(ctx, `
 SELECT password_hash FROM unit
-WHERE unit.name=?`,
+WHERE unit.name=$1`,
 			"foo/0").Scan(&passwordHash)
 
 		return nil
@@ -615,8 +615,8 @@ func (s *unitStateSuite) TestRegisterCAASUnitExceedsScale(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 UPDATE application_scale
-SET scale = ?, scale_target = ?
-WHERE application_uuid = ?`, 1, 3, appUUID)
+SET scale = $1, scale_target = $2
+WHERE application_uuid = $3`, 1, 3, appUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -642,8 +642,8 @@ func (s *unitStateSuite) TestRegisterCAASUnitExceedsScaleWhileScalingWithoutErro
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 UPDATE application_scale
-SET scaling = ?, scale = ?, scale_target = ?
-WHERE application_uuid = ?`, true, 1, 3, appUUID)
+SET scaling = $1, scale = $2, scale_target = $3
+WHERE application_uuid = $4`, true, 1, 3, appUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -669,8 +669,8 @@ func (s *unitStateSuite) TestRegisterCAASUnitExceedsScaleTarget(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 UPDATE application_scale
-SET scaling = ?, scale = ?, scale_target = ?
-WHERE application_uuid = ?`, true, 3, 1, appUUID)
+SET scaling = $1, scale = $2, scale_target = $3
+WHERE application_uuid = $4`, true, 3, 1, appUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -788,7 +788,7 @@ func (s *unitStateSuite) TestAddIAASUnits(c *tc.C) {
 
 	var unitUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=?", unitName).Scan(&unitUUID)
+		err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=$1", unitName).Scan(&unitUUID)
 		if err != nil {
 			return err
 		}
@@ -849,7 +849,7 @@ func (s *unitStateSuite) TestAddIAASUnitWithSpaceConstraint(c *tc.C) {
 
 	var unitUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=?", unitName).Scan(&unitUUID)
+		err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=$1", unitName).Scan(&unitUUID)
 		if err != nil {
 			return err
 		}
@@ -873,7 +873,7 @@ func (s *unitStateSuite) TestAddIAASUnitsToSyntheticCMRApplication(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = (
-SELECT charm_uuid FROM application WHERE uuid = ?
+SELECT charm_uuid FROM application WHERE uuid = $1
 )`, appID)
 		return err
 	})
@@ -974,8 +974,8 @@ func (s *unitStateSuite) TestUpdateUnitCharm(c *tc.C) {
 	_, err = s.DB().ExecContext(
 		c.Context(),
 		`UPDATE application
-		 SET charm_uuid = ?
-		 WHERE uuid = (SELECT application_uuid FROM unit WHERE uuid = ?)`,
+		 SET charm_uuid = $1
+		 WHERE uuid = (SELECT application_uuid FROM unit WHERE uuid = $2)`,
 		id.String(), unitUUID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -989,7 +989,7 @@ func (s *unitStateSuite) TestUpdateUnitCharm(c *tc.C) {
 
 	var gotUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT charm_uuid FROM unit WHERE uuid=?", unitUUID).Scan(&gotUUID)
+		err := tx.QueryRowContext(ctx, "SELECT charm_uuid FROM unit WHERE uuid=$1", unitUUID).Scan(&gotUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1001,7 +1001,7 @@ func (s *unitStateSuite) TestUpdateUnitCharmSchedulesRemovalOfPreviousCharm(c *t
 
 	var oldCharmUUID string
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT charm_uuid FROM unit WHERE uuid = ?", unitUUID).Scan(&oldCharmUUID)
+		return tx.QueryRowContext(ctx, "SELECT charm_uuid FROM unit WHERE uuid = $1", unitUUID).Scan(&oldCharmUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1022,8 +1022,8 @@ func (s *unitStateSuite) TestUpdateUnitCharmSchedulesRemovalOfPreviousCharm(c *t
 	_, err = s.DB().ExecContext(
 		c.Context(),
 		`UPDATE application
-		 SET charm_uuid = ?
-		 WHERE uuid = (SELECT application_uuid FROM unit WHERE uuid = ?)`,
+		 SET charm_uuid = $1
+		 WHERE uuid = (SELECT application_uuid FROM unit WHERE uuid = $2)`,
 		id.String(), unitUUID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1040,7 +1040,7 @@ func (s *unitStateSuite) TestUpdateUnitCharmSchedulesRemovalOfPreviousCharm(c *t
 	row := s.DB().QueryRow(`
 SELECT t.name, r.entity_uuid
 FROM   removal r JOIN removal_type t ON r.removal_type_id = t.id
-WHERE  r.entity_uuid = ?`, oldCharmUUID,
+WHERE  r.entity_uuid = $1`, oldCharmUUID,
 	)
 	var (
 		removalType string
@@ -1059,7 +1059,7 @@ func (s *unitStateSuite) TestUpdateUnitCharmSchedulesCharmRemovalOnlyForLastUnit
 
 	var oldCharmUUID string
 	err := s.DB().QueryRowContext(c.Context(),
-		"SELECT charm_uuid FROM unit WHERE uuid = ?", unitUUIDs[0].String()).Scan(&oldCharmUUID)
+		"SELECT charm_uuid FROM unit WHERE uuid = $1", unitUUIDs[0].String()).Scan(&oldCharmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	id, _, err := s.state.AddCharm(c.Context(), charm.Charm{
@@ -1079,7 +1079,7 @@ func (s *unitStateSuite) TestUpdateUnitCharmSchedulesCharmRemovalOnlyForLastUnit
 	// Move the application to the new charm, as a refresh would.
 	_, err = s.DB().ExecContext(
 		c.Context(),
-		`UPDATE application SET charm_uuid = ? WHERE uuid = ?`,
+		`UPDATE application SET charm_uuid = $1 WHERE uuid = $2`,
 		id.String(), appUUID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1111,7 +1111,7 @@ func (s *unitStateSuite) TestUpdateUnitCharmSchedulesCharmRemovalOnlyForLastUnit
 	row := s.DB().QueryRow(`
 SELECT t.name, r.entity_uuid
 FROM   removal r JOIN removal_type t ON r.removal_type_id = t.id
-WHERE  r.entity_uuid = ?`, oldCharmUUID,
+WHERE  r.entity_uuid = $1`, oldCharmUUID,
 	)
 	var (
 		removalType string
@@ -1130,7 +1130,7 @@ func (s *unitStateSuite) TestUpdateUnitCharmRemovesResourceNotFoundInNewCharm(c 
 	var oldCharmUUID string
 	err := s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT charm_uuid FROM unit WHERE uuid = ?",
+		"SELECT charm_uuid FROM unit WHERE uuid = $1",
 		unitUUID.String(),
 	).Scan(&oldCharmUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1151,7 +1151,7 @@ func (s *unitStateSuite) TestUpdateUnitCharmRemovesResourceNotFoundInNewCharm(c 
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO charm_resource (charm_uuid, name, kind_id)
-VALUES (?, 'removed', 0)
+VALUES ($1, 'removed', 0)
 `, oldCharmUUID); err != nil {
 			return err
 		}
@@ -1159,7 +1159,7 @@ VALUES (?, 'removed', 0)
 INSERT INTO resource (
     uuid, charm_uuid, charm_resource_name, origin_type_id, state_id, created_at
 )
-VALUES ('removed-resource', ?, 'removed', 0, 0, ?)
+VALUES ('removed-resource', $1, 'removed', 0, 0, $2)
 `, oldCharmUUID, now); err != nil {
 			return err
 		}
@@ -1167,13 +1167,13 @@ VALUES ('removed-resource', ?, 'removed', 0, 0, ?)
 INSERT INTO unit_resource (
     resource_uuid, unit_uuid, charm_resource_name, added_at
 )
-VALUES ('removed-resource', ?, 'removed', ?)
+VALUES ('removed-resource', $1, 'removed', $2)
 `, unitUUID.String(), now); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(
 			ctx,
-			"UPDATE application SET charm_uuid = ? WHERE uuid = ?",
+			"UPDATE application SET charm_uuid = $1 WHERE uuid = $2",
 			newCharmUUID.String(), appUUID.String(),
 		)
 		return err
@@ -1190,7 +1190,7 @@ VALUES ('removed-resource', ?, 'removed', ?)
 	var unitResourceCount, resourceCount int
 	err = s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT COUNT(*) FROM unit_resource WHERE unit_uuid = ?",
+		"SELECT COUNT(*) FROM unit_resource WHERE unit_uuid = $1",
 		unitUUID.String(),
 	).Scan(&unitResourceCount)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1211,7 +1211,7 @@ func (s *unitStateSuite) TestUpdateUnitCharmRemovesResourceForCharmNoLongerRefer
 	var oldCharmUUID string
 	err := s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT charm_uuid FROM unit WHERE uuid = ?",
+		"SELECT charm_uuid FROM unit WHERE uuid = $1",
 		updatedUnitUUID.String(),
 	).Scan(&oldCharmUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1244,7 +1244,7 @@ func (s *unitStateSuite) TestUpdateUnitCharmRemovesResourceForCharmNoLongerRefer
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO charm_resource (charm_uuid, name, kind_id)
-VALUES (?, 'stale', 0)
+VALUES ($1, 'stale', 0)
 `, oldCharmUUID); err != nil {
 			return err
 		}
@@ -1252,8 +1252,8 @@ VALUES (?, 'stale', 0)
 INSERT INTO resource (
     uuid, charm_uuid, charm_resource_name, origin_type_id, state_id, created_at
 )
-VALUES ('stale-resource', ?, 'stale', 0, 0, ?),
-       ('current-resource', ?, 'current', 0, 0, ?)
+VALUES ('stale-resource', $1, 'stale', 0, 0, $2),
+       ('current-resource', $3, 'current', 0, 0, $4)
 `, oldCharmUUID, now, newCharmUUID.String(), now); err != nil {
 			return err
 		}
@@ -1261,16 +1261,16 @@ VALUES ('stale-resource', ?, 'stale', 0, 0, ?),
 INSERT INTO unit_resource (
     resource_uuid, unit_uuid, charm_resource_name, added_at
 )
-VALUES ('stale-resource', ?, 'stale', ?),
-       ('current-resource', ?, 'current', ?),
-       ('stale-resource', ?, 'stale', ?)
+VALUES ('stale-resource', $1, 'stale', $2),
+       ('current-resource', $3, 'current', $4),
+       ('stale-resource', $5, 'stale', $6)
 `, updatedUnitUUID.String(), now, updatedUnitUUID.String(), now,
 			otherUnitUUID.String(), now); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(
 			ctx,
-			"UPDATE application SET charm_uuid = ? WHERE uuid = ?",
+			"UPDATE application SET charm_uuid = $1 WHERE uuid = $2",
 			newCharmUUID.String(), appUUID.String(),
 		)
 		return err
@@ -1305,7 +1305,7 @@ SELECT COUNT(*)
 FROM   unit_resource AS ur
 JOIN   resource AS r ON r.uuid = ur.resource_uuid
 JOIN   unit AS u ON u.uuid = ur.unit_uuid
-WHERE  ur.unit_uuid = ?
+WHERE  ur.unit_uuid = $1
 AND    r.charm_uuid != u.charm_uuid
 `, updatedUnitUUID.String()).Scan(&mismatchedResourceCount)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1336,7 +1336,7 @@ func (s *unitStateSuite) TestUpdateUnitCharmWithNewStorage(c *tc.C) {
 	var currentCharm string
 	err := s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT charm_uuid FROM unit WHERE uuid=?",
+		"SELECT charm_uuid FROM unit WHERE uuid=$1",
 		unitUUID.String(),
 	).Scan(&currentCharm)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1347,14 +1347,14 @@ func (s *unitStateSuite) TestUpdateUnitCharmWithNewStorage(c *tc.C) {
 	newPoolID := tc.Must(c, domainstorage.NewStoragePoolUUID)
 	_, err = s.DB().ExecContext(
 		c.Context(),
-		"INSERT INTO storage_pool (uuid, name, type) VALUES (?, ?, ?), (?, ?, ?)",
+		"INSERT INTO storage_pool (uuid, name, type) VALUES ($1, $2, $3), ($4, $5, $6)",
 		oldPoolID.String(), "old-pool", "test-provider",
 		newPoolID.String(), "new-pool", "test-provider",
 	)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(
 		c.Context(),
-		"INSERT INTO unit_storage_directive VALUES (?, ?, ?, ?, ?, ?)",
+		"INSERT INTO unit_storage_directive VALUES ($1, $2, $3, $4, $5, $6)",
 		unitUUID.String(),
 		currentCharm,
 		"st1",
@@ -1393,7 +1393,7 @@ func (s *unitStateSuite) TestUpdateUnitCharmWithNewStorage(c *tc.C) {
 
 	_, err = s.DB().ExecContext(
 		c.Context(),
-		"UPDATE application SET charm_uuid = ? WHERE uuid = ?",
+		"UPDATE application SET charm_uuid = $1 WHERE uuid = $2",
 		newCharm.String(), appUUID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1404,7 +1404,7 @@ func (s *unitStateSuite) TestUpdateUnitCharmWithNewStorage(c *tc.C) {
 		c.Context(),
 		`INSERT INTO unit_storage_directive
 		(unit_uuid, charm_uuid, storage_name, storage_pool_uuid, size_mib, count)
-		VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)`,
+		VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12)`,
 		unitUUID.String(), newCharm.String(), "st1", oldPoolID.String(), 4096, 2,
 		unitUUID.String(), newCharm.String(), "st2", newPoolID.String(), 8192, 1,
 	)
@@ -1439,7 +1439,7 @@ func (s *unitStateSuite) TestUpdateUnitCharmWithNewStorage(c *tc.C) {
 	var oldDirectiveCount int
 	err = s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT count(*) FROM unit_storage_directive WHERE unit_uuid=? AND charm_uuid=?",
+		"SELECT count(*) FROM unit_storage_directive WHERE unit_uuid=$1 AND charm_uuid=$2",
 		unitUUID.String(),
 		currentCharm,
 	).Scan(&oldDirectiveCount)
@@ -1471,7 +1471,7 @@ func (s *unitStateSuite) TestUpdateUnitCharmWithNewStorage(c *tc.C) {
 		`SELECT count(*)
 			 FROM storage_instance si
 			 JOIN storage_unit_owner suo ON suo.storage_instance_uuid = si.uuid
-			 WHERE suo.unit_uuid=? AND si.storage_name='st2'`,
+			 WHERE suo.unit_uuid=$1 AND si.storage_name='st2'`,
 		unitUUID.String(),
 	).Scan(&st2InstanceCount)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1500,7 +1500,7 @@ func (s *unitStateSuite) TestGetUnitStorageRefreshArgsNoStorageDirectives(c *tc.
 	// Retrieve the current charm UUID and net node UUID for the unit.
 	var currentCharmUUID, netNodeUUID string
 	err := s.DB().QueryRowContext(c.Context(),
-		"SELECT charm_uuid, net_node_uuid FROM unit WHERE uuid=?",
+		"SELECT charm_uuid, net_node_uuid FROM unit WHERE uuid=$1",
 		unitUUID.String(),
 	).Scan(&currentCharmUUID, &netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1547,7 +1547,7 @@ func (s *unitStateSuite) TestGetUnitStorageRefreshArgs(c *tc.C) {
 	// Retrieve the current charm UUID and net node UUID for the unit.
 	var currentCharmUUID, netNodeUUID string
 	err := s.DB().QueryRowContext(c.Context(),
-		"SELECT charm_uuid, net_node_uuid FROM unit WHERE uuid=?",
+		"SELECT charm_uuid, net_node_uuid FROM unit WHERE uuid=$1",
 		unitUUID.String(),
 	).Scan(&currentCharmUUID, &netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1556,7 +1556,7 @@ func (s *unitStateSuite) TestGetUnitStorageRefreshArgs(c *tc.C) {
 	poolUUID := tc.Must(c, domainstorage.NewStoragePoolUUID)
 	_, err = s.DB().ExecContext(
 		c.Context(),
-		"INSERT INTO storage_pool (uuid, name, type) VALUES (?, ?, ?)",
+		"INSERT INTO storage_pool (uuid, name, type) VALUES ($1, $2, $3)",
 		poolUUID.String(), "test-pool", "test-provider",
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1601,7 +1601,7 @@ func (s *unitStateSuite) TestGetUnitStorageRefreshArgs(c *tc.C) {
 		c.Context(),
 		`INSERT INTO unit_storage_directive
 		(unit_uuid, charm_uuid, storage_name, storage_pool_uuid, size_mib, count)
-		VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)`,
+		VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, $10, $11, $12)`,
 		unitUUID.String(), nextCharm.String(), "st1", poolUUID.String(), 1024, 2,
 		unitUUID.String(), nextCharm.String(), "st2", poolUUID.String(), 2048, 1,
 	)
@@ -1674,7 +1674,7 @@ func (s *unitStateSuite) TestGetUnitRefreshAttributesWithResolveMode(c *tc.C) {
 	unitName, unitUUID := s.createNamedIAASUnit(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "INSERT INTO unit_resolved (unit_uuid, mode_id) VALUES (?, 0)", unitUUID.String())
+		_, err := tx.ExecContext(ctx, "INSERT INTO unit_resolved (unit_uuid, mode_id) VALUES ($1, 0)", unitUUID.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1691,7 +1691,7 @@ func (s *unitStateSuite) TestGetUnitRefreshAttributesDeadLife(c *tc.C) {
 	unitName, _ := s.createNamedIAASUnit(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 2 WHERE name = ?", unitName.String())
+		_, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 2 WHERE name = $1", unitName.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1708,7 +1708,7 @@ func (s *unitStateSuite) TestGetUnitRefreshAttributesDyingLife(c *tc.C) {
 	unitName, _ := s.createNamedIAASUnit(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 1 WHERE name = ?", unitName.String())
+		_, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 1 WHERE name = $1", unitName.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2085,7 +2085,7 @@ func (s *unitStateSuite) TestGetUnitMachineNameIsDead(c *tc.C) {
 func (s *unitStateSuite) assertApplicationWorkloadVersion(c *tc.C, appID coreapplication.UUID, expected string) {
 	var version string
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT version FROM application_workload_version WHERE application_uuid=?", appID).Scan(&version)
+		err := tx.QueryRowContext(ctx, "SELECT version FROM application_workload_version WHERE application_uuid=$1", appID).Scan(&version)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2314,7 +2314,7 @@ func (s *unitStateSuite) TestGetMachineUUIDAndNetNodeForName(c *tc.C) {
 		c.Context(),
 		func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(
-				ctx, "INSERT INTO net_node (UUID) VALUES (?)", netNodeUUID.String(),
+				ctx, "INSERT INTO net_node (UUID) VALUES ($1)", netNodeUUID.String(),
 			)
 			if err != nil {
 				return err
@@ -2324,7 +2324,7 @@ func (s *unitStateSuite) TestGetMachineUUIDAndNetNodeForName(c *tc.C) {
 				ctx,
 				`
 INSERT INTO machine (uuid, name, net_node_uuid, life_id)
-VALUES (?, ?, ?, 1)
+VALUES ($1, $2, $3, 1)
 			`,
 				machineUUID.String(), "10", netNodeUUID.String(),
 			)
@@ -2417,7 +2417,7 @@ func (s *unitStateSuite) TestGetUnitNetNodeUUID(c *tc.C) {
 
 	var netNodeUUID string
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT net_node_uuid FROM unit WHERE uuid=?", unitUUID.String()).Scan(&netNodeUUID)
+		err := tx.QueryRowContext(ctx, "SELECT net_node_uuid FROM unit WHERE uuid=$1", unitUUID.String()).Scan(&netNodeUUID)
 		if err != nil {
 			return err
 		}
@@ -2572,7 +2572,7 @@ func (s *unitStateSubordinateSuite) addUnitPrincipal(c *tc.C, principal, sub cor
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.Exec(`
 INSERT INTO unit_principal (principal_uuid, unit_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `, principal, sub)
 		return err
 	})
@@ -2600,7 +2600,7 @@ func (s *unitStateSubordinateSuite) createSubordinateApplication(c *tc.C, name s
 	c.Check(machineNames, tc.HasLen, 0)
 
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = ? WHERE name = ?", l, name)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = $1 WHERE name = $2", l, name)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2620,8 +2620,8 @@ func (s *unitStateSubordinateSuite) addUnitOnNetNode(
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO unit (uuid, name, life_id, net_node_uuid, application_uuid, charm_uuid)
-SELECT ?, ?, 0, ?, uuid, charm_uuid
-FROM application WHERE uuid = ?
+SELECT $1, $2, 0, $3, uuid, charm_uuid
+FROM application WHERE uuid = $4
 `, unitUUID, unitName, netNode.String(), appUUID)
 		return err
 	})
@@ -2796,7 +2796,7 @@ func (s *unitStateSuite) TestGetIAASUnitContextWithPrivateAddress(c *tc.C) {
 	var netNodeUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx,
-			"SELECT net_node_uuid FROM unit WHERE name = ?",
+			"SELECT net_node_uuid FROM unit WHERE name = $1",
 			unitName.String(),
 		).Scan(&netNodeUUID)
 		if err != nil {
@@ -2835,7 +2835,7 @@ func (s *unitStateSuite) TestGetIAASUnitContextWithPrivateAddressOrderingAndFilt
 	var netNodeUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx,
-			"SELECT net_node_uuid FROM unit WHERE name = ?",
+			"SELECT net_node_uuid FROM unit WHERE name = $1",
 			unitName.String(),
 		).Scan(&netNodeUUID)
 		if err != nil {
@@ -2891,7 +2891,7 @@ func (s *unitStateSuite) TestGetIAASUnitContextPrivateAddressPrefersIPv4OverIPv6
 	var netNodeUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx,
-			"SELECT net_node_uuid FROM unit WHERE name = ?",
+			"SELECT net_node_uuid FROM unit WHERE name = $1",
 			unitName.String(),
 		).Scan(&netNodeUUID)
 		if err != nil {
@@ -2935,7 +2935,7 @@ func (s *unitStateSuite) TestGetIAASUnitContextPrivateAddressPrefersIPv4OverIPv6
 	var netNodeUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx,
-			"SELECT net_node_uuid FROM unit WHERE name = ?",
+			"SELECT net_node_uuid FROM unit WHERE name = $1",
 			unitName.String(),
 		).Scan(&netNodeUUID)
 		if err != nil {
@@ -2980,7 +2980,7 @@ func (s *unitStateSuite) TestGetIAASUnitContextPrivateAddressFiltersCanExcludeIP
 	var netNodeUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx,
-			"SELECT net_node_uuid FROM unit WHERE name = ?",
+			"SELECT net_node_uuid FROM unit WHERE name = $1",
 			unitName.String(),
 		).Scan(&netNodeUUID)
 		if err != nil {
@@ -3025,7 +3025,7 @@ func (s *unitStateSuite) TestGetIAASUnitContextPrivateAddressPrefersProviderOrig
 	var netNodeUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx,
-			"SELECT net_node_uuid FROM unit WHERE name = ?",
+			"SELECT net_node_uuid FROM unit WHERE name = $1",
 			unitName.String(),
 		).Scan(&netNodeUUID)
 		if err != nil {
@@ -3070,7 +3070,7 @@ func (s *unitStateSuite) TestGetIAASUnitContextPrivateAddressPrefersEthernetOver
 	var netNodeUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx,
-			"SELECT net_node_uuid FROM unit WHERE name = ?",
+			"SELECT net_node_uuid FROM unit WHERE name = $1",
 			unitName.String(),
 		).Scan(&netNodeUUID)
 		if err != nil {
@@ -3119,7 +3119,7 @@ func (s *unitStateSuite) TestGetIAASUnitContextPrivateAddressExcludesLocalMachin
 	var netNodeUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx,
-			"SELECT net_node_uuid FROM unit WHERE name = ?",
+			"SELECT net_node_uuid FROM unit WHERE name = $1",
 			unitName.String(),
 		).Scan(&netNodeUUID)
 		if err != nil {
@@ -3252,7 +3252,7 @@ func (s *unitStateSuite) getUnitStorageDirectivesForCharm(
 			ctx,
 			`SELECT storage_name, storage_pool_uuid, size_mib, count
 			 FROM unit_storage_directive
-			 WHERE unit_uuid=? AND charm_uuid=?
+			 WHERE unit_uuid=$1 AND charm_uuid=$2
 			 ORDER BY storage_name`,
 			unitUUID,
 			charmUUID,

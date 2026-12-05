@@ -367,7 +367,7 @@ func (s *watcherSuite) addOperationTaskLogs(c *tc.C, taskUUID string, contents [
 			date := time.Now().UTC()
 
 			_, err := tx.ExecContext(ctx, `
-INSERT INTO operation_task_log (task_uuid, content, created_at) VALUES (?, ?, ?)
+INSERT INTO operation_task_log (task_uuid, content, created_at) VALUES ($1, $2, $3)
 `, taskUUID, content, date)
 			if err != nil {
 				return err

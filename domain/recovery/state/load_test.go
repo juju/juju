@@ -64,7 +64,7 @@ func (s *controllerSuite) TestRoundTripPreservesBinaryStorage(c *tc.C) {
 	// Consumers bind the key ID as bytes, so restoring it as TEXT would make
 	// the lookup fail even though a second export looks identical.
 	var restored []byte
-	err := s.DB().QueryRowContext(c.Context(), `SELECT root_key FROM macaroon_root_key WHERE id = ?`, key).Scan(&restored)
+	err := s.DB().QueryRowContext(c.Context(), `SELECT root_key FROM macaroon_root_key WHERE id = $1`, key).Scan(&restored)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(restored, tc.DeepEquals, key)
 	checkString(c, s.DB(), `SELECT typeof(root_key) FROM macaroon_root_key`, "blob")

@@ -120,7 +120,7 @@ func (s *serviceSuite) TestSetScalingState(c *tc.C) {
 		gotScaling     bool
 	)
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT scale_target, scaling FROM application_scale WHERE application_uuid = ?", appID).
+		err := tx.QueryRowContext(ctx, "SELECT scale_target, scaling FROM application_scale WHERE application_uuid = $1", appID).
 			Scan(&gotScaleTarget, &gotScaling)
 		if err != nil {
 			return err
@@ -138,7 +138,7 @@ func (s *serviceSuite) TestSetScalingStateAlreadyScaling(c *tc.C) {
 	appID := s.createApplication(c, "foo", service.AddUnitArg{})
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application_scale SET scaling = true WHERE application_uuid = ?", appID)
+		_, err := tx.ExecContext(ctx, "UPDATE application_scale SET scaling = true WHERE application_uuid = $1", appID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -151,7 +151,7 @@ func (s *serviceSuite) TestSetScalingStateAlreadyScaling(c *tc.C) {
 		gotScaling     bool
 	)
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT scale_target, scaling FROM application_scale WHERE application_uuid = ?", appID).
+		err := tx.QueryRowContext(ctx, "SELECT scale_target, scaling FROM application_scale WHERE application_uuid = $1", appID).
 			Scan(&gotScaleTarget, &gotScaling)
 		if err != nil {
 			return err
@@ -169,7 +169,7 @@ func (s *serviceSuite) TestSetScalingStateDying(c *tc.C) {
 	appID := s.createApplication(c, "foo", service.AddUnitArg{})
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = 1 WHERE uuid = ?", appID)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = 1 WHERE uuid = $1", appID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -182,7 +182,7 @@ func (s *serviceSuite) TestSetScalingStateDying(c *tc.C) {
 		gotScaling     bool
 	)
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT scale_target, scaling FROM application_scale WHERE application_uuid = ?", appID).
+		err := tx.QueryRowContext(ctx, "SELECT scale_target, scaling FROM application_scale WHERE application_uuid = $1", appID).
 			Scan(&gotScaleTarget, &gotScaling)
 		if err != nil {
 			return err
@@ -209,7 +209,7 @@ func (s *serviceSuite) TestGetScalingState(c *tc.C) {
 	appID := s.createApplication(c, "foo", service.AddUnitArg{})
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application_scale SET scaling = true WHERE application_uuid = ?", appID)
+		_, err := tx.ExecContext(ctx, "UPDATE application_scale SET scaling = true WHERE application_uuid = $1", appID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -235,7 +235,7 @@ func (s *serviceSuite) TestSetScale(c *tc.C) {
 
 	var gotScale int
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT scale FROM application_scale WHERE application_uuid = ?", appID).
+		err := tx.QueryRowContext(ctx, "SELECT scale FROM application_scale WHERE application_uuid = $1", appID).
 			Scan(&gotScale)
 		if err != nil {
 			return err
@@ -270,7 +270,7 @@ func (s *serviceSuite) TestChangeScale(c *tc.C) {
 
 	var gotScale int
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT scale FROM application_scale WHERE application_uuid = ?", appID).Scan(&gotScale)
+		err := tx.QueryRowContext(ctx, "SELECT scale FROM application_scale WHERE application_uuid = $1", appID).Scan(&gotScale)
 		if err != nil {
 			return err
 		}
@@ -330,7 +330,7 @@ func (s *serviceSuite) TestCAASUnitTerminatingUnitNotAlive(c *tc.C) {
 	s.createApplication(c, "foo", service.AddUnitArg{})
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 2 WHERE name = ?", "foo/0")
+		_, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 2 WHERE name = $1", "foo/0")
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -418,7 +418,7 @@ func (s *serviceSuite) setupMocks(c *tc.C) *gomock.Controller {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO model (uuid, controller_uuid,  name, qualifier, type, cloud, cloud_type)
-			VALUES (?, ?, 'test', 'prod', 'iaas', 'test-model', 'ec2')
+			VALUES ($1, $2, 'test', 'prod', 'iaas', 'test-model', 'ec2')
 		`, modelUUID.String(), coretesting.ControllerTag.Id())
 		return err
 	})

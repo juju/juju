@@ -1801,7 +1801,7 @@ func (s *stateSuite) addBuiltInBackend(c *tc.C, name string) string {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, txn *sql.Tx) error {
 		_, err := txn.ExecContext(ctx, `
 INSERT INTO secret_backend (uuid, name, backend_type_id, origin_id) 
-VALUES (?,?,0,0)`,
+VALUES ($1,$2,0,0)`,
 			backendUUID, name)
 		return errors.Capture(err)
 	})

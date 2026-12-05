@@ -56,7 +56,7 @@ func (s *modelStateSuite) TestSetUnitPassword(c *tc.C) {
 	// Check that the password hash was set correctly.
 	var hash string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT password_hash FROM unit WHERE uuid = ?", unitUUID).Scan(&hash)
+		err := tx.QueryRowContext(ctx, "SELECT password_hash FROM unit WHERE uuid = $1", unitUUID).Scan(&hash)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -248,7 +248,7 @@ func (s *modelStateSuite) TestCannotHaveTwoModels(c *tc.C) {
 		c.Context(),
 		`
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-VALUES (?, ?, 'test-model', 'test-qualifier', 'iaas', 'test-cloud', 'test-cloud-type')
+VALUES ($1, $2, 'test-model', 'test-qualifier', 'iaas', 'test-cloud', 'test-cloud-type')
 `,
 		modelUUID1.String(), controllerUUID.String(),
 	)
@@ -258,7 +258,7 @@ VALUES (?, ?, 'test-model', 'test-qualifier', 'iaas', 'test-cloud', 'test-cloud-
 		c.Context(),
 		`
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-VALUES (?, ?, 'test-model', 'test-qualifier', 'iaas', 'test-cloud', 'test-cloud-type')
+VALUES ($1, $2, 'test-model', 'test-qualifier', 'iaas', 'test-cloud', 'test-cloud-type')
 `,
 		modelUUID2.String(), controllerUUID.String(),
 	)
@@ -282,7 +282,7 @@ func (s *modelStateSuite) TestSetMachinePassword(c *tc.C) {
 	// Check that the password hash was set correctly.
 	var hash string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT password_hash FROM machine WHERE uuid = ?", machineUUID).Scan(&hash)
+		err := tx.QueryRowContext(ctx, "SELECT password_hash FROM machine WHERE uuid = $1", machineUUID).Scan(&hash)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -316,7 +316,7 @@ func (s *modelStateSuite) TestMatchesMachinePasswordHashWithNonce(c *tc.C) {
 UPDATE machine_cloud_instance
 SET instance_id = 'abc'
 WHERE machine_uuid = (
-    SELECT uuid FROM machine WHERE name = ?);
+    SELECT uuid FROM machine WHERE name = $1);
 `, machineName)
 		return err
 	})
@@ -383,10 +383,10 @@ func (s *modelStateSuite) TestMatchesMachinePasswordHashWithNonceNotProvisioned(
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(c.Context(),
-		`DELETE FROM machine_cloud_instance_status WHERE machine_uuid = ?`, machineUUID)
+		`DELETE FROM machine_cloud_instance_status WHERE machine_uuid = $1`, machineUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(c.Context(),
-		`DELETE FROM machine_cloud_instance WHERE machine_uuid = ?`, machineUUID)
+		`DELETE FROM machine_cloud_instance WHERE machine_uuid = $1`, machineUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	valid, err := st.MatchesMachinePasswordHashWithNonce(c.Context(), machineUUID, passwordHash, nonce)
@@ -416,7 +416,7 @@ func (s *modelStateSuite) TestMatchesMachinePasswordHashWithNonceEmptyInstanceID
 
 	_, err = s.DB().ExecContext(c.Context(), `
 INSERT INTO machine_cloud_instance (machine_uuid, life_id, instance_id)
-VALUES (?, 0, NULL)
+VALUES ($1, 0, NULL)
 ON CONFLICT (machine_uuid) DO UPDATE SET instance_id = NULL`, machineUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -425,7 +425,7 @@ ON CONFLICT (machine_uuid) DO UPDATE SET instance_id = NULL`, machineUUID)
 	c.Check(valid, tc.IsFalse)
 
 	_, err = s.DB().ExecContext(c.Context(),
-		`UPDATE machine_cloud_instance SET instance_id = '' WHERE machine_uuid = ?`, machineUUID)
+		`UPDATE machine_cloud_instance SET instance_id = '' WHERE machine_uuid = $1`, machineUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	valid, err = st.MatchesMachinePasswordHashWithNonce(c.Context(), machineUUID, passwordHash, nonce)
@@ -535,7 +535,7 @@ func (s *modelStateSuite) TestSetApplicationPassword(c *tc.C) {
 	// Check that the password hash was set correctly.
 	var hash string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT password_hash FROM application_agent WHERE application_uuid = ?", appID).Scan(&hash)
+		err := tx.QueryRowContext(ctx, "SELECT password_hash FROM application_agent WHERE application_uuid = $1", appID).Scan(&hash)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -673,7 +673,7 @@ func (s *modelStateSuite) createModel(c *tc.C) {
 		c.Context(),
 		`
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-VALUES (?, ?, 'test-model', 'test-qualifier', 'iaas', 'test-cloud', 'test-cloud-type')
+VALUES ($1, $2, 'test-model', 'test-qualifier', 'iaas', 'test-cloud', 'test-cloud-type')
 `,
 		modelUUID.String(), controllerUUID.String(),
 	)
@@ -682,7 +682,7 @@ VALUES (?, ?, 'test-model', 'test-qualifier', 'iaas', 'test-cloud', 'test-cloud-
 	_, err = s.DB().ExecContext(
 		c.Context(),
 		`
-INSERT INTO model_agent (model_uuid) VALUES (?)
+INSERT INTO model_agent (model_uuid) VALUES ($1)
 `,
 		modelUUID.String(),
 	)
@@ -723,7 +723,7 @@ SELECT m.name
 FROM machine m
 JOIN net_node nn ON m.net_node_uuid = nn.uuid
 JOIN unit u ON u.net_node_uuid = nn.uuid
-WHERE u.name = ?
+WHERE u.name = $1
 `, unitName).Scan(&machineName)
 		if err != nil {
 			return err

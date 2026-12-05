@@ -72,9 +72,9 @@ func updateModelAgentStatus(agentUpdates int, status string) ModelOperation {
 		rows, err := tx.Query(`
 SELECT uuid
 FROM agent
-WHERE model_name = ?
+WHERE model_name = $1
 ORDER BY RANDOM()
-LIMIT ?
+LIMIT $2
 `,
 			model.Name, agentUpdates)
 
@@ -106,9 +106,9 @@ func generateAgentEvents(agents int) ModelOperation {
 		rows, err := tx.Query(`
 SELECT uuid
 FROM agent
-WHERE model_name = ?
+WHERE model_name = $1
 ORDER BY RANDOM()
-LIMIT ?
+LIMIT $2
 `,
 			model.Name, agents)
 
@@ -140,7 +140,7 @@ func cullAgentEvents(maxEvents int) ModelOperation {
 		fmt.Println("Culling agent events")
 
 		// delete from agent_events where agent_uuid in (select agent_uuid from agent_events group by agent_uuid having count(*) > 1
-		_, err := tx.Exec("DELETE FROM agent_events WHERE agent_uuid IN (SELECT agent_uuid from agent_events INNER JOIN agent ON agent.uuid = agent_events.agent_uuid WHERE agent.model_name = ? GROUP BY agent_uuid HAVING COUNT(*) > ?)",
+		_, err := tx.Exec("DELETE FROM agent_events WHERE agent_uuid IN (SELECT agent_uuid from agent_events INNER JOIN agent ON agent.uuid = agent_events.agent_uuid WHERE agent.model_name = $1 GROUP BY agent_uuid HAVING COUNT(*) > $2)",
 			model.Name, maxEvents)
 		return err
 	}
@@ -153,7 +153,7 @@ func agentModelCount(gaugeVec *prometheus.GaugeVec) ModelOperation {
 		rows, err := tx.Query(`
 SELECT count(*)
 FROM agent
-WHERE model_name = ?
+WHERE model_name = $1
 `, model.Name)
 
 		if err != nil {
@@ -191,7 +191,7 @@ func agentEventModelCount(gaugeVec *prometheus.GaugeVec) ModelOperation {
 SELECT count(*)
 FROM agent_events
 INNER JOIN agent ON agent.uuid = agent_events.agent_uuid
-WHERE agent.model_name = ?
+WHERE agent.model_name = $1
 `, model.Name)
 
 		if err != nil {

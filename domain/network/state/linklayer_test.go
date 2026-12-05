@@ -32,7 +32,7 @@ func (s *linkLayerSuite) TestGetMachineNetNodeUUID(c *tc.C) {
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", nodeUUID)
+	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	q := "INSERT INTO machine (uuid, name, net_node_uuid, life_id) VALUES (?, ?, ?, ?)"

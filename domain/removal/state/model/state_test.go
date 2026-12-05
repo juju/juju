@@ -138,7 +138,7 @@ VALUES (?, ?, ?, ?, ?, ?)`
 	err = st.DeleteJob(c.Context(), jID1.String())
 	c.Assert(err, tc.ErrorIsNil)
 
-	row := s.DB().QueryRow("SELECT count(*) FROM removal where uuid = ?", jID1)
+	row := s.DB().QueryRow("SELECT count(*) FROM removal where uuid = $1", jID1)
 	var count int
 	err = row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
@@ -176,7 +176,7 @@ func (s *baseSuite) SetUpTest(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-VALUES (?, ?, 'test', 'iaas', 'prod', 'test-model', 'ec2')
+VALUES ($1, $2, 'test', 'iaas', 'prod', 'test-model', 'ec2')
 		`, modelUUID.String(), internaltesting.ControllerTag.Id())
 		if err != nil {
 			return errors.Errorf("creating model: %w", err)
@@ -184,7 +184,7 @@ VALUES (?, ?, 'test', 'iaas', 'prod', 'test-model', 'ec2')
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO model_life (model_uuid, life_id)
-VALUES (?, 0);
+VALUES ($1, 0);
 		`, modelUUID.String())
 		return err
 	})
@@ -636,7 +636,7 @@ func (s *baseSuite) createRemoteRelationBetween(c *tc.C, synthAppName, appName s
 
 	var synthAppUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, `SELECT uuid FROM application WHERE name = ?`, synthAppName).Scan(&synthAppUUID)
+		return tx.QueryRowContext(ctx, `SELECT uuid FROM application WHERE name = $1`, synthAppName).Scan(&synthAppUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -658,12 +658,12 @@ func (s *baseSuite) createSubnetForCAASModel(c *tc.C) {
 		}
 
 		subnetUUID := uuid.MustNewUUID().String()
-		_, err := tx.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr) VALUES (?, ?)", subnetUUID, "0.0.0.0/0")
+		_, err := tx.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr) VALUES ($1, $2)", subnetUUID, "0.0.0.0/0")
 		if err != nil {
 			return err
 		}
 		subnetUUID2 := uuid.MustNewUUID().String()
-		_, err = tx.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr) VALUES (?, ?)", subnetUUID2, "::/0")
+		_, err = tx.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr) VALUES ($1, $2)", subnetUUID2, "::/0")
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -686,11 +686,11 @@ func (s *baseSuite) setCharmObjectStoreMetadata(c *tc.C, appID coreapplication.U
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 UPDATE charm
-SET object_store_uuid = ?
+SET object_store_uuid = $1
 WHERE uuid IN (
 	SELECT charm_uuid
 	FROM application
-	WHERE uuid = ?
+	WHERE uuid = $2
 )`, objectStoreUUID, appID)
 		return err
 	})
@@ -702,7 +702,7 @@ func (s *baseSuite) getAllUnitUUIDs(c *tc.C, appID coreapplication.UUID) []unit.
 	err := s.ModelTxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		unitUUIDs = nil
 
-		rows, err := tx.QueryContext(ctx, `SELECT uuid FROM unit WHERE application_uuid = ? ORDER BY name`, appID)
+		rows, err := tx.QueryContext(ctx, `SELECT uuid FROM unit WHERE application_uuid = $1 ORDER BY name`, appID)
 		if err != nil {
 			return err
 		}
@@ -776,7 +776,7 @@ SELECT m.uuid
 FROM   machine AS m
 JOIN   net_node AS nn ON nn.uuid = m.net_node_uuid
 JOIN   unit AS u ON u.net_node_uuid = nn.uuid
-WHERE u.uuid = ?
+WHERE u.uuid = $1
 `, unitUUID)
 		if err != nil {
 			return err
@@ -829,7 +829,7 @@ func (s *baseSuite) createBareCharm(c *tc.C, available bool, createdAt time.Time
 	charmUUID := uuid.MustNewUUID().String()
 	_, err := s.DB().ExecContext(c.Context(), `
 INSERT INTO charm (uuid, reference_name, available, create_time)
-VALUES (?, ?, ?, ?)`, charmUUID, "test-charm-"+charmUUID, available, createdAt)
+VALUES ($1, $2, $3, $4)`, charmUUID, "test-charm-"+charmUUID, available, createdAt)
 	c.Assert(err, tc.ErrorIsNil)
 	return charmUUID
 }
@@ -841,42 +841,42 @@ func (s *baseSuite) createBareResource(c *tc.C, charmUUID, name string, createdA
 	resourceUUID := uuid.MustNewUUID().String()
 	_, err := s.DB().ExecContext(c.Context(), `
 INSERT INTO charm_resource (charm_uuid, name, kind_id)
-VALUES (?, ?, 0)`, charmUUID, name)
+VALUES ($1, $2, 0)`, charmUUID, name)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(c.Context(), `
 INSERT INTO resource (uuid, charm_uuid, charm_resource_name, revision, origin_type_id, state_id, created_at)
-VALUES (?, ?, ?, 1, 0, 0, ?)`, resourceUUID, charmUUID, name, createdAt)
+VALUES ($1, $2, $3, 1, 0, 0, $4)`, resourceUUID, charmUUID, name, createdAt)
 	c.Assert(err, tc.ErrorIsNil)
 	return resourceUUID
 }
 
 func (s *baseSuite) advanceApplicationLife(c *tc.C, appUUID coreapplication.UUID, newLife life.Life) {
-	_, err := s.DB().Exec("UPDATE application SET life_id = ? WHERE uuid = ?", newLife, appUUID.String())
+	_, err := s.DB().Exec("UPDATE application SET life_id = $1 WHERE uuid = $2", newLife, appUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *baseSuite) advanceUnitLife(c *tc.C, unitUUID unit.UUID, newLife life.Life) {
-	_, err := s.DB().Exec("UPDATE unit SET life_id = ? WHERE uuid = ?", newLife, unitUUID.String())
+	_, err := s.DB().Exec("UPDATE unit SET life_id = $1 WHERE uuid = $2", newLife, unitUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *baseSuite) advanceRelationLife(c *tc.C, relationUUID relation.UUID, newLife life.Life) {
-	_, err := s.DB().Exec("UPDATE relation SET life_id = ? WHERE uuid = ?", newLife, relationUUID.String())
+	_, err := s.DB().Exec("UPDATE relation SET life_id = $1 WHERE uuid = $2", newLife, relationUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *baseSuite) advanceMachineLife(c *tc.C, machineUUID machine.UUID, newLife life.Life) {
-	_, err := s.DB().Exec("UPDATE machine SET life_id = ? WHERE uuid = ?", newLife, machineUUID.String())
+	_, err := s.DB().Exec("UPDATE machine SET life_id = $1 WHERE uuid = $2", newLife, machineUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *baseSuite) advanceInstanceLife(c *tc.C, machineUUID machine.UUID, newLife life.Life) {
-	_, err := s.DB().Exec("UPDATE machine_cloud_instance SET life_id = ? WHERE machine_uuid = ?", newLife, machineUUID)
+	_, err := s.DB().Exec("UPDATE machine_cloud_instance SET life_id = $1 WHERE machine_uuid = $2", newLife, machineUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *baseSuite) advanceModelLife(c *tc.C, modelUUID string, newLife life.Life) {
-	_, err := s.DB().Exec("UPDATE model_life SET life_id = ? WHERE model_uuid = ?", newLife, modelUUID)
+	_, err := s.DB().Exec("UPDATE model_life SET life_id = $1 WHERE model_uuid = $2", newLife, modelUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -937,12 +937,12 @@ func (s *baseSuite) checkLife(c *tc.C, qry, uuid string, expectedLife life.Life)
 }
 
 func (s *baseSuite) advanceRemoteApplicationOffererLife(c *tc.C, remoteAppUUID string, newLife life.Life) {
-	_, err := s.DB().Exec(`UPDATE application_remote_offerer SET life_id = ? WHERE uuid = ?`, newLife, remoteAppUUID)
+	_, err := s.DB().Exec(`UPDATE application_remote_offerer SET life_id = $1 WHERE uuid = $2`, newLife, remoteAppUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *baseSuite) checkRemoteApplicationOffererLife(c *tc.C, remoteAppUUID string, expectedLife life.Life) {
-	row := s.DB().QueryRow("SELECT life_id FROM application_remote_offerer WHERE uuid = ?", remoteAppUUID)
+	row := s.DB().QueryRow("SELECT life_id FROM application_remote_offerer WHERE uuid = $1", remoteAppUUID)
 	var lifeID int
 	err := row.Scan(&lifeID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -950,7 +950,7 @@ func (s *baseSuite) checkRemoteApplicationOffererLife(c *tc.C, remoteAppUUID str
 }
 
 func (s *baseSuite) checkRelationLife(c *tc.C, relationUUID relation.UUID, expectedLife life.Life) {
-	row := s.DB().QueryRow("SELECT life_id FROM relation WHERE uuid = ?", relationUUID.String())
+	row := s.DB().QueryRow("SELECT life_id FROM relation WHERE uuid = $1", relationUUID.String())
 	var lifeID int
 	err := row.Scan(&lifeID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -960,7 +960,7 @@ func (s *baseSuite) checkRelationLife(c *tc.C, relationUUID relation.UUID, expec
 // addCharm inserts a new charm record into the database and returns its UUID as a string.
 func (s *baseSuite) addCharm(c *tc.C) string {
 	charmUUID := uuid.MustNewUUID().String()
-	_, err := s.DB().Exec(`INSERT INTO charm (uuid, reference_name, create_time) VALUES (?, ?, ?)`,
+	_, err := s.DB().Exec(`INSERT INTO charm (uuid, reference_name, create_time) VALUES ($1, $2, $3)`,
 		charmUUID, charmUUID, time.Now().UTC())
 	c.Assert(err, tc.ErrorIsNil)
 	return charmUUID
@@ -971,9 +971,9 @@ func (s *baseSuite) addCharm(c *tc.C) string {
 func (s *baseSuite) addMachine(c *tc.C, name string) string {
 	netNodeUUID := uuid.MustNewUUID().String()
 	machineUUID := uuid.MustNewUUID().String()
-	_, err := s.DB().Exec(`INSERT INTO net_node (uuid) VALUES (?)`, netNodeUUID)
+	_, err := s.DB().Exec(`INSERT INTO net_node (uuid) VALUES ($1)`, netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
-	_, err = s.DB().Exec("INSERT INTO machine (uuid, net_node_uuid, name, life_id) VALUES (?, ?, ? ,?)",
+	_, err = s.DB().Exec("INSERT INTO machine (uuid, net_node_uuid, name, life_id) VALUES ($1, $2, $3 ,$4)",
 		machineUUID, netNodeUUID, name, 0)
 	c.Assert(err, tc.ErrorIsNil)
 	return machineUUID
@@ -986,14 +986,14 @@ func (s *baseSuite) addSubnet(c *tc.C, subnet string, spaceName string) string {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO space (uuid, name)
-VALUES (?, ?)`, spaceUUID, spaceName)
+VALUES ($1, $2)`, spaceUUID, spaceName)
 		if err != nil {
 			return errors.Errorf("failed to insert space: %v", err)
 		}
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO subnet (uuid, cidr, space_uuid)
-VALUES (?, ?, ?)`, subnetUUID, subnet, spaceUUID)
+VALUES ($1, $2, $3)`, subnetUUID, subnet, spaceUUID)
 		if err != nil {
 			return errors.Errorf("failed to insert subnet: %v", err)
 		}
@@ -1011,21 +1011,21 @@ func (s *baseSuite) addLinkLayerDevice(c *tc.C, name, machineUUID string) string
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		var netNodeUUID string
 		err := tx.QueryRowContext(ctx, `
-SELECT net_node_uuid FROM machine WHERE uuid = ?`, machineUUID).Scan(&netNodeUUID)
+SELECT net_node_uuid FROM machine WHERE uuid = $1`, machineUUID).Scan(&netNodeUUID)
 		if err != nil {
 			return err
 		}
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id)
-VALUES (?, ?, ?, ?, ?, ?, ?)`, lldUUID, netNodeUUID, name, 1500, "00:11:22:33:44:55", 0, 0)
+VALUES ($1, $2, $3, $4, $5, $6, $7)`, lldUUID, netNodeUUID, name, 1500, "00:11:22:33:44:55", 0, 0)
 		if err != nil {
 			return err
 		}
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO provider_link_layer_device (provider_id, device_uuid)
-VALUES (?, ?)`, "provider-id-"+name, lldUUID)
+VALUES ($1, $2)`, "provider-id-"+name, lldUUID)
 		if err != nil {
 			return err
 		}
@@ -1042,7 +1042,7 @@ func (s *baseSuite) addLinkLayerDeviceParent(c *tc.C, parentUUID, childUUID stri
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO link_layer_device_parent (parent_uuid, device_uuid)
-VALUES (?, ?)`, parentUUID, childUUID)
+VALUES ($1, $2)`, parentUUID, childUUID)
 		if err != nil {
 			return err
 		}
@@ -1058,14 +1058,14 @@ func (s *baseSuite) addIPAddress(c *tc.C, machineUUID, lldUUID, subnetUUID strin
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		var netNodeUUID string
 		err := tx.QueryRowContext(ctx, `
-SELECT net_node_uuid FROM machine WHERE uuid = ?`, machineUUID).Scan(&netNodeUUID)
+SELECT net_node_uuid FROM machine WHERE uuid = $1`, machineUUID).Scan(&netNodeUUID)
 		if err != nil {
 			return err
 		}
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, type_id, scope_id, origin_id, config_type_id, subnet_uuid)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, ipAddrUUID, lldUUID, "10.16.42.9/24", netNodeUUID, 0, 0, 0, 0, subnetUUID)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, ipAddrUUID, lldUUID, "10.16.42.9/24", netNodeUUID, 0, 0, 0, 0, subnetUUID)
 		if err != nil {
 			return errors.Errorf("failed to insert ip_address: %v", err)
 		}
@@ -1080,7 +1080,7 @@ func (s *baseSuite) addIPAddressProviderID(c *tc.C, providerID, addrUUID string)
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO provider_ip_address (provider_id, address_uuid)
-VALUES (?, ?)`, providerID, addrUUID)
+VALUES ($1, $2)`, providerID, addrUUID)
 		if err != nil {
 			return err
 		}
@@ -1104,12 +1104,12 @@ func (s *baseSuite) addUnitWithName(c *tc.C, charmUUID, name string) string {
 	if name == "" {
 		name = unitUUID
 	}
-	_, err := s.DB().Exec(`INSERT INTO net_node (uuid) VALUES (?)`, nodeUUID)
+	_, err := s.DB().Exec(`INSERT INTO net_node (uuid) VALUES ($1)`, nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
-	_, err = s.DB().Exec(`INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, ?, ?, ?)`,
+	_, err = s.DB().Exec(`INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, $3, $4, $5)`,
 		appUUID, appUUID, life.Alive, charmUUID, network.AlphaSpaceId)
 	c.Assert(err, tc.ErrorIsNil)
-	_, err = s.DB().Exec(`INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES (?, ?, ?, ?, ?, ?)`,
+	_, err = s.DB().Exec(`INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES ($1, $2, $3, $4, $5, $6)`,
 		unitUUID, name, life.Alive, appUUID, charmUUID, nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	return unitUUID
@@ -1121,7 +1121,7 @@ func (s *baseSuite) addOperation(c *tc.C) string {
 	opID := s.nextOperationID()
 	enqueued := time.Now().UTC()
 	_, err := s.DB().Exec(`INSERT INTO operation (uuid, operation_id, summary, enqueued_at)
-VALUES (?, ?, ?, ?)`, opUUID, opID,
+VALUES ($1, $2, $3, $4)`, opUUID, opID,
 		"", enqueued)
 	c.Assert(err, tc.ErrorIsNil)
 	return opUUID
@@ -1131,13 +1131,13 @@ VALUES (?, ?, ?, ?)`, opUUID, opID,
 // Create all required dependencies and return the operation UUID.
 func (s *baseSuite) addOperationAction(c *tc.C, charmUUID, key string) string {
 	operationUUID := s.addOperation(c)
-	_, err := s.DB().Exec(`INSERT INTO charm_action (charm_uuid, "key") VALUES (?, ?) ON CONFLICT DO NOTHING`, charmUUID, key)
+	_, err := s.DB().Exec(`INSERT INTO charm_action (charm_uuid, "key") VALUES ($1, $2) ON CONFLICT DO NOTHING`, charmUUID, key)
 	c.Assert(err, tc.ErrorIsNil)
 	// Insert operation_action
-	_, err = s.DB().Exec(`INSERT INTO operation_action (operation_uuid, charm_uuid, charm_action_key) VALUES (?, ?, ?)`, operationUUID, charmUUID, key)
+	_, err = s.DB().Exec(`INSERT INTO operation_action (operation_uuid, charm_uuid, charm_action_key) VALUES ($1, $2, $3)`, operationUUID, charmUUID, key)
 	c.Assert(err, tc.ErrorIsNil)
 	// Insert operation_parameter
-	_, err = s.DB().Exec(`INSERT INTO operation_parameter (operation_uuid, "key", value) VALUES (?, ?, ?)`,
+	_, err = s.DB().Exec(`INSERT INTO operation_parameter (operation_uuid, "key", value) VALUES ($1, $2, $3)`,
 		operationUUID, key, charmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	return operationUUID
@@ -1149,7 +1149,7 @@ func (s *baseSuite) addOperationTask(c *tc.C, operationUUID string) string {
 	taskUUID := uuid.MustNewUUID().String()
 	taskID := s.nextOperationID()
 	enqueued := time.Now().UTC()
-	_, err := s.DB().Exec(`INSERT INTO operation_task (uuid, operation_uuid, task_id, enqueued_at) VALUES (?, ?, ?, ?)`, taskUUID, operationUUID, taskID, enqueued)
+	_, err := s.DB().Exec(`INSERT INTO operation_task (uuid, operation_uuid, task_id, enqueued_at) VALUES ($1, $2, $3, $4)`, taskUUID, operationUUID, taskID, enqueued)
 	c.Assert(err, tc.ErrorIsNil)
 
 	s.addOperationTaskOutputWithPath(c, taskUUID, path.Join("op", operationUUID, "task", taskUUID, "output"))
@@ -1162,7 +1162,7 @@ func (s *baseSuite) addOperationTask(c *tc.C, operationUUID string) string {
 // created with a bunch of dependencies (output, results, logs)
 func (s *baseSuite) addOperationUnitTask(c *tc.C, operationUUID, unitUUID string) string {
 	taskUUID := s.addOperationTask(c, operationUUID)
-	_, err := s.DB().Exec(`INSERT INTO operation_unit_task (task_uuid, unit_uuid) VALUES (?, ?)`, taskUUID, unitUUID)
+	_, err := s.DB().Exec(`INSERT INTO operation_unit_task (task_uuid, unit_uuid) VALUES ($1, $2)`, taskUUID, unitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	return taskUUID
 }
@@ -1171,7 +1171,7 @@ func (s *baseSuite) addOperationUnitTask(c *tc.C, operationUUID, unitUUID string
 // // created with a bunch of dependencies (output, results, logs)
 func (s *baseSuite) addOperationMachineTask(c *tc.C, operationUUID, machineUUID string) string {
 	taskUUID := s.addOperationTask(c, operationUUID)
-	_, err := s.DB().Exec(`INSERT INTO operation_machine_task (task_uuid, machine_uuid) VALUES (?, ?)`, taskUUID, machineUUID)
+	_, err := s.DB().Exec(`INSERT INTO operation_machine_task (task_uuid, machine_uuid) VALUES ($1, $2)`, taskUUID, machineUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	return taskUUID
 }
@@ -1180,7 +1180,7 @@ func (s *baseSuite) addFakeMetadataStore(c *tc.C, size int) string {
 	storeUUID := uuid.MustNewUUID().String()
 	_, err := s.DB().Exec(`
 INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size)
-VALUES (?, ?, ?, ?)`, storeUUID, storeUUID, storeUUID, size)
+VALUES ($1, $2, $3, $4)`, storeUUID, storeUUID, storeUUID, size)
 	c.Assert(err, tc.ErrorIsNil)
 	return storeUUID
 }
@@ -1196,13 +1196,13 @@ func (s *baseSuite) addOperationTaskOutputWithPath(c *tc.C, taskUUID string, pat
 
 // linkMetadataStorePath links a store metadata to a path
 func (s *baseSuite) linkMetadataStorePath(c *tc.C, storeUUID, path string) {
-	_, err := s.DB().Exec(`INSERT INTO object_store_metadata_path (path, metadata_uuid) VALUES (?, ?)`, path, storeUUID)
+	_, err := s.DB().Exec(`INSERT INTO object_store_metadata_path (path, metadata_uuid) VALUES ($1, $2)`, path, storeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
 // linkOperationTaskOutput links an operation task to an object store metadata entry in the database.
 func (s *baseSuite) linkOperationTaskOutput(c *tc.C, taskUUID, path string) {
-	_, err := s.DB().Exec(`INSERT INTO operation_task_output (task_uuid, store_path) VALUES (?, ?)`, taskUUID, path)
+	_, err := s.DB().Exec(`INSERT INTO operation_task_output (task_uuid, store_path) VALUES ($1, $2)`, taskUUID, path)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -1211,7 +1211,7 @@ func (s *baseSuite) addOperationTaskStatus(c *tc.C, taskUUID string, status core
 	beforeCount := s.getRowCount(c, "operation_task_status")
 	// Map status to id via the table
 	_, err := s.DB().Exec(`INSERT INTO operation_task_status (task_uuid, status_id, updated_at)
-		SELECT ?, id, ? FROM operation_task_status_value WHERE status = ?`, taskUUID, time.Now().UTC(), status)
+		SELECT $1, id, $2 FROM operation_task_status_value WHERE status = $3`, taskUUID, time.Now().UTC(), status)
 	c.Assert(err, tc.ErrorIsNil)
 	afterCount := s.getRowCount(c, "operation_task_status")
 	c.Assert(afterCount, tc.Equals, beforeCount+1, tc.Commentf("status %q is not valid, is any of %v", status,
@@ -1220,7 +1220,7 @@ func (s *baseSuite) addOperationTaskStatus(c *tc.C, taskUUID string, status core
 
 // addOperationTaskLog inserts a log message for a task.
 func (s *baseSuite) addOperationTaskLog(c *tc.C, taskUUID, content string) {
-	_, err := s.DB().Exec(`INSERT INTO operation_task_log (task_uuid, content, created_at) VALUES (?, ?, ?)`,
+	_, err := s.DB().Exec(`INSERT INTO operation_task_log (task_uuid, content, created_at) VALUES ($1, $2, $3)`,
 		taskUUID, content, time.Now().UTC())
 	c.Assert(err, tc.ErrorIsNil)
 }
@@ -1274,12 +1274,12 @@ func (s *baseSuite) addModelProvisionedFilesystem(c *tc.C) string {
 
 	fsUUID := "some-fs-uuid"
 	_, err := s.DB().ExecContext(ctx,
-		"INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id) VALUES (?, ?, ?, ?)",
+		"INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id) VALUES ($1, $2, $3, $4)",
 		fsUUID, "some-fs", 0, 0,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(ctx,
-		"INSERT INTO storage_filesystem_status (filesystem_uuid, status_id) VALUES (?, ?)",
+		"INSERT INTO storage_filesystem_status (filesystem_uuid, status_id) VALUES ($1, $2)",
 		fsUUID, 0,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1296,12 +1296,12 @@ func (s *baseSuite) addModelProvisionedVolume(c *tc.C) string {
 
 	volUUID := "some-vol-uuid"
 	_, err := s.DB().ExecContext(ctx,
-		"INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id, persistent) VALUES (?, ?, ?, ?, ?)",
+		"INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id, persistent) VALUES ($1, $2, $3, $4, $5)",
 		volUUID, "some-vol", 0, 0, true,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(ctx,
-		"INSERT INTO storage_volume_status (volume_uuid, status_id) VALUES (?, ?)",
+		"INSERT INTO storage_volume_status (volume_uuid, status_id) VALUES ($1, $2)",
 		volUUID, 0,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1317,12 +1317,12 @@ func (s *baseSuite) addMachineScopedFilesystem(c *tc.C) string {
 
 	fsUUID := "some-machine-fs-uuid"
 	_, err := s.DB().ExecContext(ctx,
-		"INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id) VALUES (?, ?, ?, ?)",
+		"INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id) VALUES ($1, $2, $3, $4)",
 		fsUUID, "some-machine-fs", 0, 1,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(ctx,
-		"INSERT INTO storage_filesystem_status (filesystem_uuid, status_id) VALUES (?, ?)",
+		"INSERT INTO storage_filesystem_status (filesystem_uuid, status_id) VALUES ($1, $2)",
 		fsUUID, 0,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1338,12 +1338,12 @@ func (s *baseSuite) addMachineScopedVolume(c *tc.C) string {
 
 	volUUID := "some-machine-vol-uuid"
 	_, err := s.DB().ExecContext(ctx,
-		"INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id, persistent) VALUES (?, ?, ?, ?, ?)",
+		"INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id, persistent) VALUES ($1, $2, $3, $4, $5)",
 		volUUID, "some-machine-vol", 0, 1, false,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(ctx,
-		"INSERT INTO storage_volume_status (volume_uuid, status_id) VALUES (?, ?)",
+		"INSERT INTO storage_volume_status (volume_uuid, status_id) VALUES ($1, $2)",
 		volUUID, 0,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1359,12 +1359,12 @@ func (s *baseSuite) addDeadModelScopedVolume(c *tc.C) string {
 
 	volUUID := "some-dead-vol-uuid"
 	_, err := s.DB().ExecContext(ctx,
-		"INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id, persistent) VALUES (?, ?, ?, ?, ?)",
+		"INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id, persistent) VALUES ($1, $2, $3, $4, $5)",
 		volUUID, "some-dead-vol", int(life.Dead), 0, true,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(ctx,
-		"INSERT INTO storage_volume_status (volume_uuid, status_id) VALUES (?, ?)",
+		"INSERT INTO storage_volume_status (volume_uuid, status_id) VALUES ($1, $2)",
 		volUUID, 0,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1642,7 +1642,7 @@ func (s *baseSuite) removeUnitLeavingStorage(c *tc.C, unitUUID unit.UUID) {
 func (s *baseSuite) volumeAttachmentUUIDForNetNode(c *tc.C, netNodeUUID string) string {
 	var vaUUID string
 	err := s.DB().QueryRow(
-		"SELECT uuid FROM storage_volume_attachment WHERE net_node_uuid = ?", netNodeUUID,
+		"SELECT uuid FROM storage_volume_attachment WHERE net_node_uuid = $1", netNodeUUID,
 	).Scan(&vaUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	return vaUUID
@@ -1683,7 +1683,7 @@ func (s *baseSuite) addStorageInstance(c *tc.C) string {
 	charm := "some-charm-name"
 
 	storagePool := "some-storage-pool-uuid"
-	_, err := s.DB().ExecContext(ctx, "INSERT INTO storage_pool (uuid, name, type) VALUES (?, ?, ?)",
+	_, err := s.DB().ExecContext(ctx, "INSERT INTO storage_pool (uuid, name, type) VALUES ($1, $2, $3)",
 		storagePool, "loop", "loop")
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1693,7 +1693,7 @@ INSERT INTO storage_instance (
     uuid, storage_id, storage_kind_id, storage_pool_uuid, requested_size_mib,
     charm_name, storage_name, life_id
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 		storageInstance, charm+"/0", 1, storagePool, 100, charm, "storage", 0)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1708,12 +1708,12 @@ func (s *baseSuite) addEphemeralVolume(c *tc.C) string {
 
 	volUUID := "some-ephemeral-vol-uuid"
 	_, err := s.DB().ExecContext(ctx,
-		"INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id, persistent) VALUES (?, ?, ?, ?, ?)",
+		"INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id, persistent) VALUES ($1, $2, $3, $4, $5)",
 		volUUID, "some-ephemeral-vol", 0, 1, false,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(ctx,
-		"INSERT INTO storage_volume_status (volume_uuid, status_id) VALUES (?, ?)",
+		"INSERT INTO storage_volume_status (volume_uuid, status_id) VALUES ($1, $2)",
 		volUUID, 0,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1727,7 +1727,7 @@ func (s *baseSuite) addStorageInstanceVolume(
 ) {
 	_, err := s.DB().Exec(`
 INSERT INTO storage_instance_volume (storage_instance_uuid, storage_volume_uuid)
-VALUES (?, ?)`, siUUID, volUUID)
+VALUES ($1, $2)`, siUUID, volUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -1738,7 +1738,7 @@ func (s *baseSuite) addStorageInstanceFilesystem(
 ) {
 	_, err := s.DB().Exec(`
 INSERT INTO storage_instance_filesystem (storage_instance_uuid, storage_filesystem_uuid)
-VALUES (?, ?)`, siUUID, fsUUID)
+VALUES ($1, $2)`, siUUID, fsUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -1751,7 +1751,7 @@ func (s *baseSuite) addStorageAttachment(c *tc.C, siUUID string) string {
 
 	saUUID := uuid.MustNewUUID().String()
 	_, err := s.DB().ExecContext(ctx,
-		"INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id) VALUES (?, ?, ?, ?)",
+		"INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id) VALUES ($1, $2, $3, $4)",
 		saUUID, siUUID, unitUUID, 0,
 	)
 	c.Assert(err, tc.ErrorIsNil)

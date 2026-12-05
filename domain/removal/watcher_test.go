@@ -65,7 +65,7 @@ func (s *watcherSuite) SetUpTest(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-VALUES (?, ?, 'test', 'iaas', 'prod', 'test-model', 'ec2')
+VALUES ($1, $2, 'test', 'iaas', 'prod', 'test-model', 'ec2')
 		`, modelUUID.String(), internaltesting.ControllerTag.Id())
 		if err != nil {
 			return errors.Errorf("creating model: %w", err)
@@ -73,7 +73,7 @@ VALUES (?, ?, 'test', 'iaas', 'prod', 'test-model', 'ec2')
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO model_life (model_uuid, life_id)
-VALUES (?, 0);
+VALUES ($1, 0);
 		`, modelUUID.String())
 		return err
 	})
@@ -314,11 +314,11 @@ func (s *watcherSuite) setCharmObjectStoreMetadata(c *tc.C, appID string) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 UPDATE charm
-SET object_store_uuid = ?
+SET object_store_uuid = $1
 WHERE uuid IN (
 	SELECT charm_uuid
 	FROM application
-	WHERE uuid = ?
+	WHERE uuid = $2
 )`, objectStoreUUID, appID)
 		return err
 	})
@@ -335,7 +335,7 @@ SELECT u.uuid, m.uuid
 FROM unit AS u
 JOIN net_node AS nn ON nn.uuid = u.net_node_uuid
 JOIN machine AS m ON m.net_node_uuid = nn.uuid
-WHERE u.application_uuid = ?
+WHERE u.application_uuid = $1
 `, appUUID)
 		if err != nil {
 			return err

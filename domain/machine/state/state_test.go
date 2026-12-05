@@ -154,7 +154,7 @@ func (s *stateSuite) TestIsMachineManuallyProvisionedManual(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO machine_manual (machine_uuid)
-VALUES ((SELECT uuid FROM machine WHERE name=?))
+VALUES ((SELECT uuid FROM machine WHERE name=$1))
 `, machineName)
 		return err
 	})
@@ -189,7 +189,7 @@ func (s *stateSuite) TestGetMachineLifeAndIsManuallyProvisionedManual(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO machine_manual (machine_uuid)
-VALUES ((SELECT uuid FROM machine WHERE name=?))
+VALUES ((SELECT uuid FROM machine WHERE name=$1))
 `, machineName)
 		return err
 	})
@@ -371,7 +371,7 @@ func (s *stateSuite) TestSetMachineHostname(c *tc.C) {
 
 	var hostname string
 	err = s.TxnRunner().StdTxn(c.Context(), func(c context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(c, "SELECT hostname FROM machine WHERE name = ?", machineName).Scan(&hostname)
+		return tx.QueryRowContext(c, "SELECT hostname FROM machine WHERE name = $1", machineName).Scan(&hostname)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(hostname, tc.Equals, "my-hostname")
@@ -385,7 +385,7 @@ func (s *stateSuite) TestSetMachineHostnameEmpty(c *tc.C) {
 
 	var hostname *string
 	err = s.TxnRunner().StdTxn(c.Context(), func(c context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(c, "SELECT hostname FROM machine WHERE name = ?", machineName).Scan(&hostname)
+		return tx.QueryRowContext(c, "SELECT hostname FROM machine WHERE name = $1", machineName).Scan(&hostname)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(hostname, tc.IsNil)
@@ -520,27 +520,27 @@ func (s *stateSuite) createApplicationWithUnitAndMachine(c *tc.C, controller, su
 		var err error
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO charm (uuid, reference_name, source_id)
-VALUES (?, 'foo', 0)`, "charm-uuid")
+VALUES ($1, 'foo', 0)`, "charm-uuid")
 		if err != nil {
 			return errors.Capture(err)
 		}
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO charm_metadata (charm_uuid, name, subordinate)
-VALUES (?, 'foo', ?)`, "charm-uuid", subordinate)
+VALUES ($1, 'foo', $2)`, "charm-uuid", subordinate)
 		if err != nil {
 			return errors.Capture(err)
 		}
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO application (uuid, charm_uuid, name, life_id, space_uuid)
-VALUES (?,?,?,0,?)`, "app-uuid", "charm-uuid", "foo", network.AlphaSpaceId)
+VALUES ($1,$2,$3,0,$4)`, "app-uuid", "charm-uuid", "foo", network.AlphaSpaceId)
 		if err != nil {
 			return errors.Capture(err)
 		}
 		netNodeUUID := uuid.MustNewUUID().String()
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO net_node (uuid)
-VALUES (?)
+VALUES ($1)
 `, netNodeUUID)
 		if err != nil {
 			return err
@@ -548,18 +548,18 @@ VALUES (?)
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO unit (uuid, name, life_id, net_node_uuid, application_uuid, charm_uuid)
-SELECT ?, ?, ?, ?, uuid, charm_uuid
+SELECT $1, $2, $3, $4, uuid, charm_uuid
 FROM application
-WHERE uuid = ?
+WHERE uuid = $5
 `, "unit-uuid", "foo/0", "0", netNodeUUID, "app-uuid")
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO machine (uuid, name, life_id, net_node_uuid)
-SELECT ?, ?, ?, net_node_uuid
+SELECT $1, $2, $3, net_node_uuid
 FROM unit
-WHERE uuid = ?
+WHERE uuid = $4
 `, "machine-uuid", machineName, 0, "unit-uuid")
 		if err != nil {
 			return err
@@ -568,7 +568,7 @@ WHERE uuid = ?
 		if controller {
 			_, err = tx.ExecContext(ctx, `
 INSERT INTO application_controller (application_uuid)
-VALUES (?)`, "app-uuid")
+VALUES ($1)`, "app-uuid")
 			if err != nil {
 				return errors.Capture(err)
 			}
@@ -586,7 +586,7 @@ func (s *stateSuite) addUnit(c *tc.C) machine.Name {
 		netNodeUUID := uuid.MustNewUUID().String()
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO net_node (uuid)
-VALUES (?)
+VALUES ($1)
 `, netNodeUUID)
 		if err != nil {
 			return err
@@ -594,18 +594,18 @@ VALUES (?)
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO unit (uuid, name, life_id, net_node_uuid, application_uuid, charm_uuid)
-SELECT ?, ?, ?, ?, uuid, charm_uuid
+SELECT $1, $2, $3, $4, uuid, charm_uuid
 FROM application
-WHERE uuid = ?
+WHERE uuid = $5
 `, "unit-uuid-1", "foo/1", "0", netNodeUUID, "app-uuid")
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO machine (uuid, name, life_id, net_node_uuid)
-SELECT ?, ?, ?, net_node_uuid
+SELECT $1, $2, $3, net_node_uuid
 FROM unit
-WHERE uuid = ?
+WHERE uuid = $4
 `, "machine-uuid-1", machineName, 0, "unit-uuid-1")
 		if err != nil {
 			return err
@@ -775,8 +775,8 @@ func (s *stateSuite) TestSetModelConstraints(c *tc.C) {
 
 	_, err := s.DB().ExecContext(c.Context(), `
 INSERT INTO space (uuid, name) VALUES
-	(?, ?),
-	(?, ?)`,
+	($1, $2),
+	($3, $4)`,
 		uuid.MustNewUUID().String(), "space1",
 		uuid.MustNewUUID().String(), "space2",
 	)

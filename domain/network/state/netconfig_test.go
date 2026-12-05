@@ -50,10 +50,10 @@ func (s *netConfigSuite) TestSetMachineNetConfig(c *tc.C) {
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", nodeUUID)
+	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = db.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr, space_uuid) VALUES (?, ?, ?)",
+	_, err = db.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ($1, $2, $3)",
 		subnetUUID, "192.168.0.0/24", corenetwork.AlphaSpaceId)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -97,11 +97,11 @@ func (s *netConfigSuite) TestSetMachineNetConfigMultipleSubnetMatch(c *tc.C) {
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", nodeUUID)
+	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	for _, subnetUUID := range []string{subnetUUID1, subnetUUID2} {
-		_, err = db.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr, space_uuid) VALUES (?, ?, ?)",
+		_, err = db.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ($1, $2, $3)",
 			subnetUUID, "192.168.0.0/24", corenetwork.AlphaSpaceId)
 		c.Assert(err, tc.ErrorIsNil)
 	}
@@ -134,7 +134,7 @@ func (s *netConfigSuite) TestSetMachineNetConfigMultipleSubnetMatch(c *tc.C) {
 	checkScalarResult(c, db, "SELECT dns_address FROM link_layer_device_dns_address", "8.8.8.8")
 
 	// Check that we created a new subnet and linked it to the address.
-	row := db.QueryRowContext(ctx, "SELECT uuid, cidr FROM subnet WHERE uuid NOT IN (?, ?)", subnetUUID1, subnetUUID2)
+	row := db.QueryRowContext(ctx, "SELECT uuid, cidr FROM subnet WHERE uuid NOT IN ($1, $2)", subnetUUID1, subnetUUID2)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 
 	var newSubUUID, cidr string
@@ -154,7 +154,7 @@ func (s *netConfigSuite) TestSetMachineNetConfigAddsUnknownSubnet(c *tc.C) {
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", nodeUUID)
+	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Ensure there are no pre-existing subnets that might match the address.
@@ -183,13 +183,13 @@ func (s *netConfigSuite) TestSetMachineNetConfigAddsUnknownSubnet(c *tc.C) {
 
 	// The subnet should be inserted and linked to the address.
 	var subnetUUID string
-	row := db.QueryRowContext(ctx, "SELECT subnet_uuid FROM ip_address WHERE address_value = ?", "10.0.0.5/24")
+	row := db.QueryRowContext(ctx, "SELECT subnet_uuid FROM ip_address WHERE address_value = $1", "10.0.0.5/24")
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	err = row.Scan(&subnetUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	var cidr string
-	row = db.QueryRowContext(ctx, "SELECT cidr FROM subnet WHERE uuid = ? AND space_uuid = ?",
+	row = db.QueryRowContext(ctx, "SELECT cidr FROM subnet WHERE uuid = $1 AND space_uuid = $2",
 		subnetUUID, corenetwork.AlphaSpaceId)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	err = row.Scan(&cidr)
@@ -207,7 +207,7 @@ func (s *netConfigSuite) TestSetMachineNetConfigAddsSingleHostSubnet(c *tc.C) {
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", nodeUUID)
+	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Ensure there are no pre-existing subnets that might match the address.
@@ -256,13 +256,13 @@ func (s *netConfigSuite) TestSetMachineNetConfigAddsSingleHostSubnet(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	var subnetUUID string
-	row := db.QueryRowContext(ctx, "SELECT subnet_uuid FROM ip_address WHERE address_value = ?", "10.0.0.5/32")
+	row := db.QueryRowContext(ctx, "SELECT subnet_uuid FROM ip_address WHERE address_value = $1", "10.0.0.5/32")
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	err = row.Scan(&subnetUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	var cidr string
-	row = db.QueryRowContext(ctx, "SELECT cidr FROM subnet WHERE uuid = ? AND space_uuid = ?",
+	row = db.QueryRowContext(ctx, "SELECT cidr FROM subnet WHERE uuid = $1 AND space_uuid = $2",
 		subnetUUID, corenetwork.AlphaSpaceId)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	err = row.Scan(&cidr)
@@ -280,7 +280,7 @@ func (s *netConfigSuite) TestSetMachineNetConfigNoAddresses(c *tc.C) {
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", nodeUUID)
+	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Act
@@ -315,7 +315,7 @@ func (s *netConfigSuite) TestSetMachineNetConfigUpdatedNIC(c *tc.C) {
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", nodeUUID)
+	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Act: insert then update.
@@ -348,7 +348,7 @@ func (s *netConfigSuite) TestSetMachineNetConfigWithParentDevices(c *tc.C) {
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", nodeUUID)
+	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Act
@@ -393,10 +393,10 @@ func (s *netConfigSuite) TestSetMachineNetConfigUpdateConfigType(c *tc.C) {
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", nodeUUID)
+	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = db.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr, space_uuid) VALUES (?, ?, ?)",
+	_, err = db.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ($1, $2, $3)",
 		subnetUUID, "192.168.0.0/24", corenetwork.AlphaSpaceId)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -442,10 +442,10 @@ func (s *netConfigSuite) TestSetMachineNetConfigUpdateProviderAddressMovesDevice
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", nodeUUID)
+	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = db.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr, space_uuid) VALUES (?, ?, ?)",
+	_, err = db.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ($1, $2, $3)",
 		subnetUUID, "192.168.0.0/24", corenetwork.AlphaSpaceId)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -532,10 +532,10 @@ func (s *netConfigSuite) TestSetMachineNetConfigLinkedSubnetWithDifferentCIDRNot
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", nodeUUID)
+	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = db.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr, space_uuid) VALUES (?, ?, ?)",
+	_, err = db.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ($1, $2, $3)",
 		subnetUUID, "192.168.0.0/24", corenetwork.AlphaSpaceId)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -587,10 +587,10 @@ func (s *netConfigSuite) TestSetMachineNetConfigDeleteAddressAndDevice(c *tc.C) 
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", nodeUUID)
+	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = db.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr, space_uuid) VALUES (?, ?, ?)",
+	_, err = db.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ($1, $2, $3)",
 		subnetUUID, "192.168.0.0/24", corenetwork.AlphaSpaceId)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -642,10 +642,10 @@ func (s *netConfigSuite) TestSetMachineNetConfigProviderAddressNotDeleted(c *tc.
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", nodeUUID)
+	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = db.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr, space_uuid) VALUES (?, ?, ?)",
+	_, err = db.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ($1, $2, $3)",
 		subnetUUID, "192.168.0.0/24", corenetwork.AlphaSpaceId)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -668,7 +668,7 @@ func (s *netConfigSuite) TestSetMachineNetConfigProviderAddressNotDeleted(c *tc.
 	}}, false)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = db.ExecContext(ctx, "UPDATE ip_address SET origin_id = 1 WHERE net_node_uuid = ?", nodeUUID)
+	_, err = db.ExecContext(ctx, "UPDATE ip_address SET origin_id = 1 WHERE net_node_uuid = $1", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Act: send a different NIC with no addresses.
@@ -700,10 +700,10 @@ func (s *netConfigSuite) TestSetMachineNetConfigParentNotDeleted(c *tc.C) {
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", nodeUUID)
+	_, err := db.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = db.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr, space_uuid) VALUES (?, ?, ?)",
+	_, err = db.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ($1, $2, $3)",
 		subnetUUID, "192.168.0.0/24", corenetwork.AlphaSpaceId)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -730,7 +730,7 @@ func (s *netConfigSuite) TestSetMachineNetConfigParentNotDeleted(c *tc.C) {
 	}, false)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = db.ExecContext(ctx, "UPDATE ip_address SET origin_id = 1 WHERE net_node_uuid = ?", nodeUUID)
+	_, err = db.ExecContext(ctx, "UPDATE ip_address SET origin_id = 1 WHERE net_node_uuid = $1", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Act: send only the child device in an update.

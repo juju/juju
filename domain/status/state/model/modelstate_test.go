@@ -72,7 +72,7 @@ func (s *modelStateSuite) TestGetModelStatusInfo(c *tc.C) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type, credential_owner)
-VALUES (?, ?, 'test', 'prod', 'iaas', 'test-model', 'ec2', 'owner')
+VALUES ($1, $2, 'test', 'prod', 'iaas', 'test-model', 'ec2', 'owner')
 		`, modelUUID.String(), controllerUUID.String())
 		return err
 	})
@@ -98,7 +98,7 @@ func (s *modelStateSuite) TestIsControllerModelNotControllerModel(c *tc.C) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type, credential_owner)
-VALUES (?, ?, 'test', 'prod', 'iaas', 'test-model', 'ec2', 'owner')
+VALUES ($1, $2, 'test', 'prod', 'iaas', 'test-model', 'ec2', 'owner')
 		`, modelUUID.String(), controllerUUID.String())
 		return err
 	})
@@ -117,7 +117,7 @@ func (s *modelStateSuite) TestIsControllerModel(c *tc.C) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type, credential_owner, is_controller_model)
-VALUES (?, ?, 'test', 'prod', 'iaas', 'test-model', 'ec2', 'owner', true)
+VALUES ($1, $2, 'test', 'prod', 'iaas', 'test-model', 'ec2', 'owner', true)
 		`, modelUUID.String(), controllerUUID.String())
 		return err
 	})
@@ -633,7 +633,7 @@ func (s *modelStateSuite) getRelationStatus(c *tc.C, relationUUID corerelation.U
 		return tx.QueryRow(`
 SELECT relation_status_type_id, message, updated_at
 FROM   relation_status
-WHERE  relation_uuid = ?
+WHERE  relation_uuid = $1
 `, relationUUID).Scan(&statusType, &message, &updated_at)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1467,7 +1467,7 @@ func (s *modelStateSuite) TestGetAllUnitWorkloadAgentStatusesIgnoresSyntheticCMR
 		_, err := tx.ExecContext(ctx, `
 UPDATE charm
 SET source_id = 2, architecture_id = NULL
-WHERE uuid = (SELECT charm_uuid FROM application WHERE uuid = ?)`, remoteAppUUID)
+WHERE uuid = (SELECT charm_uuid FROM application WHERE uuid = $1)`, remoteAppUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1547,7 +1547,7 @@ func (s *modelStateSuite) TestSetUnitPresence(c *tc.C) {
 SELECT uap.last_seen
 FROM   unit_agent_presence AS uap
 JOIN   unit AS u ON u.uuid = uap.unit_uuid
-WHERE  u.name = ?`, "foo/0").Scan(&lastSeen); err != nil {
+WHERE  u.name = $1`, "foo/0").Scan(&lastSeen); err != nil {
 			return err
 		}
 		return err
@@ -1580,7 +1580,7 @@ func (s *modelStateSuite) TestDeleteUnitPresence(c *tc.C) {
 SELECT uap.last_seen
 FROM   unit_agent_presence AS uap
 JOIN   unit AS u ON u.uuid = uap.unit_uuid
-WHERE  u.name = ?`, "foo/0").Scan(&lastSeen); err != nil {
+WHERE  u.name = $1`, "foo/0").Scan(&lastSeen); err != nil {
 			return err
 		}
 		return err
@@ -1599,7 +1599,7 @@ WHERE  u.name = ?`, "foo/0").Scan(&lastSeen); err != nil {
 SELECT COUNT(*)
 FROM   unit_agent_presence AS uap
 JOIN   unit AS u ON u.uuid = uap.unit_uuid
-WHERE  u.name = ?`, "foo/0").Scan(&count); err != nil {
+WHERE  u.name = $1`, "foo/0").Scan(&count); err != nil {
 			return err
 		}
 		return err
@@ -1659,7 +1659,7 @@ func (s *modelStateSuite) countUnitPresence(c *tc.C, name coreunit.Name) int {
 SELECT COUNT(*)
 FROM   unit_agent_presence AS uap
 JOIN   unit AS u ON u.uuid = uap.unit_uuid
-WHERE  u.name = ?`, name).Scan(&count)
+WHERE  u.name = $1`, name).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	return count
@@ -1680,7 +1680,7 @@ func (s *modelStateSuite) TestGetApplicationAndUnitStatusesCMRSyntheticApplicati
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 UPDATE charm SET source_id=2, architecture_id=NULL
-WHERE uuid=(SELECT charm_uuid FROM application WHERE uuid=?)`, appUUID)
+WHERE uuid=(SELECT charm_uuid FROM application WHERE uuid=$1)`, appUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2247,10 +2247,10 @@ func (s *modelStateSuite) TestGetApplicationAndUnitStatusesK8sServiceNonLocalAdd
 
 func (s *modelStateSuite) setWorkloadVersion(c *tc.C, appUUID coreapplication.UUID, unitUUID coreunit.UUID, version string) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE application_workload_version SET version=? WHERE application_uuid=?`, version, appUUID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE application_workload_version SET version=$1 WHERE application_uuid=$2`, version, appUUID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE unit_workload_version SET version=? WHERE unit_uuid=?`, version, unitUUID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE unit_workload_version SET version=$1 WHERE unit_uuid=$2`, version, unitUUID); err != nil {
 			return err
 		}
 		return nil
@@ -2455,7 +2455,7 @@ UPDATE machine_status
 SET status_id='1',
 	message='started',
 	updated_at='2024-07-12 12:00:00'
-WHERE machine_uuid=?`, mUUID)
+WHERE machine_uuid=$1`, mUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2486,7 +2486,7 @@ SET status_id='1',
 	message='started',
 	data='{"key":"data"}',
 	updated_at='2024-07-12 12:00:00'
-WHERE machine_uuid=?`, mUUID)
+WHERE machine_uuid=$1`, mUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2526,7 +2526,7 @@ func (s *modelStateSuite) TestGetMachineMachineStatusNotFoundError(c *tc.C) {
 	mUUID, machineName := s.createMachine(c)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "DELETE FROM machine_status WHERE machine_uuid=?", mUUID)
+		_, err := tx.ExecContext(ctx, "DELETE FROM machine_status WHERE machine_uuid=$1", mUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2612,7 +2612,7 @@ func (s *modelStateSuite) TestGetMachineFullStatuses(c *tc.C) {
 	// Seed a reported agent version for the first machine.
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			"INSERT INTO machine_agent_version (machine_uuid, version, architecture_id) VALUES (?, ?, ?)",
+			"INSERT INTO machine_agent_version (machine_uuid, version, architecture_id) VALUES ($1, $2, $3)",
 			uuid0, "4.0.15", 0)
 		return err
 	})
@@ -2790,7 +2790,7 @@ func (s *modelStateSuite) TestPublicAddressesIgnoreIPv4DefaultRouteForIPv6(c *tc
 SELECT m.uuid, m.name
 FROM unit AS u
 JOIN machine AS m ON m.net_node_uuid = u.net_node_uuid
-WHERE u.uuid = ?`, units[0].String()).Scan(&machineUUID, &machineName)
+WHERE u.uuid = $1`, units[0].String()).Scan(&machineUUID, &machineName)
 	c.Assert(err, tc.ErrorIsNil)
 	netService := networkservice.NewService(
 		networkstate.NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c)),
@@ -2977,7 +2977,7 @@ UPDATE machine_cloud_instance_status
 SET status_id='3',
 	message='running',
 	updated_at='2024-07-12 12:00:00'
-WHERE machine_uuid=?`, machineUUID)
+WHERE machine_uuid=$1`, machineUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -3007,7 +3007,7 @@ SET status_id='3',
 	message='running',
 	data='{"key": "data"}',
 	updated_at='2024-07-12 12:00:00'
-WHERE machine_uuid=?`, machineUUID)
+WHERE machine_uuid=$1`, machineUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -3039,7 +3039,7 @@ func (s *modelStateSuite) TestGetInstanceStatusMachineStatusNotFoundError(c *tc.
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(c.Context(), `
 DELETE FROM machine_cloud_instance_status
-WHERE machine_uuid=?`, machineUUID)
+WHERE machine_uuid=$1`, machineUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -3145,9 +3145,9 @@ func (s *modelStateSuite) addRelationStatusWithMessage(c *tc.C, relationUUID cor
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.Exec(`
 INSERT INTO relation_status (relation_uuid, relation_status_type_id, message, updated_at)
-SELECT ?, rst.id, ?, ?
+SELECT $1, rst.id, $2, $3
 FROM relation_status_type rst
-WHERE rst.name = ?
+WHERE rst.name = $4
 `, relationUUID, message, since, status)
 		return err
 	})

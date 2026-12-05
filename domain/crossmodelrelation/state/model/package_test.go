@@ -249,7 +249,7 @@ func (s *baseSuite) assertUnitNames(c *tc.C, applicationUUID coreapplication.UUI
 		rows, err := tx.QueryContext(ctx, `
 SELECT name
 FROM unit
-WHERE application_uuid = ?`, applicationUUID)
+WHERE application_uuid = $1`, applicationUUID)
 		if err != nil {
 			return err
 		}
@@ -275,7 +275,7 @@ func (s *baseSuite) assertApplicationRemoteConsumer(c *tc.C, applicationUUID str
 		err := tx.QueryRow(`
 SELECT COUNT(*)
 FROM application_remote_consumer
-WHERE consumer_application_uuid = ?
+WHERE consumer_application_uuid = $1
 `, applicationUUID).Scan(&count)
 		return err
 	})
@@ -288,7 +288,7 @@ func (s *baseSuite) createOffer(c *tc.C, offerUUID string) {
 		// Create an offer record
 		_, err := tx.Exec(`
 INSERT INTO offer (uuid, name)
-VALUES (?, 'test-offer')
+VALUES ($1, 'test-offer')
 `, offerUUID)
 		return err
 	})
@@ -314,7 +314,7 @@ func (s *baseSuite) createApplicationWithLife(c *tc.C, applicationUUID coreappli
 		// Create an application record
 		_, err := tx.Exec(`
 INSERT INTO application (uuid, name, charm_uuid, life_id, space_uuid)
-VALUES (?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5)
 `, applicationUUID, applicationUUID, charmUUID, l, network.AlphaSpaceId)
 		if err != nil {
 			return err
@@ -350,7 +350,7 @@ func (s *baseSuite) createCharm(c *tc.C, charmUUID string) {
 		// Create a charm record
 		_, err := tx.Exec(`
 INSERT INTO charm (uuid, reference_name, source_id)
-VALUES (?, ?, 1)
+VALUES ($1, $2, 1)
 `, charmUUID, charmUUID)
 		return err
 	})
@@ -360,7 +360,7 @@ VALUES (?, ?, 1)
 func (s *baseSuite) createCharmRelation(c *tc.C, charmUUID, endpointName string) string {
 	charmRelUUID1 := tc.Must(c, internaluuid.NewUUID).String()
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES (?, ?, 0, 0, ?)`,
+		_, err := tx.ExecContext(ctx, `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES ($1, $2, 0, 0, $3)`,
 			charmRelUUID1, charmUUID, endpointName)
 		return err
 	})
@@ -380,7 +380,7 @@ func (s *baseSuite) assertApplicationRemoteOfferer(c *tc.C, uuid string) {
 SELECT aro.life_id, aro.macaroon 
 FROM application_remote_offerer AS aro
 JOIN application AS a ON aro.application_uuid = a.uuid
-WHERE a.uuid=?`, uuid).
+WHERE a.uuid=$1`, uuid).
 			Scan(&gotLifeID, &gotMacaroon)
 		if err != nil {
 			return err
@@ -402,7 +402,7 @@ SELECT aros.status_id
 FROM application_remote_offerer_status AS aros
 JOIN application_remote_offerer AS aro ON aros.application_remote_offerer_uuid = aro.uuid
 JOIN application AS a ON aro.application_uuid = a.uuid
-WHERE a.uuid=?`, uuid).
+WHERE a.uuid=$1`, uuid).
 			Scan(&gotStatusID)
 		if err != nil {
 			return err
@@ -418,7 +418,7 @@ func (s *baseSuite) assertApplication(c *tc.C, uuid string) {
 
 	var gotName string
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT name FROM application WHERE uuid=?", uuid).
+		err := tx.QueryRowContext(ctx, "SELECT name FROM application WHERE uuid=$1", uuid).
 			Scan(&gotName)
 		if err != nil {
 			return err
@@ -441,7 +441,7 @@ func (s *baseSuite) assertRelation(c *tc.C, relationUUID string, relationID int)
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `
 SELECT uuid, relation_id, life_id, scope_id
-FROM relation WHERE relation_id=?
+FROM relation WHERE relation_id=$1
 `, relationID).
 			Scan(&gotUUID, &gotID, &gotLifID, &gotScopeID)
 	})
@@ -462,7 +462,7 @@ func (s *baseSuite) assertRelationSuspended(c *tc.C, relationUUID string, suspen
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `
 SELECT suspended, COALESCE(suspended_reason, '')
-FROM relation WHERE uuid=?
+FROM relation WHERE uuid=$1
 `, relationUUID).
 			Scan(&gotSuspended, &gotSuspendedReason)
 	})
@@ -484,7 +484,7 @@ func (s *baseSuite) assertRelationEndpoints(c *tc.C, relationUUID, app1UUID, app
 SELECT ae.application_uuid
 FROM   relation_endpoint AS re
 JOIN   application_endpoint AS ae ON re.endpoint_uuid = ae.uuid
-WHERE  relation_uuid = ?
+WHERE  relation_uuid = $1
 `, relationUUID)
 		if err != nil {
 			return err
@@ -519,7 +519,7 @@ func (s *baseSuite) assertRelationStatusJoining(c *tc.C, relationUUID string) {
 		err := tx.QueryRowContext(ctx, `
 SELECT relation_status_type_id
 FROM   relation_status
-WHERE  relation_uuid = ?
+WHERE  relation_uuid = $1
 `, relationUUID).Scan(&statusID)
 
 		return err
@@ -551,7 +551,7 @@ FROM application
 JOIN charm AS ch ON application.charm_uuid = ch.uuid
 JOIN charm_metadata AS cm ON ch.uuid = cm.charm_uuid
 JOIN charm_source AS cs ON ch.source_id = cs.id
-WHERE application.uuid=?`, appUUID).
+WHERE application.uuid=$1`, appUUID).
 			Scan(&gotReferenceName, &gotSourceName, &gotCharmName)
 		if err != nil {
 			return err
@@ -560,7 +560,7 @@ WHERE application.uuid=?`, appUUID).
 		rows, err := tx.QueryContext(ctx, `
 SELECT name, role_id, interface, capacity, scope_id
 FROM charm_relation
-WHERE charm_uuid = ?`, charmUUID)
+WHERE charm_uuid = $1`, charmUUID)
 		if err != nil {
 			return err
 		}
@@ -646,7 +646,7 @@ SELECT ae.charm_relation_uuid, s.name, cr.name AS charm_relation_name
 FROM application_endpoint ae
 JOIN charm_relation cr ON cr.uuid=ae.charm_relation_uuid
 LEFT JOIN space s ON s.uuid=ae.space_uuid
-WHERE ae.application_uuid=?
+WHERE ae.application_uuid=$1
 ORDER BY cr.name`, appID)
 		defer func() { _ = rows.Close() }()
 		if err != nil {

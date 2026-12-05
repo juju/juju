@@ -37,7 +37,7 @@ CREATE TABLE users (
 	for i := range 10 {
 		_, err = db.ExecContext(
 			c.Context(),
-			"INSERT INTO users (name, age) VALUES (?, ?)",
+			"INSERT INTO users (name, age) VALUES ($1, $2)",
 			fmt.Sprintf("user%d", i),
 			i%3,
 		)
@@ -46,7 +46,7 @@ CREATE TABLE users (
 
 	rows, err := db.QueryContext(
 		c.Context(),
-		"SELECT * FROM users WHERE age = ?",
+		"SELECT * FROM users WHERE age = $1",
 		2,
 	)
 	c.Assert(err, tc.ErrorIsNil)

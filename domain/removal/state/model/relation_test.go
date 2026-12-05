@@ -112,7 +112,7 @@ func (s *relationSuite) TestEnsureRelationNotAliveNormalSuccess(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Relation had life "alive" and should now be "dying".
-	row := s.DB().QueryRow("SELECT life_id FROM relation where uuid = ?", relUUID)
+	row := s.DB().QueryRow("SELECT life_id FROM relation where uuid = $1", relUUID)
 	var lifeID int
 	err = row.Scan(&lifeID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -128,7 +128,7 @@ func (s *relationSuite) TestEnsureRelationNotAliveDyingSuccess(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Relation was already "dying" and should be unchanged.
-	row := s.DB().QueryRow("SELECT life_id FROM relation where uuid = ?", relUUID)
+	row := s.DB().QueryRow("SELECT life_id FROM relation where uuid = $1", relUUID)
 	var lifeID int
 	err = row.Scan(&lifeID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -156,7 +156,7 @@ func (s *relationSuite) TestRelationRemovalNormalSuccess(c *tc.C) {
 
 	// We should have a removal job scheduled immediately.
 	row := s.DB().QueryRow(
-		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal where uuid = ?",
+		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal where uuid = $1",
 		"removal-uuid",
 	)
 	var (
@@ -189,7 +189,7 @@ func (s *relationSuite) TestRelationRemovalNotExistsSuccess(c *tc.C) {
 	row := s.DB().QueryRow(`
 SELECT t.name, r.entity_uuid, r.force, r.scheduled_for 
 FROM   removal r JOIN removal_type t ON r.removal_type_id = t.id
-where  r.uuid = ?`, "removal-uuid",
+where  r.uuid = $1`, "removal-uuid",
 	)
 
 	var (
@@ -287,7 +287,7 @@ func (s *relationSuite) TestDeleteRelationUnitsInScopeFails(c *tc.C) {
 	c.Check(err, tc.ErrorIs, removalerrors.RemovalJobIncomplete)
 
 	var checkpoint string
-	err = s.DB().QueryRow(`SELECT value FROM unit_state_relation WHERE unit_uuid = ? AND "key" = 42`,
+	err = s.DB().QueryRow(`SELECT value FROM unit_state_relation WHERE unit_uuid = $1 AND "key" = 42`,
 		unitUUID).Scan(&checkpoint)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(checkpoint, tc.Equals, "checkpoint")
@@ -318,7 +318,7 @@ func (s *relationSuite) TestDeleteRelationRemovesUnitDeparture(c *tc.C) {
 	err = s.DB().QueryRow(`
 SELECT COUNT(*)
 FROM   relation_unit_departure
-WHERE  relation_uuid = ?`, rel).Scan(&departureCount)
+WHERE  relation_uuid = $1`, rel).Scan(&departureCount)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(departureCount, tc.Equals, 1)
 
@@ -327,7 +327,7 @@ WHERE  relation_uuid = ?`, rel).Scan(&departureCount)
 	err = s.DB().QueryRow(`
 SELECT COUNT(*)
 FROM   relation_unit_departure
-WHERE  relation_uuid = ?`, rel).Scan(&departureCount)
+WHERE  relation_uuid = $1`, rel).Scan(&departureCount)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(departureCount, tc.Equals, 0)
 }
@@ -399,7 +399,7 @@ END`)
 	c.Assert(err, tc.ErrorMatches, ".*relation deletion failed.*")
 
 	var checkpoint string
-	err = s.DB().QueryRow(`SELECT value FROM unit_state_relation WHERE unit_uuid = ? AND "key" = 42`,
+	err = s.DB().QueryRow(`SELECT value FROM unit_state_relation WHERE unit_uuid = $1 AND "key" = 42`,
 		unitUUID).Scan(&checkpoint)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(checkpoint, tc.Equals, "checkpoint")
@@ -413,17 +413,17 @@ END`)
 func (s *relationSuite) TestDeleteRelationUnitsInScopeSuccessHasSecretPermission(c *tc.C) {
 	rel, _, _ := s.addAppUnitRelationScope(c, domaincharm.CharmHubSource)
 
-	_, err := s.DB().Exec(`INSERT INTO secret (id) VALUES (?)`, "secret-id")
+	_, err := s.DB().Exec(`INSERT INTO secret (id) VALUES ($1)`, "secret-id")
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().Exec(`
 INSERT INTO secret_metadata (secret_id, version, rotate_policy_id, create_time, update_time)
-VALUES (?, ?, ?, ?, ?)`, "secret-id", 1, 0, s.now, s.now)
+VALUES ($1, $2, $3, $4, $5)`, "secret-id", 1, 0, s.now, s.now)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().Exec(`
 INSERT INTO secret_permission (secret_id, role_id, subject_uuid, subject_type_id, scope_uuid, scope_type_id)
-VALUES (?, ?, ?, ?, ?, ?)`, "secret-id", 0, "subject-uuid", 0, rel, 3)
+VALUES ($1, $2, $3, $4, $5, $6)`, "secret-id", 0, "subject-uuid", 0, rel, 3)
 	c.Assert(err, tc.ErrorIsNil)
 
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
@@ -449,7 +449,7 @@ func (s *relationSuite) TestLeaveScopeSuccess(c *tc.C) {
 	// We expect these to be overwritten.
 	s.DB().ExecContext(ctx, `
 INSERT INTO relation_unit_setting_archive (relation_uuid, unit_name, "key", value)
-VALUES (?, ?, 'old-key', 'old-value')`, rel, unit)
+VALUES ($1, $2, 'old-key', 'old-value')`, rel, unit)
 
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
 
@@ -465,7 +465,7 @@ VALUES (?, ?, 'old-key', 'old-value')`, rel, unit)
 
 	// We should have two records in the archive; one each for different units.
 	rows, err := s.DB().QueryContext(
-		ctx, "SELECT unit_name, key, value FROM relation_unit_setting_archive where relation_uuid = ?", rel)
+		ctx, "SELECT unit_name, key, value FROM relation_unit_setting_archive where relation_uuid = $1", rel)
 	c.Assert(err, tc.ErrorIsNil)
 	defer func() { _ = rows.Close() }()
 
@@ -504,12 +504,12 @@ func (s *relationSuite) TestLeaveScopeDeletesSyntheticUnits(c *tc.C) {
 SELECT ru.uuid
 FROM relation_unit AS ru
 JOIN unit AS u ON ru.unit_uuid = u.uuid
-WHERE u.name = ?`, "foo/0").Scan(&relUnitUUID)
+WHERE u.name = $1`, "foo/0").Scan(&relUnitUUID)
 		if err != nil {
 			return err
 		}
 
-		err = tx.QueryRowContext(ctx, `SELECT net_node_uuid FROM unit WHERE name = ?`, "foo/0").Scan(&netNodeUUID)
+		err = tx.QueryRowContext(ctx, `SELECT net_node_uuid FROM unit WHERE name = $1`, "foo/0").Scan(&netNodeUUID)
 		if err != nil {
 			return err
 		}
@@ -531,12 +531,12 @@ WHERE u.name = ?`, "foo/0").Scan(&relUnitUUID)
 		netNodeCount int
 	)
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM unit WHERE name = ?`, "foo/0").Scan(&unitCount)
+		err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM unit WHERE name = $1`, "foo/0").Scan(&unitCount)
 		if err != nil {
 			return err
 		}
 
-		err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM net_node WHERE uuid = ?`, netNodeUUID).Scan(&netNodeCount)
+		err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM net_node WHERE uuid = $1`, netNodeUUID).Scan(&netNodeCount)
 		if err != nil {
 			return err
 		}
@@ -562,20 +562,20 @@ func (s *relationSuite) TestLeaveScopeSyntheticUnitsInMultipleRelations(c *tc.C)
 
 	var aliveUnits int
 	err = s.DB().QueryRowContext(c.Context(), `
-SELECT COUNT(*) FROM unit WHERE application_uuid = ? AND life_id = 0`, synthAppUUID.String()).Scan(&aliveUnits)
+SELECT COUNT(*) FROM unit WHERE application_uuid = $1 AND life_id = 0`, synthAppUUID.String()).Scan(&aliveUnits)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(aliveUnits, tc.Equals, 3)
 	var inScope int
 	err = s.DB().QueryRowContext(c.Context(), `
 SELECT COUNT(*) FROM relation_unit AS ru
 JOIN relation_endpoint AS re ON ru.relation_endpoint_uuid = re.uuid
-WHERE re.relation_uuid = ?`, rel1UUID.String()).Scan(&inScope)
+WHERE re.relation_uuid = $1`, rel1UUID.String()).Scan(&inScope)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(inScope, tc.Equals, 0)
 	err = s.DB().QueryRowContext(c.Context(), `
 SELECT COUNT(*) FROM relation_unit AS ru
 JOIN relation_endpoint AS re ON ru.relation_endpoint_uuid = re.uuid
-WHERE re.relation_uuid = ?`, rel2UUID.String()).Scan(&inScope)
+WHERE re.relation_uuid = $1`, rel2UUID.String()).Scan(&inScope)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(inScope, tc.Equals, 3)
 	relationLife, err := st.GetRelationLife(c.Context(), rel2UUID.String())
@@ -587,7 +587,7 @@ SELECT COUNT(*)
 FROM relation_unit_setting AS rus
 JOIN relation_unit AS ru ON rus.relation_unit_uuid = ru.uuid
 JOIN relation_endpoint AS re ON ru.relation_endpoint_uuid = re.uuid
-WHERE re.relation_uuid = ? AND rus.key = 'da' AND rus.value = 'do'`, rel2UUID.String()).Scan(&settings)
+WHERE re.relation_uuid = $1 AND rus.key = 'da' AND rus.value = 'do'`, rel2UUID.String()).Scan(&settings)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(settings, tc.Equals, 3)
 
@@ -595,7 +595,7 @@ WHERE re.relation_uuid = ? AND rus.key = 'da' AND rus.value = 'do'`, rel2UUID.St
 	c.Assert(err, tc.ErrorIsNil)
 	var units int
 	err = s.DB().QueryRowContext(c.Context(), `
-SELECT COUNT(*) FROM unit WHERE application_uuid = ?`, synthAppUUID.String()).Scan(&units)
+SELECT COUNT(*) FROM unit WHERE application_uuid = $1`, synthAppUUID.String()).Scan(&units)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(units, tc.Equals, 0)
 }
@@ -628,7 +628,7 @@ func (s *relationSuite) TestRemoveSharedRemoteOffererRelationsConcurrentRecreate
 			err := s.DB().QueryRowContext(ctx, `
 SELECT COUNT(*) FROM relation_unit AS ru
 JOIN relation_endpoint AS re ON ru.relation_endpoint_uuid = re.uuid
-WHERE re.relation_uuid = ?`, relUUID.String()).Scan(&inScope)
+WHERE re.relation_uuid = $1`, relUUID.String()).Scan(&inScope)
 			c.Assert(err, tc.ErrorIsNil)
 			c.Check(inScope, tc.Equals, 0)
 			err = st.DeleteRelationWithRemoteOfferer(ctx, relUUID.String())
@@ -636,7 +636,7 @@ WHERE re.relation_uuid = ?`, relUUID.String()).Scan(&inScope)
 		}
 		var units int
 		err := s.DB().QueryRowContext(ctx, `
-SELECT COUNT(*) FROM unit WHERE application_uuid = ?`, synthAppUUID.String()).Scan(&units)
+SELECT COUNT(*) FROM unit WHERE application_uuid = $1`, synthAppUUID.String()).Scan(&units)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(units, tc.Equals, 0)
 		if cycle == 2 {
@@ -754,7 +754,7 @@ func (s *relationSuite) TestIsUnitDyingAndBlocked(c *tc.C) {
 	c.Assert(len(unitUUIDs), tc.Equals, 1)
 	unitUUID := unitUUIDs[0]
 
-	row := s.DB().QueryRowContext(c.Context(), "SELECT name FROM unit WHERE uuid = ?", unitUUID)
+	row := s.DB().QueryRowContext(c.Context(), "SELECT name FROM unit WHERE uuid = $1", unitUUID)
 	var unitName string
 	err := row.Scan(&unitName)
 	c.Assert(err, tc.ErrorIsNil)
@@ -770,7 +770,7 @@ func (s *relationSuite) TestIsUnitDyingAndBlocked(c *tc.C) {
 		errorStatus   = 7
 	)
 	for _, status := range []int{blockedStatus, errorStatus} {
-		_, err = s.DB().Exec("UPDATE unit_workload_status SET status_id = ? WHERE unit_uuid = ?", status, unitUUID.String())
+		_, err = s.DB().Exec("UPDATE unit_workload_status SET status_id = $1 WHERE unit_uuid = $2", status, unitUUID.String())
 		c.Assert(err, tc.ErrorIsNil)
 
 		isBlocked, err = st.IsUnitDyingAndBlocked(c.Context(), unitName)
@@ -782,7 +782,7 @@ func (s *relationSuite) TestIsUnitDyingAndBlocked(c *tc.C) {
 	s.advanceUnitLife(c, unitUUID, life.Dying)
 
 	for _, status := range []int{blockedStatus, errorStatus} {
-		_, err = s.DB().Exec("UPDATE unit_workload_status SET status_id = ? WHERE unit_uuid = ?", status, unitUUID.String())
+		_, err = s.DB().Exec("UPDATE unit_workload_status SET status_id = $1 WHERE unit_uuid = $2", status, unitUUID.String())
 		c.Assert(err, tc.ErrorIsNil)
 
 		isBlocked, err = st.IsUnitDyingAndBlocked(c.Context(), unitName)
@@ -799,7 +799,7 @@ func (s *relationSuite) TestIsUnitDyingAndBlockedDead(c *tc.C) {
 	c.Assert(len(unitUUIDs), tc.Equals, 1)
 	unitUUID := unitUUIDs[0]
 
-	row := s.DB().QueryRowContext(c.Context(), "SELECT name FROM unit WHERE uuid = ?", unitUUID)
+	row := s.DB().QueryRowContext(c.Context(), "SELECT name FROM unit WHERE uuid = $1", unitUUID)
 	var unitName string
 	err := row.Scan(&unitName)
 	c.Assert(err, tc.ErrorIsNil)
@@ -814,7 +814,7 @@ func (s *relationSuite) TestIsUnitDyingAndBlockedDead(c *tc.C) {
 		errorStatus   = 7
 	)
 	for _, status := range []int{blockedStatus, errorStatus} {
-		_, err = s.DB().Exec("UPDATE unit_workload_status SET status_id = ? WHERE unit_uuid = ?", status, unitUUID.String())
+		_, err = s.DB().Exec("UPDATE unit_workload_status SET status_id = $1 WHERE unit_uuid = $2", status, unitUUID.String())
 		c.Assert(err, tc.ErrorIsNil)
 
 		isBlocked, err := st.IsUnitDyingAndBlocked(c.Context(), unitName)
@@ -825,7 +825,7 @@ func (s *relationSuite) TestIsUnitDyingAndBlockedDead(c *tc.C) {
 
 func (s *relationSuite) addUnitRelationState(c *tc.C, unitUUID string, key int, value string) {
 	_, err := s.DB().Exec(`
-INSERT INTO unit_state_relation (unit_uuid, "key", value) VALUES (?, ?, ?)`,
+INSERT INTO unit_state_relation (unit_uuid, "key", value) VALUES ($1, $2, $3)`,
 		unitUUID, key, value)
 	c.Assert(err, tc.ErrorIsNil)
 }
@@ -838,19 +838,19 @@ func (s *relationSuite) addAppUnitRelationScope(c *tc.C, source domaincharm.Char
 	// cmr charms don't have an architecture
 	if source == domaincharm.CMRSource {
 		_, err := s.DB().Exec(
-			"INSERT INTO charm (uuid, reference_name, source_id) VALUES (?, ?, ?)",
+			"INSERT INTO charm (uuid, reference_name, source_id) VALUES ($1, $2, $3)",
 			charmUUID, charmUUID, encodeCharmSource(c, source))
 		c.Assert(err, tc.ErrorIsNil)
 	} else {
 		_, err := s.DB().Exec(
-			"INSERT INTO charm (uuid, reference_name, source_id, architecture_id) VALUES (?, ?, ?, ?)",
+			"INSERT INTO charm (uuid, reference_name, source_id, architecture_id) VALUES ($1, $2, $3, $4)",
 			charmUUID, charmUUID, encodeCharmSource(c, source), 0)
 		c.Assert(err, tc.ErrorIsNil)
 	}
 
 	app := "some-app-uuid"
 	_, err := s.DB().Exec(
-		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, ?, ?, ?)",
+		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, $3, $4, $5)",
 		app, app, 0, charmUUID, network.AlphaSpaceId,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -858,32 +858,32 @@ func (s *relationSuite) addAppUnitRelationScope(c *tc.C, source domaincharm.Char
 	cr := "some-charm-relation-uuid"
 	_, err = s.DB().Exec(`
 INSERT INTO charm_relation (uuid, charm_uuid, name, interface, capacity, role_id,  scope_id)
-VALUES (?, ?, ?, ?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 		cr, charmUUID, cr, "interface", 0, 0, 0,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
 	appEndpoint := "some-app-endpoint-uuid"
 	_, err = s.DB().Exec(
-		"INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES (?, ?, ?, ?)",
+		"INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES ($1, $2, $3, $4)",
 		appEndpoint, app, network.AlphaSpaceId, cr,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
 	rel := "some-relation-uuid"
 	_, err = s.DB().Exec(
-		"INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES (?, ?, ?, ?)", rel, 0, 42, 0)
+		"INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES ($1, $2, $3, $4)", rel, 0, 42, 0)
 	c.Assert(err, tc.ErrorIsNil)
 
 	relEndpoint := "some-relation-endpoint-uuid"
 	_, err = s.DB().Exec(
-		"INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES (?, ?, ?)",
+		"INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES ($1, $2, $3)",
 		relEndpoint, rel, appEndpoint,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().Exec(
-		"INSERT INTO relation_application_setting (relation_endpoint_uuid, key, value) VALUES (?, ?, ?)",
+		"INSERT INTO relation_application_setting (relation_endpoint_uuid, key, value) VALUES ($1, $2, $3)",
 		relEndpoint, "key", "value",
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -893,22 +893,22 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`,
 	c.Assert(err, tc.ErrorIsNil)
 
 	node := "some-net-node-uuid"
-	_, err = s.DB().Exec("INSERT INTO net_node (uuid) VALUES (?)", node)
+	_, err = s.DB().Exec("INSERT INTO net_node (uuid) VALUES ($1)", node)
 	c.Assert(err, tc.ErrorIsNil)
 
 	unit := "some-unit-uuid"
 	_, err = s.DB().Exec(
-		"INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES (?, ?, ?, ?, ?, ?)",
+		"INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES ($1, $2, $3, $4, $5, $6)",
 		unit, unit, 0, app, charmUUID, node)
 	c.Assert(err, tc.ErrorIsNil)
 
 	relUnit := "some-rel-unit-uuid"
-	_, err = s.DB().Exec("INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES (?, ?, ?)",
+	_, err = s.DB().Exec("INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES ($1, $2, $3)",
 		relUnit, relEndpoint, unit,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = s.DB().Exec("INSERT INTO relation_unit_setting (relation_unit_uuid, key, value) VALUES (?, ?, ?)",
+	_, err = s.DB().Exec("INSERT INTO relation_unit_setting (relation_unit_uuid, key, value) VALUES ($1, $2, $3)",
 		relUnit, "key", "value",
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -917,7 +917,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`,
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().Exec(
-		"INSERT INTO relation_unit_setting_archive (relation_uuid, unit_name, key, value) VALUES (?, ?, ?, ?)",
+		"INSERT INTO relation_unit_setting_archive (relation_uuid, unit_name, key, value) VALUES ($1, $2, $3, $4)",
 		rel, "unit-name-does-not-matter-no-fk", "key", "value",
 	)
 	c.Assert(err, tc.ErrorIsNil)

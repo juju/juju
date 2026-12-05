@@ -78,7 +78,7 @@ SELECT mci.instance_id, mci.display_name, mci.arch,
        m.agent_started_at
 FROM machine AS m
 JOIN machine_cloud_instance AS mci ON m.uuid = mci.machine_uuid
-WHERE m.uuid = ?`, machineUUID.String()).Scan(
+WHERE m.uuid = $1`, machineUUID.String()).Scan(
 		&instanceID, &displayName, &arch, &availabilityZone, &nonce, &hostname,
 		&agentStartedAt,
 	)
@@ -97,7 +97,7 @@ SELECT ms.status_id, ms.message, ms.data,
 FROM machine_status AS ms
 JOIN machine_cloud_instance_status AS mcis
   ON ms.machine_uuid = mcis.machine_uuid
-WHERE ms.machine_uuid = ?`, machineUUID.String()).Scan(
+WHERE ms.machine_uuid = $1`, machineUUID.String()).Scan(
 		&machineStatusID, &machineMessage, &machineData,
 		&instanceStatusID, &instanceMessage, &instanceData,
 	)
@@ -131,7 +131,7 @@ WHERE ms.machine_uuid = ?`, machineUUID.String()).Scan(
 
 	var name, preservedNetNode string
 	err = db.QueryRowContext(c.Context(),
-		"SELECT name, net_node_uuid FROM machine WHERE uuid = ?", machineUUID.String(),
+		"SELECT name, net_node_uuid FROM machine WHERE uuid = $1", machineUUID.String(),
 	).Scan(&name, &preservedNetNode)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(name, tc.Equals, machineName.String())
@@ -149,7 +149,7 @@ WHERE ms.machine_uuid = ?`, machineUUID.String()).Scan(
 	err = db.QueryRowContext(c.Context(), `
 SELECT removal_type_id, entity_uuid, force, scheduled_for
 FROM   removal
-WHERE  entity_uuid = ?`, "reprovision-unit").Scan(
+WHERE  entity_uuid = $1`, "reprovision-unit").Scan(
 		&removalTypeID, &removalEntityUUID, &removalForce, &removalScheduledFor,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -161,14 +161,14 @@ WHERE  entity_uuid = ?`, "reprovision-unit").Scan(
 	err = db.QueryRowContext(c.Context(), `
 SELECT uuid
 FROM   unit
-WHERE  name = ? AND life_id = ?`, "reprovision/1", life.Alive).Scan(&replacementUnitUUID)
+WHERE  name = $1 AND life_id = $2`, "reprovision/1", life.Alive).Scan(&replacementUnitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(replacementUnitUUID, tc.Not(tc.Equals), "reprovision-unit")
 	var uniterState, storageState, secretState string
 	err = db.QueryRowContext(c.Context(), `
 SELECT uniter_state, storage_state, secret_state
 FROM unit_state
-WHERE unit_uuid = ?`, replacementUnitUUID).Scan(&uniterState, &storageState, &secretState)
+WHERE unit_uuid = $1`, replacementUnitUUID).Scan(&uniterState, &storageState, &secretState)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(uniterState, tc.Equals, "")
 	c.Check(storageState, tc.Equals, "")
@@ -182,7 +182,7 @@ WHERE unit_uuid = ?`, replacementUnitUUID).Scan(&uniterState, &storageState, &se
 SELECT uas.status_id, uws.status_id, uws.message
 FROM   unit_agent_status AS uas
 JOIN   unit_workload_status AS uws ON uas.unit_uuid = uws.unit_uuid
-WHERE  uas.unit_uuid = ?`, replacementUnitUUID).Scan(
+WHERE  uas.unit_uuid = $1`, replacementUnitUUID).Scan(
 		&agentStatusID, &workloadStatusID, &workloadMessage,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -194,7 +194,7 @@ WHERE  uas.unit_uuid = ?`, replacementUnitUUID).Scan(
 	err = db.QueryRowContext(c.Context(), `
 SELECT machine_name
 FROM machine_reprovision
-WHERE machine_name = ?`, machineName.String()).Scan(&reprovisionMachineName)
+WHERE machine_name = $1`, machineName.String()).Scan(&reprovisionMachineName)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(reprovisionMachineName, tc.Equals, machineName.String())
 }
@@ -288,7 +288,7 @@ VALUES (?, ?, ?, ?, ?, ?)`, "reprovision-secret", 2, "reprovision-unit", 0,
 	err = s.DB().QueryRowContext(c.Context(), `
 SELECT uuid
 FROM   unit
-WHERE  name = ? AND life_id = ?`, "reprovision/1", life.Alive).Scan(&replacementUnitUUID)
+WHERE  name = $1 AND life_id = $2`, "reprovision/1", life.Alive).Scan(&replacementUnitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	c.Check(s.rowCountWhere(c, "annotation_unit", "uuid = ? AND \"key\" = ?",
@@ -370,7 +370,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsReplacementUnitNam
 	err := s.DB().QueryRowContext(c.Context(), `
 SELECT value
 FROM   sequence
-WHERE  namespace = ?`, "application_reprovision").Scan(&sequenceValue)
+WHERE  namespace = $1`, "application_reprovision").Scan(&sequenceValue)
 	c.Assert(err, tc.ErrorIsNil)
 	collisionName := fmt.Sprintf("reprovision/%d", sequenceValue+1)
 	s.runQuery(c, "UPDATE unit SET name = ? WHERE uuid = ?", collisionName, "collision-unit")
@@ -521,7 +521,7 @@ SELECT m.name, m.net_node_uuid, mci.instance_id, mci.display_name,
 		m.agent_started_at, m.password_hash
 FROM machine AS m
 JOIN machine_cloud_instance AS mci ON mci.machine_uuid = m.uuid
-WHERE m.uuid = ?`, machineUUID.String()).Scan(
+WHERE m.uuid = $1`, machineUUID.String()).Scan(
 		&name, &preservedNetNode, &instanceID, &displayName, &nonce, &arch,
 		&mem, &cpuCores, &hostname, &agentStartedAt, &passwordHash,
 	)
@@ -547,7 +547,7 @@ WHERE m.uuid = ?`, machineUUID.String()).Scan(
 	err = s.DB().QueryRowContext(c.Context(), `
 SELECT name, life_id, net_node_uuid
 FROM unit
-WHERE uuid = ?`, "reprovision-unit").Scan(
+WHERE uuid = $1`, "reprovision-unit").Scan(
 		&oldUnitName, &unitLife, &oldUnitNetNode,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -559,7 +559,7 @@ WHERE uuid = ?`, "reprovision-unit").Scan(
 	err = s.DB().QueryRowContext(c.Context(), `
 SELECT uuid, net_node_uuid
 FROM   unit
-WHERE  name = ? AND life_id = ?`, "reprovision/1", life.Alive).Scan(
+WHERE  name = $1 AND life_id = $2`, "reprovision/1", life.Alive).Scan(
 		&replacementUnitUUID, &replacementUnitNetNode,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -571,7 +571,7 @@ WHERE  name = ? AND life_id = ?`, "reprovision/1", life.Alive).Scan(
 SELECT u.uuid, up.principal_uuid
 FROM   unit AS u
 JOIN   unit_principal AS up ON u.uuid = up.unit_uuid
-WHERE  u.name = ? AND u.life_id = ?`, "reprovision/2", life.Alive).Scan(
+WHERE  u.name = $1 AND u.life_id = $2`, "reprovision/2", life.Alive).Scan(
 		&replacementSecondUnitUUID, &replacementPrincipalUUID,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -828,7 +828,7 @@ SELECT sv.provider_id, sv.size_mib, sv.hardware_id, sv.wwn, sv.persistent,
 FROM storage_volume AS sv
 JOIN storage_volume_attachment AS sva ON sv.uuid = sva.storage_volume_uuid
 JOIN storage_volume_status AS svs ON sv.uuid = svs.volume_uuid
-WHERE sv.uuid = ?`, "storage-volume").Scan(
+WHERE sv.uuid = $1`, "storage-volume").Scan(
 		&providerID, &sizeMiB, &hardwareID, &wwn, &persistent,
 		&attachmentProviderID, &blockDeviceUUID, &readOnly, &volumeStatus,
 	)
@@ -847,14 +847,14 @@ WHERE sv.uuid = ?`, "storage-volume").Scan(
 	err = s.DB().QueryRowContext(c.Context(), `
 SELECT uuid
 FROM   unit
-WHERE  name = ? AND life_id = ?`, "reprovision/1", life.Alive).Scan(&replacementUnitUUID)
+WHERE  name = $1 AND life_id = $2`, "reprovision/1", life.Alive).Scan(&replacementUnitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	err = s.DB().QueryRowContext(c.Context(), `
 SELECT sa.unit_uuid, suo.unit_uuid
 FROM   storage_attachment AS sa
 JOIN   storage_unit_owner AS suo
        ON sa.storage_instance_uuid = suo.storage_instance_uuid
-WHERE  sa.uuid = ?`, "storage-attachment").Scan(&attachmentUnitUUID, &ownerUnitUUID)
+WHERE  sa.uuid = $1`, "storage-attachment").Scan(&attachmentUnitUUID, &ownerUnitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(attachmentUnitUUID, tc.Equals, replacementUnitUUID)
 	c.Check(ownerUnitUUID, tc.Equals, replacementUnitUUID)
@@ -906,7 +906,7 @@ WHERE  volume_uuid = ?`, 0, "storage-volume")
 SELECT sv.provider_id, svs.status_id
 FROM   storage_volume AS sv
 JOIN   storage_volume_status AS svs ON sv.uuid = svs.volume_uuid
-WHERE  sv.uuid = ?`, "storage-volume").Scan(&providerID, &statusID)
+WHERE  sv.uuid = $1`, "storage-volume").Scan(&providerID, &statusID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(providerID.Valid, tc.IsFalse)
 	c.Check(statusID, tc.Equals, 0)
@@ -956,7 +956,7 @@ FROM storage_filesystem AS sf
 JOIN storage_filesystem_attachment AS sfa
     ON sf.uuid = sfa.storage_filesystem_uuid
 JOIN storage_filesystem_status AS sfs ON sf.uuid = sfs.filesystem_uuid
-WHERE sf.uuid = ?`, "storage-filesystem").Scan(
+WHERE sf.uuid = $1`, "storage-filesystem").Scan(
 		&providerID, &sizeMiB, &attachmentProviderID, &mountPoint, &readOnly,
 		&filesystemStatus,
 	)
@@ -1097,7 +1097,7 @@ END`)
 func (s *stateSuite) machineNetNodeUUID(c *tc.C, machineUUID string) string {
 	var netNodeUUID string
 	err := s.DB().QueryRowContext(c.Context(),
-		"SELECT net_node_uuid FROM machine WHERE uuid = ?", machineUUID,
+		"SELECT net_node_uuid FROM machine WHERE uuid = $1", machineUUID,
 	).Scan(&netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	return netNodeUUID
@@ -1197,7 +1197,7 @@ func (s *stateSuite) relationUnitSettingsArchive(c *tc.C, relationUUID, unitName
 	rows, err := s.DB().QueryContext(c.Context(), `
 SELECT "key", value
 FROM relation_unit_setting_archive
-WHERE relation_uuid = ? AND unit_name = ?`, relationUUID, unitName)
+WHERE relation_uuid = $1 AND unit_name = $2`, relationUUID, unitName)
 	c.Assert(err, tc.ErrorIsNil)
 	defer rows.Close()
 
@@ -1316,7 +1316,7 @@ WHERE uuid = ?`, "/old/mount", "storage-filesystem-attachment")
 func (s *stateSuite) checkInstanceID(c *tc.C, machineUUID, expected string) {
 	var instanceID sql.Null[string]
 	err := s.DB().QueryRowContext(c.Context(),
-		"SELECT instance_id FROM machine_cloud_instance WHERE machine_uuid = ?", machineUUID,
+		"SELECT instance_id FROM machine_cloud_instance WHERE machine_uuid = $1", machineUUID,
 	).Scan(&instanceID)
 	c.Assert(err, tc.ErrorIsNil)
 	if expected == "" {

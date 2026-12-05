@@ -270,7 +270,7 @@ func (s *placementSuite) TestPlaceNetNodeMachinesUnsetMultipleTimesWithGaps(c *t
 			err := tx.QueryRowContext(ctx, `
 SELECT m.uuid
 FROM machine m
-WHERE m.net_node_uuid = ?
+WHERE m.net_node_uuid = $1
 `, netNodes[len(netNodes)-1]).Scan(&child)
 			if err != nil {
 				return errors.Capture(err)
@@ -290,7 +290,7 @@ WHERE m.net_node_uuid = ?
 				}
 			}
 
-			_, err = tx.Exec("DELETE FROM machine WHERE net_node_uuid = ?", netNodes[len(netNodes)-1])
+			_, err = tx.Exec("DELETE FROM machine WHERE net_node_uuid = $1", netNodes[len(netNodes)-1])
 			return err
 		})
 		c.Assert(err, tc.ErrorIsNil)
@@ -315,7 +315,7 @@ WHERE m.net_node_uuid = ?
 			return tx.QueryRow(`
 SELECT m.net_node_uuid
 FROM machine AS m
-WHERE m.name = ?
+WHERE m.name = $1
 `, strconv.Itoa(i)).Scan(&nn)
 		})
 		if errors.Is(err, sqlair.ErrNoRows) && i == stepTotal-1 {
@@ -560,13 +560,13 @@ func (s *placementSuite) TestPlaceNetNodeMachinesContainerMultipleTimesWithGaps(
 SELECT mp.parent_uuid, mp.machine_uuid
 FROM machine m
 JOIN machine_parent AS mp ON m.uuid = mp.machine_uuid
-WHERE m.net_node_uuid = ?
+WHERE m.net_node_uuid = $1
 `, netNodes[len(netNodes)-1]).Scan(&parent, &child)
 			if err != nil {
 				return errors.Capture(err)
 			}
 
-			_, err = tx.ExecContext(ctx, "DELETE FROM machine_parent WHERE machine_uuid = ?", child)
+			_, err = tx.ExecContext(ctx, "DELETE FROM machine_parent WHERE machine_uuid = $1", child)
 			if err != nil {
 				return errors.Capture(err)
 			}
@@ -589,11 +589,11 @@ WHERE m.net_node_uuid = ?
 				}
 			}
 
-			_, err = tx.ExecContext(ctx, "DELETE FROM machine WHERE uuid = ?", child)
+			_, err = tx.ExecContext(ctx, "DELETE FROM machine WHERE uuid = $1", child)
 			if err != nil {
 				return errors.Capture(err)
 			}
-			_, err = tx.ExecContext(ctx, "DELETE FROM machine WHERE uuid = ?", parent)
+			_, err = tx.ExecContext(ctx, "DELETE FROM machine WHERE uuid = $1", parent)
 			if err != nil {
 				return errors.Capture(err)
 			}
@@ -623,7 +623,7 @@ WHERE m.net_node_uuid = ?
 			return tx.QueryRow(`
 SELECT m.net_node_uuid
 FROM machine AS m
-WHERE m.name = ?
+WHERE m.name = $1
 `, name).Scan(&nn)
 		})
 		if errors.Is(err, sqlair.ErrNoRows) && i == stepTotal-1 {
@@ -662,7 +662,7 @@ func (s *placementSuite) TestPlaceNetNodeMachinesProvider(c *tc.C) {
 SELECT mp.directive
 FROM machine m
 JOIN machine_placement AS mp ON m.uuid = mp.machine_uuid
-WHERE m.net_node_uuid = ?
+WHERE m.net_node_uuid = $1
 `, netNodeUUID.String()).Scan(&directive)
 		if err != nil {
 			return err
@@ -677,8 +677,8 @@ func (s *placementSuite) TestPlaceMachineWithSpacesConstraint(c *tc.C) {
 	// Arrange: Create spaces.
 	_, err := s.DB().ExecContext(c.Context(), `
 INSERT INTO space (uuid, name) VALUES
-	(?, ?),
-	(?, ?)`,
+	($1, $2),
+	($3, $4)`,
 		"0", "space1",
 		"1", "space2",
 	)
@@ -756,7 +756,7 @@ func (s *placementSuite) TestCreateMachineWithName_PopulatesHardwareCharacterist
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(
 			ctx,
-			"INSERT INTO availability_zone (name, uuid) VALUES (?, ?)",
+			"INSERT INTO availability_zone (name, uuid) VALUES ($1, $2)",
 			azName,
 			expectedAzUUID.String(),
 		)
@@ -794,7 +794,7 @@ func (s *placementSuite) TestCreateMachineWithName_PopulatesHardwareCharacterist
 		err := tx.QueryRow(`
 SELECT availability_zone_uuid
 FROM machine_cloud_instance m
-WHERE m.machine_uuid = ?
+WHERE m.machine_uuid = $1
 `, machineUUID1.String()).Scan(&azUuid)
 		if err != nil {
 			return err
@@ -829,7 +829,7 @@ func (s *placementSuite) TestCreateMachineWithNameIndicatesUnmanagedMachine(c *t
 	var count int
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT count(*) FROM machine_manual WHERE machine_uuid = ?",
+			"SELECT count(*) FROM machine_manual WHERE machine_uuid = $1",
 			machineUUID.String(),
 		).Scan(&count)
 	})
@@ -862,7 +862,7 @@ func (s *placementSuite) TestPlaceMachineWithIPFamilyConstraint(c *tc.C) {
 		return tx.QueryRowContext(ctx, `
 SELECT ip_family
 FROM   v_machine_constraint
-WHERE  machine_uuid = ?`, machineUUID.String()).Scan(&ipFamily)
+WHERE  machine_uuid = $1`, machineUUID.String()).Scan(&ipFamily)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(ipFamily, tc.Not(tc.IsNil))
@@ -873,7 +873,7 @@ func (s *placementSuite) checkSequenceForMachineNamespace(c *tc.C, expected int)
 	var seq int
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		namespace := domainmachine.MachineSequenceNamespace
-		return tx.QueryRow("SELECT value FROM sequence WHERE namespace = ?", namespace).Scan(&seq)
+		return tx.QueryRow("SELECT value FROM sequence WHERE namespace = $1", namespace).Scan(&seq)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(seq, tc.Equals, expected)
@@ -883,7 +883,7 @@ func (s *placementSuite) checkSequenceForContainerNamespace(c *tc.C, parentName 
 	var seq int
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		namespace := sequence.MakePrefixNamespace(domainmachine.ContainerSequenceNamespace, parentName.String()).String()
-		return tx.QueryRow("SELECT value FROM sequence WHERE namespace = ?", namespace).Scan(&seq)
+		return tx.QueryRow("SELECT value FROM sequence WHERE namespace = $1", namespace).Scan(&seq)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(seq, tc.Equals, expected)
@@ -896,7 +896,7 @@ func (s *placementSuite) checkStatusForMachine(c *tc.C, name machine.Name, expec
 SELECT ms.status_id
 FROM machine AS m
 JOIN machine_status AS ms ON m.uuid = ms.machine_uuid
-WHERE m.name = ?
+WHERE m.name = $1
 `, name).Scan(&status)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -913,7 +913,7 @@ func (s *placementSuite) checkStatusForMachineInstance(c *tc.C, name machine.Nam
 SELECT ms.status_id
 FROM machine AS m
 JOIN machine_cloud_instance_status AS ms ON m.uuid = ms.machine_uuid
-WHERE m.name = ?
+WHERE m.name = $1
 `, name).Scan(&status)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -930,7 +930,7 @@ func (s *placementSuite) checkPlatformForMachine(c *tc.C, name machine.Name, exp
 SELECT mp.os_id, COALESCE(mp.channel,''), mp.architecture_id
 FROM machine AS m
 LEFT JOIN machine_platform AS mp ON m.uuid = mp.machine_uuid
-WHERE m.name = ?
+WHERE m.name = $1
 `, name).Scan(&platform.OSType, &platform.Channel, &platform.Architecture)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -947,7 +947,7 @@ SELECT ct.value
 FROM machine AS m
 LEFT JOIN machine_container_type AS mct ON m.uuid = mct.machine_uuid
 LEFT JOIN container_type AS ct ON mct.container_type_id = ct.id
-WHERE m.name = ?`, name)
+WHERE m.name = $1`, name)
 		if err != nil {
 			return errors.Capture(err)
 		}
@@ -975,7 +975,7 @@ func (s *placementSuite) checkMachineNetNode(c *tc.C, name machine.Name, expecte
 		return tx.QueryRow(`
 SELECT m.net_node_uuid
 FROM machine AS m
-WHERE m.name = ?
+WHERE m.name = $1
 `, name).Scan(&nn)
 	})
 	c.Assert(err, tc.ErrorIsNil, tc.Commentf("checking net node of machine %s", name))
@@ -988,7 +988,7 @@ func (s *placementSuite) checkNonceForMachine(c *tc.C, name machine.Name, expect
 		err := tx.QueryRow(`
 SELECT nonce
 FROM machine
-WHERE name = ?
+WHERE name = $1
 `, name).Scan(&nonce)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return errors.Capture(err)

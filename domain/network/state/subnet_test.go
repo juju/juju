@@ -526,7 +526,7 @@ func (s *stateSuite) TestUpsertSubnetsRetainsPinnedProviderSubnet(c *tc.C) {
 
 	var subnetUUID string
 	err = s.DB().QueryRow(
-		"SELECT subnet_uuid FROM ip_address WHERE subnet_uuid = ?",
+		"SELECT subnet_uuid FROM ip_address WHERE subnet_uuid = $1",
 		existing.ID.String(),
 	).Scan(&subnetUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1093,7 +1093,7 @@ func (s *stateSuite) TestUpdateSubnet(c *tc.C) {
 	err = st.UpdateSubnet(c.Context(), subnetUUID.String(), newSpIUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
-	row := db.QueryRow("SELECT space_uuid FROM subnet WHERE subnet.uuid = ?", subnetUUID.String())
+	row := db.QueryRow("SELECT space_uuid FROM subnet WHERE subnet.uuid = $1", subnetUUID.String())
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	var (
 		retrievedSpaceUUID string
@@ -1210,7 +1210,7 @@ func (s *stateSuite) addIPAddressToSubnet(c *tc.C, subnetUUID, addressValue stri
 	addressUUID := newSubnetIDForTest(c).String()
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", netNodeUUID); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES ($1)", netNodeUUID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
@@ -1219,7 +1219,7 @@ INSERT INTO link_layer_device (
 	virtual_port_type_id, is_auto_start, is_enabled, is_default_gateway,
 	gateway_address, vlan_tag
 )
-VALUES (?, ?, 'eth0', 1500, '00:16:3e:00:00:01',
+VALUES ($1, $2, 'eth0', 1500, '00:16:3e:00:00:01',
 	(SELECT id FROM link_layer_device_type WHERE name = 'ethernet'),
 	(SELECT id FROM virtual_port_type WHERE name = ''),
 	true, true, false, NULL, 0)`, deviceUUID, netNodeUUID); err != nil {
@@ -1230,7 +1230,7 @@ INSERT INTO ip_address (
 	uuid, device_uuid, address_value, net_node_uuid, subnet_uuid, type_id,
 	config_type_id, origin_id, scope_id, is_secondary, is_shadow
 )
-VALUES (?, ?, ?, ?, ?, 0, 4, 1, 0, false, false)`,
+VALUES ($1, $2, $3, $4, $5, 0, 4, 1, 0, false, false)`,
 			addressUUID, deviceUUID, addressValue, netNodeUUID, subnetUUID)
 		return err
 	})
@@ -1257,7 +1257,7 @@ func newSubnetIDForTest(c *tc.C) network.Id {
 }
 
 func (s *stateSuite) assertSubnet(c *tc.C, db *sql.DB, subnetUUID, expectedCIDR string, expectedVLANTag int, expectedSpaceUUID string) {
-	row := db.QueryRow("SELECT cidr, vlan_tag, space_uuid FROM subnet WHERE uuid = ?", subnetUUID)
+	row := db.QueryRow("SELECT cidr, vlan_tag, space_uuid FROM subnet WHERE uuid = $1", subnetUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	var (
 		cidr, spaceUUID string
@@ -1274,7 +1274,7 @@ func (s *stateSuite) assertProviderNetworkID(c *tc.C, db *sql.DB, subnetUUID, ex
 	row := db.QueryRow(`
 SELECT uuid, provider_network_id
 FROM provider_network
-WHERE provider_network_id = ?`,
+WHERE provider_network_id = $1`,
 		"provider-network-id",
 	)
 	c.Assert(row.Err(), tc.ErrorIsNil)
@@ -1287,7 +1287,7 @@ WHERE provider_network_id = ?`,
 	row = db.QueryRow(`
 SELECT subnet_uuid
 FROM provider_network_subnet
-WHERE provider_network_uuid = ?`,
+WHERE provider_network_uuid = $1`,
 		retrievedProviderNetworkUUID,
 	)
 	c.Assert(row.Err(), tc.ErrorIsNil)
@@ -1302,7 +1302,7 @@ func (s *stateSuite) assertNumProviderNetworkID(c *tc.C, db *sql.DB, subnetUUID 
 	row := db.QueryRow(`
 SELECT COUNT(*)
 FROM provider_network_subnet
-WHERE subnet_uuid = ?`,
+WHERE subnet_uuid = $1`,
 		subnetUUID,
 	)
 	c.Assert(row.Err(), tc.ErrorIsNil)
@@ -1314,7 +1314,7 @@ WHERE subnet_uuid = ?`,
 }
 
 func (s *stateSuite) assertNumProviderNetworkSubnets(c *tc.C, db *sql.DB, subnetUUID string, num int) {
-	row := db.QueryRow("SELECT COUNT(*) FROM provider_network_subnet WHERE subnet_uuid = ?", subnetUUID)
+	row := db.QueryRow("SELECT COUNT(*) FROM provider_network_subnet WHERE subnet_uuid = $1", subnetUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 
 	var numProviderNetworkSubnetID int
@@ -1324,7 +1324,7 @@ func (s *stateSuite) assertNumProviderNetworkSubnets(c *tc.C, db *sql.DB, subnet
 }
 
 func (s *stateSuite) assertProviderSubnetProviderID(c *tc.C, db *sql.DB, subnetUUID, expectedProviderID string) {
-	row := db.QueryRow("SELECT provider_id FROM provider_subnet WHERE subnet_uuid = ?", subnetUUID)
+	row := db.QueryRow("SELECT provider_id FROM provider_subnet WHERE subnet_uuid = $1", subnetUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 
 	var retrievedProviderSubnetID string
@@ -1334,7 +1334,7 @@ func (s *stateSuite) assertProviderSubnetProviderID(c *tc.C, db *sql.DB, subnetU
 }
 
 func (s *stateSuite) assertNumProviderSubnets(c *tc.C, db *sql.DB, subnetUUID string, num int) {
-	row := db.QueryRow("SELECT COUNT(*) FROM provider_subnet WHERE subnet_uuid = ?", subnetUUID)
+	row := db.QueryRow("SELECT COUNT(*) FROM provider_subnet WHERE subnet_uuid = $1", subnetUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	var numProviderSubnetID int
 	err := row.Scan(&numProviderSubnetID)
@@ -1348,7 +1348,7 @@ SELECT name
 FROM   availability_zone_subnet 
 JOIN   availability_zone
 ON     availability_zone_uuid = availability_zone.uuid
-WHERE  subnet_uuid = ?`, subnetUUID)
+WHERE  subnet_uuid = $1`, subnetUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	defer rows.Close()
 

@@ -1857,7 +1857,7 @@ func (s *streamSuite) TestReadChangesIgnoresPrunedRows(c *tc.C) {
 	// Prune progressively further, up to the lower bound of the recorded term,
 	// as the change log pruner does.
 	for _, pruneTo := range []int{0, 1, 2} {
-		_, err := s.DB().ExecContext(c.Context(), `DELETE FROM change_log WHERE id <= ?`, ids[pruneTo])
+		_, err := s.DB().ExecContext(c.Context(), `DELETE FROM change_log WHERE id <= $1`, ids[pruneTo])
 		c.Assert(err, tc.ErrorIsNil)
 
 		results, err := stream.readChanges()
@@ -2026,7 +2026,7 @@ func (s *streamSuite) newNonRunningStream() *Stream {
 
 func (s *streamSuite) insertNamespace(c *tc.C, id int, name string) {
 	q := `
-INSERT INTO change_log_namespace VALUES (?, ?, ?);
+INSERT INTO change_log_namespace VALUES ($1, $2, $3);
 `[1:]
 	_, err := s.DB().Exec(q, id, name, "blah")
 	c.Assert(err, tc.ErrorIsNil)
@@ -2042,7 +2042,7 @@ func (s *streamSuite) insertChange(c *tc.C, changes ...change) {
 }
 
 func (s *streamSuite) insertChangeForType(c *tc.C, changeType changestream.ChangeType, changes ...change) {
-	q := `INSERT INTO change_log (edit_type_id, namespace_id, changed) VALUES (?, ?, ?)`
+	q := `INSERT INTO change_log (edit_type_id, namespace_id, changed) VALUES ($1, $2, $3)`
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		for _, v := range changes {
 			c.Logf("Executing insert change: edit-type: %d, %v %v", changeType, v.id, v.uuid)
@@ -2075,7 +2075,7 @@ func (s *streamSuite) insertChangeRows(c *tc.C, rows ...changeRow) []int64 {
 // writeChangeRows is insertChangeRows without assertions, so that it can be
 // used from goroutines other than the test's.
 func (s *streamSuite) writeChangeRows(ctx context.Context, rows ...changeRow) ([]int64, error) {
-	q := `INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at) VALUES (?, ?, ?, ?)`
+	q := `INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at) VALUES ($1, $2, $3, $4)`
 
 	var ids []int64
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
@@ -2136,7 +2136,7 @@ func (s *streamSuite) readChangeLogRow(c *tc.C, id int64) changeEvent {
 	q := `
 SELECT c.id, c.edit_type_id, n.namespace, c.changed, c.created_at
 FROM change_log c JOIN change_log_namespace n ON c.namespace_id = n.id
-WHERE c.id = ?`
+WHERE c.id = $1`
 
 	var row changeEvent
 	err := s.DB().QueryRowContext(c.Context(), q, id).Scan(

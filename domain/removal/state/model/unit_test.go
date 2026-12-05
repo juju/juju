@@ -91,7 +91,7 @@ func (s *unitSuite) TestEnsureUnitNotAliveCascadeCharmBlockedByAliveUnitInAnothe
 	// application's charm.
 	charmUUID := s.getCharmUUIDForUnit(c, app1UnitUUIDs[0].String())
 	_, err := s.DB().ExecContext(c.Context(), `
-UPDATE unit SET charm_uuid = ? WHERE uuid = ?`,
+UPDATE unit SET charm_uuid = $1 WHERE uuid = $2`,
 		charmUUID, app2UnitUUIDs[0].String())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -212,7 +212,7 @@ func (s *unitSuite) TestEnsureUnitNotAliveCascadeNormalSuccessLastUnitParentMach
 	app2UnitMachineUUID := s.getUnitMachineUUID(c, app2UnitUUID)
 
 	_, err := s.DB().Exec(`
-INSERT INTO machine_parent (machine_uuid, parent_uuid) VALUES (?, ?)
+INSERT INTO machine_parent (machine_uuid, parent_uuid) VALUES ($1, $2)
 	`, app2UnitMachineUUID.String(), app1UnitMachineUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -246,7 +246,7 @@ func (s *unitSuite) TestEnsureUnitNotAliveCascadeNormalSuccessLastUnitMachineAlr
 
 	unitMachineUUID := s.getUnitMachineUUID(c, unitUUID)
 	// Set the machine to "dying" manually.
-	_, err := s.DB().Exec("UPDATE machine SET life_id = 1 WHERE uuid = ?", unitMachineUUID.String())
+	_, err := s.DB().Exec("UPDATE machine SET life_id = 1 WHERE uuid = $1", unitMachineUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
@@ -278,7 +278,7 @@ func (s *unitSuite) TestEnsureUnitNotAliveCascadeMachineAlreadyDyingReturnsStora
 	// Create machine-owned storage: pool, instance, filesystem, and link them.
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		row := tx.QueryRowContext(
-			ctx, "SELECT net_node_uuid FROM unit WHERE uuid = ?", unitUUID.String())
+			ctx, "SELECT net_node_uuid FROM unit WHERE uuid = $1", unitUUID.String())
 		if row.Err() != nil {
 			return row.Err()
 		}
@@ -458,7 +458,7 @@ func (s *unitSuite) TestUnitRemovalNormalSuccess(c *tc.C) {
 
 	// We should have a removal job scheduled immediately.
 	row := s.DB().QueryRow(
-		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal where uuid = ?",
+		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal where uuid = $1",
 		"removal-uuid",
 	)
 	var (
@@ -486,12 +486,12 @@ func (s *unitSuite) TestGetRelationUnitsForUnit(c *tc.C) {
 
 	charm := "some-charm"
 	_, err := s.DB().ExecContext(
-		ctx, "INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, ?, ?)", charm, charm, 0)
+		ctx, "INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, $2, $3)", charm, charm, 0)
 	c.Assert(err, tc.ErrorIsNil)
 
 	app := "some-app"
 	_, err = s.DB().ExecContext(
-		ctx, "INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, ?, ?, ?)",
+		ctx, "INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, $3, $4, $5)",
 		app, app, 0, charm, network.AlphaSpaceId,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -500,7 +500,7 @@ func (s *unitSuite) TestGetRelationUnitsForUnit(c *tc.C) {
 	for _, cr := range crs {
 		_, err = s.DB().ExecContext(ctx, `
 INSERT INTO charm_relation (uuid, charm_uuid, name, interface, capacity, role_id,  scope_id)
-VALUES (?, ?, ?, ?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 			cr, charm, cr, "interface", 0, 0, 0,
 		)
 		c.Assert(err, tc.ErrorIsNil)
@@ -510,7 +510,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`,
 	for i, ae := range aes {
 		_, err = s.DB().ExecContext(ctx, `
 INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid)
-VALUES (?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4)`,
 			ae, app, network.AlphaSpaceId, crs[i],
 		)
 		c.Assert(err, tc.ErrorIsNil)
@@ -519,31 +519,31 @@ VALUES (?, ?, ?, ?)`,
 	rs := []string{"some-rel1", "some-rel2", "some-rel3"}
 	for i, r := range rs {
 		_, err = s.DB().ExecContext(
-			ctx, "INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES (?, ?, ?, ?)", r, 0, i, 0)
+			ctx, "INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES ($1, $2, $3, $4)", r, 0, i, 0)
 		c.Assert(err, tc.ErrorIsNil)
 	}
 
 	res := []string{"some-rel-ep1", "some-rel-ep2", "some-rel-ep3"}
 	for i, re := range res {
 		_, err = s.DB().ExecContext(ctx,
-			"INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES (?, ?, ?)", re, rs[i], aes[i],
+			"INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES ($1, $2, $3)", re, rs[i], aes[i],
 		)
 		c.Assert(err, tc.ErrorIsNil)
 	}
 
 	node := "some-net-node"
-	_, err = s.DB().Exec("INSERT INTO net_node (uuid) VALUES (?)", node)
+	_, err = s.DB().Exec("INSERT INTO net_node (uuid) VALUES ($1)", node)
 	c.Assert(err, tc.ErrorIsNil)
 
 	unit := "some-unit"
 	_, err = s.DB().Exec(
-		"INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES (?, ?, ?, ?, ?, ?)",
+		"INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES ($1, $2, $3, $4, $5, $6)",
 		unit, unit, 0, app, charm, node)
 	c.Assert(err, tc.ErrorIsNil)
 
 	rus := []string{"some-rel-unit1", "some-rel-unit2", "some-rel-unit3"}
 	for i, ru := range rus {
-		_, err = s.DB().Exec("INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES (?, ?, ?)",
+		_, err = s.DB().Exec("INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES ($1, $2, $3)",
 			ru, res[i], unit,
 		)
 		c.Assert(err, tc.ErrorIsNil)
@@ -578,7 +578,7 @@ func (s *unitSuite) TestUnitRemovalNotExistsSuccess(c *tc.C) {
 	row := s.DB().QueryRow(`
 SELECT t.name, r.entity_uuid, r.force, r.scheduled_for
 FROM   removal r JOIN removal_type t ON r.removal_type_id = t.id
-where  r.uuid = ?`, "removal-uuid",
+where  r.uuid = $1`, "removal-uuid",
 	)
 
 	var (
@@ -638,7 +638,7 @@ func (s *unitSuite) TestMarkUnitAsDead(c *tc.C) {
 	err := st.MarkUnitAsDead(c.Context(), unitUUID.String())
 	c.Assert(err, tc.ErrorIs, removalerrors.EntityStillAlive)
 
-	_, err = s.DB().Exec("UPDATE unit SET life_id = 1 WHERE uuid = ?", unitUUID.String())
+	_, err = s.DB().Exec("UPDATE unit SET life_id = 1 WHERE uuid = $1", unitUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = st.MarkUnitAsDead(c.Context(), unitUUID.String())
@@ -660,7 +660,7 @@ func (s *unitSuite) TestMarkUnitAsDeadWithNoEntities(c *tc.C) {
 	poolUUID := tc.Must(c, domainstorage.NewStoragePoolUUID)
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(
-			ctx, "INSERT INTO storage_pool (uuid, name, type) VALUES (?, ?, ?)",
+			ctx, "INSERT INTO storage_pool (uuid, name, type) VALUES ($1, $2, $3)",
 			poolUUID.String(), "pool", "whatever",
 		); err != nil {
 			return err
@@ -668,7 +668,7 @@ func (s *unitSuite) TestMarkUnitAsDeadWithNoEntities(c *tc.C) {
 		_, err := tx.ExecContext(
 			ctx,
 			`INSERT INTO model_storage_pool (storage_kind_id, storage_pool_uuid)
-VALUES (?, ?)`,
+VALUES ($1, $2)`,
 			int(domainstorage.StorageKindFilesystem), poolUUID.String(),
 		)
 		return err
@@ -707,7 +707,7 @@ VALUES (?, ?)`,
 
 	row := s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT COUNT(*) FROM unit_storage_directive WHERE unit_uuid = ?",
+		"SELECT COUNT(*) FROM unit_storage_directive WHERE unit_uuid = $1",
 		unitUUID.String(),
 	)
 	var count int
@@ -720,7 +720,7 @@ VALUES (?, ?)`,
 	err = st.MarkUnitAsDeadWithNoEntities(c.Context(), unitUUID.String())
 	c.Assert(err, tc.ErrorIs, removalerrors.EntityStillAlive)
 
-	_, err = s.DB().Exec("UPDATE unit SET life_id = 1 WHERE uuid = ?", unitUUID.String())
+	_, err = s.DB().Exec("UPDATE unit SET life_id = 1 WHERE uuid = $1", unitUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = st.MarkUnitAsDeadWithNoEntities(c.Context(), unitUUID.String())
@@ -754,7 +754,7 @@ func (s *unitSuite) TestMarkUnitAsDeadWithNoEntitiesWithRelations(c *tc.C) {
 
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
 
-	_, err = s.DB().Exec("UPDATE unit SET life_id = 1 WHERE uuid = ?", unitUUID.String())
+	_, err = s.DB().Exec("UPDATE unit SET life_id = 1 WHERE uuid = $1", unitUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = st.MarkUnitAsDeadWithNoEntities(c.Context(), unitUUID.String())
@@ -764,7 +764,7 @@ func (s *unitSuite) TestMarkUnitAsDeadWithNoEntitiesWithRelations(c *tc.C) {
 	s.checkUnitLife(c, unitUUID.String(), life.Dying)
 
 	// Remove the unit from the relation scope.
-	row := s.DB().QueryRowContext(c.Context(), "SELECT uuid FROM relation_unit WHERE unit_uuid=?", unitUUID.String())
+	row := s.DB().QueryRowContext(c.Context(), "SELECT uuid FROM relation_unit WHERE unit_uuid=$1", unitUUID.String())
 	var ruUUID string
 	err = row.Scan(&ruUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -830,7 +830,7 @@ func (s *unitSuite) TestDeleteIAASUnitConsumingSecret(c *tc.C) {
 	// We don't need an assertion, because the
 	// deletion would fail due to FK violation.
 	sID := "some-secret"
-	_, err := s.DB().ExecContext(ctx, "INSERT INTO secret VALUES (?)", sID)
+	_, err := s.DB().ExecContext(ctx, "INSERT INTO secret VALUES ($1)", sID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	q := `
@@ -843,7 +843,7 @@ VALUES (?, 'some-model', ?, 0)`
 	// The reservation reference should be deleted;
 	// the deletion would fail due to FK violation.
 	_, err = s.DB().ExecContext(ctx,
-		"INSERT INTO secret_reservation(secret_id, unit_uuid, created_at) VALUES (?, ?, '2025-01-01 00:00:00')",
+		"INSERT INTO secret_reservation(secret_id, unit_uuid, created_at) VALUES ($1, $2, '2025-01-01 00:00:00')",
 		sID+"-reserved", unitUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -886,7 +886,7 @@ func (s *unitSuite) TestDeleteSubordinateUnit(c *tc.C) {
 
 	s.advanceUnitLife(c, subUnitUUID, life.Dead)
 
-	_, err := s.DB().Exec(`INSERT INTO unit_principal (unit_uuid, principal_uuid) VALUES (?, ?)`,
+	_, err := s.DB().Exec(`INSERT INTO unit_principal (unit_uuid, principal_uuid) VALUES ($1, $2)`,
 		subUnitUUID.String(), unitUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -913,7 +913,7 @@ func (s *unitSuite) TestDeleteIAASUnitWithSubordinates(c *tc.C) {
 
 	s.advanceUnitLife(c, unitUUID, life.Dead)
 
-	_, err := s.DB().Exec(`INSERT INTO unit_principal (unit_uuid, principal_uuid) VALUES (?, ?)`,
+	_, err := s.DB().Exec(`INSERT INTO unit_principal (unit_uuid, principal_uuid) VALUES ($1, $2)`,
 		subUnitUUID.String(), unitUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -952,7 +952,7 @@ func (s *unitSuite) TestDeleteIAASUnitWithSubordinatesNotDying(c *tc.C) {
 	c.Assert(len(subUnitUUIDs), tc.Equals, 1)
 	subUnitUUID := subUnitUUIDs[0]
 
-	_, err := s.DB().Exec(`INSERT INTO unit_principal (unit_uuid, principal_uuid) VALUES (?, ?)`,
+	_, err := s.DB().Exec(`INSERT INTO unit_principal (unit_uuid, principal_uuid) VALUES ($1, $2)`,
 		subUnitUUID.String(), unitUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1092,18 +1092,18 @@ func (s *unitSuite) TestDeleteCAASUnitCleansUpFQDNAddress(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		var netNodeUUID string
 		if err := tx.QueryRowContext(
-			ctx, "SELECT net_node_uuid FROM unit WHERE uuid = ?", unitUUID.String(),
+			ctx, "SELECT net_node_uuid FROM unit WHERE uuid = $1", unitUUID.String(),
 		).Scan(&netNodeUUID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx,
-			"INSERT INTO fqdn_address (uuid, address, scope_id) VALUES (?, ?, ?)",
+			"INSERT INTO fqdn_address (uuid, address, scope_id) VALUES ($1, $2, $3)",
 			fqdnUUID, fqdn, 1,
 		); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx,
-			"INSERT INTO net_node_fqdn_address (net_node_uuid, address_uuid) VALUES (?, ?)",
+			"INSERT INTO net_node_fqdn_address (net_node_uuid, address_uuid) VALUES ($1, $2)",
 			netNodeUUID, fqdnUUID,
 		)
 		return err
@@ -1155,12 +1155,12 @@ func (s *unitSuite) TestDeleteUnitWithDanglingCharmReference(c *tc.C) {
 
 		_, err = tx.ExecContext(ctx, `
 		INSERT INTO charm_external_reference (uuid, charm_uuid, created_at)
-		VALUES (?, ?, ?)`, "dangling-charm-ref-1", charmUUID, time.Now())
+		VALUES ($1, $2, $3)`, "dangling-charm-ref-1", charmUUID, time.Now())
 
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE application SET charm_uuid = ? WHERE uuid = ?`, charmUUID, appUUID.String())
+		_, err = tx.ExecContext(ctx, `UPDATE application SET charm_uuid = $1 WHERE uuid = $2`, charmUUID, appUUID.String())
 		return err
 
 	})
@@ -1257,7 +1257,7 @@ func (s *unitSuite) TestDeleteCharmIfUnusedBeforeUnitDeletion(c *tc.C) {
 	// leaving only the dead unit's old charm reference.
 	newCharmUUID := s.createBareCharm(c, true, s.now.Add(-time.Hour))
 	_, err := s.DB().ExecContext(c.Context(), `
-UPDATE application SET charm_uuid = ? WHERE uuid = ?`, newCharmUUID, appUUID.String())
+UPDATE application SET charm_uuid = $1 WHERE uuid = $2`, newCharmUUID, appUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Act: Try to delete the old charm before deleting the unit.
@@ -1346,7 +1346,7 @@ func (s *unitSuite) TestGetApplicationNameAndUnitNameByUnitUUIDNotFound(c *tc.C)
 func (s *unitSuite) expectK8sPodCount(c *tc.C, unitUUID unit.UUID, expected int) {
 	var count int
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		row := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM k8s_pod WHERE unit_uuid = ?`, unitUUID.String())
+		row := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM k8s_pod WHERE unit_uuid = $1`, unitUUID.String())
 		if err := row.Scan(&count); err != nil {
 			return err
 		}
@@ -1385,7 +1385,7 @@ func (s *unitSuite) TestDeleteUnitWithRelationUnitReturnsIncomplete(c *tc.C) {
 
 	// Verify the unit is in scope.
 	var ruCount int
-	row := s.DB().QueryRow("SELECT COUNT(*) FROM relation_unit WHERE unit_uuid = ?", unitUUID.String())
+	row := s.DB().QueryRow("SELECT COUNT(*) FROM relation_unit WHERE unit_uuid = $1", unitUUID.String())
 	err = row.Scan(&ruCount)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(ruCount, tc.Equals, 1)
@@ -1485,16 +1485,16 @@ func (s *unitSuite) TestDeleteUnitWithStorageAttachmentForce(c *tc.C) {
 	c.Check(exists, tc.IsFalse)
 
 	var n int
-	err = s.DB().QueryRow("SELECT count(*) FROM storage_attachment WHERE uuid = ?", saUUID).Scan(&n)
+	err = s.DB().QueryRow("SELECT count(*) FROM storage_attachment WHERE uuid = $1", saUUID).Scan(&n)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(n, tc.Equals, 0)
 
-	err = s.DB().QueryRow("SELECT count(*) FROM storage_unit_owner WHERE storage_instance_uuid = ?", siUUID).Scan(&n)
+	err = s.DB().QueryRow("SELECT count(*) FROM storage_unit_owner WHERE storage_instance_uuid = $1", siUUID).Scan(&n)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(n, tc.Equals, 0)
 
 	// The storage instance itself is left for its own removal job.
-	err = s.DB().QueryRow("SELECT count(*) FROM storage_instance WHERE uuid = ?", siUUID).Scan(&n)
+	err = s.DB().QueryRow("SELECT count(*) FROM storage_instance WHERE uuid = $1", siUUID).Scan(&n)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(n, tc.Equals, 1)
 }
@@ -1512,7 +1512,7 @@ func (s *unitSuite) TestDeleteUnitForceMarksFilesystemAttachmentDying(c *tc.C) {
 
 	var fsaUUID string
 	err := s.DB().QueryRow(
-		"SELECT uuid FROM storage_filesystem_attachment WHERE net_node_uuid = ?", netNodeUUID,
+		"SELECT uuid FROM storage_filesystem_attachment WHERE net_node_uuid = $1", netNodeUUID,
 	).Scan(&fsaUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1542,7 +1542,7 @@ func (s *unitSuite) TestDeleteUnitForceMarksVolumeAttachmentsDying(c *tc.C) {
 	vaUUID := s.volumeAttachmentUUIDForNetNode(c, netNodeUUID)
 	var vapUUID string
 	err := s.DB().QueryRow(
-		"SELECT uuid FROM storage_volume_attachment_plan WHERE net_node_uuid = ?", netNodeUUID,
+		"SELECT uuid FROM storage_volume_attachment_plan WHERE net_node_uuid = $1", netNodeUUID,
 	).Scan(&vapUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1560,7 +1560,7 @@ func (s *unitSuite) TestDeleteUnitForceMarksVolumeAttachmentsDying(c *tc.C) {
 func (s *unitSuite) getUnitNetNode(c *tc.C, unitUUID unit.UUID) string {
 	var netNodeUUID string
 	err := s.DB().QueryRow(
-		"SELECT net_node_uuid FROM unit WHERE uuid = ?", unitUUID.String(),
+		"SELECT net_node_uuid FROM unit WHERE uuid = $1", unitUUID.String(),
 	).Scan(&netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	return netNodeUUID
@@ -1594,7 +1594,7 @@ func (s *unitSuite) checkDeleteUnitWaitsForStorageAttachment(
 }
 
 func (s *unitSuite) getCharmUUIDForUnit(c *tc.C, unitUUID string) string {
-	row := s.DB().QueryRow("SELECT charm_uuid FROM unit WHERE uuid = ?", unitUUID)
+	row := s.DB().QueryRow("SELECT charm_uuid FROM unit WHERE uuid = $1", unitUUID)
 	var charmUUID string
 	err := row.Scan(&charmUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1642,7 +1642,7 @@ func (s *unitSuite) addUnitStorageAttachment(
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(
-			ctx, "INSERT INTO storage_pool (uuid, name, type) VALUES (?, ?, ?)",
+			ctx, "INSERT INTO storage_pool (uuid, name, type) VALUES ($1, $2, $3)",
 			poolUUID, poolName, "whatever",
 		); err != nil {
 			return err

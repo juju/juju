@@ -194,7 +194,7 @@ VALUES (?, ?)`, machineName.String(), time.Now())
 	c.Assert(err, tc.ErrorIsNil)
 
 	var instanceID sql.Null[string]
-	row := db.QueryRowContext(c.Context(), "SELECT instance_id FROM machine_cloud_instance WHERE machine_uuid=?", machineUUID)
+	row := db.QueryRowContext(c.Context(), "SELECT instance_id FROM machine_cloud_instance WHERE machine_uuid=$1", machineUUID)
 	err = row.Scan(
 		&instanceID,
 	)
@@ -221,7 +221,7 @@ func (s *stateSuite) TestSetInstanceDataEmptyDisplayName(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	var displayName sql.Null[string]
-	row := db.QueryRowContext(c.Context(), "SELECT display_name FROM machine_cloud_instance WHERE machine_uuid=?", machineUUID)
+	row := db.QueryRowContext(c.Context(), "SELECT display_name FROM machine_cloud_instance WHERE machine_uuid=$1", machineUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	err = row.Scan(
 		&displayName,
@@ -243,11 +243,11 @@ func (s *stateSuite) TestSetInstanceDataNonceOnlyUpdatesTargetMachine(c *tc.C) {
 
 	var otherNonce, targetNonce sql.Null[string]
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT nonce FROM machine WHERE uuid = ?", otherMachineUUID.String(),
+		"SELECT nonce FROM machine WHERE uuid = $1", otherMachineUUID.String(),
 	).Scan(&otherNonce)
 	c.Assert(err, tc.ErrorIsNil)
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT nonce FROM machine WHERE uuid = ?", targetMachineUUID.String(),
+		"SELECT nonce FROM machine WHERE uuid = $1", targetMachineUUID.String(),
 	).Scan(&targetNonce)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(otherNonce.V, tc.Equals, "")

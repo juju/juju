@@ -70,7 +70,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharm(c *tc.C) {
 
 	var newCharmUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT charm_uuid FROM application WHERE uuid = ?", appID).Scan(&newCharmUUID)
+		return tx.QueryRowContext(ctx, "SELECT charm_uuid FROM application WHERE uuid = $1", appID).Scan(&newCharmUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(newCharmUUID, tc.Equals, charmUUID.String())
@@ -81,7 +81,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmSchedulesRemovalForUnit
 	appID := s.createApplication(c, createApplicationArgs{})
 	var oldCharmUUID string
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT charm_uuid FROM application WHERE uuid = ?", appID).Scan(&oldCharmUUID)
+		return tx.QueryRowContext(ctx, "SELECT charm_uuid FROM application WHERE uuid = $1", appID).Scan(&oldCharmUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	charmUUID := s.createCharm(c, createCharmArgs{name: "new-charm"})
@@ -96,7 +96,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmSchedulesRemovalForUnit
 	row := s.DB().QueryRowContext(c.Context(), `
 SELECT t.name, r.entity_uuid
 FROM   removal r JOIN removal_type t ON r.removal_type_id = t.id
-WHERE  r.entity_uuid = ?`, oldCharmUUID,
+WHERE  r.entity_uuid = $1`, oldCharmUUID,
 	)
 	var (
 		removalType string
@@ -161,23 +161,23 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmCreatesImmutableResourc
 SELECT r.uuid, r.charm_uuid
 FROM   resource AS r
 JOIN   application_resource AS ar ON ar.resource_uuid = r.uuid
-WHERE  ar.application_uuid = ?
+WHERE  ar.application_uuid = $1
 AND    r.state_id = 0`, appID).Scan(&oldResourceUUID, &oldCharmUUID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size)
-VALUES (?, ?, ?, ?)`, storeUUID, "sha256", "sha384", 42); err != nil {
+VALUES ($1, $2, $3, $4)`, storeUUID, "sha256", "sha384", 42); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO object_store_metadata_path (path, metadata_uuid)
-VALUES (?, ?)`, oldResourceUUID, storeUUID); err != nil {
+VALUES ($1, $2)`, oldResourceUUID, storeUUID); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO resource_file_store (resource_uuid, store_uuid, size, sha384)
-VALUES (?, ?, ?, ?)`, oldResourceUUID, storeUUID, 42, "sha384")
+VALUES ($1, $2, $3, $4)`, oldResourceUUID, storeUUID, 42, "sha384")
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -197,7 +197,7 @@ SELECT r.uuid, r.charm_uuid, r.revision, rfs.store_uuid
 FROM   resource AS r
 JOIN   application_resource AS ar ON ar.resource_uuid = r.uuid
 JOIN   resource_file_store AS rfs ON rfs.resource_uuid = r.uuid
-WHERE  ar.application_uuid = ?
+WHERE  ar.application_uuid = $1
 AND    r.state_id = 0`, appID).Scan(
 			&currentResourceUUID, &currentCharmUUID, &currentRevision, &currentStoreUUID,
 		); err != nil {
@@ -206,9 +206,9 @@ AND    r.state_id = 0`, appID).Scan(
 		return tx.QueryRowContext(ctx, `
 SELECT COUNT(*)
 FROM   resource
-WHERE  uuid = ?
-AND    charm_uuid = ?
-AND    revision = ?`, oldResourceUUID, oldCharmUUID, revision).Scan(&oldRows)
+WHERE  uuid = $1
+AND    charm_uuid = $2
+AND    revision = $3`, oldResourceUUID, oldCharmUUID, revision).Scan(&oldRows)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(currentResourceUUID, tc.Equals, replacementResourceUUID)
@@ -222,8 +222,8 @@ AND    revision = ?`, oldResourceUUID, oldCharmUUID, revision).Scan(&oldRows)
 	err = s.DB().QueryRowContext(c.Context(), `
 SELECT uuid, entity_uuid
 FROM   removal
-WHERE  removal_type_id = ?
-AND    entity_uuid = ?`, removal.ResourceJob, oldResourceUUID).Scan(
+WHERE  removal_type_id = $1
+AND    entity_uuid = $2`, removal.ResourceJob, oldResourceUUID).Scan(
 		&removalJobUUID, &removalEntityUUID,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -254,23 +254,23 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmCarriesPinnedUpload(c *
 SELECT r.uuid
 FROM   resource AS r
 JOIN   application_resource AS ar ON ar.resource_uuid = r.uuid
-WHERE  ar.application_uuid = ?
+WHERE  ar.application_uuid = $1
 AND    r.state_id = 0`, appID).Scan(&oldResourceUUID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size)
-VALUES (?, ?, ?, ?)`, storeUUID, "sha256", "sha384", 42); err != nil {
+VALUES ($1, $2, $3, $4)`, storeUUID, "sha256", "sha384", 42); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO object_store_metadata_path (path, metadata_uuid)
-VALUES (?, ?)`, oldResourceUUID, storeUUID); err != nil {
+VALUES ($1, $2)`, oldResourceUUID, storeUUID); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO resource_file_store (resource_uuid, store_uuid, size, sha384)
-VALUES (?, ?, ?, ?)`, oldResourceUUID, storeUUID, 42, "sha384")
+VALUES ($1, $2, $3, $4)`, oldResourceUUID, storeUUID, 42, "sha384")
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -291,7 +291,7 @@ FROM   resource AS r
 JOIN   application_resource AS ar ON ar.resource_uuid = r.uuid
 JOIN   resource_origin_type AS rot ON rot.id = r.origin_type_id
 JOIN   resource_file_store AS rfs ON rfs.resource_uuid = r.uuid
-WHERE  ar.application_uuid = ?
+WHERE  ar.application_uuid = $1
 AND    r.state_id = 0`, appID).Scan(
 			&currentResourceUUID, &currentCharmUUID, &currentRevision,
 			&origin, &currentStoreUUID,
@@ -299,14 +299,14 @@ AND    r.state_id = 0`, appID).Scan(
 			return err
 		}
 		if err := tx.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM resource WHERE uuid = ?`, oldResourceUUID).Scan(&oldRows); err != nil {
+SELECT COUNT(*) FROM resource WHERE uuid = $1`, oldResourceUUID).Scan(&oldRows); err != nil {
 			return err
 		}
 		return tx.QueryRowContext(ctx, `
 SELECT COUNT(*)
 FROM   resource_file_store
-WHERE  resource_uuid = ?
-AND    store_uuid = ?`, oldResourceUUID, storeUUID).Scan(&oldStoreLinks)
+WHERE  resource_uuid = $1
+AND    store_uuid = $2`, oldResourceUUID, storeUUID).Scan(&oldStoreLinks)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(currentResourceUUID, tc.Equals, replacementResourceUUID)
@@ -343,7 +343,7 @@ SELECT a.charm_uuid, ar.resource_uuid
 FROM   application AS a
 JOIN   application_resource AS ar ON ar.application_uuid = a.uuid
 JOIN   resource AS r ON r.uuid = ar.resource_uuid
-WHERE  a.uuid = ?
+WHERE  a.uuid = $1
 AND    r.state_id = 0`, appID).Scan(&oldCharmUUID, &oldResourceUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -359,7 +359,7 @@ SELECT a.charm_uuid, ar.resource_uuid
 FROM   application AS a
 JOIN   application_resource AS ar ON ar.application_uuid = a.uuid
 JOIN   resource AS r ON r.uuid = ar.resource_uuid
-WHERE  a.uuid = ?
+WHERE  a.uuid = $1
 AND    r.state_id = 0`, appID).Scan(&charmUUID, &resourceUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -385,7 +385,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmRejectsCandidateFromDif
 SELECT a.charm_uuid, ar.resource_uuid
 FROM   application AS a
 JOIN   application_resource AS ar ON ar.application_uuid = a.uuid
-WHERE  a.uuid = ?`, appID).Scan(&oldCharmUUID, &oldResourceUUID)
+WHERE  a.uuid = $1`, appID).Scan(&oldCharmUUID, &oldResourceUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	pendingUUID := s.createPendingResource(
@@ -406,10 +406,10 @@ WHERE  a.uuid = ?`, appID).Scan(&oldCharmUUID, &oldResourceUUID)
 SELECT a.charm_uuid, ar.resource_uuid
 FROM   application AS a
 JOIN   application_resource AS ar ON ar.application_uuid = a.uuid
-WHERE  a.uuid = ?`, appID).Scan(&charmUUID, &resourceUUID)
+WHERE  a.uuid = $1`, appID).Scan(&charmUUID, &resourceUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	err = s.DB().QueryRowContext(c.Context(), `
-SELECT COUNT(*) FROM pending_application_resource WHERE resource_uuid = ?`, pendingUUID).Scan(&pendingRows)
+SELECT COUNT(*) FROM pending_application_resource WHERE resource_uuid = $1`, pendingUUID).Scan(&pendingRows)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(charmUUID, tc.Equals, oldCharmUUID)
 	c.Check(resourceUUID, tc.Equals, oldResourceUUID)
@@ -439,7 +439,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmRejectsUnresolvedDestin
 SELECT a.charm_uuid, ar.resource_uuid
 FROM   application AS a
 JOIN   application_resource AS ar ON ar.application_uuid = a.uuid
-WHERE  a.uuid = ?`, appID).Scan(&oldCharmUUID, &oldResourceUUID)
+WHERE  a.uuid = $1`, appID).Scan(&oldCharmUUID, &oldResourceUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = s.state.SetApplicationCharm(c.Context(), appID, newCharmUUID, application.SetCharmStateParams{})
@@ -451,7 +451,7 @@ WHERE  a.uuid = ?`, appID).Scan(&oldCharmUUID, &oldResourceUUID)
 SELECT a.charm_uuid, ar.resource_uuid
 FROM   application AS a
 JOIN   application_resource AS ar ON ar.application_uuid = a.uuid
-WHERE  a.uuid = ?`, appID).Scan(&charmUUID, &resourceUUID)
+WHERE  a.uuid = $1`, appID).Scan(&charmUUID, &resourceUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(charmUUID, tc.Equals, oldCharmUUID)
 	c.Check(resourceUUID, tc.Equals, oldResourceUUID)
@@ -497,13 +497,13 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmReconcilesDestinationRe
 	var oldCharmUUID string
 	oldPotentialUUID := uuid.MustNewUUID().String()
 	err := s.DB().QueryRowContext(c.Context(), `
-SELECT charm_uuid FROM application WHERE uuid = ?`, appID).Scan(&oldCharmUUID)
+SELECT charm_uuid FROM application WHERE uuid = $1`, appID).Scan(&oldCharmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	oldResourceRows, err := s.DB().QueryContext(c.Context(), `
 SELECT r.uuid
 FROM   resource AS r
 JOIN   application_resource AS ar ON ar.resource_uuid = r.uuid
-WHERE  ar.application_uuid = ?
+WHERE  ar.application_uuid = $1
 AND    r.state_id = 0`, appID)
 	c.Assert(err, tc.ErrorIsNil)
 	defer func() { _ = oldResourceRows.Close() }()
@@ -519,12 +519,12 @@ INSERT INTO resource (
     uuid, charm_uuid, charm_resource_name, revision, origin_type_id,
     state_id, created_at
 )
-VALUES (?, ?, 'removed', 9, 1, 1, CURRENT_TIMESTAMP)`,
+VALUES ($1, $2, 'removed', 9, 1, 1, CURRENT_TIMESTAMP)`,
 		oldPotentialUUID, oldCharmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(c.Context(), `
 INSERT INTO application_resource (resource_uuid, application_uuid)
-VALUES (?, ?)`, oldPotentialUUID, appID)
+VALUES ($1, $2)`, oldPotentialUUID, appID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(oldResourceUUIDs, tc.HasLen, 2)
 	err = s.state.SetApplicationCharm(c.Context(), appID, newCharmUUID, application.SetCharmStateParams{
@@ -551,7 +551,7 @@ SELECT r.uuid, r.charm_resource_name, r.charm_uuid, r.revision, rot.name
 FROM   resource AS r
 JOIN   resource_origin_type AS rot ON rot.id = r.origin_type_id
 JOIN   application_resource AS ar ON ar.resource_uuid = r.uuid
-WHERE  ar.application_uuid = ?
+WHERE  ar.application_uuid = $1
 AND    r.state_id = 0`, appID)
 	c.Assert(err, tc.ErrorIsNil)
 	defer func() { _ = currentRows.Close() }()
@@ -563,21 +563,21 @@ AND    r.state_id = 0`, appID)
 	}
 	c.Assert(currentRows.Err(), tc.ErrorIsNil)
 	err = s.DB().QueryRowContext(c.Context(), `
-SELECT COUNT(*) FROM resource WHERE uuid IN (?, ?)`,
+SELECT COUNT(*) FROM resource WHERE uuid IN ($1, $2)`,
 		oldResourceUUIDs[0], oldResourceUUIDs[1]).Scan(&oldRows)
 	c.Assert(err, tc.ErrorIsNil)
 	err = s.DB().QueryRowContext(c.Context(), `
-SELECT COUNT(*) FROM pending_application_resource WHERE resource_uuid IN (?, ?)`,
+SELECT COUNT(*) FROM pending_application_resource WHERE resource_uuid IN ($1, $2)`,
 		retainedUUID, addedUUID).Scan(&pendingRows)
 	c.Assert(err, tc.ErrorIsNil)
 	err = s.DB().QueryRowContext(c.Context(), `
-SELECT COUNT(*) FROM resource WHERE uuid = ?`, oldPotentialUUID).Scan(&oldPotentialRows)
+SELECT COUNT(*) FROM resource WHERE uuid = $1`, oldPotentialUUID).Scan(&oldPotentialRows)
 	c.Assert(err, tc.ErrorIsNil)
 	repositoryRows, err := s.DB().QueryContext(c.Context(), `
 SELECT r.uuid
 FROM   resource AS r
 JOIN   application_resource AS ar ON ar.resource_uuid = r.uuid
-WHERE  ar.application_uuid = ?
+WHERE  ar.application_uuid = $1
 AND    r.state_id = 1`, appID)
 	c.Assert(err, tc.ErrorIsNil)
 	defer func() { _ = repositoryRows.Close() }()
@@ -601,7 +601,7 @@ AND    r.state_id = 1`, appID)
 	})
 
 	removalRows, err := s.DB().QueryContext(c.Context(), `
-SELECT entity_uuid FROM removal WHERE removal_type_id = ?`, removal.ResourceJob)
+SELECT entity_uuid FROM removal WHERE removal_type_id = $1`, removal.ResourceJob)
 	c.Assert(err, tc.ErrorIsNil)
 	defer func() { _ = removalRows.Close() }()
 	var removalResourceUUIDs []string
@@ -643,7 +643,7 @@ SELECT a.charm_uuid, ar.resource_uuid
 FROM   application AS a
 JOIN   application_resource AS ar ON ar.application_uuid = a.uuid
 JOIN   resource AS r ON r.uuid = ar.resource_uuid
-WHERE  a.uuid = ?
+WHERE  a.uuid = $1
 AND    r.state_id = 0`, appID).Scan(&oldCharmUUID, &oldResourceUUID); err != nil {
 			return err
 		}
@@ -671,18 +671,18 @@ SELECT a.charm_uuid, ar.resource_uuid
 FROM   application AS a
 JOIN   application_resource AS ar ON ar.application_uuid = a.uuid
 JOIN   resource AS r ON r.uuid = ar.resource_uuid
-WHERE  a.uuid = ?
+WHERE  a.uuid = $1
 AND    r.state_id = 0`, appID).Scan(&charmUUID, &resourceUUID); err != nil {
 			return err
 		}
 		if err := tx.QueryRowContext(ctx, `
 SELECT COUNT(*)
 FROM   pending_application_resource
-WHERE  resource_uuid = ?`, pendingUUID).Scan(&pendingRows); err != nil {
+WHERE  resource_uuid = $1`, pendingUUID).Scan(&pendingRows); err != nil {
 			return err
 		}
 		if err := tx.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM resource WHERE uuid = ?`, repositoryResourceUUID).Scan(&repositoryRows); err != nil {
+SELECT COUNT(*) FROM resource WHERE uuid = $1`, repositoryResourceUUID).Scan(&repositoryRows); err != nil {
 			return err
 		}
 		return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM removal`).Scan(&removalRows)
@@ -706,7 +706,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmCHarmModifiedVersion(c 
 
 	var cmv int
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT charm_modified_version FROM application WHERE uuid = ?", appID).Scan(&cmv)
+		return tx.QueryRowContext(ctx, "SELECT charm_modified_version FROM application WHERE uuid = $1", appID).Scan(&cmv)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(cmv, tc.Equals, 0)
@@ -722,7 +722,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmCHarmModifiedVersion(c 
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT charm_modified_version FROM application WHERE uuid = ?", appID).Scan(&cmv)
+		return tx.QueryRowContext(ctx, "SELECT charm_modified_version FROM application WHERE uuid = $1", appID).Scan(&cmv)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(cmv, tc.Equals, 1)
@@ -845,7 +845,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmChangeChannel(c *tc.C) 
 
 	var count int
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM application_channel WHERE application_uuid = ?", appID).Scan(&count)
+		return tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM application_channel WHERE application_uuid = $1", appID).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(count, tc.Equals, 1)
@@ -873,7 +873,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmChangePlatform(c *tc.C)
 
 	var initialArchID int
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT architecture_id FROM application_platform WHERE application_uuid = ?", appID).Scan(&initialArchID)
+		return tx.QueryRowContext(ctx, "SELECT architecture_id FROM application_platform WHERE application_uuid = $1", appID).Scan(&initialArchID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -892,13 +892,13 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmChangePlatform(c *tc.C)
 	var count int
 	var platform applicationPlatform
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM application_platform WHERE application_uuid = ?", appID).Scan(&count); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM application_platform WHERE application_uuid = $1", appID).Scan(&count); err != nil {
 			return err
 		}
 		return tx.QueryRowContext(ctx, `
 SELECT application_uuid, os_id, channel, architecture_id
 FROM   application_platform
-WHERE  application_uuid = ?
+WHERE  application_uuid = $1
 `, appID).Scan(&platform.ApplicationID, &platform.OSTypeID, &platform.Channel, &platform.ArchitectureID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -941,7 +941,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmFromEmptyChannel(c *tc.
 	})
 	var count int
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM application_channel WHERE application_uuid = ?", appID).Scan(&count)
+		return tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM application_channel WHERE application_uuid = $1", appID).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(count, tc.Equals, 0)
@@ -959,7 +959,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmFromEmptyChannel(c *tc.
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM application_channel WHERE application_uuid = ?", appID).Scan(&count)
+		return tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM application_channel WHERE application_uuid = $1", appID).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(count, tc.Equals, 1)
@@ -1190,7 +1190,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmMergesEndpointBindings(
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO space (uuid, name)
-VALUES (?, ?)`, spaceUUID, spaceName)
+VALUES ($1, $2)`, spaceUUID, spaceName)
 		return errors.Capture(err)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1727,7 +1727,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmTrustIsMaintained(c *tc
 func (s *applicationRefreshSuite) TestSetApplicationCharmCreatesUnitStorageDirectivesForAllUnits(c *tc.C) {
 	poolUUID := tc.Must(c, domainstorage.NewStoragePoolUUID)
 	_, err := s.DB().Exec(
-		"INSERT INTO storage_pool (uuid, name, type) VALUES (?, ?, ?)",
+		"INSERT INTO storage_pool (uuid, name, type) VALUES ($1, $2, $3)",
 		poolUUID, "test-pool", "testprovider",
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1766,7 +1766,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmCreatesUnitStorageDirec
 			c.Context(),
 			`SELECT storage_name, count, size_mib
 			FROM unit_storage_directive
-			WHERE unit_uuid = ? AND charm_uuid = ?`,
+			WHERE unit_uuid = $1 AND charm_uuid = $2`,
 			unitUUID.String(), charmUUID.String(),
 		).Scan(&storageName, &count, &sizeMiB)
 		c.Assert(err, tc.ErrorIsNil)
@@ -1782,7 +1782,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmCreatesUnitStorageDirec
 func (s *applicationRefreshSuite) TestSetApplicationCharmNoUnitsStorageDirectivesNoop(c *tc.C) {
 	poolUUID := tc.Must(c, domainstorage.NewStoragePoolUUID)
 	_, err := s.DB().Exec(
-		"INSERT INTO storage_pool (uuid, name, type) VALUES (?, ?, ?)",
+		"INSERT INTO storage_pool (uuid, name, type) VALUES ($1, $2, $3)",
 		poolUUID, "test-pool", "testprovider",
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1816,7 +1816,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmNoUnitsStorageDirective
 	var count int
 	err = s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT COUNT(*) FROM unit_storage_directive WHERE charm_uuid = ?",
+		"SELECT COUNT(*) FROM unit_storage_directive WHERE charm_uuid = $1",
 		charmUUID.String(),
 	).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1839,7 +1839,7 @@ func (s *applicationRefreshSuite) TestSetApplicationCharmEmptyStorageDirectivesT
 	var count int
 	err = s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT COUNT(*) FROM unit_storage_directive WHERE charm_uuid = ?",
+		"SELECT COUNT(*) FROM unit_storage_directive WHERE charm_uuid = $1",
 		charmUUID.String(),
 	).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1942,9 +1942,9 @@ INSERT INTO resource (
     uuid, charm_uuid, charm_resource_name, revision, origin_type_id,
     state_id, created_at
 )
-SELECT ?, ?, ?, ?, rot.id, rs.id, ?
+SELECT $1, $2, $3, $4, rot.id, rs.id, $5
 FROM   resource_origin_type AS rot, resource_state AS rs
-WHERE  rot.name = ?
+WHERE  rot.name = $6
 AND    rs.name = 'available'`,
 			resourceUUID, charmUUID, name, revision, s.state.clock.Now().UTC(), origin.String(),
 		); err != nil {
@@ -1952,7 +1952,7 @@ AND    rs.name = 'available'`,
 		}
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO pending_application_resource (resource_uuid, application_name)
-VALUES (?, ?)`, resourceUUID, appName)
+VALUES ($1, $2)`, resourceUUID, appName)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2015,7 +2015,7 @@ func (s *applicationRefreshSuite) establishRelationWith(c *tc.C, currentAppID co
 		// Insert the relation.
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO relation (uuid, life_id, relation_id, scope_id)
-			VALUES (?, 0, ?, 0)
+			VALUES ($1, 0, $2, 0)
 		`, relUUID, s.counter)
 		if err != nil {
 			return errors.Errorf("inserting relation: %w", err)
@@ -2066,7 +2066,7 @@ func (s *applicationRefreshSuite) establishPeerRelation(c *tc.C, appID coreappli
 		// Insert the relation.
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO relation (uuid, life_id, relation_id, scope_id)
-			VALUES (?, 0, ?, 0)
+			VALUES ($1, 0, $2, 0)
 		`, relUUID, s.counter)
 		if err != nil {
 			return errors.Errorf("inserting relation: %w", err)

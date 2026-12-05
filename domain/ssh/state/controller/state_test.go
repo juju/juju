@@ -91,7 +91,7 @@ func (s *stateSuite) TestGetSSHServerHostPublicKeyExisting(c *tc.C) {
 func (s *stateSuite) TestGetSSHServerHostPublicKeyEmpty(c *tc.C) {
 	// Insert a row directly with an empty public_key.
 	_, err := s.DB().Exec(
-		`INSERT INTO controller_ssh_host_key (id, algorithm_type_id, ssh_key, public_key) VALUES (?, ?, ?, x'')`,
+		`INSERT INTO controller_ssh_host_key (id, algorithm_type_id, ssh_key, public_key) VALUES ($1, $2, $3, x'')`,
 		domainssh.SSHServerHostKeyUUID, domainssh.SSHKeyAlgorithmTypeED25519ID, "dummy-key",
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -114,7 +114,7 @@ func (s *stateSuite) TestMatchesPublicKeyInModelForUser(c *tc.C) {
 
 	_, err := s.DB().ExecContext(c.Context(), `
 INSERT INTO model_authorized_keys (model_uuid, user_public_ssh_key_id)
-VALUES (?, ?), (?, ?)`, modelUUID, keyID, otherModelUUID, otherKeyID)
+VALUES ($1, $2), ($3, $4)`, modelUUID, keyID, otherModelUUID, otherKeyID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	found, err := sshcontrollerstate.NewState(txRunnerFactory(s.ControllerTxnRunner())).MatchesPublicKeyInModelForUser(c.Context(), modelUUID, "alice", "ssh-ed25519 AAAAtest-key")
@@ -131,7 +131,7 @@ func (s *stateSuite) TestGetPublicKeysForUserIncludesFingerprint(c *tc.C) {
 	s.addUserPublicKey(c, userUUID, "ssh-ed25519 AAAAtest-key")
 	_, err := s.DB().ExecContext(c.Context(), `
 	INSERT INTO user_authentication (user_uuid, disabled)
-VALUES (?, FALSE)`, userUUID)
+VALUES ($1, FALSE)`, userUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	username, err := user.NewName("alice")
@@ -165,12 +165,12 @@ func (s *stateSuite) TestMatchesPublicKeyInModelForUserMissingUser(c *tc.C) {
 func (s *stateSuite) addModel(c *tc.C, uuid, name string) {
 	_, err := s.DB().ExecContext(c.Context(), `
 INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
-VALUES (?, ?, 0, '', FALSE)`, "cloud-"+uuid, "cloud-"+name)
+VALUES ($1, $2, 0, '', FALSE)`, "cloud-"+uuid, "cloud-"+name)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(c.Context(), `
 INSERT INTO model (uuid, activated, cloud_uuid, model_type_id, life_id, name, qualifier)
-VALUES (?, TRUE, ?, 0, 0, ?, 'prod')`, uuid, "cloud-"+uuid, name)
+VALUES ($1, TRUE, $2, 0, 0, $3, 'prod')`, uuid, "cloud-"+uuid, name)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -178,7 +178,7 @@ func (s *stateSuite) addUser(c *tc.C, username string) string {
 	userUUID := internaluuid.MustNewUUID().String()
 	_, err := s.DB().ExecContext(c.Context(), `
 INSERT INTO user (uuid, name, display_name, external, removed, created_by_uuid, created_at)
-VALUES (?, ?, ?, FALSE, FALSE, ?, ?)`, userUUID, username, username, userUUID, time.Now())
+VALUES ($1, $2, $3, FALSE, FALSE, $4, $5)`, userUUID, username, username, userUUID, time.Now())
 	c.Assert(err, tc.ErrorIsNil)
 	return userUUID
 }
@@ -187,7 +187,7 @@ func (s *stateSuite) addUserPublicKey(c *tc.C, userUUID, key string) int64 {
 	var keyID int64
 	err := s.DB().QueryRowContext(c.Context(), `
 INSERT INTO user_public_ssh_key (comment, fingerprint_hash_algorithm_id, fingerprint, public_key, user_uuid)
-VALUES ('test-key', 1, ?, ?, ?) RETURNING id`, key, key, userUUID).Scan(&keyID)
+VALUES ('test-key', 1, $1, $2, $3) RETURNING id`, key, key, userUUID).Scan(&keyID)
 	c.Assert(err, tc.ErrorIsNil)
 	return keyID
 }
@@ -268,7 +268,7 @@ ORDER BY cl.id`)
 
 // seedSSHServerPort inserts the SSH server port row, as bootstrap does.
 func (s *stateSuite) seedSSHServerPort(c *tc.C, port int) {
-	_, err := s.DB().ExecContext(c.Context(), `INSERT INTO controller_ssh_server_port (port) VALUES (?)`, port)
+	_, err := s.DB().ExecContext(c.Context(), `INSERT INTO controller_ssh_server_port (port) VALUES ($1)`, port)
 	c.Assert(err, tc.ErrorIsNil)
 }
 

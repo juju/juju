@@ -617,7 +617,7 @@ func (s *commitHookSuite) TestDeleteSecrets(c *tc.C) {
 	)
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT removal_type_id, entity_uuid FROM removal WHERE entity_uuid = ?",
+			"SELECT removal_type_id, entity_uuid FROM removal WHERE entity_uuid = $1",
 			uri.String(),
 		).Scan(&removalTypeID, &entityUUID)
 	})
@@ -655,7 +655,7 @@ func (s *commitHookSuite) TestDeleteSecretsWithRevisions(c *tc.C) {
 	)
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT removal_type_id, entity_uuid, arg FROM removal WHERE entity_uuid = ?",
+			"SELECT removal_type_id, entity_uuid, arg FROM removal WHERE entity_uuid = $1",
 			uri.String(),
 		).Scan(&removalTypeID, &entityUUID, &argStr)
 	})
@@ -701,7 +701,7 @@ func (s *commitHookSuite) TestDeleteSecretsMultiple(c *tc.C) {
 		rows = map[string]row{}
 
 		r, err := tx.QueryContext(ctx,
-			"SELECT entity_uuid, arg FROM removal WHERE removal_type_id = ? ORDER BY entity_uuid",
+			"SELECT entity_uuid, arg FROM removal WHERE removal_type_id = $1 ORDER BY entity_uuid",
 			int(removal.CharmSecretJob),
 		)
 		if err != nil {
@@ -1072,7 +1072,7 @@ func (s *commitHookSuite) getUnitNetNodeUUID(c *tc.C, unitUUID string) string {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(
 			ctx,
-			"SELECT net_node_uuid FROM unit WHERE uuid = ?",
+			"SELECT net_node_uuid FROM unit WHERE uuid = $1",
 			unitUUID,
 		).Scan(&netNodeUUID)
 	})
@@ -1087,7 +1087,7 @@ func (s *commitHookSuite) getUnitMachineUUID(c *tc.C, unitUUID string) string {
 SELECT m.uuid
 FROM unit u
 JOIN machine m ON m.net_node_uuid = u.net_node_uuid
-WHERE u.uuid = ?
+WHERE u.uuid = $1
 `, unitUUID).Scan(&machineUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1129,7 +1129,7 @@ func (s *commitHookSuite) getSecretConsumer(c *tc.C, secretID, unitUUID string) 
 		return tx.QueryRowContext(ctx, `
 SELECT current_revision, source_model_uuid
 FROM   secret_unit_consumer
-WHERE  secret_id = ? AND unit_uuid = ?
+WHERE  secret_id = $1 AND unit_uuid = $2
 `, secretID, unitUUID).Scan(&row.CurrentRevision, &row.SourceModelUUID)
 	})
 	if err == nil {
@@ -1261,7 +1261,7 @@ VALUES (?, '', ?, 'keep-this-label', 1)
 	var label string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT label FROM secret_unit_consumer WHERE secret_id = ? AND unit_uuid = ?",
+			"SELECT label FROM secret_unit_consumer WHERE secret_id = $1 AND unit_uuid = $2",
 			secretID, s.unitUUID).Scan(&label)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1295,7 +1295,7 @@ VALUES (?, '', ?, '', 1)
 	var obsolete, pendingDelete bool
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT obsolete, pending_delete FROM secret_revision_obsolete WHERE revision_uuid = ?",
+			"SELECT obsolete, pending_delete FROM secret_revision_obsolete WHERE revision_uuid = $1",
 			rev1UUID).Scan(&obsolete, &pendingDelete)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1406,7 +1406,7 @@ VALUES (?, '', ?, '', 1)
 	var obsolete, pendingDelete bool
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT obsolete, pending_delete FROM secret_revision_obsolete WHERE revision_uuid = ?",
+			"SELECT obsolete, pending_delete FROM secret_revision_obsolete WHERE revision_uuid = $1",
 			rev1UUID).Scan(&obsolete, &pendingDelete)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1481,7 +1481,7 @@ func (s *commitHookSuite) TestUpdateSecretsMetadata(c *tc.C) {
 	var gotChecksum string
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT description, rotate_policy_id, latest_revision_checksum FROM secret_metadata WHERE secret_id = ?",
+			"SELECT description, rotate_policy_id, latest_revision_checksum FROM secret_metadata WHERE secret_id = $1",
 			secretID).Scan(&gotDesc, &gotPolicyID, &gotChecksum)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1517,7 +1517,7 @@ func (s *commitHookSuite) TestUpdateSecretsWithNewData(c *tc.C) {
 	var revCount int
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT count(*) FROM secret_revision WHERE secret_id = ?",
+			"SELECT count(*) FROM secret_revision WHERE secret_id = $1",
 			secretID).Scan(&revCount)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1527,7 +1527,7 @@ func (s *commitHookSuite) TestUpdateSecretsWithNewData(c *tc.C) {
 	var contentCount int
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT count(*) FROM secret_content WHERE revision_uuid = ?",
+			"SELECT count(*) FROM secret_content WHERE revision_uuid = $1",
 			revUUID).Scan(&contentCount)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1558,7 +1558,7 @@ func (s *commitHookSuite) TestUpdateSecretsApplicationOwned(c *tc.C) {
 	var gotPolicyID int
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT rotate_policy_id FROM secret_metadata WHERE secret_id = ?",
+			"SELECT rotate_policy_id FROM secret_metadata WHERE secret_id = $1",
 			secretID).Scan(&gotPolicyID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1594,7 +1594,7 @@ func (s *commitHookSuite) TestUpdateSecretsWithLabel(c *tc.C) {
 	// First, set a real checksum for the revision.
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			"UPDATE secret_metadata SET latest_revision_checksum = ? WHERE secret_id = ?",
+			"UPDATE secret_metadata SET latest_revision_checksum = $1 WHERE secret_id = $2",
 			"original-checksum", secretID)
 		return err
 	})
@@ -1616,7 +1616,7 @@ func (s *commitHookSuite) TestUpdateSecretsWithLabel(c *tc.C) {
 	var gotLabel, gotChecksum string
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT label FROM secret_unit_owner WHERE secret_id = ?",
+			"SELECT label FROM secret_unit_owner WHERE secret_id = $1",
 			secretID).Scan(&gotLabel)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1625,7 +1625,7 @@ func (s *commitHookSuite) TestUpdateSecretsWithLabel(c *tc.C) {
 	// Verify the checksum is preserved, not clobbered by the empty value from the metadata-only update.
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT latest_revision_checksum FROM secret_metadata WHERE secret_id = ?",
+			"SELECT latest_revision_checksum FROM secret_metadata WHERE secret_id = $1",
 			secretID).Scan(&gotChecksum)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1635,7 +1635,7 @@ func (s *commitHookSuite) TestUpdateSecretsWithLabel(c *tc.C) {
 	var revCount int
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT count(*) FROM secret_revision WHERE secret_id = ?",
+			"SELECT count(*) FROM secret_revision WHERE secret_id = $1",
 			secretID).Scan(&revCount)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1655,7 +1655,7 @@ func (s *commitHookSuite) TestUpdateSecretsMetadataOnlyPreservesChecksum(c *tc.C
 	originalChecksum := "original-content-checksum"
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			"UPDATE secret_metadata SET latest_revision_checksum = ? WHERE secret_id = ?",
+			"UPDATE secret_metadata SET latest_revision_checksum = $1 WHERE secret_id = $2",
 			originalChecksum, secretID)
 		return err
 	})
@@ -1679,7 +1679,7 @@ func (s *commitHookSuite) TestUpdateSecretsMetadataOnlyPreservesChecksum(c *tc.C
 	var gotDesc, gotChecksum string
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT description, latest_revision_checksum FROM secret_metadata WHERE secret_id = ?",
+			"SELECT description, latest_revision_checksum FROM secret_metadata WHERE secret_id = $1",
 			secretID).Scan(&gotDesc, &gotChecksum)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1692,7 +1692,7 @@ func (s *commitHookSuite) TestUpdateSecretsMetadataOnlyPreservesChecksum(c *tc.C
 	var revCount int
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT count(*) FROM secret_revision WHERE secret_id = ?",
+			"SELECT count(*) FROM secret_revision WHERE secret_id = $1",
 			secretID).Scan(&revCount)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1725,7 +1725,7 @@ func (s *commitHookSuite) TestUpdateSecretsMarksObsolete(c *tc.C) {
 	var obsolete, pendingDelete bool
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT obsolete, pending_delete FROM secret_revision_obsolete WHERE revision_uuid = ?",
+			"SELECT obsolete, pending_delete FROM secret_revision_obsolete WHERE revision_uuid = $1",
 			rev1UUID).Scan(&obsolete, &pendingDelete)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1762,7 +1762,7 @@ func (s *commitHookSuite) TestUpdateSecretsWithValueRef(c *tc.C) {
 		return tx.QueryRowContext(ctx, `
 SELECT backend_uuid, revision_id
 FROM   secret_value_ref
-WHERE  revision_uuid = ?
+WHERE  revision_uuid = $1
 `, revUUID).Scan(&gotBackendID, &gotRevisionID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1773,7 +1773,7 @@ WHERE  revision_uuid = ?
 	var contentCount int
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT count(*) FROM secret_content WHERE revision_uuid = ?",
+			"SELECT count(*) FROM secret_content WHERE revision_uuid = $1",
 			revUUID).Scan(&contentCount)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1810,7 +1810,7 @@ func (s *commitHookSuite) TestUpdateSecretsChecksumDeduplication(c *tc.C) {
 	var revCountAfterFirst int
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT count(*) FROM secret_revision WHERE secret_id = ?",
+			"SELECT count(*) FROM secret_revision WHERE secret_id = $1",
 			secretID).Scan(&revCountAfterFirst)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1833,7 +1833,7 @@ func (s *commitHookSuite) TestUpdateSecretsChecksumDeduplication(c *tc.C) {
 	var revCountAfterSecond int
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT count(*) FROM secret_revision WHERE secret_id = ?",
+			"SELECT count(*) FROM secret_revision WHERE secret_id = $1",
 			secretID).Scan(&revCountAfterSecond)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1842,7 +1842,7 @@ func (s *commitHookSuite) TestUpdateSecretsChecksumDeduplication(c *tc.C) {
 	var latestChecksum string
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT latest_revision_checksum FROM secret_metadata WHERE secret_id = ?",
+			"SELECT latest_revision_checksum FROM secret_metadata WHERE secret_id = $1",
 			secretID).Scan(&latestChecksum)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1854,7 +1854,7 @@ func (s *commitHookSuite) TestUpdateSecretsChecksumDeduplication(c *tc.C) {
 SELECT COALESCE(pending_delete, false)
 FROM   secret_revision_obsolete ro
 JOIN   secret_revision sr ON sr.uuid = ro.revision_uuid
-WHERE  sr.secret_id = ? AND sr.revision = 2
+WHERE  sr.secret_id = $1 AND sr.revision = 2
 `, secretID).Scan(&pendingDeleteForRev2)
 		if scanErr == sql.ErrNoRows {
 			return nil
@@ -1902,7 +1902,7 @@ func (s *commitHookSuite) TestUpdateSecretsDifferentChecksumCreatesNewRevision(c
 	var revCount int
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT count(*) FROM secret_revision WHERE secret_id = ?",
+			"SELECT count(*) FROM secret_revision WHERE secret_id = $1",
 			secretID).Scan(&revCount)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1938,7 +1938,7 @@ func (s *commitHookSuite) TestUpdateSecretsRotatePolicyMoreFrequent(c *tc.C) {
 	var gotPolicyID int
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT rotate_policy_id FROM secret_metadata WHERE secret_id = ?",
+			"SELECT rotate_policy_id FROM secret_metadata WHERE secret_id = $1",
 			secretID).Scan(&gotPolicyID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1947,7 +1947,7 @@ func (s *commitHookSuite) TestUpdateSecretsRotatePolicyMoreFrequent(c *tc.C) {
 	var gotNextRotate time.Time
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT next_rotation_time FROM secret_rotation WHERE secret_id = ?",
+			"SELECT next_rotation_time FROM secret_rotation WHERE secret_id = $1",
 			secretID).Scan(&gotNextRotate)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1981,7 +1981,7 @@ func (s *commitHookSuite) TestUpdateSecretsRotatePolicyToNever(c *tc.C) {
 	var gotPolicyID int
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT rotate_policy_id FROM secret_metadata WHERE secret_id = ?",
+			"SELECT rotate_policy_id FROM secret_metadata WHERE secret_id = $1",
 			secretID).Scan(&gotPolicyID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1990,7 +1990,7 @@ func (s *commitHookSuite) TestUpdateSecretsRotatePolicyToNever(c *tc.C) {
 	var rotationCount int
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT count(*) FROM secret_rotation WHERE secret_id = ?",
+			"SELECT count(*) FROM secret_rotation WHERE secret_id = $1",
 			secretID).Scan(&rotationCount)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2024,7 +2024,7 @@ func (s *commitHookSuite) TestUpdateSecretsRotatePolicyLessFrequentKeepsExisting
 	var gotPolicyID int
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT rotate_policy_id FROM secret_metadata WHERE secret_id = ?",
+			"SELECT rotate_policy_id FROM secret_metadata WHERE secret_id = $1",
 			secretID).Scan(&gotPolicyID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2033,7 +2033,7 @@ func (s *commitHookSuite) TestUpdateSecretsRotatePolicyLessFrequentKeepsExisting
 	var gotNextRotate time.Time
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT next_rotation_time FROM secret_rotation WHERE secret_id = ?",
+			"SELECT next_rotation_time FROM secret_rotation WHERE secret_id = $1",
 			secretID).Scan(&gotNextRotate)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2066,7 +2066,7 @@ func (s *commitHookSuite) TestUpdateSecretsWithExpireTimeOnly(c *tc.C) {
 	var revCount int
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT count(*) FROM secret_revision WHERE secret_id = ?",
+			"SELECT count(*) FROM secret_revision WHERE secret_id = $1",
 			secretID).Scan(&revCount)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2076,7 +2076,7 @@ func (s *commitHookSuite) TestUpdateSecretsWithExpireTimeOnly(c *tc.C) {
 	var gotExpire time.Time
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT expire_time FROM secret_revision_expire WHERE revision_uuid = ?",
+			"SELECT expire_time FROM secret_revision_expire WHERE revision_uuid = $1",
 			existingRevUUID).Scan(&gotExpire)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2114,7 +2114,7 @@ func (s *commitHookSuite) TestUpdateSecretsWithExpireTimeAndNewData(c *tc.C) {
 	var revCount int
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT count(*) FROM secret_revision WHERE secret_id = ?",
+			"SELECT count(*) FROM secret_revision WHERE secret_id = $1",
 			secretID).Scan(&revCount)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2124,7 +2124,7 @@ func (s *commitHookSuite) TestUpdateSecretsWithExpireTimeAndNewData(c *tc.C) {
 	var gotExpire time.Time
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT expire_time FROM secret_revision_expire WHERE revision_uuid = ?",
+			"SELECT expire_time FROM secret_revision_expire WHERE revision_uuid = $1",
 			revUUID).Scan(&gotExpire)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2134,7 +2134,7 @@ func (s *commitHookSuite) TestUpdateSecretsWithExpireTimeAndNewData(c *tc.C) {
 	var contentCount int
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT count(*) FROM secret_content WHERE revision_uuid = ?",
+			"SELECT count(*) FROM secret_content WHERE revision_uuid = $1",
 			revUUID).Scan(&contentCount)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2181,21 +2181,21 @@ func (s *commitHookSuite) TestCreateSecretsUnitOwned(c *tc.C) {
 
 	var count int
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT count(*) FROM secret WHERE id = ?", secretID).Scan(&count)
+		return tx.QueryRowContext(ctx, "SELECT count(*) FROM secret WHERE id = $1", secretID).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 1)
 
 	var label string
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT label FROM secret_unit_owner WHERE secret_id = ?", secretID).Scan(&label)
+		return tx.QueryRowContext(ctx, "SELECT label FROM secret_unit_owner WHERE secret_id = $1", secretID).Scan(&label)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(label, tc.Equals, "my-unit-secret")
 
 	var roleID int
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT role_id FROM secret_permission WHERE secret_id = ? AND subject_uuid = ?", secretID, s.unitUUID).Scan(&roleID)
+		return tx.QueryRowContext(ctx, "SELECT role_id FROM secret_permission WHERE secret_id = $1 AND subject_uuid = $2", secretID, s.unitUUID).Scan(&roleID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(roleID, tc.Equals, int(secret.RoleManage))
@@ -2229,14 +2229,14 @@ func (s *commitHookSuite) TestCreateSecretsApplicationOwned(c *tc.C) {
 
 	var label string
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT label FROM secret_application_owner WHERE secret_id = ?", secretID).Scan(&label)
+		return tx.QueryRowContext(ctx, "SELECT label FROM secret_application_owner WHERE secret_id = $1", secretID).Scan(&label)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(label, tc.Equals, "my-app-secret")
 
 	var roleID int
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT role_id FROM secret_permission WHERE secret_id = ? AND subject_uuid = ?", secretID, s.fakeApplicationUUID1).Scan(&roleID)
+		return tx.QueryRowContext(ctx, "SELECT role_id FROM secret_permission WHERE secret_id = $1 AND subject_uuid = $2", secretID, s.fakeApplicationUUID1).Scan(&roleID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(roleID, tc.Equals, int(secret.RoleManage))
@@ -2625,14 +2625,14 @@ func (s *commitHookSuite) TestCreateSecretsWithRotatePolicy(c *tc.C) {
 
 	var gotPolicyID int
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT rotate_policy_id FROM secret_metadata WHERE secret_id = ?", secretID).Scan(&gotPolicyID)
+		return tx.QueryRowContext(ctx, "SELECT rotate_policy_id FROM secret_metadata WHERE secret_id = $1", secretID).Scan(&gotPolicyID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(gotPolicyID, tc.Equals, int(policy))
 
 	var gotNextRotate time.Time
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT next_rotation_time FROM secret_rotation WHERE secret_id = ?", secretID).Scan(&gotNextRotate)
+		return tx.QueryRowContext(ctx, "SELECT next_rotation_time FROM secret_rotation WHERE secret_id = $1", secretID).Scan(&gotNextRotate)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(gotNextRotate.UTC(), tc.Equals, nextRotate.UTC())
@@ -2666,7 +2666,7 @@ func (s *commitHookSuite) TestCreateSecretsWithExpireTime(c *tc.C) {
 
 	var gotExpire time.Time
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT expire_time FROM secret_revision_expire WHERE revision_uuid = ?", revUUID).Scan(&gotExpire)
+		return tx.QueryRowContext(ctx, "SELECT expire_time FROM secret_revision_expire WHERE revision_uuid = $1", revUUID).Scan(&gotExpire)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(gotExpire.UTC(), tc.Equals, expireTime.UTC())
@@ -2703,7 +2703,7 @@ func (s *commitHookSuite) TestCreateSecretsWithValueRef(c *tc.C) {
 	var backendUUID, revisionID string
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT backend_uuid, revision_id FROM secret_value_ref WHERE revision_uuid = ?", revUUID).Scan(&backendUUID, &revisionID)
+			"SELECT backend_uuid, revision_id FROM secret_value_ref WHERE revision_uuid = $1", revUUID).Scan(&backendUUID, &revisionID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(backendUUID, tc.Equals, "backend-uuid")
@@ -2761,10 +2761,10 @@ func (s *commitHookSuite) TestCreateSecretsMultiple(c *tc.C) {
 
 	var label1, label2 string
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, "SELECT label FROM secret_unit_owner WHERE secret_id = ?", "create-multi-1").Scan(&label1); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT label FROM secret_unit_owner WHERE secret_id = $1", "create-multi-1").Scan(&label1); err != nil {
 			return err
 		}
-		return tx.QueryRowContext(ctx, "SELECT label FROM secret_application_owner WHERE secret_id = ?", "create-multi-2").Scan(&label2)
+		return tx.QueryRowContext(ctx, "SELECT label FROM secret_application_owner WHERE secret_id = $1", "create-multi-2").Scan(&label2)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(label1, tc.Equals, "secret-one")
@@ -2799,7 +2799,7 @@ func (s *commitHookSuite) TestCreateSecretsWithLabel(c *tc.C) {
 
 	var label string
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT label FROM secret_unit_owner WHERE secret_id = ?", secretID).Scan(&label)
+		return tx.QueryRowContext(ctx, "SELECT label FROM secret_unit_owner WHERE secret_id = $1", secretID).Scan(&label)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(label, tc.Equals, "my-labeled-secret")
@@ -2909,7 +2909,7 @@ VALUES (?, ?)
 
 	var secretCount int
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT count(*) FROM secret WHERE id = ?", secretID).Scan(&secretCount)
+		return tx.QueryRowContext(ctx, "SELECT count(*) FROM secret WHERE id = $1", secretID).Scan(&secretCount)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(secretCount, tc.Equals, 0)
@@ -3122,7 +3122,7 @@ func (s *commitHookSuite) TestUpdateSecretsLabelNoConflict(c *tc.C) {
 	var gotLabel string
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT label FROM secret_unit_owner WHERE secret_id = ?",
+			"SELECT label FROM secret_unit_owner WHERE secret_id = $1",
 			secretB).Scan(&gotLabel)
 	})
 	c.Assert(err, tc.ErrorIsNil)

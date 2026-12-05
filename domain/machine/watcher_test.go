@@ -76,7 +76,7 @@ func (s *watcherSuite) SetUpTest(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-			VALUES (?, ?, 'test', 'prod',  'iaas', 'test-model', 'ec2')
+			VALUES ($1, $2, 'test', 'prod',  'iaas', 'test-model', 'ec2')
 		`, modelUUID.String(), internaltesting.ControllerTag.Id())
 		return err
 	})
@@ -127,7 +127,7 @@ func (s *watcherSuite) TestWatchModelMachinesReprovision(c *tc.C) {
 			_, err := tx.ExecContext(ctx, `
 UPDATE machine_cloud_instance
 SET display_name = NULL
-WHERE machine_uuid = ?`, machineUUID.String())
+WHERE machine_uuid = $1`, machineUUID.String())
 			return err
 		})
 		c.Assert(err, tc.ErrorIsNil)
@@ -645,7 +645,7 @@ func (s *watcherSuite) TestWatchMachineLifeAndDependants(c *tc.C) {
 
 		err = s.ModelTxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx,
-				"DELETE FROM machine_parent WHERE machine_uuid = ?",
+				"DELETE FROM machine_parent WHERE machine_uuid = $1",
 				containerUUID.String(),
 			)
 			return err
@@ -1032,11 +1032,11 @@ func (s *watcherSuite) setCharmObjectStoreMetadata(c *tc.C, appID string) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 UPDATE charm
-SET object_store_uuid = ?
+SET object_store_uuid = $1
 WHERE uuid IN (
 	SELECT charm_uuid
 	FROM application
-	WHERE uuid = ?
+	WHERE uuid = $2
 )`, objectStoreUUID, appID)
 		return err
 	})
@@ -1053,7 +1053,7 @@ SELECT u.uuid, m.uuid
 FROM unit AS u
 JOIN net_node AS nn ON nn.uuid = u.net_node_uuid
 JOIN machine AS m ON m.net_node_uuid = nn.uuid
-WHERE u.application_uuid = ?
+WHERE u.application_uuid = $1
 `, appUUID)
 		if err != nil {
 			return err
@@ -1092,19 +1092,19 @@ WHERE u.application_uuid = ?
 func (s *watcherSuite) deleteFilesystem(c *tc.C, fsUUID string) {
 	txn := func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-DELETE FROM machine_filesystem WHERE filesystem_uuid = ?
+DELETE FROM machine_filesystem WHERE filesystem_uuid = $1
 			`, fsUUID)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
-DELETE FROM storage_filesystem_attachment WHERE storage_filesystem_uuid = ?
+DELETE FROM storage_filesystem_attachment WHERE storage_filesystem_uuid = $1
 			`, fsUUID)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
-DELETE FROM storage_filesystem WHERE uuid = ?
+DELETE FROM storage_filesystem WHERE uuid = $1
 			`, fsUUID)
 		if err != nil {
 			return err
@@ -1118,25 +1118,25 @@ DELETE FROM storage_filesystem WHERE uuid = ?
 func (s *watcherSuite) deleteVolume(c *tc.C, volUUID string) {
 	txn := func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-DELETE FROM machine_volume WHERE volume_uuid = ?
+DELETE FROM machine_volume WHERE volume_uuid = $1
 			`, volUUID)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
-DELETE FROM storage_volume_attachment WHERE storage_volume_uuid = ?
+DELETE FROM storage_volume_attachment WHERE storage_volume_uuid = $1
 			`, volUUID)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
-DELETE FROM storage_volume_attachment_plan WHERE storage_volume_uuid = ?
+DELETE FROM storage_volume_attachment_plan WHERE storage_volume_uuid = $1
 			`, volUUID)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
-DELETE FROM storage_volume WHERE uuid = ?
+DELETE FROM storage_volume WHERE uuid = $1
 			`, volUUID)
 		if err != nil {
 			return err
@@ -1153,13 +1153,13 @@ func (s *watcherSuite) createMachineFilesystem(
 	fsUUID := tc.Must(c, domainstorage.NewFilesystemUUID).String()
 	txn := func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id) VALUES (?, ?, ?, ?)
+INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id) VALUES ($1, $2, $3, $4)
 		`, fsUUID, "0", 0, 0)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
-INSERT INTO machine_filesystem (machine_uuid, filesystem_uuid) VALUES (?, ?)
+INSERT INTO machine_filesystem (machine_uuid, filesystem_uuid) VALUES ($1, $2)
 		`, machineUUID, fsUUID)
 		if err != nil {
 			return err
@@ -1177,13 +1177,13 @@ func (s *watcherSuite) createMachineVolume(
 	volUUID := tc.Must(c, domainstorage.NewVolumeUUID).String()
 	txn := func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id) VALUES (?, ?, ?, ?)
+INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id) VALUES ($1, $2, $3, $4)
 		`, volUUID, "0", 0, 0)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
-INSERT INTO machine_volume (machine_uuid, volume_uuid) VALUES (?, ?)
+INSERT INTO machine_volume (machine_uuid, volume_uuid) VALUES ($1, $2)
 		`, machineUUID, volUUID)
 		if err != nil {
 			return err
@@ -1203,7 +1203,7 @@ func (s *watcherSuite) createAttachedVolume(
 	txn := func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 		`, volUUID, "1", 0, 0)
 		if err != nil {
 			return err
@@ -1211,7 +1211,7 @@ VALUES (?, ?, ?, ?)
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO storage_volume_attachment (uuid, storage_volume_uuid, life_id,
                                        provision_scope_id, net_node_uuid)
-VALUES (?, ?, ?, ?, (SELECT net_node_uuid FROM machine WHERE uuid = ?))
+VALUES ($1, $2, $3, $4, (SELECT net_node_uuid FROM machine WHERE uuid = $5))
 		`, vaUUID, volUUID, 0, 0, machineUUID)
 		if err != nil {
 			return err
@@ -1231,7 +1231,7 @@ func (s *watcherSuite) createPlanAttachedVolume(
 	txn := func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 		`, volUUID, "2", 0, 0)
 		if err != nil {
 			return err
@@ -1239,7 +1239,7 @@ VALUES (?, ?, ?, ?)
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO storage_volume_attachment_plan (uuid, storage_volume_uuid, life_id,
                                             provision_scope_id, net_node_uuid)
-VALUES (?, ?, ?, ?, (SELECT net_node_uuid FROM machine WHERE uuid = ?))
+VALUES ($1, $2, $3, $4, (SELECT net_node_uuid FROM machine WHERE uuid = $5))
 		`, vaUUID, volUUID, 0, 0, machineUUID)
 		if err != nil {
 			return err
@@ -1259,7 +1259,7 @@ func (s *watcherSuite) createAttachedFilesystem(
 	txn := func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 		`, fsUUID, "1", 0, 0)
 		if err != nil {
 			return err
@@ -1268,7 +1268,7 @@ VALUES (?, ?, ?, ?)
 INSERT INTO storage_filesystem_attachment (uuid, storage_filesystem_uuid,
                                           life_id, provision_scope_id,
                                           net_node_uuid)
-VALUES (?, ?, ?, ?, (SELECT net_node_uuid FROM machine WHERE uuid = ?))
+VALUES ($1, $2, $3, $4, (SELECT net_node_uuid FROM machine WHERE uuid = $5))
 		`, faUUID, fsUUID, 0, 0, machineUUID)
 		if err != nil {
 			return err

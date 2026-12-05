@@ -1496,8 +1496,8 @@ func (s *filesystemSuite) changeFilesystemLife(
 ) {
 	_, err := s.DB().Exec(`
 UPDATE storage_filesystem
-SET    life_id = ?
-WHERE  uuid = ?
+SET    life_id = $1
+WHERE  uuid = $2
 `,
 		int(life), uuid.String())
 	c.Assert(err, tc.ErrorIsNil)
@@ -1513,8 +1513,8 @@ func (s *filesystemSuite) changeFilesystemAttachmentLife(
 ) {
 	_, err := s.DB().Exec(`
 UPDATE storage_filesystem_attachment
-SET    life_id = ?
-WHERE  uuid = ?
+SET    life_id = $1
+WHERE  uuid = $2
 `,
 		int(life), uuid.String())
 	c.Assert(err, tc.ErrorIsNil)
@@ -1538,7 +1538,7 @@ func (s *filesystemSuite) newMachineFilesystemWithSize(
 	fsID := strconv.FormatUint(s.nextFilesystemSequenceNumber(c), 10)
 	_, err := s.DB().Exec(`
 INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, size_mib, provision_scope_id)
-VALUES (?, ?, 0, ?, 1)
+VALUES ($1, $2, 0, $3, 1)
 	`,
 		fsUUID.String(), fsID, size)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1565,7 +1565,7 @@ INSERT INTO storage_filesystem_attachment (uuid,
                                            net_node_uuid,
                                            life_id,
                                            provision_scope_id)
-VALUES (?, ?, ?, 0, 1)
+VALUES ($1, $2, $3, 0, 1)
 `,
 		attachmentUUID.String(),
 		fsUUID.String(),
@@ -1598,7 +1598,7 @@ INSERT INTO storage_filesystem_attachment (uuid,
                                            mount_point,
                                            read_only,
                                            provision_scope_id)
-VALUES (?, ?, ?, 0, ?, ?, 1)
+VALUES ($1, $2, $3, 0, $4, $5, 1)
 `,
 		attachmentUUID.String(),
 		fsUUID.String(),
@@ -1633,7 +1633,7 @@ INSERT INTO storage_filesystem_attachment (uuid,
                                            life_id,
                                            read_only,
                                            provision_scope_id)
-VALUES (?, ?, ?, 0, false, 0)
+VALUES ($1, $2, $3, 0, false, 0)
 `,
 		attachmentUUID.String(),
 		fsUUID,
@@ -1651,8 +1651,8 @@ func (s *filesystemSuite) setFilesystemProviderID(
 ) {
 	_, err := s.DB().Exec(`
 UPDATE storage_filesystem
-SET    provider_id = ?
-WHERE  uuid = ?
+SET    provider_id = $1
+WHERE  uuid = $2
 `,
 		providerID, fsUUID.String(),
 	)
@@ -1665,7 +1665,7 @@ func (s *filesystemSuite) removeFilesystemWithObliterateValue(
 	obliterateValue bool,
 ) {
 	_, err := s.DB().Exec(
-		`UPDATE storage_filesystem SET life_id=?, obliterate_on_cleanup=? WHERE uuid=?`,
+		`UPDATE storage_filesystem SET life_id=$1, obliterate_on_cleanup=$2 WHERE uuid=$3`,
 		domainlife.Dying, obliterateValue, uuid)
 	c.Assert(err, tc.ErrorIsNil)
 }
@@ -1681,7 +1681,7 @@ func (s *filesystemSuite) newModelFilesystem(c *tc.C) (
 
 	_, err := s.DB().Exec(`
 INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, 0)
+VALUES ($1, $2, 0, 0)
 	`,
 		fsUUID.String(), fsID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1696,14 +1696,14 @@ func (s *filesystemSuite) newApplicationContainer(c *tc.C, param applicationCont
 
 	_, err := s.DB().Exec(`
 INSERT INTO charm_container (charm_uuid, "key", resource)
-VALUES (?, ?, ?)
+VALUES ($1, $2, $3)
 `, charmUUID, param.containerKey, param.containerResource)
 	c.Check(err, tc.ErrorIsNil)
 
 	for _, mount := range param.containerMounts {
 		_, err = s.DB().Exec(`
 INSERT INTO charm_container_mount (array_index, charm_uuid, charm_container_key, storage, location)
-VALUES (?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5)
 `, mount.index, charmUUID, mount.containerKey, mount.storageName, mount.location)
 		c.Check(err, tc.ErrorIsNil)
 	}
@@ -1715,7 +1715,7 @@ func (s *filesystemSuite) setFilesystemAttachmentProviderID(c *tc.C, attachmentU
 	providerID string) {
 	_, err := s.DB().Exec(`
 UPDATE storage_filesystem_attachment 
-SET    provider_id = ? 
-WHERE  uuid = ?`, providerID, attachmentUUID)
+SET    provider_id = $1
+WHERE  uuid = $2`, providerID, attachmentUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }

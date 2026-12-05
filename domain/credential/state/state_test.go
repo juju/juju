@@ -467,7 +467,7 @@ func (s *credentialSuite) TestModelsUsingCloudCredential(c *tc.C) {
 	insertOne := func(ctx context.Context, tx *sql.Tx, modelUUID, name string) error {
 		result, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, name, qualifier, life_id, model_type_id, activated, cloud_uuid, cloud_credential_uuid)
-SELECT ?, ?, ?, 0, 0, true,
+SELECT $1, $2, $3, 0, 0, true,
 	(SELECT uuid FROM cloud WHERE cloud.name='stratus'),
 	(SELECT uuid FROM cloud_credential cc WHERE cc.name='foobar')
 			`,
@@ -600,7 +600,7 @@ func (s *credentialSuite) TestInvalidateModelCloudCredential(c *tc.C) {
 	insertOne := func(ctx context.Context, tx *sql.Tx, modelUUID coremodel.UUID, name string) error {
 		result, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, name, qualifier, life_id, model_type_id, activated, cloud_uuid, cloud_credential_uuid)
-SELECT ?, ?, ?, 0, 0, true,
+SELECT $1, $2, $3, 0, 0, true,
 	(SELECT uuid FROM cloud WHERE cloud.name='stratus'),
 	(SELECT uuid FROM cloud_credential cc WHERE cc.name='foobar')
 			`,
@@ -660,7 +660,7 @@ func (s *credentialSuite) TestInvalidateModelCloudCredentialNotSet(c *tc.C) {
 	insertOne := func(ctx context.Context, tx *sql.Tx, modelUUID coremodel.UUID, name string) error {
 		result, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, name, qualifier, life_id, model_type_id, activated, cloud_uuid, cloud_credential_uuid)
-SELECT ?, ?, ?, 0, 0, true,
+SELECT $1, $2, $3, 0, 0, true,
 	(SELECT uuid FROM cloud WHERE cloud.name='stratus'),
 	NULL
 `,
@@ -713,7 +713,7 @@ func (s *credentialSuite) TestGetModelCredentialStatusNotSet(c *tc.C) {
 	insertOne := func(ctx context.Context, tx *sql.Tx, modelUUID coremodel.UUID, name string) error {
 		result, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, name, qualifier, life_id, model_type_id, activated, cloud_uuid, cloud_credential_uuid)
-SELECT ?, ?, ?, 0, 0, true,
+SELECT $1, $2, $3, 0, 0, true,
 	(SELECT uuid FROM cloud WHERE cloud.name='stratus'),
 	NULL`,
 			modelUUID, name, "prod",
@@ -755,7 +755,7 @@ func (s *credentialSuite) TestGetModelCredentialValid(c *tc.C) {
 	insertOne := func(ctx context.Context, tx *sql.Tx, modelUUID coremodel.UUID, name string) error {
 		result, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, name, qualifier, life_id, model_type_id, activated, cloud_uuid, cloud_credential_uuid)
-SELECT ?, ?, ?, 0, 0, true,
+SELECT $1, $2, $3, 0, 0, true,
 	(SELECT uuid FROM cloud WHERE cloud.name='stratus'),
 	(SELECT uuid FROM cloud_credential cc WHERE cc.name='foobar')
 			`,
@@ -804,7 +804,7 @@ func (s *credentialSuite) TestGetModelCredentialInvalid(c *tc.C) {
 	insertOne := func(ctx context.Context, tx *sql.Tx, modelUUID coremodel.UUID, name string) error {
 		result, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, name, qualifier, life_id, model_type_id, activated, cloud_uuid, cloud_credential_uuid)
-SELECT ?, ?, ?, 0, 0, true,
+SELECT $1, $2, $3, 0, 0, true,
 	(SELECT uuid FROM cloud WHERE cloud.name='stratus'),
 	(SELECT uuid FROM cloud_credential cc WHERE cc.name='foobar')
 			`,

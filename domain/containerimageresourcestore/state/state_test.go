@@ -144,7 +144,7 @@ func (s *containerImageMetadataSuite) TestContainerImageMetadataRemove(c *tc.C) 
 		return tx.QueryRow(`
 SELECT 1
 FROM resource_container_image_metadata_store
-WHERE storage_key = ?`, storageKey.String()).Scan()
+WHERE storage_key = $1`, storageKey.String()).Scan()
 	})
 	c.Assert(err, tc.ErrorIs, sql.ErrNoRows)
 }
@@ -164,7 +164,7 @@ func (s *containerImageMetadataSuite) getContainerImageMetadata(c *tc.C, storage
 		return tx.QueryRow(`
 SELECT registry_path, username, password 
 FROM resource_container_image_metadata_store
-WHERE storage_key = ?`, id).Scan(&retrievedRegistryPath, &retrievedUsername, &retrievedPassword)
+WHERE storage_key = $1`, id).Scan(&retrievedRegistryPath, &retrievedUsername, &retrievedPassword)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	return retrievedRegistryPath, retrievedUsername, retrievedPassword
@@ -174,7 +174,7 @@ func (s *containerImageMetadataSuite) putContainerImageMetadata(c *tc.C, metadat
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.Exec(`
 INSERT INTO resource_container_image_metadata_store
-(storage_key, registry_path, username, password) VALUES (?, ?, ?, ?)
+(storage_key, registry_path, username, password) VALUES ($1, $2, $3, $4)
 `, metadata.StorageKey, metadata.RegistryPath, metadata.Username, metadata.Password)
 		return err
 	})

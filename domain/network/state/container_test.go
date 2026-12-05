@@ -86,17 +86,17 @@ func (s *containerSuite) TestGetMachineSpaceConstraints(c *tc.C) {
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, `INSERT INTO "constraint" (uuid) VALUES (?)`, conUUID)
+	_, err := db.ExecContext(ctx, `INSERT INTO "constraint" (uuid) VALUES ($1)`, conUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = db.ExecContext(ctx, "INSERT INTO machine_constraint (machine_uuid, constraint_uuid) VALUES (?, ?)",
+	_, err = db.ExecContext(ctx, "INSERT INTO machine_constraint (machine_uuid, constraint_uuid) VALUES ($1, $2)",
 		mUUID, conUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	for i, s := range []string{posSpace, negSpace} {
 		exclude := i != 0
 
-		_, err := db.ExecContext(ctx, "INSERT INTO constraint_space (constraint_uuid, space, exclude) VALUES (?, ?, ?)",
+		_, err := db.ExecContext(ctx, "INSERT INTO constraint_space (constraint_uuid, space, exclude) VALUES ($1, $2, $3)",
 			conUUID, s, exclude)
 		c.Assert(err, tc.ErrorIsNil)
 	}
@@ -161,7 +161,7 @@ func (s *containerSuite) TestGetMachineAppBindingsDefaultBinding(c *tc.C) {
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "UPDATE application SET space_uuid = ?", spUUID)
+	_, err := db.ExecContext(ctx, "UPDATE application SET space_uuid = $1", spUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	nUUID := s.addNetNode(c)
@@ -246,13 +246,13 @@ func (s *containerSuite) TestNICsInSpaces(c *tc.C) {
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "UPDATE ip_address SET subnet_uuid = ? WHERE uuid = ?", subUUID1, addrUUID1)
+	_, err := db.ExecContext(ctx, "UPDATE ip_address SET subnet_uuid = $1 WHERE uuid = $2", subUUID1, addrUUID1)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = db.ExecContext(ctx, "UPDATE ip_address SET subnet_uuid = ? WHERE uuid = ?", subUUID2, addrUUID2)
+	_, err = db.ExecContext(ctx, "UPDATE ip_address SET subnet_uuid = $1 WHERE uuid = $2", subUUID2, addrUUID2)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = db.ExecContext(ctx, "UPDATE link_layer_device SET virtual_port_type_id = 1 WHERE uuid = ?", dUUID1)
+	_, err = db.ExecContext(ctx, "UPDATE link_layer_device SET virtual_port_type_id = 1 WHERE uuid = $1", dUUID1)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Act.
@@ -299,7 +299,7 @@ func (s *containerSuite) TestGetSubnetCIDRForDevice(c *tc.C) {
 
 	ctx := c.Context()
 
-	_, err := db.ExecContext(ctx, "UPDATE ip_address SET subnet_uuid = ? WHERE uuid = ?", subUUID, addrUUID)
+	_, err := db.ExecContext(ctx, "UPDATE ip_address SET subnet_uuid = $1 WHERE uuid = $2", subUUID, addrUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Act.

@@ -96,12 +96,12 @@ func (s *watcherSuite) TestWatchRemoteApplicationOfferers(c *tc.C) {
 			_, err = tx.ExecContext(ctx, `
 DELETE FROM application_remote_offerer_status
 WHERE application_remote_offerer_uuid = (
-SELECT uuid FROM application_remote_offerer WHERE application_uuid = ?)`, applicationUUID)
+SELECT uuid FROM application_remote_offerer WHERE application_uuid = $1)`, applicationUUID)
 			if err != nil {
 				return err
 			}
 
-			_, err = tx.ExecContext(ctx, `DELETE FROM application_remote_offerer WHERE application_uuid = ?`, applicationUUID)
+			_, err = tx.ExecContext(ctx, `DELETE FROM application_remote_offerer WHERE application_uuid = $1`, applicationUUID)
 			return err
 		})
 		c.Assert(err, tc.ErrorIsNil)
@@ -156,13 +156,13 @@ func (s *watcherSuite) TestWatchRemoteApplicationConsumers(c *tc.C) {
 SELECT arc.offer_connection_uuid
 FROM application_remote_consumer arc
 JOIN offer_connection oc ON oc.uuid = arc.offer_connection_uuid
-WHERE oc.offer_uuid = ?`, offerUUID).Scan(&offerConnUUID); err != nil {
+WHERE oc.offer_uuid = $1`, offerUUID).Scan(&offerConnUUID); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM application_remote_consumer WHERE offer_connection_uuid=?`, offerConnUUID); err != nil {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM application_remote_consumer WHERE offer_connection_uuid=$1`, offerConnUUID); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM offer_connection WHERE uuid=?`, offerConnUUID); err != nil {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM offer_connection WHERE uuid=$1`, offerConnUUID); err != nil {
 				return err
 			}
 			return nil
@@ -207,7 +207,7 @@ func (s *watcherSuite) createCharm(c *tc.C, db database.TxnRunner, charmUUID str
 		// Create a charm record
 		_, err := tx.Exec(`
 INSERT INTO charm (uuid, reference_name, source_id)
-VALUES (?, ?, 1)
+VALUES ($1, $2, 1)
 `, charmUUID, charmUUID)
 		return err
 	})
@@ -219,7 +219,7 @@ func (s *watcherSuite) createOffer(c *tc.C, db database.TxnRunner, offerUUID str
 		// Create an offer record
 		_, err := tx.Exec(`
 INSERT INTO offer (uuid, name)
-VALUES (?, 'test-offer')
+VALUES ($1, 'test-offer')
 `, offerUUID)
 		return err
 	})
@@ -231,7 +231,7 @@ func (s *watcherSuite) createApplication(c *tc.C, db database.TxnRunner, applica
 		// Create an application record
 		_, err := tx.Exec(`
 INSERT INTO application (uuid, name, charm_uuid, life_id, space_uuid)
-VALUES (?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5)
 `, applicationUUID, applicationUUID, charmUUID, 0, network.AlphaSpaceId)
 		if err != nil {
 			return err
@@ -274,7 +274,7 @@ func (s *watcherSuite) addRelation(c *tc.C, db database.TxnRunner) corerelation.
 	err := db.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(c.Context(), `
 INSERT INTO relation (uuid, life_id, relation_id, scope_id) 
-VALUES (?, 0, ?, 0)
+VALUES ($1, 0, $2, 0)
 `, relationUUID, relationID)
 		return err
 	})
@@ -299,13 +299,13 @@ func (s *watcherSuite) setupRemoteApplicationConsumer(c *tc.C, db database.TxnRu
 	err := db.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(c.Context(), `
 INSERT INTO offer_connection (uuid, offer_uuid, remote_relation_uuid, username)
-VALUES (?, ?, ?, 'bob')`, synthApplicationUUID, offerUUID, relUUID)
+VALUES ($1, $2, $3, 'bob')`, synthApplicationUUID, offerUUID, relUUID)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(c.Context(), `
 INSERT INTO application_remote_consumer (offer_connection_uuid, offerer_application_uuid, consumer_application_uuid, consumer_model_uuid, life_id)
-VALUES (?, ?, ?, ?, 0)`, synthApplicationUUID, realApplicationUUID, tc.Must(c, application.NewUUID).String(), tc.Must(c, uuid.NewUUID).String())
+VALUES ($1, $2, $3, $4, 0)`, synthApplicationUUID, realApplicationUUID, tc.Must(c, application.NewUUID).String(), tc.Must(c, uuid.NewUUID).String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -318,12 +318,12 @@ func (s *watcherSuite) createLocalOfferForConsumer(c *tc.C, db database.TxnRunne
 		charmUUID := uuid.MustNewUUID().String()
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO charm (uuid, reference_name, architecture_id, revision)
-VALUES (?, ?, 0, 1)`, charmUUID, charmUUID); err != nil {
+VALUES ($1, $2, 0, 1)`, charmUUID, charmUUID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO charm_metadata (charm_uuid, name, subordinate, description)
-VALUES (?, ?, false, 'test app')`, charmUUID, "local-app"); err != nil {
+VALUES ($1, $2, false, 'test app')`, charmUUID, "local-app"); err != nil {
 			return err
 		}
 
@@ -340,7 +340,7 @@ VALUES (?, ?, false, 'test app')`, charmUUID, "local-app"); err != nil {
 		charmRelationUUID := uuid.MustNewUUID().String()
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, interface, capacity, scope_id)
-VALUES (?, ?, 'db', ?, 'db', 0, ?)`, charmRelationUUID, charmUUID, providerRoleID, globalScopeID); err != nil {
+VALUES ($1, $2, 'db', $3, 'db', 0, $4)`, charmRelationUUID, charmUUID, providerRoleID, globalScopeID); err != nil {
 			return err
 		}
 
@@ -348,7 +348,7 @@ VALUES (?, ?, 'db', ?, 'db', 0, ?)`, charmRelationUUID, charmUUID, providerRoleI
 		appUUID := uuid.MustNewUUID().String()
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid)
-VALUES (?, 'local-app', 0, ?, ?)`, appUUID, charmUUID, network.AlphaSpaceId); err != nil {
+VALUES ($1, 'local-app', 0, $2, $3)`, appUUID, charmUUID, network.AlphaSpaceId); err != nil {
 			return err
 		}
 
@@ -356,19 +356,19 @@ VALUES (?, 'local-app', 0, ?, ?)`, appUUID, charmUUID, network.AlphaSpaceId); er
 		appEndpointUUID := uuid.MustNewUUID().String()
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO application_endpoint (uuid, application_uuid, charm_relation_uuid, space_uuid)
-VALUES (?, ?, ?, ?)`, appEndpointUUID, appUUID, charmRelationUUID, network.AlphaSpaceId); err != nil {
+VALUES ($1, $2, $3, $4)`, appEndpointUUID, appUUID, charmRelationUUID, network.AlphaSpaceId); err != nil {
 			return err
 		}
 
 		// Offer + endpoint mapping.
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO offer (uuid, name)
-VALUES (?, 'local-offer')`, offerUUID); err != nil {
+VALUES ($1, 'local-offer')`, offerUUID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO offer_endpoint (offer_uuid, endpoint_uuid)
-VALUES (?, ?)`, offerUUID, appEndpointUUID); err != nil {
+VALUES ($1, $2)`, offerUUID, appEndpointUUID); err != nil {
 			return err
 		}
 
@@ -381,7 +381,7 @@ func (s *watcherSuite) initModel(c *tc.C, db database.TxnRunner) {
 	err := db.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-VALUES (?, ?, 'test', 'prod', 'iaas', 'fluffy', 'ec2')
+VALUES ($1, $2, 'test', 'prod', 'iaas', 'fluffy', 'ec2')
 		`, s.modelUUID, coretesting.ControllerTag.Id())
 		return err
 	})
@@ -393,13 +393,13 @@ func (s *watcherSuite) createSecret(c *tc.C, db database.TxnRunner, uri *coresec
 
 	now := time.Now().UTC()
 	err := db.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO secret (id) VALUES (?)`, uri.ID)
+		_, err := tx.ExecContext(ctx, `INSERT INTO secret (id) VALUES ($1)`, uri.ID)
 		if err != nil {
 			return err
 		}
 
 		_, err = tx.ExecContext(ctx,
-			`INSERT INTO secret_metadata (secret_id, version, rotate_policy_id, auto_prune, create_time, update_time) VALUES (?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO secret_metadata (secret_id, version, rotate_policy_id, auto_prune, create_time, update_time) VALUES ($1, $2, $3, $4, $5, $6)`,
 			uri.ID, 1, 0, false, now, now,
 		)
 		if err != nil {
@@ -407,7 +407,7 @@ func (s *watcherSuite) createSecret(c *tc.C, db database.TxnRunner, uri *coresec
 		}
 		revisionUUID := uuid.MustNewUUID().String()
 		_, err = tx.ExecContext(ctx,
-			`INSERT INTO secret_revision (uuid, secret_id, revision, create_time, update_time) VALUES (?, ?, ?, ?, ?)`,
+			`INSERT INTO secret_revision (uuid, secret_id, revision, create_time, update_time) VALUES ($1, $2, $3, $4, $5)`,
 			revisionUUID, uri.ID, 1, now, now,
 		)
 		if err != nil {
@@ -415,7 +415,7 @@ func (s *watcherSuite) createSecret(c *tc.C, db database.TxnRunner, uri *coresec
 		}
 		for k, v := range content {
 			_, err = tx.ExecContext(ctx,
-				`INSERT INTO secret_content (revision_uuid, name, content) VALUES (?, ?, ?)`,
+				`INSERT INTO secret_content (revision_uuid, name, content) VALUES ($1, $2, $3)`,
 				revisionUUID, k, v,
 			)
 			if err != nil {
@@ -437,7 +437,7 @@ func (s *watcherSuite) addRevision(c *tc.C, db database.TxnRunner, uri *coresecr
 		_, err := tx.ExecContext(ctx,
 			`
 INSERT INTO secret_revision (uuid, secret_id, revision, create_time, update_time) 
-VALUES (?, ?, (SELECT MAX(revision)+1 FROM secret_revision WHERE secret_id=?), ?, ?)`,
+VALUES ($1, $2, (SELECT MAX(revision)+1 FROM secret_revision WHERE secret_id=$3), $4, $5)`,
 			revisionUUID, uri.ID, uri.ID, now, now,
 		)
 		if err != nil {
@@ -445,7 +445,7 @@ VALUES (?, ?, (SELECT MAX(revision)+1 FROM secret_revision WHERE secret_id=?), ?
 		}
 		for k, v := range content {
 			_, err = tx.ExecContext(ctx,
-				`INSERT INTO secret_content (revision_uuid, name, content) VALUES (?, ?, ?)`,
+				`INSERT INTO secret_content (revision_uuid, name, content) VALUES ($1, $2, $3)`,
 				revisionUUID, k, v,
 			)
 			if err != nil {
@@ -709,13 +709,13 @@ func (s *watcherSuite) TestWatchOffererRelationsCaching(c *tc.C) {
 SELECT oc.uuid
 FROM application_remote_consumer arc
 JOIN offer_connection oc ON oc.uuid = arc.offer_connection_uuid
-WHERE oc.remote_relation_uuid = ?`, consumerRelationUUID1).Scan(&offerConnUUID); err != nil {
+WHERE oc.remote_relation_uuid = $1`, consumerRelationUUID1).Scan(&offerConnUUID); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM application_remote_consumer WHERE offer_connection_uuid=?`, offerConnUUID); err != nil {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM application_remote_consumer WHERE offer_connection_uuid=$1`, offerConnUUID); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM offer_connection WHERE uuid=?`, offerConnUUID); err != nil {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM offer_connection WHERE uuid=$1`, offerConnUUID); err != nil {
 				return err
 			}
 			return nil
@@ -799,10 +799,10 @@ func (s *watcherSuite) setupRemoteOffererLocalAndRelation(c *tc.C, db database.T
 	var localAppUUID, localEP string
 	err = db.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		var remoteAppUUID string
-		if err := tx.QueryRowContext(ctx, `SELECT uuid FROM application WHERE name = ?`, "foo").Scan(&remoteAppUUID); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT uuid FROM application WHERE name = $1`, "foo").Scan(&remoteAppUUID); err != nil {
 			return err
 		}
-		if err := tx.QueryRowContext(ctx, `SELECT uuid FROM application WHERE name = ?`, "local-app").Scan(&localAppUUID); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT uuid FROM application WHERE name = $1`, "local-app").Scan(&localAppUUID); err != nil {
 			return err
 		}
 
@@ -827,17 +827,17 @@ WHERE  ae.application_uuid = ? AND cr.name = ?`
 		relUUID = tc.Must(c, corerelation.NewUUID)
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO relation (uuid, life_id, relation_id, scope_id)
-VALUES (?, 0, 1, ?)`, relUUID.String(), globalScopeID); err != nil {
+VALUES ($1, 0, 1, $2)`, relUUID.String(), globalScopeID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, tc.Must(c, uuid.NewUUID).String(), relUUID.String(), remoteEP); err != nil {
+VALUES ($1, $2, $3)`, tc.Must(c, uuid.NewUUID).String(), relUUID.String(), remoteEP); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, tc.Must(c, uuid.NewUUID).String(), relUUID.String(), localEP); err != nil {
+VALUES ($1, $2, $3)`, tc.Must(c, uuid.NewUUID).String(), relUUID.String(), localEP); err != nil {
 			return err
 		}
 		return nil
@@ -852,47 +852,47 @@ VALUES (?, ?, ?)`, tc.Must(c, uuid.NewUUID).String(), relUUID.String(), localEP)
 func (s *watcherSuite) createUnitWithAddressForRelation(c *tc.C, db database.TxnRunner, appUUID, relationUUID, endpointUUID string) {
 	err := db.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		var charmUUID string
-		if err := tx.QueryRowContext(ctx, `SELECT charm_uuid FROM application WHERE uuid = ?`, appUUID).Scan(&charmUUID); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT charm_uuid FROM application WHERE uuid = $1`, appUUID).Scan(&charmUUID); err != nil {
 			return err
 		}
 
 		netNodeUUID := tc.Must(c, uuid.NewUUID).String()
 		if _, err := tx.ExecContext(ctx, `
-INSERT INTO net_node (uuid) VALUES (?)`, netNodeUUID); err != nil {
+INSERT INTO net_node (uuid) VALUES ($1)`, netNodeUUID); err != nil {
 			return err
 		}
 
 		unitUUID := tc.Must(c, uuid.NewUUID).String()
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO unit (uuid, net_node_uuid, name, life_id, application_uuid, charm_uuid)
-VALUES (?, ?, 'local-app/0', 0, ?, ?)`, unitUUID, netNodeUUID, appUUID, charmUUID); err != nil {
+VALUES ($1, $2, 'local-app/0', 0, $3, $4)`, unitUUID, netNodeUUID, appUUID, charmUUID); err != nil {
 			return err
 		}
 
 		var relationEndpointUUID string
 		err := tx.QueryRowContext(ctx, `
-SELECT uuid FROM relation_endpoint WHERE relation_uuid = ? AND endpoint_uuid = ?`, relationUUID, endpointUUID).Scan(&relationEndpointUUID)
+SELECT uuid FROM relation_endpoint WHERE relation_uuid = $1 AND endpoint_uuid = $2`, relationUUID, endpointUUID).Scan(&relationEndpointUUID)
 		if err != nil {
 			return err
 		}
 
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid)
-VALUES (?, ?, ?)`, tc.Must(c, uuid.NewUUID).String(), relationEndpointUUID, unitUUID); err != nil {
+VALUES ($1, $2, $3)`, tc.Must(c, uuid.NewUUID).String(), relationEndpointUUID, unitUUID); err != nil {
 			return err
 		}
 
 		deviceUUID := tc.Must(c, uuid.NewUUID).String()
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO link_layer_device (uuid, net_node_uuid, name, device_type_id, virtual_port_type_id)
-VALUES (?, ?, 'eth0', 2, 0)`, deviceUUID, netNodeUUID); err != nil {
+VALUES ($1, $2, 'eth0', 2, 0)`, deviceUUID, netNodeUUID); err != nil {
 			return err
 		}
 
 		ipUUID := tc.Must(c, uuid.NewUUID).String()
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO ip_address (uuid, net_node_uuid, device_uuid, address_value, type_id, config_type_id, origin_id, scope_id)
-VALUES (?, ?, ?, '198.51.100.1', 0, 4, 1, 1)`, ipUUID, netNodeUUID, deviceUUID); err != nil {
+VALUES ($1, $2, $3, '198.51.100.1', 0, 4, 1, 1)`, ipUUID, netNodeUUID, deviceUUID); err != nil {
 			return err
 		}
 
@@ -906,12 +906,12 @@ func (s *watcherSuite) createLocalToLocalRelation(c *tc.C, db database.TxnRunner
 		charmUUID := tc.Must(c, uuid.NewUUID).String()
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO charm (uuid, reference_name, architecture_id, revision)
-VALUES (?, ?, 0, 1)`, charmUUID, charmUUID); err != nil {
+VALUES ($1, $2, 0, 1)`, charmUUID, charmUUID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO charm_metadata (charm_uuid, name, subordinate, description)
-VALUES (?, ?, false, 'test app')`, charmUUID, "local-app-2"); err != nil {
+VALUES ($1, $2, false, 'test app')`, charmUUID, "local-app-2"); err != nil {
 			return err
 		}
 		var providerRoleID, globalScopeID int
@@ -924,49 +924,49 @@ VALUES (?, ?, false, 'test app')`, charmUUID, "local-app-2"); err != nil {
 		crUUID := tc.Must(c, uuid.NewUUID).String()
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, interface, capacity, scope_id)
-VALUES (?, ?, 'db', ?, 'db', 0, ?)`, crUUID, charmUUID, providerRoleID, globalScopeID); err != nil {
+VALUES ($1, $2, 'db', $3, 'db', 0, $4)`, crUUID, charmUUID, providerRoleID, globalScopeID); err != nil {
 			return err
 		}
 		appUUID := tc.Must(c, uuid.NewUUID).String()
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid)
-VALUES (?, 'local-app-2', 0, ?, ?)`, appUUID, charmUUID, network.AlphaSpaceId); err != nil {
+VALUES ($1, 'local-app-2', 0, $2, $3)`, appUUID, charmUUID, network.AlphaSpaceId); err != nil {
 			return err
 		}
 		epUUID := tc.Must(c, uuid.NewUUID).String()
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO application_endpoint (uuid, application_uuid, charm_relation_uuid, space_uuid)
-VALUES (?, ?, ?, ?)`, epUUID, appUUID, crUUID, network.AlphaSpaceId); err != nil {
+VALUES ($1, $2, $3, $4)`, epUUID, appUUID, crUUID, network.AlphaSpaceId); err != nil {
 			return err
 		}
 
 		// Get endpoint for first local app "local-app".
 		var local1AppUUID, ep1 string
-		if err := tx.QueryRowContext(ctx, `SELECT uuid FROM application WHERE name = ?`, "local-app").Scan(&local1AppUUID); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT uuid FROM application WHERE name = $1`, "local-app").Scan(&local1AppUUID); err != nil {
 			return err
 		}
 		if err := tx.QueryRowContext(ctx, `
 SELECT ae.uuid
 FROM   application_endpoint ae
 JOIN   charm_relation cr ON cr.uuid = ae.charm_relation_uuid
-WHERE  ae.application_uuid = ? AND cr.name = ?`, local1AppUUID, "db").Scan(&ep1); err != nil {
+WHERE  ae.application_uuid = $1 AND cr.name = $2`, local1AppUUID, "db").Scan(&ep1); err != nil {
 			return err
 		}
 
 		rUUID := tc.Must(c, uuid.NewUUID).String()
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO relation (uuid, life_id, relation_id, scope_id)
-VALUES (?, 0, 2, ?)`, rUUID, globalScopeID); err != nil {
+VALUES ($1, 0, 2, $2)`, rUUID, globalScopeID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, tc.Must(c, uuid.NewUUID).String(), rUUID, ep1); err != nil {
+VALUES ($1, $2, $3)`, tc.Must(c, uuid.NewUUID).String(), rUUID, ep1); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, tc.Must(c, uuid.NewUUID).String(), rUUID, epUUID); err != nil {
+VALUES ($1, $2, $3)`, tc.Must(c, uuid.NewUUID).String(), rUUID, epUUID); err != nil {
 			return err
 		}
 		return nil
@@ -976,7 +976,7 @@ VALUES (?, ?, ?)`, tc.Must(c, uuid.NewUUID).String(), rUUID, epUUID); err != nil
 
 func (s *watcherSuite) setRelationDying(c *tc.C, db database.TxnRunner, relationUUID string) {
 	err := db.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE relation SET life_id = ? WHERE uuid = ?`, life.Dying, relationUUID)
+		_, err := tx.ExecContext(ctx, `UPDATE relation SET life_id = $1 WHERE uuid = $2`, life.Dying, relationUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1064,7 +1064,7 @@ func (s *watcherSuite) deleteIngressNetwork(c *tc.C, db database.TxnRunner, rela
 	err := db.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 DELETE FROM relation_network_ingress
-WHERE relation_uuid = ? AND cidr = ?`, relationUUID.String(), cidr)
+WHERE relation_uuid = $1 AND cidr = $2`, relationUUID.String(), cidr)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1163,7 +1163,7 @@ func (s *watcherSuite) addEgressNetwork(c *tc.C, db database.TxnRunner, relation
 	err := db.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO relation_network_egress (relation_uuid, cidr)
-VALUES (?, ?)
+VALUES ($1, $2)
 ON CONFLICT (relation_uuid, cidr) DO NOTHING`, relationUUID.String(), cidr)
 		return err
 	})
@@ -1175,7 +1175,7 @@ func (s *watcherSuite) deleteEgressNetworks(c *tc.C, db database.TxnRunner, rela
 		for _, cidr := range cidrs {
 			if _, err := tx.ExecContext(ctx, `
 DELETE FROM relation_network_egress
-WHERE relation_uuid = ? AND cidr = ?`, relationUUID.String(), cidr); err != nil {
+WHERE relation_uuid = $1 AND cidr = $2`, relationUUID.String(), cidr); err != nil {
 				return err
 			}
 		}
@@ -1188,7 +1188,7 @@ func (s *watcherSuite) setModelConfig(c *tc.C, db database.TxnRunner, key, value
 	err := db.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model_config (key, value)
-VALUES (?, ?)
+VALUES ($1, $2)
 ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value)
 		return err
 	})
@@ -1206,7 +1206,7 @@ func (s *watcherSuite) createRelation(c *tc.C, db database.TxnRunner, svc *servi
 		relUUID = tc.Must(c, corerelation.NewUUID)
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO relation (uuid, life_id, relation_id, scope_id)
-VALUES (?, 0, 2, ?)`, relUUID.String(), globalScopeID); err != nil {
+VALUES ($1, 0, 2, $2)`, relUUID.String(), globalScopeID); err != nil {
 			return err
 		}
 

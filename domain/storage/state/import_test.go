@@ -919,7 +919,7 @@ func (s *importSuite) newStoragePool(c *tc.C,
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO storage_pool (uuid, name, type)
-VALUES (?, ?, ?)`, spUUID.String(), name, providerType)
+VALUES ($1, $2, $3)`, spUUID.String(), name, providerType)
 		if err != nil {
 			return err
 		}
@@ -938,7 +938,7 @@ func (s *importSuite) newNetNode(c *tc.C) domainnetwork.NetNodeUUID {
 
 	_, err := s.DB().ExecContext(
 		c.Context(),
-		"INSERT INTO net_node VALUES (?)",
+		"INSERT INTO net_node VALUES ($1)",
 		nodeUUID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -956,7 +956,7 @@ func (s *importSuite) newApplication(c *tc.C, name string) (string, string) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO application (uuid, charm_uuid, name, life_id, space_uuid)
-VALUES (?, ?, ?, '0', ?)`, appUUID.String(), charmUUID, name, network.AlphaSpaceId)
+VALUES ($1, $2, $3, '0', $4)`, appUUID.String(), charmUUID, name, network.AlphaSpaceId)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -972,7 +972,7 @@ func (s *importSuite) newCharm(c *tc.C) string {
 		c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, `
 INSERT INTO charm (uuid, source_id, reference_name, revision, architecture_id)
-VALUES (?, 0, ?, 1, 0)
+VALUES ($1, 0, $2, 1, 0)
 `,
 				charmUUID.String(), "foo",
 			)
@@ -982,7 +982,7 @@ VALUES (?, 0, ?, 1, 0)
 
 			_, err = tx.ExecContext(ctx, `
 INSERT INTO charm_metadata (charm_uuid, name)
-VALUES (?, 'myapp')
+VALUES ($1, 'myapp')
 `,
 				charmUUID.String(),
 			)
@@ -1015,7 +1015,7 @@ func (s *importSuite) newUnitWithNetNodeWithLife(
 	var charmUUID string
 	err := s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT charm_uuid FROM application WHERE uuid = ?",
+		"SELECT charm_uuid FROM application WHERE uuid = $1",
 		appUUID,
 	).Scan(&charmUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1025,7 +1025,7 @@ func (s *importSuite) newUnitWithNetNodeWithLife(
 	_, err = s.DB().ExecContext(
 		c.Context(), `
 INSERT INTO unit (uuid, name, application_uuid, charm_uuid, net_node_uuid, life_id)
-VALUES (?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6)
 `, unit, unitName, appUUID, charmUUID, netNodeUUID, life,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1038,7 +1038,7 @@ func (s *importSuite) newMachineWithLife(c *tc.C, name, netNodeUUID string, life
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 		INSERT INTO machine (uuid, net_node_uuid, name, life_id)
-		VALUES (?, ?, ?, ?)`, machineUUID, netNodeUUID, name, life)
+		VALUES ($1, $2, $3, $4)`, machineUUID, netNodeUUID, name, life)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1159,7 +1159,7 @@ func (s *importSuite) newStorageInstance(c *tc.C, name, id string, poolUUID stor
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO storage_instance (uuid, charm_name, storage_name, storage_kind_id, storage_id, life_id, storage_pool_uuid, requested_size_mib)
-VALUES (?, 'foo', ?, 1, ?, 0, ?, 4048)`, siUUID, name, fullID, poolUUID)
+VALUES ($1, 'foo', $2, 1, $3, 0, $4, 4048)`, siUUID, name, fullID, poolUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1177,7 +1177,7 @@ INSERT INTO block_device (
 	uuid, machine_uuid, name, filesystem_label,
 	host_filesystem_uuid, hardware_id, wwn, bus_address, serial_id,
 	mount_point, filesystem_type, size_mib, in_use)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 `, blockDeviceUUID, machineUUID, bd.DeviceName, bd.FilesystemLabel,
 		bd.FilesystemUUID, bd.HardwareId, bd.WWN, bd.BusAddress, bd.SerialId,
 		bd.MountPoint, bd.FilesystemType, bd.SizeMiB, inUse)
@@ -1186,7 +1186,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	for _, link := range bd.DeviceLinks {
 		_, err = s.DB().Exec(`
 INSERT INTO block_device_link_device (block_device_uuid, machine_uuid, name)
-VALUES (?, ?, ?)
+VALUES ($1, $2, $3)
 `, blockDeviceUUID, machineUUID, link)
 		c.Assert(err, tc.ErrorIsNil)
 	}

@@ -197,11 +197,11 @@ func (s *controllerImportSuite) TestAbortModelImportStandsAsideForLegacyRemoval(
 	// the model marked dead, in the same spirit as the v7 Abort facade path.
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx,
-			"UPDATE model_migration_import SET phase_type_id = 2 WHERE model_uuid = ?", modelUUID.String()); err != nil {
+			"UPDATE model_migration_import SET phase_type_id = 2 WHERE model_uuid = $1", modelUUID.String()); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx,
-			"UPDATE model SET life_id = 2 WHERE uuid = ?", modelUUID.String())
+			"UPDATE model SET life_id = 2 WHERE uuid = $1", modelUUID.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -277,7 +277,7 @@ func (s *controllerImportSuite) TestWaitAbortFinalized(c *tc.C) {
 	// deletion row so finalization's predicates pass.
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			"DELETE FROM model_database_deletion WHERE namespace = ?", modelUUID.String())
+			"DELETE FROM model_database_deletion WHERE namespace = $1", modelUUID.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)

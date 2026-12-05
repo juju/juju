@@ -59,14 +59,14 @@ func (s *controllerNodeSuite) TestDeleteDqliteNode(c *tc.C) {
 		c.Check(count, tc.Equals, 0)
 	}
 	var lifeID int
-	err = db.QueryRow("SELECT life_id FROM controller_node WHERE controller_id = ?", "99").Scan(&lifeID)
+	err = db.QueryRow("SELECT life_id FROM controller_node WHERE controller_id = $1", "99").Scan(&lifeID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(lifeID, tc.Equals, 2)
 	var nodeID, bindAddress sql.NullString
 	err = db.QueryRow(`
 SELECT dqlite_node_id, dqlite_bind_address
 FROM controller_node
-WHERE controller_id = ?`, "99").Scan(&nodeID, &bindAddress)
+WHERE controller_id = $1`, "99").Scan(&nodeID, &bindAddress)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(nodeID.Valid, tc.IsFalse)
 	c.Check(bindAddress.Valid, tc.IsFalse)
@@ -101,9 +101,9 @@ func (s *controllerNodeSuite) TestDeleteDqliteNodePreservesOtherNodes(c *tc.C) {
 	db := s.DB()
 
 	for _, cID := range []string{"96", "97"} {
-		_, err := db.Exec("INSERT INTO controller_node (controller_id) VALUES (?)", cID)
+		_, err := db.Exec("INSERT INTO controller_node (controller_id) VALUES ($1)", cID)
 		c.Assert(err, tc.ErrorIsNil)
-		_, err = db.Exec("INSERT INTO controller_api_address (controller_id, address, scope) VALUES (?, '10.0.0.' || ? || ':17070', 'local-cloud')", cID, cID)
+		_, err = db.Exec("INSERT INTO controller_api_address (controller_id, address, scope) VALUES ($1, '10.0.0.' || $2 || ':17070', 'local-cloud')", cID, cID)
 		c.Assert(err, tc.ErrorIsNil)
 	}
 

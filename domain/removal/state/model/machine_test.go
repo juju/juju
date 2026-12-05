@@ -121,14 +121,14 @@ func (s *machineSuite) TestGetMachineNetworkInterfaces(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		var netNodeUUID string
 		err := tx.QueryRowContext(ctx, `
-SELECT net_node_uuid FROM machine WHERE uuid = ?`, machineUUID.String()).Scan(&netNodeUUID)
+SELECT net_node_uuid FROM machine WHERE uuid = $1`, machineUUID.String()).Scan(&netNodeUUID)
 		if err != nil {
 			return err
 		}
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id)
-VALUES ('abc', ?, ?, ?, ?, ?, ?)`, netNodeUUID, "lld-name", 1500, "00:11:22:33:44:55", 0, 0)
+VALUES ('abc', $1, $2, $3, $4, $5, $6)`, netNodeUUID, "lld-name", 1500, "00:11:22:33:44:55", 0, 0)
 		if err != nil {
 			return err
 		}
@@ -153,20 +153,20 @@ func (s *machineSuite) TestGetMachineNetworkInterfacesMultiple(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		var netNodeUUID string
 		err := tx.QueryRowContext(ctx, `
-SELECT net_node_uuid FROM machine WHERE uuid = ?`, machineUUID.String()).Scan(&netNodeUUID)
+SELECT net_node_uuid FROM machine WHERE uuid = $1`, machineUUID.String()).Scan(&netNodeUUID)
 		if err != nil {
 			return err
 		}
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id)
-VALUES ('abc', ?, ?, ?, ?, ?, ?)`, netNodeUUID, "lld-name1", 1500, "00:11:22:33:44:55", 0, 0)
+VALUES ('abc', $1, $2, $3, $4, $5, $6)`, netNodeUUID, "lld-name1", 1500, "00:11:22:33:44:55", 0, 0)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id)
-VALUES ('def', ?, ?, ?, ?, ?, ?)`, netNodeUUID, "lld-name2", 1500, "66:11:22:33:44:56", 0, 0)
+VALUES ('def', $1, $2, $3, $4, $5, $6)`, netNodeUUID, "lld-name2", 1500, "66:11:22:33:44:56", 0, 0)
 		if err != nil {
 			return err
 		}
@@ -197,27 +197,27 @@ func (s *machineSuite) TestGetMachineNetworkInterfacesContainer(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		var netNodeUUID string
 		err := tx.QueryRowContext(ctx, `
-SELECT net_node_uuid FROM machine WHERE uuid = ?`, machineUUID0.String()).Scan(&netNodeUUID)
+SELECT net_node_uuid FROM machine WHERE uuid = $1`, machineUUID0.String()).Scan(&netNodeUUID)
 		if err != nil {
 			return err
 		}
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id)
-VALUES ('abc', ?, ?, ?, ?, ?, ?)`, netNodeUUID, "lld-name-0", 1500, "00:11:22:33:44:55", 0, 0)
+VALUES ('abc', $1, $2, $3, $4, $5, $6)`, netNodeUUID, "lld-name-0", 1500, "00:11:22:33:44:55", 0, 0)
 		if err != nil {
 			return err
 		}
 
 		err = tx.QueryRowContext(ctx, `
-SELECT net_node_uuid FROM machine WHERE uuid = ?`, machineUUID1.String()).Scan(&netNodeUUID)
+SELECT net_node_uuid FROM machine WHERE uuid = $1`, machineUUID1.String()).Scan(&netNodeUUID)
 		if err != nil {
 			return err
 		}
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO link_layer_device (uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id)
-VALUES ('def', ?, ?, ?, ?, ?, ?)`, netNodeUUID, "lld-name-1", 1500, "11:11:22:33:44:66", 0, 0)
+VALUES ('def', $1, $2, $3, $4, $5, $6)`, netNodeUUID, "lld-name-1", 1500, "11:11:22:33:44:66", 0, 0)
 		if err != nil {
 			return err
 		}
@@ -250,7 +250,7 @@ func (s *machineSuite) TestEnsureMachineNotAliveCascadeFileSystemOnly(c *tc.C) {
 	// File-system and attachements should be "dying".
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		row := tx.QueryRowContext(
-			ctx, "SELECT uuid, net_node_uuid FROM unit WHERE application_uuid = ?", appUUID.String())
+			ctx, "SELECT uuid, net_node_uuid FROM unit WHERE application_uuid = $1", appUUID.String())
 		if row.Err() != nil {
 			return row.Err()
 		}
@@ -353,7 +353,7 @@ func (s *machineSuite) TestEnsureMachineNotAliveCascadeVolumeAttachmentPlan(c *t
 	// Volume, attachment and attachment plan will all be "dying".
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		row := tx.QueryRowContext(
-			ctx, "SELECT uuid, net_node_uuid FROM unit WHERE application_uuid = ?", appUUID.String())
+			ctx, "SELECT uuid, net_node_uuid FROM unit WHERE application_uuid = $1", appUUID.String())
 		if row.Err() != nil {
 			return row.Err()
 		}
@@ -469,7 +469,7 @@ func (s *machineSuite) TestEnsureMachineNotAliveCascadeVolumeBackedFileSystem(c 
 	// file-system (volume-backed) will not.
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		row := tx.QueryRowContext(
-			ctx, "SELECT uuid, net_node_uuid FROM unit WHERE application_uuid = ?", appUUID.String())
+			ctx, "SELECT uuid, net_node_uuid FROM unit WHERE application_uuid = $1", appUUID.String())
 		if row.Err() != nil {
 			return row.Err()
 		}
@@ -612,7 +612,7 @@ func (s *machineSuite) TestEnsureMachineNotAliveCascadeVolumeBackedFileSystemInv
 	// file-system (volume-backed) will not.
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		row := tx.QueryRowContext(
-			ctx, "SELECT uuid, net_node_uuid FROM unit WHERE application_uuid = ?", appUUID.String())
+			ctx, "SELECT uuid, net_node_uuid FROM unit WHERE application_uuid = $1", appUUID.String())
 		if row.Err() != nil {
 			return row.Err()
 		}
@@ -743,7 +743,7 @@ func (s *machineSuite) TestEnsureMachineNotAliveCascadeVolumeBackedFileSystemMod
 	// file-system (volume-backed) will not.
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		row := tx.QueryRowContext(
-			ctx, "SELECT uuid, net_node_uuid FROM unit WHERE application_uuid = ?", appUUID.String())
+			ctx, "SELECT uuid, net_node_uuid FROM unit WHERE application_uuid = $1", appUUID.String())
 		if row.Err() != nil {
 			return row.Err()
 		}
@@ -908,13 +908,13 @@ func (s *machineSuite) TestEnsureMachineNotAliveCascadeReturnsDedupedCharmUUIDs(
 
 	var currentCharmUUID string
 	err := s.DB().QueryRowContext(c.Context(), `
-SELECT charm_uuid FROM application WHERE uuid = ?`, appUUID.String()).Scan(&currentCharmUUID)
+SELECT charm_uuid FROM application WHERE uuid = $1`, appUUID.String()).Scan(&currentCharmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	oldCharmUUID := s.createBareCharm(c, true, s.now.Add(-time.Hour))
 
 	// Model an application upgrade where some units still use the old charm.
 	_, err = s.DB().ExecContext(c.Context(), `
-UPDATE unit SET charm_uuid = ? WHERE uuid IN (?, ?)`,
+UPDATE unit SET charm_uuid = $1 WHERE uuid IN ($2, $3)`,
 		oldCharmUUID, unitUUIDs[0].String(), unitUUIDs[1].String())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1202,7 +1202,7 @@ func (s *machineSuite) TestMachineRemovalNormalSuccess(c *tc.C) {
 
 	// We should have a removal job scheduled immediately.
 	row := s.DB().QueryRow(
-		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal where uuid = ?",
+		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal where uuid = $1",
 		"removal-uuid",
 	)
 	var (
@@ -1235,7 +1235,7 @@ func (s *machineSuite) TestMachineRemovalNotExistsSuccess(c *tc.C) {
 	row := s.DB().QueryRow(`
 SELECT t.name, r.entity_uuid, r.force, r.scheduled_for
 FROM   removal r JOIN removal_type t ON r.removal_type_id = t.id
-where  r.uuid = ?`, "removal-uuid",
+where  r.uuid = $1`, "removal-uuid",
 	)
 
 	var (
@@ -1503,21 +1503,21 @@ func (s *machineSuite) TestDeleteMachine(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(c.Context(), `
 INSERT INTO machine_reprovision (machine_name, requested_at)
-VALUES (?, ?)`, machineRes.MachineName.String(), time.Now())
+VALUES ($1, $2)`, machineRes.MachineName.String(), time.Now())
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(c.Context(), `
 INSERT INTO ssh_connection_request (
 	 tunnel_id, machine_uuid, expires_at,
 	 controller_addresses, unit_port, ephemeral_public_key
 )
-VALUES (?, ?, ?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4, $5, $6)`,
 		"tunnel-machine-delete", machineUUID.String(), time.Now().Add(time.Minute),
 		"[]", 0, []byte("pub"))
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Grab the net node UUID before deletion so we can verify it's removed.
 	var netNodeUUID string
-	err = s.DB().QueryRow("SELECT net_node_uuid FROM machine WHERE uuid = ?", machineUUID.String()).Scan(&netNodeUUID)
+	err = s.DB().QueryRow("SELECT net_node_uuid FROM machine WHERE uuid = $1", machineUUID.String()).Scan(&netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(netNodeUUID, tc.Not(tc.Equals), "")
 
@@ -1538,13 +1538,13 @@ VALUES (?, ?, ?, ?, ?, ?)`,
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 	err = s.DB().QueryRow(
-		"SELECT count(*) FROM ssh_connection_request WHERE tunnel_id = ?",
+		"SELECT count(*) FROM ssh_connection_request WHERE tunnel_id = $1",
 		"tunnel-machine-delete",
 	).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 	// And its net node should also be deleted.
-	err = s.DB().QueryRow("SELECT count(*) FROM net_node WHERE uuid = ?", netNodeUUID).Scan(&count)
+	err = s.DB().QueryRow("SELECT count(*) FROM net_node WHERE uuid = $1", netNodeUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 }
@@ -1563,7 +1563,7 @@ func (s *machineSuite) TestDeleteMachineWithForce(c *tc.C) {
 
 	// Grab the net node UUID before deletion so we can verify it's removed.
 	var netNodeUUID string
-	err = s.DB().QueryRow("SELECT net_node_uuid FROM machine WHERE uuid = ?", machineUUID.String()).Scan(&netNodeUUID)
+	err = s.DB().QueryRow("SELECT net_node_uuid FROM machine WHERE uuid = $1", machineUUID.String()).Scan(&netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(netNodeUUID, tc.Not(tc.Equals), "")
 
@@ -1582,7 +1582,7 @@ func (s *machineSuite) TestDeleteMachineWithForce(c *tc.C) {
 
 	// And its net node should also be deleted.
 	var count int
-	err = s.DB().QueryRow("SELECT count(*) FROM net_node WHERE uuid = ?", netNodeUUID).Scan(&count)
+	err = s.DB().QueryRow("SELECT count(*) FROM net_node WHERE uuid = $1", netNodeUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 }
@@ -1590,7 +1590,7 @@ func (s *machineSuite) TestDeleteMachineWithForce(c *tc.C) {
 func (s *machineSuite) getMachineNetNode(c *tc.C, machineUUID coremachine.UUID) string {
 	var netNodeUUID string
 	err := s.DB().QueryRow(
-		"SELECT net_node_uuid FROM machine WHERE uuid = ?", machineUUID.String(),
+		"SELECT net_node_uuid FROM machine WHERE uuid = $1", machineUUID.String(),
 	).Scan(&netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(netNodeUUID, tc.Not(tc.Equals), "")
@@ -1738,7 +1738,7 @@ func (s *machineSuite) TestDeleteMachineWithForceNotDyingInstance(c *tc.C) {
 
 	// Grab the net node UUID before deletion so we can verify it's removed.
 	var netNodeUUID string
-	err = s.DB().QueryRow("SELECT net_node_uuid FROM machine WHERE uuid = ?", machineUUID.String()).Scan(&netNodeUUID)
+	err = s.DB().QueryRow("SELECT net_node_uuid FROM machine WHERE uuid = $1", machineUUID.String()).Scan(&netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(netNodeUUID, tc.Not(tc.Equals), "")
 
@@ -1757,7 +1757,7 @@ func (s *machineSuite) TestDeleteMachineWithForceNotDyingInstance(c *tc.C) {
 
 	// And its net node should also be deleted.
 	var count int
-	err = s.DB().QueryRow("SELECT count(*) FROM net_node WHERE uuid = ?", netNodeUUID).Scan(&count)
+	err = s.DB().QueryRow("SELECT count(*) FROM net_node WHERE uuid = $1", netNodeUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 }
@@ -1776,7 +1776,7 @@ func (s *machineSuite) TestDeleteMachineWithForceNotDyingMachine(c *tc.C) {
 
 	// Grab the net node UUID before deletion so we can verify it's removed.
 	var netNodeUUID string
-	err = s.DB().QueryRow("SELECT net_node_uuid FROM machine WHERE uuid = ?", machineUUID.String()).Scan(&netNodeUUID)
+	err = s.DB().QueryRow("SELECT net_node_uuid FROM machine WHERE uuid = $1", machineUUID.String()).Scan(&netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(netNodeUUID, tc.Not(tc.Equals), "")
 
@@ -1795,7 +1795,7 @@ func (s *machineSuite) TestDeleteMachineWithForceNotDyingMachine(c *tc.C) {
 
 	// And its net node should also be deleted.
 	var count int
-	err = s.DB().QueryRow("SELECT count(*) FROM net_node WHERE uuid = ?", netNodeUUID).Scan(&count)
+	err = s.DB().QueryRow("SELECT count(*) FROM net_node WHERE uuid = $1", netNodeUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 }
@@ -1852,7 +1852,7 @@ func (s *machineSuite) TestDeleteMachineDyingWithForce(c *tc.C) {
 
 	// Grab the net node UUID before deletion so we can verify it's removed.
 	var netNodeUUID string
-	err = s.DB().QueryRow("SELECT net_node_uuid FROM machine WHERE uuid = ?", machineUUID.String()).Scan(&netNodeUUID)
+	err = s.DB().QueryRow("SELECT net_node_uuid FROM machine WHERE uuid = $1", machineUUID.String()).Scan(&netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(netNodeUUID, tc.Not(tc.Equals), "")
 
@@ -1866,7 +1866,7 @@ func (s *machineSuite) TestDeleteMachineDyingWithForce(c *tc.C) {
 
 	// And its net node should also be deleted.
 	var count int
-	err = s.DB().QueryRow("SELECT count(*) FROM net_node WHERE uuid = ?", netNodeUUID).Scan(&count)
+	err = s.DB().QueryRow("SELECT count(*) FROM net_node WHERE uuid = $1", netNodeUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 }
@@ -1916,7 +1916,7 @@ func (s *machineSuite) TestDeleteMachineInstanceDyingWithForce(c *tc.C) {
 
 	// Grab the net node UUID before deletion so we can verify it's removed.
 	var netNodeUUID string
-	err = s.DB().QueryRow("SELECT net_node_uuid FROM machine WHERE uuid = ?", machineUUID.String()).Scan(&netNodeUUID)
+	err = s.DB().QueryRow("SELECT net_node_uuid FROM machine WHERE uuid = $1", machineUUID.String()).Scan(&netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(netNodeUUID, tc.Not(tc.Equals), "")
 
@@ -1930,7 +1930,7 @@ func (s *machineSuite) TestDeleteMachineInstanceDyingWithForce(c *tc.C) {
 
 	// And its net node should also be deleted.
 	var count int
-	err = s.DB().QueryRow("SELECT count(*) FROM net_node WHERE uuid = ?", netNodeUUID).Scan(&count)
+	err = s.DB().QueryRow("SELECT count(*) FROM net_node WHERE uuid = $1", netNodeUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 }
@@ -2132,17 +2132,17 @@ func (s *machineSuite) TestDeleteMachineWithLinkLayerDevice(c *tc.C) {
 	// Add records to the tables that reference link-layer devices. These
 	// should all be deleted when the machine (and its devices) are deleted.
 	_, err = s.DB().ExecContext(c.Context(),
-		"INSERT INTO link_layer_device_dns_domain (device_uuid, search_domain) VALUES (?, ?)",
+		"INSERT INTO link_layer_device_dns_domain (device_uuid, search_domain) VALUES ($1, $2)",
 		lldParentUUID, "example.com",
 	)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(c.Context(),
-		"INSERT INTO link_layer_device_dns_address (device_uuid, dns_address) VALUES (?, ?)",
+		"INSERT INTO link_layer_device_dns_address (device_uuid, dns_address) VALUES ($1, $2)",
 		lldParentUUID, "10.0.0.1",
 	)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(c.Context(),
-		"INSERT INTO link_layer_device_route (device_uuid, destination_cidr, gateway_ip, metric) VALUES (?, ?, ?, ?)",
+		"INSERT INTO link_layer_device_route (device_uuid, destination_cidr, gateway_ip, metric) VALUES ($1, $2, $3, $4)",
 		lldParentUUID, "10.0.0.0/16", "10.0.0.1", 0,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -2162,28 +2162,28 @@ func (s *machineSuite) TestDeleteMachineWithLinkLayerDevice(c *tc.C) {
 
 	// And the IP and link layer device should also be deleted.
 	var count int
-	err = s.DB().QueryRow("SELECT count(*) FROM ip_address WHERE uuid = ?", ipUUID).Scan(&count)
+	err = s.DB().QueryRow("SELECT count(*) FROM ip_address WHERE uuid = $1", ipUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 
-	err = s.DB().QueryRow("SELECT count(*) FROM link_layer_device WHERE uuid = ?", lldParentUUID).Scan(&count)
+	err = s.DB().QueryRow("SELECT count(*) FROM link_layer_device WHERE uuid = $1", lldParentUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 
-	err = s.DB().QueryRow("SELECT count(*) FROM link_layer_device WHERE uuid = ?", lldChildUUID).Scan(&count)
+	err = s.DB().QueryRow("SELECT count(*) FROM link_layer_device WHERE uuid = $1", lldChildUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 
 	// The tables referencing the link-layer devices should also be cleaned up.
-	err = s.DB().QueryRow("SELECT count(*) FROM link_layer_device_dns_domain WHERE device_uuid = ?", lldParentUUID).Scan(&count)
+	err = s.DB().QueryRow("SELECT count(*) FROM link_layer_device_dns_domain WHERE device_uuid = $1", lldParentUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 
-	err = s.DB().QueryRow("SELECT count(*) FROM link_layer_device_dns_address WHERE device_uuid = ?", lldParentUUID).Scan(&count)
+	err = s.DB().QueryRow("SELECT count(*) FROM link_layer_device_dns_address WHERE device_uuid = $1", lldParentUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 
-	err = s.DB().QueryRow("SELECT count(*) FROM link_layer_device_route WHERE device_uuid = ?", lldParentUUID).Scan(&count)
+	err = s.DB().QueryRow("SELECT count(*) FROM link_layer_device_route WHERE device_uuid = $1", lldParentUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 }
@@ -2202,7 +2202,7 @@ func (s *machineSuite) TestDeleteMachineWithNetNodeAddresses(c *tc.C) {
 
 	// Get the net_node_uuid for this machine.
 	var netNodeUUID string
-	err = s.DB().QueryRow("SELECT net_node_uuid FROM machine WHERE uuid = ?", machineUUID.String()).Scan(&netNodeUUID)
+	err = s.DB().QueryRow("SELECT net_node_uuid FROM machine WHERE uuid = $1", machineUUID.String()).Scan(&netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Add fqdn and hostname addresses to the net node.
@@ -2211,25 +2211,25 @@ func (s *machineSuite) TestDeleteMachineWithNetNodeAddresses(c *tc.C) {
 	hostnameUUID := "test-hostname-uuid"
 
 	_, err = s.DB().ExecContext(c.Context(),
-		"INSERT INTO fqdn_address (uuid, address, scope_id) VALUES (?, ?, ?)",
+		"INSERT INTO fqdn_address (uuid, address, scope_id) VALUES ($1, $2, $3)",
 		fqdnUUID, "test.example.com", 1,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(c.Context(),
-		"INSERT INTO net_node_fqdn_address (net_node_uuid, address_uuid) VALUES (?, ?)",
+		"INSERT INTO net_node_fqdn_address (net_node_uuid, address_uuid) VALUES ($1, $2)",
 		netNodeUUID, fqdnUUID,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(c.Context(),
-		"INSERT INTO hostname_address (uuid, hostname, scope_id) VALUES (?, ?, ?)",
+		"INSERT INTO hostname_address (uuid, hostname, scope_id) VALUES ($1, $2, $3)",
 		hostnameUUID, "testhost", 0,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(c.Context(),
-		"INSERT INTO net_node_hostname_address (net_node_uuid, address_uuid) VALUES (?, ?)",
+		"INSERT INTO net_node_hostname_address (net_node_uuid, address_uuid) VALUES ($1, $2)",
 		netNodeUUID, hostnameUUID,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -2251,16 +2251,16 @@ func (s *machineSuite) TestDeleteMachineWithNetNodeAddresses(c *tc.C) {
 
 	// Verify the net node addresses are cleaned up.
 	var count int
-	err = s.DB().QueryRow("SELECT COUNT(*) FROM net_node_fqdn_address WHERE net_node_uuid = ?", netNodeUUID).Scan(&count)
+	err = s.DB().QueryRow("SELECT COUNT(*) FROM net_node_fqdn_address WHERE net_node_uuid = $1", netNodeUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 
-	err = s.DB().QueryRow("SELECT COUNT(*) FROM net_node_hostname_address WHERE net_node_uuid = ?", netNodeUUID).Scan(&count)
+	err = s.DB().QueryRow("SELECT COUNT(*) FROM net_node_hostname_address WHERE net_node_uuid = $1", netNodeUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 
 	// Verify the net node itself is cleaned up.
-	err = s.DB().QueryRow("SELECT COUNT(*) FROM net_node WHERE uuid = ?", netNodeUUID).Scan(&count)
+	err = s.DB().QueryRow("SELECT COUNT(*) FROM net_node WHERE uuid = $1", netNodeUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 }
@@ -2282,7 +2282,7 @@ func (s *machineSuite) TestDeleteMachineWaitsForDeadUnitRemoval(c *tc.C) {
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
 
 	// Advance unit, machine, and instance to Dead.
-	_, err := s.DB().Exec("UPDATE unit SET life_id = 2 WHERE uuid = ?", unitUUID.String())
+	_, err := s.DB().Exec("UPDATE unit SET life_id = 2 WHERE uuid = $1", unitUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 	s.advanceMachineLife(c, machineUUID, life.Dead)
 	s.advanceInstanceLife(c, machineUUID, life.Dead)
@@ -2324,7 +2324,7 @@ func (s *machineSuite) TestDeleteMachineWithForceWaitsForDeadUnitRemoval(c *tc.C
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
 
 	// Advance unit, machine, and instance to Dead.
-	_, err := s.DB().Exec("UPDATE unit SET life_id = 2 WHERE uuid = ?", unitUUID.String())
+	_, err := s.DB().Exec("UPDATE unit SET life_id = 2 WHERE uuid = $1", unitUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 	s.advanceMachineLife(c, machineUUID, life.Dead)
 	s.advanceInstanceLife(c, machineUUID, life.Dead)
@@ -2505,7 +2505,7 @@ func (s *machineSuite) TestDeleteMachineWithProviderPlacement(c *tc.C) {
 	// Verify the machine_placement row was created.
 	var count int
 	err = s.DB().QueryRow(
-		"SELECT COUNT(*) FROM machine_placement WHERE machine_uuid = ?",
+		"SELECT COUNT(*) FROM machine_placement WHERE machine_uuid = $1",
 		machineUUID.String(),
 	).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
@@ -2528,7 +2528,7 @@ func (s *machineSuite) TestDeleteMachineWithProviderPlacement(c *tc.C) {
 
 	// The machine_placement row should be gone.
 	err = s.DB().QueryRow(
-		"SELECT COUNT(*) FROM machine_placement WHERE machine_uuid = ?",
+		"SELECT COUNT(*) FROM machine_placement WHERE machine_uuid = $1",
 		machineUUID.String(),
 	).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
@@ -2541,13 +2541,13 @@ func (s *machineSuite) createMachineFilesystem(
 	fsUUID := "some-fs-uuid"
 	txn := func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id) VALUES (?, ?, ?, ?)
+INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id) VALUES ($1, $2, $3, $4)
 		`, fsUUID, "0", 0, 0)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
-INSERT INTO machine_filesystem (machine_uuid, filesystem_uuid) VALUES (?, ?)
+INSERT INTO machine_filesystem (machine_uuid, filesystem_uuid) VALUES ($1, $2)
 		`, machineUUID, fsUUID)
 		if err != nil {
 			return err
@@ -2565,13 +2565,13 @@ func (s *machineSuite) createMachineVolume(
 	volUUID := "some-vol-uuid"
 	txn := func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id) VALUES (?, ?, ?, ?)
+INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id) VALUES ($1, $2, $3, $4)
 		`, volUUID, "0", 0, 0)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
-INSERT INTO machine_volume (machine_uuid, volume_uuid) VALUES (?, ?)
+INSERT INTO machine_volume (machine_uuid, volume_uuid) VALUES ($1, $2)
 		`, machineUUID, volUUID)
 		if err != nil {
 			return err
@@ -2591,7 +2591,7 @@ func (s *machineSuite) createAttachedVolume(
 	txn := func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 		`, volUUID, "1", 0, 0)
 		if err != nil {
 			return err
@@ -2599,7 +2599,7 @@ VALUES (?, ?, ?, ?)
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO storage_volume_attachment (uuid, storage_volume_uuid, life_id,
                                        provision_scope_id, net_node_uuid)
-VALUES (?, ?, ?, ?, (SELECT net_node_uuid FROM machine WHERE uuid = ?))
+VALUES ($1, $2, $3, $4, (SELECT net_node_uuid FROM machine WHERE uuid = $5))
 		`, vaUUID, volUUID, 0, 0, machineUUID)
 		if err != nil {
 			return err
@@ -2619,7 +2619,7 @@ func (s *machineSuite) createAttachedFilesystem(
 	txn := func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 		`, fsUUID, "1", 0, 0)
 		if err != nil {
 			return err
@@ -2628,7 +2628,7 @@ VALUES (?, ?, ?, ?)
 INSERT INTO storage_filesystem_attachment (uuid, storage_filesystem_uuid,
                                           life_id, provision_scope_id,
                                           net_node_uuid)
-VALUES (?, ?, ?, ?, (SELECT net_node_uuid FROM machine WHERE uuid = ?))
+VALUES ($1, $2, $3, $4, (SELECT net_node_uuid FROM machine WHERE uuid = $5))
 		`, faUUID, fsUUID, 0, 0, machineUUID)
 		if err != nil {
 			return err

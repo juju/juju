@@ -359,7 +359,7 @@ func (s *stateSuite) ensureAnnotation(c *tc.C, id, uuid, key, value string) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, `
 INSERT INTO annotation_model (key, value)
-VALUES (?, ?)
+VALUES ($1, $2)
 				`, key, value)
 			return err
 		})
@@ -382,7 +382,7 @@ func (s *stateSuite) ensureMachine(c *tc.C, id, uuid string) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO machine (uuid, net_node_uuid, name, life_id)
-VALUES (?, 'node2', ?, '0')`, uuid, id)
+VALUES ($1, 'node2', $2, '0')`, uuid, id)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -393,21 +393,21 @@ func (s *stateSuite) ensureApplication(c *tc.C, name, uuid string) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO charm (uuid, source_id, reference_name, revision, architecture_id)
-VALUES (?, 0, ?, 1, 0)`, uuid, name)
+VALUES ($1, 0, $2, 1, 0)`, uuid, name)
 		if err != nil {
 			return err
 		}
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO charm_metadata (charm_uuid, name)
-VALUES (?, 'myapp')`, uuid)
+VALUES ($1, 'myapp')`, uuid)
 		if err != nil {
 			return err
 		}
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO application (uuid, charm_uuid, name, life_id, space_uuid)
-VALUES (?, ?, ?, '0', ?)`, uuid, uuid, name, network.AlphaSpaceId)
+VALUES ($1, $2, $3, '0', $4)`, uuid, uuid, name, network.AlphaSpaceId)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -422,7 +422,7 @@ func (s *stateSuite) ensureUnit(c *tc.C, unitName, uuid string) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO unit (uuid, name, application_uuid, charm_uuid, net_node_uuid, life_id)
-VALUES (?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6)
 `, uuid, unitName, "234", "345", "456", "0")
 		return err
 	})
@@ -442,14 +442,14 @@ func (s *stateSuite) ensureCharm(c *tc.C, url, storageName, uuid string) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO charm (uuid, source_id, reference_name, revision, architecture_id)
-VALUES (?, ?, ?, ?, 0)`, uuid, source, parts.Name, parts.Revision)
+VALUES ($1, $2, $3, $4, 0)`, uuid, source, parts.Name, parts.Revision)
 		if err != nil {
 			return err
 		}
 
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO charm_metadata (charm_uuid, name)
-VALUES (?, ?)
+VALUES ($1, $2)
 		`, uuid, parts.Name)
 		if err != nil {
 			return err
@@ -458,7 +458,7 @@ VALUES (?, ?)
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO charm_storage (charm_uuid, name, storage_kind_id, count_min,
                            shared, count_max)
-VALUES (?, ?, ?, ?, false, ?)
+VALUES ($1, $2, $3, $4, false, $5)
 		`, uuid, storageName, 0, 0, 1)
 		if err != nil {
 			return err
@@ -474,7 +474,7 @@ func (s *stateSuite) ensureStorage(c *tc.C, name, uuid, charmName string) {
 	poolUUID := tc.Must(c, domainstorage.NewStoragePoolUUID)
 
 	_, err := s.DB().Exec(`
-INSERT INTO storage_pool (uuid, name, type) VALUES (?, ?, ?)`,
+INSERT INTO storage_pool (uuid, name, type) VALUES ($1, $2, $3)`,
 		poolUUID, "loop", "loop",
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -483,7 +483,7 @@ INSERT INTO storage_pool (uuid, name, type) VALUES (?, ?, ?)`,
 INSERT INTO storage_instance (uuid, storage_id, storage_pool_uuid,
                               storage_kind_id, requested_size_mib, charm_name,
                               storage_name, life_id)
-VALUES (?, ?, ?, 1, ?, ?, ?, ?)
+VALUES ($1, $2, $3, 1, $4, $5, $6, $7)
 `,
 		uuid, name+"/0", poolUUID, 100, charmName, name, 0,
 	)
@@ -494,7 +494,7 @@ VALUES (?, ?, ?, 1, ?, ?, ?, ?)
 // key for entries in other tables (e.g. machine)
 func (s *stateSuite) ensureNetNode(c *tc.C, uuid string) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO net_node (uuid) VALUES (?)`, uuid)
+		_, err := tx.ExecContext(ctx, `INSERT INTO net_node (uuid) VALUES ($1)`, uuid)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
