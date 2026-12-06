@@ -52,6 +52,7 @@ func (s *migrationSuite) TestRawNumberedPlaceholderBinding(c *tc.C) {
 	c.Check(second, tc.Equals, "second")
 	c.Check(repeated, tc.Equals, "first")
 
+	// sqlplaceholdercheck:ignore demonstrates SQLite's first-appearance binding
 	err = s.DB().QueryRowContext(c.Context(),
 		"SELECT $2, $1, $2", "first", "second",
 	).Scan(&first, &second, &repeated)
