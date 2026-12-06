@@ -95,7 +95,7 @@ VALUES ('roundtrip-null', 'migration', 'target', '', '', '2026-01-01 00:00:00', 
 	} {
 		var isNull, value bool
 		err := s.DB().QueryRowContext(c.Context(),
-			`SELECT value IS NULL, COALESCE(value, FALSE) FROM flag WHERE name = ?`, test.name).Scan(&isNull, &value)
+			`SELECT value IS NULL, COALESCE(value, FALSE) FROM flag WHERE name = $1`, test.name).Scan(&isNull, &value)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(isNull, tc.Equals, test.isNull, tc.Commentf("%s", test.name))
 		c.Check(value, tc.Equals, test.value, tc.Commentf("%s", test.name))

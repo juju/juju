@@ -124,10 +124,10 @@ WHERE ms.machine_uuid = $1`, machineUUID.String()).Scan(
 	} {
 		c.Check(s.rowCount(c, table), tc.Equals, 0, tc.Commentf("table %s", table))
 	}
-	c.Check(s.rowCountWhere(c, "fqdn_address", "uuid = ?", "fqdn-uuid"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "hostname_address", "uuid = ?", "hostname-uuid"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "block_device", "uuid = ?", "unreferenced-block"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "block_device_link_device", "block_device_uuid = ?", "unreferenced-block"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "fqdn_address", "uuid = $1", "fqdn-uuid"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "hostname_address", "uuid = $1", "hostname-uuid"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "block_device", "uuid = $1", "unreferenced-block"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "block_device_link_device", "block_device_uuid = $1", "unreferenced-block"), tc.Equals, 0)
 
 	var name, preservedNetNode string
 	err = db.QueryRowContext(c.Context(),
@@ -139,8 +139,8 @@ WHERE ms.machine_uuid = $1`, machineUUID.String()).Scan(
 	for table, count := range preservedCounts {
 		c.Check(s.rowCount(c, table), tc.Equals, count, tc.Commentf("table %s", table))
 	}
-	c.Check(s.rowCountWhere(c, "unit", "net_node_uuid = ?", netNodeUUID), tc.Equals, 2)
-	c.Check(s.rowCountWhere(c, "unit", "uuid = ? AND name = ? AND life_id = ?",
+	c.Check(s.rowCountWhere(c, "unit", "net_node_uuid = $1", netNodeUUID), tc.Equals, 2)
+	c.Check(s.rowCountWhere(c, "unit", "uuid = $1 AND name = $2 AND life_id = $3",
 		"reprovision-unit", "reprovision/0", life.Dead), tc.Equals, 1)
 	var removalTypeID int
 	var removalEntityUUID string
@@ -173,9 +173,9 @@ WHERE unit_uuid = $1`, replacementUnitUUID).Scan(&uniterState, &storageState, &s
 	c.Check(uniterState, tc.Equals, "")
 	c.Check(storageState, tc.Equals, "")
 	c.Check(secretState, tc.Equals, "secrets")
-	c.Check(s.rowCountWhere(c, "unit_state_charm", "unit_uuid = ?", replacementUnitUUID), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "unit_state_relation", "unit_uuid = ?", replacementUnitUUID), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "unit_agent_presence", "unit_uuid = ?", "reprovision-unit"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "unit_state_charm", "unit_uuid = $1", replacementUnitUUID), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "unit_state_relation", "unit_uuid = $1", replacementUnitUUID), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "unit_agent_presence", "unit_uuid = $1", "reprovision-unit"), tc.Equals, 0)
 	var agentStatusID, workloadStatusID int
 	var workloadMessage string
 	err = db.QueryRowContext(c.Context(), `
@@ -222,11 +222,11 @@ VALUES ($1, $2, 0, $3, $4, $5)`, unitUUID, "reprovision/"+ordinal,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
-	c.Check(s.rowCountWhere(c, "unit", "uuid = ? AND name = ? AND life_id = ?",
+	c.Check(s.rowCountWhere(c, "unit", "uuid = $1 AND name = $2 AND life_id = $3",
 		"reprovision-unit", "reprovision/2", life.Dead), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "unit", "name = ? AND life_id = ?", "reprovision/9", life.Alive), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "unit", "name = $1 AND life_id = $2", "reprovision/9", life.Alive), tc.Equals, 1)
 	for _, ordinal := range []string{"1", "5", "6", "7"} {
-		c.Check(s.rowCountWhere(c, "unit", "name = ?", "reprovision/"+ordinal), tc.Equals, 1)
+		c.Check(s.rowCountWhere(c, "unit", "name = $1", "reprovision/"+ordinal), tc.Equals, 1)
 	}
 }
 
@@ -291,13 +291,13 @@ FROM   unit
 WHERE  name = $1 AND life_id = $2`, "reprovision/1", life.Alive).Scan(&replacementUnitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
-	c.Check(s.rowCountWhere(c, "annotation_unit", "uuid = ? AND \"key\" = ?",
+	c.Check(s.rowCountWhere(c, "annotation_unit", "uuid = $1 AND \"key\" = $2",
 		replacementUnitUUID, "operator-note"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "port_range", "unit_uuid = ?", replacementUnitUUID), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "unit_resource", "unit_uuid = ?", replacementUnitUUID), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "operation_unit_task", "unit_uuid = ?", replacementUnitUUID), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "secret_unit_owner", "unit_uuid = ?", replacementUnitUUID), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "secret_unit_consumer", "unit_uuid = ?", replacementUnitUUID), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "port_range", "unit_uuid = $1", replacementUnitUUID), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "unit_resource", "unit_uuid = $1", replacementUnitUUID), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "operation_unit_task", "unit_uuid = $1", replacementUnitUUID), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "secret_unit_owner", "unit_uuid = $1", replacementUnitUUID), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "secret_unit_consumer", "unit_uuid = $1", replacementUnitUUID), tc.Equals, 1)
 	for _, table := range []string{
 		"annotation_unit", "port_range", "unit_resource", "operation_unit_task",
 		"secret_unit_owner", "secret_unit_consumer",
@@ -306,13 +306,13 @@ WHERE  name = $1 AND life_id = $2`, "reprovision/1", life.Alive).Scan(&replaceme
 		if table == "annotation_unit" {
 			column = "uuid"
 		}
-		c.Check(s.rowCountWhere(c, table, column+" = ?", "reprovision-unit"), tc.Equals, 0,
+		c.Check(s.rowCountWhere(c, table, column+" = $1", "reprovision-unit"), tc.Equals, 0,
 			tc.Commentf("table %s", table))
 	}
-	c.Check(s.rowCountWhere(c, "secret_reservation", "unit_uuid = ?", "reprovision-unit"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "secret_permission", "subject_uuid = ? AND scope_uuid = ?",
+	c.Check(s.rowCountWhere(c, "secret_reservation", "unit_uuid = $1", "reprovision-unit"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "secret_permission", "subject_uuid = $1 AND scope_uuid = $2",
 		replacementUnitUUID, replacementUnitUUID), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "secret_permission", "subject_uuid = ? OR scope_uuid = ?",
+	c.Check(s.rowCountWhere(c, "secret_permission", "subject_uuid = $1 OR scope_uuid = $2",
 		"reprovision-unit", "reprovision-unit"), tc.Equals, 0)
 }
 
@@ -343,11 +343,11 @@ VALUES ($1, $2, $3)`, "reprovision-unit", 0, "old-host-key")
 	removalState := removalmodelstate.NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
 	err = removalState.DeleteUnit(c.Context(), "reprovision-unit", true)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(s.rowCountWhere(c, "unit", "uuid = ?", "reprovision-unit"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "relation_unit", "unit_uuid = ?", "reprovision-unit"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "storage_attachment", "unit_uuid = ?", "reprovision-unit"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "storage_unit_owner", "unit_uuid = ?", "reprovision-unit"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "unit_virtual_ssh_host_key", "unit_uuid = ?", "reprovision-unit"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "unit", "uuid = $1", "reprovision-unit"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "relation_unit", "unit_uuid = $1", "reprovision-unit"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "storage_attachment", "unit_uuid = $1", "reprovision-unit"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "storage_unit_owner", "unit_uuid = $1", "reprovision-unit"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "unit_virtual_ssh_host_key", "unit_uuid = $1", "reprovision-unit"), tc.Equals, 0)
 
 	// We should use foreign key checks to ensure that all the related data has
 	// been removed in the removal domain.
@@ -380,7 +380,7 @@ WHERE  namespace = $1`, "application_reprovision").Scan(&sequenceValue)
 	)
 	c.Assert(err, tc.ErrorMatches, `.*replacement unit name already exists.*`)
 
-	c.Check(s.rowCountWhere(c, "unit", "uuid = ? AND name = ?", "reprovision-unit", "reprovision/0"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "unit", "uuid = $1 AND name = $2", "reprovision-unit", "reprovision/0"), tc.Equals, 1)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceErrorsWhenUnitDisappearsBeforeRename(c *tc.C) {
@@ -401,8 +401,8 @@ END`)
 	)
 	c.Assert(err, tc.ErrorMatches, `.*expected 1 row affected, got 0`)
 
-	c.Check(s.rowCountWhere(c, "unit", "uuid = ? AND name = ?", "reprovision-unit", "reprovision/0"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = ?", "reprovision-relation-unit"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "unit", "uuid = $1 AND name = $2", "reprovision-unit", "reprovision/0"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = $1", "reprovision-relation-unit"), tc.Equals, 1)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceDepartsRelationScopes(c *tc.C) {
@@ -425,9 +425,9 @@ VALUES ($1, $2, $3, $4)`, "reprovision-relation", "reprovision/0", "obsolete-key
 	c.Assert(err, tc.ErrorIsNil)
 
 	for _, relationUnit := range []string{"reprovision-relation-unit", "second-relation-unit"} {
-		c.Check(s.rowCountWhere(c, "relation_unit", "uuid = ?", relationUnit), tc.Equals, 0)
-		c.Check(s.rowCountWhere(c, "relation_unit_setting", "relation_unit_uuid = ?", relationUnit), tc.Equals, 0)
-		c.Check(s.rowCountWhere(c, "relation_unit_settings_hash", "relation_unit_uuid = ?", relationUnit), tc.Equals, 0)
+		c.Check(s.rowCountWhere(c, "relation_unit", "uuid = $1", relationUnit), tc.Equals, 0)
+		c.Check(s.rowCountWhere(c, "relation_unit_setting", "relation_unit_uuid = $1", relationUnit), tc.Equals, 0)
+		c.Check(s.rowCountWhere(c, "relation_unit_settings_hash", "relation_unit_uuid = $1", relationUnit), tc.Equals, 0)
 	}
 	c.Check(s.relationUnitSettingsArchive(c, "reprovision-relation", "reprovision/0"), tc.DeepEquals, map[string]string{
 		"private-address": "10.0.0.2",
@@ -453,11 +453,11 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceLeavesOtherMachineRelatio
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
-	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = ?", "reprovision-relation-unit"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = ?", "other-relation-unit"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "relation_unit_setting", "relation_unit_uuid = ?", "other-relation-unit"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "relation_unit_settings_hash", "relation_unit_uuid = ?", "other-relation-unit"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "relation_unit_setting_archive", "relation_uuid = ?", "other-relation"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = $1", "reprovision-relation-unit"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = $1", "other-relation-unit"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "relation_unit_setting", "relation_unit_uuid = $1", "other-relation-unit"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "relation_unit_settings_hash", "relation_unit_uuid = $1", "other-relation-unit"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "relation_unit_setting_archive", "relation_uuid = $1", "other-relation"), tc.Equals, 0)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceRemovesStaleArchiveForSettingsLessScope(c *tc.C) {
@@ -474,8 +474,8 @@ VALUES ($1, $2, $3, $4)`, "settings-less-relation", "reprovision/0", "old-key", 
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
-	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = ?", "settings-less-relation-unit"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "relation_unit_setting_archive", "relation_uuid = ?", "settings-less-relation"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = $1", "settings-less-relation-unit"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "relation_unit_setting_archive", "relation_uuid = $1", "settings-less-relation"), tc.Equals, 0)
 }
 
 func (s *stateSuite) TestReplacementPreservesMachineIdentityAndReplacesUnits(c *tc.C) {
@@ -578,12 +578,12 @@ WHERE  u.name = $1 AND u.life_id = $2`, "reprovision/2", life.Alive).Scan(
 	c.Check(replacementSecondUnitUUID, tc.Not(tc.Equals), "second-unit")
 	c.Check(replacementPrincipalUUID, tc.Equals, replacementUnitUUID)
 
-	c.Check(s.rowCountWhere(c, "unit", "net_node_uuid = ?", netNodeUUID), tc.Equals, 4)
+	c.Check(s.rowCountWhere(c, "unit", "net_node_uuid = $1", netNodeUUID), tc.Equals, 4)
 	c.Check(s.rowCount(c, "machine_reprovision"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "machine", "name = ?", machineName.String()), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "instance_tag", "machine_uuid = ? AND tag = ?",
+	c.Check(s.rowCountWhere(c, "machine", "name = $1", machineName.String()), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "instance_tag", "machine_uuid = $1 AND tag = $2",
 		machineUUID.String(), "replacement-tag"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "instance_tag", "machine_uuid = ? AND tag = ?",
+	c.Check(s.rowCountWhere(c, "instance_tag", "machine_uuid = $1 AND tag = $2",
 		machineUUID.String(), "tag1"), tc.Equals, 0)
 }
 
@@ -657,7 +657,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsModelScopedStorage
 	)
 	c.Assert(err, tc.ErrorIs, machineerrors.ModelScopedStorageAttached)
 	s.checkInstanceID(c, machineUUID.String(), "123")
-	c.Check(s.rowCountWhere(c, "storage_volume", "uuid = ?", "storage-volume"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "storage_volume", "uuid = $1", "storage-volume"), tc.Equals, 1)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsAmbiguousStorage(c *tc.C) {
@@ -671,7 +671,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsAmbiguousStorage(c
 	)
 	c.Assert(err, tc.ErrorIs, machineerrors.StorageScopeAmbiguous)
 	s.checkInstanceID(c, machineUUID.String(), "123")
-	c.Check(s.rowCountWhere(c, "storage_volume", "uuid = ?", "storage-volume"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "storage_volume", "uuid = $1", "storage-volume"), tc.Equals, 1)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsModelScopedFilesystem(c *tc.C) {
@@ -685,7 +685,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsModelScopedFilesys
 	)
 	c.Assert(err, tc.ErrorIs, machineerrors.ModelScopedStorageAttached)
 	s.checkInstanceID(c, machineUUID.String(), "123")
-	c.Check(s.rowCountWhere(c, "storage_filesystem", "uuid = ?", "storage-filesystem"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "storage_filesystem", "uuid = $1", "storage-filesystem"), tc.Equals, 1)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsAmbiguousFilesystem(c *tc.C) {
@@ -699,7 +699,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsAmbiguousFilesyste
 	)
 	c.Assert(err, tc.ErrorIs, machineerrors.StorageScopeAmbiguous)
 	s.checkInstanceID(c, machineUUID.String(), "123")
-	c.Check(s.rowCountWhere(c, "storage_filesystem", "uuid = ?", "storage-filesystem"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "storage_filesystem", "uuid = $1", "storage-filesystem"), tc.Equals, 1)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsFilesystemWithoutAttachment(c *tc.C) {
@@ -715,7 +715,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsFilesystemWithoutA
 	)
 	c.Assert(err, tc.ErrorIs, machineerrors.StorageScopeAmbiguous)
 	s.checkInstanceID(c, machineUUID.String(), "123")
-	c.Check(s.rowCountWhere(c, "storage_filesystem", "uuid = ?", "storage-filesystem"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "storage_filesystem", "uuid = $1", "storage-filesystem"), tc.Equals, 1)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsStorageWithoutBacking(c *tc.C) {
@@ -729,7 +729,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsStorageWithoutBack
 	)
 	c.Assert(err, tc.ErrorIs, machineerrors.StorageScopeAmbiguous)
 	s.checkInstanceID(c, machineUUID.String(), "123")
-	c.Check(s.rowCountWhere(c, "storage_attachment", "uuid = ?", "storage-attachment"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "storage_attachment", "uuid = $1", "storage-attachment"), tc.Equals, 1)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsNonAliveVolume(c *tc.C) {
@@ -842,7 +842,7 @@ WHERE sv.uuid = $1`, "storage-volume").Scan(
 	c.Check(blockDeviceUUID.Valid, tc.IsFalse)
 	c.Check(readOnly.Valid, tc.IsFalse)
 	c.Check(volumeStatus, tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "block_device", "uuid = ?", "storage-block"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "block_device", "uuid = $1", "storage-block"), tc.Equals, 0)
 	var replacementUnitUUID, attachmentUnitUUID, ownerUnitUUID string
 	err = s.DB().QueryRowContext(c.Context(), `
 SELECT uuid
@@ -858,7 +858,7 @@ WHERE  sa.uuid = $1`, "storage-attachment").Scan(&attachmentUnitUUID, &ownerUnit
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(attachmentUnitUUID, tc.Equals, replacementUnitUUID)
 	c.Check(ownerUnitUUID, tc.Equals, replacementUnitUUID)
-	c.Check(s.rowCountWhere(c, "unit_storage_directive", "unit_uuid = ?", replacementUnitUUID), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "unit_storage_directive", "unit_uuid = $1", replacementUnitUUID), tc.Equals, 1)
 
 	provisionerState := provisionermodelstate.NewState(
 		s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c),
@@ -998,7 +998,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsVolumeWithoutAttac
 	)
 	c.Assert(err, tc.ErrorIs, machineerrors.StorageScopeAmbiguous)
 	s.checkInstanceID(c, machineUUID.String(), "123")
-	c.Check(s.rowCountWhere(c, "machine_volume", "machine_uuid = ?",
+	c.Check(s.rowCountWhere(c, "machine_volume", "machine_uuid = $1",
 		machineUUID.String()), tc.Equals, 1)
 }
 
@@ -1048,7 +1048,7 @@ VALUES ($1, $2, $3, 1, 0)`, "other-filesystem-attachment", "other-filesystem",
 		{table: "machine_filesystem", column: "filesystem_uuid", uuid: "other-filesystem"},
 	}
 	for _, check := range checks {
-		c.Check(s.rowCountWhere(c, check.table, check.column+" = ?", check.uuid),
+		c.Check(s.rowCountWhere(c, check.table, check.column+" = $1", check.uuid),
 			tc.Equals, 1, tc.Commentf("table %s", check.table))
 	}
 }
@@ -1088,10 +1088,10 @@ END`)
 		c.Check(s.rowCount(c, table), tc.Equals, 1, tc.Commentf("table %s", table))
 	}
 	c.Check(s.rowCount(c, "machine_reprovision"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = ?", "reprovision-relation-unit"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "relation_unit_setting", "relation_unit_uuid = ?", "reprovision-relation-unit"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "relation_unit_settings_hash", "relation_unit_uuid = ?", "reprovision-relation-unit"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "relation_unit_setting_archive", "relation_uuid = ?", "reprovision-relation"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = $1", "reprovision-relation-unit"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "relation_unit_setting", "relation_unit_uuid = $1", "reprovision-relation-unit"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "relation_unit_settings_hash", "relation_unit_uuid = $1", "reprovision-relation-unit"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "relation_unit_setting_archive", "relation_uuid = $1", "reprovision-relation"), tc.Equals, 0)
 }
 
 func (s *stateSuite) machineNetNodeUUID(c *tc.C, machineUUID string) string {

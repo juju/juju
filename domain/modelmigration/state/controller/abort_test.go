@@ -343,7 +343,7 @@ func (s *stateSuite) TestFinalizeAbortedImport(c *tc.C) {
 		}
 		var count int
 		err = db.QueryRowContext(c.Context(),
-			"SELECT COUNT(*) FROM "+table+" WHERE "+keyColumn+" = ?", key).Scan(&count)
+			"SELECT COUNT(*) FROM "+table+" WHERE "+keyColumn+" = $1", key).Scan(&count)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(count, tc.Equals, 0, tc.Commentf("table %q still has rows", table))
 	}

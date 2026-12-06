@@ -293,7 +293,7 @@ VALUES ($1, $2)`, relUUID.String(), "10.0.0.0/24")
 		"relation_network_egress",
 	} {
 		var count int
-		err = s.DB().QueryRow("SELECT COUNT(*) FROM "+table+" WHERE relation_uuid = ?", relUUID.String()).Scan(&count)
+		err = s.DB().QueryRow("SELECT COUNT(*) FROM "+table+" WHERE relation_uuid = $1", relUUID.String()).Scan(&count)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(count, tc.Equals, 0)
 	}

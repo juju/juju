@@ -729,7 +729,7 @@ func (s *importSuite) TestImportLegacyProxyTwoOfferConnectionsRelationNetworks(c
 		err := runner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			cidrs = nil
 			rows, err := tx.QueryContext(ctx,
-				`SELECT cidr FROM `+table+` WHERE relation_uuid = ?`, relationUUID)
+				`SELECT cidr FROM `+table+` WHERE relation_uuid = $1`, relationUUID)
 			if err != nil {
 				return err
 			}

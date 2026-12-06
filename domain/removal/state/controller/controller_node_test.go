@@ -153,7 +153,7 @@ VALUES ('shared', 'api.example.com:17070', 'public')`)
 		}
 		for id, expected := range expectedRows {
 			var count int
-			err := s.DB().QueryRowContext(c.Context(), "SELECT COUNT(*) FROM "+table+" WHERE uuid = ?", id).Scan(&count)
+			err := s.DB().QueryRowContext(c.Context(), "SELECT COUNT(*) FROM "+table+" WHERE uuid = $1", id).Scan(&count)
 			c.Assert(err, tc.ErrorIsNil)
 			c.Check(count, tc.Equals, expected)
 		}

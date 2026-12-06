@@ -1307,7 +1307,7 @@ VALUES ($1, '', $2, '', 1)
 		s.countRows(c,
 			"SELECT count(*) FROM secret_revision_obsolete ro "+
 				"JOIN secret_revision sr ON sr.uuid = ro.revision_uuid "+
-				"WHERE sr.secret_id = ? AND sr.revision = 2 AND ro.pending_delete = true",
+				"WHERE sr.secret_id = $1 AND sr.revision = 2 AND ro.pending_delete = true",
 			secretID),
 		tc.Equals, 0,
 	)
@@ -1446,7 +1446,7 @@ func (s *commitHookSuite) TestTrackSecretsIdempotent(c *tc.C) {
 		s.countRows(c,
 			"SELECT count(*) FROM secret_revision_obsolete ro "+
 				"JOIN secret_revision sr ON sr.uuid = ro.revision_uuid "+
-				"WHERE sr.secret_id = ? AND sr.revision = 2 AND ro.pending_delete = true",
+				"WHERE sr.secret_id = $1 AND sr.revision = 2 AND ro.pending_delete = true",
 			secretID),
 		tc.Equals, 0,
 	)

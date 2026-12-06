@@ -1315,7 +1315,7 @@ func (s *applicationSuite) TestDeleteCharmIfUnusedWithScriptlets(c *tc.C) {
 		{path: "status.star", content: "set status"},
 	} {
 		_, err := s.DB().Exec(`
-INSERT INTO charm_scriptlet (charm_uuid, path, content) VALUES (?, ?, ?)`,
+INSERT INTO charm_scriptlet (charm_uuid, path, content) VALUES ($1, $2, $3)`,
 			charmUUID, scriptlet.path, scriptlet.content)
 		c.Assert(err, tc.ErrorIsNil)
 	}
@@ -1329,7 +1329,7 @@ INSERT INTO charm_scriptlet (charm_uuid, path, content) VALUES (?, ?, ?)`,
 
 	// Assert: The charm and its scriptlets are deleted.
 	s.checkNoCharmsExist(c)
-	row := s.DB().QueryRow("SELECT COUNT(*) FROM charm_scriptlet WHERE charm_uuid = ?", charmUUID)
+	row := s.DB().QueryRow("SELECT COUNT(*) FROM charm_scriptlet WHERE charm_uuid = $1", charmUUID)
 	var count int
 	err = row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
