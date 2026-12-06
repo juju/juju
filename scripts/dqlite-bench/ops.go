@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/juju/collections/transform"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"gopkg.in/tomb.v2"
@@ -40,7 +39,11 @@ var (
 )
 
 func SliceToPlaceholder[T any](in []T) string {
-	return strings.Join(transform.Slice(in, func(item T) string { return "?" }), ",")
+	placeholders := make([]string, len(in))
+	for i := range in {
+		placeholders[i] = fmt.Sprintf("$%d", i+1)
+	}
+	return strings.Join(placeholders, ",")
 }
 
 func seedModelAgents(numAgents int) ModelOperation {
@@ -55,8 +58,9 @@ func seedModelAgents(numAgents int) ModelOperation {
 			if err != nil {
 				return err
 			}
+			next := len(agentUUIDS) + 1
 			agentUUIDS = append(agentUUIDS, uuid.String(), model.Name, "inactive")
-			insertStrings = append(insertStrings, "(?, ?, ?)")
+			insertStrings = append(insertStrings, fmt.Sprintf("($%d, $%d, $%d)", next, next+1, next+2))
 		}
 
 		_, err := tx.Exec("INSERT INTO agent VALUES "+strings.Join(insertStrings, ","),
@@ -125,8 +129,9 @@ LIMIT $2
 			if err := rows.Scan(&agentUUID); err != nil {
 				return err
 			}
+			next := len(agentUUIDS) + 1
 			agentUUIDS = append(agentUUIDS, agentUUID, "event")
-			insertStrings = append(insertStrings, "(?, ?)")
+			insertStrings = append(insertStrings, fmt.Sprintf("($%d, $%d)", next, next+1))
 		}
 
 		_, err = tx.Exec("INSERT INTO agent_events VALUES "+strings.Join(insertStrings, ","),
