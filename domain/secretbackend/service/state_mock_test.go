@@ -37,6 +37,7 @@ type MockStateMockRecorder struct {
 	getModelSecretBackendDetailsExpects                         []*gomock.Call2_2[context.Context, model.UUID, secretbackend.ModelSecretBackend, error]
 	getModelTypeExpects                                         []*gomock.Call2_2[context.Context, model.UUID, model.ModelType, error]
 	getSecretBackendExpects                                     []*gomock.Call2_2[context.Context, secretbackend.BackendIdentifier, *secretbackend.SecretBackend, error]
+	getSecretBackendNamesByUUIDExpects                          []*gomock.Call1_2[context.Context, map[string]string, error]
 	getSecretBackendRotateChangesExpects                        []*gomock.Call1V_2[context.Context, string, []watcher.SecretBackendRotateChange, error]
 	initialWatchStatementForSecretBackendRotationChangesExpects []*gomock.Call0_2[string, string]
 	listSecretBackendIDsExpects                                 []*gomock.Call1_2[context.Context, []string, error]
@@ -185,6 +186,24 @@ func (mr *MockStateMockRecorder) GetSecretBackend(arg0, arg1 any) *MockStateGetS
 
 // MockStateGetSecretBackendCall is the typed call wrapper for GetSecretBackend.
 type MockStateGetSecretBackendCall = gomock.Call2_2[context.Context, secretbackend.BackendIdentifier, *secretbackend.SecretBackend, error]
+
+// GetSecretBackendNamesByUUID mocks base method.
+func (m *MockState) GetSecretBackendNamesByUUID(ctx context.Context) (map[string]string, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch1_2(&m.recorder.getSecretBackendNamesByUUIDExpects, m.ctrl, m, "GetSecretBackendNamesByUUID", ctx)
+}
+
+// GetSecretBackendNamesByUUID indicates an expected call of GetSecretBackendNamesByUUID.
+func (mr *MockStateMockRecorder) GetSecretBackendNamesByUUID(ctx any) *MockStateGetSecretBackendNamesByUUIDCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall1_2[context.Context, map[string]string, error](mr.mock.ctrl.T, mr.mock, "GetSecretBackendNamesByUUID", gomock.EnsureMatcher(ctx))
+	mr.getSecretBackendNamesByUUIDExpects = append(mr.getSecretBackendNamesByUUIDExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateGetSecretBackendNamesByUUIDCall is the typed call wrapper for GetSecretBackendNamesByUUID.
+type MockStateGetSecretBackendNamesByUUIDCall = gomock.Call1_2[context.Context, map[string]string, error]
 
 // GetSecretBackendRotateChanges mocks base method.
 func (m *MockState) GetSecretBackendRotateChanges(ctx context.Context, backendIDs ...string) ([]watcher.SecretBackendRotateChange, error) {

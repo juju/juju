@@ -6,7 +6,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"slices"
 	"testing"
 	"time"
 
@@ -32,20 +31,19 @@ import (
 	relationerrors "github.com/juju/juju/domain/relation/errors"
 	domainsecret "github.com/juju/juju/domain/secret"
 	secreterrors "github.com/juju/juju/domain/secret/errors"
+	backenderrors "github.com/juju/juju/domain/secretbackend/errors"
 	"github.com/juju/juju/internal/errors"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	"github.com/juju/juju/internal/secrets/provider"
-	"github.com/juju/juju/internal/secrets/provider/juju"
 	coretesting "github.com/juju/juju/internal/testing"
 	"github.com/juju/juju/internal/uuid"
 )
 
 type serviceSuite struct {
-	clock                  *testclock.Clock
-	modelID                coremodel.UUID
-	secretsBackend         *MockSecretsBackend
-	secretsBackendProvider *MockSecretBackendProvider
-	ensurer                *MockEnsurer
+	clock          *testclock.Clock
+	modelID        coremodel.UUID
+	secretsBackend *MockSecretsBackend
+	ensurer        *MockEnsurer
 
 	state              *MockState
 	secretBackendState *MockSecretBackendState
@@ -70,14 +68,12 @@ func (s *serviceSuite) setupMocks(c *tc.C) *gomock.Controller {
 	ctrl := gomock.NewController(c)
 	s.state = NewMockState(ctrl)
 	s.secretBackendState = NewMockSecretBackendState(ctrl)
-	s.secretsBackendProvider = NewMockSecretBackendProvider(ctrl)
 	s.secretsBackend = NewMockSecretsBackend(ctrl)
 	s.ensurer = NewMockEnsurer(ctrl)
 
 	s.service = &SecretService{
 		secretState:        s.state,
 		secretBackendState: s.secretBackendState,
-		providerGetter:     func(string) (provider.SecretBackendProvider, error) { return s.secretsBackendProvider, nil },
 		leaderEnsurer:      s.ensurer,
 		uuidGenerator:      func() (uuid.UUID, error) { return s.fakeUUID, nil },
 		clock:              s.clock,
@@ -162,6 +158,57 @@ func (s *serviceSuite) TestCreateUserSecretExternalBackendFailedWithCleanup(c *t
 	s.assertCreateUserSecret(c, false, true, false)
 }
 
+func (s *serviceSuite) TestCreateUserSecretEmptyDataDoesNotGetBackend(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	err := s.service.CreateUserSecret(c.Context(), coresecrets.NewURI(), CreateUserSecretParams{
+		UpdateUserSecretParams: UpdateUserSecretParams{
+			Accessor: domainsecret.SecretAccessor{
+				Kind: domainsecret.ModelAccessor,
+				ID:   s.modelID.String(),
+			},
+			BackendGetter: failingUserSecretBackendGetter(c),
+		},
+		Version: 1,
+	})
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+}
+
+func (s *serviceSuite) TestCreateUserSecretBackendGetterError(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	err := s.service.CreateUserSecret(c.Context(), coresecrets.NewURI(), CreateUserSecretParams{
+		UpdateUserSecretParams: UpdateUserSecretParams{
+			Accessor: domainsecret.SecretAccessor{
+				Kind: domainsecret.ModelAccessor,
+				ID:   s.modelID.String(),
+			},
+			BackendGetter: func(context.Context) (provider.SecretsBackend, string, error) {
+				return nil, "", errors.New("boom")
+			},
+			Data: map[string]string{"foo": "bar"},
+		},
+		Version: 1,
+	})
+	c.Assert(err, tc.ErrorMatches, "boom")
+}
+
+func (s *serviceSuite) TestCreateUserSecretMissingBackendGetter(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	err := s.service.CreateUserSecret(c.Context(), coresecrets.NewURI(), CreateUserSecretParams{
+		UpdateUserSecretParams: UpdateUserSecretParams{
+			Accessor: domainsecret.SecretAccessor{
+				Kind: domainsecret.ModelAccessor,
+				ID:   s.modelID.String(),
+			},
+			Data: map[string]string{"foo": "bar"},
+		},
+		Version: 1,
+	})
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+}
+
 func (s *serviceSuite) TestCreateUserSecretFailedLabelExistsWithCleanup(c *tc.C) {
 	s.assertCreateUserSecret(c, false, true, true)
 }
@@ -190,77 +237,6 @@ func (s *serviceSuite) assertCreateUserSecret(c *tc.C, isInternal, finalStepFail
 			RevisionID: "rev-id",
 		}
 	}
-
-	s.secretBackendState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelID).Return(
-		"backend-id",
-		&provider.ModelBackendConfig{
-			ControllerUUID: coretesting.ControllerTag.Id(),
-			ModelUUID:      s.modelID.String(),
-			ModelName:      "some-model",
-			BackendConfig: provider.BackendConfig{
-				BackendType: "active-type",
-				Config:      map[string]any{"foo": "active-type"},
-			},
-		}, nil,
-	)
-
-	mBackendConfig := &provider.ModelBackendConfig{
-		ControllerUUID: coretesting.ControllerTag.Id(),
-		ModelUUID:      s.modelID.String(),
-		ModelName:      "some-model",
-		BackendConfig: provider.BackendConfig{
-			BackendType: "active-type",
-			Config:      map[string]any{"foo": "active-type"},
-		},
-	}
-	s.secretsBackendProvider.EXPECT().Initialise(mBackendConfig).Return(nil)
-	existingOwnedURI := coresecrets.NewURI()
-	s.state.EXPECT().ListGrantedSecretsForBackend(gomock.Any(), "backend-id", []domainsecret.AccessParams{
-		{
-			SubjectID:     s.modelID.String(),
-			SubjectTypeID: domainsecret.SubjectModel,
-		},
-	}, []domainsecret.Role{domainsecret.RoleManage}).Return(
-		[]*coresecrets.SecretRevisionRef{
-			{
-				URI:        existingOwnedURI,
-				RevisionID: "rev-id",
-			},
-		}, nil,
-	)
-	s.secretsBackendProvider.EXPECT().IssuesTokens().Return(false)
-	issuedTokenUUID := ""
-	// The owned list includes both the existing secret and the new one being
-	// created, sorted lexicographically (as returned by set.SortedValues()).
-	owned := []string{existingOwnedURI.ID, uri.ID}
-	slices.Sort(owned)
-	ownedRevisions := provider.SecretRevisions{}
-	ownedRevisions.Add(existingOwnedURI, "rev-id")
-	s.secretsBackendProvider.EXPECT().RestrictedConfig(
-		gomock.Any(),
-		mBackendConfig,
-		true, false,
-		issuedTokenUUID,
-		coresecrets.Accessor{
-			Kind: coresecrets.ModelAccessor,
-			ID:   s.modelID.String(),
-		},
-		owned, ownedRevisions, provider.SecretRevisions{},
-	).Return(
-		&mBackendConfig.BackendConfig, nil,
-	)
-	s.secretsBackendProvider.EXPECT().NewBackend(
-		&provider.ModelBackendConfig{
-			ControllerUUID: coretesting.ControllerTag.Id(),
-			ModelUUID:      s.modelID.String(),
-			ModelName:      "some-model",
-			BackendConfig:  mBackendConfig.BackendConfig,
-		},
-	).DoAndReturn(
-		func(cfg *provider.ModelBackendConfig) (provider.SecretsBackend, error) {
-			return s.secretsBackend, nil
-		},
-	)
 
 	s.state.EXPECT().GetModelUUID(gomock.Any()).Return(s.modelID, nil).AnyTimes()
 	rollbackCalled := false
@@ -300,11 +276,12 @@ func (s *serviceSuite) assertCreateUserSecret(c *tc.C, isInternal, finalStepFail
 				Kind: domainsecret.ModelAccessor,
 				ID:   s.modelID.String(),
 			},
-			Description: new("a secret"),
-			Label:       new("my secret"),
-			Data:        map[string]string{"foo": "bar"},
-			AutoPrune:   new(true),
-			Checksum:    "checksum-1234",
+			BackendGetter: userSecretBackendGetter(s.secretsBackend, "backend-id"),
+			Description:   new("a secret"),
+			Label:         new("my secret"),
+			Data:          map[string]string{"foo": "bar"},
+			AutoPrune:     new(true),
+			Checksum:      "checksum-1234",
 		},
 		Version: 1,
 	})
@@ -318,122 +295,6 @@ func (s *serviceSuite) assertCreateUserSecret(c *tc.C, isInternal, finalStepFail
 	} else {
 		c.Assert(err, tc.ErrorIsNil)
 	}
-}
-
-// TestCreateUserSecretNoExistingSecrets is a regression test for
-// https://github.com/juju/juju/issues/22485 - when creating the very first
-// secret for a model (no existing secrets), the K8s backend must still receive
-// the new secret's ID in the owned list so it can pre-create the placeholder
-// and grant the restricted service account "patch" permission on it.
-func (s *serviceSuite) TestCreateUserSecretNoExistingSecrets(c *tc.C) {
-	defer s.setupMocks(c).Finish()
-
-	uri := coresecrets.NewURI()
-
-	params := domainsecret.UpsertSecretParams{
-		Description:  new("a secret"),
-		Label:        new("my secret"),
-		AutoPrune:    new(true),
-		Checksum:     "checksum-1234",
-		RevisionUUID: new(s.fakeUUID.String()),
-		CreateTime:   s.clock.Now(),
-		UpdateTime:   s.clock.Now(),
-		ValueRef: &coresecrets.ValueRef{
-			BackendID:  "backend-id",
-			RevisionID: "rev-id",
-		},
-	}
-
-	s.secretBackendState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelID).Return(
-		"backend-id",
-		&provider.ModelBackendConfig{
-			ControllerUUID: coretesting.ControllerTag.Id(),
-			ModelUUID:      s.modelID.String(),
-			ModelName:      "some-model",
-			BackendConfig: provider.BackendConfig{
-				BackendType: "active-type",
-				Config:      map[string]any{"foo": "active-type"},
-			},
-		}, nil,
-	)
-
-	mBackendConfig := &provider.ModelBackendConfig{
-		ControllerUUID: coretesting.ControllerTag.Id(),
-		ModelUUID:      s.modelID.String(),
-		ModelName:      "some-model",
-		BackendConfig: provider.BackendConfig{
-			BackendType: "active-type",
-			Config:      map[string]any{"foo": "active-type"},
-		},
-	}
-	s.secretsBackendProvider.EXPECT().Initialise(mBackendConfig).Return(nil)
-
-	// No existing secrets - ListGrantedSecretsForBackend returns empty.
-	s.state.EXPECT().ListGrantedSecretsForBackend(gomock.Any(), "backend-id", []domainsecret.AccessParams{
-		{
-			SubjectID:     s.modelID.String(),
-			SubjectTypeID: domainsecret.SubjectModel,
-		},
-	}, []domainsecret.Role{domainsecret.RoleManage}).Return(
-		[]*coresecrets.SecretRevisionRef{}, nil,
-	)
-	s.secretsBackendProvider.EXPECT().IssuesTokens().Return(false)
-
-	// The key assertion: even with no existing secrets, the new secret's ID
-	// must appear in the owned list passed to RestrictedConfig.
-	issuedTokenUUID := ""
-	owned := []string{uri.ID}
-	ownedRevisions := provider.SecretRevisions{}
-	s.secretsBackendProvider.EXPECT().RestrictedConfig(
-		gomock.Any(),
-		mBackendConfig,
-		true, false,
-		issuedTokenUUID,
-		coresecrets.Accessor{
-			Kind: coresecrets.ModelAccessor,
-			ID:   s.modelID.String(),
-		},
-		owned, ownedRevisions, provider.SecretRevisions{},
-	).Return(
-		&mBackendConfig.BackendConfig, nil,
-	)
-	s.secretsBackendProvider.EXPECT().NewBackend(
-		&provider.ModelBackendConfig{
-			ControllerUUID: coretesting.ControllerTag.Id(),
-			ModelUUID:      s.modelID.String(),
-			ModelName:      "some-model",
-			BackendConfig:  mBackendConfig.BackendConfig,
-		},
-	).DoAndReturn(
-		func(cfg *provider.ModelBackendConfig) (provider.SecretsBackend, error) {
-			return s.secretsBackend, nil
-		},
-	)
-
-	s.state.EXPECT().GetModelUUID(gomock.Any()).Return(s.modelID, nil).AnyTimes()
-	s.secretBackendState.EXPECT().AddSecretBackendReference(gomock.Any(), params.ValueRef, s.modelID, s.fakeUUID.String(), uri.ID).Return(
-		func() error { return nil }, nil,
-	)
-	s.secretsBackend.EXPECT().SaveContent(gomock.Any(), uri, 1, coresecrets.NewSecretValue(map[string]string{"foo": "bar"})).
-		Return("rev-id", nil)
-	s.state.EXPECT().CreateUserSecret(c.Context(), 1, uri, gomock.AssignableToTypeOf(params)).
-		Return(nil)
-
-	err := s.service.CreateUserSecret(c.Context(), uri, CreateUserSecretParams{
-		UpdateUserSecretParams: UpdateUserSecretParams{
-			Accessor: domainsecret.SecretAccessor{
-				Kind: domainsecret.ModelAccessor,
-				ID:   s.modelID.String(),
-			},
-			Description: new("a secret"),
-			Label:       new("my secret"),
-			Data:        map[string]string{"foo": "bar"},
-			AutoPrune:   new(true),
-			Checksum:    "checksum-1234",
-		},
-		Version: 1,
-	})
-	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *serviceSuite) TestUpdateUserSecretInternal(c *tc.C) {
@@ -452,78 +313,93 @@ func (s *serviceSuite) TestUpdateUserSecretFailedLabelExistsWithCleanup(c *tc.C)
 	s.assertUpdateUserSecret(c, false, true, true)
 }
 
-func (s *serviceSuite) assertUpdateUserSecret(c *tc.C, isInternal, finalStepFailed, labelExists bool) {
+func (s *serviceSuite) TestUpdateUserSecretWithoutDataDoesNotGetBackend(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
-	s.secretBackendState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelID).Return(
-		"backend-id",
-		&provider.ModelBackendConfig{
-			ControllerUUID: coretesting.ControllerTag.Id(),
-			ModelUUID:      s.modelID.String(),
-			ModelName:      "some-model",
-			BackendConfig: provider.BackendConfig{
-				BackendType: "active-type",
-				Config:      map[string]any{"foo": "active-type"},
-			},
-		}, nil,
-	)
+	uri := coresecrets.NewURI()
+	s.state.EXPECT().GetSecretAccess(gomock.Any(), uri, domainsecret.AccessParams{
+		SubjectTypeID: domainsecret.SubjectModel,
+		SubjectID:     s.modelID.String(),
+	}).Return("manage", nil)
+	s.state.EXPECT().UpdateSecret(gomock.Any(), uri, domainsecret.UpsertSecretParams{
+		Description: new("a secret"),
+		UpdateTime:  s.clock.Now(),
+	}).Return(nil)
 
-	mBackendConfig := &provider.ModelBackendConfig{
-		ControllerUUID: coretesting.ControllerTag.Id(),
-		ModelUUID:      s.modelID.String(),
-		ModelName:      "some-model",
-		BackendConfig: provider.BackendConfig{
-			BackendType: "active-type",
-			Config:      map[string]any{"foo": "active-type"},
-		},
-	}
-	s.secretsBackendProvider.EXPECT().Initialise(mBackendConfig).Return(nil)
-	existingOwnedURI := coresecrets.NewURI()
-	s.state.EXPECT().ListGrantedSecretsForBackend(gomock.Any(), "backend-id", []domainsecret.AccessParams{
-		{
-			SubjectID:     s.modelID.String(),
-			SubjectTypeID: domainsecret.SubjectModel,
-		},
-	}, []domainsecret.Role{domainsecret.RoleManage}).Return(
-		[]*coresecrets.SecretRevisionRef{
-			{
-				URI:        existingOwnedURI,
-				RevisionID: "rev-id",
-			},
-		}, nil,
-	)
-	s.secretsBackendProvider.EXPECT().IssuesTokens().Return(false)
-	issuedTokenUUID := ""
-	owned := []string{existingOwnedURI.ID}
-	ownedRevisions := provider.SecretRevisions{}
-	ownedRevisions.Add(existingOwnedURI, "rev-id")
-	s.secretsBackendProvider.EXPECT().RestrictedConfig(
-		gomock.Any(),
-		mBackendConfig,
-		true, false,
-		issuedTokenUUID,
-		coresecrets.Accessor{
-			Kind: coresecrets.ModelAccessor,
+	err := s.service.UpdateUserSecret(c.Context(), uri, UpdateUserSecretParams{
+		Accessor: domainsecret.SecretAccessor{
+			Kind: domainsecret.ModelAccessor,
 			ID:   s.modelID.String(),
 		},
-		owned,
-		ownedRevisions,
-		provider.SecretRevisions{},
-	).Return(
-		&mBackendConfig.BackendConfig, nil,
-	)
-	s.secretsBackendProvider.EXPECT().NewBackend(
-		&provider.ModelBackendConfig{
-			ControllerUUID: coretesting.ControllerTag.Id(),
-			ModelUUID:      s.modelID.String(),
-			ModelName:      "some-model",
-			BackendConfig:  mBackendConfig.BackendConfig,
+		BackendGetter: failingUserSecretBackendGetter(c),
+		Description:   new("a secret"),
+	})
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *serviceSuite) TestUpdateUserSecretPermissionDeniedDoesNotGetBackend(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	uri := coresecrets.NewURI()
+	s.state.EXPECT().GetSecretAccess(gomock.Any(), uri, domainsecret.AccessParams{
+		SubjectTypeID: domainsecret.SubjectModel,
+		SubjectID:     s.modelID.String(),
+	}).Return("", nil)
+
+	err := s.service.UpdateUserSecret(c.Context(), uri, UpdateUserSecretParams{
+		Accessor: domainsecret.SecretAccessor{
+			Kind: domainsecret.ModelAccessor,
+			ID:   s.modelID.String(),
 		},
-	).DoAndReturn(
-		func(cfg *provider.ModelBackendConfig) (provider.SecretsBackend, error) {
-			return s.secretsBackend, nil
+		BackendGetter: failingUserSecretBackendGetter(c),
+		Data:          map[string]string{"foo": "bar"},
+	})
+	c.Assert(err, tc.ErrorIs, secreterrors.PermissionDenied)
+}
+
+func (s *serviceSuite) TestUpdateUserSecretBackendGetterError(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	uri := coresecrets.NewURI()
+	s.state.EXPECT().GetSecretAccess(gomock.Any(), uri, domainsecret.AccessParams{
+		SubjectTypeID: domainsecret.SubjectModel,
+		SubjectID:     s.modelID.String(),
+	}).Return("manage", nil)
+
+	err := s.service.UpdateUserSecret(c.Context(), uri, UpdateUserSecretParams{
+		Accessor: domainsecret.SecretAccessor{
+			Kind: domainsecret.ModelAccessor,
+			ID:   s.modelID.String(),
 		},
-	)
+		BackendGetter: func(context.Context) (provider.SecretsBackend, string, error) {
+			return nil, "", errors.New("boom")
+		},
+		Data: map[string]string{"foo": "bar"},
+	})
+	c.Assert(err, tc.ErrorMatches, "boom")
+}
+
+func (s *serviceSuite) TestUpdateUserSecretMissingBackendGetter(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	uri := coresecrets.NewURI()
+	s.state.EXPECT().GetSecretAccess(gomock.Any(), uri, domainsecret.AccessParams{
+		SubjectTypeID: domainsecret.SubjectModel,
+		SubjectID:     s.modelID.String(),
+	}).Return("manage", nil)
+
+	err := s.service.UpdateUserSecret(c.Context(), uri, UpdateUserSecretParams{
+		Accessor: domainsecret.SecretAccessor{
+			Kind: domainsecret.ModelAccessor,
+			ID:   s.modelID.String(),
+		},
+		Data: map[string]string{"foo": "bar"},
+	})
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+}
+
+func (s *serviceSuite) assertUpdateUserSecret(c *tc.C, isInternal, finalStepFailed, labelExists bool) {
+	defer s.setupMocks(c).Finish()
 
 	uri := coresecrets.NewURI()
 	if isInternal {
@@ -582,11 +458,12 @@ func (s *serviceSuite) assertUpdateUserSecret(c *tc.C, isInternal, finalStepFail
 			Kind: domainsecret.ModelAccessor,
 			ID:   s.modelID.String(),
 		},
-		Description: new("a secret"),
-		Label:       new("my secret"),
-		Data:        map[string]string{"foo": "bar"},
-		Checksum:    "checksum-1234",
-		AutoPrune:   new(true),
+		BackendGetter: userSecretBackendGetter(s.secretsBackend, "backend-id"),
+		Description:   new("a secret"),
+		Label:         new("my secret"),
+		Data:          map[string]string{"foo": "bar"},
+		Checksum:      "checksum-1234",
+		AutoPrune:     new(true),
 	})
 	if finalStepFailed || labelExists {
 		c.Assert(rollbackCalled, tc.IsTrue)
@@ -696,6 +573,207 @@ func (s *serviceSuite) TestGetUserSecretURIByLabel(c *tc.C) {
 	c.Assert(got, tc.DeepEquals, uri)
 }
 
+func (s *serviceSuite) TestGetSecretContentFromBackend(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	uri := coresecrets.NewURI()
+	s.state.EXPECT().GetSecretValue(gomock.Any(), uri, 666).Return(
+		nil, &coresecrets.ValueRef{BackendID: "backend-id", RevisionID: "rev-id"}, nil,
+	)
+	s.secretsBackend.EXPECT().GetContent(gomock.Any(), "rev-id").
+		Return(coresecrets.NewSecretValue(map[string]string{"foo": "bar"}), nil)
+
+	got, err := s.service.GetSecretContentFromBackend(
+		c.Context(), uri, 666, backendsGetter("backend-id",
+			map[string]provider.SecretsBackend{"backend-id": s.secretsBackend},
+		),
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, coresecrets.NewSecretValue(map[string]string{"foo": "bar"}))
+}
+
+func (s *serviceSuite) TestGetSecretContentFromBackendInternal(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	uri := coresecrets.NewURI()
+	s.state.EXPECT().GetSecretValue(gomock.Any(), uri, 666).Return(
+		coresecrets.SecretData{"foo": "YmFy"}, nil, nil,
+	)
+
+	// Content held in the internal backend needs no backend clients.
+	getBackends := func(context.Context, bool) (string, map[string]provider.SecretsBackend, error) {
+		c.Fatalf("unexpected call to backends getter")
+		return "", nil, nil
+	}
+	got, err := s.service.GetSecretContentFromBackend(c.Context(), uri, 666, getBackends)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, coresecrets.NewSecretValue(map[string]string{"foo": "YmFy"}))
+}
+
+func (s *serviceSuite) TestGetSecretContentFromBackendDrainsToActiveBackend(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	uri := coresecrets.NewURI()
+	oldBackend := NewMockSecretsBackend(ctrl)
+
+	// The first read points at the old backend, which reports not found,
+	// so the revision is re-read and resolves on the active backend.
+	gomock.InOrder(
+		s.state.EXPECT().GetSecretValue(gomock.Any(), uri, 666).Return(
+			nil, &coresecrets.ValueRef{BackendID: "old-backend", RevisionID: "rev-id"}, nil,
+		),
+		s.state.EXPECT().GetSecretValue(gomock.Any(), uri, 666).Return(
+			nil, &coresecrets.ValueRef{BackendID: "backend-id", RevisionID: "rev-id"}, nil,
+		),
+	)
+	oldBackend.EXPECT().GetContent(gomock.Any(), "rev-id").
+		Return(nil, secreterrors.SecretRevisionNotFound)
+	s.secretsBackend.EXPECT().GetContent(gomock.Any(), "rev-id").
+		Return(coresecrets.NewSecretValue(map[string]string{"foo": "bar"}), nil)
+
+	got, err := s.service.GetSecretContentFromBackend(
+		c.Context(), uri, 666, backendsGetter("backend-id",
+			map[string]provider.SecretsBackend{
+				"backend-id":  s.secretsBackend,
+				"old-backend": oldBackend,
+			},
+		),
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, coresecrets.NewSecretValue(map[string]string{"foo": "bar"}))
+}
+
+func (s *serviceSuite) TestGetSecretContentFromBackendActiveBackendChanged(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	uri := coresecrets.NewURI()
+	newBackend := NewMockSecretsBackend(ctrl)
+
+	// The content is missing from the active backend because the active
+	// backend changed and the secret was drained, so the backends are
+	// fetched again before the revision is re-read.
+	gomock.InOrder(
+		s.state.EXPECT().GetSecretValue(gomock.Any(), uri, 666).Return(
+			nil, &coresecrets.ValueRef{BackendID: "backend-id", RevisionID: "rev-id"}, nil,
+		),
+		s.state.EXPECT().GetSecretValue(gomock.Any(), uri, 666).Return(
+			nil, &coresecrets.ValueRef{BackendID: "new-backend", RevisionID: "rev-id"}, nil,
+		),
+	)
+	s.secretsBackend.EXPECT().GetContent(gomock.Any(), "rev-id").
+		Return(nil, secreterrors.SecretRevisionNotFound)
+	newBackend.EXPECT().GetContent(gomock.Any(), "rev-id").
+		Return(coresecrets.NewSecretValue(map[string]string{"foo": "bar"}), nil)
+
+	results := []map[string]provider.SecretsBackend{
+		{"backend-id": s.secretsBackend},
+		{"backend-id": s.secretsBackend, "new-backend": newBackend},
+	}
+	active := []string{"backend-id", "new-backend"}
+	calls := 0
+	getBackends := func(_ context.Context, refresh bool) (string, map[string]provider.SecretsBackend, error) {
+		c.Assert(calls < len(results), tc.IsTrue)
+		// Only the call after content is missing asks for a refresh.
+		c.Check(refresh, tc.Equals, calls > 0)
+		id, backends := active[calls], results[calls]
+		calls++
+		return id, backends, nil
+	}
+
+	got, err := s.service.GetSecretContentFromBackend(c.Context(), uri, 666, getBackends)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, coresecrets.NewSecretValue(map[string]string{"foo": "bar"}))
+	c.Check(calls, tc.Equals, 2)
+}
+
+func (s *serviceSuite) TestGetSecretContentFromBackendNotFoundOnUnchangedActiveBackend(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	uri := coresecrets.NewURI()
+	s.state.EXPECT().GetSecretValue(gomock.Any(), uri, 666).Return(
+		nil, &coresecrets.ValueRef{BackendID: "backend-id", RevisionID: "rev-id"}, nil,
+	)
+	s.secretsBackend.EXPECT().GetContent(gomock.Any(), "rev-id").
+		Return(nil, secreterrors.SecretNotFound)
+
+	_, err := s.service.GetSecretContentFromBackend(
+		c.Context(), uri, 666, backendsGetter("backend-id",
+			map[string]provider.SecretsBackend{"backend-id": s.secretsBackend},
+		),
+	)
+	c.Assert(err, tc.ErrorIs, secreterrors.SecretRevisionNotFound)
+}
+
+func (s *serviceSuite) TestGetSecretContentFromBackendUnknownBackend(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	uri := coresecrets.NewURI()
+	s.state.EXPECT().GetSecretValue(gomock.Any(), uri, 666).Return(
+		nil, &coresecrets.ValueRef{BackendID: "other", RevisionID: "rev-id"}, nil,
+	)
+
+	_, err := s.service.GetSecretContentFromBackend(
+		c.Context(), uri, 666, backendsGetter("backend-id",
+			map[string]provider.SecretsBackend{"backend-id": s.secretsBackend},
+		),
+	)
+	c.Assert(err, tc.ErrorIs, backenderrors.NotFound)
+}
+
+func (s *serviceSuite) TestGetSecretContentFromBackendGetterError(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	uri := coresecrets.NewURI()
+	s.state.EXPECT().GetSecretValue(gomock.Any(), uri, 666).Return(
+		nil, &coresecrets.ValueRef{BackendID: "backend-id", RevisionID: "rev-id"}, nil,
+	)
+	getBackends := func(context.Context, bool) (string, map[string]provider.SecretsBackend, error) {
+		return "", nil, errors.New("boom")
+	}
+	_, err := s.service.GetSecretContentFromBackend(c.Context(), uri, 666, getBackends)
+	c.Assert(err, tc.ErrorMatches, "getting model secret backends: boom")
+}
+
+func (s *serviceSuite) TestGetSecretContentFromBackendNilGetter(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	_, err := s.service.GetSecretContentFromBackend(
+		c.Context(), coresecrets.NewURI(), 666, nil,
+	)
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+}
+
+// userSecretBackendGetter returns a UserSecretBackendGetter that always
+// returns the given backend and backend ID.
+func userSecretBackendGetter(
+	backend provider.SecretsBackend, backendID string,
+) UserSecretBackendGetter {
+	return func(context.Context) (provider.SecretsBackend, string, error) {
+		return backend, backendID, nil
+	}
+}
+
+// failingUserSecretBackendGetter returns a UserSecretBackendGetter that fails
+// the test if it is called.
+func failingUserSecretBackendGetter(c *tc.C) UserSecretBackendGetter {
+	return func(context.Context) (provider.SecretsBackend, string, error) {
+		c.Fatalf("unexpected call to user secret backend getter")
+		return nil, "", nil
+	}
+}
+
+// backendsGetter returns a ModelBackendsGetter that always returns the given
+// active backend ID and backends.
+func backendsGetter(
+	activeBackendID string, backends map[string]provider.SecretsBackend,
+) ModelBackendsGetter {
+	return func(context.Context, bool) (string, map[string]provider.SecretsBackend, error) {
+		return activeBackendID, backends, nil
+	}
+}
+
 func (s *serviceSuite) TestListCharmSecretsToDrain(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
@@ -760,7 +838,6 @@ func (s *serviceSuite) TestListCharmSecrets(c *tc.C) {
 
 	s.state.EXPECT().ListCharmSecrets(gomock.Any(), domainsecret.ApplicationOwners{"mysql"}, domainsecret.UnitOwners{"mysql/0"}).
 		Return(md, revs, nil)
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(map[string]string{}, nil)
 
 	gotSecrets, gotRevisions, err := s.service.ListCharmSecrets(c.Context(), owners...)
 	c.Assert(err, tc.ErrorIsNil)
@@ -785,7 +862,6 @@ func (s *serviceSuite) TestListSecretsByURI(c *tc.C) {
 	md := &coresecrets.SecretMetadata{URI: uri}
 	revs := []*coresecrets.SecretRevisionMetadata{{Revision: 7}}
 
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(map[string]string{}, nil)
 	s.state.EXPECT().GetSecretByURI(gomock.Any(), *uri, (*int)(nil)).Return(md, revs, nil)
 
 	gotMDs, gotRevs, err := s.service.ListSecrets(c.Context(), uri, nil, nil)
@@ -801,93 +877,12 @@ func (s *serviceSuite) TestListSecretsByURIError(c *tc.C) {
 
 	uri := coresecrets.NewURI()
 
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(map[string]string{}, nil)
 	s.state.EXPECT().GetSecretByURI(gomock.Any(), *uri, (*int)(nil)).Return(nil, nil, errors.New("boom"))
 
 	md, revs, err := s.service.ListSecrets(c.Context(), uri, nil, nil)
 	c.Assert(md, tc.IsNil)
 	c.Assert(revs, tc.IsNil)
 	c.Assert(err, tc.ErrorMatches, fmt.Sprintf("getting secret by URI %q: boom", uri.ID))
-}
-
-func (s *serviceSuite) TestListSecretsByURIWithBackendName(c *tc.C) {
-	defer s.setupMocks(c).Finish()
-
-	uri := coresecrets.NewURI()
-	md := &coresecrets.SecretMetadata{URI: uri}
-
-	backendUUID1 := uuid.MustNewUUID().String()
-	backendUUID2 := uuid.MustNewUUID().String()
-	revs := []*coresecrets.SecretRevisionMetadata{
-		{
-			Revision: 1,
-			ValueRef: &coresecrets.ValueRef{BackendID: backendUUID1},
-		}, {
-			Revision: 2,
-			ValueRef: &coresecrets.ValueRef{BackendID: backendUUID2},
-		},
-	}
-
-	secretBackendsWithUUIDs := map[string]string{
-		backendUUID1: uuid.MustNewUUID().String(),
-		backendUUID2: uuid.MustNewUUID().String(),
-	}
-
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(secretBackendsWithUUIDs, nil)
-	s.state.EXPECT().GetSecretByURI(gomock.Any(), *uri, (*int)(nil)).Return(md, revs, nil)
-
-	expectedMDs := []*coresecrets.SecretMetadata{md}
-	expectedRes := [][]*coresecrets.SecretRevisionMetadata{revs}
-	gotMDs, gotRevs, err := s.service.ListSecrets(c.Context(), uri, nil, nil)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(gotMDs, tc.DeepEquals, expectedMDs)
-	c.Assert(gotRevs, tc.DeepEquals, expectedRes)
-
-	c.Assert(gotRevs, tc.HasLen, 1)
-	backend := gotRevs[0]
-	c.Assert(backend, tc.HasLen, 2)
-
-	backendID1 := backend[0].ValueRef.BackendID
-	c.Assert(*backend[0].BackendName, tc.DeepEquals, secretBackendsWithUUIDs[backendID1])
-
-	backendID2 := backend[1].ValueRef.BackendID
-	c.Assert(*backend[1].BackendName, tc.DeepEquals, secretBackendsWithUUIDs[backendID2])
-}
-
-func (s *serviceSuite) TestListSecretsByURIWithoutBackendName(c *tc.C) {
-	defer s.setupMocks(c).Finish()
-
-	uri := coresecrets.NewURI()
-	md := &coresecrets.SecretMetadata{URI: uri}
-	revs := []*coresecrets.SecretRevisionMetadata{
-		nil,
-		{
-			Revision: 1,
-		},
-		{
-			Revision: 2,
-			ValueRef: &coresecrets.ValueRef{BackendID: "missing-backend"},
-		},
-	}
-
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(map[string]string{
-		uuid.MustNewUUID().String(): "kubernetes",
-		uuid.MustNewUUID().String(): "internal",
-	}, nil)
-	s.state.EXPECT().GetSecretByURI(gomock.Any(), *uri, (*int)(nil)).Return(md, revs, nil)
-
-	_, gotRevs, err := s.service.ListSecrets(c.Context(), uri, nil, nil)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(gotRevs, tc.HasLen, 1)
-	c.Assert(gotRevs[0], tc.HasLen, 3)
-
-	c.Assert(gotRevs[0][0], tc.IsNil)
-	// If revision is not nil but valueRef is nil, backend name should be internal.
-	defaultBackendName := juju.BackendName
-	c.Assert(gotRevs[0][1].BackendName, tc.DeepEquals, &defaultBackendName)
-	// If valueRef is not nil but backendID does not map to any backend, backend name should be unknown.
-	unknownBackendName := juju.UnknownBackendName
-	c.Assert(gotRevs[0][2].BackendName, tc.DeepEquals, &unknownBackendName)
 }
 
 func (s *serviceSuite) TestListSecretsByURIWithRevision(c *tc.C) {
@@ -903,9 +898,6 @@ func (s *serviceSuite) TestListSecretsByURIWithRevision(c *tc.C) {
 		ValueRef: &coresecrets.ValueRef{BackendID: backendUUID},
 	}}
 
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(map[string]string{
-		backendUUID: "vault-one",
-	}, nil)
 	s.state.EXPECT().GetSecretByURI(gomock.Any(), *uri, &rev).Return(md, revs, nil)
 
 	gotMDs, gotRevs, err := s.service.ListSecrets(c.Context(), uri, &rev, nil)
@@ -913,8 +905,7 @@ func (s *serviceSuite) TestListSecretsByURIWithRevision(c *tc.C) {
 	c.Assert(gotMDs, tc.HasLen, 1)
 	c.Assert(gotMDs[0], tc.DeepEquals, md)
 	c.Assert(gotRevs, tc.HasLen, 1)
-	c.Assert(gotRevs[0], tc.HasLen, 1)
-	c.Assert(*gotRevs[0][0].BackendName, tc.Equals, "vault-one")
+	c.Check(gotRevs[0], tc.DeepEquals, revs)
 }
 
 func (s *serviceSuite) TestListSecretsByURIWithRevisionError(c *tc.C) {
@@ -923,7 +914,6 @@ func (s *serviceSuite) TestListSecretsByURIWithRevisionError(c *tc.C) {
 	uri := coresecrets.NewURI()
 	rev := 3
 
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(map[string]string{}, nil)
 	s.state.EXPECT().GetSecretByURI(gomock.Any(), *uri, &rev).Return(nil, nil, errors.New("boom"))
 
 	md, revs, err := s.service.ListSecrets(c.Context(), uri, &rev, nil)
@@ -951,60 +941,12 @@ func (s *serviceSuite) TestListSecretsByLabels(c *tc.C) {
 		}},
 	}
 
-	secretBackendsWithUUIDs := map[string]string{
-		backendUUID1: uuid.MustNewUUID().String(),
-		backendUUID2: uuid.MustNewUUID().String(),
-	}
-
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(secretBackendsWithUUIDs, nil)
 	s.state.EXPECT().ListSecretsByLabels(gomock.Any(), labels, (*int)(nil)).Return(md, revs, nil)
 
 	gotMDs, gotRevs, err := s.service.ListSecrets(c.Context(), nil, nil, labels)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(gotMDs, tc.DeepEquals, md)
 	c.Assert(gotRevs, tc.DeepEquals, revs)
-
-	for _, backend := range gotRevs {
-		c.Assert(backend, tc.HasLen, 1)
-
-		backendID := backend[0].ValueRef.BackendID
-		c.Assert(*backend[0].BackendName, tc.Equals, secretBackendsWithUUIDs[backendID])
-	}
-}
-
-func (s *serviceSuite) TestListSecretsByLabelsWithoutBackendName(c *tc.C) {
-	defer s.setupMocks(c).Finish()
-
-	labels := domainsecret.Labels{"tier"}
-	md := []*coresecrets.SecretMetadata{{Label: "one"}, {Label: "two"}, {Label: "three"}}
-	revs := [][]*coresecrets.SecretRevisionMetadata{
-		nil,
-		{{
-			Revision: 1,
-		}},
-		{{
-			Revision: 2,
-			ValueRef: &coresecrets.ValueRef{BackendID: "missing-backend"},
-		}},
-	}
-
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(map[string]string{
-		uuid.MustNewUUID().String(): "kubernetes",
-		uuid.MustNewUUID().String(): "internal",
-	}, nil)
-	s.state.EXPECT().ListSecretsByLabels(gomock.Any(), labels, (*int)(nil)).Return(md, revs, nil)
-
-	_, gotRevs, err := s.service.ListSecrets(c.Context(), nil, nil, labels)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(gotRevs, tc.HasLen, 3)
-
-	c.Assert(gotRevs[0], tc.IsNil)
-	// If revision is not nil but valueRef is nil, backend name should be internal.
-	defaultBackendName := juju.BackendName
-	c.Assert(gotRevs[1][0].BackendName, tc.DeepEquals, &defaultBackendName)
-	// If valueRef is not nil but backendID does not map to any backend, backend name should be unknown.
-	unknownBackendName := juju.UnknownBackendName
-	c.Assert(gotRevs[2][0].BackendName, tc.DeepEquals, &unknownBackendName)
 }
 
 func (s *serviceSuite) TestListSecretsByLabelsError(c *tc.C) {
@@ -1013,17 +955,12 @@ func (s *serviceSuite) TestListSecretsByLabelsError(c *tc.C) {
 	labels := domainsecret.Labels{"tier"}
 
 	// Error getting secrets by labels from state.
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(map[string]string{}, nil)
 	s.state.EXPECT().ListSecretsByLabels(gomock.Any(), labels, (*int)(nil)).Return(nil, nil, errors.New("ListSecretsByLabels err"))
 	md, revs, err := s.service.ListSecrets(c.Context(), nil, nil, labels)
 	c.Assert(md, tc.IsNil)
 	c.Assert(revs, tc.IsNil)
 	c.Assert(err, tc.ErrorMatches, "getting secrets by labels: ListSecretsByLabels err")
 
-	// Error getting backend names with UUIDs from state.
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(nil, errors.New("GetSecretBackendNamesByUUID err"))
-	_, _, err = s.service.ListSecrets(c.Context(), nil, nil, labels)
-	c.Assert(err, tc.ErrorMatches, "getting secret backend names with UUIDs: GetSecretBackendNamesByUUID err")
 }
 
 func (s *serviceSuite) TestListSecretsByLabelsWithRevision(c *tc.C) {
@@ -1041,19 +978,12 @@ func (s *serviceSuite) TestListSecretsByLabelsWithRevision(c *tc.C) {
 		},
 	}}
 
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(map[string]string{
-		backendUUID: "vault-one",
-	}, nil)
 	s.state.EXPECT().ListSecretsByLabels(gomock.Any(), labels, &rev).Return(md, revs, nil)
 
 	gotMDs, gotRevs, err := s.service.ListSecrets(c.Context(), nil, &rev, labels)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(gotMDs, tc.DeepEquals, md)
 	c.Assert(gotRevs, tc.DeepEquals, revs)
-	c.Assert(gotRevs, tc.HasLen, 1)
-	c.Assert(gotRevs[0], tc.HasLen, 1)
-	c.Assert(gotRevs[0][0].BackendName, tc.NotNil)
-	c.Assert(*gotRevs[0][0].BackendName, tc.Equals, "vault-one")
 }
 
 func (s *serviceSuite) TestListSecretsByLabelsWithRevisionError(c *tc.C) {
@@ -1062,7 +992,6 @@ func (s *serviceSuite) TestListSecretsByLabelsWithRevisionError(c *tc.C) {
 	labels := domainsecret.Labels{"owner"}
 	rev := 3
 
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(map[string]string{}, nil)
 	s.state.EXPECT().ListSecretsByLabels(gomock.Any(), labels, &rev).Return(nil, nil, errors.New("boom"))
 
 	md, revs, err := s.service.ListSecrets(c.Context(), nil, &rev, labels)
@@ -1075,7 +1004,6 @@ func (s *serviceSuite) TestListSecretsErrOnRevisionOnly(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	rev := 2
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(map[string]string{}, nil)
 	_, _, err := s.service.ListSecrets(c.Context(), nil, &rev, nil)
 	c.Assert(err, tc.ErrorMatches, "cannot specify revision without URI or labels")
 }
@@ -1092,9 +1020,6 @@ func (s *serviceSuite) TestListSecretsAll(c *tc.C) {
 		},
 	}}
 
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(map[string]string{
-		backendUUID: "vault-all",
-	}, nil)
 	s.state.EXPECT().ListAllSecrets(gomock.Any()).Return(md, revs, nil)
 
 	gotMDs, gotRevs, err := s.service.ListSecrets(c.Context(), nil, nil, nil)
@@ -1106,7 +1031,6 @@ func (s *serviceSuite) TestListSecretsAll(c *tc.C) {
 func (s *serviceSuite) TestListSecretsAllError(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(map[string]string{}, nil)
 	s.state.EXPECT().ListAllSecrets(gomock.Any()).Return(nil, nil, errors.New("boom"))
 
 	md, revs, err := s.service.ListSecrets(c.Context(), nil, nil, nil)
@@ -1127,7 +1051,6 @@ func (s *serviceSuite) TestListCharmJustApplication(c *tc.C) {
 
 	s.state.EXPECT().ListCharmSecrets(gomock.Any(), domainsecret.ApplicationOwners{"mysql"}, domainsecret.NilUnitOwners).
 		Return(md, revs, nil)
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(map[string]string{}, nil)
 
 	gotSecrets, gotRevisions, err := s.service.ListCharmSecrets(c.Context(), owners...)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1147,7 +1070,6 @@ func (s *serviceSuite) TestListCharmJustUnit(c *tc.C) {
 
 	s.state.EXPECT().ListCharmSecrets(gomock.Any(), domainsecret.NilApplicationOwners, domainsecret.UnitOwners{"mysql/0"}).
 		Return(md, revs, nil)
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(map[string]string{}, nil)
 
 	gotSecrets, gotRevisions, err := s.service.ListCharmSecrets(c.Context(), owners...)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1933,7 +1855,6 @@ func (s *serviceSuite) TestGetSecretConsumedRevisionSecretNotFound(c *tc.C) {
 
 	s.state.EXPECT().ListCharmSecrets(gomock.Any(), domainsecret.ApplicationOwners{"mariadb"}, domainsecret.UnitOwners{"mariadb/0"}).
 		Return(md, revs, nil)
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(map[string]string{}, nil)
 
 	rev, err := s.service.GetConsumedRevision(c.Context(), uri, "mariadb/0", true, false, nil)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1964,7 +1885,6 @@ func (s *serviceSuite) TestProcessCharmSecretConsumerLabelSecretUpdateLabel(c *t
 		Label:      new("foo"),
 		UpdateTime: s.clock.Now(),
 	}).Return(nil)
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(nil, nil)
 
 	gotURI, gotLabel, err := s.service.ProcessCharmSecretConsumerLabel(c.Context(), "mariadb/0", uri, "foo")
 	c.Assert(err, tc.ErrorIsNil)
@@ -1986,7 +1906,6 @@ func (s *serviceSuite) TestProcessCharmSecretConsumerLabelForUnitOwnedSecretLook
 	s.state.EXPECT().ListCharmSecrets(gomock.Any(), domainsecret.ApplicationOwners{"mariadb"}, domainsecret.UnitOwners{"mariadb/0"}).
 		Return(md, revs, nil)
 	s.state.EXPECT().GetModelUUID(gomock.Any()).Return(coremodel.UUID(coretesting.ModelTag.Id()), nil)
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(nil, nil)
 
 	gotURI, gotLabel, err := s.service.ProcessCharmSecretConsumerLabel(c.Context(), "mariadb/0", nil, "foo")
 	c.Assert(err, tc.ErrorIsNil)
@@ -2009,7 +1928,6 @@ func (s *serviceSuite) TestProcessCharmSecretConsumerLabelLookupURI(c *tc.C) {
 		Return(md, revs, nil)
 	s.state.EXPECT().GetModelUUID(gomock.Any()).Return(coremodel.UUID(coretesting.ModelTag.Id()), nil)
 	s.state.EXPECT().GetURIByConsumerLabel(gomock.Any(), "foo", unittesting.GenNewName(c, "mariadb/0")).Return(uri, nil)
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(nil, nil)
 
 	gotURI, gotLabel, err := s.service.ProcessCharmSecretConsumerLabel(c.Context(), "mariadb/0", nil, "foo")
 	c.Assert(err, tc.ErrorIsNil)
@@ -2032,7 +1950,6 @@ func (s *serviceSuite) TestProcessCharmSecretConsumerLabelUpdateLabel(c *tc.C) {
 	s.state.EXPECT().ListCharmSecrets(gomock.Any(), domainsecret.ApplicationOwners{"mariadb"}, domainsecret.UnitOwners{"mariadb/0"}).
 		Return(md, revs, nil)
 	s.state.EXPECT().GetModelUUID(gomock.Any()).Return(coremodel.UUID(coretesting.ModelTag.Id()), nil)
-	s.secretBackendState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).Return(nil, nil)
 
 	gotURI, gotLabel, err := s.service.ProcessCharmSecretConsumerLabel(c.Context(), "mariadb/0", uri, "foo")
 	c.Assert(err, tc.ErrorIsNil)
