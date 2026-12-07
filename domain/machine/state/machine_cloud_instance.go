@@ -325,26 +325,22 @@ WHERE  availability_zone.name = $availabilityZoneName.name
 // RebindMachineCloudInstance atomically rebinds a live machine's cloud
 // instance to a replacement physical instance without changing its logical
 // identity. DisplayName always takes the replacement value (empty becomes
-// NULL). Hardware characteristics follow pointer presence so zero limits
-// persist as 0 while nil fields leave the existing observation untouched,
-// except instance tags: when hardwareCharacteristics is non-nil, stale tags
-// are always replaced (a nil or empty Tags slice clears them). Stale runtime
-// identity, host keys, reprovision markers and network observations on the
-// machine's net node are cleared in the same transaction; shared network
-// definitions (subnets, spaces, shared FQDNs and hostnames) are retained.
+// NULL). Hardware observations belong to the replacement. Missing values
+// become NULL and explicit zero limits are retained. The same transaction
+// clears stale runtime identity, host keys, reprovision markers and network
+// observations while preserving shared subnets, spaces and DNS names.
 //
 // The following errors may be returned:
 // - [machineerrors.MachineNotFound] if the machine does not exist.
 // - [machineerrors.MachineNotAlive] if the machine is not alive.
 // - [machineerrors.NotProvisioned] if the machine has no cloud instance row.
-// - [networkerrors.AvailabilityZoneNotFound] if a specified availability zone
-// does not exist.
 func (st *State) RebindMachineCloudInstance(
 	ctx context.Context,
 	mName machine.Name,
 	instanceID instance.Id,
 	displayName, nonce string,
 	hardwareCharacteristics *instance.HardwareCharacteristics,
+	newZoneUUID string,
 ) error {
 	db, err := st.DB(ctx)
 	if err != nil {
@@ -385,14 +381,14 @@ WHERE  m.name = $machineTarget.name
 UPDATE machine_cloud_instance AS mci
 SET    instance_id = $rebindInstanceData.instance_id,
        display_name = $rebindInstanceData.display_name,
-       arch = COALESCE($rebindInstanceData.arch, mci.arch),
-       mem = COALESCE($rebindInstanceData.mem, mci.mem),
-       root_disk = COALESCE($rebindInstanceData.root_disk, mci.root_disk),
-       root_disk_source = COALESCE($rebindInstanceData.root_disk_source, mci.root_disk_source),
-       cpu_cores = COALESCE($rebindInstanceData.cpu_cores, mci.cpu_cores),
-       cpu_power = COALESCE($rebindInstanceData.cpu_power, mci.cpu_power),
-       virt_type = COALESCE($rebindInstanceData.virt_type, mci.virt_type),
-       availability_zone_uuid = COALESCE($rebindInstanceData.availability_zone_uuid, mci.availability_zone_uuid)
+       arch = $rebindInstanceData.arch,
+       mem = $rebindInstanceData.mem,
+       root_disk = $rebindInstanceData.root_disk,
+       root_disk_source = $rebindInstanceData.root_disk_source,
+       cpu_cores = $rebindInstanceData.cpu_cores,
+       cpu_power = $rebindInstanceData.cpu_power,
+       virt_type = $rebindInstanceData.virt_type,
+       availability_zone_uuid = $rebindInstanceData.availability_zone_uuid
 WHERE  mci.machine_uuid = $rebindInstanceData.machine_uuid
 `, rebindInstanceData{})
 	if err != nil {
@@ -418,6 +414,13 @@ WHERE  m.uuid = $rebindMachineIdentity.machine_uuid
 SELECT az.uuid AS &availabilityZoneName.uuid
 FROM   availability_zone AS az
 WHERE  az.name = $availabilityZoneName.name
+`, availabilityZoneName{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	insertAZStmt, err := st.Prepare(`
+INSERT INTO availability_zone (*) VALUES ($availabilityZoneName.*)
 `, availabilityZoneName{})
 	if err != nil {
 		return errors.Capture(err)
@@ -524,24 +527,17 @@ WHERE  nnha.net_node_uuid = $netNode.net_node_uuid
 			updateData.CPUPower = hardwareCharacteristics.CpuPower
 			updateData.VirtType = hardwareCharacteristics.VirtType
 			if hardwareCharacteristics.AvailabilityZone != nil && *hardwareCharacteristics.AvailabilityZone != "" {
-				var az availabilityZoneName
-				err := tx.Query(ctx, retrieveAZUUIDStmt, availabilityZoneName{
-					Name: *hardwareCharacteristics.AvailabilityZone,
-				}).Get(&az)
-				if errors.Is(err, sql.ErrNoRows) {
-					return errors.Errorf(
-						"%w %q for machine %q",
-						networkerrors.AvailabilityZoneNotFound,
-						*hardwareCharacteristics.AvailabilityZone,
-						mName,
-					)
+				az := availabilityZoneName{Name: *hardwareCharacteristics.AvailabilityZone}
+				err := tx.Query(ctx, retrieveAZUUIDStmt, az).Get(&az)
+				if errors.Is(err, sqlair.ErrNoRows) {
+					// The provider observed this zone on the replacement. Its
+					// subnet associations are discovered independently.
+					az.UUID = newZoneUUID
+					if err := tx.Query(ctx, insertAZStmt, az).Run(); err != nil {
+						return errors.Errorf("recording replacement availability zone: %w", err)
+					}
 				} else if err != nil {
-					return errors.Errorf(
-						"retrieving availability zone %q for machine %q: %w",
-						*hardwareCharacteristics.AvailabilityZone,
-						mName,
-						err,
-					)
+					return errors.Errorf("retrieving replacement availability zone: %w", err)
 				}
 				updateData.AvailabilityZoneUUID = &az.UUID
 			}
@@ -560,14 +556,12 @@ WHERE  nnha.net_node_uuid = $netNode.net_node_uuid
 		}
 
 		machineID := entityUUID{UUID: target.UUID}
-		if hardwareCharacteristics != nil {
-			if err := tx.Query(ctx, deleteInstanceTagsStmt, machineID).Run(); err != nil {
-				return errors.Errorf("deleting stale instance tags for machine %q: %w", mName, err)
-			}
-			if instanceTags := tagsFromHardwareCharacteristics(target.UUID, hardwareCharacteristics); len(instanceTags) > 0 {
-				if err := tx.Query(ctx, insertInstanceTagStmt, instanceTags).Run(); err != nil {
-					return errors.Errorf("inserting instance tags for machine %q: %w", mName, err)
-				}
+		if err := tx.Query(ctx, deleteInstanceTagsStmt, machineID).Run(); err != nil {
+			return errors.Errorf("deleting stale instance tags for machine %q: %w", mName, err)
+		}
+		if instanceTags := tagsFromHardwareCharacteristics(target.UUID, hardwareCharacteristics); len(instanceTags) > 0 {
+			if err := tx.Query(ctx, insertInstanceTagStmt, instanceTags).Run(); err != nil {
+				return errors.Errorf("inserting instance tags for machine %q: %w", mName, err)
 			}
 		}
 

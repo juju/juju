@@ -13,7 +13,6 @@ import (
 	"github.com/juju/juju/core/machine"
 	"github.com/juju/juju/domain/life"
 	machineerrors "github.com/juju/juju/domain/machine/errors"
-	networkerrors "github.com/juju/juju/domain/network/errors"
 )
 
 func (s *stateSuite) TestGetHardwareCharacteristicsMachineNotFound(c *tc.C) {
@@ -425,8 +424,8 @@ VALUES ('ip-1', ?, 'dev-parent', '10.0.0.2/24', 0, 1, 1, 2)`, netNodeUUID)
 	s.runQuery(c, `INSERT INTO hostname_address (uuid, hostname, scope_id) VALUES ('host-only', 'old-host', 1), ('host-shared', 'shared-host', 1)`)
 	s.runQuery(c, `INSERT INTO net_node_hostname_address (net_node_uuid, address_uuid) VALUES (?, 'host-only'), (?, 'host-shared'), ('other-node', 'host-shared')`, netNodeUUID, netNodeUUID)
 
-	// Rebind with explicit zero CPUCores & Mem (LXD unlimited) and nil RootDisk/VirtType
-	// (preserved from archive), empty displayName (NULL), and replacement tags/AZ.
+	// Explicit zero limits survive. Unknown replacement values clear the
+	// corresponding source observations.
 	err = s.state.RebindMachineCloudInstance(
 		c.Context(),
 		machineName,
@@ -442,6 +441,7 @@ VALUES ('ip-1', ?, 'dev-parent', '10.0.0.2/24', 0, 1, 1, 2)`, netNodeUUID)
 			AvailabilityZone: new("az-2"),
 			Tags:             new([]string{"new-tag"}),
 		},
+		"unused-zone-uuid",
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -471,12 +471,10 @@ VALUES ('ip-1', ?, 'dev-parent', '10.0.0.2/24', 0, 1, 1, 2)`, netNodeUUID)
 	c.Check(*inst.CPUCores, tc.Equals, uint64(0))
 	c.Assert(inst.CPUPower, tc.NotNil)
 	c.Check(*inst.CPUPower, tc.Equals, uint64(200))
-	c.Assert(inst.RootDisk, tc.NotNil)
-	c.Check(*inst.RootDisk, tc.Equals, uint64(256))
+	c.Check(inst.RootDisk, tc.IsNil)
 	c.Assert(inst.RootDiskSource, tc.NotNil)
 	c.Check(*inst.RootDiskSource, tc.Equals, "pool-2")
-	c.Assert(inst.VirtType, tc.NotNil)
-	c.Check(*inst.VirtType, tc.Equals, "virtual-machine")
+	c.Check(inst.VirtType, tc.IsNil)
 	c.Assert(inst.AvailabilityZoneUUID, tc.NotNil)
 	c.Check(*inst.AvailabilityZoneUUID, tc.Equals, "deadbeef-0bad-400d-8000-4b1d0d06f00e")
 
@@ -522,7 +520,7 @@ VALUES ('ip-1', ?, 'dev-parent', '10.0.0.2/24', 0, 1, 1, 2)`, netNodeUUID)
 	// Rebinding with empty nonce preserves existing nonce and non-empty
 	// display name updates display_name.
 	err = s.state.RebindMachineCloudInstance(
-		c.Context(), machineName, instance.Id("replacement-id-2"), "new-display", "", nil,
+		c.Context(), machineName, instance.Id("replacement-id-2"), "new-display", "", nil, "",
 	)
 	c.Assert(err, tc.ErrorIsNil)
 	err = db.QueryRowContext(c.Context(), "SELECT nonce FROM machine WHERE uuid = ?", machineUUID).Scan(&nonce)
@@ -532,6 +530,9 @@ VALUES ('ip-1', ?, 'dev-parent', '10.0.0.2/24', 0, 1, 1, 2)`, netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(gotID, tc.Equals, "replacement-id-2")
 	c.Check(gotDisplay, tc.Equals, "new-display")
+	hw, err := s.state.GetHardwareCharacteristics(c.Context(), machineUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(hw, tc.DeepEquals, instance.HardwareCharacteristics{})
 }
 
 func (s *stateSuite) TestRebindMachineCloudInstanceClearsStaleTags(c *tc.C) {
@@ -541,9 +542,9 @@ func (s *stateSuite) TestRebindMachineCloudInstanceClearsStaleTags(c *tc.C) {
 		wantTags *[]string
 	}{
 		{
-			name:     "nil hardware keeps archived tags",
+			name:     "nil hardware clears stale tags",
 			hc:       nil,
-			wantTags: new([]string{"tag1", "tag2"}),
+			wantTags: nil,
 		},
 		{
 			name:     "non-nil hardware with nil tags clears stale tags",
@@ -572,7 +573,7 @@ func (s *stateSuite) TestRebindMachineCloudInstanceClearsStaleTags(c *tc.C) {
 		c.Assert(err, tc.ErrorIsNil)
 
 		err = s.state.RebindMachineCloudInstance(
-			c.Context(), machineName, instance.Id("replacement-"+machineName.String()), "", "", tcCase.hc,
+			c.Context(), machineName, instance.Id("replacement-"+machineName.String()), "", "", tcCase.hc, "",
 		)
 		c.Assert(err, tc.ErrorIsNil)
 
@@ -582,25 +583,27 @@ func (s *stateSuite) TestRebindMachineCloudInstanceClearsStaleTags(c *tc.C) {
 	}
 }
 
+func (s *stateSuite) TestRebindMachineCloudInstanceNewZone(c *tc.C) {
+	machineUUID, machineName := s.ensureInstance(c)
+	err := s.state.RebindMachineCloudInstance(
+		c.Context(), machineName, "replacement", "", "replacement-nonce",
+		&instance.HardwareCharacteristics{AvailabilityZone: new("new-member")}, "new-zone-uuid",
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	zone, err := s.state.AvailabilityZone(c.Context(), machineUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(zone, tc.Equals, "new-member")
+}
+
 func (s *stateSuite) TestRebindMachineCloudInstanceErrors(c *tc.C) {
-	err := s.state.RebindMachineCloudInstance(c.Context(), "99", "inst", "", "", nil)
+	err := s.state.RebindMachineCloudInstance(c.Context(), "99", "inst", "", "", nil, "")
 	c.Assert(err, tc.ErrorIs, machineerrors.MachineNotFound)
 
 	machineUUID, machineName := s.ensureInstance(c)
-	// Unknown availability zone rolls back cleanly.
-	err = s.state.RebindMachineCloudInstance(
-		c.Context(), machineName, "new-inst", "new-name", "new-nonce",
-		&instance.HardwareCharacteristics{AvailabilityZone: new("missing-az")},
-	)
-	c.Assert(err, tc.ErrorIs, networkerrors.AvailabilityZoneNotFound)
-	gotID, err := s.state.GetInstanceID(c.Context(), machineUUID.String())
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(gotID, tc.Equals, "123")
-
 	// Non-alive machine is rejected.
 	for _, stateLife := range []life.Life{life.Dying, life.Dead} {
 		s.runQuery(c, "UPDATE machine SET life_id = ? WHERE uuid = ?", stateLife, machineUUID)
-		err = s.state.RebindMachineCloudInstance(c.Context(), machineName, "new-inst", "", "", nil)
+		err = s.state.RebindMachineCloudInstance(c.Context(), machineName, "new-inst", "", "", nil, "")
 		c.Assert(err, tc.ErrorIs, machineerrors.MachineNotAlive)
 	}
 
@@ -608,6 +611,13 @@ func (s *stateSuite) TestRebindMachineCloudInstanceErrors(c *tc.C) {
 	unprovisionedUUID, unprovisionedName := s.addMachine(c)
 	s.runQuery(c, "DELETE FROM machine_cloud_instance_status WHERE machine_uuid = ?", unprovisionedUUID)
 	s.runQuery(c, "DELETE FROM machine_cloud_instance WHERE machine_uuid = ?", unprovisionedUUID)
-	err = s.state.RebindMachineCloudInstance(c.Context(), unprovisionedName, "new-inst", "", "", nil)
+	err = s.state.RebindMachineCloudInstance(
+		c.Context(), unprovisionedName, "new-inst", "", "",
+		&instance.HardwareCharacteristics{AvailabilityZone: new("uncommitted-zone")}, "new-uuid",
+	)
 	c.Assert(err, tc.ErrorIs, machineerrors.NotProvisioned)
+	var count int
+	err = s.DB().QueryRowContext(c.Context(), "SELECT COUNT(*) FROM availability_zone WHERE name = 'uncommitted-zone'").Scan(&count)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(count, tc.Equals, 0)
 }

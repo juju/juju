@@ -9,6 +9,7 @@ import (
 	"github.com/canonical/sqlair"
 
 	"github.com/juju/juju/core/network"
+	"github.com/juju/juju/domain/application"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
 	applicationinternal "github.com/juju/juju/domain/application/internal"
 	"github.com/juju/juju/domain/ipaddress"
@@ -164,15 +165,6 @@ WHERE  u.name = $controllerUnit.name
 		return errors.Capture(err)
 	}
 
-	updatePodStmt, err := st.Prepare(`
-UPDATE k8s_pod AS kp
-SET    provider_id = $k8sPod.provider_id
-WHERE  kp.unit_uuid = $k8sPod.unit_uuid
-`, k8sPod{})
-	if err != nil {
-		return errors.Capture(err)
-	}
-
 	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
 		target := controllerUnit{Name: unitName}
 		if err := tx.Query(ctx, getUnitStmt, target).Get(&target); errors.Is(err, sqlair.ErrNoRows) {
@@ -206,10 +198,9 @@ WHERE  kp.unit_uuid = $k8sPod.unit_uuid
 		}
 
 		if podProviderID != "" {
-			if err := tx.Query(ctx, updatePodStmt, k8sPod{
-				UnitUUID:   target.UUID,
+			if err := st.upsertUnitK8sPod(ctx, tx, unitName, target.UUID, target.NetNodeUUID, &application.K8sPod{
 				ProviderID: podProviderID,
-			}).Run(); err != nil {
+			}); err != nil {
 				return errors.Errorf("updating Kubernetes pod provider ID for unit %q: %w", unitName, err)
 			}
 		}

@@ -80,13 +80,12 @@ func (s *recordingRecoveryService) checkReadersClosed() {
 type recordingReconciler struct {
 	order []string
 
-	machineModel coremodel.UUID
-	machineName  coremachine.Name
-	instanceID   instance.Id
-	displayName  string
-	nonce        string
-	hw           *instance.HardwareCharacteristics
-	machineErr   error
+	machineName coremachine.Name
+	instanceID  instance.Id
+	displayName string
+	nonce       string
+	hw          *instance.HardwareCharacteristics
+	machineErr  error
 
 	unitName      coreunit.Name
 	podProviderID string
@@ -99,19 +98,6 @@ type recordingReconciler struct {
 	updatedCred   cloud.Credential
 	updateCredErr error
 	credUpdated   bool
-}
-
-func (r *recordingReconciler) Credentials() recovery.CredentialReconciler {
-	return r
-}
-
-func (r *recordingReconciler) WithModel(
-	_ context.Context,
-	modelUUID coremodel.UUID,
-	fn func(recovery.MachineReconciler, recovery.ApplicationReconciler) error,
-) error {
-	r.machineModel = modelUUID
-	return fn(r, r)
 }
 
 func (r *recordingReconciler) RebindMachineCloudInstance(
@@ -240,7 +226,6 @@ func (s *stageSuite) TestReconcileMachine(c *tc.C) {
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(rec.order, tc.DeepEquals, []string{"machine", "cred-status", "cred-update"})
-	c.Check(rec.machineModel, tc.Equals, coremodel.UUID(testControllerModelUUID))
 	c.Check(rec.machineName, tc.Equals, coremachine.Name("7"))
 	c.Check(rec.instanceID, tc.Equals, instance.Id("replacement-instance"))
 	c.Check(rec.displayName, tc.Equals, "replacement")

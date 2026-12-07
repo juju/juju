@@ -8,14 +8,18 @@ import (
 
 	"github.com/juju/clock"
 
+	coreapplication "github.com/juju/juju/core/application"
 	"github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/instance"
 	"github.com/juju/juju/core/logger"
 	coremachine "github.com/juju/juju/core/machine"
 	coremodel "github.com/juju/juju/core/model"
+	"github.com/juju/juju/core/network"
 	coreunit "github.com/juju/juju/core/unit"
 	accessservice "github.com/juju/juju/domain/access/service"
 	accessstate "github.com/juju/juju/domain/access/state"
+	agentpasswordservice "github.com/juju/juju/domain/agentpassword/service"
+	agentpasswordstate "github.com/juju/juju/domain/agentpassword/state"
 	applicationservice "github.com/juju/juju/domain/application/service"
 	applicationstate "github.com/juju/juju/domain/application/state"
 	credentialservice "github.com/juju/juju/domain/credential/service"
@@ -54,58 +58,45 @@ type RecoveryApplicationService interface {
 		unitName coreunit.Name,
 		podProviderID, fqdn string,
 	) error
+
+	// GetApplicationUUIDByName identifies the controller application whose
+	// pod introduction password must be replaced.
+	GetApplicationUUIDByName(context.Context, string) (coreapplication.UUID, error)
+
+	// UpdateK8sService records the live Service UID and its address snapshot.
+	UpdateK8sService(context.Context, string, string, network.ProviderAddresses) error
 }
 
 // RecoveryModelServices are scoped to one model database opened during
 // recovery reconciliation.
 type RecoveryModelServices struct {
-	Machine     RecoveryMachineService
-	Application RecoveryApplicationService
+	Machine        RecoveryMachineService
+	Application    RecoveryApplicationService
+	AgentPasswords *agentpasswordservice.Service
 }
 
 // recoveryMachineService restricts a machine service to its recovery-safe
 // subset so callers cannot reach methods that rely on unwired collaborators.
 type recoveryMachineService struct {
-	svc *machineservice.Service
-}
-
-// RebindMachineCloudInstance delegates to the wrapped machine service.
-func (r recoveryMachineService) RebindMachineCloudInstance(
-	ctx context.Context,
-	machineName coremachine.Name,
-	instanceID instance.Id,
-	displayName, nonce string,
-	hardwareCharacteristics *instance.HardwareCharacteristics,
-) error {
-	return r.svc.RebindMachineCloudInstance(
-		ctx, machineName, instanceID, displayName, nonce, hardwareCharacteristics,
-	)
+	RecoveryMachineService
 }
 
 // recoveryApplicationService restricts an application service to its
 // recovery-safe subset so callers cannot reach methods that rely on unwired
 // collaborators.
 type recoveryApplicationService struct {
-	svc *applicationservice.Service
-}
-
-// ReplaceControllerUnitFQDN delegates to the wrapped application service.
-func (r recoveryApplicationService) ReplaceControllerUnitFQDN(
-	ctx context.Context,
-	unitName coreunit.Name,
-	podProviderID, fqdn string,
-) error {
-	return r.svc.ReplaceControllerUnitFQDN(ctx, unitName, podProviderID, fqdn)
+	RecoveryApplicationService
 }
 
 // RecoveryServices are scoped to one exclusive controller recovery session.
 type RecoveryServices struct {
 	Recovery    *recoveryservice.Service
-	Users       *accessservice.UserService
+	Access      *accessservice.Service
 	Credentials *credentialservice.Service
 
-	withModelDatabase func(context.Context, string, func(*txn.RecoveryRunner) error) error
-	log               logger.Logger
+	agentPasswordState *agentpasswordstate.ControllerState
+	withModelDatabase  func(context.Context, string, func(*txn.RecoveryRunner) error) error
+	log                logger.Logger
 }
 
 // WithModel opens the named model database for the duration of fn and wires
@@ -131,8 +122,9 @@ func (s *RecoveryServices) WithModel(
 		machineLog := s.log.Child("machine")
 		appLog := s.log.Child("application")
 		return fn(RecoveryModelServices{
+			AgentPasswords: agentpasswordservice.NewService(agentpasswordstate.NewModelState(factory), s.agentPasswordState),
 			Machine: recoveryMachineService{
-				svc: machineservice.NewService(
+				RecoveryMachineService: machineservice.NewService(
 					machinestate.NewState(factory, clock.WallClock, machineLog),
 					nil,
 					clock.WallClock,
@@ -140,7 +132,7 @@ func (s *RecoveryServices) WithModel(
 				),
 			},
 			Application: recoveryApplicationService{
-				svc: applicationservice.NewService(
+				RecoveryApplicationService: applicationservice.NewService(
 					applicationstate.NewState(factory, modelUUID, clock.WallClock, appLog),
 					nil,
 					nil,
@@ -184,13 +176,14 @@ func NewRecoveryServices(
 	controllerFactory := func(context.Context) (database.TxnRunner, error) {
 		return controller, nil
 	}
-	userState := accessstate.NewUserState(controllerFactory, clock.WallClock)
+	accessState := accessstate.NewState(controllerFactory, clock.WallClock, log.Child("access"))
 	credState := credentialstate.NewState(controllerFactory)
 	return &RecoveryServices{
-		Recovery:          recovery,
-		Users:             accessservice.NewUserService(userState, clock.WallClock),
-		Credentials:       credentialservice.NewService(credState, log.Child("credential")),
-		withModelDatabase: withModelDatabase,
-		log:               log,
+		Recovery:           recovery,
+		agentPasswordState: agentpasswordstate.NewControllerState(controllerFactory),
+		Access:             accessservice.NewService(accessState, clock.WallClock),
+		Credentials:        credentialservice.NewService(credState, log.Child("credential")),
+		withModelDatabase:  withModelDatabase,
+		log:                log,
 	}, nil
 }

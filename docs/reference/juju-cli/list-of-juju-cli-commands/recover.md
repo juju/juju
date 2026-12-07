@@ -28,6 +28,11 @@ agent password. Object store restoration and client registration are pending.
 The command leaves the replacement in place for inspection and exits with an
 error that identifies the instance or Kubernetes namespace.
 
+Recovery re-enables a disabled admin account and invalidates its pending
+registration code. The archived admin must have controller login access.
+If the controller model uses a cloud credential, recovery updates that
+credential in place. Every model sharing it uses the replacement credential.
+
 The recovering client's Juju SSH public keys are installed on the replacement
 machine so it can be inspected over SSH while recovery is pending. They grant
 access to the machine only, not to the controller API.

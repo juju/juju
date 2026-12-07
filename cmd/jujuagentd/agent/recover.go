@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -16,10 +17,12 @@ import (
 	"github.com/juju/juju/agent/agentbootstrap"
 	"github.com/juju/juju/agent/agentrecovery"
 	agentconfig "github.com/juju/juju/agent/config"
+	"github.com/juju/juju/caas"
 	"github.com/juju/juju/cloud"
 	jujucmd "github.com/juju/juju/cmd"
 	"github.com/juju/juju/cmd/cmd"
 	"github.com/juju/juju/cmd/internal/agent/agentconf"
+	coreapplication "github.com/juju/juju/core/application"
 	coredatabase "github.com/juju/juju/core/database"
 	corelogger "github.com/juju/juju/core/logger"
 	"github.com/juju/juju/core/network"
@@ -28,9 +31,11 @@ import (
 	controllernodestate "github.com/juju/juju/domain/controllernode/state"
 	"github.com/juju/juju/environs"
 	environscloudspec "github.com/juju/juju/environs/cloudspec"
+	"github.com/juju/juju/internal/cloudconfig"
 	"github.com/juju/juju/internal/database"
 	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/password"
+	k8sconstants "github.com/juju/juju/internal/provider/kubernetes/constants"
 	internalrecovery "github.com/juju/juju/internal/recovery"
 )
 
@@ -214,8 +219,10 @@ func (c *RecoverCommand) replayRecoveryArchive(
 		Config:         node.ControllerModelConfig,
 	}
 	var env environs.BootstrapEnviron
+	var broker caas.Broker
 	if isK8s {
-		env, err = environsNewK8s(ctx, openParams, environs.NoopCredentialInvalidator())
+		broker, err = environsNewK8s(ctx, openParams, environs.NoopCredentialInvalidator())
+		env = broker
 	} else {
 		env, err = environsNewIAAS(ctx, openParams, environs.NoopCredentialInvalidator())
 	}
@@ -227,29 +234,33 @@ func (c *RecoverCommand) replayRecoveryArchive(
 	if err != nil {
 		return errors.Errorf("getting replacement controller addresses: %w", err)
 	}
-	var podFQDN string
+	var k8s *agentrecovery.K8sReplacement
 	if isK8s {
-		if len(addresses) != 1 || addresses[0].Type != network.HostName || addresses[0].Value == "" {
-			return errors.New("expected one DNS name for the replacement controller pod")
+		k8s, err = c.k8sReplacement(ctx, broker, addresses)
+		if err != nil {
+			return errors.Capture(err)
 		}
-		podFQDN = addresses[0].Value
 	}
 	bindAddress, err := c.DqliteBindAddressResolver(ctx, addresses)
 	if err != nil {
 		return errors.Capture(err)
 	}
 
+	newPassword, err := password.RandomPassword()
+	if err != nil {
+		return errors.Capture(err)
+	}
 	if err := internalrecovery.BeginInitialisation(c.DataDir(), params.SHA256); err != nil {
 		return errors.Capture(err)
 	}
-
-	if err := agentrecovery.Initialise(
-		ctx, c.CurrentConfig(), contents, params, podFQDN, bindAddress, c.RecoverDqlite, logger,
-	); err != nil {
-		return errors.Capture(err)
-	}
-	newPassword, err := password.RandomPassword()
-	if err != nil {
+	if err := agentrecovery.Initialise(ctx, agentrecovery.InitialiseParams{
+		Config:        c.CurrentConfig(),
+		Contents:      contents,
+		Recovery:      params,
+		BindAddress:   bindAddress,
+		AgentPassword: newPassword,
+		K8s:           k8s,
+	}, c.RecoverDqlite, logger); err != nil {
 		return errors.Capture(err)
 	}
 	if err := c.ChangeConfig(func(agentConfig agent.ConfigSetter) error {
@@ -259,6 +270,45 @@ func (c *RecoverCommand) replayRecoveryArchive(
 		return errors.Errorf("cannot write agent config: %w", err)
 	}
 	return nil
+}
+
+// k8sReplacement reads the same Secret and per-ordinal nonce used by the
+// controller pod. Resolve the live Service before claiming initialisation.
+func (c *RecoverCommand) k8sReplacement(
+	ctx context.Context,
+	broker caas.Broker,
+	addresses network.ProviderAddresses,
+) (*agentrecovery.K8sReplacement, error) {
+	if len(addresses) != 1 || addresses[0].Type != network.HostName || addresses[0].Value == "" {
+		return nil, errors.New("expected one DNS name for the replacement controller pod")
+	}
+	service, err := broker.GetService(ctx, coreapplication.ControllerApplicationName, true)
+	if err != nil {
+		return nil, errors.Errorf("getting replacement controller API Service: %w", err)
+	}
+	if service == nil || service.Id == "" {
+		return nil, errors.New("replacement controller API Service has not been provisioned")
+	}
+	unitPassword := os.Getenv(k8sconstants.EnvJujuK8sUnitPassword)
+	applicationPassword := os.Getenv(k8sconstants.EnvJujuK8sApplicationPassword)
+	if len(unitPassword) < password.MinAgentPasswordLength || len(applicationPassword) < password.MinAgentPasswordLength {
+		return nil, errors.New("missing or invalid replacement controller unit or application password")
+	}
+	raw, err := os.ReadFile(filepath.Join(c.DataDir(), cloudconfig.NonceFile))
+	if err != nil {
+		return nil, errors.Errorf("reading replacement controller introduction nonce: %w", err)
+	}
+	nonce := strings.TrimSpace(string(raw))
+	if nonce == "" {
+		return nil, errors.New("missing replacement controller introduction nonce")
+	}
+	return &agentrecovery.K8sReplacement{
+		PodFQDN:             addresses[0].Value,
+		APIService:          *service,
+		UnitPassword:        unitPassword,
+		ApplicationPassword: applicationPassword,
+		IntroductionNonce:   nonce,
+	}, nil
 }
 
 // recoverDqlite wires the controller node service to the recovery session.

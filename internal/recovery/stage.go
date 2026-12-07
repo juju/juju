@@ -116,20 +116,11 @@ type CredentialReconciler interface {
 	UpdateCloudCredential(ctx context.Context, key corecredential.Key, cred cloud.Credential) error
 }
 
-// Reconciler supplies the domain services required to reconcile the replayed
-// controller and controller-model databases.
+// Reconciler operates on the controller and its already-open model database.
 type Reconciler interface {
-	// Credentials returns the credential reconciler scoped to the controller
-	// database.
-	Credentials() CredentialReconciler
-
-	// WithModel opens the named model database for the duration of fn and
-	// supplies its machine and application reconcilers.
-	WithModel(
-		ctx context.Context,
-		modelUUID coremodel.UUID,
-		fn func(MachineReconciler, ApplicationReconciler) error,
-	) error
+	MachineReconciler
+	ApplicationReconciler
+	CredentialReconciler
 }
 
 // MachinePatch carries the replacement machine's physical facts applied to
@@ -203,34 +194,22 @@ func Reconcile(ctx context.Context, reconciler Reconciler, params ReconcileParam
 		}
 	}
 
-	if err := reconciler.WithModel(ctx, params.ControllerModelUUID,
-		func(machines MachineReconciler, applications ApplicationReconciler) error {
-			if params.MachinePatch != nil {
-				patch := params.MachinePatch
-				return errors.Capture(machines.RebindMachineCloudInstance(
-					ctx,
-					patch.MachineName,
-					patch.InstanceID,
-					patch.DisplayName,
-					patch.Nonce,
-					patch.HardwareCharacteristics,
-				))
-			}
-			patch := params.ControllerUnitPatch
-			return errors.Capture(applications.ReplaceControllerUnitFQDN(
-				ctx,
-				patch.UnitName,
-				patch.PodProviderID,
-				patch.FQDN,
-			))
-		},
-	); err != nil {
-		return errors.Capture(err)
+	if patch := params.MachinePatch; patch != nil {
+		if err := reconciler.RebindMachineCloudInstance(ctx, patch.MachineName,
+			patch.InstanceID, patch.DisplayName, patch.Nonce, patch.HardwareCharacteristics,
+		); err != nil {
+			return errors.Capture(err)
+		}
+	} else {
+		patch := params.ControllerUnitPatch
+		if err := reconciler.ReplaceControllerUnitFQDN(ctx, patch.UnitName, patch.PodProviderID, patch.FQDN); err != nil {
+			return errors.Capture(err)
+		}
 	}
 
 	if params.ControllerCredential != nil {
 		if err := reconcileControllerCredential(
-			ctx, reconciler.Credentials(), params.ControllerModelUUID, *params.ControllerCredential,
+			ctx, reconciler, params.ControllerModelUUID, *params.ControllerCredential,
 		); err != nil {
 			return errors.Capture(err)
 		}

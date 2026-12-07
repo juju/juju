@@ -14,6 +14,7 @@ import (
 	"github.com/juju/juju/core/trace"
 	domainmachine "github.com/juju/juju/domain/machine"
 	"github.com/juju/juju/internal/errors"
+	"github.com/juju/juju/internal/uuid"
 )
 
 // GetInstanceID returns the cloud specific instance id for this machine.
@@ -136,7 +137,8 @@ func (s *Service) SetMachineCloudInstance(
 
 // RebindMachineCloudInstance updates a live machine's cloud instance to a
 // replacement physical instance without changing its logical identity,
-// clearing stale runtime identity, host keys and network observations.
+// clearing stale runtime identity, host keys and network observations. A zone
+// reported by the provider may have been added since the backup.
 //
 // The following errors may be returned:
 // - [coreerrors.NotValid] if the machine name is invalid or instanceID is empty.
@@ -146,8 +148,6 @@ func (s *Service) SetMachineCloudInstance(
 // is not alive.
 // - [github.com/juju/juju/domain/machine/errors.NotProvisioned] if the machine
 // has no cloud instance row.
-// - [github.com/juju/juju/domain/network/errors.AvailabilityZoneNotFound] if a
-// specified availability zone does not exist.
 func (s *Service) RebindMachineCloudInstance(
 	ctx context.Context,
 	machineName machine.Name,
@@ -164,8 +164,16 @@ func (s *Service) RebindMachineCloudInstance(
 	if instanceID == "" {
 		return errors.New("missing machine instance ID").Add(coreerrors.NotValid)
 	}
+	var newZoneUUID string
+	if hardwareCharacteristics != nil && hardwareCharacteristics.AvailabilityZone != nil && *hardwareCharacteristics.AvailabilityZone != "" {
+		id, err := uuid.NewUUID()
+		if err != nil {
+			return errors.Capture(err)
+		}
+		newZoneUUID = id.String()
+	}
 	if err := s.st.RebindMachineCloudInstance(
-		ctx, machineName, instanceID, displayName, nonce, hardwareCharacteristics,
+		ctx, machineName, instanceID, displayName, nonce, hardwareCharacteristics, newZoneUUID,
 	); err != nil {
 		return errors.Errorf("rebinding cloud instance for machine %q: %w", machineName, err)
 	}

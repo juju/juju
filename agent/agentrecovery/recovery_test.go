@@ -52,14 +52,22 @@ func (s *recoverySuite) TestInitialisePrechecks(c *tc.C) {
 		return nil
 	}
 
-	err := Initialise(c.Context(), cfg, nil, recovery.Params{}, "", "127.0.0.1", nil, log)
+	err := Initialise(c.Context(), InitialiseParams{Config: cfg}, nil, log)
 	c.Check(err, tc.ErrorMatches, "missing Dqlite recovery initialiser")
 
-	err = Initialise(c.Context(), noCtrlCfg, nil, recovery.Params{}, "", "127.0.0.1", failIfCalled, log)
+	err = Initialise(c.Context(), InitialiseParams{Config: noCtrlCfg}, failIfCalled, log)
 	c.Check(err, tc.ErrorMatches, "missing controller agent information")
 
-	err = Initialise(c.Context(), noSecretCfg, nil, recovery.Params{}, "", "127.0.0.1", failIfCalled, log)
+	err = Initialise(c.Context(), InitialiseParams{Config: noSecretCfg}, failIfCalled, log)
 	c.Check(err, tc.ErrorMatches, "missing recovery admin password")
+	err = Initialise(c.Context(), InitialiseParams{}, failIfCalled, log)
+	c.Check(err, tc.ErrorMatches, "missing replacement agent config")
+	err = Initialise(c.Context(), InitialiseParams{Config: cfg}, failIfCalled, log)
+	c.Check(err, tc.ErrorMatches, "missing replacement agent password")
+	err = Initialise(c.Context(), InitialiseParams{
+		Config: cfg, AgentPassword: "password", K8s: &K8sReplacement{},
+	}, failIfCalled, log)
+	c.Check(err, tc.ErrorMatches, "Kubernetes replacement details must match the controller cloud type")
 }
 
 func (s *recoverySuite) TestReconciliationParamsMachine(c *tc.C) {
@@ -89,7 +97,7 @@ func (s *recoverySuite) TestReconciliationParamsMachine(c *tc.C) {
 		},
 	}
 
-	got := reconciliationParams(cfg, params, "")
+	got := reconciliationParams(cfg, params, nil)
 	c.Check(got.ControllerID, tc.Equals, "7")
 	c.Check(got.ControllerModelUUID, tc.Equals, coremodel.UUID(modelUUID))
 	c.Check(got.DataDir, tc.Equals, dataDir)
@@ -116,7 +124,7 @@ func (s *recoverySuite) TestReconciliationParamsK8s(c *tc.C) {
 		},
 	}
 
-	got := reconciliationParams(cfg, params, "controller-0.svc")
+	got := reconciliationParams(cfg, params, &K8sReplacement{PodFQDN: "controller-0.svc"})
 	c.Check(got.ControllerID, tc.Equals, "0")
 	c.Check(got.ControllerModelUUID, tc.Equals, coremodel.UUID(modelUUID))
 	c.Check(got.DataDir, tc.Equals, dataDir)

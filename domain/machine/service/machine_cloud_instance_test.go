@@ -159,6 +159,7 @@ func (s *serviceSuite) TestRebindMachineCloudInstance(c *tc.C) {
 		"display-7",
 		"nonce-7",
 		hc,
+		"",
 	).Return(nil)
 
 	err := NewService(s.state, s.statusHistory, clock.WallClock, loggertesting.WrapCheckLog(c)).
@@ -186,6 +187,7 @@ func (s *serviceSuite) TestRebindMachineCloudInstancePropagatesError(c *tc.C) {
 		"",
 		"",
 		nil,
+		"",
 	).Return(domainmachineerrors.MachineNotAlive)
 
 	err := NewService(s.state, s.statusHistory, clock.WallClock, loggertesting.WrapCheckLog(c)).
