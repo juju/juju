@@ -124,7 +124,7 @@ def on_config_changed(event):
 				"refresh-token": "abc123",
 			},
 		},
-	}, scriptlet.ApplicationInfo{})
+	}, scriptlet.ApplicationInfo{}, nil)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(intents, tc.DeepEquals, []scriptlet.Intent{{
 		Type: scriptlet.IntentSetStatus,
@@ -167,13 +167,56 @@ def on_config_changed(event):
 		Name:     "app",
 		Revision: &revision,
 		Channel:  "/stable",
-	})
+	}, nil)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(intents, tc.DeepEquals, []scriptlet.Intent{{
 		Type: scriptlet.IntentSetStatus,
 		Args: map[string]any{
 			"status":  "active",
 			"message": "app|42|/stable",
+		},
+	}})
+}
+
+func (s *starformSuite) TestHandleExposesApplicationConfig(c *tc.C) {
+	executor, err := NewStarformExecutor(c.Context(), ExecutorConfig{
+		Scriptlet: domainunitless.ScriptletApplication{
+			Sources: []domainunitless.ScriptSource{{
+				LoadPath: "hooks.star",
+				Source: `
+def init():
+    juju.observe("config_changed", on_config_changed)
+
+def on_config_changed(event):
+    config = juju.config()
+    keys = ",".join([key for key in config])
+    juju.set_status(
+        "active",
+        message="keys=%s;opt=%s" % (keys, config["opt"]),
+    )
+`,
+			}},
+		},
+		MaxAllocs:   defaultMaxAllocs,
+		MaxSteps:    defaultMaxSteps,
+		MaxDuration: defaultMaxDuration,
+		Logger:      NewStarformLogAdapter(newRecordingLogger()),
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	intents, err := executor.Handle(c.Context(), domainunitless.Event{
+		Name: "config_changed",
+	}, scriptlet.ApplicationInfo{}, map[string]any{
+		"zebra": "last",
+		"opt":   "value",
+		"alpha": "first",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(intents, tc.DeepEquals, []scriptlet.Intent{{
+		Type: scriptlet.IntentSetStatus,
+		Args: map[string]any{
+			"status":  "active",
+			"message": "keys=alpha,opt,zebra;opt=value",
 		},
 	}})
 }
@@ -201,7 +244,7 @@ def on_config_changed(event):
 	c.Assert(err, tc.ErrorIsNil)
 
 	intents, err := executor.Handle(
-		c.Context(), domainunitless.Event{Name: "config_changed"}, scriptlet.ApplicationInfo{})
+		c.Context(), domainunitless.Event{Name: "config_changed"}, scriptlet.ApplicationInfo{}, nil)
 	c.Assert(err, tc.ErrorMatches, `.*division by zero.*`)
 	c.Check(intents, tc.IsNil)
 }
@@ -229,7 +272,7 @@ def on_config_changed(event):
 	c.Assert(err, tc.ErrorIsNil)
 
 	intents, err := executor.Handle(
-		c.Context(), domainunitless.Event{Name: "config_changed"}, scriptlet.ApplicationInfo{})
+		c.Context(), domainunitless.Event{Name: "config_changed"}, scriptlet.ApplicationInfo{}, nil)
 	c.Assert(err, tc.ErrorMatches, `.*Starlark computation cancelled: context deadline exceeded.*`)
 	c.Check(intents, tc.IsNil)
 }

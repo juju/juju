@@ -14,7 +14,7 @@ func (s *scriptletSuite) TestRegisterEnv(c *tc.C) {
 	registry := &EnvRegistry{}
 	RegisterEnv(registry)
 
-	snapshot := []string{"app", "set_status"}
+	snapshot := []string{"app", "config", "set_status"}
 	var names []string
 	for _, method := range registry.App().Methods {
 		names = append(names, method.Name())

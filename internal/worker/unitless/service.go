@@ -9,6 +9,7 @@ import (
 	coreapplication "github.com/juju/juju/core/application"
 	"github.com/juju/juju/core/watcher"
 	domainapplication "github.com/juju/juju/domain/application"
+	internalcharm "github.com/juju/juju/domain/deployment/charm"
 	domainunitless "github.com/juju/juju/domain/unitless"
 )
 
@@ -43,4 +44,13 @@ type ApplicationInfoService interface {
 	// GetApplicationInfo returns the deployed name, charm revision and
 	// channel of the application, or [applicationerrors.ApplicationNotFound].
 	GetApplicationInfo(ctx context.Context, applicationUUID coreapplication.UUID) (domainapplication.ApplicationInfo, error)
+}
+
+// ApplicationConfigService supplies application charm configuration.
+type ApplicationConfigService interface {
+	// GetApplicationConfigWithDefaults returns the application config
+	// attributes, or their charm default if not set.
+	GetApplicationConfigWithDefaults(
+		ctx context.Context, applicationUUID coreapplication.UUID,
+	) (internalcharm.Config, error)
 }

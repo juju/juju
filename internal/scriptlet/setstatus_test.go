@@ -193,7 +193,7 @@ func (s *scriptletSuite) TestSetStatusIOSafe(c *tc.C) {
 func app() *starform.AppObject {
 	return &starform.AppObject{
 		Name:    "juju",
-		Methods: []*starlark.Builtin{appBuiltin, setStatusBuiltin},
+		Methods: []*starlark.Builtin{appBuiltin, configBuiltin, setStatusBuiltin},
 	}
 }
 

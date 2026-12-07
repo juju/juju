@@ -22,8 +22,9 @@ type ApplicationInfo struct {
 
 // EventState is the state available to builtins while handling one event.
 type EventState struct {
-	IntentCollector IntentCollector
-	ApplicationInfo ApplicationInfo
+	IntentCollector   IntentCollector
+	ApplicationInfo   ApplicationInfo
+	ApplicationConfig map[string]any
 }
 
 // eventStateForThread returns the event's EventState from the thread.
