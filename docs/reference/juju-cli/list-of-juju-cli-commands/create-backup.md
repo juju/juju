@@ -29,9 +29,8 @@ Save a backup with a specific filename:
 This command requests that Juju creates a backup of its state.
 You may provide a note to associate with the backup.
 
-Creating a backup requires controller superuser access. The model
-selected with `-m` identifies the controller to back up, not a single
-model to back up.
+The model selected with `-m` identifies the controller to back up,
+not a single model to back up.
 
 The controller creates the archive and streams it to the local machine in
 the same request. The archive is verified against the recorded checksum
