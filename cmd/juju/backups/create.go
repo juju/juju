@@ -23,26 +23,27 @@ import (
 const notset = backups.FilenamePrefix + "<date>-<time>.tar.gz"
 
 const createDoc = `
-Creating a backup requires controller superuser access. The model selected
-with ` + "`-m`" + ` determines which controller the client connects to, not
-what gets backed up: the archive includes the controller database and every
-model database on that controller.
-
+This command requests that Juju creates a backup of its state.
 You may provide a note to associate with the backup.
 
-The command saves the archive locally; there is no separate download.
-The client verifies the archive against the recorded checksum. On a
-mismatch, it tries to rename the corrupt file with a ".corrupt" suffix.
-If the transfer is interrupted or the checksum format is unsupported,
-the client tries to remove the unverified local file. Do not use any
-file left by a failed download; run the command again for a new backup.
+Creating a backup requires controller superuser access. The model
+selected with ` + "`-m`" + ` identifies the controller to back up, not a single
+model to back up.
+
+The controller creates the archive and streams it to the local machine in
+the same request. The archive is verified against the recorded checksum
+before the download is considered complete. On a checksum mismatch, the
+client tries to rename the corrupt archive with a ".corrupt" suffix for
+inspection. If the checksum format is unsupported or the transfer is
+interrupted, the client tries to remove the unverified local file. Re-run
+the command to create the backup again.
 
 Once the archive is verified and saved, the backup summary is written
 beside it as an unsigned YAML assertion file. The archive's ".tar.gz"
 or ".tgz" suffix is replaced with ".assert"; for other filenames,
 ".assert" is appended. The assertion records the archive's SHA-256
 checksum together with the backup metadata. On success the command
-reports both filenames on stderr, unless ` + "`--quiet`" + ` is specified.
+reports both filenames on stderr, unless --quiet is specified.
 The assertion is published by replacing its destination only after writing
 and closing a temporary file successfully. If publication fails, the verified
 archive and any existing assertion are kept.
@@ -50,8 +51,10 @@ archive and any existing assertion are kept.
 Recovering a controller from a backup needs both files, the archive
 and its assertion: see "juju recover <backup-file> <assertion-file>".
 
-If another archive is being created, wait for that creation to finish
-before retrying.
+The model config attribute ` + "`backup-dir`" + ` only serves as scratch space
+during backup creation.
+
+If another creation is running, retry after it finishes.
 
 Further reading:
 
