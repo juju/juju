@@ -19,6 +19,10 @@ juju create-backup [options] [<notes>]
 
     juju create-backup
 
+Save a backup with a specific filename:
+
+    juju create-backup --filename production.tar.gz
+
 
 ## Details
 

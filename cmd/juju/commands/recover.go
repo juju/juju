@@ -40,13 +40,9 @@ type recoveryCommand struct {
 	provision     recoveryProvisioner
 }
 
-func (c *recoveryCommand) Info() *cmd.Info {
-	return jujucmd.Info(&cmd.Info{
-		Name: "recover", Args: "<backup-file> <assertion-file>",
-		Purpose: "Replay controller databases from a backup archive onto replacement infrastructure.",
-		// TODO(recovery): update the limitation below once recovery
-		// reconciles controller state and registers the replacement with the client.
-		Doc: `Recovery uses a backup archive and its unsigned SHA-256 assertion to replay
+// TODO(recovery): update the limitation below once recovery
+// reconciles controller state and registers the replacement with the client.
+const usageRecoverDetails = `Recovery uses a backup archive and its unsigned SHA-256 assertion to replay
 databases on a replacement machine or in a replacement Kubernetes namespace.
 It does not produce a working controller. The command leaves the replacement
 for inspection and exits with an error identifying it after replay.
@@ -67,8 +63,22 @@ must record a host-cloud region.
 
 Further reading:
 
-- https://canonical.com/juju/docs/juju-cli/latest/reference/controller/#recovering-a-controller`,
-		SeeAlso: []string{"bootstrap", "create-backup", "unregister"},
+- https://canonical.com/juju/docs/juju-cli/latest/reference/controller/#recovering-a-controller`
+
+const usageRecoverExamples = `
+Replay the databases from a backup archive and its matching assertion:
+
+    juju recover production.tar.gz production.assert
+`
+
+func (c *recoveryCommand) Info() *cmd.Info {
+	return jujucmd.Info(&cmd.Info{
+		Name:     "recover",
+		Args:     "<backup-file> <assertion-file>",
+		Purpose:  "Replay controller databases from a backup archive onto replacement infrastructure.",
+		Doc:      usageRecoverDetails,
+		Examples: usageRecoverExamples,
+		SeeAlso:  []string{"bootstrap", "create-backup", "unregister"},
 	})
 }
 

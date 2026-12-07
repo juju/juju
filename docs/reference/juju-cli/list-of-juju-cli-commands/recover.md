@@ -15,6 +15,13 @@ juju recover [options] <backup-file> <assertion-file>
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
 
+## Examples
+
+Replay the databases from a backup archive and its matching assertion:
+
+    juju recover production.tar.gz production.assert
+
+
 ## Details
 Recovery uses a backup archive and its unsigned SHA-256 assertion to replay
 databases on a replacement machine or in a replacement Kubernetes namespace.

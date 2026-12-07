@@ -63,6 +63,10 @@ Further reading:
 
 const createExamples = `
     juju create-backup
+
+Save a backup with a specific filename:
+
+    juju create-backup --filename production.tar.gz
 `
 
 // NewCreateCommand returns a command used to create backups.
