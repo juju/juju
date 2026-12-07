@@ -74,6 +74,7 @@ type MockStateMockRecorder struct {
 	namespaceForWatchMachineCloudInstanceExpects              []*gomock.Call0_1[string]
 	namespaceForWatchMachineRebootExpects                     []*gomock.Call0_1[string]
 	namespaceForWatchMachineReprovisionExpects                []*gomock.Call0_1[string]
+	rebindMachineCloudInstanceExpects                         []*gomock.Call6_1[context.Context, machine.Name, instance.Id, string, string, *instance.HardwareCharacteristics, error]
 	requireMachineRebootExpects                               []*gomock.Call2_1[context.Context, machine.UUID, error]
 	setKeepInstanceExpects                                    []*gomock.Call3_1[context.Context, machine.Name, bool, error]
 	setMachineCloudInstanceExpects                            []*gomock.Call6_1[context.Context, string, instance.Id, string, string, *instance.HardwareCharacteristics, error]
@@ -797,6 +798,24 @@ func (mr *MockStateMockRecorder) NamespaceForWatchMachineReprovision() *MockStat
 
 // MockStateNamespaceForWatchMachineReprovisionCall is the typed call wrapper for NamespaceForWatchMachineReprovision.
 type MockStateNamespaceForWatchMachineReprovisionCall = gomock.Call0_1[string]
+
+// RebindMachineCloudInstance mocks base method.
+func (m *MockState) RebindMachineCloudInstance(arg0 context.Context, arg1 machine.Name, arg2 instance.Id, arg3, arg4 string, arg5 *instance.HardwareCharacteristics) error {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch6_1(&m.recorder.rebindMachineCloudInstanceExpects, m.ctrl, m, "RebindMachineCloudInstance", arg0, arg1, arg2, arg3, arg4, arg5)
+}
+
+// RebindMachineCloudInstance indicates an expected call of RebindMachineCloudInstance.
+func (mr *MockStateMockRecorder) RebindMachineCloudInstance(arg0, arg1, arg2, arg3, arg4, arg5 any) *MockStateRebindMachineCloudInstanceCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall6_1[context.Context, machine.Name, instance.Id, string, string, *instance.HardwareCharacteristics, error](mr.mock.ctrl.T, mr.mock, "RebindMachineCloudInstance", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1), gomock.EnsureMatcher(arg2), gomock.EnsureMatcher(arg3), gomock.EnsureMatcher(arg4), gomock.EnsureMatcher(arg5))
+	mr.rebindMachineCloudInstanceExpects = append(mr.rebindMachineCloudInstanceExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateRebindMachineCloudInstanceCall is the typed call wrapper for RebindMachineCloudInstance.
+type MockStateRebindMachineCloudInstanceCall = gomock.Call6_1[context.Context, machine.Name, instance.Id, string, string, *instance.HardwareCharacteristics, error]
 
 // RequireMachineReboot mocks base method.
 func (m *MockState) RequireMachineReboot(ctx context.Context, uuid machine.UUID) error {

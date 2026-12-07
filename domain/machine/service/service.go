@@ -85,6 +85,11 @@ type State interface {
 	// along with the instance tags.
 	SetMachineCloudInstance(context.Context, string, instance.Id, string, string, *instance.HardwareCharacteristics) error
 
+	// RebindMachineCloudInstance atomically rebinds a live machine's cloud
+	// instance to a replacement physical instance and clears stale runtime
+	// observations.
+	RebindMachineCloudInstance(context.Context, machine.Name, instance.Id, string, string, *instance.HardwareCharacteristics) error
+
 	// DetachLostMachineCloudInstance atomically clears the provider-observed
 	// state for a lost machine instance and moves the machine back to pending.
 	DetachLostMachineCloudInstance(

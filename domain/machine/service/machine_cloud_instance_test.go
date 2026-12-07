@@ -144,6 +144,55 @@ func (s *serviceSuite) TestSetMachineCloudInstanceFails(c *tc.C) {
 	c.Assert(err, tc.ErrorMatches, "setting machine cloud instance for machine \"42\": boom")
 }
 
+func (s *serviceSuite) TestRebindMachineCloudInstance(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	hc := &instance.HardwareCharacteristics{
+		Arch:     new("amd64"),
+		Mem:      new(uint64(0)),
+		CpuCores: new(uint64(0)),
+	}
+	s.state.EXPECT().RebindMachineCloudInstance(
+		gomock.Any(),
+		coremachine.Name("7"),
+		instance.Id("instance-7"),
+		"display-7",
+		"nonce-7",
+		hc,
+	).Return(nil)
+
+	err := NewService(s.state, s.statusHistory, clock.WallClock, loggertesting.WrapCheckLog(c)).
+		RebindMachineCloudInstance(c.Context(), "7", "instance-7", "display-7", "nonce-7", hc)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *serviceSuite) TestRebindMachineCloudInstanceValidation(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	svc := NewService(s.state, s.statusHistory, clock.WallClock, loggertesting.WrapCheckLog(c))
+	err := svc.RebindMachineCloudInstance(c.Context(), "invalid", "instance-7", "", "", nil)
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+	err = svc.RebindMachineCloudInstance(c.Context(), "7", "", "", "", nil)
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+}
+
+func (s *serviceSuite) TestRebindMachineCloudInstancePropagatesError(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.state.EXPECT().RebindMachineCloudInstance(
+		gomock.Any(),
+		coremachine.Name("7"),
+		instance.Id("instance-7"),
+		"",
+		"",
+		nil,
+	).Return(domainmachineerrors.MachineNotAlive)
+
+	err := NewService(s.state, s.statusHistory, clock.WallClock, loggertesting.WrapCheckLog(c)).
+		RebindMachineCloudInstance(c.Context(), "7", "instance-7", "", "", nil)
+	c.Assert(err, tc.ErrorIs, domainmachineerrors.MachineNotAlive)
+}
+
 func (s *serviceSuite) TestGetPollingInfosSuccess(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 

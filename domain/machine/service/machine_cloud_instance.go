@@ -133,3 +133,41 @@ func (s *Service) SetMachineCloudInstance(
 	}
 	return nil
 }
+
+// RebindMachineCloudInstance updates a live machine's cloud instance to a
+// replacement physical instance without changing its logical identity,
+// clearing stale runtime identity, host keys and network observations.
+//
+// The following errors may be returned:
+// - [coreerrors.NotValid] if the machine name is invalid or instanceID is empty.
+// - [github.com/juju/juju/domain/machine/errors.MachineNotFound] if the machine
+// does not exist.
+// - [github.com/juju/juju/domain/machine/errors.MachineNotAlive] if the machine
+// is not alive.
+// - [github.com/juju/juju/domain/machine/errors.NotProvisioned] if the machine
+// has no cloud instance row.
+// - [github.com/juju/juju/domain/network/errors.AvailabilityZoneNotFound] if a
+// specified availability zone does not exist.
+func (s *Service) RebindMachineCloudInstance(
+	ctx context.Context,
+	machineName machine.Name,
+	instanceID instance.Id,
+	displayName, nonce string,
+	hardwareCharacteristics *instance.HardwareCharacteristics,
+) error {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	if err := machineName.Validate(); err != nil {
+		return errors.Capture(err)
+	}
+	if instanceID == "" {
+		return errors.New("missing machine instance ID").Add(coreerrors.NotValid)
+	}
+	if err := s.st.RebindMachineCloudInstance(
+		ctx, machineName, instanceID, displayName, nonce, hardwareCharacteristics,
+	); err != nil {
+		return errors.Errorf("rebinding cloud instance for machine %q: %w", machineName, err)
+	}
+	return nil
+}
