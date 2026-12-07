@@ -4,7 +4,7 @@
 #if GetEnv('JUJU_VERSION') != ""
 #define MyAppVersion=GetEnv('JUJU_VERSION')
 #else
-#define MyAppVersion="2.9.61"
+#define MyAppVersion="2.9.62"
 #endif
 
 #define MyAppName "Juju"

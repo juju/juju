@@ -112,7 +112,7 @@ func newAuthContext(
 
 	// Create a bakery service for local user authentication. This service
 	// persists keys into MongoDB in a TTL collection.
-	store, err := st.NewBakeryStorage()
+	store, err := st.NewUserBakeryStorage()
 	if err != nil {
 		return nil, errors.Trace(err)
 	}
@@ -287,7 +287,7 @@ func newExternalMacaroonAuth(st *state.State, clock clock.Clock, expiryTime time
 		IdentityLocation: idURL,
 	}
 
-	store, err := st.NewBakeryStorage()
+	store, err := st.NewUserBakeryStorage()
 	if err != nil {
 		return nil, errors.Trace(err)
 	}
