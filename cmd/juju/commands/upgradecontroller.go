@@ -217,36 +217,53 @@ func (c *upgradeControllerCommand) Run(ctx *cmd.Context) (err error) {
 // controllerModelFromStore returns the qualified name and details of the
 // controller model for the named controller from the client store.
 //
-// The controller model is not necessarily qualified by the admin user (see
-// bootstrap --controller-qualifier), so it is found by the controller model
-// UUID recorded in the bootstrap config when available. Otherwise, the
-// conventional admin qualified controller model name is used.
+// The controller model is normally qualified by the admin user, so that name
+// is tried first. When the bootstrap config records the controller model
+// UUID, the admin qualified model is only accepted if its UUID matches. A
+// controller bootstrapped with the controller-qualifier bootstrap config has
+// a qualified controller model, which leaves "admin/controller" free for a
+// workload model that must not be mistaken for the controller model. In that
+// case the controller model is found by its UUID instead.
 func controllerModelFromStore(
 	store jujuclient.ClientStore, controllerName string,
 ) (string, *jujuclient.ModelDetails, error) {
+	// The bootstrap config is absent for controllers this client did not
+	// bootstrap, e.g. those added with juju register.
+	var controllerModelUUID string
 	bootstrapConfig, err := store.BootstrapConfigForController(controllerName)
+	if err == nil {
+		controllerModelUUID = bootstrapConfig.ControllerModelUUID
+	} else if !errors.Is(err, errors.NotFound) {
+		return "", nil, errors.Trace(err)
+	}
+
+	adminModelName := jujuclient.QualifyModelName(
+		environs.AdminUser, bootstrap.ControllerModelName)
+	details, err := store.ModelByName(controllerName, adminModelName)
 	if err != nil && !errors.Is(err, errors.NotFound) {
 		return "", nil, errors.Trace(err)
 	}
-	if err == nil && bootstrapConfig.ControllerModelUUID != "" {
-		models, err := store.AllModels(controllerName)
-		if err != nil && !errors.Is(err, errors.NotFound) {
-			return "", nil, errors.Trace(err)
-		}
-		for name, details := range models {
-			if details.ModelUUID == bootstrapConfig.ControllerModelUUID {
-				return name, &details, nil
-			}
-		}
+	if err == nil && (controllerModelUUID == "" || details.ModelUUID == controllerModelUUID) {
+		return adminModelName, details, nil
 	}
-
-	modelName := jujuclient.QualifyModelName(
-		environs.AdminUser, bootstrap.ControllerModelName)
-	details, err := store.ModelByName(controllerName, modelName)
-	if err != nil {
+	if controllerModelUUID == "" {
+		// Without a controller model UUID there is nothing else to look
+		// for, so return the not found error for the admin qualified name.
 		return "", nil, errors.Trace(err)
 	}
-	return modelName, details, nil
+
+	models, err := store.AllModels(controllerName)
+	if err != nil && !errors.Is(err, errors.NotFound) {
+		return "", nil, errors.Trace(err)
+	}
+	for name, m := range models {
+		if m.ModelUUID == controllerModelUUID {
+			return name, &m, nil
+		}
+	}
+	return "", nil, errors.NotFoundf(
+		"controller model %q for controller %q", controllerModelUUID, controllerName,
+	)
 }
 
 func (c *upgradeControllerCommand) uploadTools(
