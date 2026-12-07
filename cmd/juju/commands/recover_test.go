@@ -118,8 +118,8 @@ func (s *recoverySuite) TestRun(c *tc.C) {
 		archiveName   = "backup.tar.gz"
 		assertionName = "backup.assert"
 		// TODO(recovery): expect success once the controller is finalised.
-		terminalError = "controller recovery state reconciliation is not available in this build; " +
-			"replayed database dumps on instance test-instance"
+		terminalError = "controller recovery object store unpack is not available in this build; " +
+			"reconciled controller state on instance test-instance"
 	)
 	newProvisionedCommand := func() cmd.Command {
 		return newRecoveryCommandWithProvisioner(func(
@@ -562,6 +562,16 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesRequiresExactAgentVersion
 	}
 }
 
+// TestProvisionRecoveryKubernetesRejectsNonZeroOrdinal checks that a
+// Kubernetes backup taken from a non-zero controller ordinal is rejected before
+// allocating a namespace because Kubernetes recovery bootstraps controller-0.
+func (s *recoverySuite) TestProvisionRecoveryKubernetesRejectsNonZeroOrdinal(c *tc.C) {
+	info := validKubernetesArchiveInfo(nil)
+	info.MachineName = "2"
+	err := provisionRecovery(cmdtesting.Context(c), nil, "", info)
+	c.Check(err, tc.ErrorMatches, `archive records Kubernetes controller ordinal "2"; recovery only supports controller/0`)
+}
+
 // TestProvisionRecoveryRequiresIAASMachineName checks that a machine
 // archive which does not record the source controller machine is rejected
 // before any cloud access.
@@ -838,7 +848,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetes(c *tc.C) {
 
 	err := provisionRecovery(cmdtesting.Context(c), store, archivePath, info)
 	c.Assert(err, tc.ErrorMatches,
-		`controller recovery state reconciliation is not available in this build; replayed database dumps in namespace controller-source-ctrl`)
+		`controller recovery object store unpack is not available in this build; reconciled controller state in namespace controller-source-ctrl`)
 
 	c.Check(openParams.ControllerUUID, tc.Equals, info.ControllerUUID)
 	c.Assert(openParams.Config, tc.NotNil)

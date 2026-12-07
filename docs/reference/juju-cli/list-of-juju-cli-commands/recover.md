@@ -22,10 +22,11 @@ The client must be able to resolve the cloud named in the archive. On a new
 workstation, add the cloud with 'juju add-cloud --client', or a Kubernetes
 cloud with 'juju add-k8s --client', if it is not already available.
 
-Recovery verifies the uploaded archive on the replacement and replays its
-controller and model databases. Reconciliation and client registration are
-pending. The command leaves the replacement in place for inspection and exits
-with an error that identifies the instance or Kubernetes namespace.
+The replacement verifies the uploaded archive, replays the controller and
+model databases, and updates the controller state, admin password and local
+agent password. Object store restoration and client registration are pending.
+The command leaves the replacement in place for inspection and exits with an
+error that identifies the instance or Kubernetes namespace.
 
 The recovering client's Juju SSH public keys are installed on the replacement
 machine so it can be inspected over SSH while recovery is pending. They grant
