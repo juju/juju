@@ -133,6 +133,17 @@ model "Juju" {
       }
     }
 
+    tutorial_model [type: entity, label: "Model: my-db-model", abstracts: "model"] {
+      tutorial_integrator [type: entity, label: "Data Integrator", abstracts: "application"]
+      tutorial_mongodb [type: entity, label: "MongoDB", abstracts: "application"] {
+        tutorial_mongodb_unit [type: node, label: "mongodb-k8s/0", abstracts: "unit_node", deployed: true] {
+          tutorial_mongodb_agent [type: juju-software, label: "Unit agent", abstracts: "unit_agent"]
+          tutorial_mongodb_charm [type: charm, label: "Charm", abstracts: "charm"]
+          tutorial_mongodb_workload [type: workload, label: "Database", abstracts: "workload"]
+        }
+      }
+    }
+
     space_model [type: entity, label: "Model", abstracts: "model"] {
       space_binding    [type: entity, label: "Application\nendpoint binding"]
       space_constraint [type: entity, label: "Machine\nspace constraint"]
@@ -292,6 +303,11 @@ model "Juju" {
     unit_agent -> controller [type: stream,  label: "reconciles state with"]
     unit_agent -> charm      [type: control, label: "runs"]
     charm      -> workload   [type: control, label: "operates"]
+
+    tutorial_integrator     -> tutorial_mongodb          [type: control, label: "requests access from"]
+    tutorial_mongodb_agent  -> controller                [type: stream, label: "reconciles state with"]
+    tutorial_mongodb_agent  -> tutorial_mongodb_charm    [type: control, label: "runs"]
+    tutorial_mongodb_charm  -> tutorial_mongodb_workload [type: control, label: "operates"]
 
     // The steps
     client     -> client     [type: api,    label: "saves to"]
@@ -566,6 +582,67 @@ diagram "The topology" from "Juju" {
     charmhub align-centre controller
     model    right-of controller gap: 120
     model    align-middle controller
+  }
+}
+
+diagram "Tutorial setup" from "Juju" {
+  select {
+    nodes: client controller cloud charmhub
+    edges: type api
+    except: client -> cloud
+  }
+  positions {
+    client left-of controller gap: 120
+    client align-middle controller
+    cloud above controller gap: 104
+    cloud align-centre controller
+    charmhub below controller gap: 104
+    charmhub align-centre controller
+  }
+}
+
+diagram "Tutorial authentication" from "Juju" {
+  select {
+    nodes: user client controller cloud charmhub
+    edges: type api
+    except: client -> cloud
+  }
+  positions {
+    user left-of client gap: 116
+    user align-middle client
+    client left-of controller gap: 120
+    client align-middle controller
+    cloud above controller gap: 104
+    cloud align-centre controller
+    charmhub below controller gap: 104
+    charmhub align-centre controller
+  }
+  emphasize { focus [user] }
+}
+
+diagram "Tutorial deployment" from "Juju" {
+  select {
+    nodes: user client controller cloud charmhub tutorial_model
+    edges: type api type stream type control
+    except: client -> cloud
+  }
+  positions {
+    user left-of client gap: 116
+    user align-middle client
+    client left-of controller gap: 120
+    client align-middle controller
+    cloud above controller gap: 104
+    cloud align-centre controller
+    charmhub below controller gap: 104
+    charmhub align-centre controller
+    tutorial_model right-of controller gap: 128
+    tutorial_mongodb_agent align-middle controller
+    tutorial_model direction: down
+    tutorial_integrator above tutorial_mongodb gap: 112
+    tutorial_integrator align-centre tutorial_mongodb
+    tutorial_mongodb_unit direction: down
+    tutorial_mongodb_agent above tutorial_mongodb_charm gap: 36
+    tutorial_mongodb_charm above tutorial_mongodb_workload gap: 56
   }
 }
 
