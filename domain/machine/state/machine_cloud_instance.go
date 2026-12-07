@@ -326,11 +326,12 @@ WHERE  availability_zone.name = $availabilityZoneName.name
 // instance to a replacement physical instance without changing its logical
 // identity. DisplayName always takes the replacement value (empty becomes
 // NULL). Hardware characteristics follow pointer presence so zero limits
-// persist as 0 while nil fields leave the existing observation untouched.
-// Stale runtime identity, host keys, reprovision markers and network
-// observations on the machine's net node are cleared in the same transaction;
-// shared network definitions (subnets, spaces, shared FQDNs and hostnames) are
-// retained.
+// persist as 0 while nil fields leave the existing observation untouched,
+// except instance tags: when hardwareCharacteristics is non-nil, stale tags
+// are always replaced (a nil or empty Tags slice clears them). Stale runtime
+// identity, host keys, reprovision markers and network observations on the
+// machine's net node are cleared in the same transaction; shared network
+// definitions (subnets, spaces, shared FQDNs and hostnames) are retained.
 //
 // The following errors may be returned:
 // - [machineerrors.MachineNotFound] if the machine does not exist.
@@ -559,7 +560,7 @@ WHERE  nnha.net_node_uuid = $netNode.net_node_uuid
 		}
 
 		machineID := entityUUID{UUID: target.UUID}
-		if hardwareCharacteristics != nil && hardwareCharacteristics.Tags != nil {
+		if hardwareCharacteristics != nil {
 			if err := tx.Query(ctx, deleteInstanceTagsStmt, machineID).Run(); err != nil {
 				return errors.Errorf("deleting stale instance tags for machine %q: %w", mName, err)
 			}

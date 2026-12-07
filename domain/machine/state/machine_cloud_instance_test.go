@@ -534,6 +534,54 @@ VALUES ('ip-1', ?, 'dev-parent', '10.0.0.2/24', 0, 1, 1, 2)`, netNodeUUID)
 	c.Check(gotDisplay, tc.Equals, "new-display")
 }
 
+func (s *stateSuite) TestRebindMachineCloudInstanceClearsStaleTags(c *tc.C) {
+	for _, tcCase := range []struct {
+		name     string
+		hc       *instance.HardwareCharacteristics
+		wantTags *[]string
+	}{
+		{
+			name:     "nil hardware keeps archived tags",
+			hc:       nil,
+			wantTags: new([]string{"tag1", "tag2"}),
+		},
+		{
+			name:     "non-nil hardware with nil tags clears stale tags",
+			hc:       &instance.HardwareCharacteristics{Arch: new("amd64")},
+			wantTags: nil,
+		},
+		{
+			name:     "non-nil hardware with empty tags clears stale tags",
+			hc:       &instance.HardwareCharacteristics{Tags: new([]string{})},
+			wantTags: nil,
+		},
+	} {
+		c.Logf("%s", tcCase.name)
+		machineUUID, machineName := s.addMachine(c)
+		err := s.state.SetMachineCloudInstance(
+			c.Context(),
+			machineUUID.String(),
+			instance.Id("orig-"+machineName.String()),
+			"",
+			"nonce",
+			&instance.HardwareCharacteristics{
+				Arch: new("arm64"),
+				Tags: new([]string{"tag1", "tag2"}),
+			},
+		)
+		c.Assert(err, tc.ErrorIsNil)
+
+		err = s.state.RebindMachineCloudInstance(
+			c.Context(), machineName, instance.Id("replacement-"+machineName.String()), "", "", tcCase.hc,
+		)
+		c.Assert(err, tc.ErrorIsNil)
+
+		hc, err := s.state.GetHardwareCharacteristics(c.Context(), machineUUID.String())
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(hc.Tags, tc.DeepEquals, tcCase.wantTags)
+	}
+}
+
 func (s *stateSuite) TestRebindMachineCloudInstanceErrors(c *tc.C) {
 	err := s.state.RebindMachineCloudInstance(c.Context(), "99", "inst", "", "", nil)
 	c.Assert(err, tc.ErrorIs, machineerrors.MachineNotFound)

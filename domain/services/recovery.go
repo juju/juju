@@ -9,8 +9,11 @@ import (
 	"github.com/juju/clock"
 
 	"github.com/juju/juju/core/database"
+	"github.com/juju/juju/core/instance"
 	"github.com/juju/juju/core/logger"
+	coremachine "github.com/juju/juju/core/machine"
 	coremodel "github.com/juju/juju/core/model"
+	coreunit "github.com/juju/juju/core/unit"
 	accessservice "github.com/juju/juju/domain/access/service"
 	accessstate "github.com/juju/juju/domain/access/state"
 	applicationservice "github.com/juju/juju/domain/application/service"
@@ -25,11 +28,74 @@ import (
 	"github.com/juju/juju/internal/errors"
 )
 
+// RecoveryMachineService exposes the machine domain operations supported during
+// controller recovery reconciliation.
+type RecoveryMachineService interface {
+	// RebindMachineCloudInstance updates a live machine's cloud instance,
+	// hardware characteristics and nonce in one transaction while clearing
+	// stale runtime identity, host keys and network observations.
+	RebindMachineCloudInstance(
+		ctx context.Context,
+		machineName coremachine.Name,
+		instanceID instance.Id,
+		displayName, nonce string,
+		hardwareCharacteristics *instance.HardwareCharacteristics,
+	) error
+}
+
+// RecoveryApplicationService exposes the application domain operations
+// supported during controller recovery reconciliation.
+type RecoveryApplicationService interface {
+	// ReplaceControllerUnitFQDN replaces the named live controller unit's
+	// archived addresses, link-layer devices and pod provider ID with the
+	// replacement pod's cloud-local DNS name.
+	ReplaceControllerUnitFQDN(
+		ctx context.Context,
+		unitName coreunit.Name,
+		podProviderID, fqdn string,
+	) error
+}
+
 // RecoveryModelServices are scoped to one model database opened during
 // recovery reconciliation.
 type RecoveryModelServices struct {
-	Machine     *machineservice.Service
-	Application *applicationservice.Service
+	Machine     RecoveryMachineService
+	Application RecoveryApplicationService
+}
+
+// recoveryMachineService restricts a machine service to its recovery-safe
+// subset so callers cannot reach methods that rely on unwired collaborators.
+type recoveryMachineService struct {
+	svc *machineservice.Service
+}
+
+// RebindMachineCloudInstance delegates to the wrapped machine service.
+func (r recoveryMachineService) RebindMachineCloudInstance(
+	ctx context.Context,
+	machineName coremachine.Name,
+	instanceID instance.Id,
+	displayName, nonce string,
+	hardwareCharacteristics *instance.HardwareCharacteristics,
+) error {
+	return r.svc.RebindMachineCloudInstance(
+		ctx, machineName, instanceID, displayName, nonce, hardwareCharacteristics,
+	)
+}
+
+// recoveryApplicationService restricts an application service to its
+// recovery-safe subset so callers cannot reach methods that rely on unwired
+// collaborators.
+type recoveryApplicationService struct {
+	svc *applicationservice.Service
+}
+
+// ReplaceControllerUnitFQDN delegates to the wrapped application service.
+func (r recoveryApplicationService) ReplaceControllerUnitFQDN(
+	ctx context.Context,
+	unitName coreunit.Name,
+	podProviderID, fqdn string,
+) error {
+	return r.svc.ReplaceControllerUnitFQDN(ctx, unitName, podProviderID, fqdn)
 }
 
 // RecoveryServices are scoped to one exclusive controller recovery session.
@@ -65,21 +131,25 @@ func (s *RecoveryServices) WithModel(
 		machineLog := s.log.Child("machine")
 		appLog := s.log.Child("application")
 		return fn(RecoveryModelServices{
-			Machine: machineservice.NewService(
-				machinestate.NewState(factory, clock.WallClock, machineLog),
-				nil,
-				clock.WallClock,
-				machineLog,
-			),
-			Application: applicationservice.NewService(
-				applicationstate.NewState(factory, modelUUID, clock.WallClock, appLog),
-				nil,
-				nil,
-				nil,
-				modelUUID,
-				clock.WallClock,
-				appLog,
-			),
+			Machine: recoveryMachineService{
+				svc: machineservice.NewService(
+					machinestate.NewState(factory, clock.WallClock, machineLog),
+					nil,
+					clock.WallClock,
+					machineLog,
+				),
+			},
+			Application: recoveryApplicationService{
+				svc: applicationservice.NewService(
+					applicationstate.NewState(factory, modelUUID, clock.WallClock, appLog),
+					nil,
+					nil,
+					nil,
+					modelUUID,
+					clock.WallClock,
+					appLog,
+				),
+			},
 		})
 	})
 }

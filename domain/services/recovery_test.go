@@ -17,6 +17,8 @@ import (
 	coremodel "github.com/juju/juju/core/model"
 	coreunit "github.com/juju/juju/core/unit"
 	"github.com/juju/juju/core/user"
+	applicationservice "github.com/juju/juju/domain/application/service"
+	machineservice "github.com/juju/juju/domain/machine/service"
 	"github.com/juju/juju/domain/schema"
 	"github.com/juju/juju/domain/services"
 	"github.com/juju/juju/internal/database"
@@ -134,6 +136,17 @@ SELECT uuid, revoked, invalid FROM cloud_credential WHERE name = 'archived-cred'
 		return model.Application.ReplaceControllerUnitFQDN(
 			c.Context(), coreunit.Name("controller/0"), "controller-0", "controller-0.svc",
 		)
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	// Verify WithModel hides the concrete services behind the recovery-scoped
+	// wrappers so callers cannot type-assert back to partially wired services.
+	err = svc.WithModel(c.Context(), modelUUID, func(model services.RecoveryModelServices) error {
+		_, ok := model.Machine.(*machineservice.Service)
+		c.Check(ok, tc.IsFalse)
+		_, ok = model.Application.(*applicationservice.Service)
+		c.Check(ok, tc.IsFalse)
+		return nil
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
