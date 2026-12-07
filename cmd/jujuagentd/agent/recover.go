@@ -22,6 +22,7 @@ import (
 	"github.com/juju/juju/cmd/internal/agent/agentconf"
 	coredatabase "github.com/juju/juju/core/database"
 	corelogger "github.com/juju/juju/core/logger"
+	"github.com/juju/juju/core/network"
 	jujuversion "github.com/juju/juju/core/version"
 	controllernodeservice "github.com/juju/juju/domain/controllernode/service"
 	controllernodestate "github.com/juju/juju/domain/controllernode/state"
@@ -153,12 +154,12 @@ func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params int
 	if err := c.replayRecoveryArchive(stdCtx, params, stagingDir); err != nil {
 		return errors.Capture(err)
 	}
-	// All dumps have committed and their staged copies are gone. Record
-	// completion even if cancellation has since arrived.
+	// Reconciliation and staging cleanup succeeded.
+	// Record completion even if cancellation has since arrived.
 	if err := internalrecovery.WriteMarker(c.DataDir(), internalrecovery.InitialisedFile, params.SHA256); err != nil {
 		return errors.Capture(err)
 	}
-	logger.Infof(stdCtx, "replayed archived controller and model databases")
+	logger.Infof(stdCtx, "replayed archived databases and reconciled controller state")
 	return nil
 }
 
@@ -225,6 +226,13 @@ func (c *RecoverCommand) replayRecoveryArchive(
 	if err != nil {
 		return errors.Errorf("getting replacement controller addresses: %w", err)
 	}
+	var podFQDN string
+	if isK8s {
+		if len(addresses) != 1 || addresses[0].Type != network.HostName || addresses[0].Value == "" {
+			return errors.New("expected one DNS name for the replacement controller pod")
+		}
+		podFQDN = addresses[0].Value
+	}
 	bindAddress, err := c.DqliteBindAddressResolver(ctx, addresses)
 	if err != nil {
 		return errors.Capture(err)
@@ -235,7 +243,7 @@ func (c *RecoverCommand) replayRecoveryArchive(
 	}
 
 	return errors.Capture(agentrecovery.Initialise(
-		ctx, c.CurrentConfig(), contents, params.MachineName, bindAddress, c.RecoverDqlite, logger,
+		ctx, c.CurrentConfig(), contents, params, podFQDN, bindAddress, c.RecoverDqlite, logger,
 	))
 }
 

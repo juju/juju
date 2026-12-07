@@ -5,6 +5,7 @@ package agent
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"fmt"
 	"net"
@@ -18,6 +19,7 @@ import (
 	"github.com/juju/clock"
 	"github.com/juju/names/v6"
 	"github.com/juju/tc"
+	"golang.org/x/crypto/nacl/secretbox"
 
 	"github.com/juju/juju/agent"
 	"github.com/juju/juju/caas"
@@ -32,13 +34,19 @@ import (
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/core/semversion"
+	"github.com/juju/juju/core/user"
+	usertesting "github.com/juju/juju/core/user/testing"
 	jujuversion "github.com/juju/juju/core/version"
+	accesserrors "github.com/juju/juju/domain/access/errors"
+	accessservice "github.com/juju/juju/domain/access/service"
+	accessstate "github.com/juju/juju/domain/access/state"
 	exportservice "github.com/juju/juju/domain/export/service"
 	controllerexport "github.com/juju/juju/domain/export/state/controller"
 	modelexport "github.com/juju/juju/domain/export/state/model"
 	"github.com/juju/juju/domain/schema"
 	"github.com/juju/juju/environs"
 	"github.com/juju/juju/environs/config"
+	"github.com/juju/juju/internal/auth"
 	"github.com/juju/juju/internal/cloudconfig"
 	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	"github.com/juju/juju/internal/database"
@@ -65,6 +73,7 @@ const (
 	// model.
 	recoveryControllerModelUUID = "c0ffee00-aaaa-2222-3333-444455556666"
 	recoveryWorkloadModelUUID   = "c0ffee00-bbbb-2222-3333-444455556666"
+	recoveryPodFQDN             = "controller-0.controller-service-endpoints.replacement.svc.cluster.local"
 )
 
 // recoveryMachineSuite exercises the populated parameters path of
@@ -382,8 +391,16 @@ func (s *recoveryMachineSuite) TestRecoverMachineReclaimsAbandonedDumpsBeforeSta
 }
 
 func (s *recoveryMachineSuite) TestRecoverMachineReplaysArchivedDatabases(c *tc.C) {
+	alice := usertesting.GenNewName(c, "alice")
+	var adminKey, aliceKey []byte
 	fixture := s.provisionRecovery(c, func(setup *recoverySetup) {
-		setup.dumps = exportRecoveryDumps(c, coremodel.IAAS)
+		setup.dumps = exportRecoveryDumps(c, coremodel.IAAS, func(users *accessservice.UserService) {
+			var err error
+			adminKey, err = users.ResetPassword(c.Context(), user.AdminUserName)
+			c.Assert(err, tc.ErrorIsNil)
+			aliceKey, err = users.ResetPassword(c.Context(), alice)
+			c.Assert(err, tc.ErrorIsNil)
+		})
 	})
 	params, err := internalrecovery.ReadParams(fixture.dataDir)
 	c.Assert(err, tc.ErrorIsNil)
@@ -433,6 +450,16 @@ FROM controller, controller_node`, flags.BootstrapFlag).Scan(&controllerUUID, &m
 			c.Check(machine, tc.Equals, recoveryArchivedMachine)
 			c.Check(bootstrapFlags, tc.Equals, 0)
 
+			users := recoveryUsers(ctrl)
+			err = registerWithArchivedKey(c, users, user.AdminUserName, adminKey)
+			c.Assert(err, tc.ErrorIs, accesserrors.ActivationKeyNotFound)
+			err = registerWithArchivedKey(c, users, alice, aliceKey)
+			c.Assert(err, tc.ErrorIsNil)
+			_, err = users.GetUserByAuth(ctx, alice, auth.NewPassword("registered-password"))
+			c.Assert(err, tc.ErrorIsNil)
+			_, err = users.GetUserByAuth(ctx, user.AdminUserName, auth.NewPassword(fixture.agentConfig.OldPassword()))
+			c.Assert(err, tc.ErrorIsNil)
+
 			for uuid, name := range map[string]string{
 				recoveryControllerModelUUID: "controller",
 				recoveryWorkloadModelUUID:   "workload",
@@ -454,15 +481,120 @@ SELECT model.uuid, space.name FROM model, space WHERE space.uuid = 'space'`).Sca
 				c.Assert(err, tc.ErrorIsNil)
 				c.Check(gotUUID, tc.Equals, uuid)
 				c.Check(space, tc.Equals, name+"-space")
+				if uuid == recoveryControllerModelUUID {
+					var instanceID string
+					err = model.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
+						return tx.QueryRowContext(ctx, `
+SELECT i.instance_id FROM machine_cloud_instance AS i
+JOIN machine AS m ON m.uuid = i.machine_uuid WHERE m.name = ?`, recoveryArchivedMachine).Scan(&instanceID)
+					})
+					c.Assert(err, tc.ErrorIsNil)
+					c.Check(instanceID, tc.Equals, string(params.Node.BootstrapMachineInstanceId))
+				}
 			}
 			return nil
 		})
 	c.Assert(err, tc.ErrorIsNil)
 }
 
+// TestRecoverMachineReenablesDisabledAdminAndRebindsCredential checks that
+// recovery succeeds when the archived admin user was disabled, re-enables
+// admin authentication while preserving other users, rebinds the controller
+// model's cloud credential in place, and clears stale host keys and runtime
+// observations on the controller machine.
+func (s *recoveryMachineSuite) TestRecoverMachineReenablesDisabledAdminAndRebindsCredential(c *tc.C) {
+	alice := usertesting.GenNewName(c, "alice")
+	fixture := s.provisionRecovery(c, func(setup *recoverySetup) {
+		setup.dumps = exportRecoveryDumps(c, coremodel.IAAS, func(users *accessservice.UserService) {
+			c.Assert(users.DisableUserAuthentication(c.Context(), user.AdminUserName), tc.ErrorIsNil)
+			c.Assert(users.SetPassword(c.Context(), alice, auth.NewPassword("alice-password")), tc.ErrorIsNil)
+		})
+	})
+	// Set a replacement credential in recovery params so the real credential
+	// service rebinds the archived controller model credential in place.
+	params, err := internalrecovery.ReadParams(fixture.dataDir)
+	c.Assert(err, tc.ErrorIsNil)
+	replacementCred := cloud.NewCredential(cloud.CertificateAuthType, map[string]string{
+		"client-cert": "new-cert",
+		"client-key":  "new-key",
+	})
+	params.Node.ControllerCloudCredential = &replacementCred
+	paramsData, err := params.Marshal()
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(os.WriteFile(filepath.Join(fixture.dataDir, internalrecovery.ParamsFile), paramsData, 0o600), tc.ErrorIsNil)
+
+	command := s.newRecoverCommand(c, fixture, nil, &recoverCalls{})
+	mgr := useLoopbackDqlite(c, command)
+
+	err = command.Run(cmdtesting.Context(c))
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = database.WithDqlite(c.Context(), mgr, "127.0.0.1", loggertesting.WrapCheckLog(c),
+		func(ctx context.Context, session *database.DqliteSession) error {
+			ctrl, err := session.OpenDatabase(ctx, coredatabase.ControllerNS, schema.ControllerDDL())
+			c.Assert(err, tc.ErrorIsNil)
+			users := recoveryUsers(ctrl)
+			admin, err := users.GetUserByName(ctx, user.AdminUserName)
+			c.Assert(err, tc.ErrorIsNil)
+			c.Check(admin.Disabled, tc.IsFalse)
+			_, err = users.GetUserByAuth(ctx, user.AdminUserName, auth.NewPassword(fixture.agentConfig.OldPassword()))
+			c.Assert(err, tc.ErrorIsNil)
+			_, err = users.GetUserByAuth(ctx, alice, auth.NewPassword("alice-password"))
+			c.Assert(err, tc.ErrorIsNil)
+
+			// Confirm the archived credential UUID was retained while its auth
+			// type, status flags and attributes were updated in place.
+			var credUUID, authType, clientCert string
+			var revoked, invalid bool
+			err = ctrl.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
+				return tx.QueryRowContext(ctx, `
+SELECT cc.uuid, at.type, cc.revoked, cc.invalid, cca.value
+FROM cloud_credential AS cc
+JOIN auth_type AS at ON at.id = cc.auth_type_id
+JOIN cloud_credential_attribute AS cca ON cca.cloud_credential_uuid = cc.uuid
+WHERE cc.name = 'archived-cred' AND cca."key" = 'client-cert'`).
+					Scan(&credUUID, &authType, &revoked, &invalid, &clientCert)
+			})
+			c.Assert(err, tc.ErrorIsNil)
+			c.Check(credUUID, tc.Equals, "archived-cred-uuid")
+			c.Check(authType, tc.Equals, string(cloud.CertificateAuthType))
+			c.Check(revoked, tc.IsFalse)
+			c.Check(invalid, tc.IsFalse)
+			c.Check(clientCert, tc.Equals, "new-cert")
+
+			// Confirm stale SSH host key and machine hostname were cleared on
+			// the controller machine.
+			model, err := session.OpenDatabase(ctx, recoveryControllerModelUUID, schema.ModelDDL())
+			c.Assert(err, tc.ErrorIsNil)
+			var hostKeys int
+			var hostname sql.NullString
+			err = model.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
+				return tx.QueryRowContext(ctx, `
+SELECT m.hostname, (SELECT COUNT(*) FROM machine_ssh_host_key WHERE machine_uuid = m.uuid)
+FROM machine AS m WHERE m.name = ?`, recoveryArchivedMachine).Scan(&hostname, &hostKeys)
+			})
+			c.Assert(err, tc.ErrorIsNil)
+			c.Check(hostname.Valid, tc.IsFalse)
+			c.Check(hostKeys, tc.Equals, 0)
+			return nil
+		})
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func registerWithArchivedKey(c *tc.C, users *accessservice.UserService, name user.Name, key []byte) error {
+	c.Helper()
+	c.Assert(key, tc.HasLen, 32)
+	var nonce [24]byte
+	_, err := rand.Read(nonce[:])
+	c.Assert(err, tc.ErrorIsNil)
+	box := secretbox.Seal(nil, []byte(`{"password":"registered-password"}`), &nonce, (*[32]byte)(key))
+	_, err = users.SetPasswordWithActivationKey(c.Context(), name, nonce[:], box)
+	return err
+}
+
 func (s *recoveryMachineSuite) TestRecoverIdentifiesInvalidWorkloadDump(c *tc.C) {
 	fixture := s.provisionRecovery(c, func(setup *recoverySetup) {
-		setup.dumps = exportRecoveryDumps(c, coremodel.IAAS)
+		setup.dumps = exportRecoveryDumps(c, coremodel.IAAS, nil)
 		for i, dump := range setup.dumps {
 			if dump.Name == "models/"+recoveryWorkloadModelUUID+".yaml" {
 				setup.dumps[i].Reader = strings.NewReader("version: 4.1.0\npayload: {model: []}\n")
@@ -482,7 +614,7 @@ func (s *recoveryMachineSuite) TestRecoverIdentifiesInvalidWorkloadDump(c *tc.C)
 
 // exportRecoveryDumps creates the controller and both model dumps using the
 // same export services, YAML encoder and staging code as the backup worker.
-func exportRecoveryDumps(c *tc.C, modelType coremodel.ModelType) []corebackups.DumpEntry {
+func exportRecoveryDumps(c *tc.C, modelType coremodel.ModelType, prepareUsers func(*accessservice.UserService)) []corebackups.DumpEntry {
 	cloudName, cloudType := "lxd", "lxd"
 	if modelType == coremodel.CAAS {
 		cloudName, cloudType = "test-k8s", cloud.CloudTypeKubernetes
@@ -501,13 +633,38 @@ VALUES (?, ?, ?, 'source-ca-cert', 'source-ca-key', 'source-system-identity')`,
 			execRecoverySQL(c, ctrl, `
 INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
 SELECT 'cloud', ?, id, '', false FROM cloud_type WHERE type = ?`, cloudName, cloudType)
+			execRecoverySQL(c, ctrl, `
+INSERT INTO cloud_auth_type (cloud_uuid, auth_type_id)
+SELECT 'cloud', id FROM auth_type WHERE type IN ('certificate', 'empty')`)
+			adminID, aliceID := usertesting.GenUserUUID(c), usertesting.GenUserUUID(c)
+			execRecoverySQL(c, ctrl, `
+INSERT INTO user (uuid, name, display_name, external, removed, created_by_uuid, created_at)
+VALUES (?, 'admin', 'Admin', false, false, ?, CURRENT_TIMESTAMP),
+       (?, 'alice', 'Alice', false, false, ?, CURRENT_TIMESTAMP)`, adminID, adminID, aliceID, adminID)
+			execRecoverySQL(c, ctrl, `
+INSERT INTO cloud_credential (uuid, cloud_uuid, auth_type_id, owner_uuid, name, revoked, invalid, invalid_reason)
+SELECT 'archived-cred-uuid', 'cloud', id, ?, 'archived-cred', true, true, 'expired'
+FROM auth_type WHERE type = 'certificate'`, adminID)
+			execRecoverySQL(c, ctrl, `
+INSERT INTO cloud_credential_attribute (cloud_credential_uuid, "key", value)
+VALUES ('archived-cred-uuid', 'client-cert', 'old-cert')`)
+			users := recoveryUsers(ctrl)
+			err = users.SetPassword(ctx, user.AdminUserName, auth.NewPassword("archived-password"))
+			c.Assert(err, tc.ErrorIsNil)
+			if prepareUsers != nil {
+				prepareUsers(users)
+			}
 			for _, m := range []struct{ uuid, name string }{
 				{recoveryControllerModelUUID, "controller"},
 				{recoveryWorkloadModelUUID, "workload"},
 			} {
+				credUUID := sql.NullString{}
+				if modelType == coremodel.IAAS && m.uuid == recoveryControllerModelUUID {
+					credUUID = sql.NullString{String: "archived-cred-uuid", Valid: true}
+				}
 				execRecoverySQL(c, ctrl, `
-INSERT INTO model (uuid, activated, cloud_uuid, model_type_id, life_id, name, qualifier)
-SELECT ?, true, 'cloud', id, 0, ?, 'admin' FROM model_type WHERE type = ?`, m.uuid, m.name, modelType)
+INSERT INTO model (uuid, activated, cloud_uuid, cloud_credential_uuid, model_type_id, life_id, name, qualifier)
+SELECT ?, true, 'cloud', ?, id, 0, ?, 'admin' FROM model_type WHERE type = ?`, m.uuid, credUUID, m.name, modelType)
 				model, err := session.OpenDatabase(ctx, m.uuid, schema.ModelDDL())
 				c.Assert(err, tc.ErrorIsNil)
 				execRecoverySQL(c, model, `
@@ -515,6 +672,25 @@ INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_ty
 VALUES (?, ?, ?, 'admin', ?, ?, ?, ?)`, m.uuid, recoveryControllerUUID, m.name, modelType,
 					cloudName, cloudType, m.uuid == recoveryControllerModelUUID)
 				execRecoverySQL(c, model, `INSERT INTO space (uuid, name) VALUES ('space', ?)`, m.name+"-space")
+				if m.uuid == recoveryControllerModelUUID {
+					execRecoverySQL(c, model, `INSERT INTO net_node (uuid) VALUES ('source-node')`)
+					if modelType == coremodel.IAAS {
+						execRecoverySQL(c, model, `
+INSERT INTO machine (uuid, name, net_node_uuid, life_id, hostname) VALUES ('source-machine', ?, 'source-node', 0, 'old-host')`, recoveryArchivedMachine)
+						execRecoverySQL(c, model, `
+INSERT INTO machine_ssh_host_key (uuid, machine_uuid, ssh_key) VALUES ('old-host-key', 'source-machine', 'ssh-ed25519 stale')`)
+						execRecoverySQL(c, model, `
+INSERT INTO machine_cloud_instance (machine_uuid, life_id, instance_id) VALUES ('source-machine', 0, 'old-instance')`)
+					} else {
+						execRecoverySQL(c, model, `INSERT INTO charm (uuid, reference_name) VALUES ('charm', 'controller')`)
+						execRecoverySQL(c, model, `
+INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ('app', 'controller', 0, 'charm', 'space')`)
+						execRecoverySQL(c, model, `INSERT INTO application_controller (application_uuid) VALUES ('app')`)
+						execRecoverySQL(c, model, `
+INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid)
+VALUES ('unit', 'controller/0', 0, 'app', 'source-node', 'charm')`)
+					}
+				}
 				if modelType == coremodel.CAAS && m.uuid == recoveryWorkloadModelUUID {
 					seedRecoveryK8sService(c, model)
 				}
@@ -538,6 +714,11 @@ VALUES (?, ?, ?, 'admin', ?, ?, ?, ?)`, m.uuid, recoveryControllerUUID, m.name, 
 	c.Assert(err, tc.ErrorIsNil)
 	c.Cleanup(func() { c.Check(staged.Close(), tc.ErrorIsNil) })
 	return staged.Entries()
+}
+
+func recoveryUsers(db coredatabase.TxnRunner) *accessservice.UserService {
+	st := accessstate.NewUserState(func(context.Context) (coredatabase.TxnRunner, error) { return db, nil }, clock.WallClock)
+	return accessservice.NewUserService(st, clock.WallClock)
 }
 
 func seedRecoveryK8sService(c *tc.C, model coredatabase.TxnRunner) {
@@ -715,10 +896,11 @@ func (s *recoveryMachineSuite) provisionRecovery(
 		"agent-version": jujuversion.Current.String(),
 	})
 	node := instancecfg.StateInitializationParams{
-		RecoveryMode:          true,
-		AgentVersion:          jujuversion.Current,
-		ControllerConfig:      jujutesting.FakeControllerConfig(),
-		ControllerModelConfig: modelConfig,
+		RecoveryMode:               true,
+		BootstrapMachineInstanceId: "replacement-instance",
+		AgentVersion:               jujuversion.Current,
+		ControllerConfig:           jujutesting.FakeControllerConfig(),
+		ControllerModelConfig:      modelConfig,
 		ControllerCloud: cloud.Cloud{
 			Name: "test-cloud", Type: "dummy", AuthTypes: cloud.AuthTypes{cloud.EmptyAuthType},
 		},
@@ -980,8 +1162,25 @@ func (s *recoveryK8sSuite) TestRecoverK8sInitialisesReplacement(c *tc.C) {
 	}
 }
 
+func (s *recoveryK8sSuite) TestRecoverK8sRequiresOnePodDNSNameBeforeImport(c *tc.C) {
+	fixture := s.provisionK8sRecovery(c, "")
+	broker := &freshBootstrapBroker{cfg: fixture.modelConfig}
+	s.PatchValue(&environsNewK8s, func(context.Context, environs.OpenParams, environs.CredentialInvalidator) (caas.Broker, error) {
+		return broker, nil
+	})
+	command := NewRecoverCommand()
+	command.AgentConf = agentconf.NewAgentConf(fixture.dataDir)
+	for _, values := range [][]string{nil, {""}, {"10.0.0.1"}, {recoveryPodFQDN, "other.svc"}} {
+		broker.addresses = network.NewMachineAddresses(values).AsProviderAddresses()
+		err := command.Run(cmdtesting.Context(c))
+		c.Check(err, tc.ErrorMatches, "expected one DNS name for the replacement controller pod")
+	}
+	_, err := os.Stat(filepath.Join(fixture.dataDir, internalrecovery.StartedFile))
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
+}
+
 func (s *recoveryK8sSuite) TestRecoverK8sReplaysServiceNetwork(c *tc.C) {
-	fixture := s.provisionK8sRecovery(c, "", exportRecoveryDumps(c, coremodel.CAAS)...)
+	fixture := s.provisionK8sRecovery(c, "", exportRecoveryDumps(c, coremodel.CAAS, nil)...)
 	var k8sOpenCalls int
 	command := s.newK8sRecoverCommand(c, fixture, nil, &recoverCalls{}, &k8sOpenCalls)
 	mgr := useLoopbackDqlite(c, command)
@@ -993,10 +1192,28 @@ func (s *recoveryK8sSuite) TestRecoverK8sReplaysServiceNetwork(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(completed, tc.IsTrue)
 
-	var address string
+	var address, podFQDN string
 	var statuses, ports int
 	err = database.WithDqlite(c.Context(), mgr, "127.0.0.1", loggertesting.WrapCheckLog(c),
 		func(ctx context.Context, session *database.DqliteSession) error {
+			ctrl, err := session.OpenDatabase(ctx, coredatabase.ControllerNS, schema.ControllerDDL())
+			c.Assert(err, tc.ErrorIsNil)
+			users := recoveryUsers(ctrl)
+			_, err = users.GetUserByAuth(ctx, user.AdminUserName, auth.NewPassword(fixture.agentConfig.OldPassword()))
+			c.Assert(err, tc.ErrorIsNil)
+			_, err = users.GetUserByAuth(ctx, user.AdminUserName, auth.NewPassword("archived-password"))
+			c.Assert(err, tc.ErrorIs, accesserrors.UserUnauthorized)
+
+			controllerModel, err := session.OpenDatabase(ctx, recoveryControllerModelUUID, schema.ModelDDL())
+			c.Assert(err, tc.ErrorIsNil)
+			err = controllerModel.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
+				return tx.QueryRowContext(ctx, `
+SELECT fa.address FROM fqdn_address AS fa
+JOIN net_node_fqdn_address AS nnfa ON nnfa.address_uuid = fa.uuid
+JOIN unit AS u ON u.net_node_uuid = nnfa.net_node_uuid
+WHERE u.name = 'controller/0'`).Scan(&podFQDN)
+			})
+			c.Assert(err, tc.ErrorIsNil)
 			model, err := session.OpenDatabase(ctx, recoveryWorkloadModelUUID, schema.ModelDDL())
 			c.Assert(err, tc.ErrorIsNil)
 			return model.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
@@ -1006,6 +1223,7 @@ FROM v_unit_relation_network WHERE unit_uuid = 'unit'`).Scan(&address, &statuses
 			})
 		})
 	c.Assert(err, tc.ErrorIsNil)
+	c.Check(podFQDN, tc.Equals, recoveryPodFQDN)
 	c.Check(address, tc.Equals, "10.152.183.42/32")
 	c.Check(statuses, tc.Equals, 0)
 	c.Check(ports, tc.Equals, 0)
@@ -1175,7 +1393,7 @@ func (s *recoveryK8sSuite) provisionK8sRecovery(c *tc.C, systemIdentity string, 
 func (s *recoveryK8sSuite) newK8sRecoverCommand(
 	c *tc.C, fixture recoveryFixture, dqliteErr error, calls *recoverCalls, k8sOpenCalls *int,
 ) *RecoverCommand {
-	addresses := network.NewMachineAddresses([]string{"10.0.0.1"}).AsProviderAddresses()
+	addresses := network.NewMachineAddresses([]string{recoveryPodFQDN}, network.WithScope(network.ScopeCloudLocal)).AsProviderAddresses()
 	s.PatchValue(&environsNewIAAS, func(
 		_ context.Context, _ environs.OpenParams, _ environs.CredentialInvalidator,
 	) (environs.Environ, error) {
