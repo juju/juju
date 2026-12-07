@@ -23,6 +23,7 @@ import (
 	authenticationv1 "k8s.io/api/authentication/v1"
 	core "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -454,9 +455,30 @@ const (
 	minExpireSeconds = 600
 )
 
-func (k *kubernetesClient) createServiceAccount(ctx context.Context, sa *core.ServiceAccount) (*core.ServiceAccount, error) {
+// checkManagedByJuju returns an error if the existing object was not created
+// by Juju for this model. Such objects must never be reused or overwritten.
+// Juju always sets the model annotation on these artefacts, so an object
+// without it is treated as foreign, matching the delete paths.
+func (k *kubernetesClient) checkManagedByJuju(kind string, obj v1.Object) error {
+	if obj.GetLabels()[constants.LabelKubernetesAppManaged] != resources.JujuFieldManager {
+		return errors.Errorf("%s %q exists and is not managed by Juju", kind, obj.GetName())
+	}
+	if modelID, ok := obj.GetAnnotations()[modelIdKey]; !ok || modelID != k.modelUUID {
+		return errors.Errorf("%s %q exists and is not managed by this model", kind, obj.GetName())
+	}
+	return nil
+}
+
+// createServiceAccount creates the service account if it does not exist. When
+// it already exists and is managed by Juju for this model, the existing
+// service account is returned so repeated calls are idempotent. The created
+// result reports whether this call created the service account, so callers
+// only register cleanups for the artefacts they created.
+func (k *kubernetesClient) createServiceAccount(
+	ctx context.Context, sa *core.ServiceAccount,
+) (*core.ServiceAccount, bool, error) {
 	if k.namespace == "" {
-		return nil, errNoNamespace
+		return nil, false, errNoNamespace
 	}
 
 	api := k.client.CoreV1().ServiceAccounts(k.namespace)
@@ -466,19 +488,17 @@ func (k *kubernetesClient) createServiceAccount(ctx context.Context, sa *core.Se
 		// by something other than Juju.
 		existing, err := api.Get(ctx, sa.Name, v1.GetOptions{})
 		if err != nil {
-			return nil, errors.Trace(err)
+			return nil, false, errors.Trace(err)
 		}
-		if existing.Labels[constants.LabelKubernetesAppManaged] != resources.JujuFieldManager {
-			// sa.Name is already used for an existing service account.
-			return nil, errors.Errorf("service account %q exists and is not managed by Juju", sa.GetName())
+		if err := k.checkManagedByJuju("service account", existing); err != nil {
+			return nil, false, err
 		}
-		if existingModelIdValue, ok := existing.Annotations[modelIdKey]; ok && existingModelIdValue != k.modelUUID {
-			// sa.Name is already used for an existing service account from a different model.
-			return nil, errors.Errorf("service account %q exists and is not managed by this model", sa.GetName())
-		}
-		return nil, errors.AlreadyExistsf("service account %q", sa.GetName())
+		return existing, false, nil
 	}
-	return out, errors.Trace(err)
+	if err != nil {
+		return nil, false, errors.Trace(err)
+	}
+	return out, true, nil
 }
 
 func (k *kubernetesClient) deleteServiceAccount(ctx context.Context, name string, uid types.UID) error {
@@ -546,18 +566,38 @@ func (k *kubernetesClient) deleteSecrets(ctx context.Context) error {
 	return nil
 }
 
+// createRole creates the role if it does not exist. When it already exists, is
+// managed by Juju for this model and has the same rules, the existing role is
+// returned so repeated calls are idempotent. Differing rules are reported as
+// [provider.IssuedTokenArtefactMismatch] rather than silently reused.
 func (k *kubernetesClient) createRole(
 	ctx context.Context, role *rbacv1.Role,
-) (*rbacv1.Role, error) {
+) (*rbacv1.Role, bool, error) {
 	if k.namespace == "" {
-		return nil, errNoNamespace
+		return nil, false, errNoNamespace
 	}
-	out, err := k.client.RbacV1().Roles(k.namespace).Create(
+	api := k.client.RbacV1().Roles(k.namespace)
+	out, err := api.Create(
 		ctx, role, v1.CreateOptions{FieldManager: resources.JujuFieldManager})
 	if k8serrors.IsAlreadyExists(err) {
-		return nil, errors.AlreadyExistsf("role %q", role.GetName())
+		existing, err := api.Get(ctx, role.GetName(), v1.GetOptions{})
+		if err != nil {
+			return nil, false, errors.Trace(err)
+		}
+		if err := k.checkManagedByJuju("role", existing); err != nil {
+			return nil, false, err
+		}
+		if !equality.Semantic.DeepEqual(existing.Rules, role.Rules) {
+			return nil, false, errors.Annotatef(
+				provider.IssuedTokenArtefactMismatch,
+				"role %q has different rules", role.GetName())
+		}
+		return existing, false, nil
 	}
-	return out, errors.Trace(err)
+	if err != nil {
+		return nil, false, errors.Trace(err)
+	}
+	return out, true, nil
 }
 
 func (k *kubernetesClient) deleteRoles(ctx context.Context) error {
@@ -663,25 +703,43 @@ func (k *kubernetesClient) deleteRole(ctx context.Context, name string, uid type
 	return errors.Trace(err)
 }
 
+// createRoleBinding creates the role binding if it does not exist. When it
+// already exists, is managed by Juju for this model and binds the same role to
+// the same subjects, the existing role binding is returned so repeated calls
+// are idempotent. Otherwise [provider.IssuedTokenArtefactMismatch] is returned,
+// so a binding never grants the role to subjects Juju did not choose.
 func (k *kubernetesClient) createRoleBinding(
 	ctx context.Context, rb *rbacv1.RoleBinding,
-) (_ *rbacv1.RoleBinding, cleanups []func(), err error) {
+) (*rbacv1.RoleBinding, bool, error) {
 	if k.namespace == "" {
-		return nil, nil, errNoNamespace
+		return nil, false, errNoNamespace
 	}
 
 	api := k.client.RbacV1().RoleBindings(k.namespace)
 	out, err := api.Create(ctx, rb, v1.CreateOptions{
 		FieldManager: resources.JujuFieldManager,
 	})
-	if err != nil {
-		return nil, nil, errors.Trace(err)
+	if k8serrors.IsAlreadyExists(err) {
+		existing, err := api.Get(ctx, rb.GetName(), v1.GetOptions{})
+		if err != nil {
+			return nil, false, errors.Trace(err)
+		}
+		if err := k.checkManagedByJuju("role binding", existing); err != nil {
+			return nil, false, err
+		}
+		if !equality.Semantic.DeepEqual(existing.RoleRef, rb.RoleRef) ||
+			!equality.Semantic.DeepEqual(existing.Subjects, rb.Subjects) {
+			return nil, false, errors.Annotatef(
+				provider.IssuedTokenArtefactMismatch,
+				"role binding %q has a different role or subjects",
+				rb.GetName())
+		}
+		return existing, false, nil
 	}
-	cleanups = append(cleanups, func() {
-		_ = k.deleteRoleBinding(ctx, out.GetName(), out.GetUID())
-	})
-
-	return out, cleanups, nil
+	if err != nil {
+		return nil, false, errors.Trace(err)
+	}
+	return out, true, nil
 }
 
 func (k *kubernetesClient) deleteRoleBinding(
@@ -752,7 +810,7 @@ func policyRulesForSecretAccess(
 func (k *kubernetesClient) createRoleAndBinding(
 	ctx context.Context, sa *core.ServiceAccount, rules []rbacv1.PolicyRule,
 ) (cleanups []func(), _ error) {
-	role, err := k.createRole(ctx,
+	role, roleCreated, err := k.createRole(ctx,
 		&rbacv1.Role{
 			ObjectMeta: v1.ObjectMeta{
 				Name:        sa.Name,
@@ -766,9 +824,11 @@ func (k *kubernetesClient) createRoleAndBinding(
 	if err != nil {
 		return cleanups, errors.Annotatef(err, "creating role %q", sa.Name)
 	}
-	cleanups = append(cleanups, func() {
-		_ = k.deleteRole(ctx, role.GetName(), role.GetUID())
-	})
+	if roleCreated {
+		cleanups = append(cleanups, func() {
+			_ = k.deleteRole(ctx, role.GetName(), role.GetUID())
+		})
+	}
 
 	rb := &rbacv1.RoleBinding{
 		ObjectMeta: v1.ObjectMeta{
@@ -790,11 +850,15 @@ func (k *kubernetesClient) createRoleAndBinding(
 			},
 		},
 	}
-	out, rbCleanups, err := k.createRoleBinding(ctx, rb)
+	out, rbCreated, err := k.createRoleBinding(ctx, rb)
 	if err != nil {
 		return cleanups, errors.Trace(err)
 	}
-	cleanups = append(cleanups, rbCleanups...)
+	if rbCreated {
+		cleanups = append(cleanups, func() {
+			_ = k.deleteRoleBinding(ctx, out.GetName(), out.GetUID())
+		})
+	}
 
 	// Ensure role binding exists before we return to avoid a race where a
 	// client attempts to perform an operation before the role is allowed.
@@ -818,12 +882,34 @@ func (k *kubernetesClient) createRoleAndBinding(
 	}))
 }
 
-func (k *kubernetesClient) createClusterRole(ctx context.Context, clusterRole *rbacv1.ClusterRole) (*rbacv1.ClusterRole, error) {
-	out, err := k.client.RbacV1().ClusterRoles().Create(ctx, clusterRole, v1.CreateOptions{FieldManager: resources.JujuFieldManager})
+// createClusterRole creates the cluster role if it does not exist. When it
+// already exists, is managed by Juju for this model and has the same rules,
+// the existing cluster role is returned so repeated calls are idempotent.
+// Differing rules are reported as [provider.IssuedTokenArtefactMismatch].
+func (k *kubernetesClient) createClusterRole(
+	ctx context.Context, clusterRole *rbacv1.ClusterRole,
+) (*rbacv1.ClusterRole, bool, error) {
+	api := k.client.RbacV1().ClusterRoles()
+	out, err := api.Create(ctx, clusterRole, v1.CreateOptions{FieldManager: resources.JujuFieldManager})
 	if k8serrors.IsAlreadyExists(err) {
-		return nil, errors.AlreadyExistsf("cluster role %q", clusterRole.GetName())
+		existing, err := api.Get(ctx, clusterRole.GetName(), v1.GetOptions{})
+		if err != nil {
+			return nil, false, errors.Trace(err)
+		}
+		if err := k.checkManagedByJuju("cluster role", existing); err != nil {
+			return nil, false, err
+		}
+		if !equality.Semantic.DeepEqual(existing.Rules, clusterRole.Rules) {
+			return nil, false, errors.Annotatef(
+				provider.IssuedTokenArtefactMismatch,
+				"cluster role %q has different rules", clusterRole.GetName())
+		}
+		return existing, false, nil
 	}
-	return out, errors.Trace(err)
+	if err != nil {
+		return nil, false, errors.Trace(err)
+	}
+	return out, true, nil
 }
 
 // updateClusterRole fetches the latest version of the specified ClusterRole,
@@ -872,12 +958,37 @@ func (k *kubernetesClient) deleteClusterRole(ctx context.Context, name string, u
 	return errors.Trace(err)
 }
 
-func (k *kubernetesClient) createClusterRoleBinding(ctx context.Context, clusterRoleBinding *rbacv1.ClusterRoleBinding) (*rbacv1.ClusterRoleBinding, error) {
-	out, err := k.client.RbacV1().ClusterRoleBindings().Create(ctx, clusterRoleBinding, v1.CreateOptions{FieldManager: resources.JujuFieldManager})
+// createClusterRoleBinding creates the cluster role binding if it does not
+// exist. When it already exists, is managed by Juju for this model and binds
+// the same cluster role to the same subjects, the existing cluster role
+// binding is returned so repeated calls are idempotent. Otherwise
+// [provider.IssuedTokenArtefactMismatch] is returned.
+func (k *kubernetesClient) createClusterRoleBinding(
+	ctx context.Context, clusterRoleBinding *rbacv1.ClusterRoleBinding,
+) (*rbacv1.ClusterRoleBinding, bool, error) {
+	api := k.client.RbacV1().ClusterRoleBindings()
+	out, err := api.Create(ctx, clusterRoleBinding, v1.CreateOptions{FieldManager: resources.JujuFieldManager})
 	if k8serrors.IsAlreadyExists(err) {
-		return nil, errors.AlreadyExistsf("cluster role binding %q", clusterRoleBinding.GetName())
+		existing, err := api.Get(ctx, clusterRoleBinding.GetName(), v1.GetOptions{})
+		if err != nil {
+			return nil, false, errors.Trace(err)
+		}
+		if err := k.checkManagedByJuju("cluster role binding", existing); err != nil {
+			return nil, false, err
+		}
+		if !equality.Semantic.DeepEqual(existing.RoleRef, clusterRoleBinding.RoleRef) ||
+			!equality.Semantic.DeepEqual(existing.Subjects, clusterRoleBinding.Subjects) {
+			return nil, false, errors.Annotatef(
+				provider.IssuedTokenArtefactMismatch,
+				"cluster role binding %q has a different role or subjects",
+				clusterRoleBinding.GetName())
+		}
+		return existing, false, nil
 	}
-	return out, errors.Trace(err)
+	if err != nil {
+		return nil, false, errors.Trace(err)
+	}
+	return out, true, nil
 }
 
 func (k *kubernetesClient) deleteClusterRoleBinding(ctx context.Context, name string, uid types.UID) error {
@@ -942,7 +1053,7 @@ func (k *kubernetesClient) createClusterRoleAndBinding(
 	ctx context.Context, sa *core.ServiceAccount,
 	rules []rbacv1.PolicyRule,
 ) (cleanups []func(), _ error) {
-	cr, err := k.createClusterRole(ctx,
+	cr, crCreated, err := k.createClusterRole(ctx,
 		&rbacv1.ClusterRole{
 			ObjectMeta: v1.ObjectMeta{
 				Name:        sa.Name,
@@ -956,11 +1067,13 @@ func (k *kubernetesClient) createClusterRoleAndBinding(
 		return cleanups, errors.Annotatef(
 			err, "creating cluster role %q", sa.Name)
 	}
-	cleanups = append(cleanups, func() {
-		_ = k.deleteClusterRole(ctx, cr.GetName(), cr.GetUID())
-	})
+	if crCreated {
+		cleanups = append(cleanups, func() {
+			_ = k.deleteClusterRole(ctx, cr.GetName(), cr.GetUID())
+		})
+	}
 
-	crb, err := k.createClusterRoleBinding(ctx,
+	crb, crbCreated, err := k.createClusterRoleBinding(ctx,
 		&rbacv1.ClusterRoleBinding{
 			ObjectMeta: v1.ObjectMeta{
 				Name:        sa.Name,
@@ -985,9 +1098,11 @@ func (k *kubernetesClient) createClusterRoleAndBinding(
 		return cleanups, errors.Annotatef(
 			err, "creating cluster role binding %q", sa.Name)
 	}
-	cleanups = append(cleanups, func() {
-		_ = k.deleteClusterRoleBinding(ctx, crb.GetName(), crb.GetUID())
-	})
+	if crbCreated {
+		cleanups = append(cleanups, func() {
+			_ = k.deleteClusterRoleBinding(ctx, crb.GetName(), crb.GetUID())
+		})
+	}
 
 	// Ensure role binding exists before we return to avoid a race where a
 	// client attempts to perform an operation before the role is allowed.
@@ -1060,6 +1175,12 @@ func (k *kubernetesClient) createSecretAccessToken(
 	ownedRevs []string,
 	readRevs []string,
 ) (_ string, err error) {
+	// TODO(secrets): this rollback races with token reuse. Once an issued
+	// token UUID can be minted again, a concurrent call may reuse artefacts
+	// this call created; deleting them here would break that call's token.
+	// It is safe only while every call uses a fresh UUID. When reuse lands,
+	// record the issued token before calling Kubernetes, drop this rollback
+	// and rely on revoking issued tokens at expiry to remove leftovers.
 	var cleanups []func()
 	defer func() {
 		if err == nil {
@@ -1106,13 +1227,15 @@ func (k *kubernetesClient) createSecretAccessToken(
 		},
 		AutomountServiceAccountToken: &automountServiceAccountToken,
 	}
-	sa, err = k.createServiceAccount(ctx, sa)
+	sa, saCreated, err := k.createServiceAccount(ctx, sa)
 	if err != nil {
 		return "", errors.Annotatef(err, "cannot ensure service account %q", serviceAccountName)
 	}
-	cleanups = append(cleanups, func() {
-		_ = k.deleteServiceAccount(ctx, sa.Name, sa.UID)
-	})
+	if saCreated {
+		cleanups = append(cleanups, func() {
+			_ = k.deleteServiceAccount(ctx, sa.Name, sa.UID)
+		})
+	}
 
 	rules := policyRulesForSecretAccess(k.namespace, forDrain, ownedRevs, readRevs)
 	rCleanups, err := k.createRoleAndBinding(ctx, sa, rules)
