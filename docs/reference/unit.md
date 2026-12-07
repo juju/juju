@@ -81,7 +81,7 @@ See also: {ref}`Juju CLI | Find the leader unit <find-the-leader-unit>`
 
 At most one unit holds an application's renewable leadership claim. Unit agents compete for the claim and its holder renews it. No number, including zero, designates a leader. An installed unit that newly accepts leadership queues `leader-elected`; it does not start acceptance while dying or while an incompatible operation is in progress.
 
-A client that supports a leader selector can address a {ref}`charm action <action-execution>` to the current holder. The leader can {ref}`report application status <reporting-application-status>`; it does not set separate operator configuration for its siblings. A charm can {ref}`query local leadership <hook-command-is-leader>`; a failed query is not a negative answer.
+A client that supports a leader selector can address a {ref}`charm action <action-execution>` to the current holder. The leader can {ref}`report application status <reporting-application-status>`. A charm can {ref}`query local leadership <hook-command-is-leader>`; a failed query is not a negative answer.
 
 If no unit holds the claim, a direct lookup has no holder to return. Check status again before targeting a leader.
 
@@ -162,9 +162,9 @@ On Kubernetes, apart from the agent-error override, a terminated, blocked or mai
 See also: {ref}`Juju CLI | View details about a unit <view-details-about-a-unit>`, {ref}`Juju CLI | Check whether a unit has gone <check-whether-a-unit-has-gone>`
 ```
 
-The controller accepts tags, which identify a target by kind and name. A unit tag selects one unit. An application tag expands to the units with local or Charmhub charms in an application that is not dead; there may be none. If a target is missing or invalid, the controller returns an error for that item and continues with the others. If it cannot read leadership at the outset, the whole lookup fails.
+A unit's details describe the individual instance: its lifecycle state and the workload version its charm reports. A unit tag selects one instance. An application tag selects the units with local or Charmhub charms in an application that is not dead; there may be none. If a target is missing or invalid, the controller returns an error for that item and continues with the others. If the controller cannot read leadership at the outset, the whole lookup fails.
 
-Each result gives the unit's life and reported workload version. The charm URL comes from the application; use {ref}`model status <finding-units-in-model-status>` to detect a unit on a different charm. Machine unit details include the machine and distinct opened port ranges, not their endpoint grouping. A public address can be absent. For a pod, details can include its provider ID, address and ports. Neither address nor ports prove that a connection succeeds.
+The charm URL comes from the application; use {ref}`model status <finding-units-in-model-status>` to detect a unit on a different charm. Machine unit details include the machine and distinct opened port ranges, not their endpoint grouping. A public address can be absent. For a pod, details can include its provider ID, address and ports. Neither address nor ports prove that a connection succeeds.
 
 **Who can do this:** A user with at least {ref}`model read access <user-access-model-read>`.
 
@@ -195,7 +195,9 @@ For a selected hook the unit agent prefers the charm dispatcher to an individual
 See also: {ref}`Juju CLI | Wait for a unit to be ready <wait-for-a-unit-to-be-ready>`
 ```
 
-The agent selects the {ref}`install hook <hook-install>` for an uninstalled unit that has not started. Changes to effective application configuration, trust or addresses can select `config-changed`. Committing `config-changed` queues `start` if the unit has not started. Storage, leadership or relation events can intervene; these hooks are not a readiness test.
+The unit agent uses the charm's startup hooks to get a unit ready to run its workload. The agent can handle storage, leadership or relation events between the startup hooks. Check {ref}`workload and agent status <unit-workload-and-agent-status>` to assess readiness; completing the hook sequence alone does not establish that the workload is ready.
+
+The agent selects the {ref}`install hook <hook-install>` for an uninstalled unit that has not started. Changes to effective application configuration, trust or addresses can select `config-changed`. Committing `config-changed` queues `start` if the unit has not started.
 
 **Who can do this:** The unit agent.
 

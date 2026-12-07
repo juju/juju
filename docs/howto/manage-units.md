@@ -138,7 +138,7 @@ To wait interactively for a particular unit, use the model and actual name you i
 watch juju status -m production mysql/0
 ```
 
-For an active workload and an idle agent, stop with `Ctrl+C` when the expected unit row shows both `active` and `idle`. The target scale or the application row does not establish that.
+In the named unit's row, check that the workload shows `active` and the agent shows `idle`. Press `Ctrl+C` when the unit shows both states. The target count and the application's status describe the application, not that unit.
 
 ```{ibnote}
 See more: {ref}`command-juju-status`
