@@ -14,6 +14,7 @@ In this tutorial you will get acquainted with Juju and charms by deploying a dat
 What you'll need:
 - A workstation that has sufficient resources to launch a virtual machine with 4 CPUs, 8 GB RAM, and 50 GB disk space.
 - Familiarity with a terminal.
+- The [Juju snap](https://snapcraft.io/juju) in the `4.1/stable` channel. Check that the channel is available before launching the VM.
 
 What you'll do:
 - Set up an isolated test environment with Multipass, then set up Juju on Canonical Kubernetes. Use Juju to deploy, configure, and integrate MongoDB and Data Integrator, then write and read a record.
@@ -121,7 +122,7 @@ In your VM, install the `juju` CLI client:
 :copy:
 :user: ubuntu
 :host: my-juju-vm
-sudo snap install juju --channel=4.1/edge
+sudo snap install juju --channel=4.1/stable
 
 ```
 
