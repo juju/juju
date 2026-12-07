@@ -70,7 +70,13 @@ See more: {ref}`command-juju-download`
 (deploy-a-charm)=
 ## Deploy a charm / bundle
 
-To deploy a charm / bundle from [Charmhub](https://charmhub.io/) / your local filesystem, use the `deploy` command followed by the name of the charm / bundle / the path to the local `<charm>.charm` / `<bundle>.yaml` file:
+Choose whether to deploy a charm or bundle from [Charmhub](https://charmhub.io/) or from your local filesystem.
+
+```{warning}
+Use `--dry-run` to preview a Charmhub charm or bundle. A local charm archive ignores `--dry-run` and attempts a real deployment.
+```
+
+Pass the Charmhub name or the path to the local `<charm>.charm` or `<bundle>.yaml` file:
 
 
 ``` text
@@ -92,11 +98,6 @@ juju deploy mysql
 ````
 
 ````{dropdown} Example: Deploy a Charmhub bundle
-
-```{tip}
-Add `--dry-run` to list planned bundle changes without applying them. A single Charmhub charm also supports a preview, but a local charm ignores this flag and proceeds with a real deployment attempt.
-
-```
 
 ```text
 juju deploy kubeflow

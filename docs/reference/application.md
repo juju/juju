@@ -29,10 +29,6 @@ The application holds shared {ref}`configuration <application-configuration>` an
 See also: {ref}`Juju CLI | Deploy an application <deploy-an-application>`, {ref}`Terraform Provider for Juju | Deploy an application <tfjuju:deploy-an-application>`
 ```
 
-A deployment from Charmhub uses the name you supply or the name in the resolved charm metadata. For a charm already uploaded to the controller, the client must send the application name. The name must be available in the target model; repeating a name does not update the existing application.
-
-Juju records an application and any initial units together. The units may still need machines or pods and time to start their workloads. With no requested count, a Charmhub deployment records one initial unit for a principal charm; deploying a subordinate charm records no initial units. With a local charm archive, a client can upload the charm before the application is created. For a Charmhub charm, Juju can create the application before all of its local resources have been uploaded. A failed upload after creation leaves the application in the model.
-
 ```{ggarch}
 :file: ../juju.ggarch
 :view: e09-deploy-commit
@@ -40,9 +36,15 @@ Juju records an application and any initial units together. The units may still 
 :alt: The client sends a single-charm deploy request. The controller records the application and any initial units and returns. A later client request reads application and unit status.
 ```
 
+Deploying a charm establishes a named application in a model. Juju records the application and any initial units together. The units may still need machines or pods before they can start their workloads.
+
+A deployment from Charmhub uses the name you supply or the name in the resolved charm metadata. For a charm already uploaded to the controller, the client must send the application name. The name must be available in the target model; repeating a name does not update the existing application.
+
+With no requested count, a Charmhub deployment records one initial unit for a principal charm; deploying a subordinate charm records no initial units. With a local charm archive, a client can upload the charm before the application is created. For a Charmhub charm, Juju can create the application before all of its local resources have been uploaded. A failed upload after creation leaves the application in the model.
+
 A Charmhub preview resolves the deployment without creating the application. It does not check whether the name is available, the charm settings are valid, or existing storage can be attached.
 
-A controller request with multiple deployments can return successes and failures together; one rejected item does not undo another successful create. On Application facade versions 19 and 20, deploying an already uploaded charm with existing storage is refused before any item is processed.
+A controller request with multiple deployments can return successes and failures together; one rejected item does not undo another successful create. To deploy an already uploaded charm and attach existing storage on a machine model, use a client that supports storage attachment on that route. When the Application API's `Deploy` method does not accept storage attachments, a single item requesting existing storage causes it to reject the whole request.
 
 Choose the inputs that match the deployment route:
 
@@ -117,11 +119,11 @@ Changing the application constraints replaces its saved set. For subsequent prov
 See also: {ref}`Juju CLI | Manage an application's public availability <manage-an-applications-public-availability-over-the-network>`, {ref}`Terraform Provider for Juju | Manage an application's public availability <tfjuju:manage-an-applications-public-availability-over-the-network>`
 ```
 
-Creating an application does not expose it. A bundle can request exposure in a separate step.
+A charm can ask Juju to open the ports its workload uses. On a machine cloud, exposing the application sets rules for which sources can reach those ports. On Kubernetes, Juju updates the Service ports it manages when the charm opens or closes a port. The saved CIDR and space restrictions do not govern access to those ports.
 
-On machine clouds, Juju applies exposure rules to ports opened by the charm. A rule for a named endpoint takes precedence over the default rule for that endpoint. An exposure request with no source restrictions uses the IPv4 and IPv6 wildcard ranges; whether IPv6 rules take effect depends on provider support. Changing a rule replaces the saved rule for the same endpoint; a request naming an unknown endpoint or space is refused. Removing a named rule can put the endpoint back under the default rule; removing all exposure clears both kinds of rule. A port shared across endpoints can still be accessible under another rule.
+On machine clouds, a rule for a named endpoint takes precedence over the default rule for that endpoint. An exposure request with no source restrictions uses the IPv4 and IPv6 wildcard ranges; whether IPv6 rules take effect depends on provider support. Changing a rule replaces the saved rule for the same endpoint; a request naming an unknown endpoint or space is refused. Removing a named rule can put the endpoint back under the default rule; removing all exposure clears both kinds of rule. A port shared across endpoints can still be accessible under another rule.
 
-On Kubernetes, Juju updates the application's Service ports as the charm opens or closes ports. The saved source restrictions by CIDR or space do not govern access to those Service ports. Exposure by itself does not verify reachability.
+Exposure by itself does not verify reachability.
 
 **Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` can change exposure, subject to change blocks. Juju does not unexpose the controller application.
 
@@ -143,7 +145,7 @@ A binding selects a {ref}`space <space>` for an application endpoint or for endp
 See also: {ref}`Juju CLI | Upgrade an application <upgrade-an-application>`, {ref}`Terraform Provider for Juju | Upgrade an application <tfjuju:upgrade-an-application>`
 ```
 
-Refreshing selects a charm revision or changes the application to another charm. Juju can stage resources before the application accepts the change. It checks the new charm against existing relations, storage and relevant bindings. Kubernetes refuses changes to the charm's storage definitions; changing the recorded storage directives does not resize volumes.
+Refreshing selects a charm revision or changes the application to another charm. Juju can stage resources before the application accepts the change. Juju checks the new charm against the application's existing relations, storage and relevant bindings. Kubernetes refuses changes to the charm's storage definitions; changing the recorded storage directives does not resize volumes.
 
 A refresh that exits as up to date can leave proposed binding and storage changes unapplied. When a refresh does proceed, bindings for names absent from the replacement charm can be dropped. Use the dedicated configuration and trust operations to change those settings. After the application records a new charm, its units still have upgrade work to do.
 
