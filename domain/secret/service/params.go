@@ -8,6 +8,7 @@ import (
 
 	"github.com/juju/juju/core/secrets"
 	"github.com/juju/juju/domain/secret"
+	"github.com/juju/juju/internal/secrets/provider"
 )
 
 // CreateUserSecretParams are used to create a user secret.
@@ -19,6 +20,11 @@ type CreateUserSecretParams struct {
 // UpdateUserSecretParams are used to update a user secret.
 type UpdateUserSecretParams struct {
 	Accessor secret.SecretAccessor
+
+	// BackendGetter returns the restricted backend client used to save
+	// secret content. It is called only when content is saved, after the
+	// secret and the accessor's access have been checked.
+	BackendGetter UserSecretBackendGetter
 
 	Description *string
 	Label       *string
@@ -92,3 +98,22 @@ type RemoteSecret struct {
 	LatestRevision  int
 	Accessor        secret.SecretAccessor
 }
+
+// UserSecretBackendGetter returns a backend client restricted to the user
+// secrets an accessor may manage, and the ID of that backend. The ID is
+// recorded in the value reference of revisions saved with the client.
+type UserSecretBackendGetter func(ctx context.Context) (
+	backend provider.SecretsBackend,
+	backendID string,
+	err error,
+)
+
+// ModelBackendsGetter returns the ID of the model's active secret backend and
+// clients for the model's secret backends, keyed by backend ID. If refresh is
+// false, backends the caller resolved earlier may be returned; if true, the
+// current backends must be resolved.
+type ModelBackendsGetter func(ctx context.Context, refresh bool) (
+	activeBackendID string,
+	backends map[string]provider.SecretsBackend,
+	err error,
+)

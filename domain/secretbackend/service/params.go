@@ -10,6 +10,15 @@ import (
 	secretservice "github.com/juju/juju/domain/secret/service"
 )
 
+// UserSecretBackendParams contains the inputs needed to create a backend
+// client restricted to the user secrets an accessor may manage.
+type UserSecretBackendParams struct {
+	GrantedSecretsGetter secretservice.GrantedSecretsGetter
+	Accessor             secret.SecretAccessor
+	ModelUUID            coremodel.UUID
+	NewSecretIDs         []string
+}
+
 // DrainBackendConfigParams are used to get config for draining a secret backend.
 type DrainBackendConfigParams struct {
 	GrantedSecretsForDrainGetter secretservice.GrantedSecretsForDrainGetter
