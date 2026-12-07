@@ -12,6 +12,7 @@ import (
 	"github.com/juju/errors"
 	"github.com/juju/tc"
 
+	"github.com/juju/juju/api/base"
 	"github.com/juju/juju/api/jujuclient"
 	"github.com/juju/juju/cmd/cmd"
 	"github.com/juju/juju/cmd/cmd/cmdtesting"
@@ -264,6 +265,106 @@ func (s *upgradeControllerSuite) TestControllerModelFromStoreBootstrapConfigErro
 
 	_, _, err := controllerModelFromStore(store, "c-1")
 	c.Assert(err, tc.ErrorMatches, "boom")
+}
+
+// fakeModelSummariesAPI is a ModelSummariesAPI returning fixed summaries.
+type fakeModelSummariesAPI struct {
+	summaries []base.UserModelSummary
+	err       error
+
+	gotUser string
+	gotAll  bool
+	closed  bool
+}
+
+func (f *fakeModelSummariesAPI) ListModelSummaries(_ context.Context, user string, all bool) ([]base.UserModelSummary, error) {
+	f.gotUser, f.gotAll = user, all
+	return f.summaries, f.err
+}
+
+func (f *fakeModelSummariesAPI) Close() error {
+	f.closed = true
+	return nil
+}
+
+// TestControllerModelFromController ensures that the controller model is
+// found from the controller's model summaries, by its controller flag rather
+// than its name, and recorded in the client store. This covers clients that
+// did not bootstrap a controller with a qualified controller model.
+func (s *upgradeControllerSuite) TestControllerModelFromController(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+	store := mocks.NewMockClientStore(ctrl)
+
+	controllerModelUUID := coretesting.ModelTag.Id()
+	api := &fakeModelSummariesAPI{
+		summaries: []base.UserModelSummary{{
+			UUID:      "11111111-1111-4111-8111-111111111111",
+			Name:      "controller",
+			Qualifier: "admin",
+			Type:      model.IAAS,
+		}, {
+			UUID:         controllerModelUUID,
+			Name:         "controller",
+			Qualifier:    "prod7@jaas",
+			Type:         model.CAAS,
+			IsController: true,
+		}},
+	}
+	expected := jujuclient.ModelDetails{
+		ModelUUID: controllerModelUUID,
+		ModelType: model.CAAS,
+	}
+	store.EXPECT().UpdateModel("c-1", "prod7@jaas/controller", expected).Return(nil)
+
+	command := &upgradeControllerCommand{modelSummariesAPI: api}
+	name, details, err := command.controllerModelFromController(c.Context(), store, "c-1", "admin")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(name, tc.Equals, "prod7@jaas/controller")
+	c.Check(details, tc.DeepEquals, &expected)
+
+	// All models are listed, as the controller model is not owned by the
+	// user, and the client is closed.
+	c.Check(api.gotUser, tc.Equals, "admin")
+	c.Check(api.gotAll, tc.IsTrue)
+	c.Check(api.closed, tc.IsTrue)
+}
+
+// TestControllerModelFromControllerNotFound ensures that a not found error is
+// returned when no model summary is flagged as the controller model.
+func (s *upgradeControllerSuite) TestControllerModelFromControllerNotFound(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+	store := mocks.NewMockClientStore(ctrl)
+
+	api := &fakeModelSummariesAPI{
+		summaries: []base.UserModelSummary{{
+			UUID:      "11111111-1111-4111-8111-111111111111",
+			Name:      "default",
+			Qualifier: "admin",
+			Type:      model.IAAS,
+		}},
+	}
+
+	command := &upgradeControllerCommand{modelSummariesAPI: api}
+	_, _, err := command.controllerModelFromController(c.Context(), store, "c-1", "admin")
+	c.Assert(err, tc.ErrorIs, errors.NotFound)
+	c.Check(err, tc.ErrorMatches, `controller model for controller "c-1" not found`)
+}
+
+// TestControllerModelFromControllerError ensures that errors listing the
+// model summaries are returned.
+func (s *upgradeControllerSuite) TestControllerModelFromControllerError(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+	store := mocks.NewMockClientStore(ctrl)
+
+	api := &fakeModelSummariesAPI{err: errors.New("boom")}
+
+	command := &upgradeControllerCommand{modelSummariesAPI: api}
+	_, _, err := command.controllerModelFromController(c.Context(), store, "c-1", "admin")
+	c.Assert(err, tc.ErrorMatches, "boom")
+	c.Check(api.closed, tc.IsTrue)
 }
 
 func (s *upgradeControllerSuite) TestUpgradeModelFailedCAASWithBuildAgent(c *tc.C) {

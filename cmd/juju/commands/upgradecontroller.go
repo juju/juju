@@ -82,8 +82,9 @@ type upgradeControllerCommand struct {
 	// IgnoreAgentVersions is accepted for CLI compatibility.
 	IgnoreAgentVersions bool
 
-	modelConfigAPI   ModelConfigAPI
-	modelUpgraderAPI ModelUpgraderAPI
+	modelConfigAPI    ModelConfigAPI
+	modelUpgraderAPI  ModelUpgraderAPI
+	modelSummariesAPI ModelSummariesAPI
 
 	controllerModelName    string
 	controllerModelDetails *jujuclient.ModelDetails
@@ -201,6 +202,14 @@ func (c *upgradeControllerCommand) Run(ctx *cmd.Context) (err error) {
 			" permissions, current level %q, need: %q", accDetails.LastKnownAccess, permission.SuperuserAccess)
 	}
 	c.controllerModelName, c.controllerModelDetails, err = controllerModelFromStore(store, controllerName)
+	if errors.Is(err, errors.NotFound) {
+		// The client store may not identify the controller model, e.g. for a
+		// controller bootstrapped by another client with a qualified
+		// controller model. Ask the controller instead.
+		c.controllerModelName, c.controllerModelDetails, err = c.controllerModelFromController(
+			ctx, store, controllerName, accDetails.User,
+		)
+	}
 	if err != nil {
 		return errors.Annotatef(err, "cannot get controller model")
 	}
@@ -264,6 +273,49 @@ func controllerModelFromStore(
 	return "", nil, errors.NotFoundf(
 		"controller model %q for controller %q", controllerModelUUID, controllerName,
 	)
+}
+
+// controllerModelFromController returns the qualified name and details of the
+// controller model by asking the controller, which flags its controller model
+// in the model summaries. The model is recorded in the client store so that
+// subsequent connections to it by name succeed.
+func (c *upgradeControllerCommand) controllerModelFromController(
+	ctx context.Context, store jujuclient.ClientStore, controllerName, user string,
+) (string, *jujuclient.ModelDetails, error) {
+	client, err := c.getModelSummariesAPI(ctx)
+	if err != nil {
+		return "", nil, errors.Trace(err)
+	}
+	defer func() { _ = client.Close() }()
+
+	// Listing all models requires superuser access, which upgrading the
+	// controller requires anyway.
+	summaries, err := client.ListModelSummaries(ctx, user, true)
+	if err != nil {
+		return "", nil, errors.Trace(err)
+	}
+	for _, summary := range summaries {
+		if !summary.IsController {
+			continue
+		}
+		name := jujuclient.QualifyModelName(summary.Qualifier.String(), summary.Name)
+		details := jujuclient.ModelDetails{
+			ModelUUID: summary.UUID,
+			ModelType: summary.Type,
+		}
+		if err := store.UpdateModel(controllerName, name, details); err != nil {
+			return "", nil, errors.Trace(err)
+		}
+		return name, &details, nil
+	}
+	return "", nil, errors.NotFoundf("controller model for controller %q", controllerName)
+}
+
+func (c *upgradeControllerCommand) getModelSummariesAPI(ctx context.Context) (ModelSummariesAPI, error) {
+	if c.modelSummariesAPI != nil {
+		return c.modelSummariesAPI, nil
+	}
+	return c.NewModelManagerAPIClient(ctx)
 }
 
 func (c *upgradeControllerCommand) uploadTools(
