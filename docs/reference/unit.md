@@ -300,7 +300,9 @@ On ordinary departure the dying unit agent handles relation work before selectin
 See also: {ref}`Juju CLI | Check whether a unit has gone <check-whether-a-unit-has-gone>`
 ```
 
-In ordinary removal the controller waits for the dying unit to leave its relation scopes and lose its storage attachments before marking it dead. It also checks for remaining subordinates before deleting the unit. Workload status is not a deletion gate. A dead unit can still have a record; once deleted it no longer has unit details.
+The unit agent can mark a dying unit `dead` while relation memberships or storage attachments remain. If the unit is still dying when the ordinary removal worker reaches it, the worker waits for those records to clear before marking it dead.
+
+Before deleting the unit record, ordinary removal checks for remaining relation memberships, storage attachments and subordinates. Workload status is not a deletion gate. A dead unit can still have a record; once deleted it no longer has unit details.
 
 Force can bypass the ordinary transition and delete the unit's storage attachment records without waiting for detachment. The controller marks remaining live filesystem and volume attachments and volume attachment plans on that unit's host as dying for separate cleanup. Unit deletion does not confirm detachment or physical erasure.
 
