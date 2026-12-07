@@ -178,7 +178,7 @@ For a tracked non-peer relation, the unit agent processes known member departure
 (hook-relation-changed)=
 #### `<endpoint>-relation-changed`
 
-After a joined event for a counterpart, the next event for that relation is a changed event for the same unit. Other hooks can intervene. After that, the agent selects changed events from observed changes to member or application settings, not once per key assignment. An application settings change can identify the remote application without a remote unit, including on a container-scoped relation.
+After a joined event for a counterpart, the next event for that relation is a changed event for the same unit. Other hooks can intervene. After the first changed event for that counterpart, the agent selects changed events from observed changes to member or application settings, not once per key assignment. An application settings change can identify the remote application without a remote unit, including on a container-scoped relation.
 
 A handler should read the values it needs and handle missing keys. A writer can set several values in one hook before Juju {ref}`commits its settings <committing-relation-settings>`. Use a {ref}`charm secret <charm-secret>` for credentials, not a password in relation settings.
 

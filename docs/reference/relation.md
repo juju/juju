@@ -36,7 +36,9 @@ A relation key identifies the endpoints: `application:endpoint` for a peer, or `
 (relation-endpoints)=
 ## Relation endpoints
 
-Three questions distinguish relations:
+An application participates in a relation through an endpoint declared by its charm or supplied by Juju. When two applications integrate, the provider and requirer use endpoints with the same interface. A peer relation uses one endpoint on a single application.
+
+The placement of those endpoints determines whether the relation connects models, and the endpoint scopes determine which units can participate:
 
 | Question | What to look for |
 |---|---|
@@ -158,7 +160,7 @@ A successful hook or unit command submits its staged changes to the controller. 
 (reading-relation-settings-after-departure)=
 ### Reading relation settings after departure
 
-After a member leaves scope, Juju can return its archived unit settings if the live settings are gone. An empty or missing archive gives a not-found result. A successful read does not put the departed unit back into scope. {ref}`Deleting the relation <data-removed-with-a-relation>` clears its archives.
+After a member leaves scope, Juju can return its archived unit settings if the live settings are gone. An empty or missing archive gives a not-found result. The {ref}`current member list <relation-scope>` describes participation separately from the archive. {ref}`Deleting the relation <data-removed-with-a-relation>` clears its archives.
 
 (creating-a-relation-between-applications)=
 (integrating-applications-to-create-a-relation)=
@@ -191,9 +193,9 @@ See also: {ref}`Juju CLI | Integrate applications across models <integrate-appli
 :alt: Sequence from offer publication and consumption through creation of a relation in the consuming model and registration on the offering side.
 ```
 
-A cross-model relation connects applications in different models, which can be on different controllers or clouds. In the consuming model, the operator integrates a local application with the {ref}`SAAS application <saas-application>` through a local endpoint and an offered endpoint. {ref}`Consuming the offer <consuming-an-offer>` makes the SAAS application available but does not create the relation. Either model can supply the provider or the requirer.
+A cross-model relation starts in the consuming model. When an operator integrates a local application with the {ref}`SAAS application <saas-application>` for an offer, Juju records the endpoint pair in that model. Either model can supply the provider or the requirer.
 
-The consuming model's controller registers the relation with the offering model's controller in the background. The offering model records the same UUID, assigns its own {ref}`relation ID <relation-identity>` and creates an {ref}`offer connection <offer-connections>` with initial status `joining`. The offering operator need not integrate a second pair. The offered application must still be alive for a new relation to register.
+In the background, the consuming controller asks the offering controller to record the relation for the offered application. Each model gives the relation its own {ref}`number <relation-identity>`; both record the same UUID. The offering model creates an {ref}`offer connection <offer-connections>` with initial status `joining`. The offered application must still be alive for a new relation to register.
 
 Each model represents the other side with stand-in records that Juju creates and removes itself; no unit agent runs for them. The consuming model knows the offered application by its {ref}`SAAS application name <saas-application-names>`. The offering model knows the consumer by an anonymised name beginning with `remote-`. Each side uses its local representation of the application with the received unit number.
 
