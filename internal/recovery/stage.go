@@ -79,6 +79,9 @@ func loadStagedDump(ctx context.Context, filename string, load func(context.Cont
 // MachineReconciler rebinds an archived controller machine to its physical
 // replacement.
 type MachineReconciler interface {
+	// RebindMachineCloudInstance updates a live machine's cloud instance,
+	// hardware characteristics and nonce in one transaction while clearing
+	// stale runtime identity, host keys and network observations.
 	RebindMachineCloudInstance(
 		ctx context.Context,
 		machineName coremachine.Name,
@@ -91,6 +94,9 @@ type MachineReconciler interface {
 // ApplicationReconciler rebinds an archived Kubernetes controller unit to its
 // replacement pod.
 type ApplicationReconciler interface {
+	// ReplaceControllerUnitFQDN replaces the named live controller unit's
+	// archived addresses, link-layer devices and pod provider ID with the
+	// replacement pod's cloud-local DNS name.
 	ReplaceControllerUnitFQDN(
 		ctx context.Context,
 		unitName coreunit.Name,
@@ -100,14 +106,25 @@ type ApplicationReconciler interface {
 
 // CredentialReconciler rebinds the controller model's cloud credential.
 type CredentialReconciler interface {
+	// GetModelCredentialStatus returns the credential key in use by the model
+	// and whether it is valid, or [credentialerrors.ModelCredentialNotSet]
+	// when the model has no credential.
 	GetModelCredentialStatus(ctx context.Context, modelUUID coremodel.UUID) (corecredential.Key, bool, error)
+
+	// UpdateCloudCredential updates the cloud credential identified by key
+	// in place, validating its auth type and replacing its attributes.
 	UpdateCloudCredential(ctx context.Context, key corecredential.Key, cred cloud.Credential) error
 }
 
 // Reconciler supplies the domain services required to reconcile the replayed
 // controller and controller-model databases.
 type Reconciler interface {
+	// Credentials returns the credential reconciler scoped to the controller
+	// database.
 	Credentials() CredentialReconciler
+
+	// WithModel opens the named model database for the duration of fn and
+	// supplies its machine and application reconcilers.
 	WithModel(
 		ctx context.Context,
 		modelUUID coremodel.UUID,

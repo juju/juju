@@ -109,12 +109,18 @@ func (r recoveryReconciler) WithModel(
 	})
 }
 
+type adminUserEnabler interface {
+	// GetUserByName returns the named user's record, including whether
+	// authentication is currently disabled.
+	GetUserByName(context.Context, user.Name) (user.User, error)
+
+	// EnableUserAuthentication clears the disabled flag for the named user.
+	EnableUserAuthentication(context.Context, user.Name) error
+}
+
 func ensureAdminAuthenticationEnabled(
 	ctx context.Context,
-	users interface {
-		GetUserByName(context.Context, user.Name) (user.User, error)
-		EnableUserAuthentication(context.Context, user.Name) error
-	},
+	users adminUserEnabler,
 	log logger.Logger,
 ) error {
 	admin, err := users.GetUserByName(ctx, user.AdminUserName)
