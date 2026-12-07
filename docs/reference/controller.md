@@ -101,5 +101,26 @@ Also, Juju will apply default S3 policy permissions, but you are free to change 
 }
 ``` -->
 
+(backing-up-a-controller)=
+## Backing up a controller
+
+```{ibnote}
+See also: {ref}`Juju CLI | Back up a controller <back-up-a-controller>`
+```
+
+Backing up a controller, whether on a machine or Kubernetes cloud, creates an archive of the controller database and all model databases, including the controller model's. It also contains referenced blobs and selected controller files. Storage records in the archive do not include the contents of cloud or workload volumes.
+
+Juju exports each database in a separate transaction, not in a controller-wide snapshot. A quiet window without model creation, removal or upgrades reduces the risk of capturing related state at different points. A lease prevents concurrent archive creation; Juju attempts to release it before streaming the archive to the client. There is no later download.
+
+**Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
+
+(recovering-a-controller)=
+## Recovering a controller
+
+```{ibnote}
+See also: {ref}`Juju CLI | Attempt to recover a controller <attempt-to-recover-a-controller>`
+```
+
+Controller recovery replays the archived controller and model databases onto a replacement machine or Kubernetes namespace, using the archived controller identity. Juju validates the archive before allocation and verifies it again on the replacement before replay. Recovery cannot reconcile the restored state with the cloud, so it does not start a working controller or register the replacement with the client. Even when replay succeeds, the client returns an error reporting that reconciliation is unavailable and identifying the replacement for inspection.
 
 

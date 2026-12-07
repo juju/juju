@@ -47,7 +47,7 @@ See more: {ref}`manage-constraints-for-a-controller`, {ref}`make-a-controller-hi
 ```
 ````
 ````{dropdown} Tips for production - Kubernetes
-Juju does not currently support high-availability and backup and restore for Kubernetes controllers. Consider bootstrapping your controller on a machine cloud and then adding your Kubernetes cloud(s) to it, in a multi-cloud controller setup (`juju add-k8s myk8scloud --controller mymachinecontroller`).
+You can {ref}`back up a Kubernetes controller <back-up-a-controller>`. Recovery replays its databases but does not restore a working controller. If you prefer to host the controller on a machine cloud, add the Kubernetes cloud to that controller (`juju add-k8s myk8scloud --controller mymachinecontroller`).
 
 ```{ibnote}
 See more: {ref}`add-a-cloud`
@@ -492,6 +492,53 @@ juju change-user-password <user> --reset
 
 ```{ibnote}
 See more: {ref}`manage-a-users-login-details`
+```
+
+(back-up-a-controller)=
+## Back up a controller
+
+```{ibnote}
+See also: {ref}`backing-up-a-controller`
+```
+
+As a {ref}`controller superuser <user-access-controller-superuser>`, choose a quiet period when models are not being created, removed, or upgraded. Target the controller model of the controller to back up:
+
+```text
+juju create-backup -m production:admin/controller --filename production.tar.gz
+```
+
+Keep the downloaded `production.tar.gz` and `production.assert` together in restricted storage. The checksum detects a mismatch; the unsigned assertion is not proof of the archive's origin. Back up workload volume contents separately.
+
+```{ibnote}
+See more: {ref}`command-juju-create-backup`
+```
+
+(attempt-to-recover-a-controller)=
+## Attempt to recover a controller
+
+```{ibnote}
+See also: {ref}`recovering-a-controller`
+```
+
+```{important}
+Controller recovery replays the databases onto replacement infrastructure for inspection. It does not start a working controller or reconnect your models. Do not use this as a failover procedure.
+```
+
+On the recovering client, make sure the cloud named in the backup is available locally, has the recorded provider type, and that you have credentials to provision on it.
+
+- **Machine cloud:** Use a client on the same major and minor release line (and the same prerelease, if applicable). Make the archived region available if the backup records one. Make sure a Juju SSH private key is available on the recovering client. Recovery installs its matching public key on the replacement machine so you can inspect it.
+- **Kubernetes:** Use the exact archive version, including any build number. The local cloud definition must provide host-cloud region metadata; Juju resolves the allocation region locally rather than taking it from the archive.
+
+With the archive and its matching assertion, run:
+
+```text
+juju recover production.tar.gz production.assert
+```
+
+Even when replay succeeds, the command exits with an error saying that reconciliation is unavailable. The error identifies the replacement instance or namespace. Use that identifier to inspect and account for the new cloud resources. It is not a controller you can select with `juju switch`.
+
+```{ibnote}
+See more: {ref}`command-juju-recover`
 ```
 
 ## Remove a controller

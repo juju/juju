@@ -3,7 +3,7 @@
 > See also: [bootstrap](#command-juju-bootstrap), [create-backup](#command-juju-create-backup), [unregister](#command-juju-unregister)
 
 ## Summary
-Recover a controller from a backup archive.
+Replay controller databases from a backup archive onto replacement infrastructure.
 
 ## Usage
 ```text
@@ -16,27 +16,25 @@ juju recover [options] <backup-file> <assertion-file>
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
 
 ## Details
-Controller recovery uses a backup archive and its unsigned SHA-256 assertion
-to restore a controller on a replacement machine or Kubernetes namespace.
-The client must be able to resolve the cloud named in the archive. On a new
-workstation, add the cloud with 'juju add-cloud --client', or a Kubernetes
-cloud with 'juju add-k8s --client', if it is not already available.
+Recovery uses a backup archive and its unsigned SHA-256 assertion to replay
+databases on a replacement machine or in a replacement Kubernetes namespace.
+It does not produce a working controller. The command leaves the replacement
+for inspection and exits with an error identifying it after replay.
 
-Kubernetes recovery supports archives from controller/0. Scaling down an
-HA controller can leave another ordinal as the sole controller. Recovery
-rejects archives from that ordinal before creating a replacement namespace.
+The client must be able to resolve the cloud named in the archive and
+authenticate to provision on that provider. If the cloud is not already
+available locally, add it with `juju add-cloud --client` or `juju add-k8s --client`.
 
-The replacement verifies the uploaded archive, replays the controller and
-model databases, and updates the controller state, admin password and local
-agent password. Object store restoration and client registration are pending.
-The command leaves the replacement in place for inspection and exits with an
-error that identifies the instance or Kubernetes namespace.
+For machine recovery, the client must match the archive's major and minor
+version and, for a prerelease, its tag and prerelease number. The client
+needs a local Juju SSH private key to connect to the replacement. Juju
+installs the matching public key for machine access, not controller API
+access.
 
-Recovery re-enables a disabled admin account and invalidates its pending
-registration code. The archived admin must have controller login access.
-If the controller model uses a cloud credential, recovery updates that
-credential in place. Every model sharing it uses the replacement credential.
+For Kubernetes recovery, the client version must match the archive's agent
+version exactly, including any build number. The local cloud definition
+must record a host-cloud region.
 
-The recovering client's Juju SSH public keys are installed on the replacement
-machine so it can be inspected over SSH while recovery is pending. They grant
-access to the machine only, not to the controller API.
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/controller/#recovering-a-controller
