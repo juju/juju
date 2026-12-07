@@ -290,7 +290,7 @@ func (s *watcherSuite) assertSetupRelationStatusWatch(
 	c.Assert(err, jc.ErrorIsNil)
 
 	// Create a macaroon for authorisation.
-	store, err := s.State.NewBakeryStorage()
+	store, err := s.State.NewCMRBakeryStorage()
 	c.Assert(err, jc.ErrorIsNil)
 	b := bakery.New(bakery.BakeryParams{
 		RootKeyStore: store,
@@ -427,7 +427,7 @@ func (s *watcherSuite) setupOfferStatusWatch(
 	c.Assert(err, jc.ErrorIsNil)
 
 	// Create a macaroon for authorisation.
-	store, err := s.State.NewBakeryStorage()
+	store, err := s.State.NewCMRBakeryStorage()
 	c.Assert(err, jc.ErrorIsNil)
 	b := bakery.New(bakery.BakeryParams{
 		RootKeyStore: store,
@@ -745,7 +745,7 @@ func (s *watcherSuite) setupSecretsRevisionWatcher(
 	c.Assert(err, jc.ErrorIsNil)
 
 	// Create a macaroon for authorisation.
-	bStore, err := s.State.NewBakeryStorage()
+	bStore, err := s.State.NewCMRBakeryStorage()
 	c.Assert(err, jc.ErrorIsNil)
 	b := bakery.New(bakery.BakeryParams{
 		RootKeyStore: bStore,

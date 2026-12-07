@@ -167,6 +167,11 @@ func allCollections() CollectionSchema {
 			global:  true,
 			indexes: bakerystorage.MongoIndexes(),
 		},
+		// Login root keys must not be shared with cross-model relation macaroons.
+		userBakeryStorageItemsC: {
+			global:  true,
+			indexes: bakerystorage.MongoIndexes(),
+		},
 
 		// This collection is basically a standard SQL intersection table; it
 		// references the global records of the users allowed access to a
@@ -740,6 +745,7 @@ const (
 	unitsC                     = "units"
 	unitStatesC                = "unitstates"
 	upgradeInfoC               = "upgradeInfo"
+	userBakeryStorageItemsC    = "userBakeryStorageItems"
 	userLastLoginC             = "userLastLogin"
 	usermodelnameC             = "usermodelname"
 	usersC                     = "users"
@@ -778,6 +784,7 @@ const (
 // TxnWatcher.
 var watcherIgnoreList = []string{
 	bakeryStorageItemsC,
+	userBakeryStorageItemsC,
 	sequenceC,
 	refcountsC,
 	globalRefcountsC,
