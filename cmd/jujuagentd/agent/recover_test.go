@@ -87,9 +87,8 @@ func TestRecoveryMachineSuite(t *testing.T) {
 }
 
 // TestRecoverMachineInitialisesReplacement checks the success path of a
-// machine replacement with populated parameters: the archived identity
-// and password are kept, and Dqlite initialisation runs for the archived
-// logical machine.
+// machine replacement. It preserves the archived identity and rotates the
+// local agent password after initialisation.
 func (s *recoveryMachineSuite) TestRecoverMachineInitialisesReplacement(c *tc.C) {
 	fixture := s.provisionRecovery(c, nil)
 	calls := &recoverCalls{}
@@ -98,9 +97,7 @@ func (s *recoveryMachineSuite) TestRecoverMachineInitialisesReplacement(c *tc.C)
 	err := command.Run(cmdtesting.Context(c))
 	c.Assert(err, tc.ErrorIsNil)
 
-	// The identity and password provisioned from the archive are kept:
-	// recovery never regenerates controller material or rotates the
-	// password, so surviving agents keep trusting the replacement.
+	// The replacement keeps the archived controller identity.
 	identity, err := os.ReadFile(fixture.agentConfig.SystemIdentityPath())
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(string(identity), tc.Equals, "provided-system-identity")
@@ -113,7 +110,8 @@ func (s *recoveryMachineSuite) TestRecoverMachineInitialisesReplacement(c *tc.C)
 	c.Check(info.SystemIdentity, tc.Equals, "provided-system-identity")
 	apiInfo, ok := stored.APIInfo()
 	c.Assert(ok, tc.IsTrue)
-	c.Check(apiInfo.Password, tc.Equals, "agent-before")
+	c.Check(apiInfo.Password, tc.Not(tc.Equals), "agent-before")
+	c.Check(apiInfo.Password, tc.Not(tc.Equals), "")
 
 	// Dqlite initialisation runs for the archived machine with the
 	// resolved bind address.
@@ -216,6 +214,26 @@ func (s *recoveryMachineSuite) TestCancellationAfterReplayWritesCompletionMarker
 	initialised, err := internalrecovery.HasMarker(fixture.dataDir, internalrecovery.InitialisedFile, fixture.checksum)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(initialised, tc.IsTrue)
+}
+
+func (s *recoveryMachineSuite) TestPasswordWriteFailureLeavesImportIncomplete(c *tc.C) {
+	fixture := s.provisionRecovery(c, nil)
+	command := s.newRecoverCommand(c, fixture, nil, &recoverCalls{})
+	command.RecoverDqlite = func(
+		context.Context, database.BootstrapNodeManager, string, string, corelogger.Logger, database.ReplayFunc,
+	) error {
+		// Make the agent config unwritable after it has been read.
+		path := agent.ConfigPath(fixture.dataDir, names.NewMachineTag(recoveryArchivedMachine))
+		c.Assert(os.Remove(path), tc.ErrorIsNil)
+		return os.Mkdir(path, 0o700)
+	}
+	err := command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches, "cannot write agent config: .*")
+	complete, err := internalrecovery.HasMarker(fixture.dataDir, internalrecovery.InitialisedFile, fixture.checksum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(complete, tc.IsFalse)
+	err = command.Run(cmdtesting.Context(c))
+	c.Check(err, tc.ErrorMatches, "recovery initialisation was already started; provision a new replacement")
 }
 
 func (s *recoveryMachineSuite) TestStagingCleanupFailureRefusesReplay(c *tc.C) {
@@ -937,7 +955,7 @@ func (s *recoveryMachineSuite) provisionRecovery(
 		CAPrivateKey: jujutesting.CAKey, APIPort: 17070, SystemIdentity: "provided-system-identity",
 	})
 	c.Assert(err, tc.ErrorIsNil)
-	// The archived password the surviving agents still trust.
+	// Seed the local agent password so rotation is observable.
 	cfg.SetPassword("agent-before")
 	c.Assert(cfg.Write(), tc.ErrorIsNil)
 	return recoveryFixture{
@@ -1127,7 +1145,7 @@ func (s *recoveryK8sSuite) TestRecoverK8sInitialisesReplacement(c *tc.C) {
 		c.Check(calls.machineName, tc.Equals, agent.BootstrapControllerId)
 
 		// ensureConfigFilesForK8s created controller-0/agent.conf from the
-		// seeded template, preserving the archived identity and password.
+		// seeded template. Recovery rotates the password and keeps the identity.
 		tag := names.NewControllerAgentTag(agent.BootstrapControllerId)
 		stored, err := agent.ReadConfig(agent.ConfigPath(fixture.dataDir, tag))
 		c.Assert(err, tc.ErrorIsNil)
@@ -1136,7 +1154,8 @@ func (s *recoveryK8sSuite) TestRecoverK8sInitialisesReplacement(c *tc.C) {
 		c.Check(info.SystemIdentity, tc.Equals, tcIdentity.systemIdentity)
 		apiInfo, ok := stored.APIInfo()
 		c.Assert(ok, tc.IsTrue)
-		c.Check(apiInfo.Password, tc.Equals, "agent-before")
+		c.Check(apiInfo.Password, tc.Not(tc.Equals), "agent-before")
+		c.Check(apiInfo.Password, tc.Not(tc.Equals), "")
 
 		if tcIdentity.systemIdentity != "" {
 			identity, err := os.ReadFile(stored.SystemIdentityPath())
