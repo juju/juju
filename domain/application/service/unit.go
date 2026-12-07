@@ -78,10 +78,9 @@ type UnitState interface {
 	// if the unit doesn't exist.
 	UpdateCAASUnit(context.Context, coreunit.Name, application.UpdateCAASUnitParams) error
 
-	// ReplaceControllerUnitFQDN replaces the named alive controller unit's
-	// archived addresses, link-layer devices and pod provider ID with the
-	// replacement pod's cloud-local DNS name.
-	ReplaceControllerUnitFQDN(ctx context.Context, unitName, podProviderID, fqdn, addressUUID string) error
+	// SetControllerUnitFQDN replaces the live controller unit's archived
+	// network observations and records the supplied pod provider ID.
+	SetControllerUnitFQDN(ctx context.Context, unitName, podProviderID, fqdn, addressUUID string) error
 
 	// UpdateUnitCharm sets the currently running charm marker for the given
 	// unit, removes resources that do not belong to the new charm, adds the
@@ -1061,9 +1060,9 @@ func (s *Service) UpdateCAASUnit(ctx context.Context, unitName coreunit.Name, pa
 	return nil
 }
 
-// ReplaceControllerUnitFQDN replaces the named alive controller unit's
-// archived addresses, link-layer devices and pod provider ID with the
-// replacement Kubernetes pod's cloud-local DNS name.
+// SetControllerUnitFQDN replaces the live controller unit's archived network
+// observations with the pod's cloud-local DNS name. A supplied pod provider
+// ID is recorded in the same transaction.
 //
 // The following errors may be returned:
 // - [coreunit.InvalidUnitName] if unitName is invalid.
@@ -1071,7 +1070,7 @@ func (s *Service) UpdateCAASUnit(ctx context.Context, unitName coreunit.Name, pa
 // - [applicationerrors.UnitNotFound] if the named unit does not exist or does
 // not belong to the controller application.
 // - [applicationerrors.UnitNotAlive] if the controller unit is not alive.
-func (s *Service) ReplaceControllerUnitFQDN(
+func (s *RecoveryService) SetControllerUnitFQDN(
 	ctx context.Context,
 	unitName coreunit.Name,
 	podProviderID, fqdn string,
@@ -1089,7 +1088,7 @@ func (s *Service) ReplaceControllerUnitFQDN(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	if err := s.st.ReplaceControllerUnitFQDN(
+	if err := s.st.SetControllerUnitFQDN(
 		ctx, unitName.String(), podProviderID, fqdn, addressUUID.String(),
 	); err != nil {
 		return errors.Errorf("replacing controller unit %q FQDN: %w", unitName, err)

@@ -85,10 +85,10 @@ func provisionMachineRecovery(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	if !names.IsValidMachine(info.MachineName) {
+	if !names.IsValidMachine(info.ControllerID) {
 		return errors.New("archive does not record a usable controller machine")
 	}
-	params.MachineID = info.MachineName
+	params.MachineID = info.ControllerID
 
 	// The recovering client's public keys are installed on the replacement
 	// instance so bootstrap configuration can connect to it.
@@ -147,10 +147,10 @@ func provisionK8sRecovery(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	if info.MachineName != "" && info.MachineName != "0" {
+	if info.ControllerID != "" && info.ControllerID != "0" {
 		return errors.Errorf(
 			"archive records Kubernetes controller ordinal %q; recovery only supports controller/0",
-			info.MachineName,
+			info.ControllerID,
 		)
 	}
 

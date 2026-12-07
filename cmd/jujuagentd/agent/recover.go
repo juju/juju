@@ -24,7 +24,6 @@ import (
 	"github.com/juju/juju/cmd/internal/agent/agentconf"
 	coreapplication "github.com/juju/juju/core/application"
 	coredatabase "github.com/juju/juju/core/database"
-	corelogger "github.com/juju/juju/core/logger"
 	"github.com/juju/juju/core/network"
 	jujuversion "github.com/juju/juju/core/version"
 	controllernodeservice "github.com/juju/juju/domain/controllernode/service"
@@ -39,10 +38,6 @@ import (
 	internalrecovery "github.com/juju/juju/internal/recovery"
 )
 
-// RecoverDqliteFunc initialises the replacement controller's Dqlite database.
-// It is injectable for tests.
-type RecoverDqliteFunc = agentrecovery.DqliteInitialiserFunc
-
 // RecoverCommand represents a jujuagentd recover-state command. It prepares a
 // replacement controller's local configuration from an archived controller
 // and replays its databases. It is invoked instead of bootstrap-state by the
@@ -53,7 +48,7 @@ type RecoverCommand struct {
 	agentconf.AgentConf
 
 	Timeout                   time.Duration
-	RecoverDqlite             RecoverDqliteFunc
+	NewDqliteRunner           func(database.DqliteRecoveryConfig) agentrecovery.DqliteRunner
 	DqliteBindAddressResolver agentbootstrap.DqliteBindAddressResolverFunc
 }
 
@@ -61,7 +56,7 @@ type RecoverCommand struct {
 func NewRecoverCommand() *RecoverCommand {
 	return &RecoverCommand{
 		AgentConf:                 agentconf.NewAgentConf(""),
-		RecoverDqlite:             recoverDqlite,
+		NewDqliteRunner:           newDqliteRunner,
 		DqliteBindAddressResolver: agentbootstrap.NewDqliteBindAddressResolver(logger),
 	}
 }
@@ -195,7 +190,7 @@ func (c *RecoverCommand) replayRecoveryArchive(
 			return errors.Capture(err)
 		}
 	}
-	if err := agentconfig.ReadAgentConfig(c, params.MachineName); err != nil {
+	if err := agentconfig.ReadAgentConfig(c, params.ControllerID); err != nil {
 		return errors.Errorf("reading recovery agent config: %w", err)
 	}
 	if modelUUID := c.CurrentConfig().Model().Id(); info.ControllerModelUUID != modelUUID {
@@ -250,17 +245,23 @@ func (c *RecoverCommand) replayRecoveryArchive(
 	if err != nil {
 		return errors.Capture(err)
 	}
+	initialiser, err := agentrecovery.NewInitialiser(agentrecovery.InitialiseConfig{
+		AgentConfig:     c.CurrentConfig(),
+		Contents:        contents,
+		Recovery:        params,
+		BindAddress:     bindAddress,
+		AgentPassword:   newPassword,
+		K8s:             k8s,
+		NewDqliteRunner: c.NewDqliteRunner,
+		Logger:          logger,
+	})
+	if err != nil {
+		return errors.Capture(err)
+	}
 	if err := internalrecovery.BeginInitialisation(c.DataDir(), params.SHA256); err != nil {
 		return errors.Capture(err)
 	}
-	if err := agentrecovery.Initialise(ctx, agentrecovery.InitialiseParams{
-		Config:        c.CurrentConfig(),
-		Contents:      contents,
-		Recovery:      params,
-		BindAddress:   bindAddress,
-		AgentPassword: newPassword,
-		K8s:           k8s,
-	}, c.RecoverDqlite, logger); err != nil {
+	if err := initialiser.Run(ctx); err != nil {
 		return errors.Capture(err)
 	}
 	if err := c.ChangeConfig(func(agentConfig agent.ConfigSetter) error {
@@ -311,20 +312,13 @@ func (c *RecoverCommand) k8sReplacement(
 	}, nil
 }
 
-// recoverDqlite wires the controller node service to the recovery session.
-func recoverDqlite(
-	ctx context.Context,
-	mgr database.BootstrapNodeManager,
-	bindAddress string,
-	machineName string,
-	logger corelogger.Logger,
-	replay database.ReplayFunc,
-) error {
+// newDqliteRunner wires the controller node service to the recovery session.
+func newDqliteRunner(cfg database.DqliteRecoveryConfig) agentrecovery.DqliteRunner {
 	newControllerNodeService := func(runner coredatabase.TxnRunner) database.ControllerNodeService {
 		state := controllernodestate.NewState(func(context.Context) (coredatabase.TxnRunner, error) {
 			return runner, nil
 		})
-		return controllernodeservice.NewService(state, logger)
+		return controllernodeservice.NewService(state, cfg.Logger)
 	}
-	return database.RecoverDqlite(ctx, mgr, newControllerNodeService, bindAddress, machineName, logger, replay)
+	return database.NewDqliteRecovery(cfg, newControllerNodeService)
 }

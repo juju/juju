@@ -26,27 +26,23 @@ import (
 	"github.com/juju/juju/internal/recovery"
 )
 
-// DqliteInitialiserFunc opens the replacement controller's Dqlite database,
-// records its controller node row and replays the dumps in that session.
-// A nil result means all replay transactions committed.
-type DqliteInitialiserFunc func(
-	ctx context.Context,
-	mgr database.BootstrapNodeManager,
-	bindAddress string,
-	machineName string,
-	log logger.Logger,
-	replay database.ReplayFunc,
-) error
+// DqliteRunner opens the configured replacement database for replay.
+type DqliteRunner interface {
+	// Run records the replacement node and calls replay in the same session.
+	Run(context.Context, database.ReplayFunc) error
+}
 
-// InitialiseParams pairs the restored logical identity with the observations
-// and credentials provisioned on this replacement.
-type InitialiseParams struct {
-	Config        agent.Config
-	Contents      *recovery.ArchiveContents
-	Recovery      recovery.Params
-	BindAddress   string
-	AgentPassword string
-	K8s           *K8sReplacement
+// InitialiseConfig pairs the archived identity with the replacement's
+// observations, credentials and database runner.
+type InitialiseConfig struct {
+	AgentConfig     agent.Config
+	Contents        *recovery.ArchiveContents
+	Recovery        recovery.Params
+	BindAddress     string
+	AgentPassword   string
+	K8s             *K8sReplacement
+	NewDqliteRunner func(database.DqliteRecoveryConfig) DqliteRunner
+	Logger          logger.Logger
 }
 
 // K8sReplacement contains the pod's seeded credentials and the live API
@@ -59,99 +55,131 @@ type K8sReplacement struct {
 	IntroductionNonce   string
 }
 
-// Initialise opens the replacement controller database, adds the controller
-// node row, replays the archived databases and reconciles the replacement.
-// Recovery owns the data directory until the function returns.
-func Initialise(
-	ctx context.Context,
-	params InitialiseParams,
-	recoverDqlite DqliteInitialiserFunc,
-	log logger.Logger,
-) error {
-	if recoverDqlite == nil {
-		return errors.New("missing Dqlite recovery initialiser")
+// Validate checks the inputs required before claiming the replacement.
+func (cfg InitialiseConfig) Validate() error {
+	if cfg.NewDqliteRunner == nil {
+		return errors.New("missing Dqlite recovery runner factory")
 	}
-	config := params.Config
-	if config == nil {
+	if cfg.AgentConfig == nil {
 		return errors.New("missing replacement agent config")
 	}
-	certs, ok := config.ControllerAgentInfo()
-	if !ok {
+	if _, ok := cfg.AgentConfig.ControllerAgentInfo(); !ok {
 		return errors.New("missing controller agent information")
 	}
-	if config.OldPassword() == "" {
+	if cfg.AgentConfig.OldPassword() == "" {
 		return errors.New("missing recovery admin password")
 	}
-	if params.AgentPassword == "" {
+	if cfg.AgentPassword == "" {
 		return errors.New("missing replacement agent password")
 	}
-	if (params.K8s != nil) != (params.Recovery.Node.ControllerCloud.Type == cloud.CloudTypeKubernetes) {
+	if (cfg.K8s != nil) != (cfg.Recovery.Node.ControllerCloud.Type == cloud.CloudTypeKubernetes) {
 		return errors.New("Kubernetes replacement details must match the controller cloud type")
 	}
-	replacement := reconciliationParams(config, params.Recovery, params.K8s)
-	mgr := database.NewNodeManager(database.NodeManagerConfig{
-		DataDir:              config.DataDir(),
-		CACert:               config.CACert(),
-		ControllerCert:       certs.Cert,
-		ControllerPrivateKey: certs.PrivateKey,
-	}, log, coredatabase.NoopSlowQueryLogger{})
-
-	return errors.Capture(recoverDqlite(
-		ctx, mgr, params.BindAddress, params.Recovery.MachineName, log,
-		func(
-			ctx context.Context,
-			session *database.DqliteSession,
-			controllerRunner *txn.RecoveryRunner,
-		) error {
-			svc, err := services.NewRecoveryServices(controllerRunner, session.WithRecoveryModelDatabase, log)
-			if err != nil {
-				return errors.Capture(err)
-			}
-			if err := recovery.Load(ctx, svc.Recovery, params.Contents, log); err != nil {
-				return errors.Capture(err)
-			}
-			if err := reconcileAdmin(ctx, svc.Access, config, log); err != nil {
-				return errors.Capture(err)
-			}
-			return svc.WithModel(ctx, replacement.ControllerModelUUID, func(model services.RecoveryModelServices) error {
-				reconciler := recoveryReconciler{
-					MachineReconciler:     model.Machine,
-					ApplicationReconciler: model.Application,
-					CredentialReconciler:  svc.Credentials,
-				}
-				if err := recovery.Reconcile(ctx, reconciler, replacement); err != nil {
-					return errors.Capture(err)
-				}
-				if params.K8s != nil {
-					return reconcileK8sController(ctx, model, replacement, params.AgentPassword, params.K8s)
-				}
-				return model.AgentPasswords.SetMachinePassword(ctx, replacement.MachinePatch.MachineName, params.AgentPassword)
-			})
-		},
-	))
+	if cfg.Contents == nil {
+		return errors.New("missing staged archive contents")
+	}
+	if cfg.BindAddress == "" {
+		return errors.New("missing Dqlite bind address")
+	}
+	if cfg.Logger == nil {
+		return errors.New("missing recovery logger")
+	}
+	return nil
 }
 
-type recoveryReconciler struct {
+// Initialiser replays the archived databases and reconciles the replacement.
+type Initialiser struct {
+	config     InitialiseConfig
+	runner     DqliteRunner
+	reconciler *recovery.Reconciler
+}
+
+// NewInitialiser configures the Dqlite runner and selects the substrate patch
+// before recovery claims the data directory.
+func NewInitialiser(cfg InitialiseConfig) (*Initialiser, error) {
+	if err := cfg.Validate(); err != nil {
+		return nil, errors.Capture(err)
+	}
+	reconciler, err := recovery.NewReconciler(cfg.reconciliationConfig())
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
+	certs, _ := cfg.AgentConfig.ControllerAgentInfo()
+	mgr := database.NewNodeManager(database.NodeManagerConfig{
+		DataDir:              cfg.AgentConfig.DataDir(),
+		CACert:               cfg.AgentConfig.CACert(),
+		ControllerCert:       certs.Cert,
+		ControllerPrivateKey: certs.PrivateKey,
+	}, cfg.Logger, coredatabase.NoopSlowQueryLogger{})
+	runner := cfg.NewDqliteRunner(database.DqliteRecoveryConfig{
+		NodeManager:  mgr,
+		BindAddress:  cfg.BindAddress,
+		ControllerID: cfg.Recovery.ControllerID,
+		Logger:       cfg.Logger,
+	})
+	return &Initialiser{config: cfg, runner: runner, reconciler: reconciler}, nil
+}
+
+// Run restores the controller under the caller's exclusive initialisation claim.
+func (i *Initialiser) Run(ctx context.Context) error {
+	return errors.Capture(i.runner.Run(ctx, i.replay))
+}
+
+func (i *Initialiser) replay(ctx context.Context, session *database.DqliteSession, controller *txn.SingularRunner) error {
+	cfg := i.config
+	svc, err := services.NewRecoveryServices(services.RecoveryServicesConfig{
+		Controller:        controller,
+		WithModelDatabase: session.WithModelDatabase,
+		Logger:            cfg.Logger,
+	})
+	if err != nil {
+		return errors.Capture(err)
+	}
+	if err := recovery.Load(ctx, svc.Recovery, cfg.Contents, cfg.Logger); err != nil {
+		return errors.Capture(err)
+	}
+	if err := i.reconcileAdmin(ctx, svc.Access); err != nil {
+		return errors.Capture(err)
+	}
+	reconcileAgents := i.reconcileMachineAgent
+	if cfg.K8s != nil {
+		reconcileAgents = i.reconcileK8sController
+	}
+	modelUUID := coremodel.UUID(cfg.AgentConfig.Model().Id())
+	return svc.WithModel(ctx, modelUUID, func(model services.RecoveryModelServices) error {
+		domains := reconcileServices{
+			MachineReconciler:     model.Machine,
+			ApplicationReconciler: model.Application,
+			CredentialReconciler:  svc.Credentials,
+		}
+		if err := i.reconciler.Run(ctx, domains); err != nil {
+			return errors.Capture(err)
+		}
+		return reconcileAgents(ctx, model)
+	})
+}
+
+func (i *Initialiser) reconcileMachineAgent(ctx context.Context, model services.RecoveryModelServices) error {
+	return model.AgentPasswords.SetMachinePassword(ctx, coremachine.Name(i.config.Recovery.ControllerID), i.config.AgentPassword)
+}
+
+type reconcileServices struct {
 	recovery.MachineReconciler
 	recovery.ApplicationReconciler
 	recovery.CredentialReconciler
 }
 
-func reconcileK8sController(
-	ctx context.Context,
-	model services.RecoveryModelServices,
-	replacement recovery.ReconcileParams,
-	agentPassword string,
-	k8s *K8sReplacement,
-) error {
+func (i *Initialiser) reconcileK8sController(ctx context.Context, model services.RecoveryModelServices) error {
+	controllerID := i.config.Recovery.ControllerID
+	k8s := i.config.K8s
 	const app = coreapplication.ControllerApplicationName
 	if err := model.Application.UpdateK8sService(ctx, app, k8s.APIService.Id, k8s.APIService.Addresses); err != nil {
 		return errors.Errorf("recording replacement controller Service: %w", err)
 	}
-	if err := model.AgentPasswords.SetControllerNodePassword(ctx, replacement.ControllerID, agentPassword); err != nil {
+	if err := model.AgentPasswords.SetControllerNodePassword(ctx, controllerID, i.config.AgentPassword); err != nil {
 		return errors.Errorf("setting controller node password: %w", err)
 	}
-	if err := model.AgentPasswords.SetUnitPassword(ctx, replacement.ControllerUnitPatch.UnitName, k8s.UnitPassword); err != nil {
+	if err := model.AgentPasswords.SetUnitPassword(ctx, recovery.ControllerUnitName(controllerID), k8s.UnitPassword); err != nil {
 		return errors.Errorf("setting controller unit password: %w", err)
 	}
 	appUUID, err := model.Application.GetApplicationUUIDByName(ctx, app)
@@ -161,7 +189,7 @@ func reconcileK8sController(
 	if err := model.AgentPasswords.SetApplicationPassword(ctx, appUUID, k8s.ApplicationPassword); err != nil {
 		return errors.Errorf("setting controller application introduction password: %w", err)
 	}
-	nonce, err := model.AgentPasswords.EnsureControllerNodeNonce(ctx, replacement.ControllerID, k8s.IntroductionNonce)
+	nonce, err := model.AgentPasswords.EnsureControllerNodeNonce(ctx, controllerID, k8s.IntroductionNonce)
 	if err != nil {
 		return errors.Errorf("setting controller introduction nonce: %w", err)
 	}
@@ -171,8 +199,9 @@ func reconcileK8sController(
 	return nil
 }
 
-func reconcileAdmin(ctx context.Context, access *accessservice.Service, config agent.Config, log logger.Logger) error {
-	if err := ensureAdminAuthenticationEnabled(ctx, access, log); err != nil {
+func (i *Initialiser) reconcileAdmin(ctx context.Context, access *accessservice.Service) error {
+	config := i.config.AgentConfig
+	if err := ensureAdminAuthenticationEnabled(ctx, access, i.config.Logger); err != nil {
 		return errors.Capture(err)
 	}
 	controller := permission.ID{ObjectType: permission.Controller, Key: config.Controller().Id()}
@@ -213,29 +242,30 @@ func ensureAdminAuthenticationEnabled(
 	return errors.Capture(users.EnableUserAuthentication(ctx, user.AdminUserName))
 }
 
-func reconciliationParams(config agent.Config, params recovery.Params, k8s *K8sReplacement) recovery.ReconcileParams {
-	result := recovery.ReconcileParams{
-		ControllerID:        params.MachineName,
-		ControllerModelUUID: coremodel.UUID(config.Model().Id()),
-		DataDir:             config.DataDir(),
+func (cfg InitialiseConfig) reconciliationConfig() recovery.ReconcileConfig {
+	params := cfg.Recovery
+	result := recovery.ReconcileConfig{
+		ControllerID:        params.ControllerID,
+		ControllerModelUUID: coremodel.UUID(cfg.AgentConfig.Model().Id()),
+		DataDir:             cfg.AgentConfig.DataDir(),
 	}
 	if credential := params.Node.ControllerCloudCredential; credential != nil {
 		cred := *credential
 		result.ControllerCredential = &cred
 	}
-	if k8s != nil {
+	if cfg.K8s != nil {
 		result.ControllerUnitPatch = &recovery.ControllerUnitPatch{
-			UnitName:      recovery.ControllerUnitName(params.MachineName),
-			PodProviderID: recovery.ControllerPodName(params.MachineName),
-			FQDN:          k8s.PodFQDN,
+			UnitName:      recovery.ControllerUnitName(params.ControllerID),
+			PodProviderID: recovery.ControllerPodName(params.ControllerID),
+			FQDN:          cfg.K8s.PodFQDN,
 		}
 		return result
 	}
 	result.MachinePatch = &recovery.MachinePatch{
-		MachineName:             coremachine.Name(params.MachineName),
+		MachineName:             coremachine.Name(params.ControllerID),
 		InstanceID:              params.Node.BootstrapMachineInstanceId,
 		DisplayName:             params.Node.BootstrapMachineDisplayName,
-		Nonce:                   config.Nonce(),
+		Nonce:                   cfg.AgentConfig.Nonce(),
 		HardwareCharacteristics: params.Node.BootstrapMachineHardwareCharacteristics,
 	}
 	return result

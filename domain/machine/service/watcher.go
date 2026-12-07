@@ -80,16 +80,8 @@ func NewWatchableService(
 	logger logger.Logger,
 ) *WatchableService {
 	return &WatchableService{
-		ProviderService: ProviderService{
-			Service: Service{
-				st:            st,
-				statusHistory: statusHistory,
-				clock:         clock,
-				logger:        logger,
-			},
-			providerGetter: providerGetter,
-		},
-		watcherFactory: watcherFactory,
+		ProviderService: *NewProviderService(st, statusHistory, providerGetter, clock, logger),
+		watcherFactory:  watcherFactory,
 	}
 }
 

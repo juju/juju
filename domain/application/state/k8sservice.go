@@ -128,17 +128,15 @@ WHERE ks.application_uuid = $entityUUID.uuid`, app)
 	})
 }
 
-// ReplaceControllerUnitFQDN replaces the archived addresses, link-layer
-// devices and pod provider ID of the specified alive Kubernetes controller
-// unit with the replacement pod's cloud-local DNS name in a single
-// transaction. Shared FQDNs and hostnames still referenced by other net nodes
-// (including Kubernetes Services) are preserved.
+// SetControllerUnitFQDN clears the live controller unit's old addresses and
+// devices, then records the replacement DNS name and optional pod provider ID
+// in the same transaction. Addresses shared with other net nodes are kept.
 //
 // The following errors may be returned:
 // - [applicationerrors.UnitNotFound] if the named unit does not exist or does
 // not belong to the controller application.
 // - [applicationerrors.UnitNotAlive] if the controller unit is not alive.
-func (st *State) ReplaceControllerUnitFQDN(
+func (st *State) SetControllerUnitFQDN(
 	ctx context.Context,
 	unitName, podProviderID, fqdn, addressUUID string,
 ) error {

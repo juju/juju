@@ -131,7 +131,7 @@ func buildArchiveInfo(ctx context.Context, logger corelogger.Logger, meta *coreb
 		// Only machine allocation requires a base; Kubernetes has none.
 		SourceBase:          meta.Origin.Base,
 		SourceArch:          meta.Origin.Arch,
-		MachineName:         meta.Origin.Machine,
+		ControllerID:        meta.Origin.Machine,
 		AgentVersion:        meta.Origin.Version,
 		ControllerUUID:      meta.Controller.UUID,
 		ControllerModelUUID: meta.Origin.Model,

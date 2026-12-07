@@ -148,7 +148,7 @@ func (s *Service) SetMachineCloudInstance(
 // is not alive.
 // - [github.com/juju/juju/domain/machine/errors.NotProvisioned] if the machine
 // has no cloud instance row.
-func (s *Service) RebindMachineCloudInstance(
+func (s *RecoveryService) RebindMachineCloudInstance(
 	ctx context.Context,
 	machineName machine.Name,
 	instanceID instance.Id,

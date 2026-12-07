@@ -94,10 +94,9 @@ type MachineReconciler interface {
 // ApplicationReconciler rebinds an archived Kubernetes controller unit to its
 // replacement pod.
 type ApplicationReconciler interface {
-	// ReplaceControllerUnitFQDN replaces the named live controller unit's
-	// archived addresses, link-layer devices and pod provider ID with the
-	// replacement pod's cloud-local DNS name.
-	ReplaceControllerUnitFQDN(
+	// SetControllerUnitFQDN replaces the live controller unit's archived
+	// network observations with the new pod's DNS name and provider ID.
+	SetControllerUnitFQDN(
 		ctx context.Context,
 		unitName coreunit.Name,
 		podProviderID, fqdn string,
@@ -116,8 +115,8 @@ type CredentialReconciler interface {
 	UpdateCloudCredential(ctx context.Context, key corecredential.Key, cred cloud.Credential) error
 }
 
-// Reconciler operates on the controller and its already-open model database.
-type Reconciler interface {
+// ReconcileServices operate on the controller and its open model database.
+type ReconcileServices interface {
 	MachineReconciler
 	ApplicationReconciler
 	CredentialReconciler
@@ -141,11 +140,12 @@ type ControllerUnitPatch struct {
 	FQDN          string
 }
 
-// ReconcileParams identifies the controller and its replacement observations.
-type ReconcileParams struct {
-	ControllerID         string
-	ControllerModelUUID  coremodel.UUID
-	DataDir              string
+// ReconcileConfig identifies the controller and its replacement observations.
+type ReconcileConfig struct {
+	ControllerID        string
+	ControllerModelUUID coremodel.UUID
+	DataDir             string
+	// ControllerCredential is optional for clouds that require no credentials.
 	ControllerCredential *cloud.Credential
 	MachinePatch         *MachinePatch
 	ControllerUnitPatch  *ControllerUnitPatch
@@ -163,79 +163,87 @@ func ControllerPodName(controllerID string) string {
 	return coreapplication.ControllerApplicationName + "-" + controllerID
 }
 
-// Reconcile updates the restored controller state while recovery still owns
-// the databases. A failure leaves the initialisation claim in place.
-func Reconcile(ctx context.Context, reconciler Reconciler, params ReconcileParams) error {
-	if reconciler == nil {
-		return errors.New("reconciliation requires a reconciler")
-	}
-	if params.ControllerID == "" || params.DataDir == "" {
+// Validate checks the replacement identity and the selected substrate's data.
+func (cfg ReconcileConfig) Validate() error {
+	if cfg.ControllerID == "" || cfg.DataDir == "" {
 		return errors.New("missing replacement controller ID or data directory")
 	}
-	if err := params.ControllerModelUUID.Validate(); err != nil {
+	if err := cfg.ControllerModelUUID.Validate(); err != nil {
 		return errors.Capture(err)
 	}
-	if (params.MachinePatch == nil) == (params.ControllerUnitPatch == nil) {
+	if (cfg.MachinePatch == nil) == (cfg.ControllerUnitPatch == nil) {
 		return errors.New("reconciliation requires exactly one of MachinePatch or ControllerUnitPatch")
 	}
-	if params.MachinePatch != nil {
-		if err := params.MachinePatch.MachineName.Validate(); err != nil {
+	if cfg.MachinePatch != nil {
+		if err := cfg.MachinePatch.MachineName.Validate(); err != nil {
 			return errors.Capture(err)
 		}
-		if params.MachinePatch.InstanceID == "" {
+		if cfg.MachinePatch.InstanceID == "" {
 			return errors.New("missing replacement machine instance ID")
 		}
 	} else {
-		if err := params.ControllerUnitPatch.UnitName.Validate(); err != nil {
+		if err := cfg.ControllerUnitPatch.UnitName.Validate(); err != nil {
 			return errors.Capture(err)
 		}
-		if params.ControllerUnitPatch.FQDN == "" {
+		if cfg.ControllerUnitPatch.FQDN == "" {
 			return errors.New("missing controller pod DNS name")
 		}
 	}
+	return nil
+}
 
-	if patch := params.MachinePatch; patch != nil {
-		if err := reconciler.RebindMachineCloudInstance(ctx, patch.MachineName,
-			patch.InstanceID, patch.DisplayName, patch.Nonce, patch.HardwareCharacteristics,
-		); err != nil {
-			return errors.Capture(err)
-		}
+// Reconciler updates the restored controller and prepares the charm config.
+type Reconciler struct {
+	config ReconcileConfig
+	patch  func(context.Context, ReconcileServices) error
+}
+
+// NewReconciler selects the replacement's patch before any database is opened.
+func NewReconciler(cfg ReconcileConfig) (*Reconciler, error) {
+	if err := cfg.Validate(); err != nil {
+		return nil, errors.Capture(err)
+	}
+	r := &Reconciler{config: cfg}
+	if cfg.MachinePatch != nil {
+		r.patch = cfg.MachinePatch.apply
 	} else {
-		patch := params.ControllerUnitPatch
-		if err := reconciler.ReplaceControllerUnitFQDN(ctx, patch.UnitName, patch.PodProviderID, patch.FQDN); err != nil {
-			return errors.Capture(err)
-		}
+		r.patch = cfg.ControllerUnitPatch.apply
 	}
+	return r, nil
+}
 
-	if params.ControllerCredential != nil {
-		if err := reconcileControllerCredential(
-			ctx, reconciler, params.ControllerModelUUID, *params.ControllerCredential,
-		); err != nil {
-			return errors.Capture(err)
-		}
+// Run reconciles the replacement using the already-open controller model.
+func (r *Reconciler) Run(ctx context.Context, services ReconcileServices) error {
+	if services == nil {
+		return errors.New("reconciliation requires domain services")
 	}
-
-	// The controller charm's install hook creates an empty controller.conf
-	// that its Dqlite peer-relation hooks maintain. A recovered unit resumes
-	// from archived hook state and skips the install hook.
-	charmConfPath := filepath.Join(params.DataDir,
-		"agents", "controller-"+params.ControllerID, "controller.conf")
-	if err := writeEmptyFileAtomically(charmConfPath); err != nil {
+	if err := r.patch(ctx, services); err != nil {
+		return errors.Capture(err)
+	}
+	if err := r.reconcileControllerCredential(ctx, services); err != nil {
+		return errors.Capture(err)
+	}
+	if err := r.writeControllerCharmConfig(); err != nil {
 		return errors.Errorf("creating controller charm config: %w", err)
 	}
 	return nil
 }
 
-func reconcileControllerCredential(
-	ctx context.Context,
-	credentials CredentialReconciler,
-	modelUUID coremodel.UUID,
-	replacement cloud.Credential,
-) error {
-	if credentials == nil {
-		return errors.New("reconciliation requires a credential reconciler")
+func (p MachinePatch) apply(ctx context.Context, services ReconcileServices) error {
+	return services.RebindMachineCloudInstance(ctx, p.MachineName, p.InstanceID,
+		p.DisplayName, p.Nonce, p.HardwareCharacteristics)
+}
+
+func (p ControllerUnitPatch) apply(ctx context.Context, services ReconcileServices) error {
+	return services.SetControllerUnitFQDN(ctx, p.UnitName, p.PodProviderID, p.FQDN)
+}
+
+func (r *Reconciler) reconcileControllerCredential(ctx context.Context, credentials CredentialReconciler) error {
+	replacement := r.config.ControllerCredential
+	if replacement == nil {
+		return nil
 	}
-	key, _, err := credentials.GetModelCredentialStatus(ctx, modelUUID)
+	key, _, err := credentials.GetModelCredentialStatus(ctx, r.config.ControllerModelUUID)
 	if errors.Is(err, credentialerrors.ModelCredentialNotSet) {
 		return nil
 	}
@@ -246,7 +254,10 @@ func reconcileControllerCredential(
 	return errors.Capture(credentials.UpdateCloudCredential(ctx, key, updated))
 }
 
-func writeEmptyFileAtomically(filename string) error {
+// The controller charm's install hook creates an empty controller.conf for its
+// Dqlite peer-relation hooks. A recovered unit resumes past the install hook.
+func (r *Reconciler) writeControllerCharmConfig() error {
+	filename := filepath.Join(r.config.DataDir, "agents", "controller-"+r.config.ControllerID, "controller.conf")
 	dirPath := filepath.Dir(filename)
 	if err := os.MkdirAll(dirPath, 0o700); err != nil {
 		return errors.Capture(err)

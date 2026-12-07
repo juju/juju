@@ -19,31 +19,31 @@ import (
 	coretesting "github.com/juju/juju/internal/testing"
 )
 
-type recoveryRunnerSuite struct {
+type singularRunnerSuite struct {
 	coretesting.BaseSuite
 
 	db     *sql.DB
-	runner *txn.RecoveryRunner
+	runner *txn.SingularRunner
 }
 
-func TestRecoveryRunnerSuite(t *testing.T) {
-	tc.Run(t, &recoveryRunnerSuite{})
+func TestSingularRunnerSuite(t *testing.T) {
+	tc.Run(t, &singularRunnerSuite{})
 }
 
-func (s *recoveryRunnerSuite) SetUpTest(c *tc.C) {
+func (s *singularRunnerSuite) SetUpTest(c *tc.C) {
 	s.BaseSuite.SetUpTest(c)
 
-	db, err := sql.Open("sqlite3", filepath.Join(c.MkDir(), "recovery.db"))
+	db, err := sql.Open("sqlite3", filepath.Join(c.MkDir(), "transactions.db"))
 	c.Assert(err, tc.ErrorIsNil)
 	c.Cleanup(func() { c.Check(db.Close(), tc.ErrorIsNil) })
 	db.SetMaxOpenConns(1)
 	_, err = db.ExecContext(c.Context(), "CREATE TABLE replay (n INT)")
 	c.Assert(err, tc.ErrorIsNil)
 	s.db = db
-	s.runner = txn.NewRecoveryRunner(db, c.Context().Done())
+	s.runner = txn.NewSingularRunner(db, c.Context().Done())
 }
 
-func (s *recoveryRunnerSuite) TestStdTxnUsesCallerDeadline(c *tc.C) {
+func (s *singularRunnerSuite) TestStdTxnUsesCallerDeadline(c *tc.C) {
 	ctx, cancel := context.WithTimeout(c.Context(), time.Hour)
 	defer cancel()
 	deadline, _ := ctx.Deadline()
@@ -60,7 +60,7 @@ func (s *recoveryRunnerSuite) TestStdTxnUsesCallerDeadline(c *tc.C) {
 	s.checkCount(c, 1)
 }
 
-func (s *recoveryRunnerSuite) TestTxnAfterAutomaticRollback(c *tc.C) {
+func (s *singularRunnerSuite) TestTxnAfterAutomaticRollback(c *tc.C) {
 	_, err := s.db.ExecContext(c.Context(), "INSERT INTO replay VALUES (1)")
 	c.Assert(err, tc.ErrorIsNil)
 	ctx, cancel := context.WithCancel(c.Context())
@@ -84,7 +84,7 @@ func (s *recoveryRunnerSuite) TestTxnAfterAutomaticRollback(c *tc.C) {
 	s.checkCount(c, 1)
 }
 
-func (s *recoveryRunnerSuite) TestCallbackErrorRollsBack(c *tc.C) {
+func (s *singularRunnerSuite) TestCallbackErrorRollsBack(c *tc.C) {
 	want := errors.New("invalid dump")
 	err := s.runner.Txn(c.Context(), func(ctx context.Context, tx *sqlair.TX) error {
 		if err := tx.Query(ctx, sqlair.MustPrepare("INSERT INTO replay VALUES (1)")).Run(); err != nil {
@@ -102,7 +102,7 @@ func (s *recoveryRunnerSuite) TestCallbackErrorRollsBack(c *tc.C) {
 	s.checkCount(c, 0)
 }
 
-func (s *recoveryRunnerSuite) TestCallbackPanicRollsBack(c *tc.C) {
+func (s *singularRunnerSuite) TestCallbackPanicRollsBack(c *tc.C) {
 	c.Check(func() {
 		err := s.runner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx, "INSERT INTO replay VALUES (1)"); err != nil {
@@ -115,13 +115,13 @@ func (s *recoveryRunnerSuite) TestCallbackPanicRollsBack(c *tc.C) {
 	s.checkCount(c, 0)
 }
 
-func (s *recoveryRunnerSuite) TestCancellationDuringSuccessfulCommit(c *tc.C) {
+func (s *singularRunnerSuite) TestCancellationDuringSuccessfulCommit(c *tc.C) {
 	err := s.cancelDuringCommit(c, 0)
 	c.Assert(err, tc.ErrorIsNil)
 	s.checkCount(c, 1)
 }
 
-func (s *recoveryRunnerSuite) TestCancellationDuringFailedCommit(c *tc.C) {
+func (s *singularRunnerSuite) TestCancellationDuringFailedCommit(c *tc.C) {
 	err := s.cancelDuringCommit(c, 1)
 	var constraint sqlite3.Error
 	c.Assert(errors.As(err, &constraint), tc.IsTrue)
@@ -129,7 +129,7 @@ func (s *recoveryRunnerSuite) TestCancellationDuringFailedCommit(c *tc.C) {
 	s.checkCount(c, 0)
 }
 
-func (s *recoveryRunnerSuite) cancelDuringCommit(c *tc.C, hookResult int) error {
+func (s *singularRunnerSuite) cancelDuringCommit(c *tc.C, hookResult int) error {
 	ctx, cancel := context.WithCancel(c.Context())
 	defer cancel()
 	// SQLite calls the hook from inside the driver's Commit. Returning zero
@@ -153,7 +153,7 @@ func (s *recoveryRunnerSuite) cancelDuringCommit(c *tc.C, hookResult int) error 
 	return err
 }
 
-func (s *recoveryRunnerSuite) checkCount(c *tc.C, want int) {
+func (s *singularRunnerSuite) checkCount(c *tc.C, want int) {
 	var count int
 	err := s.db.QueryRowContext(c.Context(), "SELECT COUNT(*) FROM replay").Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)

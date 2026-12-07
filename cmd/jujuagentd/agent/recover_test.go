@@ -22,6 +22,7 @@ import (
 	"golang.org/x/crypto/nacl/secretbox"
 
 	"github.com/juju/juju/agent"
+	"github.com/juju/juju/agent/agentrecovery"
 	"github.com/juju/juju/apiserver/authentication"
 	apiservererrors "github.com/juju/juju/apiserver/errors"
 	"github.com/juju/juju/caas"
@@ -33,7 +34,6 @@ import (
 	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/flags"
 	"github.com/juju/juju/core/instance"
-	corelogger "github.com/juju/juju/core/logger"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/core/semversion"
@@ -77,6 +77,7 @@ const (
 	// node row, so a hardcoded bootstrap identity cannot pass them.
 	recoveryArchivedMachine       = "7"
 	recoveryArchivedAgentPassword = "source-controller-agent-password"
+	recoveryWorkloadPassword      = "source-workload-agent-password"
 	recoveryApplicationUUID       = "c0ffee00-cccc-4222-8333-444455556666"
 
 	// recoveryControllerUUID is the fixture archive's source controller.
@@ -130,7 +131,7 @@ func (s *recoveryMachineSuite) TestRecoverMachineInitialisesReplacement(c *tc.C)
 	// resolved bind address.
 	c.Check(calls.dqliteRuns, tc.Equals, 1)
 	c.Check(calls.bindAddress, tc.Equals, "192.168.1.10")
-	c.Check(calls.machineName, tc.Equals, recoveryArchivedMachine)
+	c.Check(calls.controllerID, tc.Equals, recoveryArchivedMachine)
 
 	// Both the start claim and completion marker are recorded on success; a
 	// rerun for the same archive is idempotent and does not replay Dqlite.
@@ -159,7 +160,7 @@ func (s *recoveryMachineSuite) TestRecoverMachineWithoutStandaloneBootstrapParam
 	err := command.Run(cmdtesting.Context(c))
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(calls.dqliteRuns, tc.Equals, 1)
-	c.Check(calls.machineName, tc.Equals, recoveryArchivedMachine)
+	c.Check(calls.controllerID, tc.Equals, recoveryArchivedMachine)
 }
 
 // TestRecoverRejectsFreshEmbeddedParams ensures the provenance guard also
@@ -208,6 +209,27 @@ func (s *recoveryMachineSuite) TestRecoverMachineDqliteFailureRefusesReplay(c *t
 	c.Check(calls.dqliteRuns, tc.Equals, 1)
 }
 
+func (s *recoveryMachineSuite) TestInvalidRunnerConfigCanBeCorrectedBeforeClaim(c *tc.C) {
+	fixture := s.provisionRecovery(c, nil)
+	calls := &recoverCalls{}
+	command := s.newRecoverCommand(c, fixture, nil, calls)
+	resolve := command.DqliteBindAddressResolver
+	command.DqliteBindAddressResolver = func(context.Context, network.ProviderAddresses) (string, error) {
+		return "", nil
+	}
+
+	err := command.Run(cmdtesting.Context(c))
+	c.Assert(err, tc.ErrorMatches, "missing Dqlite bind address")
+	started, err := internalrecovery.HasMarker(fixture.dataDir, internalrecovery.StartedFile, fixture.checksum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(started, tc.IsFalse)
+	c.Check(calls.dqliteRuns, tc.Equals, 0)
+
+	command.DqliteBindAddressResolver = resolve
+	c.Assert(command.Run(cmdtesting.Context(c)), tc.ErrorIsNil)
+	c.Check(calls.dqliteRuns, tc.Equals, 1)
+}
+
 func (s *recoveryMachineSuite) TestCancellationAfterReplayWritesCompletionMarker(c *tc.C) {
 	fixture := s.provisionRecovery(c, nil)
 	command := s.newRecoverCommand(c, fixture, nil, &recoverCalls{})
@@ -215,12 +237,10 @@ func (s *recoveryMachineSuite) TestCancellationAfterReplayWritesCompletionMarker
 	replayCtx, cancel := context.WithCancel(ctx.Context)
 	defer cancel()
 	ctx.Context = replayCtx
-	command.RecoverDqlite = func(
-		context.Context, database.BootstrapNodeManager, string, string, corelogger.Logger, database.ReplayFunc,
-	) error {
+	afterDqliteRun(command, func() error {
 		cancel()
 		return nil
-	}
+	})
 
 	err := command.Run(ctx)
 	c.Assert(err, tc.ErrorIsNil)
@@ -232,14 +252,12 @@ func (s *recoveryMachineSuite) TestCancellationAfterReplayWritesCompletionMarker
 func (s *recoveryMachineSuite) TestPasswordWriteFailureLeavesImportIncomplete(c *tc.C) {
 	fixture := s.provisionRecovery(c, nil)
 	command := s.newRecoverCommand(c, fixture, nil, &recoverCalls{})
-	command.RecoverDqlite = func(
-		context.Context, database.BootstrapNodeManager, string, string, corelogger.Logger, database.ReplayFunc,
-	) error {
+	afterDqliteRun(command, func() error {
 		// Make the agent config unwritable after it has been read.
 		path := agent.ConfigPath(fixture.dataDir, names.NewMachineTag(recoveryArchivedMachine))
 		c.Assert(os.Remove(path), tc.ErrorIsNil)
 		return os.Mkdir(path, 0o700)
-	}
+	})
 	err := command.Run(cmdtesting.Context(c))
 	c.Check(err, tc.ErrorMatches, "cannot write agent config: .*")
 	complete, err := internalrecovery.HasMarker(fixture.dataDir, internalrecovery.InitialisedFile, fixture.checksum)
@@ -257,15 +275,10 @@ func (s *recoveryMachineSuite) TestStagingCleanupFailureRefusesReplay(c *tc.C) {
 	calls := &recoverCalls{}
 	command := s.newRecoverCommand(c, fixture, nil, calls)
 	stagingDir := filepath.Join(fixture.dataDir, "recovery", "staging")
-	inner := command.RecoverDqlite
-	command.RecoverDqlite = func(
-		ctx context.Context, mgr database.BootstrapNodeManager,
-		bindAddress, machineName string, logger corelogger.Logger, replay database.ReplayFunc,
-	) error {
-		c.Assert(inner(ctx, mgr, bindAddress, machineName, logger, replay), tc.ErrorIsNil)
+	afterDqliteRun(command, func() error {
 		// Keep the marker directory writable.
 		return os.Chmod(stagingDir, 0o500)
-	}
+	})
 
 	err := command.Run(cmdtesting.Context(c))
 	c.Assert(os.Chmod(stagingDir, 0o700), tc.ErrorIsNil)
@@ -293,15 +306,10 @@ func (s *recoveryMachineSuite) TestRecoverMachineCompletionMarkerFailureRefusesR
 	calls := &recoverCalls{}
 	command := s.newRecoverCommand(c, fixture, nil, calls)
 	markerPath := filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile)
-	inner := command.RecoverDqlite
-	command.RecoverDqlite = func(
-		ctx context.Context, mgr database.BootstrapNodeManager,
-		bindAddress, machineName string, logger corelogger.Logger, replay database.ReplayFunc,
-	) error {
-		c.Assert(inner(ctx, mgr, bindAddress, machineName, logger, replay), tc.ErrorIsNil)
+	afterDqliteRun(command, func() error {
 		// A directory at the marker path prevents the atomic rename.
 		return os.Mkdir(markerPath, 0o700)
-	}
+	})
 
 	err := command.Run(cmdtesting.Context(c))
 	c.Assert(err, tc.ErrorIs, os.ErrExist)
@@ -527,19 +535,22 @@ JOIN machine AS m ON m.uuid = i.machine_uuid WHERE m.name = ?`, recoveryArchived
 					c.Check(zone, tc.Equals, "replacement-zone")
 					c.Check(instanceID, tc.Equals, string(params.Node.BootstrapMachineInstanceId))
 				} else {
-					// The same logical machine name in a workload model keeps its
-					// archived hostname and host key.
+					// The workload machine with the same name can still authenticate
+					// using its archived password and nonce.
+					ok, err := recoveryAgentPasswords(ctrl, model).MatchesMachinePasswordHashWithNonce(
+						ctx, recoveryArchivedMachine, recoveryWorkloadPassword, "workload-nonce",
+					)
+					c.Assert(err, tc.ErrorIsNil)
+					c.Check(ok, tc.IsTrue)
+					var hostname, key string
 					err = model.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-						var hostname, key string
-						err := tx.QueryRowContext(ctx, `
+						return tx.QueryRowContext(ctx, `
 SELECT m.hostname, k.ssh_key FROM machine AS m
 JOIN machine_ssh_host_key AS k ON k.machine_uuid = m.uuid WHERE m.name = ?`, recoveryArchivedMachine).Scan(&hostname, &key)
-						c.Assert(err, tc.ErrorIsNil)
-						c.Check(hostname, tc.Equals, "workload-host")
-						c.Check(key, tc.Equals, "ssh-ed25519 workload")
-						return nil
 					})
 					c.Assert(err, tc.ErrorIsNil)
+					c.Check(hostname, tc.Equals, "workload-host")
+					c.Check(key, tc.Equals, "ssh-ed25519 workload")
 				}
 			}
 			return nil
@@ -613,19 +624,24 @@ WHERE cc.name = 'archived-cred' AND cca."key" = 'client-cert'`).
 			c.Check(invalid, tc.IsFalse)
 			c.Check(clientCert, tc.Equals, "new-cert")
 
-			// Confirm stale SSH host key and machine hostname were cleared on
-			// the controller machine.
+			// Read back the source observations on the restored controller
+			// machine, using the same counts as the manual QA query.
 			model, err := session.OpenDatabase(ctx, recoveryControllerModelUUID, schema.ModelDDL())
 			c.Assert(err, tc.ErrorIsNil)
-			var hostKeys int
+			var ips, devices, hostKeys int
 			var hostname sql.NullString
 			err = model.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 				return tx.QueryRowContext(ctx, `
-SELECT m.hostname, (SELECT COUNT(*) FROM machine_ssh_host_key WHERE machine_uuid = m.uuid)
-FROM machine AS m WHERE m.name = ?`, recoveryArchivedMachine).Scan(&hostname, &hostKeys)
+SELECT m.hostname,
+       (SELECT COUNT(*) FROM ip_address AS ip WHERE ip.net_node_uuid = m.net_node_uuid),
+       (SELECT COUNT(*) FROM link_layer_device AS d WHERE d.net_node_uuid = m.net_node_uuid),
+       (SELECT COUNT(*) FROM machine_ssh_host_key AS k WHERE k.machine_uuid = m.uuid)
+FROM machine AS m WHERE m.name = ?`, recoveryArchivedMachine).Scan(&hostname, &ips, &devices, &hostKeys)
 			})
 			c.Assert(err, tc.ErrorIsNil)
 			c.Check(hostname.Valid, tc.IsFalse)
+			c.Check(ips, tc.Equals, 0)
+			c.Check(devices, tc.Equals, 0)
 			c.Check(hostKeys, tc.Equals, 0)
 			return nil
 		})
@@ -716,7 +732,8 @@ INSERT INTO cloud_credential_attribute (cloud_credential_uuid, "key", value)
 VALUES ('archived-cred-uuid', 'client-cert', 'old-cert')`)
 			execRecoverySQL(c, ctrl, `
 INSERT INTO permission (uuid, access_type_id, object_type_id, grant_on, grant_to)
-VALUES ('admin-login', 4, 1, ?, ?)`, recoveryControllerUUID, adminID)
+VALUES ('admin-login', 4, 1, ?, ?), ('alice-superuser', 6, 1, ?, ?)`,
+				recoveryControllerUUID, adminID, recoveryControllerUUID, aliceID)
 			users := recoveryUsers(ctrl)
 			err = users.SetPassword(ctx, user.AdminUserName, auth.NewPassword("archived-password"))
 			c.Assert(err, tc.ErrorIsNil)
@@ -750,6 +767,12 @@ INSERT INTO machine (uuid, name, net_node_uuid, life_id, hostname) VALUES ('sour
 INSERT INTO machine_ssh_host_key (uuid, machine_uuid, ssh_key) VALUES ('old-host-key', 'source-machine', 'ssh-ed25519 stale')`)
 						execRecoverySQL(c, model, `
 INSERT INTO machine_cloud_instance (machine_uuid, life_id, instance_id) VALUES ('source-machine', 0, 'old-instance')`)
+						execRecoverySQL(c, model, `
+INSERT INTO link_layer_device (uuid, net_node_uuid, name, device_type_id, virtual_port_type_id)
+VALUES ('source-eth0', 'source-node', 'eth0', 2, 0)`)
+						execRecoverySQL(c, model, `
+INSERT INTO ip_address (uuid, net_node_uuid, device_uuid, address_value, type_id, config_type_id, origin_id, scope_id)
+VALUES ('source-ip', 'source-node', 'source-eth0', '10.0.0.2/24', 0, 1, 1, 2)`)
 						passwords := recoveryAgentPasswords(ctrl, model)
 						c.Assert(passwords.SetMachinePassword(ctx, recoveryArchivedMachine, recoveryArchivedAgentPassword), tc.ErrorIsNil)
 					} else {
@@ -762,10 +785,10 @@ INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uu
 VALUES ('unit', 'controller/0', 0, ?, 'source-node', 'charm')`, recoveryApplicationUUID)
 						execRecoverySQL(c, model, `INSERT INTO subnet (uuid, cidr, space_uuid) VALUES ('service-subnet', '0.0.0.0/0', 'space')`)
 						log := loggertesting.WrapCheckLog(c)
-						apps := applicationservice.NewService(applicationstate.NewState(
+						apps := applicationservice.NewRecoveryService(applicationstate.NewState(
 							func(context.Context) (coredatabase.TxnRunner, error) { return model, nil },
 							recoveryControllerModelUUID, clock.WallClock, log,
-						), nil, nil, nil, recoveryControllerModelUUID, clock.WallClock, log)
+						))
 						sourceAddresses := network.NewMachineAddresses([]string{"10.152.183.41"}, network.WithScope(network.ScopeCloudLocal))
 						c.Assert(apps.UpdateK8sService(ctx, "controller", "archived-service", sourceAddresses.AsProviderAddresses()), tc.ErrorIsNil)
 						passwords := recoveryAgentPasswords(ctrl, model)
@@ -776,8 +799,12 @@ VALUES ('unit', 'controller/0', 0, ?, 'source-node', 'charm')`, recoveryApplicat
 				if modelType == coremodel.IAAS && m.uuid == recoveryWorkloadModelUUID {
 					execRecoverySQL(c, model, `INSERT INTO net_node (uuid) VALUES ('workload-node')`)
 					execRecoverySQL(c, model, `
-INSERT INTO machine (uuid, name, net_node_uuid, life_id, hostname)
-VALUES ('workload-machine', ?, 'workload-node', 0, 'workload-host')`, recoveryArchivedMachine)
+INSERT INTO machine (uuid, name, net_node_uuid, life_id, hostname, nonce)
+VALUES ('workload-machine', ?, 'workload-node', 0, 'workload-host', 'workload-nonce')`, recoveryArchivedMachine)
+					execRecoverySQL(c, model, `INSERT INTO machine_cloud_instance (machine_uuid, life_id, instance_id)
+VALUES ('workload-machine', 0, 'workload-instance')`)
+					passwords := recoveryAgentPasswords(ctrl, model)
+					c.Assert(passwords.SetMachinePassword(ctx, recoveryArchivedMachine, recoveryWorkloadPassword), tc.ErrorIsNil)
 					execRecoverySQL(c, model, `INSERT INTO machine_ssh_host_key (uuid, machine_uuid, ssh_key)
 VALUES ('workload-key', 'workload-machine', 'ssh-ed25519 workload')`)
 				}
@@ -869,7 +896,7 @@ func execRecoverySQL(c *tc.C, db coredatabase.TxnRunner, stmt string, args ...an
 	c.Assert(err, tc.ErrorIsNil, tc.Commentf("%s", stmt))
 }
 
-// TestRecoverDqliteAddsNodeRowWithoutSeeding checks recoverDqlite against
+// TestRecoverDqliteAddsNodeRowWithoutSeeding checks the Dqlite runner against
 // a real Dqlite node: the controller node row survives the initialisation
 // session and is readable from a fresh one, and no fresh bootstrap
 // seeding lands in the database.
@@ -880,8 +907,11 @@ func (s *recoveryMachineSuite) TestRecoverDqliteAddsNodeRowWithoutSeeding(c *tc.
 	const bindAddress = "127.0.0.1"
 	nodeAtReplay := sqlair.M{}
 	nodeQuery := sqlair.MustPrepare("SELECT controller_id AS &M.controller_id FROM controller_node", sqlair.M{})
-	err := NewRecoverCommand().RecoverDqlite(c.Context(), mgr, bindAddress, recoveryArchivedMachine, logger,
-		func(ctx context.Context, _ *database.DqliteSession, controller *txn.RecoveryRunner) error {
+	runner := newDqliteRunner(database.DqliteRecoveryConfig{
+		NodeManager: mgr, BindAddress: bindAddress, ControllerID: recoveryArchivedMachine, Logger: logger,
+	})
+	err := runner.Run(c.Context(),
+		func(ctx context.Context, _ *database.DqliteSession, controller *txn.SingularRunner) error {
 			return controller.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
 				return tx.Query(ctx, nodeQuery).Get(&nodeAtReplay)
 			})
@@ -979,9 +1009,43 @@ type recoveryFixture struct {
 
 // recoverCalls records what the stubbed Dqlite initialiser observed.
 type recoverCalls struct {
-	dqliteRuns  int
-	bindAddress string
-	machineName string
+	dqliteRuns   int
+	bindAddress  string
+	controllerID string
+}
+
+func (calls *recoverCalls) runnerFactory(c *tc.C, fixture recoveryFixture, result error) func(database.DqliteRecoveryConfig) agentrecovery.DqliteRunner {
+	return func(cfg database.DqliteRecoveryConfig) agentrecovery.DqliteRunner {
+		return dqliteRunFunc(func(context.Context, database.ReplayFunc) error {
+			calls.dqliteRuns++
+			calls.bindAddress = cfg.BindAddress
+			calls.controllerID = cfg.ControllerID
+			marker, err := os.ReadFile(filepath.Join(fixture.dataDir, internalrecovery.StartedFile))
+			c.Assert(err, tc.ErrorIsNil)
+			c.Check(string(marker), tc.Equals, fixture.checksum+"\n")
+			return result
+		})
+	}
+}
+
+type dqliteRunFunc func(context.Context, database.ReplayFunc) error
+
+func (f dqliteRunFunc) Run(ctx context.Context, replay database.ReplayFunc) error {
+	return f(ctx, replay)
+}
+
+// afterDqliteRun injects a failure or cancellation after replay succeeds.
+func afterDqliteRun(command *RecoverCommand, after func() error) {
+	newRunner := command.NewDqliteRunner
+	command.NewDqliteRunner = func(cfg database.DqliteRecoveryConfig) agentrecovery.DqliteRunner {
+		runner := newRunner(cfg)
+		return dqliteRunFunc(func(ctx context.Context, replay database.ReplayFunc) error {
+			if err := runner.Run(ctx, replay); err != nil {
+				return err
+			}
+			return after()
+		})
+	}
 }
 
 // provisionRecovery provisions a machine replacement data directory:
@@ -1031,7 +1095,7 @@ func (s *recoveryMachineSuite) provisionRecovery(
 		ArchivePath:  archivePath,
 		SHA256:       checksum,
 		AgentVersion: jujuversion.Current,
-		MachineName:  recoveryArchivedMachine,
+		ControllerID: recoveryArchivedMachine,
 		Node:         node,
 	}
 	if stored.paramsChecksum != "" {
@@ -1068,7 +1132,7 @@ func (s *recoveryMachineSuite) provisionRecovery(
 
 // newRecoverCommand returns a RecoverCommand with the environment lookup
 // and Dqlite initialiser stubbed for a machine replacement: the
-// initialiser records the inputs recoverDqlite would receive and returns
+// initialiser records the configured Dqlite runner inputs and returns
 // dqliteErr. The stub also asserts the initialisation claim is on disk
 // by the time Dqlite work starts.
 func (s *recoveryMachineSuite) newRecoverCommand(
@@ -1097,21 +1161,7 @@ func (s *recoveryMachineSuite) newRecoverCommand(
 		c.Check(gotAddresses, tc.DeepEquals, addresses)
 		return bindAddress, nil
 	}
-	command.RecoverDqlite = func(
-		_ context.Context, _ database.BootstrapNodeManager,
-		gotBindAddress, gotMachineName string, _ corelogger.Logger,
-		_ database.ReplayFunc,
-	) error {
-		calls.dqliteRuns++
-		calls.bindAddress = gotBindAddress
-		calls.machineName = gotMachineName
-		// The exclusive claim precedes the Dqlite work: the marker is
-		// already on disk when initialisation starts.
-		marker, err := os.ReadFile(filepath.Join(fixture.dataDir, internalrecovery.StartedFile))
-		c.Assert(err, tc.ErrorIsNil)
-		c.Check(string(marker), tc.Equals, fixture.checksum+"\n")
-		return dqliteErr
-	}
+	command.NewDqliteRunner = calls.runnerFactory(c, fixture, dqliteErr)
 	return command
 }
 
@@ -1179,10 +1229,9 @@ func useLoopbackDqlite(c *tc.C, command *RecoverCommand) *database.NodeManager {
 	command.DqliteBindAddressResolver = func(context.Context, network.ProviderAddresses) (string, error) {
 		return "127.0.0.1", nil
 	}
-	command.RecoverDqlite = func(ctx context.Context, _ database.BootstrapNodeManager,
-		bindAddress, machineName string, log corelogger.Logger, replay database.ReplayFunc,
-	) error {
-		return recoverDqlite(ctx, mgr, bindAddress, machineName, log, replay)
+	command.NewDqliteRunner = func(cfg database.DqliteRecoveryConfig) agentrecovery.DqliteRunner {
+		cfg.NodeManager = mgr
+		return newDqliteRunner(cfg)
 	}
 	return mgr
 }
@@ -1219,7 +1268,7 @@ func TestRecoveryK8sSuite(t *testing.T) {
 
 // TestRecoverK8sInitialisesReplacement checks that Kubernetes recovery creates
 // agent.conf from the seeded template via ensureConfigFilesForK8s, opens the
-// provider through environsNewK8s (never environsNewIAAS), runs RecoverDqlite
+// provider through environsNewK8s (never environsNewIAAS), runs Dqlite recovery
 // with the resolved bind address, writes both start and completion markers, and
 // is idempotent on rerun.
 func (s *recoveryK8sSuite) TestRecoverK8sInitialisesReplacement(c *tc.C) {
@@ -1242,7 +1291,7 @@ func (s *recoveryK8sSuite) TestRecoverK8sInitialisesReplacement(c *tc.C) {
 		c.Check(k8sOpenCalls, tc.Equals, 1)
 		c.Check(calls.dqliteRuns, tc.Equals, 1)
 		c.Check(calls.bindAddress, tc.Equals, "192.168.1.10")
-		c.Check(calls.machineName, tc.Equals, agent.BootstrapControllerId)
+		c.Check(calls.controllerID, tc.Equals, agent.BootstrapControllerId)
 
 		// ensureConfigFilesForK8s created controller-0/agent.conf from the
 		// seeded template. Recovery rotates the password and keeps the identity.
@@ -1386,19 +1435,17 @@ func (s *recoveryK8sSuite) TestRecoverK8sReplaysServiceNetwork(c *tc.C) {
 			c.Assert(err, tc.ErrorIsNil)
 			c.Assert(selection.Shared, tc.HasLen, 1)
 			c.Check(selection.Shared[0].Value, tc.Equals, "10.152.183.99")
+			var podID, serviceID string
 			err = controllerModel.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-				var podID, serviceID string
-				err := tx.QueryRowContext(ctx, `
+				return tx.QueryRowContext(ctx, `
 SELECT kp.provider_id, ks.provider_id FROM k8s_pod AS kp
 JOIN unit AS u ON u.uuid = kp.unit_uuid
 JOIN k8s_service AS ks ON ks.application_uuid = u.application_uuid
 WHERE u.name = 'controller/0'`).Scan(&podID, &serviceID)
-				c.Assert(err, tc.ErrorIsNil)
-				c.Check(podID, tc.Equals, "controller-0")
-				c.Check(serviceID, tc.Equals, "replacement-service")
-				return nil
 			})
 			c.Assert(err, tc.ErrorIsNil)
+			c.Check(podID, tc.Equals, "controller-0")
+			c.Check(serviceID, tc.Equals, "replacement-service")
 			err = controllerModel.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 				return tx.QueryRowContext(ctx, `
 SELECT fa.address FROM fqdn_address AS fa
@@ -1460,14 +1507,9 @@ func (s *recoveryK8sSuite) TestRecoverK8sCompletionMarkerFailureRefusesReplay(c 
 	var k8sOpenCalls int
 	command := s.newK8sRecoverCommand(c, fixture, nil, calls, &k8sOpenCalls)
 	markerPath := filepath.Join(fixture.dataDir, internalrecovery.InitialisedFile)
-	inner := command.RecoverDqlite
-	command.RecoverDqlite = func(
-		ctx context.Context, mgr database.BootstrapNodeManager,
-		bindAddress, machineName string, logger corelogger.Logger, replay database.ReplayFunc,
-	) error {
-		c.Assert(inner(ctx, mgr, bindAddress, machineName, logger, replay), tc.ErrorIsNil)
+	afterDqliteRun(command, func() error {
 		return os.Mkdir(markerPath, 0o700)
-	}
+	})
 
 	err := command.Run(cmdtesting.Context(c))
 	c.Assert(err, tc.ErrorIs, os.ErrExist)
@@ -1547,7 +1589,7 @@ func (s *recoveryK8sSuite) provisionK8sRecovery(c *tc.C, systemIdentity string, 
 		ArchivePath:  archivePath,
 		SHA256:       checksum,
 		AgentVersion: jujuversion.Current,
-		MachineName:  agent.BootstrapControllerId,
+		ControllerID: agent.BootstrapControllerId,
 	}
 	paramsData, err := params.MarshalWithoutNode()
 	c.Assert(err, tc.ErrorIsNil)
@@ -1634,18 +1676,7 @@ func (s *recoveryK8sSuite) newK8sRecoverCommand(
 		c.Check(gotAddresses, tc.DeepEquals, addresses)
 		return bindAddress, nil
 	}
-	command.RecoverDqlite = func(
-		_ context.Context, _ database.BootstrapNodeManager,
-		gotBindAddress, gotMachineName string, _ corelogger.Logger, _ database.ReplayFunc,
-	) error {
-		calls.dqliteRuns++
-		calls.bindAddress = gotBindAddress
-		calls.machineName = gotMachineName
-		marker, err := os.ReadFile(filepath.Join(fixture.dataDir, internalrecovery.StartedFile))
-		c.Assert(err, tc.ErrorIsNil)
-		c.Check(string(marker), tc.Equals, fixture.checksum+"\n")
-		return dqliteErr
-	}
+	command.NewDqliteRunner = calls.runnerFactory(c, fixture, dqliteErr)
 	return command
 }
 

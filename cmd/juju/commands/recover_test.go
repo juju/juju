@@ -333,7 +333,7 @@ func (s *recoverySuite) TestRunPassesArchiveInfoToProvisioner(c *tc.C) {
 	c.Check(got.AgentVersion.String(), tc.Equals, "4.1.0")
 	c.Check(got.SourceBase, tc.Equals, "ubuntu@24.04/stable")
 	c.Check(got.SourceArch, tc.Equals, "amd64")
-	c.Check(got.MachineName, tc.Equals, "0")
+	c.Check(got.ControllerID, tc.Equals, "0")
 	c.Check(got.CloudName, tc.Equals, "lxd")
 	c.Check(got.CloudType, tc.Equals, "lxd")
 }
@@ -499,7 +499,7 @@ func (s *recoverySuite) TestProvisionRecoveryMachineRejectsOtherVersionLine(c *t
 			AgentVersion: semversion.MustParse(test.archived),
 			SourceBase:   "ubuntu@24.04",
 			SourceArch:   "amd64",
-			MachineName:  "0",
+			ControllerID: "0",
 		})
 		c.Check(err, tc.ErrorMatches,
 			"archive was created by agent version .* but this binary is .*; "+
@@ -516,7 +516,7 @@ func (s *recoverySuite) TestProvisionRecoveryRequiresMachineName(c *tc.C) {
 			AgentVersion: version.Current,
 			SourceBase:   "ubuntu@24.04",
 			SourceArch:   "amd64",
-			MachineName:  machineName,
+			ControllerID: machineName,
 		})
 		c.Check(err, tc.ErrorMatches, "archive does not record a usable controller machine")
 	}
@@ -567,7 +567,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesRequiresExactAgentVersion
 // allocating a namespace because Kubernetes recovery bootstraps controller-0.
 func (s *recoverySuite) TestProvisionRecoveryKubernetesRejectsNonZeroOrdinal(c *tc.C) {
 	info := validKubernetesArchiveInfo(nil)
-	info.MachineName = "2"
+	info.ControllerID = "2"
 	err := provisionRecovery(cmdtesting.Context(c), nil, "", info)
 	c.Check(err, tc.ErrorMatches, `archive records Kubernetes controller ordinal "2"; recovery only supports controller/0`)
 }

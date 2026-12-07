@@ -8,14 +8,9 @@ import (
 
 	"github.com/juju/clock"
 
-	coreapplication "github.com/juju/juju/core/application"
 	"github.com/juju/juju/core/database"
-	"github.com/juju/juju/core/instance"
 	"github.com/juju/juju/core/logger"
-	coremachine "github.com/juju/juju/core/machine"
 	coremodel "github.com/juju/juju/core/model"
-	"github.com/juju/juju/core/network"
-	coreunit "github.com/juju/juju/core/unit"
 	accessservice "github.com/juju/juju/domain/access/service"
 	accessstate "github.com/juju/juju/domain/access/state"
 	agentpasswordservice "github.com/juju/juju/domain/agentpassword/service"
@@ -32,60 +27,12 @@ import (
 	"github.com/juju/juju/internal/errors"
 )
 
-// RecoveryMachineService exposes the machine domain operations supported during
-// controller recovery reconciliation.
-type RecoveryMachineService interface {
-	// RebindMachineCloudInstance updates a live machine's cloud instance,
-	// hardware characteristics and nonce in one transaction while clearing
-	// stale runtime identity, host keys and network observations.
-	RebindMachineCloudInstance(
-		ctx context.Context,
-		machineName coremachine.Name,
-		instanceID instance.Id,
-		displayName, nonce string,
-		hardwareCharacteristics *instance.HardwareCharacteristics,
-	) error
-}
-
-// RecoveryApplicationService exposes the application domain operations
-// supported during controller recovery reconciliation.
-type RecoveryApplicationService interface {
-	// ReplaceControllerUnitFQDN replaces the named live controller unit's
-	// archived addresses, link-layer devices and pod provider ID with the
-	// replacement pod's cloud-local DNS name.
-	ReplaceControllerUnitFQDN(
-		ctx context.Context,
-		unitName coreunit.Name,
-		podProviderID, fqdn string,
-	) error
-
-	// GetApplicationUUIDByName identifies the controller application whose
-	// pod introduction password must be replaced.
-	GetApplicationUUIDByName(context.Context, string) (coreapplication.UUID, error)
-
-	// UpdateK8sService records the live Service UID and its address snapshot.
-	UpdateK8sService(context.Context, string, string, network.ProviderAddresses) error
-}
-
 // RecoveryModelServices are scoped to one model database opened during
 // recovery reconciliation.
 type RecoveryModelServices struct {
-	Machine        RecoveryMachineService
-	Application    RecoveryApplicationService
+	Machine        *machineservice.RecoveryService
+	Application    *applicationservice.RecoveryService
 	AgentPasswords *agentpasswordservice.Service
-}
-
-// recoveryMachineService restricts a machine service to its recovery-safe
-// subset so callers cannot reach methods that rely on unwired collaborators.
-type recoveryMachineService struct {
-	RecoveryMachineService
-}
-
-// recoveryApplicationService restricts an application service to its
-// recovery-safe subset so callers cannot reach methods that rely on unwired
-// collaborators.
-type recoveryApplicationService struct {
-	RecoveryApplicationService
 }
 
 // RecoveryServices are scoped to one exclusive controller recovery session.
@@ -95,27 +42,25 @@ type RecoveryServices struct {
 	Credentials *credentialservice.Service
 
 	agentPasswordState *agentpasswordstate.ControllerState
-	withModelDatabase  func(context.Context, string, func(*txn.RecoveryRunner) error) error
+	withModelDatabase  func(context.Context, string, func(*txn.SingularRunner) error) error
 	log                logger.Logger
 }
 
 // WithModel opens the named model database for the duration of fn and wires
 // the domain services needed for recovery reconciliation on that model.
+// Passing a nil callback is a programming error and panics.
 func (s *RecoveryServices) WithModel(
 	ctx context.Context,
 	modelUUID coremodel.UUID,
 	fn func(RecoveryModelServices) error,
 ) error {
+	if fn == nil {
+		panic("recovery model callback is required")
+	}
 	if err := modelUUID.Validate(); err != nil {
 		return errors.Capture(err)
 	}
-	if fn == nil {
-		return errors.New("recovery model callback is required")
-	}
-	return s.withModelDatabase(ctx, modelUUID.String(), func(runner *txn.RecoveryRunner) error {
-		if runner == nil {
-			return errors.New("model database factory returned nil runner")
-		}
+	return s.withModelDatabase(ctx, modelUUID.String(), func(runner *txn.SingularRunner) error {
 		factory := func(context.Context) (database.TxnRunner, error) {
 			return runner, nil
 		}
@@ -123,49 +68,53 @@ func (s *RecoveryServices) WithModel(
 		appLog := s.log.Child("application")
 		return fn(RecoveryModelServices{
 			AgentPasswords: agentpasswordservice.NewService(agentpasswordstate.NewModelState(factory), s.agentPasswordState),
-			Machine: recoveryMachineService{
-				RecoveryMachineService: machineservice.NewService(
-					machinestate.NewState(factory, clock.WallClock, machineLog),
-					nil,
-					clock.WallClock,
-					machineLog,
-				),
-			},
-			Application: recoveryApplicationService{
-				RecoveryApplicationService: applicationservice.NewService(
-					applicationstate.NewState(factory, modelUUID, clock.WallClock, appLog),
-					nil,
-					nil,
-					nil,
-					modelUUID,
-					clock.WallClock,
-					appLog,
-				),
-			},
+			Machine: machineservice.NewRecoveryService(
+				machinestate.NewState(factory, clock.WallClock, machineLog),
+			),
+			Application: applicationservice.NewRecoveryService(
+				applicationstate.NewState(factory, modelUUID, clock.WallClock, appLog),
+			),
 		})
 	})
 }
 
+// RecoveryServicesConfig supplies databases scoped to an exclusive session.
+type RecoveryServicesConfig struct {
+	Controller *txn.SingularRunner
+	// WithModelDatabase calls its callback with a live runner for that model.
+	WithModelDatabase func(context.Context, string, func(*txn.SingularRunner) error) error
+	Logger            logger.Logger
+}
+
+// Validate checks the dependencies needed to construct recovery services.
+func (cfg RecoveryServicesConfig) Validate() error {
+	if cfg.Controller == nil || cfg.WithModelDatabase == nil {
+		return errors.New("recovery requires a controller database and a model database factory")
+	}
+	if cfg.Logger == nil {
+		return errors.New("recovery requires a logger")
+	}
+	return nil
+}
+
 // NewRecoveryServices wires the services used to restore archived databases
 // and reconcile the controller. Each model opens for the duration of a call.
-func NewRecoveryServices(
-	controller *txn.RecoveryRunner,
-	withModelDatabase func(context.Context, string, func(*txn.RecoveryRunner) error) error,
-	log logger.Logger,
-) (*RecoveryServices, error) {
-	if controller == nil || withModelDatabase == nil {
-		return nil, errors.New("recovery requires a controller database and a model database factory")
+func NewRecoveryServices(cfg RecoveryServicesConfig) (*RecoveryServices, error) {
+	if err := cfg.Validate(); err != nil {
+		return nil, errors.Capture(err)
 	}
-	if log == nil {
-		return nil, errors.New("recovery requires a logger")
+	withModelDatabase := func(ctx context.Context, model string, fn func(*txn.SingularRunner) error) error {
+		return cfg.WithModelDatabase(ctx, model, func(runner *txn.SingularRunner) error {
+			if runner == nil {
+				panic("model database factory returned nil runner")
+			}
+			return fn(runner)
+		})
 	}
 	recovery, err := recoveryservice.NewService(
-		recoverystate.NewState(controller),
+		recoverystate.NewState(cfg.Controller),
 		func(ctx context.Context, model string, load func(recoveryservice.State) error) error {
-			return withModelDatabase(ctx, model, func(runner *txn.RecoveryRunner) error {
-				if runner == nil {
-					return errors.New("model database factory returned nil runner")
-				}
+			return withModelDatabase(ctx, model, func(runner *txn.SingularRunner) error {
 				return load(recoverystate.NewState(runner))
 			})
 		},
@@ -174,16 +123,16 @@ func NewRecoveryServices(
 		return nil, errors.Capture(err)
 	}
 	controllerFactory := func(context.Context) (database.TxnRunner, error) {
-		return controller, nil
+		return cfg.Controller, nil
 	}
-	accessState := accessstate.NewState(controllerFactory, clock.WallClock, log.Child("access"))
+	accessState := accessstate.NewState(controllerFactory, clock.WallClock, cfg.Logger.Child("access"))
 	credState := credentialstate.NewState(controllerFactory)
 	return &RecoveryServices{
 		Recovery:           recovery,
 		agentPasswordState: agentpasswordstate.NewControllerState(controllerFactory),
 		Access:             accessservice.NewService(accessState, clock.WallClock),
-		Credentials:        credentialservice.NewService(credState, log.Child("credential")),
+		Credentials:        credentialservice.NewService(credState, cfg.Logger.Child("credential")),
 		withModelDatabase:  withModelDatabase,
-		log:                log,
+		log:                cfg.Logger,
 	}, nil
 }

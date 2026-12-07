@@ -17,8 +17,6 @@ import (
 	coremodel "github.com/juju/juju/core/model"
 	coreunit "github.com/juju/juju/core/unit"
 	"github.com/juju/juju/core/user"
-	applicationservice "github.com/juju/juju/domain/application/service"
-	machineservice "github.com/juju/juju/domain/machine/service"
 	"github.com/juju/juju/domain/schema"
 	"github.com/juju/juju/domain/services"
 	"github.com/juju/juju/internal/database"
@@ -39,14 +37,14 @@ func TestRecoveryServicesSuite(t *testing.T) {
 func (s *recoveryServicesSuite) TestNewRecoveryServicesValidation(c *tc.C) {
 	log := loggertesting.WrapCheckLog(c)
 	ctrlDB := openMigratedMemoryDB(c, schema.ControllerDDL())
-	ctrlRunner := txn.NewRecoveryRunner(ctrlDB, c.Context().Done())
-	withModel := func(context.Context, string, func(*txn.RecoveryRunner) error) error { return nil }
+	ctrlRunner := txn.NewSingularRunner(ctrlDB, c.Context().Done())
+	withModel := func(context.Context, string, func(*txn.SingularRunner) error) error { return nil }
 
-	_, err := services.NewRecoveryServices(nil, withModel, log)
+	_, err := services.NewRecoveryServices(services.RecoveryServicesConfig{WithModelDatabase: withModel, Logger: log})
 	c.Check(err, tc.ErrorMatches, "recovery requires a controller database and a model database factory")
-	_, err = services.NewRecoveryServices(ctrlRunner, nil, log)
+	_, err = services.NewRecoveryServices(services.RecoveryServicesConfig{Controller: ctrlRunner, Logger: log})
 	c.Check(err, tc.ErrorMatches, "recovery requires a controller database and a model database factory")
-	_, err = services.NewRecoveryServices(ctrlRunner, withModel, nil)
+	_, err = services.NewRecoveryServices(services.RecoveryServicesConfig{Controller: ctrlRunner, WithModelDatabase: withModel})
 	c.Check(err, tc.ErrorMatches, "recovery requires a logger")
 }
 
@@ -54,7 +52,7 @@ func (s *recoveryServicesSuite) TestWithModelValidationAndReconciliation(c *tc.C
 	log := loggertesting.WrapCheckLog(c)
 	ctrlDB := openMigratedMemoryDB(c, schema.ControllerDDL())
 	modelDB := openMigratedMemoryDB(c, schema.ModelDDL())
-	ctrlRunner := txn.NewRecoveryRunner(ctrlDB, c.Context().Done())
+	ctrlRunner := txn.NewSingularRunner(ctrlDB, c.Context().Done())
 
 	const modelUUID coremodel.UUID = "c0ffee00-aaaa-2222-3333-444455556666"
 
@@ -87,21 +85,27 @@ VALUES (?, true, 'cloud-uuid', 'cred-uuid', 0, 0, 'controller', 'admin')`, model
 	execSQL(c, modelDB, `INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid) VALUES ('u-uuid', 'controller/0', 0, 'app', 'unit-node', 'charm')`)
 
 	var returnNilRunner bool
-	svc, err := services.NewRecoveryServices(ctrlRunner, func(_ context.Context, gotModel string, fn func(*txn.RecoveryRunner) error) error {
-		c.Check(gotModel, tc.Equals, modelUUID.String())
-		if returnNilRunner {
-			return fn(nil)
-		}
-		return fn(txn.NewRecoveryRunner(modelDB, c.Context().Done()))
-	}, log)
+	svc, err := services.NewRecoveryServices(services.RecoveryServicesConfig{
+		Controller: ctrlRunner,
+		Logger:     log,
+		WithModelDatabase: func(_ context.Context, gotModel string, fn func(*txn.SingularRunner) error) error {
+			c.Check(gotModel, tc.Equals, modelUUID.String())
+			if returnNilRunner {
+				return fn(nil)
+			}
+			return fn(txn.NewSingularRunner(modelDB, c.Context().Done()))
+		},
+	})
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Invalid model UUID or nil callback fails before opening model DB.
 	c.Check(svc.WithModel(c.Context(), "invalid", func(services.RecoveryModelServices) error { return nil }), tc.NotNil)
-	c.Check(svc.WithModel(c.Context(), modelUUID, nil), tc.ErrorMatches, "recovery model callback is required")
+	c.Check(func() { _ = svc.WithModel(c.Context(), modelUUID, nil) }, tc.PanicMatches, "recovery model callback is required")
 
 	returnNilRunner = true
-	c.Check(svc.WithModel(c.Context(), modelUUID, func(services.RecoveryModelServices) error { return nil }), tc.ErrorMatches, "model database factory returned nil runner")
+	c.Check(func() {
+		_ = svc.WithModel(c.Context(), modelUUID, func(services.RecoveryModelServices) error { return nil })
+	}, tc.PanicMatches, "model database factory returned nil runner")
 	returnNilRunner = false
 
 	// Reconcile credential via real credential service.
@@ -133,20 +137,9 @@ SELECT uuid, revoked, invalid FROM cloud_credential WHERE name = 'archived-cred'
 		); err != nil {
 			return errors.Capture(err)
 		}
-		return model.Application.ReplaceControllerUnitFQDN(
+		return model.Application.SetControllerUnitFQDN(
 			c.Context(), coreunit.Name("controller/0"), "controller-0", "controller-0.svc",
 		)
-	})
-	c.Assert(err, tc.ErrorIsNil)
-
-	// Verify WithModel hides the concrete services behind the recovery-scoped
-	// wrappers so callers cannot type-assert back to partially wired services.
-	err = svc.WithModel(c.Context(), modelUUID, func(model services.RecoveryModelServices) error {
-		_, ok := model.Machine.(*machineservice.Service)
-		c.Check(ok, tc.IsFalse)
-		_, ok = model.Application.(*applicationservice.Service)
-		c.Check(ok, tc.IsFalse)
-		return nil
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -165,7 +158,7 @@ func openMigratedMemoryDB(c *tc.C, s database.Schema) *sql.DB {
 	db, err := sql.Open("sqlite3", ":memory:?_foreign_keys=on")
 	c.Assert(err, tc.ErrorIsNil)
 	c.Cleanup(func() { _ = db.Close() })
-	runner := txn.NewRecoveryRunner(db, c.Context().Done())
+	runner := txn.NewSingularRunner(db, c.Context().Done())
 	err = database.NewDBMigration(runner, loggertesting.WrapCheckLog(c), s).Apply(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 	return db

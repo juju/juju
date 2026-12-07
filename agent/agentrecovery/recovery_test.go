@@ -14,7 +14,6 @@ import (
 	"github.com/juju/juju/cloud"
 	"github.com/juju/juju/controller"
 	"github.com/juju/juju/core/instance"
-	"github.com/juju/juju/core/logger"
 	coremachine "github.com/juju/juju/core/machine"
 	coremodel "github.com/juju/juju/core/model"
 	coreunit "github.com/juju/juju/core/unit"
@@ -45,32 +44,39 @@ func (s *recoverySuite) TestInitialisePrechecks(c *tc.C) {
 	noSecretCfg.SetOldPassword("")
 	noCtrlCfg := newTestAgentConfig(c, c.MkDir(), modelUUID, "secret", false)
 
-	failIfCalled := func(
-		context.Context, database.BootstrapNodeManager, string, string, logger.Logger, database.ReplayFunc,
-	) error {
-		c.Fatalf("recoverDqlite must not be called when prechecks fail")
-		return nil
+	base := InitialiseConfig{
+		AgentConfig:   cfg,
+		AgentPassword: "password",
+		Contents:      &recovery.ArchiveContents{},
+		BindAddress:   "127.0.0.1",
+		Logger:        log,
+		NewDqliteRunner: func(database.DqliteRecoveryConfig) DqliteRunner {
+			c.Fatalf("invalid configuration reached the Dqlite runner factory")
+			return nil
+		},
 	}
-
-	err := Initialise(c.Context(), InitialiseParams{Config: cfg}, nil, log)
-	c.Check(err, tc.ErrorMatches, "missing Dqlite recovery initialiser")
-
-	err = Initialise(c.Context(), InitialiseParams{Config: noCtrlCfg}, failIfCalled, log)
-	c.Check(err, tc.ErrorMatches, "missing controller agent information")
-
-	err = Initialise(c.Context(), InitialiseParams{Config: noSecretCfg}, failIfCalled, log)
-	c.Check(err, tc.ErrorMatches, "missing recovery admin password")
-	err = Initialise(c.Context(), InitialiseParams{}, failIfCalled, log)
-	c.Check(err, tc.ErrorMatches, "missing replacement agent config")
-	err = Initialise(c.Context(), InitialiseParams{Config: cfg}, failIfCalled, log)
-	c.Check(err, tc.ErrorMatches, "missing replacement agent password")
-	err = Initialise(c.Context(), InitialiseParams{
-		Config: cfg, AgentPassword: "password", K8s: &K8sReplacement{},
-	}, failIfCalled, log)
-	c.Check(err, tc.ErrorMatches, "Kubernetes replacement details must match the controller cloud type")
+	for _, test := range []struct {
+		change  func(*InitialiseConfig)
+		message string
+	}{
+		{func(p *InitialiseConfig) { p.NewDqliteRunner = nil }, "missing Dqlite recovery runner factory"},
+		{func(p *InitialiseConfig) { p.AgentConfig = nil }, "missing replacement agent config"},
+		{func(p *InitialiseConfig) { p.AgentConfig = noCtrlCfg }, "missing controller agent information"},
+		{func(p *InitialiseConfig) { p.AgentConfig = noSecretCfg }, "missing recovery admin password"},
+		{func(p *InitialiseConfig) { p.AgentPassword = "" }, "missing replacement agent password"},
+		{func(p *InitialiseConfig) { p.K8s = &K8sReplacement{} }, "Kubernetes replacement details must match the controller cloud type"},
+		{func(p *InitialiseConfig) { p.Contents = nil }, "missing staged archive contents"},
+		{func(p *InitialiseConfig) { p.BindAddress = "" }, "missing Dqlite bind address"},
+		{func(p *InitialiseConfig) { p.Logger = nil }, "missing recovery logger"},
+	} {
+		config := base
+		test.change(&config)
+		_, err := NewInitialiser(config)
+		c.Check(err, tc.ErrorMatches, test.message)
+	}
 }
 
-func (s *recoverySuite) TestReconciliationParamsMachine(c *tc.C) {
+func (s *recoverySuite) TestReconciliationConfigMachine(c *tc.C) {
 	const modelUUID = "c0ffee00-aaaa-2222-3333-444455556666"
 	dataDir := c.MkDir()
 	cfg := newTestAgentConfig(c, dataDir, modelUUID, "secret", true)
@@ -87,7 +93,7 @@ func (s *recoverySuite) TestReconciliationParamsMachine(c *tc.C) {
 	}
 	cred := cloud.NewCredential(cloud.AccessKeyAuthType, map[string]string{"access-key": "id"})
 	params := recovery.Params{
-		MachineName: "7",
+		ControllerID: "7",
 		Node: instancecfg.StateInitializationParams{
 			BootstrapMachineInstanceId:              "juju-inst-7",
 			BootstrapMachineDisplayName:             "disp-7",
@@ -97,7 +103,7 @@ func (s *recoverySuite) TestReconciliationParamsMachine(c *tc.C) {
 		},
 	}
 
-	got := reconciliationParams(cfg, params, nil)
+	got := InitialiseConfig{AgentConfig: cfg, Recovery: params}.reconciliationConfig()
 	c.Check(got.ControllerID, tc.Equals, "7")
 	c.Check(got.ControllerModelUUID, tc.Equals, coremodel.UUID(modelUUID))
 	c.Check(got.DataDir, tc.Equals, dataDir)
@@ -113,18 +119,20 @@ func (s *recoverySuite) TestReconciliationParamsMachine(c *tc.C) {
 	c.Check(got.MachinePatch.HardwareCharacteristics, tc.DeepEquals, hw)
 }
 
-func (s *recoverySuite) TestReconciliationParamsK8s(c *tc.C) {
+func (s *recoverySuite) TestReconciliationConfigK8s(c *tc.C) {
 	const modelUUID = "c0ffee00-aaaa-2222-3333-444455556666"
 	dataDir := c.MkDir()
 	cfg := newTestAgentConfig(c, dataDir, modelUUID, "secret", true)
 	params := recovery.Params{
-		MachineName: "0",
+		ControllerID: "0",
 		Node: instancecfg.StateInitializationParams{
 			ControllerCloud: cloud.Cloud{Name: "myk8s", Type: cloud.CloudTypeKubernetes},
 		},
 	}
 
-	got := reconciliationParams(cfg, params, &K8sReplacement{PodFQDN: "controller-0.svc"})
+	got := InitialiseConfig{
+		AgentConfig: cfg, Recovery: params, K8s: &K8sReplacement{PodFQDN: "controller-0.svc"},
+	}.reconciliationConfig()
 	c.Check(got.ControllerID, tc.Equals, "0")
 	c.Check(got.ControllerModelUUID, tc.Equals, coremodel.UUID(modelUUID))
 	c.Check(got.DataDir, tc.Equals, dataDir)

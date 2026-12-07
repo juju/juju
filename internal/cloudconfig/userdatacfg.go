@@ -526,7 +526,7 @@ func (w *userdataConfig) configureBootstrap() error {
 				ArchivePath:  path.Join(w.icfg.DataDir, internalrecovery.ArchiveFile),
 				SHA256:       w.icfg.Bootstrap.RecoveryArchiveSHA256,
 				AgentVersion: w.icfg.Bootstrap.AgentVersion,
-				MachineName:  w.icfg.MachineId,
+				ControllerID: w.icfg.MachineId,
 				Node:         w.icfg.Bootstrap.StateInitializationParams,
 			}.Marshal()
 			if err != nil {

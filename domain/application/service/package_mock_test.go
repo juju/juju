@@ -491,7 +491,6 @@ type MockStateMockRecorder struct {
 	namespaceForWatchNetNodeAddressExpects                    []*gomock.Call0_1[string]
 	namespaceForWatchUnitForLegacyUniterExpects               []*gomock.Call0_3[string, string, string]
 	registerCAASUnitExpects                                   []*gomock.Call3_1[context.Context, string, application0.RegisterCAASUnitArg, error]
-	replaceControllerUnitFQDNExpects                          []*gomock.Call5_1[context.Context, string, string, string, string, error]
 	resolveCharmDownloadExpects                               []*gomock.Call3_1[context.Context, charm.ID, application0.ResolvedCharmDownload, error]
 	resolveMigratingUploadedCharmExpects                      []*gomock.Call3_2[context.Context, charm.ID, charm0.ResolvedMigratingUploadedCharm, charm0.CharmLocator, error]
 	setApplicationCharmExpects                                []*gomock.Call4_1[context.Context, application.UUID, charm.ID, application0.SetCharmStateParams, error]
@@ -500,6 +499,7 @@ type MockStateMockRecorder struct {
 	setApplicationScalingStateExpects                         []*gomock.Call4_1[context.Context, string, int, bool, error]
 	setApplicationScalingStateWithStartExpects                []*gomock.Call5_1[context.Context, string, int, int, bool, error]
 	setCharmAvailableExpects                                  []*gomock.Call2_1[context.Context, charm.ID, error]
+	setControllerUnitFQDNExpects                              []*gomock.Call5_1[context.Context, string, string, string, string, error]
 	setDesiredApplicationScaleExpects                         []*gomock.Call3_1[context.Context, application.UUID, int, error]
 	setUnitWorkloadVersionExpects                             []*gomock.Call3_1[context.Context, unit.Name, string, error]
 	shouldAllowCharmUpgradeOnErrorExpects                     []*gomock.Call2_2[context.Context, string, bool, error]
@@ -2798,24 +2798,6 @@ func (mr *MockStateMockRecorder) RegisterCAASUnit(arg0, arg1, arg2 any) *MockSta
 // MockStateRegisterCAASUnitCall is the typed call wrapper for RegisterCAASUnit.
 type MockStateRegisterCAASUnitCall = gomock.Call3_1[context.Context, string, application0.RegisterCAASUnitArg, error]
 
-// ReplaceControllerUnitFQDN mocks base method.
-func (m *MockState) ReplaceControllerUnitFQDN(ctx context.Context, unitName, podProviderID, fqdn, addressUUID string) error {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch5_1(&m.recorder.replaceControllerUnitFQDNExpects, m.ctrl, m, "ReplaceControllerUnitFQDN", ctx, unitName, podProviderID, fqdn, addressUUID)
-}
-
-// ReplaceControllerUnitFQDN indicates an expected call of ReplaceControllerUnitFQDN.
-func (mr *MockStateMockRecorder) ReplaceControllerUnitFQDN(ctx, unitName, podProviderID, fqdn, addressUUID any) *MockStateReplaceControllerUnitFQDNCall {
-	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall5_1[context.Context, string, string, string, string, error](mr.mock.ctrl.T, mr.mock, "ReplaceControllerUnitFQDN", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(unitName), gomock.EnsureMatcher(podProviderID), gomock.EnsureMatcher(fqdn), gomock.EnsureMatcher(addressUUID))
-	mr.replaceControllerUnitFQDNExpects = append(mr.replaceControllerUnitFQDNExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockStateReplaceControllerUnitFQDNCall is the typed call wrapper for ReplaceControllerUnitFQDN.
-type MockStateReplaceControllerUnitFQDNCall = gomock.Call5_1[context.Context, string, string, string, string, error]
-
 // ResolveCharmDownload mocks base method.
 func (m *MockState) ResolveCharmDownload(ctx context.Context, charmID charm.ID, info application0.ResolvedCharmDownload) error {
 	m.ctrl.T.Helper()
@@ -2959,6 +2941,24 @@ func (mr *MockStateMockRecorder) SetCharmAvailable(ctx, charmID any) *MockStateS
 
 // MockStateSetCharmAvailableCall is the typed call wrapper for SetCharmAvailable.
 type MockStateSetCharmAvailableCall = gomock.Call2_1[context.Context, charm.ID, error]
+
+// SetControllerUnitFQDN mocks base method.
+func (m *MockState) SetControllerUnitFQDN(ctx context.Context, unitName, podProviderID, fqdn, addressUUID string) error {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch5_1(&m.recorder.setControllerUnitFQDNExpects, m.ctrl, m, "SetControllerUnitFQDN", ctx, unitName, podProviderID, fqdn, addressUUID)
+}
+
+// SetControllerUnitFQDN indicates an expected call of SetControllerUnitFQDN.
+func (mr *MockStateMockRecorder) SetControllerUnitFQDN(ctx, unitName, podProviderID, fqdn, addressUUID any) *MockStateSetControllerUnitFQDNCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall5_1[context.Context, string, string, string, string, error](mr.mock.ctrl.T, mr.mock, "SetControllerUnitFQDN", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(unitName), gomock.EnsureMatcher(podProviderID), gomock.EnsureMatcher(fqdn), gomock.EnsureMatcher(addressUUID))
+	mr.setControllerUnitFQDNExpects = append(mr.setControllerUnitFQDNExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateSetControllerUnitFQDNCall is the typed call wrapper for SetControllerUnitFQDN.
+type MockStateSetControllerUnitFQDNCall = gomock.Call5_1[context.Context, string, string, string, string, error]
 
 // SetDesiredApplicationScale mocks base method.
 func (m *MockState) SetDesiredApplicationScale(arg0 context.Context, arg1 application.UUID, arg2 int) error {

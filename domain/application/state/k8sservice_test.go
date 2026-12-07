@@ -195,7 +195,7 @@ WHERE ns.namespace = ? AND cl.edit_type_id = ?`, event.namespace, event.edit).Sc
 	}
 }
 
-func (s *applicationStateSuite) TestReplaceControllerUnitFQDN(c *tc.C) {
+func (s *applicationStateSuite) TestSetControllerUnitFQDN(c *tc.C) {
 	db := s.DB()
 	for _, stmt := range []string{
 		`INSERT INTO space (uuid, name) VALUES ('space', 'restored')`,
@@ -229,7 +229,7 @@ VALUES ('old-ip', 'pod-node-0', 'device', '10.0.0.1/32', 0, 0, 1, 2)`,
 		c.Assert(err, tc.ErrorIsNil)
 	}
 
-	err := s.state.ReplaceControllerUnitFQDN(c.Context(), "controller/0", "controller-0", "new-pod.svc", "new-addr")
+	err := s.state.SetControllerUnitFQDN(c.Context(), "controller/0", "controller-0", "new-pod.svc", "new-addr")
 	c.Assert(err, tc.ErrorIsNil)
 
 	var got string
@@ -275,15 +275,15 @@ WHERE n.net_node_uuid = 'pod-node-2'`).Scan(&got), tc.ErrorIsNil)
 	}
 
 	// Linking to an existing shared FQDN reuses its row.
-	err = s.state.ReplaceControllerUnitFQDN(c.Context(), "controller/0", "controller-0", "controller.svc", "unused")
+	err = s.state.SetControllerUnitFQDN(c.Context(), "controller/0", "controller-0", "controller.svc", "unused")
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(db.QueryRowContext(c.Context(), `SELECT address_uuid FROM net_node_fqdn_address WHERE net_node_uuid = 'pod-node-0'`).Scan(&got), tc.ErrorIsNil)
 	c.Check(got, tc.Equals, "shared")
 }
 
-func (s *applicationStateSuite) TestReplaceControllerUnitFQDNErrors(c *tc.C) {
+func (s *applicationStateSuite) TestSetControllerUnitFQDNErrors(c *tc.C) {
 	// No controller unit at all.
-	err := s.state.ReplaceControllerUnitFQDN(c.Context(), "controller/0", "controller-0", "new-pod.svc", "new")
+	err := s.state.SetControllerUnitFQDN(c.Context(), "controller/0", "controller-0", "new-pod.svc", "new")
 	c.Assert(err, tc.ErrorIs, applicationerrors.UnitNotFound)
 
 	db := s.DB()
@@ -304,18 +304,18 @@ VALUES ('unit-2', 'controller/2', 0, 'ctrl-app', 'pod-node-2', 'charm'),
 
 	// Targeting controller/0 when only controller/2 exists must fail rather
 	// than silently mutating controller/2.
-	err = s.state.ReplaceControllerUnitFQDN(c.Context(), "controller/0", "controller-0", "new-pod.svc", "new")
+	err = s.state.SetControllerUnitFQDN(c.Context(), "controller/0", "controller-0", "new-pod.svc", "new")
 	c.Assert(err, tc.ErrorIs, applicationerrors.UnitNotFound)
 
 	// Non-controller units are rejected.
-	err = s.state.ReplaceControllerUnitFQDN(c.Context(), "web/0", "web-0", "new-pod.svc", "new")
+	err = s.state.SetControllerUnitFQDN(c.Context(), "web/0", "web-0", "new-pod.svc", "new")
 	c.Assert(err, tc.ErrorIs, applicationerrors.UnitNotFound)
 
 	// Dead/dying controller unit is rejected.
 	for _, stateLife := range []life.Life{life.Dying, life.Dead} {
 		_, err := db.ExecContext(c.Context(), `UPDATE unit SET life_id = ? WHERE uuid = 'unit-2'`, stateLife)
 		c.Assert(err, tc.ErrorIsNil)
-		err = s.state.ReplaceControllerUnitFQDN(c.Context(), "controller/2", "controller-2", "new-pod.svc", "new")
+		err = s.state.SetControllerUnitFQDN(c.Context(), "controller/2", "controller-2", "new-pod.svc", "new")
 		c.Assert(err, tc.ErrorIs, applicationerrors.UnitNotAlive)
 	}
 }

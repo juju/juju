@@ -116,7 +116,7 @@ func (r *recordingReconciler) RebindMachineCloudInstance(
 	return r.machineErr
 }
 
-func (r *recordingReconciler) ReplaceControllerUnitFQDN(
+func (r *recordingReconciler) SetControllerUnitFQDN(
 	_ context.Context,
 	unitName coreunit.Name,
 	podProviderID, fqdn string,
@@ -211,7 +211,7 @@ func (s *stageSuite) TestReconcileMachine(c *tc.C) {
 	}
 	cred := cloud.NewCredential(cloud.AccessKeyAuthType, map[string]string{"key": "value"})
 
-	err = recovery.Reconcile(c.Context(), rec, recovery.ReconcileParams{
+	reconciler, err := recovery.NewReconciler(recovery.ReconcileConfig{
 		ControllerID:        "7",
 		ControllerModelUUID: testControllerModelUUID,
 		DataDir:             dataDir,
@@ -225,6 +225,7 @@ func (s *stageSuite) TestReconcileMachine(c *tc.C) {
 		ControllerCredential: &cred,
 	})
 	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(reconciler.Run(c.Context(), rec), tc.ErrorIsNil)
 	c.Check(rec.order, tc.DeepEquals, []string{"machine", "cred-status", "cred-update"})
 	c.Check(rec.machineName, tc.Equals, coremachine.Name("7"))
 	c.Check(rec.instanceID, tc.Equals, instance.Id("replacement-instance"))
@@ -250,7 +251,7 @@ func (s *stageSuite) TestReconcileSkipsMissingCredential(c *tc.C) {
 		credStatusErr: credentialerrors.ModelCredentialNotSet,
 	}
 	cred := cloud.NewCredential(cloud.AccessKeyAuthType, map[string]string{"key": "value"})
-	err := recovery.Reconcile(c.Context(), rec, recovery.ReconcileParams{
+	reconciler, err := recovery.NewReconciler(recovery.ReconcileConfig{
 		ControllerID:        "0",
 		ControllerModelUUID: testControllerModelUUID,
 		DataDir:             c.MkDir(),
@@ -261,13 +262,14 @@ func (s *stageSuite) TestReconcileSkipsMissingCredential(c *tc.C) {
 		ControllerCredential: &cred,
 	})
 	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(reconciler.Run(c.Context(), rec), tc.ErrorIsNil)
 	c.Check(rec.order, tc.DeepEquals, []string{"machine", "cred-status"})
 	c.Check(rec.credUpdated, tc.IsFalse)
 }
 
 func (s *stageSuite) TestReconcileK8s(c *tc.C) {
 	rec := &recordingReconciler{}
-	err := recovery.Reconcile(c.Context(), rec, recovery.ReconcileParams{
+	reconciler, err := recovery.NewReconciler(recovery.ReconcileConfig{
 		ControllerID:        "0",
 		ControllerModelUUID: testControllerModelUUID,
 		DataDir:             c.MkDir(),
@@ -278,6 +280,7 @@ func (s *stageSuite) TestReconcileK8s(c *tc.C) {
 		},
 	})
 	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(reconciler.Run(c.Context(), rec), tc.ErrorIsNil)
 	c.Check(rec.order, tc.DeepEquals, []string{"fqdn"})
 	c.Check(rec.unitName, tc.Equals, coreunit.Name("controller/0"))
 	c.Check(rec.podProviderID, tc.Equals, "controller-0")
@@ -293,58 +296,58 @@ func (s *stageSuite) TestReconcileValidation(c *tc.C) {
 		FQDN:          "controller-0.svc",
 	}
 
-	c.Check(recovery.Reconcile(c.Context(), nil, recovery.ReconcileParams{
+	reconciler, err := recovery.NewReconciler(recovery.ReconcileConfig{
 		ControllerID:        "0",
 		ControllerModelUUID: testControllerModelUUID,
 		DataDir:             baseDir,
 		MachinePatch:        validMachine,
-	}), tc.ErrorMatches, "reconciliation requires a reconciler")
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(reconciler.Run(c.Context(), nil), tc.ErrorMatches, "reconciliation requires domain services")
 
 	for _, test := range []struct {
 		summary string
-		params  recovery.ReconcileParams
+		params  recovery.ReconcileConfig
 		pattern string
 	}{
 		{
 			summary: "missing controller ID",
-			params:  recovery.ReconcileParams{ControllerModelUUID: testControllerModelUUID, DataDir: baseDir, MachinePatch: validMachine},
+			params:  recovery.ReconcileConfig{ControllerModelUUID: testControllerModelUUID, DataDir: baseDir, MachinePatch: validMachine},
 			pattern: "missing replacement controller ID or data directory",
 		},
 		{
 			summary: "missing data dir",
-			params:  recovery.ReconcileParams{ControllerID: "0", ControllerModelUUID: testControllerModelUUID, MachinePatch: validMachine},
+			params:  recovery.ReconcileConfig{ControllerID: "0", ControllerModelUUID: testControllerModelUUID, MachinePatch: validMachine},
 			pattern: "missing replacement controller ID or data directory",
 		},
 		{
 			summary: "invalid model uuid",
-			params:  recovery.ReconcileParams{ControllerID: "0", ControllerModelUUID: "bad", DataDir: baseDir, MachinePatch: validMachine},
+			params:  recovery.ReconcileConfig{ControllerID: "0", ControllerModelUUID: "bad", DataDir: baseDir, MachinePatch: validMachine},
 			pattern: ".*not valid.*",
 		},
 		{
 			summary: "neither machine nor unit patch",
-			params:  recovery.ReconcileParams{ControllerID: "0", ControllerModelUUID: testControllerModelUUID, DataDir: baseDir},
+			params:  recovery.ReconcileConfig{ControllerID: "0", ControllerModelUUID: testControllerModelUUID, DataDir: baseDir},
 			pattern: "reconciliation requires exactly one of MachinePatch or ControllerUnitPatch",
 		},
 		{
 			summary: "both machine and unit patch",
-			params:  recovery.ReconcileParams{ControllerID: "0", ControllerModelUUID: testControllerModelUUID, DataDir: baseDir, MachinePatch: validMachine, ControllerUnitPatch: validUnit},
+			params:  recovery.ReconcileConfig{ControllerID: "0", ControllerModelUUID: testControllerModelUUID, DataDir: baseDir, MachinePatch: validMachine, ControllerUnitPatch: validUnit},
 			pattern: "reconciliation requires exactly one of MachinePatch or ControllerUnitPatch",
 		},
 		{
 			summary: "empty instance ID",
-			params:  recovery.ReconcileParams{ControllerID: "0", ControllerModelUUID: testControllerModelUUID, DataDir: baseDir, MachinePatch: &recovery.MachinePatch{MachineName: "0"}},
+			params:  recovery.ReconcileConfig{ControllerID: "0", ControllerModelUUID: testControllerModelUUID, DataDir: baseDir, MachinePatch: &recovery.MachinePatch{MachineName: "0"}},
 			pattern: "missing replacement machine instance ID",
 		},
 		{
 			summary: "empty pod FQDN",
-			params:  recovery.ReconcileParams{ControllerID: "0", ControllerModelUUID: testControllerModelUUID, DataDir: baseDir, ControllerUnitPatch: &recovery.ControllerUnitPatch{UnitName: "controller/0"}},
+			params:  recovery.ReconcileConfig{ControllerID: "0", ControllerModelUUID: testControllerModelUUID, DataDir: baseDir, ControllerUnitPatch: &recovery.ControllerUnitPatch{UnitName: "controller/0"}},
 			pattern: "missing controller pod DNS name",
 		},
 	} {
 		c.Logf("%s", test.summary)
-		rec := &recordingReconciler{}
-		err := recovery.Reconcile(c.Context(), rec, test.params)
+		_, err := recovery.NewReconciler(test.params)
 		c.Check(err, tc.ErrorMatches, test.pattern)
-		c.Check(rec.order, tc.HasLen, 0)
 	}
 }

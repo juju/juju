@@ -29,6 +29,8 @@ import (
 
 // State describes retrieval and persistence methods for machines.
 type State interface {
+	RecoveryState
+
 	// PlaceMachine places the net node and machines if required, depending
 	// on the placement.
 	// It returns the net node UUID for the machine and a list of child
@@ -84,11 +86,6 @@ type State interface {
 	// SetMachineCloudInstance sets an entry in the machine cloud instance table
 	// along with the instance tags.
 	SetMachineCloudInstance(context.Context, string, instance.Id, string, string, *instance.HardwareCharacteristics) error
-
-	// RebindMachineCloudInstance atomically rebinds a live machine's cloud
-	// instance to a replacement physical instance and clears stale runtime
-	// observations.
-	RebindMachineCloudInstance(ctx context.Context, name machine.Name, id instance.Id, displayName, nonce string, hw *instance.HardwareCharacteristics, newZoneUUID string) error
 
 	// DetachLostMachineCloudInstance atomically clears the provider-observed
 	// state for a lost machine instance and moves the machine back to pending.
@@ -245,8 +242,27 @@ type StatusHistory interface {
 	RecordStatus(context.Context, statushistory.Namespace, status.StatusInfo) error
 }
 
+// RecoveryState persists changes to a restored controller machine.
+type RecoveryState interface {
+	// RebindMachineCloudInstance atomically rebinds a live machine's cloud
+	// instance to a replacement physical instance and clears stale runtime
+	// observations.
+	RebindMachineCloudInstance(ctx context.Context, name machine.Name, id instance.Id, displayName, nonce string, hw *instance.HardwareCharacteristics, newZoneUUID string) error
+}
+
+// RecoveryService rebinds a restored controller machine to its replacement.
+type RecoveryService struct {
+	st RecoveryState
+}
+
+// NewRecoveryService returns the machine operations available during recovery.
+func NewRecoveryService(st RecoveryState) *RecoveryService {
+	return &RecoveryService{st: st}
+}
+
 // Service provides the API for working with machines.
 type Service struct {
+	*RecoveryService
 	st State
 
 	statusHistory StatusHistory
@@ -257,10 +273,11 @@ type Service struct {
 // NewService returns a new service reference wrapping the input state.
 func NewService(st State, statusHistory StatusHistory, clock clock.Clock, logger logger.Logger) *Service {
 	return &Service{
-		st:            st,
-		statusHistory: statusHistory,
-		clock:         clock,
-		logger:        logger,
+		RecoveryService: NewRecoveryService(st),
+		st:              st,
+		statusHistory:   statusHistory,
+		clock:           clock,
+		logger:          logger,
 	}
 }
 

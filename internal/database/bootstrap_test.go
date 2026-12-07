@@ -265,7 +265,7 @@ func (s *bootstrapSuite) TestRecoveryModelDatabaseScope(c *tc.C) {
 	for i, replayErr := range []error{nil, errors.New("replay failed")} {
 		modelUUID := tc.Must0(c, coremodel.NewUUID).String()
 		var dying <-chan struct{}
-		err := session.WithRecoveryModelDatabase(ctx, modelUUID, func(runner *txn.RecoveryRunner) error {
+		err := session.WithModelDatabase(ctx, modelUUID, func(runner *txn.SingularRunner) error {
 			dying = runner.Dying()
 			select {
 			case <-dying:

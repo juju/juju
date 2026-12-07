@@ -22,6 +22,10 @@ The client must be able to resolve the cloud named in the archive. On a new
 workstation, add the cloud with 'juju add-cloud --client', or a Kubernetes
 cloud with 'juju add-k8s --client', if it is not already available.
 
+Kubernetes recovery supports archives from controller/0. Scaling down an
+HA controller can leave another ordinal as the sole controller. Recovery
+rejects archives from that ordinal before creating a replacement namespace.
+
 The replacement verifies the uploaded archive, replays the controller and
 model databases, and updates the controller state, admin password and local
 agent password. Object store restoration and client registration are pending.

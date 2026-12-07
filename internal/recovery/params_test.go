@@ -77,9 +77,20 @@ func (s *paramsSuite) TestReadParamsRoundTrip(c *tc.C) {
 	c.Check(got.ArchivePath, tc.Equals, params.ArchivePath)
 	c.Check(got.SHA256, tc.Equals, params.SHA256)
 	c.Check(got.AgentVersion, tc.Equals, params.AgentVersion)
-	c.Check(got.MachineName, tc.Equals, params.MachineName)
+	c.Check(got.ControllerID, tc.Equals, params.ControllerID)
 	c.Check(got.Node.AgentVersion, tc.Equals, params.AgentVersion)
 	c.Check(got.Node.ControllerCloud.Name, tc.Equals, params.Node.ControllerCloud.Name)
+}
+
+func (s *paramsSuite) TestControllerIDUsesExistingWireKey(c *tc.C) {
+	archive := "archive-path: /backup.tar.gz\nsha256: " + strings.Repeat("a", 64) +
+		"\nagent-version: 4.1.0\nmachine-name: '7'\n"
+	var params recovery.Params
+	c.Assert(params.Unmarshal([]byte(archive)), tc.ErrorIsNil)
+	c.Check(params.ControllerID, tc.Equals, "7")
+	wire, err := params.MarshalWithoutNode()
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(string(wire), tc.Contains, "\nmachine-name:")
 }
 
 func (s *paramsSuite) TestReadParamsAcceptsPrefixedChecksum(c *tc.C) {
@@ -116,7 +127,7 @@ func (s *paramsSuite) TestReadParamsRejectsVersionDisagreement(c *tc.C) {
 
 func (s *paramsSuite) TestReadParamsRejectsInvalidMachine(c *tc.C) {
 	params := s.validParams(c)
-	params.MachineName = "not a machine"
+	params.ControllerID = "not a machine"
 	dataDir := c.MkDir()
 	writeParams(c, dataDir, params)
 	_, err := recovery.ReadParams(dataDir)
@@ -166,7 +177,7 @@ func (s *paramsSuite) TestMarshalWithoutNodeLoadsBootstrapParams(c *tc.C) {
 	c.Check(got.ArchivePath, tc.Equals, params.ArchivePath)
 	c.Check(got.SHA256, tc.Equals, params.SHA256)
 	c.Check(got.AgentVersion, tc.Equals, params.AgentVersion)
-	c.Check(got.MachineName, tc.Equals, params.MachineName)
+	c.Check(got.ControllerID, tc.Equals, params.ControllerID)
 	c.Check(got.Node.RecoveryMode, tc.IsTrue)
 	c.Check(got.Node.SSHServerHostKey, tc.Equals, "secret-ssh-host-key")
 
@@ -278,7 +289,7 @@ func (s *paramsSuite) validParams(c *tc.C) recovery.Params {
 	return recovery.Params{
 		ArchivePath:  "/var/lib/juju/recovery/archive.tar.gz",
 		SHA256:       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-		AgentVersion: semversion.MustParse("4.1.0"), MachineName: "0",
+		AgentVersion: semversion.MustParse("4.1.0"), ControllerID: "0",
 		Node: instancecfg.StateInitializationParams{
 			AgentVersion: semversion.MustParse("4.1.0"), ControllerModelConfig: modelConfig,
 		},

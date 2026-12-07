@@ -33,6 +33,7 @@ import (
 	"github.com/juju/juju/domain/application/architecture"
 	"github.com/juju/juju/domain/application/charm"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
+	"github.com/juju/juju/domain/application/internal"
 	"github.com/juju/juju/domain/deployment"
 	internalcharm "github.com/juju/juju/domain/deployment/charm"
 	"github.com/juju/juju/domain/life"
@@ -57,8 +58,29 @@ type State interface {
 	MachineState
 }
 
+// RecoveryState provides the model data needed to reconcile the controller pod.
+type RecoveryState interface {
+	// GetApplicationUUIDByName identifies the controller application.
+	GetApplicationUUIDByName(ctx context.Context, name string) (coreapplication.UUID, error)
+	// UpsertK8sService records the live Service UID and address snapshot.
+	UpsertK8sService(ctx context.Context, name, providerID string, args internal.UpsertK8sServiceArgs) error
+	// SetControllerUnitFQDN rebinds the controller unit to its replacement pod.
+	SetControllerUnitFQDN(ctx context.Context, unitName, podProviderID, fqdn, addressUUID string) error
+}
+
+// RecoveryService reconciles the restored controller application and its unit.
+type RecoveryService struct {
+	st RecoveryState
+}
+
+// NewRecoveryService returns application operations available during recovery.
+func NewRecoveryService(st RecoveryState) *RecoveryService {
+	return &RecoveryService{st: st}
+}
+
 // Service provides the API for working with applications.
 type Service struct {
+	*RecoveryService
 	st            State
 	leaderEnsurer leadership.Ensurer
 	modelUUID     model.UUID
@@ -80,13 +102,14 @@ func NewService(
 	logger logger.Logger,
 ) *Service {
 	return &Service{
-		st:            st,
-		leaderEnsurer: leaderEnsurer,
-		modelUUID:     modelUUID,
-		logger:        logger,
-		clock:         clock,
-		charmStore:    charmStore,
-		statusHistory: statusHistory,
+		RecoveryService: NewRecoveryService(st),
+		st:              st,
+		leaderEnsurer:   leaderEnsurer,
+		modelUUID:       modelUUID,
+		logger:          logger,
+		clock:           clock,
+		charmStore:      charmStore,
+		statusHistory:   statusHistory,
 	}
 }
 

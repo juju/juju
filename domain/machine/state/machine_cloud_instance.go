@@ -484,7 +484,7 @@ WHERE  nnha.net_node_uuid = $netNode.net_node_uuid
 		return errors.Capture(err)
 	}
 
-	networkCleanupStmts, err := st.prepareReprovisionNetworkStatements()
+	networkCleanupStmts, err := st.prepareDeleteMachineNetworkStatements()
 	if err != nil {
 		return errors.Capture(err)
 	}
@@ -594,7 +594,7 @@ WHERE  nnha.net_node_uuid = $netNode.net_node_uuid
 			return errors.Errorf("querying hostnames for machine %q: %w", mName, err)
 		}
 
-		if err := runReprovisionStatements(ctx, tx, networkCleanupStmts, node); err != nil {
+		if err := runStatements(ctx, tx, networkCleanupStmts, node); err != nil {
 			return errors.Errorf("clearing network observations for machine %q: %w", mName, err)
 		}
 
