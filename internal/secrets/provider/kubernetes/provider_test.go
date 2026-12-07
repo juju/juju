@@ -16,6 +16,7 @@ import (
 	authenticationv1 "k8s.io/api/authentication/v1"
 	v1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sruntime "k8s.io/apimachinery/pkg/runtime"
 	k8s "k8s.io/client-go/kubernetes"
@@ -734,6 +735,323 @@ func (s *providerSuite) TestDrainRoleCanCreateSecrets(c *tc.C) {
 		Verbs:         []string{"get", "patch", "update", "replace", "delete"},
 		ResourceNames: []string{ownedURI.Name(1), ownedURI.Name(2)},
 	}})
+}
+
+// restrictedConfig requests a restricted config for the given accessor and
+// issued token UUID, using fixed secret URIs so repeated calls describe the
+// same scope.
+func (s *providerSuite) restrictedConfig(
+	c *tc.C, modelName, issuedTokenUUID string, accessor secrets.Accessor,
+	ownedURI, readURI *secrets.URI,
+) (*provider.BackendConfig, error) {
+	p, err := provider.Provider(kubernetes.BackendType)
+	c.Assert(err, tc.ErrorIsNil)
+	adminCfg := &provider.ModelBackendConfig{
+		ControllerUUID: coretesting.ControllerTag.Id(),
+		ModelUUID:      coretesting.ModelTag.Id(),
+		ModelName:      modelName,
+		BackendConfig:  s.backendConfig(),
+	}
+	return p.RestrictedConfig(
+		c.Context(),
+		adminCfg, false, false,
+		issuedTokenUUID, accessor,
+		[]string{ownedURI.ID},
+		provider.SecretRevisions{ownedURI.ID: set.NewStrings(ownedURI.Name(1))},
+		provider.SecretRevisions{readURI.ID: set.NewStrings(readURI.Name(1), readURI.Name(2))},
+	)
+}
+
+func (s *providerSuite) TestRestrictedConfigIsIdempotent(c *tc.C) {
+	defer s.setupK8s(c)()
+	ctx := c.Context()
+
+	tag := secrets.Accessor{Kind: secrets.UnitAccessor, ID: "gitlab/0"}
+	ownedURI := secrets.NewURI()
+	readURI := secrets.NewURI()
+	issuedTokenUUID := "some-uuid"
+
+	_, err := s.restrictedConfig(c, "fred", issuedTokenUUID, tag, ownedURI, readURI)
+	c.Assert(err, tc.ErrorIsNil)
+	// A second request for the same token must succeed, not collide.
+	_, err = s.restrictedConfig(c, "fred", issuedTokenUUID, tag, ownedURI, readURI)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(s.tokens, tc.HasLen, 2)
+
+	serviceAccounts, err := s.k8sClient.CoreV1().ServiceAccounts(s.namespace).List(ctx, metav1.ListOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(serviceAccounts.Items, tc.HasLen, 1)
+	roles, err := s.k8sClient.RbacV1().Roles(s.namespace).List(ctx, metav1.ListOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(roles.Items, tc.HasLen, 1)
+	roleBindings, err := s.k8sClient.RbacV1().RoleBindings(s.namespace).List(ctx, metav1.ListOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(roleBindings.Items, tc.HasLen, 1)
+}
+
+func (s *providerSuite) TestRestrictedConfigControllerModelIsIdempotent(c *tc.C) {
+	s.namespace = "juju-secrets"
+	defer s.setupK8s(c)()
+	ctx := c.Context()
+
+	tag := secrets.Accessor{Kind: secrets.UnitAccessor, ID: "gitlab/0"}
+	ownedURI := secrets.NewURI()
+	readURI := secrets.NewURI()
+	issuedTokenUUID := "some-uuid"
+
+	_, err := s.restrictedConfig(c, "controller", issuedTokenUUID, tag, ownedURI, readURI)
+	c.Assert(err, tc.ErrorIsNil)
+	_, err = s.restrictedConfig(c, "controller", issuedTokenUUID, tag, ownedURI, readURI)
+	c.Assert(err, tc.ErrorIsNil)
+
+	clusterRoles, err := s.k8sClient.RbacV1().ClusterRoles().List(ctx, metav1.ListOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(clusterRoles.Items, tc.HasLen, 1)
+	clusterRoleBindings, err := s.k8sClient.RbacV1().ClusterRoleBindings().List(ctx, metav1.ListOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(clusterRoleBindings.Items, tc.HasLen, 1)
+}
+
+func (s *providerSuite) TestRestrictedConfigRejectsForeignArtefact(c *tc.C) {
+	defer s.setupK8s(c)()
+	ctx := c.Context()
+
+	tag := secrets.Accessor{Kind: secrets.UnitAccessor, ID: "gitlab/0"}
+	ownedURI := secrets.NewURI()
+	readURI := secrets.NewURI()
+	issuedTokenUUID := "some-uuid"
+	saName := "juju-secret-consumer-" + issuedTokenUUID
+
+	_, err := s.k8sClient.CoreV1().ServiceAccounts(s.namespace).Create(ctx, &v1.ServiceAccount{
+		ObjectMeta: metav1.ObjectMeta{Name: saName, Namespace: s.namespace},
+	}, metav1.CreateOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+
+	_, err = s.restrictedConfig(c, "fred", issuedTokenUUID, tag, ownedURI, readURI)
+	c.Assert(err, tc.ErrorMatches,
+		`cannot ensure service account ".*": service account ".*" exists and is not managed by Juju`)
+}
+
+func (s *providerSuite) TestRestrictedConfigRejectsArtefactFromAnotherModel(c *tc.C) {
+	defer s.setupK8s(c)()
+	ctx := c.Context()
+
+	tag := secrets.Accessor{Kind: secrets.UnitAccessor, ID: "gitlab/0"}
+	ownedURI := secrets.NewURI()
+	readURI := secrets.NewURI()
+	issuedTokenUUID := "some-uuid"
+	saName := "juju-secret-consumer-" + issuedTokenUUID
+
+	_, err := s.k8sClient.CoreV1().ServiceAccounts(s.namespace).Create(ctx, &v1.ServiceAccount{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      saName,
+			Namespace: s.namespace,
+			Labels: map[string]string{
+				"app.kubernetes.io/managed-by": "juju",
+			},
+			Annotations: map[string]string{
+				"model.juju.is/id": "another-model",
+			},
+		},
+	}, metav1.CreateOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+
+	_, err = s.restrictedConfig(c, "fred", issuedTokenUUID, tag, ownedURI, readURI)
+	c.Assert(err, tc.ErrorMatches,
+		`cannot ensure service account ".*": service account ".*" exists and is not managed by this model`)
+}
+
+func (s *providerSuite) TestRestrictedConfigRejectsArtefactWithoutModelAnnotation(c *tc.C) {
+	defer s.setupK8s(c)()
+	ctx := c.Context()
+
+	tag := secrets.Accessor{Kind: secrets.UnitAccessor, ID: "gitlab/0"}
+	ownedURI := secrets.NewURI()
+	readURI := secrets.NewURI()
+	issuedTokenUUID := "some-uuid"
+	saName := "juju-secret-consumer-" + issuedTokenUUID
+
+	_, err := s.k8sClient.CoreV1().ServiceAccounts(s.namespace).Create(ctx, &v1.ServiceAccount{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      saName,
+			Namespace: s.namespace,
+			Labels: map[string]string{
+				"app.kubernetes.io/managed-by": "juju",
+			},
+		},
+	}, metav1.CreateOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+
+	_, err = s.restrictedConfig(c, "fred", issuedTokenUUID, tag, ownedURI, readURI)
+	c.Assert(err, tc.ErrorMatches,
+		`cannot ensure service account ".*": service account ".*" exists and is not managed by this model`)
+}
+
+func (s *providerSuite) TestRestrictedConfigRejectsRoleWithoutModelAnnotation(c *tc.C) {
+	defer s.setupK8s(c)()
+	ctx := c.Context()
+
+	tag := secrets.Accessor{Kind: secrets.UnitAccessor, ID: "gitlab/0"}
+	ownedURI := secrets.NewURI()
+	readURI := secrets.NewURI()
+	issuedTokenUUID := "some-uuid"
+	saName := "juju-secret-consumer-" + issuedTokenUUID
+
+	_, err := s.k8sClient.RbacV1().Roles(s.namespace).Create(ctx, &rbacv1.Role{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      saName,
+			Namespace: s.namespace,
+			Labels: map[string]string{
+				"app.kubernetes.io/managed-by": "juju",
+			},
+		},
+	}, metav1.CreateOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+
+	_, err = s.restrictedConfig(c, "fred", issuedTokenUUID, tag, ownedURI, readURI)
+	c.Assert(err, tc.ErrorMatches,
+		`.*role ".*" exists and is not managed by this model`)
+
+	_, err = s.k8sClient.CoreV1().ServiceAccounts(s.namespace).Get(ctx, saName, metav1.GetOptions{})
+	c.Check(k8serrors.IsNotFound(err), tc.IsTrue)
+}
+
+func (s *providerSuite) jujuManagedMeta(name, namespace string) metav1.ObjectMeta {
+	return metav1.ObjectMeta{
+		Name:      name,
+		Namespace: namespace,
+		Labels: map[string]string{
+			"app.kubernetes.io/managed-by": "juju",
+		},
+		Annotations: map[string]string{
+			"model.juju.is/id": coretesting.ModelTag.Id(),
+		},
+	}
+}
+
+func (s *providerSuite) TestRestrictedConfigRejectsRoleWithDifferentRules(c *tc.C) {
+	defer s.setupK8s(c)()
+	ctx := c.Context()
+
+	tag := secrets.Accessor{Kind: secrets.UnitAccessor, ID: "gitlab/0"}
+	ownedURI := secrets.NewURI()
+	readURI := secrets.NewURI()
+	issuedTokenUUID := "some-uuid"
+	saName := "juju-secret-consumer-" + issuedTokenUUID
+
+	_, err := s.k8sClient.RbacV1().Roles(s.namespace).Create(ctx, &rbacv1.Role{
+		ObjectMeta: s.jujuManagedMeta(saName, s.namespace),
+		Rules: []rbacv1.PolicyRule{{
+			APIGroups: []string{rbacv1.APIGroupAll},
+			Resources: []string{"secrets"},
+			Verbs:     []string{"get"},
+		}},
+	}, metav1.CreateOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+
+	_, err = s.restrictedConfig(c, "fred", issuedTokenUUID, tag, ownedURI, readURI)
+	c.Check(err, tc.ErrorIs, provider.IssuedTokenArtefactMismatch)
+	c.Check(err, tc.ErrorMatches, `.*role ".*" has different rules.*`)
+
+	_, err = s.k8sClient.CoreV1().ServiceAccounts(s.namespace).Get(ctx, saName, metav1.GetOptions{})
+	c.Check(k8serrors.IsNotFound(err), tc.IsTrue)
+}
+
+func (s *providerSuite) TestRestrictedConfigRejectsRoleBindingWithExtraSubject(c *tc.C) {
+	defer s.setupK8s(c)()
+	ctx := c.Context()
+
+	tag := secrets.Accessor{Kind: secrets.UnitAccessor, ID: "gitlab/0"}
+	ownedURI := secrets.NewURI()
+	readURI := secrets.NewURI()
+	issuedTokenUUID := "some-uuid"
+	saName := "juju-secret-consumer-" + issuedTokenUUID
+
+	_, err := s.k8sClient.RbacV1().RoleBindings(s.namespace).Create(ctx, &rbacv1.RoleBinding{
+		ObjectMeta: s.jujuManagedMeta(saName, s.namespace),
+		RoleRef: rbacv1.RoleRef{
+			APIGroup: "rbac.authorization.k8s.io",
+			Kind:     "Role",
+			Name:     saName,
+		},
+		Subjects: []rbacv1.Subject{{
+			Kind:      "ServiceAccount",
+			Name:      saName,
+			Namespace: s.namespace,
+		}, {
+			Kind:      "ServiceAccount",
+			Name:      "intruder",
+			Namespace: s.namespace,
+		}},
+	}, metav1.CreateOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+
+	_, err = s.restrictedConfig(c, "fred", issuedTokenUUID, tag, ownedURI, readURI)
+	c.Check(err, tc.ErrorIs, provider.IssuedTokenArtefactMismatch)
+	c.Check(err, tc.ErrorMatches, `.*role binding ".*" has a different role or subjects.*`)
+
+	_, err = s.k8sClient.RbacV1().Roles(s.namespace).Get(ctx, saName, metav1.GetOptions{})
+	c.Check(k8serrors.IsNotFound(err), tc.IsTrue)
+	_, err = s.k8sClient.CoreV1().ServiceAccounts(s.namespace).Get(ctx, saName, metav1.GetOptions{})
+	c.Check(k8serrors.IsNotFound(err), tc.IsTrue)
+}
+
+func (s *providerSuite) TestRestrictedConfigRejectsClusterRoleWithDifferentRules(c *tc.C) {
+	s.namespace = "juju-secrets"
+	defer s.setupK8s(c)()
+	ctx := c.Context()
+
+	tag := secrets.Accessor{Kind: secrets.UnitAccessor, ID: "gitlab/0"}
+	ownedURI := secrets.NewURI()
+	readURI := secrets.NewURI()
+	issuedTokenUUID := "some-uuid"
+	saName := "juju-secret-consumer-" + issuedTokenUUID
+
+	_, err := s.k8sClient.RbacV1().ClusterRoles().Create(ctx, &rbacv1.ClusterRole{
+		ObjectMeta: s.jujuManagedMeta(saName, ""),
+		Rules: []rbacv1.PolicyRule{{
+			APIGroups: []string{rbacv1.APIGroupAll},
+			Resources: []string{"namespaces"},
+			Verbs:     []string{"get", "list"},
+		}},
+	}, metav1.CreateOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+
+	_, err = s.restrictedConfig(c, "controller", issuedTokenUUID, tag, ownedURI, readURI)
+	c.Check(err, tc.ErrorIs, provider.IssuedTokenArtefactMismatch)
+	c.Check(err, tc.ErrorMatches, `.*cluster role ".*" has different rules.*`)
+}
+
+func (s *providerSuite) TestRestrictedConfigRejectsClusterRoleBindingWithDifferentRole(c *tc.C) {
+	s.namespace = "juju-secrets"
+	defer s.setupK8s(c)()
+	ctx := c.Context()
+
+	tag := secrets.Accessor{Kind: secrets.UnitAccessor, ID: "gitlab/0"}
+	ownedURI := secrets.NewURI()
+	readURI := secrets.NewURI()
+	issuedTokenUUID := "some-uuid"
+	saName := "juju-secret-consumer-" + issuedTokenUUID
+
+	_, err := s.k8sClient.RbacV1().ClusterRoleBindings().Create(ctx, &rbacv1.ClusterRoleBinding{
+		ObjectMeta: s.jujuManagedMeta(saName, ""),
+		RoleRef: rbacv1.RoleRef{
+			APIGroup: "rbac.authorization.k8s.io",
+			Kind:     "ClusterRole",
+			Name:     "cluster-admin",
+		},
+		Subjects: []rbacv1.Subject{{
+			Kind:      "ServiceAccount",
+			Name:      saName,
+			Namespace: s.namespace,
+		}},
+	}, metav1.CreateOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+
+	_, err = s.restrictedConfig(c, "controller", issuedTokenUUID, tag, ownedURI, readURI)
+	c.Check(err, tc.ErrorIs, provider.IssuedTokenArtefactMismatch)
+	c.Check(err, tc.ErrorMatches,
+		`.*cluster role binding ".*" has a different role or subjects.*`)
 }
 
 func (s *providerSuite) TestEnsureSecretAccessTokenUpdate(c *tc.C) {

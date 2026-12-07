@@ -9,11 +9,20 @@ import (
 	"time"
 
 	"github.com/juju/collections/set"
+	"github.com/juju/errors"
 	"github.com/juju/schema"
 
 	"github.com/juju/juju/core/secrets"
 	"github.com/juju/juju/internal/configschema"
 )
+
+// IssuedTokenArtefactMismatch is returned when a backend artefact named after
+// an issued token UUID already exists, but its content differs from what the
+// current request would create. This happens when the rules derived from a
+// scope change, for example after an upgrade, or when the artefact was edited
+// outside Juju. Callers should issue a new token UUID instead of reusing it.
+const IssuedTokenArtefactMismatch = errors.ConstError(
+	"issued token artefact content mismatch")
 
 // SecretRevisions holds external revision ids for a list of secrets.
 type SecretRevisions map[string]set.Strings
