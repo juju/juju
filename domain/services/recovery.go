@@ -6,23 +6,98 @@ package services
 import (
 	"context"
 
+	"github.com/juju/clock"
+
+	"github.com/juju/juju/core/database"
+	"github.com/juju/juju/core/logger"
+	coremodel "github.com/juju/juju/core/model"
+	accessservice "github.com/juju/juju/domain/access/service"
+	accessstate "github.com/juju/juju/domain/access/state"
+	applicationservice "github.com/juju/juju/domain/application/service"
+	applicationstate "github.com/juju/juju/domain/application/state"
+	credentialservice "github.com/juju/juju/domain/credential/service"
+	credentialstate "github.com/juju/juju/domain/credential/state"
+	machineservice "github.com/juju/juju/domain/machine/service"
+	machinestate "github.com/juju/juju/domain/machine/state"
 	recoveryservice "github.com/juju/juju/domain/recovery/service"
 	recoverystate "github.com/juju/juju/domain/recovery/state"
 	"github.com/juju/juju/internal/database/txn"
 	"github.com/juju/juju/internal/errors"
 )
 
-// NewRecoveryService wires recovery persistence without starting workers or
-// watchers. The caller's exclusive database session applies the model schema
-// when opening a namespace and closes it as soon as its load returns.
-func NewRecoveryService(
+// RecoveryModelServices are scoped to one model database opened during
+// recovery reconciliation.
+type RecoveryModelServices struct {
+	Machine     *machineservice.Service
+	Application *applicationservice.Service
+}
+
+// RecoveryServices are scoped to one exclusive controller recovery session.
+type RecoveryServices struct {
+	Recovery    *recoveryservice.Service
+	Users       *accessservice.UserService
+	Credentials *credentialservice.Service
+
+	withModelDatabase func(context.Context, string, func(*txn.RecoveryRunner) error) error
+	log               logger.Logger
+}
+
+// WithModel opens the named model database for the duration of fn and wires
+// the domain services needed for recovery reconciliation on that model.
+func (s *RecoveryServices) WithModel(
+	ctx context.Context,
+	modelUUID coremodel.UUID,
+	fn func(RecoveryModelServices) error,
+) error {
+	if err := modelUUID.Validate(); err != nil {
+		return errors.Capture(err)
+	}
+	if fn == nil {
+		return errors.New("recovery model callback is required")
+	}
+	return s.withModelDatabase(ctx, modelUUID.String(), func(runner *txn.RecoveryRunner) error {
+		if runner == nil {
+			return errors.New("model database factory returned nil runner")
+		}
+		factory := func(context.Context) (database.TxnRunner, error) {
+			return runner, nil
+		}
+		machineLog := s.log.Child("machine")
+		appLog := s.log.Child("application")
+		return fn(RecoveryModelServices{
+			Machine: machineservice.NewService(
+				machinestate.NewState(factory, clock.WallClock, machineLog),
+				nil,
+				clock.WallClock,
+				machineLog,
+			),
+			Application: applicationservice.NewService(
+				applicationstate.NewState(factory, modelUUID, clock.WallClock, appLog),
+				nil,
+				nil,
+				nil,
+				modelUUID,
+				clock.WallClock,
+				appLog,
+			),
+		})
+	})
+}
+
+// NewRecoveryServices wires the services used to restore archived databases
+// and reconcile the controller. Each model opens for the duration of a call.
+func NewRecoveryServices(
 	controller *txn.RecoveryRunner,
 	withModelDatabase func(context.Context, string, func(*txn.RecoveryRunner) error) error,
-) (*recoveryservice.Service, error) {
+	log logger.Logger,
+) (*RecoveryServices, error) {
 	if controller == nil || withModelDatabase == nil {
 		return nil, errors.New("recovery requires a controller database and a model database factory")
 	}
-	return recoveryservice.NewService(
+	if log == nil {
+		return nil, errors.New("recovery requires a logger")
+	}
+	recovery, err := recoveryservice.NewService(
 		recoverystate.NewState(controller),
 		func(ctx context.Context, model string, load func(recoveryservice.State) error) error {
 			return withModelDatabase(ctx, model, func(runner *txn.RecoveryRunner) error {
@@ -33,4 +108,19 @@ func NewRecoveryService(
 			})
 		},
 	)
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
+	controllerFactory := func(context.Context) (database.TxnRunner, error) {
+		return controller, nil
+	}
+	userState := accessstate.NewUserState(controllerFactory, clock.WallClock)
+	credState := credentialstate.NewState(controllerFactory)
+	return &RecoveryServices{
+		Recovery:          recovery,
+		Users:             accessservice.NewUserService(userState, clock.WallClock),
+		Credentials:       credentialservice.NewService(credState, log.Child("credential")),
+		withModelDatabase: withModelDatabase,
+		log:               log,
+	}, nil
 }
