@@ -17,6 +17,7 @@ import (
 	secrets "github.com/juju/juju/core/secrets"
 	secret "github.com/juju/juju/domain/secret"
 	service "github.com/juju/juju/domain/secret/service"
+	service0 "github.com/juju/juju/domain/secretbackend/service"
 	provider "github.com/juju/juju/internal/secrets/provider"
 )
 
@@ -29,17 +30,18 @@ type MockSecretService struct {
 
 // MockSecretServiceMockRecorder is the mock recorder for MockSecretService.
 type MockSecretServiceMockRecorder struct {
-	mock                               *MockSecretService
-	createUserSecretExpects            []*gomock.Call3_1[context.Context, *secrets.URI, service.CreateUserSecretParams, error]
-	deleteSecretExpects                []*gomock.Call3_1[context.Context, *secrets.URI, secret.DeleteSecretParams, error]
-	getSecretContentFromBackendExpects []*gomock.Call3_2[context.Context, *secrets.URI, int, secrets.SecretValue, error]
-	getSecretGrantsExpects             []*gomock.Call3_2[context.Context, *secrets.URI, secrets.SecretRole, []service.SecretAccess, error]
-	getUserSecretURIByLabelExpects     []*gomock.Call2_2[context.Context, string, *secrets.URI, error]
-	grantSecretAccessExpects           []*gomock.Call3_1[context.Context, *secrets.URI, secret.SecretAccessParams, error]
-	listCharmSecretsExpects            []*gomock.Call1V_3[context.Context, secret.CharmSecretOwner, []*secrets.SecretMetadata, [][]*secrets.SecretRevisionMetadata, error]
-	listSecretsExpects                 []*gomock.Call4_3[context.Context, *secrets.URI, *int, secret.Labels, []*secrets.SecretMetadata, [][]*secrets.SecretRevisionMetadata, error]
-	revokeSecretAccessExpects          []*gomock.Call3_1[context.Context, *secrets.URI, secret.SecretAccessParams, error]
-	updateUserSecretExpects            []*gomock.Call3_1[context.Context, *secrets.URI, service.UpdateUserSecretParams, error]
+	mock                                *MockSecretService
+	createUserSecretExpects             []*gomock.Call3_1[context.Context, *secrets.URI, service.CreateUserSecretParams, error]
+	deleteSecretExpects                 []*gomock.Call3_1[context.Context, *secrets.URI, secret.DeleteSecretParams, error]
+	getSecretContentFromBackendExpects  []*gomock.Call4_2[context.Context, *secrets.URI, int, service.ModelBackendsGetter, secrets.SecretValue, error]
+	getSecretGrantsExpects              []*gomock.Call3_2[context.Context, *secrets.URI, secrets.SecretRole, []service.SecretAccess, error]
+	getUserSecretURIByLabelExpects      []*gomock.Call2_2[context.Context, string, *secrets.URI, error]
+	grantSecretAccessExpects            []*gomock.Call3_1[context.Context, *secrets.URI, secret.SecretAccessParams, error]
+	listCharmSecretsExpects             []*gomock.Call1V_3[context.Context, secret.CharmSecretOwner, []*secrets.SecretMetadata, [][]*secrets.SecretRevisionMetadata, error]
+	listGrantedSecretsForBackendExpects []*gomock.Call3V_2[context.Context, string, secrets.SecretRole, secret.SecretAccessor, []*secrets.SecretRevisionRef, error]
+	listSecretsExpects                  []*gomock.Call4_3[context.Context, *secrets.URI, *int, secret.Labels, []*secrets.SecretMetadata, [][]*secrets.SecretRevisionMetadata, error]
+	revokeSecretAccessExpects           []*gomock.Call3_1[context.Context, *secrets.URI, secret.SecretAccessParams, error]
+	updateUserSecretExpects             []*gomock.Call3_1[context.Context, *secrets.URI, service.UpdateUserSecretParams, error]
 }
 
 // NewMockSecretService creates a new mock instance.
@@ -91,22 +93,22 @@ func (mr *MockSecretServiceMockRecorder) DeleteSecret(ctx, uri, params any) *Moc
 type MockSecretServiceDeleteSecretCall = gomock.Call3_1[context.Context, *secrets.URI, secret.DeleteSecretParams, error]
 
 // GetSecretContentFromBackend mocks base method.
-func (m *MockSecretService) GetSecretContentFromBackend(ctx context.Context, uri *secrets.URI, rev int) (secrets.SecretValue, error) {
+func (m *MockSecretService) GetSecretContentFromBackend(ctx context.Context, uri *secrets.URI, rev int, getBackends service.ModelBackendsGetter) (secrets.SecretValue, error) {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch3_2(&m.recorder.getSecretContentFromBackendExpects, m.ctrl, m, "GetSecretContentFromBackend", ctx, uri, rev)
+	return gomock.Dispatch4_2(&m.recorder.getSecretContentFromBackendExpects, m.ctrl, m, "GetSecretContentFromBackend", ctx, uri, rev, getBackends)
 }
 
 // GetSecretContentFromBackend indicates an expected call of GetSecretContentFromBackend.
-func (mr *MockSecretServiceMockRecorder) GetSecretContentFromBackend(ctx, uri, rev any) *MockSecretServiceGetSecretContentFromBackendCall {
+func (mr *MockSecretServiceMockRecorder) GetSecretContentFromBackend(ctx, uri, rev, getBackends any) *MockSecretServiceGetSecretContentFromBackendCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall3_2[context.Context, *secrets.URI, int, secrets.SecretValue, error](mr.mock.ctrl.T, mr.mock, "GetSecretContentFromBackend", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(uri), gomock.EnsureMatcher(rev))
+	call := gomock.NewCall4_2[context.Context, *secrets.URI, int, service.ModelBackendsGetter, secrets.SecretValue, error](mr.mock.ctrl.T, mr.mock, "GetSecretContentFromBackend", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(uri), gomock.EnsureMatcher(rev), gomock.EnsureMatcher(getBackends))
 	mr.getSecretContentFromBackendExpects = append(mr.getSecretContentFromBackendExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockSecretServiceGetSecretContentFromBackendCall is the typed call wrapper for GetSecretContentFromBackend.
-type MockSecretServiceGetSecretContentFromBackendCall = gomock.Call3_2[context.Context, *secrets.URI, int, secrets.SecretValue, error]
+type MockSecretServiceGetSecretContentFromBackendCall = gomock.Call4_2[context.Context, *secrets.URI, int, service.ModelBackendsGetter, secrets.SecretValue, error]
 
 // GetSecretGrants mocks base method.
 func (m *MockSecretService) GetSecretGrants(ctx context.Context, uri *secrets.URI, role secrets.SecretRole) ([]service.SecretAccess, error) {
@@ -181,6 +183,25 @@ func (mr *MockSecretServiceMockRecorder) ListCharmSecrets(ctx any, owners ...any
 // MockSecretServiceListCharmSecretsCall is the typed call wrapper for ListCharmSecrets.
 type MockSecretServiceListCharmSecretsCall = gomock.Call1V_3[context.Context, secret.CharmSecretOwner, []*secrets.SecretMetadata, [][]*secrets.SecretRevisionMetadata, error]
 
+// ListGrantedSecretsForBackend mocks base method.
+func (m *MockSecretService) ListGrantedSecretsForBackend(arg0 context.Context, arg1 string, arg2 secrets.SecretRole, arg3 ...secret.SecretAccessor) ([]*secrets.SecretRevisionRef, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch3V_2(&m.recorder.listGrantedSecretsForBackendExpects, m.ctrl, m, "ListGrantedSecretsForBackend", arg0, arg1, arg2, arg3...)
+}
+
+// ListGrantedSecretsForBackend indicates an expected call of ListGrantedSecretsForBackend.
+func (mr *MockSecretServiceMockRecorder) ListGrantedSecretsForBackend(arg0, arg1, arg2 any, arg3 ...any) *MockSecretServiceListGrantedSecretsForBackendCall {
+	mr.mock.ctrl.T.Helper()
+	varArgs := gomock.EnsureVariadicMatcher(arg3)
+	call := gomock.NewCall3V_2[context.Context, string, secrets.SecretRole, secret.SecretAccessor, []*secrets.SecretRevisionRef, error](mr.mock.ctrl.T, mr.mock, "ListGrantedSecretsForBackend", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1), gomock.EnsureMatcher(arg2), varArgs)
+	mr.listGrantedSecretsForBackendExpects = append(mr.listGrantedSecretsForBackendExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockSecretServiceListGrantedSecretsForBackendCall is the typed call wrapper for ListGrantedSecretsForBackend.
+type MockSecretServiceListGrantedSecretsForBackendCall = gomock.Call3V_2[context.Context, string, secrets.SecretRole, secret.SecretAccessor, []*secrets.SecretRevisionRef, error]
+
 // ListSecrets mocks base method.
 func (m *MockSecretService) ListSecrets(ctx context.Context, uri *secrets.URI, revision *int, labels secret.Labels) ([]*secrets.SecretMetadata, [][]*secrets.SecretRevisionMetadata, error) {
 	m.ctrl.T.Helper()
@@ -244,8 +265,10 @@ type MockSecretBackendService struct {
 
 // MockSecretBackendServiceMockRecorder is the mock recorder for MockSecretBackendService.
 type MockSecretBackendServiceMockRecorder struct {
-	mock                                  *MockSecretBackendService
-	getSecretBackendConfigForAdminExpects []*gomock.Call2_2[context.Context, model.UUID, *provider.ModelBackendConfigInfo, error]
+	mock                            *MockSecretBackendService
+	getBackendForUserSecretsExpects []*gomock.Call2_3[context.Context, service0.UserSecretBackendParams, provider.SecretsBackend, string, error]
+	getModelSecretBackendsExpects   []*gomock.Call2_3[context.Context, model.UUID, string, map[string]provider.SecretsBackend, error]
+	getSecretBackendNamesExpects    []*gomock.Call1_2[context.Context, map[string]string, error]
 }
 
 // NewMockSecretBackendService creates a new mock instance.
@@ -260,20 +283,56 @@ func (m *MockSecretBackendService) EXPECT() *MockSecretBackendServiceMockRecorde
 	return m.recorder
 }
 
-// GetSecretBackendConfigForAdmin mocks base method.
-func (m *MockSecretBackendService) GetSecretBackendConfigForAdmin(ctx context.Context, modelUUID model.UUID) (*provider.ModelBackendConfigInfo, error) {
+// GetBackendForUserSecrets mocks base method.
+func (m *MockSecretBackendService) GetBackendForUserSecrets(arg0 context.Context, arg1 service0.UserSecretBackendParams) (provider.SecretsBackend, string, error) {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch2_2(&m.recorder.getSecretBackendConfigForAdminExpects, m.ctrl, m, "GetSecretBackendConfigForAdmin", ctx, modelUUID)
+	return gomock.Dispatch2_3(&m.recorder.getBackendForUserSecretsExpects, m.ctrl, m, "GetBackendForUserSecrets", arg0, arg1)
 }
 
-// GetSecretBackendConfigForAdmin indicates an expected call of GetSecretBackendConfigForAdmin.
-func (mr *MockSecretBackendServiceMockRecorder) GetSecretBackendConfigForAdmin(ctx, modelUUID any) *MockSecretBackendServiceGetSecretBackendConfigForAdminCall {
+// GetBackendForUserSecrets indicates an expected call of GetBackendForUserSecrets.
+func (mr *MockSecretBackendServiceMockRecorder) GetBackendForUserSecrets(arg0, arg1 any) *MockSecretBackendServiceGetBackendForUserSecretsCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, model.UUID, *provider.ModelBackendConfigInfo, error](mr.mock.ctrl.T, mr.mock, "GetSecretBackendConfigForAdmin", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(modelUUID))
-	mr.getSecretBackendConfigForAdminExpects = append(mr.getSecretBackendConfigForAdminExpects, call)
+	call := gomock.NewCall2_3[context.Context, service0.UserSecretBackendParams, provider.SecretsBackend, string, error](mr.mock.ctrl.T, mr.mock, "GetBackendForUserSecrets", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1))
+	mr.getBackendForUserSecretsExpects = append(mr.getBackendForUserSecretsExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
-// MockSecretBackendServiceGetSecretBackendConfigForAdminCall is the typed call wrapper for GetSecretBackendConfigForAdmin.
-type MockSecretBackendServiceGetSecretBackendConfigForAdminCall = gomock.Call2_2[context.Context, model.UUID, *provider.ModelBackendConfigInfo, error]
+// MockSecretBackendServiceGetBackendForUserSecretsCall is the typed call wrapper for GetBackendForUserSecrets.
+type MockSecretBackendServiceGetBackendForUserSecretsCall = gomock.Call2_3[context.Context, service0.UserSecretBackendParams, provider.SecretsBackend, string, error]
+
+// GetModelSecretBackends mocks base method.
+func (m *MockSecretBackendService) GetModelSecretBackends(arg0 context.Context, arg1 model.UUID) (string, map[string]provider.SecretsBackend, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_3(&m.recorder.getModelSecretBackendsExpects, m.ctrl, m, "GetModelSecretBackends", arg0, arg1)
+}
+
+// GetModelSecretBackends indicates an expected call of GetModelSecretBackends.
+func (mr *MockSecretBackendServiceMockRecorder) GetModelSecretBackends(arg0, arg1 any) *MockSecretBackendServiceGetModelSecretBackendsCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_3[context.Context, model.UUID, string, map[string]provider.SecretsBackend, error](mr.mock.ctrl.T, mr.mock, "GetModelSecretBackends", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1))
+	mr.getModelSecretBackendsExpects = append(mr.getModelSecretBackendsExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockSecretBackendServiceGetModelSecretBackendsCall is the typed call wrapper for GetModelSecretBackends.
+type MockSecretBackendServiceGetModelSecretBackendsCall = gomock.Call2_3[context.Context, model.UUID, string, map[string]provider.SecretsBackend, error]
+
+// GetSecretBackendNames mocks base method.
+func (m *MockSecretBackendService) GetSecretBackendNames(arg0 context.Context) (map[string]string, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch1_2(&m.recorder.getSecretBackendNamesExpects, m.ctrl, m, "GetSecretBackendNames", arg0)
+}
+
+// GetSecretBackendNames indicates an expected call of GetSecretBackendNames.
+func (mr *MockSecretBackendServiceMockRecorder) GetSecretBackendNames(arg0 any) *MockSecretBackendServiceGetSecretBackendNamesCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall1_2[context.Context, map[string]string, error](mr.mock.ctrl.T, mr.mock, "GetSecretBackendNames", gomock.EnsureMatcher(arg0))
+	mr.getSecretBackendNamesExpects = append(mr.getSecretBackendNamesExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockSecretBackendServiceGetSecretBackendNamesCall is the typed call wrapper for GetSecretBackendNames.
+type MockSecretBackendServiceGetSecretBackendNamesCall = gomock.Call1_2[context.Context, map[string]string, error]

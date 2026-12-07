@@ -844,43 +844,6 @@ func (s *State) querySecretBackend(
 	return rows.toSecretBackends(ctx, s.logger)[0], nil
 }
 
-// GetActiveModelSecretBackend returns the active secret backend ID and config for the given model.
-// It returns an error satisfying [modelerrors.NotFound] if the model provided does not exist.
-func (s *State) GetActiveModelSecretBackend(ctx context.Context, modelUUID coremodel.UUID) (string, *provider.ModelBackendConfig, error) {
-	db, err := s.DB(ctx)
-	if err != nil {
-		return "", nil, errors.Capture(err)
-	}
-	var (
-		modelBackend secretbackend.ModelSecretBackend
-		backend      *secretbackend.SecretBackend
-	)
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
-		modelBackend, err = s.getModelSecretBackendDetails(ctx, tx, modelUUID)
-		if err != nil {
-			return errors.Capture(err)
-		}
-		if modelBackend.ModelType == coremodel.CAAS && modelBackend.SecretBackendName == kubernetes.BackendName {
-			backend, err = s.getK8sSecretBackendForModel(ctx, tx, modelUUID)
-		} else {
-			backend, err = s.getSecretBackend(ctx, tx, secretbackend.BackendIdentifier{ID: modelBackend.SecretBackendID})
-		}
-		return errors.Capture(err)
-	})
-	if err != nil {
-		return "", nil, errors.Capture(err)
-	}
-	return modelBackend.SecretBackendID, &provider.ModelBackendConfig{
-		ControllerUUID: modelBackend.ControllerUUID,
-		ModelUUID:      modelUUID.String(),
-		ModelName:      modelBackend.ModelName,
-		BackendConfig: provider.BackendConfig{
-			BackendType: backend.BackendType,
-			Config:      backend.Config,
-		},
-	}, nil
-}
-
 // GetSecretBackend returns the secret backend for the given backend ID or Name.
 func (s *State) GetSecretBackend(ctx context.Context, params secretbackend.BackendIdentifier) (*secretbackend.SecretBackend, error) {
 	if params.ID == "" && params.Name == "" {

@@ -658,6 +658,293 @@ func (s *serviceSuite) TestBackendConfigInfoDefaultAdmin(c *tc.C) {
 	s.assertBackendConfigInfoLeaderUnit(c, nil)
 }
 
+func (s *serviceSuite) TestGetBackendForUserSecretsIncludesNewSecret(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	svc := newService(
+		s.mockState, s.logger, s.clock,
+		func(string) (provider.SecretBackendProvider, error) {
+			return s.mockRegistry, nil
+		},
+	)
+	modelUUID := coremodel.UUID(jujutesting.ModelTag.Id())
+	accessor := secret.SecretAccessor{
+		Kind: secret.ModelAccessor,
+		ID:   modelUUID.String(),
+	}
+	adminCfg := &provider.ModelBackendConfig{
+		ControllerUUID: jujutesting.ControllerTag.Id(),
+		ModelUUID:      modelUUID.String(),
+		ModelName:      "fred",
+		BackendConfig: provider.BackendConfig{
+			BackendType: vault.BackendType,
+			Config:      provider.ConfigAttrs{"endpoint": "http://vault"},
+		},
+	}
+	s.expectModelSecretBackends(modelUUID, "myvault",
+		&secretbackend.SecretBackend{
+			ID: jujuBackendID, Name: juju.BackendName, BackendType: juju.BackendType,
+		},
+		&secretbackend.SecretBackend{
+			ID: vaultBackendID, Name: "myvault", BackendType: vault.BackendType,
+			Config: map[string]any{"endpoint": "http://vault"},
+		},
+	)
+	s.mockRegistry.EXPECT().Initialise(adminCfg).Return(nil)
+	s.mockRegistry.EXPECT().IssuesTokens().Return(false)
+	s.mockRegistry.EXPECT().RestrictedConfig(
+		gomock.Any(), adminCfg, true, false, "",
+		coresecrets.Accessor{
+			Kind: coresecrets.ModelAccessor,
+			ID:   modelUUID.String(),
+		},
+		[]string{"new-secret"}, provider.SecretRevisions{}, provider.SecretRevisions{},
+	).Return(&adminCfg.BackendConfig, nil)
+	s.mockRegistry.EXPECT().NewBackend(adminCfg).Return(s.mockSecretProvider, nil)
+
+	grantedSecretsGetter := func(
+		_ context.Context, backendID string, role coresecrets.SecretRole,
+		consumers ...secret.SecretAccessor,
+	) ([]*coresecrets.SecretRevisionRef, error) {
+		c.Check(backendID, tc.Equals, vaultBackendID)
+		c.Check(role, tc.Equals, coresecrets.RoleManage)
+		c.Check(consumers, tc.DeepEquals, []secret.SecretAccessor{accessor})
+		return nil, nil
+	}
+
+	got, backendID, err := svc.GetBackendForUserSecrets(c.Context(), UserSecretBackendParams{
+		GrantedSecretsGetter: grantedSecretsGetter,
+		Accessor:             accessor,
+		ModelUUID:            modelUUID,
+		NewSecretIDs:         []string{"new-secret"},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.Equals, provider.SecretsBackend(s.mockSecretProvider))
+	c.Check(backendID, tc.Equals, vaultBackendID)
+}
+
+func (s *serviceSuite) TestGetBackendForUserSecretsActiveBackendNotFound(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	svc := newService(
+		s.mockState, s.logger, s.clock,
+		func(string) (provider.SecretBackendProvider, error) {
+			return s.mockRegistry, nil
+		},
+	)
+	modelUUID := coremodel.UUID(jujutesting.ModelTag.Id())
+	s.expectModelSecretBackends(modelUUID, "missing",
+		&secretbackend.SecretBackend{
+			ID: jujuBackendID, Name: juju.BackendName, BackendType: juju.BackendType,
+		},
+	)
+	grantedSecretsGetter := func(
+		context.Context, string, coresecrets.SecretRole, ...secret.SecretAccessor,
+	) ([]*coresecrets.SecretRevisionRef, error) {
+		c.Fatalf("unexpected call to granted secrets getter")
+		return nil, nil
+	}
+
+	_, _, err := svc.GetBackendForUserSecrets(c.Context(), UserSecretBackendParams{
+		GrantedSecretsGetter: grantedSecretsGetter,
+		Accessor: secret.SecretAccessor{
+			Kind: secret.ModelAccessor,
+			ID:   modelUUID.String(),
+		},
+		ModelUUID: modelUUID,
+	})
+	c.Assert(err, tc.ErrorIs, secretbackenderrors.NotFound)
+}
+
+func (s *serviceSuite) TestGetBackendForUserSecretsInvalidAccessor(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	svc := newService(
+		s.mockState, s.logger, s.clock,
+		func(string) (provider.SecretBackendProvider, error) {
+			c.Fatalf("unexpected call to backend registry")
+			return nil, nil
+		},
+	)
+	grantedSecretsGetter := func(
+		context.Context, string, coresecrets.SecretRole, ...secret.SecretAccessor,
+	) ([]*coresecrets.SecretRevisionRef, error) {
+		c.Fatalf("unexpected call to granted secrets getter")
+		return nil, nil
+	}
+
+	_, _, err := svc.GetBackendForUserSecrets(c.Context(), UserSecretBackendParams{
+		GrantedSecretsGetter: grantedSecretsGetter,
+		Accessor: secret.SecretAccessor{
+			Kind: secret.ApplicationAccessor,
+			ID:   "someapp",
+		},
+		ModelUUID: coremodel.UUID(jujutesting.ModelTag.Id()),
+	})
+	c.Assert(err, tc.ErrorMatches, `secret accessor kind "application" not supported`)
+}
+
+func (s *serviceSuite) TestGetSecretBackendNames(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	svc := newService(s.mockState, s.logger, s.clock, nil)
+	s.mockState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).
+		Return(map[string]string{vaultBackendID: "myvault"}, nil)
+
+	names, err := svc.GetSecretBackendNames(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(names, tc.DeepEquals, map[string]string{vaultBackendID: "myvault"})
+}
+
+func (s *serviceSuite) TestGetSecretBackendNamesError(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	svc := newService(s.mockState, s.logger, s.clock, nil)
+	s.mockState.EXPECT().GetSecretBackendNamesByUUID(gomock.Any()).
+		Return(nil, errors.New("boom"))
+
+	_, err := svc.GetSecretBackendNames(c.Context())
+	c.Assert(err, tc.ErrorMatches, "getting secret backend names: boom")
+}
+
+func (s *serviceSuite) TestGetModelSecretBackends(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	svc := newService(
+		s.mockState, s.logger, s.clock,
+		func(string) (provider.SecretBackendProvider, error) {
+			return s.mockRegistry, nil
+		},
+	)
+	modelUUID := coremodel.UUID(jujutesting.ModelTag.Id())
+	s.expectModelSecretBackends(modelUUID, "myvault",
+		&secretbackend.SecretBackend{
+			ID: jujuBackendID, Name: juju.BackendName, BackendType: juju.BackendType,
+		},
+		&secretbackend.SecretBackend{
+			ID: vaultBackendID, Name: "myvault", BackendType: vault.BackendType,
+		},
+	)
+	s.mockRegistry.EXPECT().NewBackend(gomock.Any()).DoAndReturn(
+		func(cfg *provider.ModelBackendConfig) (provider.SecretsBackend, error) {
+			c.Check(cfg.ModelUUID, tc.Equals, modelUUID.String())
+			c.Check(cfg.ModelName, tc.Equals, "fred")
+			if cfg.BackendType == vault.BackendType {
+				return s.mockSepicalSecretProvider, nil
+			}
+			return s.mockSecretProvider, nil
+		},
+	).Times(2)
+
+	activeBackendID, backends, err := svc.GetModelSecretBackends(c.Context(), modelUUID)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(activeBackendID, tc.Equals, vaultBackendID)
+	c.Check(backends, tc.DeepEquals, map[string]provider.SecretsBackend{
+		jujuBackendID:  s.mockSecretProvider,
+		vaultBackendID: s.mockSepicalSecretProvider,
+	})
+}
+
+func (s *serviceSuite) TestGetModelSecretBackendsSkipsNonActiveKubernetes(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	svc := newService(
+		s.mockState, s.logger, s.clock,
+		func(string) (provider.SecretBackendProvider, error) {
+			return s.mockRegistry, nil
+		},
+	)
+	modelUUID := coremodel.UUID(jujutesting.ModelTag.Id())
+	s.expectModelSecretBackends(modelUUID, juju.BackendName,
+		&secretbackend.SecretBackend{
+			ID: jujuBackendID, Name: juju.BackendName, BackendType: juju.BackendType,
+		},
+		&secretbackend.SecretBackend{
+			ID: k8sBackendID, Name: kubernetes.BackendName, BackendType: kubernetes.BackendType,
+		},
+	)
+	s.mockRegistry.EXPECT().NewBackend(gomock.Any()).DoAndReturn(
+		func(cfg *provider.ModelBackendConfig) (provider.SecretsBackend, error) {
+			if cfg.BackendType == kubernetes.BackendType {
+				return nil, errors.New("no model K8s backend on machine model")
+			}
+			return s.mockSecretProvider, nil
+		},
+	).Times(2)
+
+	activeBackendID, backends, err := svc.GetModelSecretBackends(c.Context(), modelUUID)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(activeBackendID, tc.Equals, jujuBackendID)
+	c.Check(backends, tc.DeepEquals, map[string]provider.SecretsBackend{
+		jujuBackendID: s.mockSecretProvider,
+	})
+}
+
+func (s *serviceSuite) TestGetModelSecretBackendsActiveKubernetesError(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	svc := newService(
+		s.mockState, s.logger, s.clock,
+		func(string) (provider.SecretBackendProvider, error) {
+			return s.mockRegistry, nil
+		},
+	)
+	modelUUID := coremodel.UUID(jujutesting.ModelTag.Id())
+	s.expectModelSecretBackends(modelUUID, kubernetes.BackendName,
+		&secretbackend.SecretBackend{
+			ID: k8sBackendID, Name: kubernetes.BackendName, BackendType: kubernetes.BackendType,
+		},
+	)
+	s.mockRegistry.EXPECT().NewBackend(gomock.Any()).Return(nil, errors.New("boom"))
+
+	_, _, err := svc.GetModelSecretBackends(c.Context(), modelUUID)
+	c.Assert(err, tc.ErrorMatches, "acquiring secret backend "+k8sBackendID+": boom")
+}
+
+func (s *serviceSuite) TestGetModelSecretBackendsActiveBackendNotFound(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	svc := newService(
+		s.mockState, s.logger, s.clock,
+		func(string) (provider.SecretBackendProvider, error) {
+			return s.mockRegistry, nil
+		},
+	)
+	modelUUID := coremodel.UUID(jujutesting.ModelTag.Id())
+	s.expectModelSecretBackends(modelUUID, "missing",
+		&secretbackend.SecretBackend{
+			ID: jujuBackendID, Name: juju.BackendName, BackendType: juju.BackendType,
+		},
+	)
+
+	_, _, err := svc.GetModelSecretBackends(c.Context(), modelUUID)
+	c.Assert(err, tc.ErrorIs, secretbackenderrors.NotFound)
+}
+
+func (s *serviceSuite) expectModelSecretBackends(
+	modelUUID coremodel.UUID, activeName string,
+	backends ...*secretbackend.SecretBackend,
+) {
+	s.mockState.EXPECT().GetModelSecretBackendDetails(gomock.Any(), modelUUID).
+		Return(secretbackend.ModelSecretBackend{
+			ControllerUUID:    jujutesting.ControllerTag.Id(),
+			ModelID:           modelUUID,
+			ModelName:         "fred",
+			SecretBackendName: activeName,
+		}, nil)
+	s.mockState.EXPECT().ListSecretBackendsForModel(gomock.Any(), modelUUID, true).
+		Return(backends, nil)
+}
+
 func (s *serviceSuite) assertBackendConfigInfoLeaderUnit(c *tc.C, wanted []string) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()

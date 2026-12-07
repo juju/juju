@@ -13,13 +13,17 @@ import (
 	commonsecrets "github.com/juju/juju/apiserver/common/secrets"
 	apiservererrors "github.com/juju/juju/apiserver/errors"
 	"github.com/juju/juju/apiserver/facade"
+	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/permission"
 	coresecrets "github.com/juju/juju/core/secrets"
 	domainsecret "github.com/juju/juju/domain/secret"
 	secreterrors "github.com/juju/juju/domain/secret/errors"
 	secretservice "github.com/juju/juju/domain/secret/service"
 	secretbackenderrors "github.com/juju/juju/domain/secretbackend/errors"
+	secretbackendservice "github.com/juju/juju/domain/secretbackend/service"
 	"github.com/juju/juju/internal/secrets"
+	"github.com/juju/juju/internal/secrets/provider"
+	"github.com/juju/juju/internal/secrets/provider/juju"
 	"github.com/juju/juju/internal/secrets/provider/kubernetes"
 	"github.com/juju/juju/rpc/params"
 )
@@ -121,6 +125,15 @@ func (s *SecretsAPI) ListSecrets(ctx context.Context, arg params.ListSecretsArgs
 	if err != nil {
 		return params.ListSecretResults{}, errors.Trace(err)
 	}
+	backendNames, err := s.secretBackendService.GetSecretBackendNames(ctx)
+	if err != nil {
+		return params.ListSecretResults{}, errors.Trace(err)
+	}
+	// Resolve the model's secret backends at most once for this request.
+	backends := &requestBackends{
+		backendService: s.secretBackendService,
+		modelUUID:      coremodel.UUID(s.modelUUID),
+	}
 	result.Results = make([]params.ListSecretResult, len(metadata))
 	for i, m := range metadata {
 		ownerTag, err := commonsecrets.OwnerTagFromOwner(m.Owner)
@@ -166,24 +179,13 @@ func (s *SecretsAPI) ListSecrets(ctx context.Context, arg params.ListSecretsArgs
 			})
 		}
 		for _, r := range revisionMetadata[i] {
-			// We want to maintain the behavior that if the backend is kubernetes,
-			// we return the built-in name, even though the backend name is now populated.
-			// Backend name should always be non-nil here.
-			backendName := r.BackendName
-			if backendName == nil {
-				return params.ListSecretResults{}, errors.New("retrieving secret revision backend name for secret " + m.Label)
-			}
-			if *r.BackendName == kubernetes.BackendName {
-				name := kubernetes.BuiltInName(s.modelName)
-				backendName = &name
-
-			}
+			backendName := s.revisionBackendName(r.ValueRef, backendNames)
 			secretResult.Revisions = append(secretResult.Revisions, params.SecretRevision{
 				Revision:    r.Revision,
 				CreateTime:  r.CreateTime,
 				UpdateTime:  r.UpdateTime,
 				ExpireTime:  r.ExpireTime,
-				BackendName: backendName,
+				BackendName: &backendName,
 			})
 		}
 		if arg.ShowSecrets {
@@ -191,7 +193,9 @@ func (s *SecretsAPI) ListSecrets(ctx context.Context, arg params.ListSecretsArgs
 			if arg.Filter.Revision != nil {
 				rev = *arg.Filter.Revision
 			}
-			val, err := s.secretService.GetSecretContentFromBackend(ctx, m.URI, rev)
+			val, err := s.secretService.GetSecretContentFromBackend(
+				ctx, m.URI, rev, backends.get,
+			)
 			valueResult := &params.SecretValueResult{}
 			// GetSecretContentFromBackend collapses a missing secret and a
 			// missing revision into SecretRevisionNotFound, and reports an
@@ -287,9 +291,13 @@ func (s *SecretsAPI) createSecret(ctx context.Context, arg params.CreateSecretAr
 		return "", errors.Annotate(err, "calculating secret checksum")
 	}
 	arg.UpsertSecretArg.Content.Checksum = checksum
+	upsertParams := fromUpsertParams(s.modelUUID, nil, arg.UpsertSecretArg)
+	// The new secret is not yet in state, so it is named explicitly for the
+	// restricted backend client to be permitted to create it.
+	upsertParams.BackendGetter = s.userSecretBackendGetter(upsertParams.Accessor, uri.ID)
 	err = s.secretService.CreateUserSecret(ctx, uri, secretservice.CreateUserSecretParams{
 		Version:                secrets.Version,
-		UpdateUserSecretParams: fromUpsertParams(s.modelUUID, nil, arg.UpsertSecretArg),
+		UpdateUserSecretParams: upsertParams,
 	})
 	if err != nil {
 		return "", errors.Trace(err)
@@ -345,7 +353,9 @@ func (s *SecretsAPI) updateSecret(ctx context.Context, arg params.UpdateUserSecr
 		}
 		arg.Content.Checksum = checksum
 	}
-	err = s.secretService.UpdateUserSecret(ctx, uri, fromUpsertParams(s.modelUUID, arg.AutoPrune, arg.UpsertSecretArg))
+	upsertParams := fromUpsertParams(s.modelUUID, arg.AutoPrune, arg.UpsertSecretArg)
+	upsertParams.BackendGetter = s.userSecretBackendGetter(upsertParams.Accessor)
+	err = s.secretService.UpdateUserSecret(ctx, uri, upsertParams)
 	switch {
 	case errors.Is(err, secreterrors.SecretNotFound):
 		return apiservererrors.ParamsErrorf(
@@ -359,6 +369,74 @@ func (s *SecretsAPI) updateSecret(ctx context.Context, arg params.UpdateUserSecr
 		)
 	}
 	return errors.Trace(err)
+}
+
+// userSecretBackendGetter returns a getter for a backend client restricted
+// to the user secrets the accessor may manage, plus any new secrets named.
+func (s *SecretsAPI) userSecretBackendGetter(
+	accessor domainsecret.SecretAccessor, newSecretIDs ...string,
+) secretservice.UserSecretBackendGetter {
+	return func(ctx context.Context) (provider.SecretsBackend, string, error) {
+		return s.secretBackendService.GetBackendForUserSecrets(
+			ctx, secretbackendservice.UserSecretBackendParams{
+				GrantedSecretsGetter: s.secretService.ListGrantedSecretsForBackend,
+				Accessor:             accessor,
+				ModelUUID:            coremodel.UUID(s.modelUUID),
+				NewSecretIDs:         newSecretIDs,
+			},
+		)
+	}
+}
+
+// revisionBackendName returns the name of the backend holding the content
+// referenced by ref, given backend names keyed by backend UUID. Content
+// without a value reference is held in the internal backend, a backend that
+// no longer exists is reported as unknown, and the model's built-in
+// Kubernetes backend is reported by its model-specific name.
+func (s *SecretsAPI) revisionBackendName(
+	ref *coresecrets.ValueRef, backendNames map[string]string,
+) string {
+	if ref == nil {
+		return juju.BackendName
+	}
+	name, ok := backendNames[ref.BackendID]
+	switch {
+	case !ok:
+		return juju.UnknownBackendName
+	case name == kubernetes.BackendName:
+		return kubernetes.BuiltInName(s.modelName)
+	}
+	return name
+}
+
+// requestBackends shares the model's secret backends between the secret
+// content reads of a single request, so that backend clients are not
+// constructed for every secret. It is not safe for concurrent use.
+type requestBackends struct {
+	backendService  SecretBackendService
+	modelUUID       coremodel.UUID
+	resolved        bool
+	activeBackendID string
+	backends        map[string]provider.SecretsBackend
+}
+
+// get implements [secretservice.ModelBackendsGetter]. It reuses the backends
+// already resolved for the request unless refresh is set.
+func (r *requestBackends) get(
+	ctx context.Context, refresh bool,
+) (string, map[string]provider.SecretsBackend, error) {
+	if r.resolved && !refresh {
+		return r.activeBackendID, r.backends, nil
+	}
+	activeBackendID, backends, err := r.backendService.GetModelSecretBackends(
+		ctx, r.modelUUID,
+	)
+	if err != nil {
+		return "", nil, errors.Trace(err)
+	}
+	r.resolved = true
+	r.activeBackendID, r.backends = activeBackendID, backends
+	return activeBackendID, backends, nil
 }
 
 func (s *SecretsAPI) secretURI(ctx context.Context, uriStr, label string) (*coresecrets.URI, error) {

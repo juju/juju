@@ -14,8 +14,6 @@ import (
 	coreunit "github.com/juju/juju/core/unit"
 	"github.com/juju/juju/core/watcher/eventsource"
 	domainsecret "github.com/juju/juju/domain/secret"
-	"github.com/juju/juju/domain/secretbackend"
-	"github.com/juju/juju/internal/secrets/provider"
 	"github.com/juju/juju/internal/uuid"
 )
 
@@ -279,9 +277,10 @@ type State interface {
 	NamespaceForWatchSecretRevisionObsolete() string
 }
 
-// SecretBackendReferenceMutator describes methods
-// for modifying secret back-end references.
-type SecretBackendReferenceMutator interface {
+// SecretBackendState describes persistence methods for the secret backend
+// references held in the controller database. A reference records which
+// backend holds the content of a secret revision.
+type SecretBackendState interface {
 	// AddSecretBackendReference adds a reference to the
 	// secret backend for the given secret revision.
 	// secretID is the logical secret identifier (URI ID), shared across
@@ -297,31 +296,4 @@ type SecretBackendReferenceMutator interface {
 	UpdateSecretBackendReference(
 		ctx context.Context, valueRef *secrets.ValueRef, modelID coremodel.UUID, revisionID string, secretID string,
 	) (func() error, error)
-}
-
-// SecretBackendState describes persistence methods for working
-// with secret backends in the controller database.
-type SecretBackendState interface {
-	SecretBackendReferenceMutator
-
-	// GetModelSecretBackendDetails returns the details of the secret
-	// backend that the input model is configured to use.
-	GetModelSecretBackendDetails(
-		ctx context.Context, modelUUID coremodel.UUID,
-	) (secretbackend.ModelSecretBackend, error)
-
-	// ListSecretBackendsForModel returns a list of all secret backends that
-	// contain secrets for the specified model, unless includeEmpty is true,
-	// in which case all backends are returned.
-	ListSecretBackendsForModel(
-		ctx context.Context, modelUUID coremodel.UUID, includeEmpty bool,
-	) ([]*secretbackend.SecretBackend, error)
-
-	// GetActiveModelSecretBackend returns the active secret backend ID and config for the given model.
-	// It returns an error satisfying [modelerrors.NotFound] if the model provided does not exist.
-	GetActiveModelSecretBackend(ctx context.Context, modelUUID coremodel.UUID) (string, *provider.ModelBackendConfig, error)
-
-	// GetSecretBackendNamesByUUID returns a map of backend UUID to backend name for all backends.
-	// An empty map will be returned if there are no backends.
-	GetSecretBackendNamesByUUID(ctx context.Context) (map[string]string, error)
 }
