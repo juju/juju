@@ -11,41 +11,32 @@ myst:
 See also: {ref}`log`
 ```
 
-```{tip}
-For an integrated solution consider [the Loki charm](https://charmhub.io/loki-k8s).
-```
-
 ## Manage the logs
 
+(stream-the-logs)=
 ### Stream the logs
 
-To stream the logs in the current model (including agent logs and logs from charm code that uses the Python [`logging`](https://docs.python.org/3/library/logging.html) module), run the `debug-log` command:
-
-```text
-juju debug-log
+```{ibnote}
+See also: {ref}`Reading model logs <reading-model-logs>`
 ```
 
-In a machine deployment, this will output logs for all the Juju machine and unit agents, starting with the last 10 lines, in the following format:
+When the controller uses its local log sink, run `debug-log` to read model logs. For example, to print up to 20 recent records from model `frontend` and exit:
 
 ```text
-<entity (machine or unit)> <timestamp> <log level> <Juju module> <message>
+juju debug-log -m frontend --limit 20
 ```
 
-The command has various options that allow you to control the length, appearance, amount and type of detail.
+To print recent records and then follow new ones in that model, use `juju debug-log -m frontend --tail` and press `Ctrl+C` when you have enough output. To read logs from a controller that forwards them, open the configured Loki store instead.
 
 ```{ibnote}
 See more: {ref}`command-juju-debug-log`
 ```
 
-````{dropdown} Tips for Kubernetes
-View logs from the charm and workload containers with `kubectl logs`:
+````{dropdown} Troubleshoot Kubernetes workloads
+To view the `prometheus` workload container's log, select that container in the workload pod:
 
 ```text
-# Get logs from the charm container
-kubectl -n <model name> logs pods/prometheus-0 -c charm
-
-# Get logs from the workload container
-kubectl -n <model name> logs pods/prometheus-0 -c prometheus
+kubectl -n monitoring logs pod/prometheus-0 -c prometheus
 ```
 
 ```{ibnote}
@@ -94,185 +85,113 @@ See more: [Pebble | `pebble services`](https://documentation.ubuntu.com/pebble/r
 ```
 ````
 
+(configure-the-logging-level)=
 ### Configure the logging level
 
-Juju saves or discards logs according to the value of the model config key `logging-config`. Therefore, `logging-config` needs to be set before the events you want to collect logs for (i.e. before attempting to reproduce a bug).
-
-**Set values.**
-
-- **To change the logging configuration for machine and unit agents**: <br> Run the `model-config` command with the `logging-config` key set to a `"`-enclosed, semi-colon-separated list of `<filter>=<verbosity level>` pairs.
-
-
-````{dropdown} Examples
-
-Set machine agent logs to `WARNING` and unit agent logs to `TRACE`:
-
-```text
-juju model-config logging-config="<root>=WARNING;unit=TRACE"
+```{ibnote}
+See also: {ref}`Configuring log capture <configuring-log-capture>`
 ```
 
-Set unit agent logs for unit `0` of `mysql` to `DEBUG`:
+To capture detailed agent logs for an event in model `frontend`, first record the model's current logging setting:
 
 ```text
-juju model-config logging-config="unit.mysql/0=DEBUG"
+juju model-config -m frontend logging-config
 ```
 
-````
+Set the new level before reproducing the event. For example, to capture `DEBUG` output from unit agents while keeping the root level at `INFO`, run:
+
+```text
+juju model-config -m frontend 'logging-config=<root>=INFO;unit=DEBUG'
+```
+
+To capture `DEBUG` for unit `mysql/0` instead of every unit, replace `unit=DEBUG` with `unit.mysql/0=DEBUG` in `logging-config`. An agent with its own logging override uses that override. Setting any filter to `TRACE` requires controller superuser access. Restore the original setting after collecting the logs to limit extra log volume.
 
 ```{ibnote}
-See more: {ref}`configure-a-model`, {ref}`model-config-logging-config`
+See more: {ref}`command-juju-model-config`, {ref}`model-config-logging-config`
 ```
 
-```{tip}
-**To avoid filling up the disk unnecessarily:**
-<br>When verbose logging is no longer needed,  return logging to normal levels!
-```
-
-- **To change the logging configuration on a per-unit-agent basis:**
-
-1.  SSH into the unit's machine. E.g., for `mysql/0`:
-
-```text
-juju ssh mysql/0
-```
-
-2. Open the unit's agent configuration file. For our example, it will be `/var/lib/juju/agents/unit-mysql-0/agent.conf`/ Then, find the `values` section, and add a line with the field `LOGGING_OVERRIDE` set to `juju=<desired log level>`, below `TRACE`. The bottom of the file should now look as below:
-
-```text
-loggingconfig: <root>=WARNING;unit=DEBUG
-values:
-  CONTAINER_TYPE: ""
-  NAMESPACE: ""
-  LOGGING_OVERRIDE: juju=trace
-```
-
-3. Restart the affected agent:
-
-```text
-sudo systemctl restart jujuagentd-unit-mysql-0.service
-```
-
-
-**Get values.** To verify the current logging configuration for machine and unit agents, run `model-config` followed by the `logging-config` key:
-
-```text
-juju model-config logging-config
-```
-
-Sample output:
-
-```text
-<root>=WARNING;unit=DEBUG;#http=TRACE
-```
-
-which means that the machine agent (`<root>`) log level is set to `WARNING`, the unit agent (`unit`) log level is set at `DEBUG`, and the `http` label is set to `TRACE`.
+(forward-logs-to-an-external-logsink)=
+(forward-logs-to-loki)=
+### Forward logs to Loki
 
 ```{ibnote}
-See more: {ref}`configure-a-model`, {ref}`model-config-logging-config`
+See also: {ref}`Forwarding model logs <forwarding-model-logs>`
 ```
 
-### Forward logs to an external logsink
+To forward a controller's model logs, integrate its `controller:loki-push-api` endpoint with a Loki Push API provider. Before integrating, make sure the advertised push URL is reachable from the controller and the agents that will send logs.
 
+For an HTTPS push URL, use the [CA provider for the endpoint's certificate](https://discourse.charmhub.io/t/deployment-blueprint-ca-trust-best-practices/18386). Integrate its certificate-transfer endpoint with `controller:loki-push-api-ca-cert` to give the controller charm that CA certificate.
 
-You can optionally forward log messages to a remote syslog server over a secure TLS connection, on a per-model basis, as below:
-
-```{ibnote}
-See [Rsyslog documentation](http://www.rsyslog.com/doc/v8-stable/tutorials/tls_cert_summary.html) for help with security-related files (certificates, keys) and the configuration of the remote syslog server.
+```{warning}
+Forwarding changes the log destination for the controller's models. Plan where to read new logs before enabling it: `juju debug-log` doesn't stream records while forwarding is enabled.
 ```
 
-1. Configure the controller for remote logging by configuring it during controller creation as below:
-
-``` bash
-juju bootstrap <cloud> --config mylogconfig.yaml
-```
-
-where the YAML file is as below:
+If the provider is in the controller model, integrate the two endpoints there. For example, for a [Loki charm](https://charmhub.io/loki-k8s) named `loki-k8s` and a controller model named `controller`, run:
 
 ```text
-syslog-host: <host>:<port>
-syslog-ca-cert: |
------BEGIN CERTIFICATE-----
- <cert-contents>
------END CERTIFICATE-----
-syslog-client-cert: |
------BEGIN CERTIFICATE-----
- <cert-contents>
------END CERTIFICATE-----
-syslog-client-key: |
------BEGIN PRIVATE KEY-----
- <cert-contents>
------END PRIVATE KEY-----
+juju integrate -m controller controller:loki-push-api loki-k8s:logging
 ```
+
+If Loki is in a separate model, {ref}`offer the provider's logging endpoint <create-an-offer>` from that model, then {ref}`integrate with the offer <integrate-with-an-offer>` from the controller model using `controller:loki-push-api` as the local endpoint. The offer supplies the endpoint to the controller; it doesn't make the advertised push URL reachable from each logging agent.
+
+In Loki, check for a new Juju log record from a model you manage before relying on forwarding. The relation alone doesn't verify delivery.
 
 ```{ibnote}
-See more: {ref}`configure-a-controller`
+See more: {ref}`command-juju-integrate`
 ```
 
-2. Enable log forwarding for a model by configuring it as below:
+To return to the controller log sink, remove the Loki relation from the controller model. For the same-model example:
 
 ```text
-juju model-config -m <model> logforward-enabled=True
+juju remove-relation -m controller controller:loki-push-api loki-k8s:logging
 ```
 
-An initial 100 (maximum) existing log lines will be forwarded.
+Open a new `juju debug-log` session and check that it receives new records. Look in Loki for records sent there while forwarding was enabled.
 
 ```{ibnote}
-See more: {ref}`configure-a-model`
+See more: {ref}`command-juju-remove-relation`
 ```
-
-````{tip}
-You can configure remote logging *and* enable log forwarding on *all* the controller's models in one step by running
-
-```text
-juju bootstrap <cloud> --config mylogconfig.yaml --config logforward-enabled=True
-```
-````
 
 ## Manage the log files
-
-```{important}
-Only applicable for machines -- for Kubernetes logs are written directly to `stdout` of the container and can be retrieved with native Kubernetes methods, e.g., `kubectl logs -c <container-name> <pod-name> -n <model-name>` .
-
-```
 
 (view-the-log-files)=
 ### View the log files
 
-To view the Juju log files in a Juju machine:
-
-1. Open a shell into the machine:
-
-(1a) If the machine is fully provisioned, use `juju ssh`. For example, to connect to machine 0:
-
-```text
-juju ssh 0
+```{ibnote}
+See also: {ref}`Agent log files <agent-log-files>`, {ref}`The machine-lock log file <the-machine-lock-log-file>`
 ```
 
-(1b) If Juju *cannot* connect to the machine (i.e., the command never reaches `Connected to <IP address>`), use cloud-specific tools. For example, for the LXD cloud:
+On a machine model, open a shell to the machine whose agent you want to inspect. For example, to access machine `0` in model `frontend`:
 
 ```text
-lxc exec <container name> bash
+juju ssh -m frontend 0
 ```
 
-or, for the MicroK8s cloud:
+If Juju SSH cannot reach an LXD instance, use LXD's [`lxc exec` shell route](https://documentation.ubuntu.com/lxd/latest/reference/manpages/lxc/exec/) for that instance:
 
 ```text
-microk8s kubectl exec controller-0 -itc api-server -n [namespace] -- bash
+lxc exec <container-name> bash
+```
+
+After connecting to the machine, list `/var/log/juju` to choose a file. For example, to inspect the machine agent's file:
+
+```text
+ls /var/log/juju
+less /var/log/juju/machine-0.log
 ```
 
 ```{ibnote}
-See more: {ref}`access-a-machine-via-ssh`
+See more: {ref}`command-juju-ssh`, {ref}`access-a-machine-via-ssh`
 ```
 
-2. Examine the log files under `/var/log`  with commands such as `cat`, `less`, or `tail -f`, for example:
+On Kubernetes, get the agent log from the `charm` container. For example, for pod `web-0` in namespace `frontend`:
 
 ```text
-cat /var/log/juju
+kubectl -n frontend logs pod/web-0 -c charm
 ```
 
-```{important}
- Which log to look at depends on the type of failure, but generally speaking, `syslog`, `cloud-init.log`, `cloud-init-output.log`, and `/var/log/juju` are good ones to look at.
-
+```{ibnote}
+See more: [Kubernetes | `kubectl logs`](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/)
 ```
 
 ````{dropdown} Example for a controller machine
@@ -293,42 +212,26 @@ cat audit.log
 
 ````
 
+(control-the-log-file-rotation)=
 ### Control the log file rotation
 
 ```{ibnote}
-See also: {ref}`list-of-controller-configuration-keys`
+See also: {ref}`Agent log files <agent-log-files>`
 ```
 
-Juju has settings to control the rotation of the various log files it produces.
-
-There are two settings for each log file type: maximum size and number of backups. When the current log file of a particular type reaches the maximum size, Juju renames the log file to include a timestamp and gzips it, producing a "backup" log file.
-
-Here's an example of the controller's machine agent logs with the maximum size set to 1MB, showing two timestamped backups as well as the current log file:
+To set the maximum size and number of backups for the controller's local sink and file-based agent logs, set the controller keys at bootstrap. For example, to create controller `lab` on the `localhost` cloud with 20 MB files and three backups:
 
 ```text
-$ juju bootstrap localhost --config agent-logfile-max-size=1MB
-$ lxc exec juju-6bf629-0 -- ls -l /var/log/juju
-...
--rw-r----- 1 syslog adm   3577 Jan 12 02:01 machine-0-2022-01-12T02-01-07.995.log.gz
--rw-r----- 1 syslog adm   3578 Jan 12 02:02 machine-0-2022-01-12T02-02-08.011.log.gz
--rw-r----- 1 syslog adm 600000 Jan 12 02:02 machine-0.log
+juju bootstrap localhost lab --config agent-logfile-max-size=20M --config agent-logfile-max-backups=3
 ```
 
-The full list of the controller settings that configure log file rotation is shown below. Normally these are set at bootstrap time with the `--config` option (see {ref}`configure-a-controller`).
+```{ibnote}
+See more: {ref}`command-juju-bootstrap`, {ref}`controller-config-agent-logfile-max-size`, {ref}`controller-config-agent-logfile-max-backups`
+```
 
-- The following config settings configure agent log files, including the API server "log sink", the machine agent logs on controller and unit machines, and the unit agent logs:
-
-* `agent-logfile-max-backups`
-* `agent-logfile-max-size`
-
+On an existing controller, {ref}`set the controller configuration <configure-a-controller>` to supply new rotation values to agents when you provision machines. Restarting an existing agent does not apply the new values.
 
 - The following config settings configure the audit log files (note the missing "file" in the key name compared to the agent log file settings):
 
 * `audit-log-max-backups`
 * `audit-log-max-size`
-
-
-- The following config settings configure the model log files:
-
-* `model-logfile-max-backups`
-* `model-logfile-max-size`

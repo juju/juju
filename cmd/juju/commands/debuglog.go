@@ -44,67 +44,58 @@ Displays log messages for a model.`[1:]
 
 var usageDebugLogDetails = `
 
-This command provides access to all logged Juju activity on a per-model
-basis. By default, the logs for the currently select model are shown.
+With no options, this command shows up to ten recent messages for the current model.
+It follows new messages if standard output is a terminal and exits after the
+initial output otherwise. Use ` + "`--tail`" + ` or ` + "`--no-tail`" + ` to choose explicitly.
 
-Each log line is emitted in this format:
+If a new stream prints a notice that logs are being forwarded to Loki, read
+the records in Loki. Without ` + "`--retry`" + `, the command exits after the notice.
 
-    <entity> <timestamp> <log-level> <module>:<line-no> <message>
+Text output shows the source, timestamp, severity, module, and message. Use
+` + "`--location`" + ` to include the filename and line number. Labels appear when present.
 
-The ` + "`<entity>`" + ` is the source of the message: a machine or a unit. The names for
-machines and units can be seen in the output of `[1:] + "`juju status`" + `.
+Use machine IDs such as ` + "`1`" + ` or unit names such as ` + "`mysql/0`" + ` with
+` + "`--include`" + ` and ` + "`--exclude`" + `. An application name matches its units.
+To use ` + "`*`" + ` in a source tag, quote the pattern, for example
+` + "`--include 'unit-mysql-*'`" + `.
 
-The ` + "`--include`" + ` and ` + "`--exclude`" + ` options filter by entity. The entity can be
-a machine, unit, or application for VM models, but can be application only
-for Kubernetes models. These filters support wildcards ` + "`*`" + ` if filtering on the
-entity full name (prefixed by ` + "`<entity type>-`" + `).
+The module options match the given module and its dotted descendants. Repeat an
+include option to match alternatives of the same kind. A record must satisfy each
+kind of include filter and must not match an entity or module exclusion.
+Supply label pairs as ` + "`key=value`" + ` with ` + "`--include-labels`" + `.
+If you repeat a key, the last given value wins. To discard records by label,
+omit ` + "`--exclude-labels`" + ` and filter the ` + "`--format json`" + ` output.
 
-The ` + "`--include-module`" + ` and ` + "`--exclude-module`" + ` options filter by the (dotted)
-logging module name. The module name can be truncated such that all loggers
-with the prefix will match.
+` + "`--lines N`" + ` starts with up to N recent matching messages and then follows.
+` + "`--limit N`" + ` prints up to N recent matching messages and then exits. Use at most
+10,000 for a recent count. An explicit zero starts from the beginning of the
+available log, keeping the chosen follow or exit behavior.
 
-The ` + "`--include-labels`" + ` and ` + "`--exclude-labels`" + ` options filter by logging labels.
+` + "`--replay`" + ` starts from the beginning of the active log file. Pair it with
+` + "`--limit N`" + ` to read up to N matches from the beginning, or with
+` + "`--no-tail`" + ` to exit after replay.
 
-The filtering options combine as follows:
-* All ` + "`--include`" + ` options are logically ORed together.
-* All ` + "`--exclude`" + ` options are logically ORed together.
-* All ` + "`--include-module`" + ` options are logically ORed together.
-* All ` + "`--exclude-module`" + ` options are logically ORed together.
-* All ` + "`--include-labels`" + ` options are logically ORed together.
-* All ` + "`--exclude-labels`" + ` options are logically ORed together.
-* The combined ` + "`--include`" + `, ` + "`--exclude`" + `, ` + "`--include-module`" + `, ` + "`--exclude-module`" + `,
-  ` + "`--include-labels`" + ` and ` + "`--exclude-labels`" + ` selections are logically ANDed to form
-  the complete filter.
+These pairs cannot be used together:
 
-The ` + "`--tail`" + ` option waits for and continuously prints new log lines after displaying the most recent log lines.
-
-The ` + "`--no-tail`" + ` option displays the most recent log lines and then exits immediately.
-
-The ` + "`--lines`" + ` and ` + "`--limit`" + ` options control the number of log lines displayed:
-* the ` + "`--lines`" + ` option prints the specified number of the most recent lines and then waits for new lines. This implies --tail.
-* the ` + "`--limit`" + ` option prints up to the specified number of the most recent lines and exits. This implies --no-tail.
-* setting ` + "`--lines`" + ` or ` + "`--limit`" + ` to 0 will print the maximum number of the most recent lines available.
-* the maximum value for ` + "`--lines`" + ` and ` + "`--limit`" + ` is 10,000. Requests above this limit return an error.
-
-The ` + "`--replay`" + ` option displays log lines starting from the beginning.
-
-Behavior when combining ` + "`--replay`" + ` with other options:
-* ` + "`--replay`" + ` and ` + "`--limit`" + ` prints the specified number of lines from the beginning of the log.
-* ` + "`--replay`" + ` and ` + "`--lines`" + ` is invalid as it causes confusion by skipping logs between the replayed lines and the current tailing point.
-
-Given the above, the following flag combinations are incompatible and cannot be specified together:
 * ` + "`--tail`" + ` and ` + "`--no-tail`" + `
 * ` + "`--tail`" + ` and ` + "`--limit`" + `
-* ` + "`--no-tail`" + ` and ` + "`--lines (-n)`" + `
-* ` + "`--limit`" + ` and ` + "`--lines (-n)`" + `
-* ` + "`--replay`" + ` and ` + "`--lines (-n)`" + `
+* ` + "`--no-tail`" + ` and ` + "`--lines`" + ` (or ` + "`-n`" + `)
+* ` + "`--limit`" + ` and ` + "`--lines`" + ` (or ` + "`-n`" + `)
+* ` + "`--replay`" + ` and ` + "`--lines`" + ` (or ` + "`-n`" + `)
+* ` + "`--no-tail`" + ` and ` + "`--retry`" + `
+
+` + "`--retry`" + ` reopens a closed stream. Leave it off for a one-shot read.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/log/
 `
 
 const usageDebugLogExamples = `
 
-Begin with all the log messages:
+Replay the available log, then follow new messages:
 
-    juju debug-log --replay
+    juju debug-log --replay --tail
 
 Begin with the last 500 lines, using grep as a text filter:
 
@@ -122,23 +113,21 @@ Begin with the last 1000 lines and exclude messages from machine 3:
 
     juju debug-log -n 1000 --exclude machine-3
 
-Select all the messages emitted from a particular unit (you can also write it as
- ` + "`mysql/0`" + `) and a particular machine in the entire log:
+Replay messages from unit mysql/0 or machine 1, then exit:
 
-juju debug-log --replay --include unit-mysql-0 --include machine-1
+    juju debug-log --replay --include unit-mysql-0 --include machine-1 --no-tail
 
-View all WARNING and ERROR messages in the entire log:
+Replay messages at WARNING or higher, then exit:
 
-    juju debug-log --replay --level WARNING
+    juju debug-log --replay --level WARNING --no-tail
 
-View all WARNING and ERROR messages and then continue showing any
-new WARNING and ERROR messages as they are logged:
+Replay messages at WARNING or higher, then follow new matching messages:
 
-    juju debug-log --replay --level WARNING
+    juju debug-log --replay --level WARNING --tail
 
-View all logs on the ` + "`cmr`" + ` topic (label):
+Show messages with the exact label ` + "`logger-tags=cmr`" + `:
 
-    juju debug-log --include-labels cmr
+    juju debug-log --include-labels logger-tags=cmr
 
 Progressively exclude more content from the entire log:
 
@@ -146,15 +135,13 @@ Progressively exclude more content from the entire log:
     juju debug-log --replay --exclude-module juju.state
     juju debug-log --replay --exclude-module juju
 
-Begin with the last 2000 lines and include messages pertaining to both the
-` + "`juju.cmd`" + ` and the ` + "`juju.worker modules`" + `:
+Start with up to 2000 messages from ` + "`juju.cmd`" + ` or ` + "`juju.worker`" + ` and follow:
 
     juju debug-log --lines 2000 \
         --include-module juju.cmd \
         --include-module juju.worker
 
-Exclude all messages from machine 0 ; show a maximum of 100 lines; and continue to
-append filtered messages:
+Start with up to 100 messages excluding machine 0, then follow:
 
     juju debug-log --exclude machine-0 --lines 100
 
@@ -171,14 +158,14 @@ Show all ` + "`juju.worker.uniter`" + ` logging module messages that are also un
 ` + "`wordpress/0`" + ` messages, and then show any new log messages which match the
 filter and append:
 
-    juju debug-log --replay
+    juju debug-log --replay --tail \
         --include-module juju.worker.uniter \
         --include wordpress/0
 
 Show all messages from the ` + "`juju.worker.uniter`" + ` module, except those sent from
 ` + "`machine-3`" + ` or ` + "`machine-4`" + `, and then stop:
 
-    juju debug-log --replay --no-tail
+    juju debug-log --replay --no-tail \
         --include-module juju.worker.uniter \
         --exclude machine-3 \
         --exclude machine-4
@@ -245,8 +232,8 @@ func (c *debugLogCommand) SetFlags(f *gnuflag.FlagSet) {
 	f.Var(cmd.NewAppendStringsValue(&c.params.ExcludeEntity), "exclude", "Do not show log messages for these entities")
 	f.Var(cmd.NewAppendStringsValue(&c.params.IncludeModule), "include-module", "Only show log messages for these logging modules")
 	f.Var(cmd.NewAppendStringsValue(&c.params.ExcludeModule), "exclude-module", "Do not show log messages for these logging modules")
-	f.Var(cmd.NewAppendStringsValue(&c.includeLabels), "include-labels", "Only show log messages for these logging label key values")
-	f.Var(cmd.NewAppendStringsValue(&c.excludeLabels), "exclude-labels", "Do not show log messages for these logging label key values")
+	f.Var(cmd.NewAppendStringsValue(&c.includeLabels), "include-labels", "Show messages matching these label key=value pairs")
+	f.Var(cmd.NewAppendStringsValue(&c.excludeLabels), "exclude-labels", "Label exclusion selector (use an output filter instead)")
 
 	f.StringVar(&c.level, "l", "", "Log level to show, one of [TRACE, DEBUG, INFO, WARNING, ERROR]")
 	f.StringVar(&c.level, "level", "", "")
@@ -260,7 +247,7 @@ func (c *debugLogCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.limitFlag = newIntValue(&c.params.Limit)
 	f.Var(c.limitFlag, "limit", "Show this many of the most recent logs and then exit")
 
-	f.BoolVar(&c.params.Replay, "replay", false, "Show the entire log and continue to append new ones")
+	f.BoolVar(&c.params.Replay, "replay", false, "Start at the beginning of the available log")
 
 	f.BoolVar(&c.noTail, "no-tail", false, "Show existing log messages and then exit")
 	f.BoolVar(&c.tail, "tail", false, "Show existing log messages and continue to append new ones")
@@ -271,8 +258,8 @@ func (c *debugLogCommand) SetFlags(f *gnuflag.FlagSet) {
 	f.BoolVar(&c.date, "date", false, "Show dates as well as times")
 	f.BoolVar(&c.ms, "ms", false, "Show times to millisecond precision")
 
-	f.BoolVar(&c.retry, "retry", false, "Retry connection on failure")
-	f.DurationVar(&c.retryDelay, "retry-delay", 1*time.Second, "Retry delay between connection failure retries")
+	f.BoolVar(&c.retry, "retry", false, "Reopen a closed log stream")
+	f.DurationVar(&c.retryDelay, "retry-delay", 1*time.Second, "Delay before reopening a closed log stream")
 
 	c.out.AddFlags(f, "text", map[string]cmd.Formatter{
 		"json": cmd.FormatJson,

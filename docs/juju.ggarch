@@ -269,6 +269,12 @@ model "Juju" {
     agent_foo [type: juju-software, label: "Unit agent\n(foo/0)"]
     agent_bar [type: juju-software, label: "Unit agent\n(bar/0)"]
 
+    e35_unit_agent [type: juju-software, label: "Unit agent"]
+    e35_model_worker [type: juju-software, label: "Controller worker"]
+    e35_model_log [type: record, label: "Storefront\nmodel log"]
+    e35_controller_charm [type: juju-software, label: "Controller charm"]
+    e35_loki [type: external, label: "Loki"]
+
     // Storage pool: what a user declares (the pool, a storage directive that
     // refers to it, the model default) and what Juju provisions (a unit with a storage
     // instance provisioned from the pool). Generic names; the abstraction box
@@ -429,6 +435,12 @@ model "Juju" {
     agent_foo  -> controller [type: stream, label: "watches"]
     agent_bar  -> controller [type: stream, label: "watches"]
 
+    e35_unit_agent -> e35_model_log [type: control, label: "sends unit records to"]
+    e35_model_worker -> e35_model_log [type: control, label: "writes model records to"]
+    e35_controller_charm -> controller [type: ipc]
+    controller -> e35_unit_agent [type: api]
+    e35_unit_agent -> e35_loki [type: api]
+
     cloud_definition -> cloud [type: control, label: "describes how to reach"]
     cloud -> model            [type: control, label: "supplies resources for units in"]
 
@@ -521,6 +533,14 @@ model "Juju" {
       unit_agent -> unit_agent: self "finish departure and shutdown hooks"
       controller -> controller: self "check cleanup; delete unit record"
     }
+
+    behaviour "e35-forwarding" {
+      e35_controller_charm -> controller: call "set Loki endpoint"
+      controller -> e35_unit_agent: async "notify of endpoint change"
+      e35_unit_agent -> controller: call "read endpoint configuration"
+      e35_unit_agent -> e35_loki: call "push new model records"
+    }
+
     behaviour "add-cloud" {
       user   -> client: call "juju add-cloud"
       client -> client: self "save the cloud definition"
@@ -1163,6 +1183,23 @@ comparison "Unit and principal on a machine" from "Juju" {
 
 sequence "Ordinary unit removal" from "Juju" {
   select { behaviour: "ordinary unit removal" }
+}
+
+diagram "Records in a model log" from "Juju" {
+  select {
+    nodes: e35_unit_agent e35_model_worker e35_model_log
+    edges: type control
+    routing: orthogonal
+  }
+  positions {
+    fan [e35_unit_agent e35_model_worker] left-of e35_model_log gap: 150 spacing: 26
+    e35_model_log min-height: 92
+  }
+  emphasize { focus [e35_model_log] }
+}
+
+sequence "Forwarding model records to Loki" from "Juju" {
+  select { behaviour: "e35-forwarding" }
 }
 
 diagram "Application in a workload model" from "Juju" {

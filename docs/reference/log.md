@@ -1,31 +1,44 @@
 ---
 myst:
   html_meta:
-    description: "Juju logs reference: agent logs, audit logs, log files structure, verbosity levels, and log management for debugging and monitoring."
+    description: "How Juju records and streams model logs, captures charm output, rotates agent files, and forwards model logs to Loki."
 ---
 
 (log)=
 # Log
 
 ```{ibnote}
-See also: {ref}`manage-logs`
+See also: {ref}`Juju CLI | Manage logs <manage-logs>`
 ```
 
-In Juju, a log is a record of events or activity, such as messages from a machine or unit agent or requests handled by a controller.
+```{ggarch}
+:file: ../juju.ggarch
+:view: Records in a model log
+:caption: A Juju log can show one agent's activity or bring together records from several components. Here, the controller's local log sink collects records from a unit agent and a controller worker in the Storefront model log.
+:alt: With local logging, the storefront unit agent and a controller worker both send storefront records to the model log in the controller's log sink.
+```
 
-## Juju agent logs - machines
+In Juju, a log is a record of events reported by an {ref}`agent <agent>` or by a worker running on the {ref}`controller <controller>`. A {ref}`model <model>` log brings together records from the components that act on that model. A local agent log shows what one agent recorded on its own machine or in its own container.
 
-In machine deployments, Juju agent logs are organised into a number of files. These files are located on every machine that Juju creates, including the controller. Specifically, they can be found under `/var/log/juju`, and may include:
+(log-records)=
+## Log records
 
-### Agent log files
+A model log record identifies the emitting agent or controller and the model it was acting on. It carries a timestamp, a severity, a module name for the component that emitted it, a source location, and the message. Labels can add context shared by records from different modules.
 
-Agent log files (e.g., `/var/log/juju/unit-controller-0.log` ) contain the logs for the machine and unit {ref}`agents <agent>`.
+(juju-agent-logs---kubernetes)=
+(agent-log-files)=
+## Agent log files
 
-### Model log files
+```{ibnote}
+See also: {ref}`Juju CLI | View the log files <view-the-log-files>`, {ref}`Juju CLI | Control the log file rotation <control-the-log-file-rotation>`
+```
 
-Model log files (e.g., `/var/log/juju/models/admin-test-3850c8.log`) contain the logs for all the [workers](https://juju.is/docs/dev/worker) on a {ref}`model <model>`.
+On a machine, an {ref}`agent <agent>` that writes to a file uses its name, for example `/var/log/juju/machine-0.log` or `/var/log/juju/unit-web-0.log`. In Kubernetes, the {ref}`unit agent <unit-agent>` writes to the log output of the `charm` container. Workload containers have their own output.
 
-### The audit log file
+The {ref}`agent-logfile-max-size <controller-config-agent-logfile-max-size>` and {ref}`agent-logfile-max-backups <controller-config-agent-logfile-max-backups>` settings control rotation for file-based agent logs and the consolidated controller log. The defaults are 100 MB per file and two compressed backups. Set a positive backup count. The `model-logfile-max-size` and `model-logfile-max-backups` settings do not control the consolidated log.
+
+(the-audit-log-file)=
+## The audit log file
 
 The audit log file (`/var/log/juju/audit.log`) logs all the client commands and all the API calls and errors responses associated with a {ref}`controller <controller>`, classified as one of the following:
 
@@ -35,35 +48,79 @@ The audit log file (`/var/log/juju/audit.log`) logs all the client commands and 
 
 The audit log file can be found only on controller machines.
 
-### The logsink log file
-
-The logsink file (`logsink.log`) contains all the agent logs shipped to the {ref}`controller <controller>`, in aggregated form. The controller writes the shipped records into this file, and the `juju debug-log` command reads them back through the API.
-
-```{important}
-
-In a controller high availability scenario, `logsink.log` is not guaranteed to contain all messages since agents have a choice of several controllers to send their logs to. The `debug-log` command should be used for accessing consolidated data across all controllers.
-
-```
-
 (the-machine-lock-log-file)=
-### The machine-lock log file
+## The machine-lock log file
 
-The `machine-lock.log` file records completed lock operations. Juju writes each entry just before releasing the lock.
+The machine-lock log file (`machine-lock.log`) records completed uses of the lock that coordinates work on a Juju {ref}`machine <machine>`. At the start of release, Juju records the time, the agent and worker names, and any comment. The worker can be a unit's uniter (the worker that runs {ref}`hooks <hook>`), the container provisioner, or the worker executing a command on the machine. For a relation hook, the comment includes the {ref}`relation <relation>` ID. Juju rotates this file at 10 MB and keeps up to five compressed backups.
 
-The machine lock is a file lock that synchronises hook execution on Juju machines. (A machine will only ever run one {ref}`hook <hook>` at a time.) The lock is used to serialize a number of activities of the agents on the machines started by Juju, as follows:
-
-- The {ref}`machine agent <machine-agent>` will acquire the lock when it needs to install software to create containers, and also in some other instances.
-
-- The {ref}`unit agents <unit-agent>` acquire the machine lock whenever they are going to execute hooks or run actions. Sometimes, when there are multiple units on a given machine, it is not always clear as to why something isn’t happening as soon as you’d normally expect. This log file is to help give you insight into the actions of the agents.
+The file records history. To find the current holder and waiting agents, use {ref}`the juju_machine_lock command <juju_machine_lock>` on the machine.
 
 (machine-lock-log-timings)=
-#### Machine lock log timings
+### Machine lock log timings
 
-A completed entry gives the time the release began, the wait from request to acquisition, and the time from acquisition to the start of release. Durations are rounded to seconds. For a hook operation that takes the lock, that last interval includes preparation, execution and any commit; it is not charm-handler runtime.
+`waited` is the time from the worker requesting the lock to acquiring it. `held` is the time from acquisition to the start of release. For a hook operation that takes the lock, `held` includes preparation, execution and any commit; it is not the charm handler's running time. Both durations are rounded to the nearest second: `waited 0s` can be a wait of less than half a second.
 
-## Juju agent logs - Kubernetes
+(juju-agent-logs---machines)=
+(model-log-files)=
+(the-logsink-log-file)=
+(reading-model-logs)=
+## Reading model logs
 
-In Kubernetes deployments, logs are written directly to `stdout` of the container and can be retrieved with native Kubernetes methods: `kubectl logs <pod-name> -n <model-name>` .
+```{ibnote}
+See also: {ref}`Juju CLI | Stream the logs <stream-the-logs>`
+```
 
-By default, it will fetch the logs from the main container `charm` container. When fetching logs from other containers, use additional `-c` flag to specify the container, i.e. `kubectl logs -c <container-name> <pod-name> -n <model-name>` .
+Reading a model log returns records for that {ref}`model <model>`. When the controller isn't {ref}`forwarding model logs to Loki <forwarding-model-logs>`, its log sink collects the records in `logsink.log` on the controller. In a high-availability deployment, a controller member's file contains the records received by that member, so one file can miss events handled by another member.
 
+A recent read selects up to the requested number of matching records and returns them in file order. A replay starts at the beginning of the active file; it doesn't search rotated backups. A one-shot replay ends when it reaches the requested count or the end of the file. A following stream can pick up new records after rotation. The controller ends each stream when {ref}`max-debug-log-duration <controller-config-max-debug-log-duration>` expires (24 hours by default).
+
+A reader can filter by emitting entity, module, minimum severity or label. Entity patterns can match a set of source tags. A module filter matches that module and its dotted descendants. Label inclusion matches at least one of the selected key-value pairs.
+
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>` on that model, or a {ref}`controller superuser <controller-superuser-access>` on its controller.
+
+(configuring-log-capture)=
+## Configuring log capture
+
+```{ibnote}
+See also: {ref}`Juju CLI | Configure the logging level <configure-the-logging-level>`
+```
+
+The {ref}`logging-config <model-config-logging-config>` setting controls what agents record from the time they apply it. Filtering a model log changes what comes back to the reader; it can't recover events that the agents didn't record. When no logging configuration or environment override is set, the default is `INFO` at the root of the logger tree. An agent's configured logging override takes precedence over the model's setting for that agent.
+
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` on the model. A change to a logging configuration that contains `TRACE` also requires {ref}`controller superuser access <controller-superuser-access>`.
+
+(writing-charm-logs)=
+## Writing charm logs
+
+A {ref}`charm <charm>` can emit a message through its {ref}`unit agent <unit-agent>`. The agent applies its capture level to the message. An explicit message written during a relation hook includes the relation endpoint name and ID.
+
+The agent also logs a hook process's standard output at `DEBUG` and standard error at `WARNING`. To observe standard output in the model log, the unit's capture level must admit `DEBUG` before the hook runs, and the reader's filter must admit those records.
+
+(forwarding-model-logs)=
+## Forwarding model logs
+
+```{ibnote}
+See also: {ref}`Juju CLI | Forward logs to Loki <forward-logs-to-loki>`
+```
+
+```{ggarch}
+:file: ../juju.ggarch
+:view: Forwarding model records to Loki
+:caption: A Loki integration changes where the controller and its agents send model logs. Once the unit agent in this example receives the controller's forwarding configuration, it sends new records directly to Loki.
+:alt: The controller charm supplies a Loki endpoint to the controller. A unit agent receives the configuration from the controller and sends new model records to Loki.
+```
+
+Forwarding sends new model log records to an external Loki endpoint instead of the controller log sink. The controller charm accepts one Loki Push API integration, and its endpoint applies across the controller's models. When the push URL uses HTTPS and certificate verification is enabled, the controller charm requires the endpoint's CA certificate.
+
+While forwarding is enabled, a new model log stream returns a forwarding notice and closes. Read the new records in Loki. Removing the endpoint returns new logs to the controller's sink once the agents receive the updated configuration.
+
+(model-logs-after-migration)=
+## Model logs after migration
+
+```{ibnote}
+See also: {ref}`Juju CLI | Migrate a model <migrate-a-model>`
+```
+
+When Juju migrates a model from a controller that uses its local sink, it sends the model's available records from the active source file to the destination controller's current log backend.
+
+If the source controller forwards to Loki, Juju skips copying the history. Look for prior records in the source Loki store and new records at the destination controller's log backend. The source controller's migration worker logs a cutover marker with the model UUID, migration ID and cutover time.
