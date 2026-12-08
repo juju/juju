@@ -218,11 +218,11 @@ func (t *RetryingTxnRunner) commit(ctx context.Context, tx committable) (err err
 
 	if err = tx.Commit(); err != nil {
 		if errors.Is(err, sql.ErrTxDone) && ctx.Err() != nil {
-			// If the transaction is already marked done due to context
-			// cancellation, we indicate success so that no subsequent retries
-			// occur. This relies on upstream callers appropriately handling
-			// said context.
-			err = nil
+			// database/sql's awaitDone goroutine rolled the transaction back
+			// before Commit ran. Surface the context error so callers do not
+			// mistake a rollback for a commit; context errors are
+			// non-retryable, so retries still stop immediately.
+			err = ctx.Err()
 		}
 	}
 	return errors.Trace(err)

@@ -7,12 +7,14 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	stdtesting "testing"
 	"time"
 
 	"github.com/canonical/gomock/gomock"
+	"github.com/canonical/sqlair"
 	"github.com/juju/errors"
 	"github.com/juju/tc"
 	"github.com/mattn/go-sqlite3"
@@ -275,6 +277,94 @@ func (s *transactionRunnerSuite) TestRetryForRetryableError(c *tc.C) {
 	})
 	c.Assert(err, tc.ErrorMatches, "attempt count exceeded: .*")
 	c.Assert(count, tc.Equals, 250)
+}
+
+func (s *transactionRunnerSuite) TestCommitAfterAutomaticRollbackReturnsContextError(c *tc.C) {
+	db := s.openSingleConnSQLite(c)
+	_, err := db.ExecContext(c.Context(), "INSERT INTO replay VALUES (1)")
+	c.Assert(err, tc.ErrorIsNil)
+
+	runner := txn.NewRetryingTxnRunner()
+	ctx, cancel := context.WithCancel(c.Context())
+	defer cancel()
+
+	var attempts int
+	err = runner.Retry(ctx, func() error {
+		attempts++
+		return runner.Txn(ctx, sqlair.NewDB(db), func(ctx context.Context, tx *sqlair.TX) error {
+			if err := tx.Query(ctx, sqlair.MustPrepare("DELETE FROM replay")).Run(); err != nil {
+				return err
+			}
+			cancel()
+			// The single connection slot becomes available after automatic
+			// rollback, forcing Commit to encounter sql.ErrTxDone.
+			return db.PingContext(c.Context())
+		})
+	})
+	c.Assert(err, tc.ErrorIs, context.Canceled)
+	c.Check(attempts, tc.Equals, 1)
+	checkReplayCount(c, db, 1)
+}
+
+func (s *transactionRunnerSuite) TestCancellationDuringSuccessfulCommit(c *tc.C) {
+	db := s.openSingleConnSQLite(c)
+	err := cancelDuringCommit(c, db, 0)
+	c.Assert(err, tc.ErrorIsNil)
+	checkReplayCount(c, db, 1)
+}
+
+func (s *transactionRunnerSuite) TestCancellationDuringFailedCommit(c *tc.C) {
+	db := s.openSingleConnSQLite(c)
+	err := cancelDuringCommit(c, db, 1)
+	var constraint sqlite3.Error
+	c.Assert(errors.As(err, &constraint), tc.IsTrue)
+	c.Check(constraint.ExtendedCode, tc.Equals, sqlite3.ErrConstraintCommitHook)
+	checkReplayCount(c, db, 0)
+}
+
+func (s *transactionRunnerSuite) openSingleConnSQLite(c *tc.C) *sql.DB {
+	c.Helper()
+	db, err := sql.Open("sqlite3", filepath.Join(c.MkDir(), "transactions.db"))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Cleanup(func() { c.Check(db.Close(), tc.ErrorIsNil) })
+	db.SetMaxOpenConns(1)
+	_, err = db.ExecContext(c.Context(), "CREATE TABLE replay (n INT)")
+	c.Assert(err, tc.ErrorIsNil)
+	return db
+}
+
+func cancelDuringCommit(c *tc.C, db *sql.DB, hookResult int) error {
+	c.Helper()
+	ctx, cancel := context.WithCancel(c.Context())
+	defer cancel()
+	// SQLite calls the hook from inside the driver's Commit. Returning zero
+	// allows the commit to finish, while a non-zero result aborts it.
+	conn, err := db.Conn(ctx)
+	c.Assert(err, tc.ErrorIsNil)
+	err = conn.Raw(func(driverConn any) error {
+		driverConn.(*sqlite3.SQLiteConn).RegisterCommitHook(func() int {
+			cancel()
+			return hookResult
+		})
+		return nil
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(conn.Close(), tc.ErrorIsNil)
+
+	runner := txn.NewRetryingTxnRunner()
+	err = runner.Txn(ctx, sqlair.NewDB(db), func(ctx context.Context, tx *sqlair.TX) error {
+		return tx.Query(ctx, sqlair.MustPrepare("INSERT INTO replay VALUES (1)")).Run()
+	})
+	c.Assert(ctx.Err(), tc.ErrorIs, context.Canceled)
+	return err
+}
+
+func checkReplayCount(c *tc.C, db *sql.DB, want int) {
+	c.Helper()
+	var count int
+	err := db.QueryRowContext(c.Context(), "SELECT COUNT(*) FROM replay").Scan(&count)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(count, tc.Equals, want)
 }
 
 func (s *transactionRunnerSuite) createTable(c *tc.C) {
