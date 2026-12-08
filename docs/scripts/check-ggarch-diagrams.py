@@ -143,13 +143,17 @@ def render(work, revision):
     env.pop("PYTHONPATH", None)
     subprocess.run([python, "-m", "sphinx", "-q", "-W", "-b", "html", source, output],
                    cwd=work, env=env, check=True)
+    return read_images(output, pages)
+
+
+def read_images(output, pages):
     images = {}
     for doc, keys in pages.items():
         page = output / f"{doc}.html"
         parser = FigureImages()
         parser.feed(page.read_text(encoding="utf-8"))
         if [theme for theme, _ in parser.images] != [key.theme for key in keys]:
-            raise ValueError(f"{work.name}: missing or misordered diagram output for {keys[0].label}")
+            raise ValueError(f"{page}: missing or misordered diagram output for {keys[0].label}")
         for key, (_, url) in zip(keys, parser.images, strict=True):
             images[key] = (page.parent / unquote(url)).read_bytes()
     return images

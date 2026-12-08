@@ -132,6 +132,7 @@ jobs:
               - 'docs/conf.py'
               - 'docs/requirements.txt'
               - 'docs/scripts/check-ggarch-diagrams.py'
+              - 'docs/scripts/test_check_ggarch_diagrams.py'
               - '.github/workflows/context-tests.yml'
             check-ddl:
               - 'go.mod'
@@ -205,9 +206,12 @@ jobs:
 
       - name: Install comparison tools
         run: |
-          python -m pip install 'myst-parser~=4.0' pillow playwright
+          python -m pip install 'myst-parser==4.0.1' 'sphinx==7.4.7' 'pillow==13.0.0' 'playwright==1.57.0'
           python -m playwright install --with-deps --only-shell chromium
           sudo apt-get install -y fonts-ubuntu
+
+      - name: Test diagram comparison
+        run: python -m unittest discover -s docs/scripts -p test_check_ggarch_diagrams.py
 
       - name: Compare published diagram views
         run: |
