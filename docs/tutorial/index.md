@@ -78,7 +78,7 @@ At any point:
 :file: ../juju.ggarch
 :view: Tutorial setup
 :caption: Juju's client sends requests to a controller. The controller gets resources from the cloud and charms from Charmhub.
-:alt: The client connects to the controller, which connects separately to the cloud and to Charmhub.
+:alt: The Juju CLI connects to the controller, which connects separately to Canonical Kubernetes and Charmhub.
 ```
 
 You use a client to tell Juju what you want to run. The controller gets resources from a cloud and uses charms from [Charmhub](https://charmhub.io/) or a local source to deploy and operate applications. First, we'll set up a controller on our Kubernetes cloud.
@@ -213,7 +213,7 @@ At this point we could connect to it further clouds or set up the Juju dashboard
 :file: ../juju.ggarch
 :view: Tutorial authentication
 :caption: A Juju user logs in to the controller through a client. The controller checks what the user is allowed to do.
-:alt: The highlighted user starts a path through the client to the controller. The controller connects to the cloud and to Charmhub.
+:alt: A user appears beside the Juju CLI, which connects to the controller. The controller still connects to Canonical Kubernetes and Charmhub.
 ```
 
 Your client and controller can already talk to a cloud and Charmhub, but they don't run on their own -- enter the user! In Juju, the user is any person that can log in to a controller, and what they can do can be controlled at the level of the controller or some of the smaller entities associated with that controller. As the entity that has bootstrapped the controller, you have automatically been logged in and given `superuser` access. Let's verify:
@@ -250,7 +250,7 @@ At this point you could add further users and control their permissions. For thi
 :file: ../juju.ggarch
 :view: Tutorial deployment
 :caption: Every unit agent connects to the controller and runs its unit's charm. The MongoDB charm operates the database, and Data Integrator requests access to it. The cloud badges show that the controller and both units run on the same Kubernetes cluster in this tutorial.
-:alt: The model contains a Data Integrator unit and a MongoDB unit. Both unit agents connect to the controller and run their charms. Data Integrator requests database access from MongoDB, where the charm operates the database. The controller and both units have cloud badges.
+:alt: The model appears below the controller. Both the Data Integrator and MongoDB unit agents connect to the controller and run their charms. Data Integrator requests database access from MongoDB, where the charm operates the database. The controller and both units have cloud badges.
 ```
 
 Juju deploys and operates applications in a workspace called a model. Each unit's Juju agent talks to the controller and runs the charm. Here, the model uses the same Kubernetes cluster as the controller. A controller can also manage models on other clouds added to it.

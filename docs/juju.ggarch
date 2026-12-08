@@ -133,6 +133,9 @@ model "Juju" {
       }
     }
 
+    tutorial_user [type: person, label: "User", abstracts: "user"]
+    tutorial_client [type: juju-software, label: "Juju CLI", abstracts: "client"]
+    tutorial_cloud [type: external, label: "Canonical Kubernetes", abstracts: "cloud"]
     tutorial_controller [type: juju-software, label: "Controller", abstracts: "controller", deployed: true]
     tutorial_model [type: entity, label: "Model: my-db-model", abstracts: "model"] {
       tutorial_integrator [type: entity, label: "Data Integrator", abstracts: "application"] {
@@ -310,6 +313,10 @@ model "Juju" {
     unit_agent -> charm      [type: control, label: "runs"]
     charm      -> workload   [type: control, label: "operates"]
 
+    tutorial_user            -> tutorial_client          [type: api, label: "uses"]
+    tutorial_client          -> tutorial_controller      [type: api, label: "sends requests to"]
+    tutorial_controller      -> tutorial_cloud           [type: api, label: "gets resources from"]
+    tutorial_controller      -> charmhub                 [type: api, label: "gets charms from"]
     tutorial_integrator       -> tutorial_mongodb          [type: control, label: "requests access from"]
     tutorial_integrator_agent -> tutorial_controller       [type: stream, label: "connects to"]
     tutorial_mongodb_agent    -> tutorial_controller       [type: stream, label: "connects to"]
@@ -593,48 +600,94 @@ diagram "The topology" from "Juju" {
   }
 }
 
+// The three tutorial stages share the full layout. Only visibility changes.
 diagram "Tutorial setup" from "Juju" {
   select {
-    nodes: client controller cloud charmhub
-    edges: type api
-    except: client -> cloud
+    nodes: tutorial_controller tutorial_client tutorial_user tutorial_cloud charmhub tutorial_model
+    edges: type api type stream type control
+    routing: orthogonal
+    hidden: tutorial_user tutorial_model
   }
   positions {
-    client left-of controller gap: 120
-    client align-middle controller
-    cloud above controller gap: 104
-    cloud align-centre controller
-    charmhub below controller gap: 104
-    charmhub align-centre controller
+    tutorial_user left-of tutorial_client gap: 48
+    tutorial_user align-middle tutorial_client
+    tutorial_client left-of tutorial_controller gap: 100
+    tutorial_client align-middle tutorial_controller
+    tutorial_cloud above tutorial_controller gap: 96
+    tutorial_cloud align-centre tutorial_controller
+    charmhub right-of tutorial_controller gap: 100
+    charmhub align-middle tutorial_controller
+    tutorial_controller above tutorial_model gap: 156
+    tutorial_controller align-centre tutorial_model
+    tutorial_controller min-width: 144
+    tutorial_integrator left-of tutorial_mongodb gap: 176
+    tutorial_integrator align-top tutorial_mongodb
+    tutorial_integrator_unit align-top tutorial_mongodb_unit
+    tutorial_integrator_unit align-centre tutorial_integrator
+    tutorial_mongodb_unit align-centre tutorial_mongodb
+    tutorial_integrator_agent above tutorial_integrator_charm gap: 36
+    tutorial_integrator_agent align-centre tutorial_integrator_charm
+    tutorial_integrator_agent align-top tutorial_mongodb_agent
+    tutorial_mongodb_agent above tutorial_mongodb_charm gap: 36
+    tutorial_mongodb_charm above tutorial_mongodb_workload gap: 56
+    tutorial_mongodb_agent align-centre tutorial_mongodb_charm
+    tutorial_mongodb_charm align-centre tutorial_mongodb_workload
+    tutorial_integrator_agent align-centre tutorial_integrator_unit
+    tutorial_mongodb_agent align-centre tutorial_mongodb_unit
   }
 }
 
 diagram "Tutorial authentication" from "Juju" {
   select {
-    nodes: user client controller cloud charmhub
-    edges: type api
-    except: client -> cloud
+    nodes: tutorial_controller tutorial_client tutorial_user tutorial_cloud charmhub tutorial_model
+    edges: type api type stream type control
+    routing: orthogonal
+    hidden: tutorial_model
   }
   positions {
-    user left-of client gap: 116
-    user align-middle client
-    client left-of controller gap: 120
-    client align-middle controller
-    cloud above controller gap: 104
-    cloud align-centre controller
-    charmhub below controller gap: 104
-    charmhub align-centre controller
+    tutorial_user left-of tutorial_client gap: 48
+    tutorial_user align-middle tutorial_client
+    tutorial_client left-of tutorial_controller gap: 100
+    tutorial_client align-middle tutorial_controller
+    tutorial_cloud above tutorial_controller gap: 96
+    tutorial_cloud align-centre tutorial_controller
+    charmhub right-of tutorial_controller gap: 100
+    charmhub align-middle tutorial_controller
+    tutorial_controller above tutorial_model gap: 156
+    tutorial_controller align-centre tutorial_model
+    tutorial_controller min-width: 144
+    tutorial_integrator left-of tutorial_mongodb gap: 176
+    tutorial_integrator align-top tutorial_mongodb
+    tutorial_integrator_unit align-top tutorial_mongodb_unit
+    tutorial_integrator_unit align-centre tutorial_integrator
+    tutorial_mongodb_unit align-centre tutorial_mongodb
+    tutorial_integrator_agent above tutorial_integrator_charm gap: 36
+    tutorial_integrator_agent align-centre tutorial_integrator_charm
+    tutorial_integrator_agent align-top tutorial_mongodb_agent
+    tutorial_mongodb_agent above tutorial_mongodb_charm gap: 36
+    tutorial_mongodb_charm above tutorial_mongodb_workload gap: 56
+    tutorial_mongodb_agent align-centre tutorial_mongodb_charm
+    tutorial_mongodb_charm align-centre tutorial_mongodb_workload
+    tutorial_integrator_agent align-centre tutorial_integrator_unit
+    tutorial_mongodb_agent align-centre tutorial_mongodb_unit
   }
-  emphasize { focus [user] }
 }
 
 diagram "Tutorial deployment" from "Juju" {
   select {
-    nodes: tutorial_controller tutorial_model
-    edges: type stream type control
+    nodes: tutorial_controller tutorial_client tutorial_user tutorial_cloud charmhub tutorial_model
+    edges: type api type stream type control
     routing: orthogonal
   }
   positions {
+    tutorial_user left-of tutorial_client gap: 48
+    tutorial_user align-middle tutorial_client
+    tutorial_client left-of tutorial_controller gap: 100
+    tutorial_client align-middle tutorial_controller
+    tutorial_cloud above tutorial_controller gap: 96
+    tutorial_cloud align-centre tutorial_controller
+    charmhub right-of tutorial_controller gap: 100
+    charmhub align-middle tutorial_controller
     tutorial_controller above tutorial_model gap: 156
     tutorial_controller align-centre tutorial_model
     tutorial_controller min-width: 144
