@@ -5,10 +5,13 @@ package schema
 
 import (
 	"embed"
+	"fmt"
+	"strings"
 
 	"github.com/juju/juju/core/database/schema"
 	"github.com/juju/juju/core/semversion"
 	coreversion "github.com/juju/juju/core/version"
+	"github.com/juju/juju/domain/access/authorisation"
 	"github.com/juju/juju/domain/schema/controller/triggers"
 )
 
@@ -91,6 +94,8 @@ func ControllerDDLForVersion(version semversion.Number) *schema.Schema {
 		panic(err)
 	}
 
+	patches = append(patches, openFGAModelV1Patch)
+
 	// Changestream triggers.
 	patches = append(patches,
 		triggers.ChangeLogTriggersForCloud("uuid", tableCloud),
@@ -156,4 +161,15 @@ func ControllerDDLForVersion(version semversion.Number) *schema.Schema {
 	}
 
 	return ctrlSchema
+}
+
+func openFGAModelV1Patch() schema.Patch {
+	modelJSON, err := authorisation.ModelV1JSON()
+	if err != nil {
+		panic(err)
+	}
+	return schema.MakePatch(fmt.Sprintf(`
+INSERT INTO openfga_authorization_model (store_id, model_id, model)
+VALUES ('%s', '%s', '%s');
+`, authorisation.StoreID, authorisation.ModelV1ID, strings.ReplaceAll(modelJSON, "'", "''")))
 }

@@ -499,6 +499,41 @@ type ObjectStorePlacement struct {
 	NodeID string `db:"node_id" json:"node_id" yaml:"node_id"`
 }
 
+type OpenfgaAssertion struct {
+	StoreID    string `db:"store_id" json:"store_id" yaml:"store_id"`
+	ModelID    string `db:"model_id" json:"model_id" yaml:"model_id"`
+	Assertions []byte `db:"assertions" json:"assertions" yaml:"assertions"`
+}
+
+type OpenfgaAuthorizationModel struct {
+	StoreID string `db:"store_id" json:"store_id" yaml:"store_id"`
+	ModelID string `db:"model_id" json:"model_id" yaml:"model_id"`
+	Model   string `db:"model" json:"model" yaml:"model"`
+}
+
+type OpenfgaStore struct {
+	ID        string  `db:"id" json:"id" yaml:"id"`
+	Name      string  `db:"name" json:"name" yaml:"name"`
+	CreatedAt string  `db:"created_at" json:"created_at" yaml:"created_at"`
+	UpdatedAt string  `db:"updated_at" json:"updated_at" yaml:"updated_at"`
+	DeletedAt *string `db:"deleted_at" json:"deleted_at" yaml:"deleted_at"`
+}
+
+type OpenfgaTuple struct {
+	StoreID          string  `db:"store_id" json:"store_id" yaml:"store_id"`
+	ObjectType       string  `db:"object_type" json:"object_type" yaml:"object_type"`
+	ObjectID         string  `db:"object_id" json:"object_id" yaml:"object_id"`
+	Relation         string  `db:"relation" json:"relation" yaml:"relation"`
+	UserObjectType   string  `db:"user_object_type" json:"user_object_type" yaml:"user_object_type"`
+	UserObjectID     string  `db:"user_object_id" json:"user_object_id" yaml:"user_object_id"`
+	UserRelation     string  `db:"user_relation" json:"user_relation" yaml:"user_relation"`
+	UserType         string  `db:"user_type" json:"user_type" yaml:"user_type"`
+	ConditionName    string  `db:"condition_name" json:"condition_name" yaml:"condition_name"`
+	ConditionContext *[]byte `db:"condition_context" json:"condition_context" yaml:"condition_context"`
+	Ulid             string  `db:"ulid" json:"ulid" yaml:"ulid"`
+	InsertedAt       string  `db:"inserted_at" json:"inserted_at" yaml:"inserted_at"`
+}
+
 type PasswordHashAlgorithm struct {
 	ID   *int64 `db:"id" json:"id" yaml:"id"`
 	Name string `db:"name" json:"name" yaml:"name"`
@@ -716,6 +751,10 @@ type ControllerExport struct {
 	ObjectStoreMetadata                         []ObjectStoreMetadata                         `json:"object_store_metadata" yaml:"object_store_metadata"`
 	ObjectStoreMetadataPath                     []ObjectStoreMetadataPath                     `json:"object_store_metadata_path" yaml:"object_store_metadata_path"`
 	ObjectStorePlacement                        []ObjectStorePlacement                        `json:"object_store_placement" yaml:"object_store_placement"`
+	OpenfgaAssertion                            []OpenfgaAssertion                            `json:"openfga_assertion" yaml:"openfga_assertion"`
+	OpenfgaAuthorizationModel                   []OpenfgaAuthorizationModel                   `json:"openfga_authorization_model" yaml:"openfga_authorization_model"`
+	OpenfgaStore                                []OpenfgaStore                                `json:"openfga_store" yaml:"openfga_store"`
+	OpenfgaTuple                                []OpenfgaTuple                                `json:"openfga_tuple" yaml:"openfga_tuple"`
 	PasswordHashAlgorithm                       []PasswordHashAlgorithm                       `json:"password_hash_algorithm" yaml:"password_hash_algorithm"`
 	Permission                                  []Permission                                  `json:"permission" yaml:"permission"`
 	PermissionAccessType                        []PermissionAccessType                        `json:"permission_access_type" yaml:"permission_access_type"`

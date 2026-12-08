@@ -1,0 +1,43 @@
+# Copyright 2026 Canonical Ltd.
+# Licensed under the AGPLv3, see LICENCE file for details.
+# Based on JIMM v3.6.4's parent relations, without groups or roles.
+
+model
+  schema 1.1
+
+type user
+
+type controller
+  relations
+    define login: [user, user:*]
+    define superuser: [user, user:*]
+    define can_login: login or can_superuser
+    define can_superuser: superuser
+
+type cloud
+  relations
+    define parent_controller: [controller]
+    define add_model: [user, user:*]
+    define admin: [user, user:*]
+    define can_add_model: add_model or can_admin
+    define can_admin: admin or can_superuser from parent_controller
+
+type model
+  relations
+    define parent_controller: [controller]
+    define read: [user, user:*]
+    define write: [user, user:*]
+    define admin: [user, user:*]
+    define can_read: read or can_write
+    define can_write: write or can_admin
+    define can_admin: admin or can_superuser from parent_controller
+
+type offer
+  relations
+    define parent_model: [model]
+    define read: [user, user:*]
+    define consume: [user, user:*]
+    define admin: [user, user:*]
+    define can_read: read or can_consume
+    define can_consume: consume or can_admin
+    define can_admin: admin or can_admin from parent_model
