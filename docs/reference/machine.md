@@ -100,7 +100,7 @@ Model status shows each machine's ID, base, available addresses, hardware and co
 
 Juju reports the machine agent and the backing instance separately. A running instance does not mean the agent has started. Check the agent's status and the instance's status or provisioning message to tell whether to investigate instance creation or agent startup.
 
-**Who can do this:** A user with at least {ref}`model read access <model-access-levels>` or a {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>` or a {ref}`controller superuser <controller-superuser-access>`.
 
 (retrying-machine-provisioning)=
 ## Retrying machine provisioning
