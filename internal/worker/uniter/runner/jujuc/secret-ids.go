@@ -30,7 +30,12 @@ func (c *secretIdsCommand) SetFlags(f *gnuflag.FlagSet) {
 // Info implements cmd.Command.
 func (c *secretIdsCommand) Info() *cmd.Info {
 	doc := `
-Returns the secret ids for secrets owned by the application.
+Print the IDs of secrets owned by this unit. For the leader, include IDs of
+secrets owned by the application.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/
 `
 	examples := `
     secret-ids

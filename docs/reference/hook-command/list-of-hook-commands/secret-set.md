@@ -5,7 +5,7 @@ Updates an existing secret.
 
 ## Usage
 ```text
-secret-set [options] <ID> [key[#base64]=value...]
+secret-set [options] <ID> [key[#base64|#file]=value...]
 ```
 
 ### Options
@@ -15,7 +15,7 @@ secret-set [options] <ID> [key[#base64]=value...]
 | `--expire` |  | Specifies either a duration or time when the secret should expire. |
 | `--file` |  | Specifies a YAML file containing secret key values. |
 | `--label` |  | Specifies a label used to identify the secret in hooks. |
-| `--owner` | application | Specifies the owner of the secret, either the application or unit. |
+| `--owner` | application | Chooses the owner for secret-add (application or unit); ignored by secret-set. |
 | `--rotate` |  | Specifies the secret rotation policy. |
 
 ## Examples
@@ -42,8 +42,10 @@ secret-set [options] <ID> [key[#base64]=value...]
 
 ## Details
 
-Update a secret with a list of key values, or set new metadata.
-If a value has the `#base64` suffix, it is already in base64 format and no
-encoding will be performed, otherwise the value will be base64 encoded
-prior to being stored.
-To just update selected metadata like rotate policy, do not specify any secret value.
+Supply the full set of keys for a content update. Use the `#base64` suffix
+on a key whose value is already base64 encoded. To update metadata alone, omit
+the content. This command accepts `--owner` but does not use it.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/

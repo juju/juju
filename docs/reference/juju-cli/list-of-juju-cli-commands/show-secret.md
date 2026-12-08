@@ -33,9 +33,13 @@ juju show-secret [options] <ID>|<name>
 ## Details
 
 Displays the details of a specified secret.
+Use the secret ID or URI for an exact match. A name or charm label can match
+more than one owner's secret.
 
-For controller/model admins, the actual secret content is exposed
-with the `--reveal` option in the `json` or `yaml` formats.
+Use `--reveal` to request the latest content, or combine `--reveal`
+with `--revision N` to request the content of revision N.
+Use `--revisions` to list revision metadata without requesting content.
 
-Use `--revision` to inspect a particular revision, else latest is used.
-Use `--revisions` to see the metadata for each revision.
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/

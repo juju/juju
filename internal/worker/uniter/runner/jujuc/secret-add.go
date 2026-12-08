@@ -55,9 +55,12 @@ prior to being stored.
 
 If a key has the ` + "`#file`" + ` suffix, the value is read from the corresponding file.
 
-By default, a secret is owned by the application, meaning only the unit
-leader can manage it. Use ` + "`--owner unit`" + ` to create a secret owned by the
-specific unit which created it.
+Omit ` + "`--owner`" + ` for an application secret, or use ` + "`--owner unit`" + ` for a unit secret.
+The command prints the new secret's URI.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/
 `
 	examples := `
     secret-add token=34ae35facd4
@@ -76,7 +79,7 @@ specific unit which created it.
 `
 	return jujucmd.Info(&cmd.Info{
 		Name:     "secret-add",
-		Args:     "<key>[#base64]=<value> ...",
+		Args:     "[key[#base64|#file]=value...]",
 		Purpose:  "Adds a new secret.",
 		Doc:      doc,
 		Examples: examples,
@@ -90,7 +93,7 @@ func (c *secretUpsertCommand) SetFlags(f *gnuflag.FlagSet) {
 	f.StringVar(&c.description, "description", "", "Specifies the secret description.")
 	f.StringVar(&c.label, "label", "", "Specifies a label used to identify the secret in hooks.")
 	f.StringVar(&c.fileName, "file", "", "Specifies a YAML file containing secret key values.")
-	f.StringVar(&c.owner, "owner", "application", "Specifies the owner of the secret, either the application or unit.")
+	f.StringVar(&c.owner, "owner", "application", "Chooses the owner for secret-add (application or unit); ignored by secret-set.")
 }
 
 const rcf3339NoTZ = "2006-01-02T15:04:05"

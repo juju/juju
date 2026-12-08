@@ -13,93 +13,153 @@ See also: {ref}`secret`
 
 Charms can use relations to share secrets, such as API keys, a database’s address, credentials and so on. This document demonstrates how to interact with them as a Juju user.
 
-```{caution}
-The write operations are only available to model admin users looking to manage user-owned secrets. See more: {ref}`secret`.
-```
-
+(add-a-secret)=
 ## Add a secret
 
-To add a (user) secret, run the `add-secret` command followed by a secret name and a (space-separated list of) key-value pair(s). This will return a secret ID. For example:
+```{ibnote}
+See also: {ref}`creating-a-secret`
+```
+
+To add a user secret named `dbpassword` with one example key and value, run:
 
 ```text
 $ juju add-secret dbpassword foo=bar
 secret:copp9vfmp25c77di8nm0
 ```
 
-The command also allows you to specify the type of key, whether you want to supply its value from a file, whether you want to give it a label, etc.
+Keep the returned URI if you need to pass the secret to an application. To load secret values from a YAML or JSON file rather than putting them on the command line, pass `--file` with the file path.
 
 ```{ibnote}
 See more: {ref}`command-juju-add-secret`
 ```
 
+(view-all-the-available-secrets)=
 ## View all the available secrets
 
-To view all the (user and charm) secrets available in a model, run:
+```{ibnote}
+See also: {ref}`listing-secrets`
+```
+
+To list the user and charm secrets in the current model, run:
 
 ```text
 juju secrets
 ```
 
-You can select an output format or a model other than the current model. To filter by owner, give its tag; for example, {ref}`list secrets owned by a unit <list-secrets-owned-by-a-unit>`.
+To list the charm secrets owned by the application `mysql`, use the application tag rather than the name shown in the owner column:
+
+```text
+juju secrets --owner application-mysql
+```
+
+Use the unit-owner filter to {ref}`list secrets owned by a particular unit <list-secrets-owned-by-a-unit>`. You can also select another model or output format with the command options.
 
 ```{ibnote}
 See more: {ref}`command-juju-secrets`
 ```
 
+(view-details-about-a-secret)=
 ## View details about a secret
 
-To drill down into a (user or charm) secret, run the `show-secret` command followed by the secret name or ID. For example:
-
-```text
-juju show-secret 9m4e2mr0ui3e8a215n4g
+```{ibnote}
+See also: {ref}`inspecting-a-secret`
 ```
 
-To inspect the {ref}`recorded backend of each revision <secret-revision-backend>`, add `--revisions`. You do not need `--reveal`; the two options cannot be combined.
+To look up a secret's metadata and grants, pass its URI:
+
+```text
+juju show-secret secret:copp9vfmp25c77di8nm0
+```
+
+To inspect the {ref}`recorded backend of each revision <secret-revision-backend>`, add `--revisions`. Add `--reveal` instead if you need the actual values. The two options cannot be combined. Revealed values appear in the output; do not capture or share that output if it contains credentials.
 
 ```{ibnote}
 See more: {ref}`command-juju-show-secret`
 ```
 
+(grant-access-to-a-secret)=
 ## Grant access to a secret
 
-Given a charm that has a configuration option that allows it to be configured with a user secret, to grant the application deployed from it access to the secret, run the `grant-secret` command followed by the secret name or ID and by the name of the application. For example:
+```{ibnote}
+See also: {ref}`granting-access-to-a-secret`
+```
+
+To give `mysql` read access to a user secret named `dbpassword` in the same model, run:
 
 ```text
 juju grant-secret dbpassword mysql
-```
-
-Note that this only gives the application *permission* to use the secret, so you must follow up by giving the application the secret itself, by setting its relevant secret-relation configuration  option to the secret URI:
-
-```text
-juju config <application> <option>=<secret URI>
 ```
 
 ```{ibnote}
 See more: {ref}`command-juju-grant-secret`
 ```
 
-## Update a secret
-> *This feature is opt-in because Juju automatically removing secret content might result in data loss.*
-
-To update a (user) secret, run the `update-secret` command followed by the secret ID and the updated (space-separated list of) key-value pair(s). For example:
+If the charm accepts a secret through configuration, set that option to the exact URI returned when you created the secret:
 
 ```text
-juju update-secret secret:9m4e2mr0ui3e8a215n4g token=34ae35facd4
+juju config <application> <secret-option>=<secret-uri>
 ```
+
+```{ibnote}
+See more: {ref}`command-juju-config`
+```
+
+(update-a-secret)=
+## Update a secret
+
+```{ibnote}
+See also: {ref}`updating-a-secret`, {ref}`obsolete-secret-revisions`
+```
+
+To replace a user secret's content, supply every key you want the new revision to contain. For example, replace the contents of a secret used to hold one token:
+
+```text
+juju update-secret secret:copp9vfmp25c77di8nm0 token=example-token
+```
+
+Leave automatic pruning off if you need to keep obsolete revisions. To enable it for this secret, run `juju update-secret` with the secret URI and `--auto-prune`.
 
 ```{ibnote}
 See more: {ref}`command-juju-update-secret`
 ```
 
-## Remove a secret
+(revoke-access-to-a-secret)=
+## Revoke access to a secret
 
-To remove all the revisions of a (user) secret, run the `remove-secret` command followed by the secret ID. For example:
-
-```text
-juju remove-secret  secret:9m4e2mr0ui3e8a215n4g
+```{ibnote}
+See also: {ref}`revoking-access-to-a-secret`
 ```
 
-The command also allows you to specify a model or to provide a specific revision to remove instead of the default all.
+To withdraw `mysql`'s grant on the user secret `dbpassword`, run:
+
+```text
+juju revoke-secret dbpassword mysql
+```
+
+```{ibnote}
+See more: {ref}`command-juju-revoke-secret`
+```
+
+(remove-a-secret)=
+## Remove a secret
+
+```{ibnote}
+See also: {ref}`removing-a-secret`
+```
+
+Before removing secret content, confirm with the application or charm operator that none of its units still need it. Revision metadata from `juju show-secret --revisions` does not show what each unit reads.
+
+To keep other revisions, specify a positive revision number. Omitting `--revision` or giving zero or a negative number requests removal of the entire secret. For example, to remove revision 1:
+
+```text
+juju remove-secret secret:copp9vfmp25c77di8nm0 --revision 1
+```
+
+To remove the entire user secret, omit the revision option:
+
+```text
+juju remove-secret secret:copp9vfmp25c77di8nm0
+```
 
 ```{ibnote}
 See more: {ref}`command-juju-remove-secret`

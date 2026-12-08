@@ -54,8 +54,14 @@ prior to being stored.
 
 If a key has the ` + "`#file` " + `suffix, the value is read from the corresponding file.
 
-A secret is owned by the model, meaning only the model admin
-can manage it, ie grant/revoke access, update, remove etc.
+Each content key starts with a lowercase letter and contains at least three
+lowercase letters or digits, with optional single dashes between them.
+Each inline or file input may contain up to 1,000,000 bytes of base64-encoded
+values.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/
 `
 	addSecretExamples = `
     juju add-secret my-apitoken token=34ae35facd4

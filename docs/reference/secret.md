@@ -1,152 +1,237 @@
 ---
 myst:
   html_meta:
-    description: "Juju secret reference: manage sensitive data like credentials, API keys, and certificates. Learn charm secrets, user secrets, and secret backends."
+    description: "Juju secret reference: ownership, access grants, revision tracking, rotation, expiry, and removal for user and charm secrets."
 ---
 
 (secret)=
 # Secret
 
 ```{ibnote}
-See also: {ref}`manage-secrets`
+See also: {ref}`Juju CLI | Manage secrets <manage-secrets>`, [Terraform Provider for Juju | Manage secrets](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-secrets/), [Ops | Manage secrets](https://canonical.com/juju/docs/ops/latest/howto/manage-secrets/)
 ```
 
-In Juju, a **secret** is a sensitive bit of information (e.g., account credential, password, certificate, SSH key, API key, encryption key, etc.) that a {ref}`charm <charm>` needs to know.
+```{ggarch}
+:file: ../juju.ggarch
+:view: secret-overview
+:caption: A secret's owner can let an application read its values without giving up ownership. In this example, the model owns the user secret and the reporting application has a read grant.
+:alt: The model owns a user secret, and the secret is granted to the reporting application for reading.
+```
 
-## Secret taxonomy
+In Juju, a secret is a set of named values, such as a username and password, that Juju stores together. The secret's {ref}`URI <secret-uri>` identifies it; a {ref}`grant <granting-access-to-a-secret>` lets a recipient read its values.
 
-(charm-secret)=
-### Charm secret
+A {ref}`model <model>` owns a {ref}`user secret <user-secret>` that an operator creates. A {ref}`charm <charm>` creates an {ref}`application secret <application-secret>` when its {ref}`application <application>` needs a secret that stays with it as leaders change, or a {ref}`unit secret <unit-secret>` when a particular {ref}`unit <unit>` needs its own secret.
 
-A **charm secret** is a secret created by a charm. Its owner can grant another charm access over a relation and share the secret ID through {ref}`relation settings <relation-settings>`.
-
-(unit-secret)=
-#### Unit secret
-
-A **unit secret** is a {ref}`charm secret <charm-secret>` created by a unit and owned by the unit.
-
-(application-secret)=
-#### Application secret
-
-An application secret is a {ref}`charm secret <charm-secret>` created on behalf of the application by its leader. The application remains the owner when leadership moves to another unit.
+(secret-taxonomy)=
+## Secret ownership
 
 (user-secret)=
 ### User secret
 
-A **user secret** is a secret created by a {ref}`user <user>` with a {ref}`model admin access level <model-admin-access>` and (because this does not have a fixed identity) owned by the model. A user secret is shared with a charm (the secret 'observer') via a configuration option. The charm must support the configuration option.
+A user secret belongs to the model where the operator creates it. Another operator with the required model access can manage the same secret. A user secret's application grants apply within that model.
 
-## Secret identification
+(charm-secret)=
+### Charm secret
 
-Secrets are identified by an automatically assigned URI (see more: {ref}`secret-uri`).
+A charm secret belongs to an application or unit. That owner can keep it for its own use or grant access through a {ref}`relation <relation>`.
 
-The secret URI can always be used in any content to identify a secret. Additionally, users give secrets they create names (see more: {ref}`secret-name`), and charms may choose to assign labels to secrets (see more: {ref}`secret-label`).
+(application-secret)=
+#### Application secret
 
-In short, the same secret may end up being associated with multiple identifiers. For example:
+An application secret remains with the application when leadership changes. The current leader manages it; the application's other units can read it.
 
-- (name vs. URI vs. label:) I as a user might create a secret with a name that makes sense to me, for example, `my-api-key`. Juju assigns it a URI, for example, `9m4e2mr0ui3e8a215n4g`. When I then configure a charm to use it, the charm might give it a label, for example, `vault-api-token`.
-- (label vs. URI vs. label:) A leader unit creates an application secret and assigns to it a label in its capacity as the secret owner, for example, `db-password`. Juju assigns it a URI, e.g., `6k7n4ps1vj2d9b318x5w`. Any unit granted permission to the secret (peer units get implicit permission) might assign another label in their capacity as secret consumers, for example, `shared-db-creds`.
+(unit-secret)=
+#### Unit secret
+
+A unit secret belongs to one unit, which can manage it without being the leader. Other units need a grant. Juju {ref}`removes the unit's secrets <removing-unit-owned-secrets>` when it deletes the owning unit. Removing the owning application removes its application secrets.
+
+(secret-identification)=
+## Secret identifiers
 
 (secret-uri)=
 ### Secret URI
 
-In both {ref}`user secrets <user-secret>` and {ref}`charm secrets <charm-secret>`, a secret URI is automatically assigned by Juju when the secret is added, either by a user through a Juju client or by a charm via `secret-add`. The URI is returned to the caller so they can then use it in subsequent actions (for example, a charm might grant permission to that secret using the URI and then put the URI in relation settings).
+Juju assigns a secret URI when it creates a secret. The URI identifies the secret across revisions and name changes. Use the complete URI to refer to a secret across models: its source model tells Juju where to fetch the content.
 
 (secret-name)=
 ### Secret name
 
-In {ref}`user secrets <user-secret>`, a secret name is the string identifier assigned to a secret by the user when adding the secret to Juju, for their own reference.
-
-Secret names must start with a lowercase letter, followed by a sequence of letters, numbers, and dashes, and must not end with a dash; in short, they must comply with the following regex: `^([a-z](?:-?[a-z0-9]){2,})$`.
+A user secret can have a name chosen by the operator. Juju rejects a nonempty name already used by another user secret in that model. A name is separate from the keys in the secret's content.
 
 (secret-label)=
 ### Secret label
 
-In {ref}`user secrets <user-secret>` or {ref}` charm secrets <charm-secret>`, a secret label is a string identifier that may be assigned to a secret by the secret owning and, respectively, the secret consuming charm for their own internal reference.
+A charm can label a secret it owns. A label on a unit secret must differ from the labels on that unit's other secrets and its application's secrets. A label on an application secret must also differ from the labels on secrets owned by any of its units. Different units can reuse a label if it does not conflict with an application label.
 
-Unlike secret names, labels have no format constraints and can be any string. This flexibility allows charms to use their own naming conventions for internal reference.
+When a unit reads a secret granted to it by another owner, it can supply the URI and its own label, then use that label for later reads. To look up an application secret by label, units of the owning application use the owner's label, not a separate consumer label. An owner that supplies a new label when reading an existing owned secret by URI can rename it immediately, without waiting for hook commit.
 
-## Secret size
+(where-a-secret-s-value-is-stored)=
+(secret-size)=
+## Secret content and storage
 
-The maximum size for a base64-encoded secret value is `1MB` (1,000,000 bytes) per key. This limit ensures compatibility across all secret backends, including Vault and Kubernetes.
+A secret revision holds the complete set of values at one point in time. Juju stores a revision's values through the model's {ref}`secret backend <secret-backend>`. The store holding the revision determines whether its values are {ref}`encrypted at rest <secret-backend-encryption-at-rest>`.
 
-## Where a secret's value is stored
+(secret-lifecycle)=
+(user-secret-lifecycle)=
+(charm-secret-lifecycle)=
+(creating-a-secret)=
+## Creating a secret
 
-The {ref}`secret backend <secret-backend>` stores a revision's value. The controller registration identifies the store; its {ref}`provider settings <secret-backend-configuration-options>` describe how Juju connects to it.
-To find out whether the value is encrypted where it is stored, see {ref}`secret-backend-encryption-at-rest`.
+```{ibnote}
+See also: {ref}`Juju CLI | Add a secret <add-a-secret>`, [Terraform Provider for Juju | Add a secret](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-secrets/#add-a-secret), [Ops | Add a secret](https://canonical.com/juju/docs/ops/latest/howto/manage-secrets/#add-and-grant-access-to-a-secret)
+```
+
+Creating a secret requires content. Juju returns its URI and uses revision 1 for the initial content. An application or unit can also give its secret a {ref}`label <secret-label>`.
+
+A charm can read back a secret it creates in a hook before Juju commits the new secret. For the charm's staged create, update and grant operations, the controller records metadata and grants at hook commit. An external store can receive content writes or deletions before that commit, so failure to commit does not establish that the store is unchanged.
+
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` can create a user secret. A unit can create its own secret; the leader can create a secret for its application.
+
+(listing-secrets)=
+(listing-secrets-by-owner)=
+## Listing secrets
+
+```{ibnote}
+See also: {ref}`Juju CLI | View all the available secrets <view-all-the-available-secrets>`, {ref}`Juju CLI | List secrets owned by a unit <list-secrets-owned-by-a-unit>`
+```
+
+Listing secrets returns metadata for user and charm secrets in a model. Filtering by owner returns charm secrets belonging to the specified application or unit. A unit-owner query excludes application-owned secrets and secrets merely granted to the unit.
+
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>` to the model. A unit can list the secrets it owns, and the leader can also list the application's secrets. A grant to read another secret does not add it to the unit's own inventory.
+
+(inspecting-a-secret)=
+## Inspecting a secret
+
+```{ibnote}
+See also: {ref}`Juju CLI | View details about a secret <view-details-about-a-secret>`
+```
+
+Inspecting a secret can return its ownership, grants and revision metadata without revealing its contents. An operator can select a secret by URI or look up a name or label. Labels can match more than one owner's secret; use the URI to identify exactly one.
+
+An operator who requests the contents gets the latest revision by default and can request a particular revision instead. Use the URI when checking whether a specific revision exists: an exact lookup rejects a missing revision, while a label lookup can still match the secret.
+
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>` can inspect metadata. A {ref}`model admin <model-admin-access>` or {ref}`controller superuser <controller-superuser-access>` can also request content. A unit can inspect the metadata of secrets it owns; the leader can also inspect application-owned secrets.
 
 (secret-revision-backend)=
-### Revision backend
+(revision-backend)=
+### Secret revision backend
 
 ```{ibnote}
 See also: {ref}`Juju CLI | Check which backend holds a revision <check-secret-backend-movement>`
 ```
 
-The `backend` field of a revision identifies its recorded location, not the model's current selection. `internal` means Juju holds the value; `<model>-local` identifies the model's built-in Kubernetes store. A named external backend appears under its registration name. If Juju can no longer resolve the registration, the field is `<unknown>`. A model reader can inspect revision locations without revealing any values. This metadata does not test whether a remote copy still exists.
+The revision's `backend` field identifies its recorded location. `internal` means Juju holds the value; `<model>-local` identifies the model's built-in Kubernetes store. A named external backend appears under its registration name, or as `<unknown>` if Juju cannot resolve the registration. This metadata describes the revision, not the model's {ref}`active backend <secret-backend-active>` or whether a stored value is still readable.
 
+(permissions-around-secrets)=
 (relation-granted-secret-access)=
-## Permissions around secrets
-
-An entity -- unit/app or user -- that has created / owns the secret can **manage** it (call `secret-set, secret-grant, secret-revoke, secret-info-get`, etc.).
-
-An entity that does not own the secret can only **view** it (call `secret-get`), and only if it has been granted access to it -- except for peer units or a model admin user, who get view access automatically.
-
-When a {ref}`cross-model relation is suspended <suspending-and-resuming-a-relation>`, a consumer relying on a grant over that relation loses access to the secret. Resuming the connection restores access if the grant remains. An explicit revocation takes that access away; {ref}`deleting the relation <data-removed-with-a-relation>` removes its grants, not the secret.
-
-## Secret lifecycle
-
-### Charm-secret lifecycle
-
-Charms can use relations to share secrets, such as API keys, a database's address, credentials and so on. Like a relation has a "provider" and a "requirer", so a secret has an "owner" and an "observer" -- though these need not coincide with the applications' roles in the relation.
-
-When a charm adds a secret, Juju returns a **secret ID**. The charm can share the ID through relation settings, but the ID does not grant access. To let a remote unit read the secret, grant access to that unit or its application.
-
-Once the remote unit (the secret **observer**) gets its contents for the first time, it starts to track that secret in Juju -- more specifically, its *latest revision*, as we will see later. When the owner adds the secret, and when the observer gets it, they both have a chance to assign to the secret a **label**, a locally-unique string that will be associated with that secret and can be used by the charm to refer to the secret "by name".
-
-The owner can choose at any time to publish a new **revision** of the secret, that is, change its payload (for example, replace an old key with a new one). When that happens, the observer will be notified by means of a `secret-changed` event. The observer can then **refresh** the secret, which means inform Juju that it wishes to start tracking the latest revision. From that moment on, every time the unit gets the secret, it will receive the newly-tracked revision's contents.
-
-However, a unit does not have to immediately update whenever a new revision becomes available. It can **peek** the secret's contents, which means to inspect the latest revision of the secret without updating to it, or choose to do nothing.
-
-```{important}
-
-When a unit gets a secret for the first time it will automatically be set to track the latest revision. A unit cannot choose to track an outdated revision, but it can in principle refuse to update to a newer one.
-
-```
-
-When a charm secret is added, the owner can configure it to have a **rotation** policy (hourly, daily, monthly, and so on). In that case, the owner will be periodically notified, by means of a `secret-rotate` event, that it is time to rotate the secret -- that is, create a new revision for it.
-
-Alternatively, a charm secret can be configured to have an **expiration** date, that is, a specific point in time at which the charm will be notified by Juju that it is time to retire the secret by means of a `secret-expired` event.
-
-Juju maintains a list of which observers are tracking each revision of each secret. The idea is that if an observer receives a `secret-changed` event, it will update the secret and start tracking the latest revision. Once Juju notices that there are no observers left for a given revision, it will notify the secret owner that that secret revision can be safely **removed** -- which corresponds to the `secret-remove` event.
-
-```{important}
-
-Charms that create secrets should _always_ handle the `secret-remove` event. That is because secret revisions, even if obsolete, remain until removed by the charm; if a charm does not remove them, they accumulate indefinitely.
-
-```
-
-### User-secret lifecycle
-
-A user secret's lifecycle consists of:
-
-1. **Create**: A model admin creates the secret.
-2. **Grant**: The admin grants access to an application — this does **not** fire a hook on the observing charm.
-3. **Configure**: The admin sets the application's configuration option to the secret URI — this triggers a `config-changed` hook on the observing charm.
-4. **Update**: The admin updates the secret content — this triggers `secret-changed` on all observing units.
-
-The **only hook** a user-secret observer receives is `secret-changed`. There is no `secret-rotate`, `secret-expired`, or `secret-remove` lifecycle for user secrets.
-
-> See also: {ref}`hook-secret-changed`, {ref}`manage-secrets`, {ref}`Juju CLI | add-secret <command-juju-add-secret>`, {ref}`Juju CLI | grant-secret <command-juju-grant-secret>`, {ref}`Juju CLI | config <command-juju-config>`, {ref}`Juju CLI | update-secret <command-juju-update-secret>`
-
-(listing-secrets-by-owner)=
-## Listing secrets by owner
+(granting-access-to-a-secret)=
+## Granting access to a secret
 
 ```{ibnote}
-See also: {ref}`Juju CLI | List secrets owned by a unit <list-secrets-owned-by-a-unit>`
+See also: {ref}`Juju CLI | Grant access to a secret <grant-access-to-a-secret>`, [Terraform Provider for Juju | Manage access to a secret](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-secrets/#manage-access-to-a-secret), [Ops | Grant access to a secret](https://canonical.com/juju/docs/ops/latest/howto/manage-secrets/#add-and-grant-access-to-a-secret)
 ```
 
-A unit-owner query selects secrets owned by that particular unit. It excludes application-owned secrets and secrets merely granted to the unit. Listing ownership does not require reading the contents.
+A grant lets an application or unit read a secret without taking ownership of it. The recipient still needs a reference. A charm with a secret-valued configuration option receives a URI, not the value. Setting the option does not grant access or establish that the secret is readable. For a charm secret shared through a relation, the owner can pass the URI in the {ref}`relation settings <relation-settings>`.
 
-**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>` to list metadata.
+The grant's scope depends on the kind of secret:
+
+- A user secret grant covers an application in the same model, including its units.
+- A charm secret grant is scoped to a relation. Within one model the owner can grant access to the related application or to a unit in it. Across models, the grant goes from the offering side to the consuming application. An application grant already covers its units; revoke the narrower unit grants on that relation before broadening them to an application grant.
+
+A cross-model read requires an active connection on the relation that grants access. {ref}`Suspension <suspending-and-resuming-a-relation>` prevents reads through that connection; resuming it lets the consumer read again if the grant remains. {ref}`Deleting the relation <data-removed-with-a-relation>` removes its grants, not the secret. When an external backend holds the revision, the consuming unit also needs to reach the store.
+
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` can grant access to a user secret. For a charm secret, the owning unit or the owning application's leader can grant access.
+
+(updating-a-secret)=
+## Updating a secret
+
+```{ibnote}
+See also: {ref}`Juju CLI | Update a secret <update-a-secret>`, [Terraform Provider for Juju | Update a secret](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-secrets/#update-a-secret), [Ops | Create a new secret revision](https://canonical.com/juju/docs/ops/latest/howto/manage-secrets/#create-a-new-secret-revision)
+```
+
+Updating a secret with changed content creates a revision of the same secret. The new revision contains the full set of values supplied in the update; keys left out of the update are absent from that revision. Updating metadata alone or supplying unchanged content does not add a revision.
+
+An updating charm can read pending changed content by peeking or refreshing in the same hook. The controller records the revision when the hook's changes commit.
+
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` can update a user secret. For a charm secret, the owning unit or the owning application's leader can update it.
+
+(revoking-access-to-a-secret)=
+## Revoking access to a secret
+
+```{ibnote}
+See also: {ref}`Juju CLI | Revoke access to a secret <revoke-access-to-a-secret>`, [Ops | Revoke a secret](https://canonical.com/juju/docs/ops/latest/howto/manage-secrets/#revoke-a-secret)
+```
+
+Revoking access withdraws the grant to the selected application or unit. For a charm secret, a relation can identify the application, but does not restrict revocation to that relation. Revoking a grant to one unit does not withdraw a grant to its application. Revocation does not erase the secret or reset a unit's tracked revision. If access is restored and the revision still exists, the unit can read that revision again.
+
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` can revoke a user secret grant. For a charm secret, the owning unit or the owning application's leader can revoke a grant.
+
+(reading-a-secret-revision)=
+## Reading a secret revision
+
+```{ibnote}
+See also: [Ops | Start tracking a different secret revision](https://canonical.com/juju/docs/ops/latest/howto/manage-secrets/#start-tracking-a-different-secret-revision), [Ops | Peek at a new secret revision](https://canonical.com/juju/docs/ops/latest/howto/manage-secrets/#peek-at-a-new-secret-revision)
+```
+
+```{ggarch}
+:file: ../juju.ggarch
+:view: secret-revisions
+:caption: Units can track different revisions of the same secret. Revision 2 is the latest; reporting/0 still reads revision 1 while reporting/1 has refreshed to revision 2.
+:alt: Two units read the same secret. The unit reporting/0 tracks revision 1, and reporting/1 tracks the latest revision, revision 2.
+```
+
+The first time a unit reads committed content, it starts tracking the latest revision, even if it peeks on that read. Reading a newly created secret in the same hook before it commits returns its staged value without starting to track it. Later ordinary reads use the unit's tracked revision. A unit can peek at the latest without changing an existing tracked revision, or refresh to make the latest revision the one it reads thereafter. On the first access after its consuming model migrates, Juju can refresh a cross-model secret even when the unit peeks.
+
+**Who can do this:** A unit that owns the secret, belongs to its owning application, or has read access directly or through an application grant.
+
+(secret-change-notifications)=
+## Secret change notifications
+
+Juju can notify a unit that has read a secret when the unit agent learns of a newer revision. The {ref}`secret-changed hook <hook-secret-changed>` does not refresh the revision that the unit tracks. A charm can still read its tracked revision or choose to refresh. Across models, do not rely on a separate notification for each published revision or on every unit receiving a notification after a reconnect.
+
+(secret-rotation)=
+## Secret rotation
+
+```{ibnote}
+See also: [Ops | Change the rotation policy or expiration date of a secret](https://canonical.com/juju/docs/ops/latest/howto/manage-secrets/#change-the-rotation-policy-or-the-expiration-date-of-a-secret)
+```
+
+A charm secret can have a rotation policy: `never` (the default), `hourly`, `daily`, `weekly`, `monthly`, `quarterly` or `yearly`. Juju delivers a {ref}`secret-rotate hook <hook-secret-rotate>` to ask the owner to supply new content. If the owner completes the hook without publishing a new revision, Juju can schedule another attempt.
+
+**Who can do this:** The owning unit or application's leader can configure rotation and supply the replacement values. Juju schedules the hook.
+
+(secret-expiry)=
+## Secret expiry
+
+```{ibnote}
+See also: [Ops | Change the rotation policy or expiration date of a secret](https://canonical.com/juju/docs/ops/latest/howto/manage-secrets/#change-the-rotation-policy-or-the-expiration-date-of-a-secret)
+```
+
+Expiry is set on a charm secret revision. The {ref}`secret-expired hook <hook-secret-expired>` tells its owner to retire the revision. Reaching the expiry time does not delete the revision or stop reads of it. Juju can deliver the hook again while the revision remains.
+
+Check whether consumers still need the expired revision before {ref}`removing it <removing-a-secret>`. If they need replacement values, {ref}`publish a new revision <updating-a-secret>` and let them {ref}`refresh <reading-a-secret-revision>` first.
+
+**Who can do this:** The owning unit or application's leader can set expiry and retire the revision. Juju schedules the hook.
+
+(obsolete-secret-revisions)=
+## Obsolete secret revisions
+
+An older revision is eligible for cleanup once no local or remote unit tracks it. A user secret keeps obsolete revisions by default. Enabling automatic pruning lets Juju delete obsolete revisions, including ones retained before pruning was enabled.
+
+For a charm secret, Juju notifies the owner through the {ref}`secret-remove hook <hook-secret-remove>` that a revision is obsolete. The owner can remove it in response; the notification does not delete it.
+
+(removing-a-secret)=
+## Removing a secret
+
+```{ibnote}
+See also: {ref}`Juju CLI | Remove a secret <remove-a-secret>`, [Terraform Provider for Juju | Remove a secret](https://canonical.com/juju/docs/terraform-provider-juju/latest/howto/manage-secrets/#remove-a-secret), [Ops | Remove a secret](https://canonical.com/juju/docs/ops/latest/howto/manage-secrets/#remove-a-secret), [Ops | Remove a single secret revision](https://canonical.com/juju/docs/ops/latest/howto/manage-secrets/#remove-a-single-secret-revision)
+```
+
+Removing a secret schedules deletion of all its revisions, or of the specified revision. Removing its last revision removes the secret itself. The removal request does not confirm that the values have been deleted from an external store.
+
+Juju can delete a revision that a unit still tracks. The unit's ordinary read then fails. If the secret still has another revision and the unit still has access, refreshing selects the latest remaining revision.
+
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` can remove a user secret or revision. For a charm secret, the owning unit or the owning application's leader can remove it.
 
 (removing-unit-owned-secrets)=
 ## Removing unit-owned secrets
