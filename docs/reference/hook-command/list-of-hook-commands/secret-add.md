@@ -5,7 +5,7 @@ Adds a new secret.
 
 ## Usage
 ```text
-secret-add [options] <key>[#base64]=<value> ...
+secret-add [options] [key[#base64|#file]=value...]
 ```
 
 ### Options
@@ -15,7 +15,7 @@ secret-add [options] <key>[#base64]=<value> ...
 | `--expire` |  | Specifies either a duration or time when the secret should expire. |
 | `--file` |  | Specifies a YAML file containing secret key values. |
 | `--label` |  | Specifies a label used to identify the secret in hooks. |
-| `--owner` | application | Specifies the owner of the secret, either the application or unit. |
+| `--owner` | application | Chooses the owner for secret-add (application or unit); ignored by secret-set. |
 | `--rotate` |  | Specifies the secret rotation policy. |
 
 ## Examples
@@ -45,6 +45,9 @@ prior to being stored.
 
 If a key has the `#file` suffix, the value is read from the corresponding file.
 
-By default, a secret is owned by the application, meaning only the unit
-leader can manage it. Use `--owner unit` to create a secret owned by the
-specific unit which created it.
+Omit `--owner` for an application secret, or use `--owner unit` for a unit secret.
+The command prints the new secret's URI.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/

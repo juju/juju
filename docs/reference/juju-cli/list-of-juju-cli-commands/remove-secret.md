@@ -23,4 +23,10 @@ juju remove-secret [options] <ID>|<name>
 
 ## Details
 
-Remove all the revisions of a secret with the specified URI or remove the provided revision only.
+To remove one revision, pass a positive revision number with `--revision`.
+Omitting the option or giving a nonpositive revision requests removal of the
+entire secret.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/

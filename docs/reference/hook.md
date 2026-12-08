@@ -200,142 +200,41 @@ A joined event identifies a newly seen counterpart unit. For a peer that is anot
 (secret-hooks)=
 ### Secret hooks
 
-Secret hooks are used to:
-* inform the owner of a secret that a revision should be removed because it has expired.
-* inform the owner of a secret that it should be rotated because it has become stale.
-* inform the owner of a secret that unused revisions can safely be removed.
-* inform the consumer of a secret that a new revision is available.
-
-Secret hooks operate in an environment with additional environment variables available:
-
-* `JUJU_SECRET_ID` holds the ID of the secret.
-* `JUJU_SECRET_LABEL` holds the label of the secret.
-* `JUJU_SECRET_REVISION` holds the revision of the secret.
-
-The `secret-expired` hook is triggered when the secret's expiry time has been reached and the expired secret revision should be removed.
-
-The `secret-rotate` hook is triggered when a secret has become stale at the end of its rotation interval and a new revision should be created.
-
-The `secret-remove` hook is triggered when there are revisions of a secret that are no longer being tracked by any consumers and can be safely removed.
-
-The `secret-changed` hook is triggered when there is a new revision available for a previously consumed secret.
+Secret hooks notify a charm about a {ref}`secret <secret>` it owns or reads. Juju supplies the {ref}`generic environment variables <generic-environment-variables>` and the variables listed for each event below.
 
 (hook-secret-changed)=
 #### `secret-changed`
 
-*What triggers it?*
+The unit receives this hook when its agent learns about a {ref}`new revision of a secret it has read <secret-change-notifications>`. The hook also applies to a user secret. Use the {ref}`secret-get tool <hook-command-secret-get>` to peek at the new values or refresh the tracked revision.
 
-When a charm reads the content of a secret to which it has been granted access, it becomes a consumer of that secret.
-Having become a secret consumer, a charm receives the `secret-changed` event when the secret owner publishes a new secret revision.
-This event gives the consuming charm the chance to read the updated content of the latest secret revision.
-
-*Which environment variables is it executed with?*
-
-All the {ref}`generic environment variables <generic-environment-variables>` and:
-
-* `JUJU_SECRET_ID` holds the ID of the secret that has a new revision.
-* `JUJU_SECRET_LABEL` holds the label given to the secret by the consumer.
-
-The secret label can be set whenever a secret's content is read by passing `--label <label>` to the `secret-get` command.
-Thereafter, any subsequent `secret-changed` hooks will be run with this label.
-
-*Who gets it*?
-
-All units observing the affected secret.
-
-For a {ref}`user secret <user-secret>`, `secret-changed` is the **only** secret hook an observer ever receives. It fires when the user updates the secret content with `juju update-secret`. The `juju grant-secret` command does **not** fire a hook; the secret only becomes observable after the user also configures the application with the secret URI (which triggers `config-changed`). User secrets have no rotate, expire, or remove lifecycle.
-
-```{note}
-Upon receiving that event (or at any time after that) a consumer can choose to:
-
- - Start tracking the latest revision by passing `--refresh` to the `secret-get` command.
- - Inspect the latest revision value, without tracking it just yet by passing `--peek` to the `secret-get` command.
-
- Without `--refresh` or `--peek`, the `secret-get` command continues to return the previously tracked revision, which may not be the latest.
-
-Once all consumers have stopped tracking a specific outdated revision, the owner will receive a `secret-remove` hook to be notified of that fact, and can then remove that revision.
-```
+- `JUJU_SECRET_ID`: The secret's identifier.
+- `JUJU_SECRET_LABEL`: The consumer label, if set. For a unit observing its own application's secret, Juju can supply the owner label instead.
 
 (hook-secret-expired)=
 #### `secret-expired`
 
-```{important}
-Currently supported only for {ref}`charm secrets <charm-secret>`.
-```
+The owning unit or the owning application's leader receives this hook when Juju reports {ref}`revision expiry <secret-expiry>`. Expiry does not mean the revision is {ref}`obsolete <obsolete-secret-revisions>`. To replace content that's still needed, use the {ref}`secret-set tool <hook-command-secret-set>`. To delete just the expired revision when it is safe, pass the positive number from `JUJU_SECRET_REVISION` to the {ref}`secret-remove tool's revision option <hook-command-secret-remove>`.
 
-*What triggers it?*
-
-Secret expiration enables the charm to define a moment in time when the given secret is obsoleted and should effectively stop working.
-At that moment, Juju will inform the charm via the secret-expired hook that the given secret is expiring, at which point the charm has a chance to remove that particular secret revision from the model with the `secret-remove` command.
-
-Until the charm indeed removes the expired secret revision, Juju will continue to regularly call the `secret-expired` hook to notify that the secret revision is supposed to be dropped.
-
-*Which environment variables is it executed with?*
-
-All the {ref}`generic environment variables <generic-environment-variables>` and:
-
-* `JUJU_SECRET_ID` holds the ID of the secret that is expiring.
-* `JUJU_SECRET_REVISION` holds the revision that is expiring.
-* `JUJU_SECRET_LABEL` holds the label given to the secret by the owner.
-
-*Who gets it*?
-
-The secret owner. For application owned secrets, the owner is the unit leader.
+- `JUJU_SECRET_ID`: The secret's identifier.
+- `JUJU_SECRET_LABEL`: The owner label, if set.
+- `JUJU_SECRET_REVISION`: The revision that expired.
 
 (hook-secret-remove)=
 #### `secret-remove`
-```{important}
-Currently supported only for charm secrets.
-```
 
-*Who gets it*?
+The owning unit or the owning application's leader receives this hook when Juju reports an {ref}`obsolete revision <obsolete-secret-revisions>` of a charm secret. Pass the positive number from `JUJU_SECRET_REVISION` to the {ref}`secret-remove tool's revision option <hook-command-secret-remove>`. Omitting the revision option or giving a nonpositive revision requests removal of the entire secret.
 
-The secret owner. For application owned secrets, the owner is the unit leader.
-
-*What triggers it?*
-
-A secret revision no longer having any consumers and thus being safe to remove.
-
-This situation can occur when:
-
-- All consumers tracking a now-outdated revision have updated to tracking a newer one, so the old revision can be removed.
-- No consumer is tracking an intermediate revision, and a newer one has already been created. So there is a orphaned revision which no consumer will ever be able to peek or update to, because there is already a newer one the consumer would get instead.
-
-In short, the purpose of this event is to notify the owner of a secret that a specific revision of it is safe to remove: no charm is presently observing it or ever will be able to in the future.
-
-*Which environment variables is it executed with?*
-
-All the {ref}`generic environment variables <generic-environment-variables>` and:
-
-* `JUJU_SECRET_ID` holds the ID of the secret that is expiring.
-* `JUJU_SECRET_REVISION` holds the revision that can be removed.
-* `JUJU_SECRET_LABEL` holds the label given to the secret by the owner.
+- `JUJU_SECRET_ID`: The secret's identifier.
+- `JUJU_SECRET_LABEL`: The owner label, if set.
+- `JUJU_SECRET_REVISION`: The revision that can be removed.
 
 (hook-secret-rotate)=
 #### `secret-rotate`
-```{important}
-Currently supported only for charm secrets.
-```
 
-*What triggers it?*
+The owning unit or the owning application's leader receives this hook when a charm secret is {ref}`due for rotation <secret-rotation>`. Use the {ref}`secret-set tool <hook-command-secret-set>` to supply new content.
 
-Secret rotation enables the charm to define a moment in time when the given secret becomes stale and should be updated to generate a new revision.
-At that moment, Juju will inform the charm via the `secret-rotate` hook that the given secret is stale, at which point the charm has a chance to add a new secret revision to the model with the `secret-set` command.
-Until the charm updates the secret to create a new revision, Juju will continue to regularly call the `secret-rotate` hook to notify that the secret is supposed to be updated.
-
-The secret rotation interval is specified using a named rotation policy, one of: `never`, `hourly`, `daily`, `weekly`, `monthly`,
-`quarterly`, `yearly`.
-
-*Which environment variables is it executed with?*
-
-All the {ref}`generic environment variables <generic-environment-variables>` and:
-
-* `JUJU_SECRET_ID` holds the ID of the secret that needs rotation.
-* `JUJU_SECRET_LABEL` holds the label given to the secret by the owner.
-
-*Who gets it*?
-
-The secret owner. For application owned secrets, the owner is the unit leader.
+- `JUJU_SECRET_ID`: The secret's identifier.
+- `JUJU_SECRET_LABEL`: The owner label, if set.
 
 (storage-hooks)=
 ### Storage hooks
