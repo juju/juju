@@ -33,8 +33,8 @@ type resolvedCommand struct {
 
 const resolvedCommandDoc = `
 After diagnosing a failed hook, supply distinct numbered unit names, or use
---all without names for every unit with an agent error in the selected model.
-The default asks the agent to retry. --no-retry tells it to skip the failed
+` + "`--all`" + ` without names for every unit with an agent error in the selected model.
+The default asks the agent to retry. ` + "`--no-retry`" + ` tells it to skip the failed
 hook; skipping does not fix the cause. A successful request does not wait for
 recovery. Named requests can have mixed results; check status before retrying.
 

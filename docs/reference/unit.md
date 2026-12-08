@@ -67,7 +67,7 @@ See also: {ref}`Juju CLI | Identify a subordinate unit <identify-a-subordinate-u
 
 A principal unit can run on its own. A subordinate unit runs alongside one principal on the same {ref}`machine <machine>`. When the principal joins a {ref}`container-scoped relation <subordinate-relation>` to the subordinate application (enters scope), Juju creates its subordinate unit or reuses the live one already associated with that principal and application. If a unit of another subordinate application joins, Juju still uses the underlying principal to find the pair. A dying or dead subordinate blocks its replacement until its record is gone.
 
-Two principals on one machine can each have a subordinate from the same application. Unit numbers do not pair them; use the principal's status rows. If replacement is blocked, check the previous subordinate's life and the unit agent's log. The agent retries scope entry; the operator's relation command does not report that refusal.
+Two principals on one machine can each have a subordinate from the same application. Unit numbers do not pair them; use the principal's status rows. If replacement is blocked, check the previous subordinate's life and the unit agent's log. Creating the relation does not report this refusal: the agent encounters it later when it tries to enter scope, and retries.
 
 **Who can do this:** The controller creates or reuses the subordinate when the unit enters scope.
 

@@ -352,7 +352,7 @@ On machines, the unit agent waits for initial storage attachments before `instal
 
 A charm can {ref}`list its unit's storage IDs <hook-command-storage-list>` and {ref}`inspect an attachment <hook-command-storage-get>`. On machines, when a charm {ref}`requests more storage <hook-command-storage-add>` during a hook, Juju applies the request at hook commit. If the unit is dying by then, Juju drops the request. Kubernetes hook commit does not support these additions.
 
-The `storage-detaching` hook requires a charm handler. Forced unit removal can remove the unit's attachment records without waiting for the hook or for detachment.
+If the charm supplies a `storage-detaching` handler, it can use that last opportunity to flush data before detachment. A missing handler does not prevent the unit agent from completing the hook. Forced unit removal can remove the unit's attachment records without waiting for the hook or for detachment.
 
 (hook-storage-attached)=
 #### `<storage>-storage-attached`

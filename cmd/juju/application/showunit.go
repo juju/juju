@@ -21,14 +21,14 @@ import (
 
 const showUnitDoc = `
 Supply one or more numbered unit names as separate arguments. The default YAML
-report is keyed by unit name; use --format json for JSON. If any lookup fails,
+report is keyed by unit name; use ` + "`--format json`" + ` for JSON. If any lookup fails,
 the command does not print partial results. The charm URL is the application
 charm, not necessarily the revision running on the unit.
 
-Relation filters affect only the relation part of the report. --endpoint selects
-a local endpoint. --related-unit narrows unit entries without filtering out
-application settings. --app skips populating unit entries even if --related-unit
-is set. An unpopulated local-unit in JSON is not proof that the unit is out of scope.
+Relation filters affect only the relation part of the report. ` + "`--endpoint`" + ` selects
+a local endpoint. ` + "`--related-unit`" + ` narrows unit entries without filtering out
+application settings. ` + "`--app`" + ` skips populating unit entries even if
+` + "`--related-unit`" + ` is set. An unpopulated local-unit in JSON is not proof that the unit is out of scope.
 
 Further reading:
 

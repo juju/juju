@@ -33,7 +33,7 @@ type listSecretsCommand struct {
 }
 
 var listSecretsDoc = `
-List secret metadata in the model. --owner takes an application or unit tag,
+List secret metadata in the model. ` + "`--owner`" + ` takes an application or unit tag,
 not a slash-separated unit name. For a unit owner, structured output shows the
 unit name rather than the tag. The filter selects ownership, not grants.
 

@@ -27,14 +27,14 @@ import (
 var usageAddUnitSummary = `Adds one or more units to a deployed application.`
 
 var usageAddUnitDetails = `
-Add one unit by default. -n specifies how many to add, not the final count.
-Use --to for placements on machines and --attach-storage to reuse storage with
+Add one unit by default. ` + "`-n`" + ` specifies how many to add, not the final count.
+Use ` + "`--to`" + ` for placements on machines and ` + "`--attach-storage`" + ` to reuse storage with
 a single new machine unit.
 
 On Kubernetes this command increases the desired count. It cannot choose a
-placement or attach existing storage. Use juju scale-application to set a total.
-Check that the charm supports the intended scale. Use juju status to see the
-assigned names and check progress; add-unit does not print them.
+placement or attach existing storage. Use ` + "`juju scale-application`" + ` to set a total.
+Check that the charm supports the intended scale. Use ` + "`juju status`" + ` to see the
+assigned names and check progress; ` + "`add-unit`" + ` does not print them.
 
 Further reading:
 
