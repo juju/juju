@@ -14,6 +14,7 @@ import (
 	"github.com/juju/juju/cloud"
 	jujucmd "github.com/juju/juju/cmd"
 	"github.com/juju/juju/cmd/cmd"
+	"github.com/juju/juju/cmd/juju/common"
 	"github.com/juju/juju/cmd/modelcmd"
 )
 
@@ -21,12 +22,13 @@ var usageRemoveCAASSummary = `
 Removes a k8s cloud from Juju.`[1:]
 
 var usageRemoveCAASDetails = `
-Removes the specified Kubernetes cloud from this client.
+Use ` + "`--controller <controller>`" + ` to remove the cloud from a
+named controller or ` + "`--client`" + ` to remove its local definition
+and local credentials.
 
-If ` + "`--controller`" + ` is used, also removes the cloud
-from the specified controller (if it is not in use).
+Further reading:
 
-Use the ` + "`--client`" + ` option to update your current client.
+- ` + common.CloudReferenceURL + `
 
 `
 

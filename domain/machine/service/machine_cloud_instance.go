@@ -14,6 +14,7 @@ import (
 	"github.com/juju/juju/core/trace"
 	domainmachine "github.com/juju/juju/domain/machine"
 	"github.com/juju/juju/internal/errors"
+	"github.com/juju/juju/internal/uuid"
 )
 
 // GetInstanceID returns the cloud specific instance id for this machine.
@@ -130,6 +131,51 @@ func (s *Service) SetMachineCloudInstance(
 
 	if err := s.st.SetMachineCloudInstance(ctx, machineUUID.String(), instanceID, displayName, nonce, hardwareCharacteristics); err != nil {
 		return errors.Errorf("setting machine cloud instance for machine %q: %w", machineUUID, err)
+	}
+	return nil
+}
+
+// RebindMachineCloudInstance updates a live machine's cloud instance to a
+// replacement physical instance without changing its logical identity,
+// clearing stale runtime identity, host keys and network observations. A zone
+// reported by the provider may have been added since the backup.
+//
+// The following errors may be returned:
+// - [coreerrors.NotValid] if the machine name is invalid or instanceID is empty.
+// - [github.com/juju/juju/domain/machine/errors.MachineNotFound] if the machine
+// does not exist.
+// - [github.com/juju/juju/domain/machine/errors.MachineNotAlive] if the machine
+// is not alive.
+// - [github.com/juju/juju/domain/machine/errors.NotProvisioned] if the machine
+// has no cloud instance row.
+func (s *RecoveryService) RebindMachineCloudInstance(
+	ctx context.Context,
+	machineName machine.Name,
+	instanceID instance.Id,
+	displayName, nonce string,
+	hardwareCharacteristics *instance.HardwareCharacteristics,
+) error {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	if err := machineName.Validate(); err != nil {
+		return errors.Capture(err)
+	}
+	if instanceID == "" {
+		return errors.New("missing machine instance ID").Add(coreerrors.NotValid)
+	}
+	var newZoneUUID string
+	if hardwareCharacteristics != nil && hardwareCharacteristics.AvailabilityZone != nil && *hardwareCharacteristics.AvailabilityZone != "" {
+		id, err := uuid.NewUUID()
+		if err != nil {
+			return errors.Capture(err)
+		}
+		newZoneUUID = id.String()
+	}
+	if err := s.st.RebindMachineCloudInstance(
+		ctx, machineName, instanceID, displayName, nonce, hardwareCharacteristics, newZoneUUID,
+	); err != nil {
+		return errors.Errorf("rebinding cloud instance for machine %q: %w", machineName, err)
 	}
 	return nil
 }

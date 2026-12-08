@@ -15,6 +15,7 @@ import (
 	"github.com/juju/juju/core/model"
 	"github.com/juju/juju/domain/schema"
 	"github.com/juju/juju/internal/database/app"
+	"github.com/juju/juju/internal/database/txn"
 	"github.com/juju/juju/internal/errors"
 )
 
@@ -92,25 +93,74 @@ type ControllerNodeService interface {
 	AddDqliteNode(ctx context.Context, controllerID string, nodeID uint64, bindAddress string) error
 }
 
-// RecoverDqlite opens the replacement controller database and adds its
-// controller node row. The factory receives the session's runner after schema
-// initialisation, outside any transaction. No model database is opened and
-// no bootstrap seeding runs.
-func RecoverDqlite(
-	ctx context.Context,
-	mgr BootstrapNodeManager,
+// ReplayFunc loads the controller and model databases in the recovery session.
+// The controller runner is valid only for the duration of the callback.
+type ReplayFunc func(context.Context, *DqliteSession, *txn.SingularRunner) error
+
+// DqliteRecoveryConfig identifies the replacement controller node and its
+// exclusive Dqlite session.
+type DqliteRecoveryConfig struct {
+	NodeManager  BootstrapNodeManager
+	BindAddress  string
+	ControllerID string
+	Logger       logger.Logger
+}
+
+// DqliteRecovery opens the replacement controller's database for replay.
+type DqliteRecovery struct {
+	config                   DqliteRecoveryConfig
+	newControllerNodeService func(coredatabase.TxnRunner) ControllerNodeService
+}
+
+// NewDqliteRecovery configures a runner for the replacement node.
+func NewDqliteRecovery(
+	config DqliteRecoveryConfig,
 	newControllerNodeService func(coredatabase.TxnRunner) ControllerNodeService,
-	bindAddress string,
-	machineName string,
-	logger logger.Logger,
+) *DqliteRecovery {
+	return &DqliteRecovery{config: config, newControllerNodeService: newControllerNodeService}
+}
+
+// Run records the replacement node and replays the archive in the same session.
+func (r *DqliteRecovery) Run(ctx context.Context, replay ReplayFunc) error {
+	cfg := r.config
+	return WithDqlite(ctx, cfg.NodeManager, cfg.BindAddress, cfg.Logger, func(ctx context.Context, session *DqliteSession) error {
+		return session.withSingularDatabase(ctx, coredatabase.ControllerNS, schema.ControllerDDL(),
+			func(controller *txn.SingularRunner) error {
+				nodes := r.newControllerNodeService(controller)
+				if err := nodes.AddDqliteNode(
+					ctx, cfg.ControllerID, session.NodeID(), session.BindAddress(),
+				); err != nil {
+					return errors.Capture(err)
+				}
+				return replay(ctx, session, controller)
+			})
+	})
+}
+
+// WithModelDatabase applies the model schema and opens a single-attempt
+// transaction runner. The runner is valid only during fn.
+func (s *DqliteSession) WithModelDatabase(
+	ctx context.Context, modelUUID string, fn func(*txn.SingularRunner) error,
 ) error {
-	return withControllerDatabase(ctx, mgr, bindAddress, logger,
-		func(ctx context.Context, session *DqliteSession, controller coredatabase.TxnRunner) error {
-			nodes := newControllerNodeService(controller)
-			return errors.Capture(nodes.AddDqliteNode(
-				ctx, machineName, session.NodeID(), session.BindAddress(),
-			))
-		})
+	return s.withSingularDatabase(ctx, modelUUID, schema.ModelDDL(), fn)
+}
+
+func (s *DqliteSession) withSingularDatabase(
+	ctx context.Context, namespace string, schema Schema, fn func(*txn.SingularRunner) error,
+) error {
+	db, err := s.openDatabase(ctx, namespace)
+	if err != nil {
+		return errors.Errorf("opening recovery database: %w", err)
+	}
+	defer s.closeDatabase(ctx, db)
+
+	dying := make(chan struct{})
+	defer close(dying)
+	runner := txn.NewSingularRunner(db, dying)
+	if err := NewDBMigration(runner, s.logger, schema).Apply(ctx); err != nil {
+		return errors.Errorf("applying recovery schema: %w", err)
+	}
+	return fn(runner)
 }
 
 // withControllerDatabase runs fn inside a Dqlite initialisation session,

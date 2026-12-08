@@ -12,6 +12,7 @@ import (
 	coreapplication "github.com/juju/juju/core/application"
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/network"
+	coreunit "github.com/juju/juju/core/unit"
 	"github.com/juju/juju/domain/application/internal"
 	"github.com/juju/juju/internal/errors"
 )
@@ -64,4 +65,30 @@ func (s *applicationServiceSuite) TestUpdateK8sServiceRejectsHostnameScope(c *tc
 		})
 		c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 	}
+}
+
+func (s *applicationServiceSuite) TestSetControllerUnitFQDN(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.state.EXPECT().SetControllerUnitFQDN(
+		gomock.Any(), "controller/0", "controller-0", "controller-0.svc", gomock.Any(),
+	).DoAndReturn(func(_ context.Context, _, _, _, addrUUID string) error {
+		c.Check(addrUUID, tc.IsNonZeroUUID)
+		return nil
+	})
+	err := s.service.SetControllerUnitFQDN(c.Context(), coreunit.Name("controller/0"), "controller-0", "controller-0.svc")
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *applicationServiceSuite) TestSetControllerUnitFQDNValidationAndErrors(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	c.Assert(s.service.SetControllerUnitFQDN(c.Context(), "invalid", "controller-0", "pod.svc"), tc.ErrorIs, coreunit.InvalidUnitName)
+	c.Assert(s.service.SetControllerUnitFQDN(c.Context(), "controller/0", "controller-0", ""), tc.ErrorIs, coreerrors.NotValid)
+
+	stateErr := errors.New("state failure")
+	s.state.EXPECT().SetControllerUnitFQDN(
+		gomock.Any(), "controller/0", "controller-0", "pod.svc", gomock.Any(),
+	).Return(stateErr)
+	c.Assert(s.service.SetControllerUnitFQDN(c.Context(), "controller/0", "controller-0", "pod.svc"), tc.ErrorIs, stateErr)
 }

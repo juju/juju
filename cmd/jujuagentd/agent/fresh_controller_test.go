@@ -118,7 +118,7 @@ func writeRecoveryParams(c *tc.C, dataDir string, node instancecfg.StateInitiali
 		ArchivePath:  filepath.Join(dataDir, "archive.tar.gz"),
 		SHA256:       strings.Repeat("0", 64),
 		AgentVersion: node.AgentVersion,
-		MachineName:  "0",
+		ControllerID: "0",
 		Node:         node,
 	}
 	data, err := params.Marshal()

@@ -27,6 +27,7 @@ jobs:
       check-snap: ${{ steps.filter-files.outputs.check-snap }}
       check-generate: ${{ steps.filter-files.outputs.check-generate }}
       check-docs: ${{ steps.filter-files.outputs.check-docs }}
+      check-ggarch: ${{ steps.filter-files.outputs.check-ggarch }}
       check-ddl: ${{ steps.filter-files.outputs.check-ddl }}
       check-export-version: ${{ steps.filter-files.outputs.check-export-version }}
       check-smoke: ${{ steps.filter-files.outputs.check-smoke }}
@@ -125,6 +126,14 @@ jobs:
               - '.github/workflows/docs.yml'
               - 'Makefile'
               - 'go.mod'
+            check-ggarch:
+              - 'docs/**/*.ggarch'
+              - 'docs/**/*.md'
+              - 'docs/conf.py'
+              - 'docs/requirements.txt'
+              - 'docs/scripts/check-ggarch-diagrams.py'
+              - 'docs/scripts/test_check_ggarch_diagrams.py'
+              - '.github/workflows/context-tests.yml'
             check-ddl:
               - 'go.mod'
               - 'domain/schema/**'
@@ -175,6 +184,50 @@ jobs:
     name: Documentation
     if: github.event.pull_request.draft == false && needs.changed-files.outputs.check-docs == 'true' && github.event_name != 'merge_group'
     uses: ./.github/workflows/docs.yml
+
+  ggarch-diagrams:
+    needs: [changed-files]
+    name: Compare ggarch diagrams
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && needs.changed-files.outputs.check-ggarch == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the proposed merge and its base parent
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.11"
+
+      - name: Install comparison tools
+        run: |
+          python -m pip install 'myst-parser==4.0.1' 'sphinx==7.4.7' 'pillow==13.0.0' 'playwright==1.57.0'
+          python -m playwright install --with-deps --only-shell chromium
+          sudo apt-get install -y fonts-ubuntu
+
+      - name: Test diagram comparison
+        run: python -m unittest discover -s docs/scripts -p test_check_ggarch_diagrams.py
+
+      - name: Compare published diagram views
+        run: |
+          report="$RUNNER_TEMP/ggarch-diagrams"
+          python docs/scripts/check-ggarch-diagrams.py HEAD^1 HEAD "$report"
+          cat "$report/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          if grep -Eq '^- \*\*(Changed|Removed):' "$report/summary.md"; then
+            echo '::warning::Existing ggarch diagrams changed. Review the ggarch-diagrams artifact before merging.'
+          fi
+
+      - name: Upload the diagram report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ggarch-diagrams
+          path: ${{ runner.temp }}/ggarch-diagrams/
+          if-no-files-found: error
 
   client:
     needs: [changed-files]

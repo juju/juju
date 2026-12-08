@@ -50,11 +50,8 @@ const (
 	recoveryDialAddressesDelay = 5 * time.Second
 )
 
-// provisionRecovery prepares and starts a replacement controller agent from
-// the recovery archive through the ordinary bootstrap pipeline: a machine for
-// machine clouds, or a controller pod in the replacement namespace for
-// Kubernetes clouds. State import and client registration are left to later
-// recovery stages.
+// provisionRecovery allocates a replacement machine or Kubernetes namespace
+// and starts the agent that imports the recovery archive.
 func provisionRecovery(
 	ctx *cmd.Context,
 	store jujuclient.ClientStore,
@@ -88,10 +85,10 @@ func provisionMachineRecovery(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	if !names.IsValidMachine(info.MachineName) {
+	if !names.IsValidMachine(info.ControllerID) {
 		return errors.New("archive does not record a usable controller machine")
 	}
-	params.MachineID = info.MachineName
+	params.MachineID = info.ControllerID
 
 	// The recovering client's public keys are installed on the replacement
 	// instance so bootstrap configuration can connect to it.
@@ -135,7 +132,7 @@ func provisionMachineRecovery(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	return recoveryImportUnavailable("initialised replacement database on instance " + string(started))
+	return recoveryObjectStoreUnavailable("reconciled controller state on instance " + string(started))
 }
 
 // provisionK8sRecovery prepares and starts a replacement controller pod in
@@ -149,6 +146,12 @@ func provisionK8sRecovery(
 	params, err := k8sRecoveryParamsFromArchive(info)
 	if err != nil {
 		return errors.Capture(err)
+	}
+	if info.ControllerID != "" && info.ControllerID != "0" {
+		return errors.Errorf(
+			"archive records Kubernetes controller ordinal %q; recovery only supports controller/0",
+			info.ControllerID,
+		)
 	}
 
 	allocation, err := openRecoveryAllocation(ctx, store, info)
@@ -175,12 +178,13 @@ func provisionK8sRecovery(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	return recoveryImportUnavailable("initialised replacement database in namespace " + namespace)
+	return recoveryObjectStoreUnavailable("reconciled controller state in namespace " + namespace)
 }
 
-// recoveryImportUnavailable reports how far the replacement got before import.
-func recoveryImportUnavailable(progress string) error {
-	return errors.Errorf("controller recovery database import is not available in this build; %s", progress)
+// recoveryObjectStoreUnavailable reports how far the replacement got before
+// object store unpacking.
+func recoveryObjectStoreUnavailable(progress string) error {
+	return errors.Errorf("controller recovery object store unpack is not available in this build; %s", progress)
 }
 
 // recoveryAllocation is the replacement environment opened for allocation,

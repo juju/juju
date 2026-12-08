@@ -399,13 +399,14 @@ type RelationUnitChange struct {
 	InScopeUnits []int
 
 	// ApplicationSettings represent the updated application-level settings in
-	// this relation.
+	// this relation. A nil map means no update; a non-nil map replaces all
+	// settings, including clearing them when the map is empty.
 	ApplicationSettings map[string]string
 }
 
 // Empty returns true if the change is empty.
 func (c RelationUnitChange) Empty() bool {
-	return len(c.UnitsSettings)+len(c.InScopeUnits)+(len(c.AllUnits)-len(c.InScopeUnits)) == 0
+	return len(c.UnitsSettings)+len(c.InScopeUnits)+(len(c.AllUnits)-len(c.InScopeUnits)) == 0 && c.ApplicationSettings == nil
 }
 
 // UnitSettings represents the settings of a single unit in a relation.

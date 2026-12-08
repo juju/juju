@@ -92,7 +92,7 @@ func (s *lookupKeyDecodeSuite) TestPreflightLookupKeys(c *tc.C) {
 			var err error
 			switch table {
 			case "cloud_type", "model_type":
-				_, err = DecodeControllerPreflight([]byte(data))
+				_, err = DecodeControllerPreflight(strings.NewReader(data))
 			default:
 				_, err = DecodeControllerModelProvisioning(strings.NewReader(data))
 			}
@@ -102,16 +102,18 @@ func (s *lookupKeyDecodeSuite) TestPreflightLookupKeys(c *tc.C) {
 }
 
 func (s *lookupKeyDecodeSuite) TestPreflightZeroLookupKeys(c *tc.C) {
-	controller, err := DecodeControllerPreflight([]byte(`
+	controller, err := DecodeControllerPreflight(strings.NewReader(`
 payload:
-  cloud_type: [{id: 0, name: test}]
+  cloud_type: [{id: 0, type: test}]
   model_type: [{id: 0, type: test}]
 `))
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(controller.CloudType, tc.HasLen, 1)
 	c.Assert(controller.ModelType, tc.HasLen, 1)
 	c.Check(controller.CloudType[0].ID, tc.Equals, int64(0))
+	c.Check(controller.CloudType[0].Type, tc.Equals, "test")
 	c.Check(controller.ModelType[0].ID, tc.Equals, int64(0))
+	c.Check(controller.ModelType[0].Type, tc.Equals, "test")
 
 	provisioning, err := DecodeControllerModelProvisioning(strings.NewReader(`
 payload:

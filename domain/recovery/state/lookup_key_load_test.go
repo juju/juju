@@ -11,6 +11,7 @@ import (
 	exportmodel "github.com/juju/juju/domain/export/state/model"
 	"github.com/juju/juju/domain/recovery/service"
 	"github.com/juju/juju/domain/recovery/state"
+	"github.com/juju/juju/internal/database/txn"
 )
 
 func (s *modelSuite) TestLookupKeyExportDecodeLoadRoundTrip(c *tc.C) {
@@ -29,7 +30,7 @@ func (s *modelSuite) TestLookupKeyExportDecodeLoadRoundTrip(c *tc.C) {
 	c.Check(dump.AgentStream, tc.SameContents, before.AgentStream)
 	c.Check(dump.Life, tc.SameContents, before.Life)
 	execSQL(c, s.DB(), `DELETE FROM agent_stream WHERE id = 7`)
-	c.Assert(state.NewState(s.TxnRunnerFactory()).LoadModelDump(c.Context(), dump, "target"), tc.ErrorIsNil)
+	c.Assert(state.NewState(txn.NewSingularRunner(s.DB(), c.Context().Done())).LoadModelDump(c.Context(), dump), tc.ErrorIsNil)
 	after, err := exporter.Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(after.AgentStream, tc.SameContents, before.AgentStream)
@@ -54,7 +55,7 @@ func (s *controllerSuite) TestLookupKeyExportDecodeLoadRoundTrip(c *tc.C) {
 	c.Check(dump.CloudType, tc.SameContents, before.CloudType)
 	c.Check(dump.Life, tc.SameContents, before.Life)
 	execSQL(c, s.DB(), `DELETE FROM cloud_type WHERE id = 999`)
-	c.Assert(state.NewState(s.TxnRunnerFactory()).LoadControllerDump(c.Context(), dump, "target"), tc.ErrorIsNil)
+	c.Assert(state.NewState(txn.NewSingularRunner(s.DB(), c.Context().Done())).LoadControllerDump(c.Context(), dump), tc.ErrorIsNil)
 	after, err := exporter.Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(after.CloudType, tc.SameContents, before.CloudType)
@@ -108,7 +109,7 @@ func (s *modelSuite) TestLookupKeyReplayFailureRollsBack(c *tc.C) {
 `)
 	dump, err := service.DecodeModelDump(data)
 	c.Assert(err, tc.ErrorIsNil)
-	err = state.NewState(s.TxnRunnerFactory()).LoadModelDump(c.Context(), dump, "replacement")
+	err = state.NewState(txn.NewSingularRunner(s.DB(), c.Context().Done())).LoadModelDump(c.Context(), dump)
 	c.Check(err, tc.ErrorMatches, `(?s)inserting table "agent_stream":.*UNIQUE constraint failed: agent_stream.id.*`)
 	checkString(c, s.DB(), `SELECT namespace FROM sequence`, "original")
 	checkString(c, s.DB(), `SELECT name FROM agent_stream WHERE id = 0`, "released")
@@ -125,7 +126,7 @@ func (s *controllerSuite) TestLookupKeyReplayFailureRollsBack(c *tc.C) {
 `)
 	dump, err := service.DecodeControllerDump(data)
 	c.Assert(err, tc.ErrorIsNil)
-	err = state.NewState(s.TxnRunnerFactory()).LoadControllerDump(c.Context(), dump, "replacement")
+	err = state.NewState(txn.NewSingularRunner(s.DB(), c.Context().Done())).LoadControllerDump(c.Context(), dump)
 	c.Check(err, tc.ErrorMatches, `(?s)inserting table "cloud_type":.*UNIQUE constraint failed: cloud_type.id.*`)
 	checkString(c, s.DB(), `SELECT name FROM flag`, "original")
 	checkString(c, s.DB(), `SELECT type FROM cloud_type WHERE id = 0`, "kubernetes")

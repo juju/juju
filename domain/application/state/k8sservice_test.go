@@ -7,6 +7,7 @@ import (
 	"github.com/juju/tc"
 
 	"github.com/juju/juju/core/network"
+	applicationerrors "github.com/juju/juju/domain/application/errors"
 	"github.com/juju/juju/domain/life"
 )
 
@@ -191,6 +192,131 @@ JOIN change_log_namespace AS ns ON ns.id = cl.namespace_id
 WHERE ns.namespace = ? AND cl.edit_type_id = ?`, event.namespace, event.edit).Scan(&count)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(count, tc.Equals, 1)
+	}
+}
+
+func (s *applicationStateSuite) TestSetControllerUnitFQDN(c *tc.C) {
+	db := s.DB()
+	for _, stmt := range []string{
+		`INSERT INTO space (uuid, name) VALUES ('space', 'restored')`,
+		`INSERT INTO net_node (uuid) VALUES ('pod-node-0'), ('pod-node-2'), ('pod-node-10'), ('service-node')`,
+		`INSERT INTO charm (uuid, reference_name) VALUES ('charm', 'controller')`,
+		`INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid)
+VALUES ('app', 'controller', 0, 'charm', 'space')`,
+		`INSERT INTO application_controller (application_uuid) VALUES ('app')`,
+		`INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid)
+VALUES ('unit-0', 'controller/0', 0, 'app', 'pod-node-0', 'charm'),
+       ('unit-2', 'controller/2', 0, 'app', 'pod-node-2', 'charm'),
+       ('unit-10', 'controller/10', 0, 'app', 'pod-node-10', 'charm')`,
+		`INSERT INTO k8s_pod (unit_uuid, provider_id) VALUES ('unit-0', 'old-controller-0'), ('unit-2', 'controller-2'), ('unit-10', 'controller-10')`,
+		`INSERT INTO k8s_service (uuid, application_uuid, net_node_uuid, provider_id)
+VALUES ('service', 'app', 'service-node', 'original-service')`,
+		`INSERT INTO fqdn_address (uuid, address, scope_id)
+VALUES ('shared', 'controller.svc', 1), ('old', 'old-pod.svc', 1), ('other', 'controller-2.svc', 1)`,
+		`INSERT INTO net_node_fqdn_address (net_node_uuid, address_uuid)
+VALUES ('service-node', 'shared'), ('pod-node-0', 'shared'), ('pod-node-0', 'old'), ('pod-node-2', 'other')`,
+		`INSERT INTO hostname_address (uuid, hostname, scope_id)
+VALUES ('host-old', 'old-host', 1), ('host-shared', 'shared-host', 1)`,
+		`INSERT INTO net_node_hostname_address (net_node_uuid, address_uuid)
+VALUES ('pod-node-0', 'host-old'), ('pod-node-0', 'host-shared'), ('service-node', 'host-shared')`,
+		`INSERT INTO link_layer_device (uuid, net_node_uuid, name, device_type_id, virtual_port_type_id)
+VALUES ('device', 'pod-node-0', 'eth0', 1, 0)`,
+		`INSERT INTO ip_address (uuid, net_node_uuid, device_uuid, address_value, type_id, config_type_id, origin_id, scope_id)
+VALUES ('old-ip', 'pod-node-0', 'device', '10.0.0.1/32', 0, 0, 1, 2)`,
+		`INSERT INTO provider_ip_address (provider_id, address_uuid) VALUES ('prov-ip', 'old-ip')`,
+	} {
+		_, err := db.ExecContext(c.Context(), stmt)
+		c.Assert(err, tc.ErrorIsNil)
+	}
+
+	err := s.state.SetControllerUnitFQDN(c.Context(), "controller/0", "controller-0", "new-pod.svc", "new-addr")
+	c.Assert(err, tc.ErrorIsNil)
+
+	var got string
+	c.Assert(db.QueryRowContext(c.Context(), `
+SELECT group_concat(a.address) FROM fqdn_address AS a
+JOIN net_node_fqdn_address AS n ON n.address_uuid = a.uuid
+WHERE n.net_node_uuid = 'pod-node-0'`).Scan(&got), tc.ErrorIsNil)
+	c.Check(got, tc.Equals, "new-pod.svc")
+
+	// Other units and Kubernetes Services keep their DNS names.
+	c.Assert(db.QueryRowContext(c.Context(), `
+SELECT a.address FROM fqdn_address AS a
+JOIN net_node_fqdn_address AS n ON n.address_uuid = a.uuid
+JOIN k8s_service AS s ON s.net_node_uuid = n.net_node_uuid
+WHERE s.provider_id = 'original-service'`).Scan(&got), tc.ErrorIsNil)
+	c.Check(got, tc.Equals, "controller.svc")
+
+	c.Assert(db.QueryRowContext(c.Context(), `
+SELECT a.address FROM fqdn_address AS a
+JOIN net_node_fqdn_address AS n ON n.address_uuid = a.uuid
+WHERE n.net_node_uuid = 'pod-node-2'`).Scan(&got), tc.ErrorIsNil)
+	c.Check(got, tc.Equals, "controller-2.svc")
+
+	// k8s_pod provider_id is updated to match replacement pod name.
+	c.Assert(db.QueryRowContext(c.Context(), `SELECT provider_id FROM k8s_pod WHERE unit_uuid = 'unit-0'`).Scan(&got), tc.ErrorIsNil)
+	c.Check(got, tc.Equals, "controller-0")
+
+	// Stale IPs, devices, orphaned FQDNs and orphaned hostnames are removed.
+	for _, check := range []struct {
+		query string
+		want  int
+	}{
+		{`SELECT COUNT(*) FROM fqdn_address WHERE uuid = 'old'`, 0},
+		{`SELECT COUNT(*) FROM hostname_address WHERE uuid = 'host-old'`, 0},
+		{`SELECT COUNT(*) FROM hostname_address WHERE uuid = 'host-shared'`, 1},
+		{`SELECT COUNT(*) FROM provider_ip_address`, 0},
+		{`SELECT COUNT(*) FROM ip_address WHERE net_node_uuid = 'pod-node-0'`, 0},
+		{`SELECT COUNT(*) FROM link_layer_device WHERE net_node_uuid = 'pod-node-0'`, 0},
+	} {
+		var count int
+		c.Assert(db.QueryRowContext(c.Context(), check.query).Scan(&count), tc.ErrorIsNil)
+		c.Check(count, tc.Equals, check.want, tc.Commentf("%s", check.query))
+	}
+
+	// Linking to an existing shared FQDN reuses its row.
+	err = s.state.SetControllerUnitFQDN(c.Context(), "controller/0", "controller-0", "controller.svc", "unused")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(db.QueryRowContext(c.Context(), `SELECT address_uuid FROM net_node_fqdn_address WHERE net_node_uuid = 'pod-node-0'`).Scan(&got), tc.ErrorIsNil)
+	c.Check(got, tc.Equals, "shared")
+}
+
+func (s *applicationStateSuite) TestSetControllerUnitFQDNErrors(c *tc.C) {
+	// No controller unit at all.
+	err := s.state.SetControllerUnitFQDN(c.Context(), "controller/0", "controller-0", "new-pod.svc", "new")
+	c.Assert(err, tc.ErrorIs, applicationerrors.UnitNotFound)
+
+	db := s.DB()
+	for _, stmt := range []string{
+		`INSERT INTO space (uuid, name) VALUES ('space', 'restored')`,
+		`INSERT INTO net_node (uuid) VALUES ('pod-node-2'), ('app-node')`,
+		`INSERT INTO charm (uuid, reference_name) VALUES ('charm', 'controller'), ('web-charm', 'web')`,
+		`INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid)
+VALUES ('ctrl-app', 'controller', 0, 'charm', 'space'), ('web-app', 'web', 0, 'web-charm', 'space')`,
+		`INSERT INTO application_controller (application_uuid) VALUES ('ctrl-app')`,
+		`INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid)
+VALUES ('unit-2', 'controller/2', 0, 'ctrl-app', 'pod-node-2', 'charm'),
+       ('web-0', 'web/0', 0, 'web-app', 'app-node', 'web-charm')`,
+	} {
+		_, err := db.ExecContext(c.Context(), stmt)
+		c.Assert(err, tc.ErrorIsNil)
+	}
+
+	// Targeting controller/0 when only controller/2 exists must fail rather
+	// than silently mutating controller/2.
+	err = s.state.SetControllerUnitFQDN(c.Context(), "controller/0", "controller-0", "new-pod.svc", "new")
+	c.Assert(err, tc.ErrorIs, applicationerrors.UnitNotFound)
+
+	// Non-controller units are rejected.
+	err = s.state.SetControllerUnitFQDN(c.Context(), "web/0", "web-0", "new-pod.svc", "new")
+	c.Assert(err, tc.ErrorIs, applicationerrors.UnitNotFound)
+
+	// Dead/dying controller unit is rejected.
+	for _, stateLife := range []life.Life{life.Dying, life.Dead} {
+		_, err := db.ExecContext(c.Context(), `UPDATE unit SET life_id = ? WHERE uuid = 'unit-2'`, stateLife)
+		c.Assert(err, tc.ErrorIsNil)
+		err = s.state.SetControllerUnitFQDN(c.Context(), "controller/2", "controller-2", "new-pod.svc", "new")
+		c.Assert(err, tc.ErrorIs, applicationerrors.UnitNotAlive)
 	}
 }
 

@@ -11,93 +11,105 @@ myst:
 See also: {ref}`cloud`
 ```
 
-This document shows how to manage your existing cloud(s) with Juju.
-
 (add-a-cloud)=
 ## Add a cloud
 
-The procedure for how to add a cloud definition to Juju depends on whether the cloud is a machine (traditional, non-Kubernetes) cloud or a Kubernetes cloud -- more below.
-
-In either case, the cloud definition is saved to the directory defined in
-- the {ref}`envvar-juju-data` environment variable or, if that is not defined,
-    - `$XDG_DATA_HOME/juju` or, if that is not defined,
-        - `~/.local/share/juju`
-
- in a file called `clouds.yaml`.
+Add a new definition to your client before using it for bootstrap. To make a definition available for models on an existing controller, add it to that controller. A definition you add on the client is stored in `clouds.yaml` in the {ref}`Juju data directory <envvar-juju-data>`.
 
 (add-a-machine-cloud)=
 ### Add a machine cloud
 
 ```{ibnote}
-See also: {ref}`list-of-supported-clouds`
+See also: {ref}`Adding a cloud <adding-a-cloud>`
 ```
 
-First, check the list of supported machine clouds to see if your cloud is supported, or the cloud-specific doc linked from there to see if your cloud must meet any prerequisites.
+To add a machine cloud, first check the {ref}`list of supported machine clouds <list-of-supported-machine-clouds>` for the fields and prerequisites for your cloud. For a public cloud or local LXD, run `juju clouds --client --all` to see whether your client already has the definition. If it does, you can skip adding it to the client.
 
-Then, if your cloud is a public cloud or a localhost LXD cloud: Juju likely already knows about it, so you can skip this step; run `juju clouds` to verify.
-
-Otherwise, to add a machine cloud to Juju, run the `add-cloud` command:
+Next, choose where to add the definition. To enter a new private cloud definition on your client, run:
 
 ```text
-juju add-cloud
+juju add-cloud --client
 ```
 
-This will start an interactive session where you'll be asked to choose a cloud type (from a given list), the name that you want to use for your cloud, the API endpoint, the authentication type, etc. Juju will use this to create a cloud definition.
+Juju prompts for the cloud type, name, and connection and authentication settings. If you have a cloud definition file, give the name of its cloud entry and the file instead. To register the `staging-openstack` entry from `openstack.yaml` on an existing controller, run:
 
-The command also has a manual mode where you can specify the desired cloud name and cloud definition file in-line; whether you want this definition to be known just to the Juju client or also to an existing controller (the latter creates what is known as a multi-cloud controller); etc.
+```text
+juju add-cloud --controller <controller> staging-openstack ./openstack.yaml
+```
+
+If you added the cloud to a controller, check that it has the expected type and endpoints before creating a model there: `juju show-cloud --controller <controller> staging-openstack`.
+
+```{ibnote}
+See more: {ref}`command-juju-add-cloud`, {ref}`command-juju-show-cloud`
+```
+
+````{dropdown} Example: Add a MAAS cloud from a YAML file
+
+Save this cloud definition as `maas-cloud.yaml`, replacing the endpoint with your {ref}`MAAS API endpoint <maas-cloud>`. The name `my-maas` is the name Juju uses for the cloud.
+
+```yaml
+clouds:
+  my-maas:
+    type: maas
+    auth-types: [oauth1]
+    endpoint: http://maas.example.net:5240/MAAS
+```
+
+Add the cloud to your local client:
+
+```text
+juju add-cloud --client my-maas ./maas-cloud.yaml
+```
 
 ```{ibnote}
 See more: {ref}`command-juju-add-cloud`
 ```
 
+To use this cloud for a controller, {ref}`add its MAAS credential <add-a-machine-cloud-credential>` before {ref}`bootstrapping a controller <bootstrap-a-controller>` with the same cloud name.
+
+````
+
 (add-a-kubernetes-cloud)=
 ### Add a Kubernetes cloud
 
 ```{ibnote}
-See also: {ref}`list-of-supported-clouds`
+See also: {ref}`Adding a cloud <adding-a-cloud>`
 ```
 
-First, check the list of supported Kubernetes clouds to see if your cloud is supported, or the cloud-specific doc linked from there to see if your cloud must meet any prerequisites.
+To add a Kubernetes cloud, first check the {ref}`list of supported Kubernetes clouds <list-of-supported-kubernetes-clouds>` for provider requirements. For local MicroK8s, run `juju clouds --client --all` to check whether the client already has the definition.
 
-Then, if you're using a localhost MicroK8s cloud installed from a strictly confined snap: Juju likely already knows about it, so you can skip this step; run `juju clouds` to verify.
+To import the cluster, use a kubeconfig context that lets Juju set up a cluster role granting full cluster permissions and a cluster role binding. The context must also let Juju set up a service account and its token Secret in the `kube-system` namespace. Juju sets up these resources even for a client-only import or with `--skip-storage`.
 
-Otherwise, to add a Kubernetes cloud to Juju:
+Set `KUBECONFIG` if you keep the file outside the default location. The command uses the current context unless you select a different context or cluster.
 
-1. Prepare your kubeconfig file.
+Next, choose where to save the definition. Use `--client` to save it on your client or `--controller <controller>` to register it on an existing controller. When piping kubeconfig data, pass at least one of these flags explicitly.
 
-2. Run the `add-k8s` command followed by the desired cloud name:
+Add `--skip-storage` only if you need to skip the cluster metadata query, including automatic detection of the cloud and region hosting the cluster. A missing storage class alone does not require the flag.
 
-```{important}
-**If you have the Juju CLI client installed from snap and you're using a public Kubernetes cloud (AKS, EKS, GKE):** <br>
-Run this command with the 'raw' (not strictly confined) snap: `/snap/juju/current/bin/juju add-k8s <cloud name>`.
-
-This is required because the `juju` CLI client snap is a strictly confined snap, whereas the public cloud CLIs are not (see [discussion](https://bugs.launchpad.net/juju/+bug/2007575)), and it is only necessary for this step -- for any other step you can go back to using the client from the strictly confined snap (so, you can keep typing just `juju`).
-
-```
+To import the current context into your client, run:
 
 ```text
-juju add-k8s <cloud name>
+juju add-k8s --client <cloud-name>
 ```
-
-Juju will check the default location for the kubeconfig file and  use the information in there to create a cloud definition.
-
-The command also allows you to specify a non-default kubeconfig file path (via the `KUBECONFIG` environment variable); in the case where you have multiple cluster definitions and credentials in your kubeconfig file, which cluster and credential to use; what name you want to assign to your new cloud; whether you want to make this cloud known just to the client or also to an existing controller (the latter gives rise to what is known as a multi-cloud controller); etc.
-
-If Juju cannot detect a storage class for workload storage, the cluster is still added, with a warning. Nominate the storage class at bootstrap time by scheduling a Kubernetes storage pool and making it the model's default filesystem source:
-
-```text
-juju bootstrap <cloud name> --storage-pool name=ceph-rbd --storage-pool type=kubernetes --storage-pool storage-class=ceph-rbd --config storage-default-filesystem-source=ceph-rbd
-```
-
-If the cluster has no storage provisioning capability at all, use `--skip-storage` to add it without workload storage.
 
 ```{ibnote}
 See more: {ref}`command-juju-add-k8s`
 ```
 
+A missing storage class does not prevent import. If you plan to bootstrap a controller on this cloud, you can choose a storage class at bootstrap by defining a Kubernetes storage pool and using it as the model's default filesystem source:
+
+```text
+juju bootstrap <cloud name> --storage-pool name=ceph-rbd --storage-pool type=kubernetes --storage-pool storage-class=ceph-rbd --config storage-default-filesystem-source=ceph-rbd
+```
+
+(view-all-the-known-clouds)=
 ## View all the known clouds
 
-To get a list of all the clouds that your Juju client is currently aware of, run the `clouds` command with the `--client` and `-all` flags:
+```{ibnote}
+See also: {ref}`Listing clouds <listing-clouds>`
+```
+
+To list known clouds, choose the source you want to inspect. Use `juju clouds --controller <controller>` to list definitions on that controller. To list everything on your client, include `--all` so the result shows public clouds even when you haven't registered credentials for them:
 
 ```text
 juju clouds --client --all
@@ -109,38 +121,41 @@ juju clouds --client --all
 You can bootstrap a new controller using one of these clouds...
 
 Clouds available on the client:
-Cloud        Regions  Default        Type     Credentials  Source    Description
-aws          22       us-east-1      ec2      0            public    Amazon Web Services
-aws-china    2        cn-north-1     ec2      0            public    Amazon China
-aws-gov      2        us-gov-west-1  ec2      0            public    Amazon (USA Government)
-azure        43       centralus      azure    0            public    Microsoft Azure
-azure-china  4        chinaeast      azure    0            public    Microsoft Azure China
-equinix      25       px             equinix  0            public
-google       25       us-east1       gce      0            public    Google Cloud Platform
-localhost    1        localhost      lxd      1            built-in  LXD Container Hypervisor
-microk8s     1        localhost      k8s      1            built-in  A Kubernetes Cluster
-oracle       4        us-phoenix-1   oci      0            public    Oracle Compute Cloud Service
+Cloud        Regions  Default            Type   Credentials  Source    Description
+aws          31       us-east-1          ec2    0            public    Amazon Web Services
+aws-china    2        cn-north-1         ec2    0            public    Amazon China
+aws-gov      2        us-gov-west-1      ec2    0            public    Amazon (USA Government)
+azure        56       centralus          azure  0            public    Microsoft Azure
+azure-china  4        chinaeast          azure  0            public    Microsoft Azure China
+google       25       us-east1           gce    0            public    Google Cloud Platform
+localhost    1        localhost          lxd    0            built-in  LXD Container Hypervisor
+oracle       50       af-johannesburg-1  oci    0            public    Oracle Cloud Infrastructure
 ```
 
 ````
 
 In the output, each line represents a cloud that Juju can interact with -- the cloud name (that you will have to use to interact with the cloud), the number of cloud regions Juju is aware of, the default region (for the current Juju client), the type/API used to control it, the number of credentials associated with a cloud, the source of the cloud, and a brief description.
 
-By omitting the flags, you will see a list of the clouds available on the client for which you have also registered the credentials. Alternatively, by passing other flags you can specify an output format or file, etc.
+Without target flags, `juju clouds` lists the client's definitions and also queries the current controller if one is selected. Without `--all`, it omits public clouds on the client that have no registered credentials.
 
 ```{ibnote}
 See more: {ref}`command-juju-clouds`
 ```
 
+(view-details-about-a-cloud)=
 ## View details about a cloud
 
-To get more detail about a particular cloud, run the `show-cloud` command followed by the cloud name. For example:
-
-```text
-juju show-cloud azure
+```{ibnote}
+See also: {ref}`Viewing a cloud <viewing-a-cloud>`
 ```
 
-The command also has flags that allow you to specify whether you want this information from the client or a controller; whether you want the output to include the configuration options specific to the cloud; an output format or file; etc.
+To inspect a cloud definition, pass its name to `juju show-cloud`. Select the client with `--client` or a named controller with `--controller <controller>`. To inspect your client's Azure definition, run:
+
+```text
+juju show-cloud --client azure
+```
+
+To check which configuration options the provider offers, add `--include-config`. It lists the available options, not the values the controller or model is using.
 
 ```{ibnote}
 See more: {ref}`command-juju-show-cloud`
@@ -148,15 +163,20 @@ See more: {ref}`command-juju-show-cloud`
 
 ## Manage cloud regions
 
+(view-all-the-known-regions)=
 ### View all the known regions
 
-To see which regions Juju is aware of for any given cloud, use the `regions` command. For example, for the `aws` cloud, run:
-
-```text
-juju regions aws
+```{ibnote}
+See also: {ref}`Cloud regions <cloud-regions>`, {ref}`Viewing a cloud <viewing-a-cloud>`
 ```
 
-````{dropdown} Example output
+To list the regions in a cloud definition, pass the cloud name to `juju regions` and choose the client with `--client` or a named controller with `--controller <controller>`. To list the regions in your client's AWS definition, run:
+
+```text
+juju regions --client aws
+```
+
+````{dropdown} Example output (excerpt)
 ```text
 Client Cloud Regions
 us-east-1
@@ -164,27 +184,9 @@ us-east-2
 us-west-1
 us-west-2
 ca-central-1
-eu-west-1
-eu-west-2
-eu-west-3
-eu-central-1
-eu-north-1
-eu-south-1
-af-south-1
-ap-east-1
-ap-south-1
-ap-southeast-1
-ap-southeast-2
-ap-southeast-3
-ap-northeast-1
-ap-northeast-2
-ap-northeast-3
-me-south-1
-sa-east-1
+mx-central-1
 ```
 ````
-
-The command also has flags that allow you to select a specific controller, choose an output format or file, etc.
 
 ```{ibnote}
 See more: {ref}`command-juju-regions`
@@ -193,13 +195,13 @@ See more: {ref}`command-juju-regions`
 
 ### Manage the default region
 
-**Set the default region.** To set the default region for a cloud, run the `default-region` command followed by the name of the cloud and the name of the region that you want to start using as a default. For example:
+**Set the default region.** To set your client's preference, first {ref}`add a credential for the cloud <add-a-credential>`, then run `juju default-region` with the cloud and region names. For example:
 
 ```text
 juju default-region aws eu-central-1
 ```
 
-If at any point you want to reset this value, drop the region argument and pass the `--reset` flag.
+To clear the preference, omit the region and pass `--reset`. This does not change the cloud definition or set a region preference on a controller.
 
 ```{ibnote}
 See more: {ref}`command-juju-default-region`
@@ -224,46 +226,91 @@ See {ref}`manage-credentials`.
 The procedure for how to update a cloud on Juju depends on whether the cloud is public or private.
 
 
+(update-a-public-cloud)=
 ### Update a public cloud
 
-```text
-juju update-public-clouds
+```{ibnote}
+See also: {ref}`Updating a cloud <updating-a-cloud>`
 ```
 
-The command also allows you to specify whether you want this update to happen on the client or a controller.
+To refresh public cloud definitions, choose where to apply the refresh. Use `--controller <controller>` to refresh matching definitions already registered on a controller. To refresh your client's catalogue, run:
+
+```text
+juju update-public-clouds --client
+```
+
+If you refreshed a controller, check the output for individual update failures before relying on its definitions.
 
 ```{ibnote}
 See more: {ref}`command-juju-update-public-clouds`
 ```
 
+(update-a-private-cloud)=
 ### Update a private cloud
 
-To update Juju's definition for a private cloud, run the `update-cloud` command followed by the cloud name and the `-f` flag followed by the path to the new cloud definition file. For example:
-
-```text
-juju update-cloud mymaas -f path/to/maas.yaml
+```{ibnote}
+See also: {ref}`Updating a cloud <updating-a-cloud>`
 ```
 
-The command also allows you to indicate whether the update should happen on the client or the controller; to update the definition on a controller to match the one on the client; etc.
+To replace a private cloud definition from a file, first prepare a complete Juju cloud definition with all the settings you want to keep. For a definition on a controller, keep any regions that a model still uses or that have model defaults set.
+
+For a machine cloud on an existing controller, pass the cloud name and file to `juju update-cloud`:
+
+```text
+juju update-cloud --controller <controller> mymaas -f ./maas.yaml
+```
+
+To reuse the client's existing definition on the controller, omit `-f`. To update the client copy, use `--client` and supply the file.
 
 ```{ibnote}
 See more: {ref}`command-juju-update-cloud`
 ```
 
+For a Kubernetes cloud, use `juju update-k8s`. To replace a personal cloud definition on the client, use `--client` with `-f` and a Juju cloud definition file, not a kubeconfig. With `--controller <controller>`, you can omit `-f` to reuse a definition the client already knows. For a built-in cloud such as MicroK8s, update by name without a file.
+
+To replace a controller's definition from a file, run:
+
+```text
+juju update-k8s --controller <controller> myk8s -f ./cloud.yaml
+```
+
+```{ibnote}
+See more: {ref}`command-juju-update-k8s`
+```
+
+(remove-a-cloud)=
 ## Remove a cloud
 
 ```{ibnote}
-See also: {ref}`removing-things`
+See also: {ref}`Removing a cloud <removing-a-cloud>`, {ref}`removing-things`
 ```
 
-Given a cloud definition that you've added explicitly to Juju via `add-cloud` or `add-k8s`, to remove that definition from Juju, run the `remove-cloud` command followed by the name of the cloud. For example:
+To remove a definition from an existing controller, first check that no model still uses the cloud and {ref}`reset any cloud-wide or regional model defaults <command-juju-model-defaults>`. Successful removal also deletes the cloud's credentials on that controller.
+
+For a machine cloud, run:
 
 ```text
-juju remove-cloud lxd-remote
+juju remove-cloud --controller <controller> lxd-remote
 ```
 
-The command also allows you to specify whether this operation should be performed on the client or a on a specific controller.
+Use `--client` in place of `--controller <controller>` to remove a personal definition from the client. Public and built-in definitions remain available.
 
 ```{ibnote}
 See more: {ref}`command-juju-remove-cloud`
+```
+
+For a Kubernetes cloud, use `juju remove-k8s`. To keep the local definition and credentials, target only the controller. To remove the local definition and credentials without removing the controller's copy, use `--client` alone.
+
+```{warning}
+With both `--client` and `--controller`, Juju attempts to clean up access on the Kubernetes cluster, then removes the local definition and credentials before requesting removal on the controller. If the controller refuses, the local definition and credentials stay deleted.
+```
+
+To remove the controller's definition, run:
+
+```text
+juju remove-k8s --controller <controller> myk8s
+```
+
+```{ibnote}
+See more: {ref}`command-juju-remove-k8s`
 ```

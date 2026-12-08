@@ -180,7 +180,7 @@ See more: {ref}`juju revoke <command-juju-revoke>`
 ### Change a user's cloud access
 
 ```{ibnote}
-See also: {ref}`Changing cloud access <changing-cloud-access>`
+See also: {ref}`Granting access to a cloud <granting-access-to-a-cloud>`; {ref}`Revoking access to a cloud <revoking-access-to-a-cloud>`
 ```
 
 To change your own cloud grant, ask a different authorized administrator.

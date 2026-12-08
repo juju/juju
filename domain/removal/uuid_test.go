@@ -20,6 +20,12 @@ func TestTypesSuite(t *testing.T) {
 	tc.Run(t, &typesSuite{})
 }
 
+func (s *typesSuite) TestUndeployedUnitJob(c *tc.C) {
+	c.Check(UndeployedUnitJob, tc.Equals, JobType(21))
+	c.Check(UndeployedUnitJob.String(), tc.Equals,
+		"undeployed unit")
+}
+
 func (s *typesSuite) TestUUIDValidate(c *tc.C) {
 	tests := []struct {
 		uuid string

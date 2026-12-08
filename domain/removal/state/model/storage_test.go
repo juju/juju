@@ -131,6 +131,48 @@ func (s *storageSuite) TestScheduleStorageAttachmentRemovalSuccess(c *tc.C) {
 	c.Check(scheduledFor, tc.Equals, when)
 }
 
+func (s *storageSuite) TestGetStorageAttachmentUUIDsForUnitNotFound(c *tc.C) {
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+
+	uuids, err := st.GetStorageAttachmentUUIDsForUnit(c.Context(), "missing-unit")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(uuids, tc.HasLen, 0)
+}
+
+func (s *storageSuite) TestGetStorageAttachmentUUIDsForUnitEmpty(c *tc.C) {
+	unitUUID := tc.Must(c, coreunit.NewUUID)
+	s.addUnit(c, unitUUID.String())
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+
+	uuids, err := st.GetStorageAttachmentUUIDsForUnit(c.Context(), unitUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(uuids, tc.HasLen, 0)
+}
+
+func (s *storageSuite) TestGetStorageAttachmentUUIDsForUnit(c *tc.C) {
+	unitUUID := tc.Must(c, coreunit.NewUUID)
+	otherUnitUUID := tc.Must(c, coreunit.NewUUID)
+	s.addUnit(c, unitUUID.String())
+	s.addUnit(c, otherUnitUUID.String())
+
+	saUUIDs := []string{
+		tc.Must(c, storage.NewStorageAttachmentUUID).String(),
+		tc.Must(c, storage.NewStorageAttachmentUUID).String(),
+		tc.Must(c, storage.NewStorageAttachmentUUID).String(),
+	}
+	for i, saUUID := range saUUIDs {
+		s.addStorageAttachment(c, saUUID, unitUUID.String())
+		s.setStorageAttachmentLife(c, saUUID, i)
+	}
+	otherAttachmentUUID := tc.Must(c, storage.NewStorageAttachmentUUID)
+	s.addStorageAttachment(c, otherAttachmentUUID.String(), otherUnitUUID.String())
+
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+	uuids, err := st.GetStorageAttachmentUUIDsForUnit(c.Context(), unitUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(uuids, tc.SameContents, saUUIDs)
+}
+
 func (s *storageSuite) TestGetStorageAttachentLifeSuccess(c *tc.C) {
 	_, saUUID := s.addAppUnitStorage(c)
 
@@ -1996,6 +2038,65 @@ func (s *storageSuite) bindVolumeToStorageInstance(c *tc.C, siUUID, volUUID stri
 		"INSERT INTO storage_instance_volume (storage_instance_uuid, storage_volume_uuid) VALUES (?, ?)",
 		siUUID, volUUID,
 	)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+// addUnit inserts a bare-bones alive unit with the input UUID.
+func (s *storageSuite) addUnit(c *tc.C, unitUUID string) {
+	ctx := c.Context()
+
+	charm := "some-charm-uuid"
+	_, err := s.DB().ExecContext(ctx, `
+INSERT INTO charm (uuid, reference_name, architecture_id)
+VALUES (?, ?, ?)
+ON CONFLICT DO NOTHING`,
+		charm, charm, 0)
+	c.Assert(err, tc.ErrorIsNil)
+
+	app := "some-app-uuid"
+	_, err = s.DB().ExecContext(ctx, `
+INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (uuid) DO NOTHING`,
+		app, app, 0, charm, corenetwork.AlphaSpaceId)
+	c.Assert(err, tc.ErrorIsNil)
+
+	node := "net-node-" + unitUUID
+	_, err = s.DB().ExecContext(ctx, "INSERT INTO net_node (uuid) VALUES (?)", node)
+	c.Assert(err, tc.ErrorIsNil)
+
+	_, err = s.DB().ExecContext(ctx,
+		"INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES (?, ?, ?, ?, ?, ?)",
+		unitUUID, unitUUID, 0, app, charm, node)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+// addStorageAttachment attaches a bare-bones alive storage instance to the
+// unit with the input UUID.
+func (s *storageSuite) addStorageAttachment(c *tc.C, saUUID, unitUUID string) {
+	ctx := c.Context()
+
+	storagePool := "some-storage-pool-uuid"
+	_, err := s.DB().ExecContext(ctx, `
+INSERT INTO storage_pool (uuid, name, type)
+VALUES (?, ?, ?)
+ON CONFLICT (uuid) DO NOTHING`,
+		storagePool, "loop", "loop")
+	c.Assert(err, tc.ErrorIsNil)
+
+	storageInstance := "instance-" + saUUID
+	_, err = s.DB().ExecContext(ctx, `
+INSERT INTO storage_instance (
+    uuid, storage_id, storage_kind_id, storage_pool_uuid, requested_size_mib,
+    charm_name, storage_name, life_id
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		storageInstance, "storage-"+saUUID, 1, storagePool, 100, "some-charm-uuid", "storage", 0)
+	c.Assert(err, tc.ErrorIsNil)
+
+	_, err = s.DB().ExecContext(ctx,
+		"INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id) VALUES (?, ?, ?, ?)",
+		saUUID, storageInstance, unitUUID, 0)
 	c.Assert(err, tc.ErrorIsNil)
 }
 

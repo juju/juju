@@ -1239,7 +1239,7 @@ func (s *bootstrapSuite) TestEnsureControllerConfigmapAgentConfRecoveryParams(c 
 	c.Check(readBack.ArchivePath, tc.Equals, "/var/lib/juju/recovery/archive.tar.gz")
 	c.Check(readBack.SHA256, tc.Equals, "sha256-"+digest)
 	c.Check(readBack.AgentVersion, tc.Equals, s.pcfg.JujuVersion)
-	c.Check(readBack.MachineName, tc.Equals, "0")
+	c.Check(readBack.ControllerID, tc.Equals, "0")
 	c.Check(readBack.Node.RecoveryMode, tc.IsTrue)
 	c.Check(readBack.Node.ControllerCloudRegion, tc.Equals, "finalised-region")
 	c.Assert(readBack.Node.ControllerCloudCredential, tc.NotNil)
