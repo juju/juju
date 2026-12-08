@@ -3,7 +3,7 @@
 > See also: [bootstrap](#command-juju-bootstrap), [create-backup](#command-juju-create-backup), [unregister](#command-juju-unregister)
 
 ## Summary
-Replay controller databases from a backup archive onto replacement infrastructure.
+Recover a controller from a backup archive.
 
 ## Usage
 ```text
@@ -17,16 +17,14 @@ juju recover [options] <backup-file> <assertion-file>
 
 ## Examples
 
-Replay the databases from a backup archive and its matching assertion:
+Recover a controller using a backup archive and its matching assertion:
 
     juju recover production.tar.gz production.assert
 
 
 ## Details
-Recovery uses a backup archive and its unsigned SHA-256 assertion to replay
-databases on a replacement machine or in a replacement Kubernetes namespace.
-It does not produce a working controller. The command leaves the replacement
-for inspection and exits with an error identifying it after replay.
+Use a backup archive and its matching unsigned SHA-256 assertion to recover
+a controller on a replacement machine or in a replacement Kubernetes namespace.
 
 The client must be able to resolve the cloud named in the archive and
 authenticate to provision on that provider. If the cloud is not already

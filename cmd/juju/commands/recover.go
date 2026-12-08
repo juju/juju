@@ -40,12 +40,8 @@ type recoveryCommand struct {
 	provision     recoveryProvisioner
 }
 
-// TODO(recovery): update the limitation below once recovery
-// reconciles controller state and registers the replacement with the client.
-const usageRecoverDetails = `Recovery uses a backup archive and its unsigned SHA-256 assertion to replay
-databases on a replacement machine or in a replacement Kubernetes namespace.
-It does not produce a working controller. The command leaves the replacement
-for inspection and exits with an error identifying it after replay.
+const usageRecoverDetails = `Use a backup archive and its matching unsigned SHA-256 assertion to recover
+a controller on a replacement machine or in a replacement Kubernetes namespace.
 
 The client must be able to resolve the cloud named in the archive and
 authenticate to provision on that provider. If the cloud is not already
@@ -70,7 +66,7 @@ Further reading:
 - https://canonical.com/juju/docs/juju-cli/latest/reference/controller/#recovering-a-controller`
 
 const usageRecoverExamples = `
-Replay the databases from a backup archive and its matching assertion:
+Recover a controller using a backup archive and its matching assertion:
 
     juju recover production.tar.gz production.assert
 `
@@ -79,7 +75,7 @@ func (c *recoveryCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "recover",
 		Args:     "<backup-file> <assertion-file>",
-		Purpose:  "Replay controller databases from a backup archive onto replacement infrastructure.",
+		Purpose:  "Recover a controller from a backup archive.",
 		Doc:      usageRecoverDetails,
 		Examples: usageRecoverExamples,
 		SeeAlso:  []string{"bootstrap", "create-backup", "unregister"},

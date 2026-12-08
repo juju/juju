@@ -47,7 +47,7 @@ See more: {ref}`manage-constraints-for-a-controller`, {ref}`make-a-controller-hi
 ```
 ````
 ````{dropdown} Tips for production - Kubernetes
-You can {ref}`back up a Kubernetes controller <back-up-a-controller>`. Recovery replays its databases but does not restore a working controller. Plan for high availability separately; backup and replay are not failover. If you host the controller on a machine cloud, add the Kubernetes cloud to that controller (`juju add-k8s myk8scloud --controller mymachinecontroller`).
+You can {ref}`back up a Kubernetes controller <back-up-a-controller>`. Plan for high availability separately from backup and recovery. If you host the controller on a machine cloud, add the Kubernetes cloud to that controller (`juju add-k8s myk8scloud --controller mymachinecontroller`).
 
 ```{ibnote}
 See more: {ref}`add-a-cloud`
@@ -507,21 +507,20 @@ As a {ref}`controller superuser <user-access-controller-superuser>`, choose a qu
 juju create-backup -m production:admin/controller --filename production.tar.gz
 ```
 
-Keep the downloaded `production.tar.gz` and `production.assert` together in restricted storage. The checksum detects a mismatch; the unsigned assertion is not proof of the archive's origin. Back up workload volume contents separately.
+Keep the downloaded `production.tar.gz` and `production.assert` together in restricted storage. The checksum detects a mismatch; the unsigned assertion is not proof of the archive's origin.
+
+This backup does not include workload data. Back up workload data separately.
 
 ```{ibnote}
 See more: {ref}`command-juju-create-backup`
 ```
 
 (attempt-to-recover-a-controller)=
-## Attempt to recover a controller
+(recover-a-controller)=
+## Recover a controller
 
 ```{ibnote}
 See also: {ref}`recovering-a-controller`
-```
-
-```{important}
-Controller recovery replays the databases onto replacement infrastructure for inspection. It does not start a working controller or reconnect your models. Do not use this as a failover procedure.
 ```
 
 On the recovering client, make sure the cloud named in the backup is available locally, has the recorded provider type, and that you have credentials to provision on it.
@@ -529,13 +528,15 @@ On the recovering client, make sure the cloud named in the backup is available l
 - **Machine cloud:** Use a client on the same major and minor release line (and the same prerelease, if applicable). Make the archived region available if the backup records one. Make sure a Juju SSH private key is available on the recovering client. Recovery installs its matching public key for SSH access to the replacement machine, not for controller API access.
 - **Kubernetes:** Use the exact archive version, including any build number. Juju selects the allocation region locally rather than taking it from the archive. If no host-cloud region is set or detected, the Kubernetes provider uses `other`. To import a missing definition, see {ref}`juju add-k8s <command-juju-add-k8s>` for automatic discovery and `--region`. To set the region on an existing personal cloud, add `host-cloud-region` to its cloud definition file and supply the file with `juju update-k8s <cloud-name> --client -f <file>`.
 
+Before recovering on Kubernetes, check that the backup is from `controller/0`, the local cloud definition points to the original cluster and uses the same certificate authority (CA), and the replacement controller volume has room for the archive and its unpacked contents.
+
 With the archive and its matching assertion, run:
 
 ```text
 juju recover production.tar.gz production.assert
 ```
 
-Even when replay succeeds, the command exits with an error saying that reconciliation is unavailable. The error identifies the replacement instance or namespace. Use that identifier to inspect and account for the new cloud resources. It is not a controller you can select with `juju switch`.
+After recovery, reconnect your existing Juju agents manually. If `admin` was disabled on the source and you want to keep it disabled, {ref}`disable it again <disable-a-user>` once recovery is complete.
 
 ```{ibnote}
 See more: {ref}`command-juju-recover`
