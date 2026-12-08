@@ -14,7 +14,7 @@ In this tutorial you will get acquainted with Juju and charms by deploying a dat
 What you'll need:
 - A workstation that has sufficient resources to launch a virtual machine with 4 CPUs, 8 GB RAM, and 50 GB disk space.
 - Familiarity with a terminal.
-- The [Juju snap](https://snapcraft.io/juju) in the `4.1/stable` channel. Check that the channel is available before launching the VM.
+- Before launching the VM, check that the [Juju snap's `4.1/stable` channel](https://snapcraft.io/juju) is available. You'll install Juju inside the VM.
 
 What you'll do:
 - Set up an isolated test environment with Multipass, then set up Juju on Canonical Kubernetes. Use Juju to deploy, configure, and integrate MongoDB and Data Integrator, then write and read a record.
@@ -23,7 +23,7 @@ What you'll do:
 
 When you're trying things out it's nice to work in an isolated test environment. Let's spin up an Ubuntu virtual machine (VM) with Multipass!
 
-First, [install Multipass](https://documentation.ubuntu.com/multipass/en/latest/how-to-guides/install-multipass/).
+First, [install Multipass](https://documentation.ubuntu.com/multipass/en/latest/how-to-guides/install-multipass/). These steps use Multipass 1.17.
 
 Run `multipass list` before launching the VM. If you already have an instance named `my-juju-vm`, choose a different name and use it throughout the tutorial.
 
@@ -290,6 +290,8 @@ Now, let's deploy, configure, and integrate two charmed applications. First, dep
 :user: ubuntu
 :host: my-juju-vm
 juju deploy mongodb-k8s --channel 8/stable --base ubuntu@24.04 --trust
+
+Deployed "mongodb-k8s" from charm-hub charm "mongodb-k8s", revision 289 ...
 ```
 
 [Data Integrator](https://charmhub.io/data-integrator) is a helper charm that obtains database credentials for a client. You'll use those credentials in the MongoDB shell. Deploy Data Integrator with `database-name` set to `demo` to request access to that database:
@@ -299,9 +301,11 @@ juju deploy mongodb-k8s --channel 8/stable --base ubuntu@24.04 --trust
 :user: ubuntu
 :host: my-juju-vm
 juju deploy data-integrator --channel latest/stable --base ubuntu@24.04 --config database-name=demo
+
+Deployed "data-integrator" from charm-hub charm "data-integrator", revision 418 ...
 ```
 
-The warning that Data Integrator declares no containers is expected: it doesn't run a separate workload.
+The charm revisions may differ from the examples. The warning that Data Integrator declares no containers is expected: it doesn't run a separate workload.
 
 Integrate Data Integrator's `mongodb` endpoint with MongoDB's `database` endpoint. The charms use the relation to exchange the request for access and the connection details through the Juju controller:
 
@@ -312,7 +316,7 @@ Integrate Data Integrator's `mongodb` endpoint with MongoDB's `database` endpoin
 juju integrate mongodb-k8s:database data-integrator:mongodb
 ```
 
-The commands return before the applications are ready. If you haven't started watching the deployment, run:
+`juju integrate` prints no confirmation on success. Use model status to confirm the relation and wait for the applications to be ready. If you haven't started watching the deployment, run:
 
 ```{terminal}
 :copy:
@@ -323,14 +327,20 @@ watch -n 1 --color juju status -m my-db-model --relations --color
 
 Data Integrator may report `blocked` while MongoDB starts. Wait until both applications show `active`, both units show `active` in the Workload column and `idle` in the Agent column, and the relation between `mongodb-k8s:database` and `data-integrator:mongodb` is listed. Press {kbd}`Ctrl`+{kbd}`C` to stop watching.
 
-Time to test the results! Get the username and password issued through the relation:
+Time to test the results! Get the username and password issued through the relation. The example shows the two fields you'll use, with their values redacted:
 
 ```{terminal}
 :copy:
 :user: ubuntu
 :host: my-juju-vm
 juju run --wait=2m data-integrator/leader get-credentials
+
+mongodb:
+  password: <password>
+  username: <username>
 ```
+
+If `juju run` times out, it stops waiting but doesn't cancel the task. Run `juju show-task <task-id> --watch`, replacing `<task-id>` with the ID printed by `juju run`, to wait for the same result.
 
 Keep the credentials in your test environment. The MongoDB shell connects directly to the database using those credentials. To use the bundled shell without exposing the database, open a shell in the MongoDB workload container:
 
@@ -341,7 +351,7 @@ Keep the credentials in your test environment. The MongoDB shell connects direct
 juju ssh --direct --container mongod mongodb-k8s/0
 ```
 
-In the container, replace `<username>` with the username from `get-credentials`, then enter the password when prompted:
+In the container, replace `<username>` with the value of `mongodb.username` from the action result. When prompted, enter the value of `mongodb.password`:
 
 ```{terminal}
 :copy:
@@ -409,7 +419,16 @@ multipass stop my-juju-vm
 
 ```
 
-To delete the VM and all its data, use the command for your Multipass version. If `multipass delete --help` lists `--purge`, run `multipass delete --purge my-juju-vm`. Otherwise, run `multipass delete my-juju-vm` and confirm when prompted. Check the [Multipass `delete` reference](https://documentation.ubuntu.com/multipass/stable/reference/command-line-interface/delete/) for details.
+On your workstation, permanently delete only the tutorial VM and its data:
+
+```{terminal}
+:copy:
+:user:
+:host:
+multipass delete --purge my-juju-vm
+```
+
+For newer Multipass versions, check the [`delete` command reference](https://documentation.ubuntu.com/multipass/latest/reference/command-line-interface/delete/) for your version.
 
 Check that `my-juju-vm` no longer appears in the list:
 
