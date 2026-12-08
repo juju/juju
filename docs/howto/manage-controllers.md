@@ -523,6 +523,8 @@ See more: {ref}`command-juju-create-backup`
 See also: {ref}`recovering-a-controller`
 ```
 
+Use a backup in which `admin` had {ref}`controller login access or higher <user-access-controller-login>`. The account can have been disabled.
+
 Choose a compatible client version using the requirements in {ref}`juju recover <command-juju-recover>`. On that client, make sure the cloud named in the backup is available locally, has the recorded provider type, and that you have credentials to provision on it.
 
 - **Machine cloud**: Make the archived region available if the backup records one. Make sure a Juju SSH private key is available on the recovering client. Recovery installs its matching public key for SSH access to the replacement machine, not for controller API access.
