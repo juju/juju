@@ -14,7 +14,7 @@ juju deploy [options] <charm or bundle> [<application name>]
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
-| `--attach-storage` |  | Specify an existing storage volume to attach to the deployed unit. |
+| `--attach-storage` |  | Specify comma-separated compatible storage IDs for a single new machine unit. |
 | `--base` |  | The base on which to deploy |
 | `--bind` |  | Configure application endpoint bindings to spaces |
 | `--channel` |  | Channel to use when deploying a charm or bundle from Charmhub |
@@ -100,6 +100,10 @@ Deploy with specific resources:
 
 
 ## Details
+
+For a single principal charm, `-n` sets a positive initial unit count (default 1).
+For a local subordinate charm, leave the count at one and omit placement and
+constraints: the client requests zero independent units.
 
 A charm or bundle can be referred to by its simple name and a base, revision,
 or channel can optionally be specified:

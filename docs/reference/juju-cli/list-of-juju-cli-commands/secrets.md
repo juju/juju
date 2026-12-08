@@ -18,16 +18,22 @@ juju secrets [options]
 | `--format` | tabular | Specify output format (json&#x7c;tabular&#x7c;yaml) |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
 | `-o`, `--output` |  | Specify an output file |
-| `--owner` |  | Include secrets for the specified owner |
+| `--owner` |  | Filter by owner tag, such as unit-mysql-0 or application-mysql |
 | `--revisions` | false | Show the secret revisions metadata |
 
 ## Examples
 
-    juju secrets
-    juju secrets --format yaml
-    juju secrets --revisions --format yaml
+List secrets owned by mysql/0:
+
+    juju secrets --owner unit-mysql-0
 
 
 ## Details
 
-Displays the secrets available for charms to use if granted access.
+List secret metadata in the model. `--owner` takes an application or unit tag,
+not a slash-separated unit name. For a unit owner, structured output shows the
+unit name rather than the tag. The filter selects ownership, not grants.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/

@@ -77,12 +77,12 @@ A charm's lifecycle consists of distinct **phases**:
 Generally, no assumptions can be made about the order of hook execution. However, there are some limited guarantees
 about hook sequencing during install, upgrade, and relation removal.
 
-In normal operation, a unit will run at least the {ref}`hook-install`, {ref}`hook-start`, {ref}`hook-config-changed` and {ref}`hook-stop` hooks over the course of its lifetime.
+The {ref}`unit agent selects hooks <running-unit-hooks>` for its current state. A selected hook need not have a handler.
 
 (installation-phase)=
 ### Installation phase
 
-When a charm is first deployed, the following hooks are executed in order before a charm reaches its operation phase:
+These hooks participate in {ref}`starting a unit <starting-a-unit>`; other events can intervene:
 
 * {ref}`hook-storage-attached` (for machine charms if the unit has storage)
 * {ref}`hook-install`
@@ -115,15 +115,13 @@ would ordinarily follow the {ref}`hook-upgrade-charm` hook.)
 (teardown-phase)=
 ### Teardown phase
 
-When a unit is to be removed, the following hooks are executed:
-
-* {ref}`hook-storage-detaching` | {ref}`hook-relation-broken` (before `stop`; the order between them is not specified)
-* {ref}`hook-stop`
-* {ref}`hook-remove`
-
-The {ref}`hook-remove` hook is the last hook a unit will ever see before being removed.
+On ordinary departure the agent handles relation work, including {ref}`relation-broken <hook-relation-broken>`, before selecting {ref}`stop <hook-stop>` for a started unit. Storage attachments have their own {ref}`detaching hook <hook-storage-detaching>`. The agent selects {ref}`remove <hook-remove>` for an installed unit. {ref}`Stopping a unit <stopping-a-unit>` is distinct from deleting its record.
 
 ## Errors in hooks
+
+```{ibnote}
+See also: {ref}`Juju CLI | Diagnose a failed unit hook <diagnose-a-failed-unit-hook>`
+```
 
 Hooks should ideally be idempotent, so that they can fail and be re-executed
 from scratch without trouble. Charm code in hooks does not have complete control
@@ -354,6 +352,8 @@ On machines, the unit agent waits for initial storage attachments before `instal
 
 A charm can {ref}`list its unit's storage IDs <hook-command-storage-list>` and {ref}`inspect an attachment <hook-command-storage-get>`. On machines, when a charm {ref}`requests more storage <hook-command-storage-add>` during a hook, Juju applies the request at hook commit. If the unit is dying by then, Juju drops the request. Kubernetes hook commit does not support these additions.
 
+If the charm supplies a `storage-detaching` handler, it can use that last opportunity to flush data before detachment. A missing handler does not prevent the unit agent from completing the hook. Forced unit removal can remove the unit's attachment records without waiting for the hook or for detachment.
+
 (hook-storage-attached)=
 #### `<storage>-storage-attached`
 
@@ -391,9 +391,6 @@ Workload hooks operate in an environment with additional environment variables a
 Kubernetes sidecar charms only.
 ```
 
-```{versionadded} 3.6
-```
-
 *What triggers it?*
 
 A Pebble check passing the failure threshold.
@@ -413,9 +410,6 @@ The charm responsible for the container to which the hook pertains.
 #### `<container>-pebble-check-recovered`
 ```{important}
 Kubernetes sidecar charms only.
-```
-
-```{versionadded} 3.6
 ```
 
 *What triggers it?*
@@ -509,39 +503,22 @@ When the networking on a machine has changed, any units deployed to that machine
 
 *What triggers it?*
 
-The `install` hook always runs once, and only once, before any other hook.
+The agent selects `install` when the charm is not yet installed and the unit has not started, as described in {ref}`starting a unit <starting-a-unit>`. Use this hook to prepare the unit, for example by installing packages or configuring the host. If setup is also needed on an upgrade, handle it in {ref}`upgrade-charm <hook-upgrade-charm>` as well.
 
-It is fired when Juju is done provisioning the unit.
-
-The `install` event is emitted once per unit at the beginning of a charm's lifecycle. Associated callbacks should be used to perform one-time initial setup operations and prepare the unit to execute the application. Depending on the charm, this may include installing packages, configuring the underlying machine or provisioning cloud-specific resources.
-
-Therefore, ways to cause `install` to occur are:
-|   Scenario  | Example Command                          | Resulting Events                     |
-| :-------: | -------------------------- | ------------------------------------ |
-|  Create unit   | `juju deploy foo`<br>`juju add-unit foo`  | `install -> config-changed`|
-
-Note:
-- Typically, operations performed on {ref}`hook-install` should also be considered for {ref}`hook-upgrade-charm`.
-- In some cases, the {ref}`config-changed <hook-config-changed>` hook  can be used instead of `install` and `upgrade-charm` because it is guaranteed to fire after both.
+On machines, the agent waits for the storage requested at deployment and selects the corresponding {ref}`storage-attached <hook-storage-attached>` hooks before `install`. A selected hook runs only if the charm has a handler for it. If `install` fails, the agent can retry it.
 
 (hook-remove)=
 #### `remove`
 
 *What triggers it?*
 
-The `remove` event is emitted only once per unit: when the Juju controller is ready to remove the unit completely. The `stop` event is emitted prior to this, and all necessary steps for handling removal should be handled there.
+During {ref}`ordinary departure <stopping-a-unit>`, the unit agent selects `remove` for a unit whose charm was installed and has not yet been removed. The hook runs only if the charm has a handler for it. The controller does not wait for it to run or finish before deleting the unit record, and forced removal can skip it. Do not put the only copy of a final backup or write in this handler.
 
-On Kubernetes charms, the `remove` event will occur on pod churn, when the unit dies. On machine charms, the stop event will be fired when a unit is put down.
+A Kubernetes pod can restart without its unit being removed. When the agent shuts down for such a restart, it can select {ref}`stop <hook-stop>` without selecting `remove`.
 
-|   Scenario   | Example Command                          | Resulting Events                     |
-| :-------: | -------------------------- | ------------------------------------ |
-|  Remove unit   | `juju remove-unit foo/0` (on machine) or <br> `juju remove-unit --num-units 1 foo` (on Kubernetes)  | `stop -> [relation/storage teardown] -> remove` |
+Relation teardown and {ref}`storage detaching <hook-storage-detaching>` are separate work: the {ref}`controller checks scopes and attachments <deleting-a-unit>` rather than waiting for the shutdown hooks.
 
-Of course, removing an application altogether will result in these events firing on all units.
-
-If the unit has any relations active or any storage attached at the time the removal occurs, these will be cleaned up before `stop`, and the order between the relation and storage hooks is not specified. This means the unit will receive `(*-relation-broken | *-storage-detaching) -> stop -> remove`.
-
-The `remove` event is the last event a unit will ever see before going down, right after {ref}`hook-stop`. It is exclusively fired when the unit is in the {ref}`teardown phase <teardown-phase>`.
+After committing `remove`, the agent stops selecting hooks for the unit.
 
 (hook-start)=
 #### `start`
@@ -583,7 +560,7 @@ This can occur:
 - when the unit is being removed (whether explicitly or through the application as a whole being removed)
 - (Kubernetes:) on pod churn
 
-The `stop` hook is the  one-before-last  hook the unit will receive before being destroyed (the last one being `remove`).
+The agent selects `stop` for a started unit that has not stopped, as described in {ref}`stopping a unit <stopping-a-unit>`. A unit that never started need not run it, a missing handler skips it, and forced removal does not guarantee that it runs. The controller does not wait for `stop` before deleting the unit record.
 
 ```{note}
  When handling the `stop` event, charms should gracefully terminate all services for the supported application and update any relevant cluster/leader information to remove or update any data relating to the current unit. Additionally, the charm should ensure that the software will not automatically start again on reboot.

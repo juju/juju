@@ -31,21 +31,43 @@ type resolvedCommand struct {
 	All       bool
 }
 
+const resolvedCommandDoc = `
+After diagnosing a failed hook, supply distinct numbered unit names, or use
+` + "`--all`" + ` without names for every unit with an agent error in the selected model.
+The default asks the agent to retry. ` + "`--no-retry`" + ` tells it to skip the failed
+hook; skipping does not fix the cause. A successful request does not wait for
+recovery. Named requests can have mixed results; check status before retrying.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/unit/
+`
+
 const resolvedCommandExamples = `
+Retry the failed hook on mysql/0 after correcting its cause:
 
-	juju resolved mysql/0
+    juju resolved mysql/0
 
-	juju resolved mysql/0 mysql/1
+Retry failed hooks on two named mysql units:
 
-	juju resolved --all
+    juju resolved mysql/0 mysql/1
+
+Skip the failed hook on mysql/0 when it is safe to continue without it:
+
+    juju resolved mysql/0 --no-retry
+
+Retry failed hooks on every unit with an agent error in the selected model:
+
+    juju resolved --all
 `
 
 func (c *resolvedCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "resolved",
-		Args:     "[<unit> ...]",
-		Purpose:  "Marks unit errors resolved and re-executes failed hooks.",
+		Args:     "<unit> [...] | --all",
+		Purpose:  "Mark unit hook errors for retry or skip.",
 		Aliases:  []string{"resolve"},
+		Doc:      resolvedCommandDoc,
 		Examples: resolvedCommandExamples,
 	})
 }
@@ -53,7 +75,7 @@ func (c *resolvedCommand) Info() *cmd.Info {
 func (c *resolvedCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.ModelCommandBase.SetFlags(f)
 	f.BoolVar(&c.NoRetry, "no-retry", false, "Do not re-execute failed hooks on the unit")
-	f.BoolVar(&c.All, "all", false, "Marks all units in error as resolved")
+	f.BoolVar(&c.All, "all", false, "Select all units with an agent error in the model")
 }
 
 func (c *resolvedCommand) Init(args []string) error {
