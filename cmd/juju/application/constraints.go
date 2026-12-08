@@ -41,9 +41,7 @@ const usageGetConstraintsExamples = `
 var usageSetConstraintsSummary = `
 Sets machine constraints for an application.`[1:]
 
-// setConstraintsDoc is multi-line since we need to use ` to denote
-// commands for ease in markdown.
-var usageSetConstraintsDetails = `
+const usageSetConstraintsDetails = `
 Replaces the saved application constraints with the complete set you supply.
 Include constraints you want to keep. Use ` + "`juju constraints`" + ` to inspect
 the saved set.

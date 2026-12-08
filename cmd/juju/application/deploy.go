@@ -510,12 +510,10 @@ as follows:
     c. a link to a public OCI image. Caveat: If you choose this, you will not be
 	 able to go back to using a resource from Charmhub.
 
-
 Note: If multiple resources are needed, repeat the option.
 
 If a local charm on Kubernetes declares OCI image resources, supply them
 explicitly, even when reusing an already-uploaded charm.
-
 
 On a machine model use ` + "`--to`" + ` to supply an ordered list of targets for the
 initial units of a single charm. Use ` + "`juju status`" + ` to find existing machine
@@ -543,11 +541,6 @@ to override particular matches:
     juju deploy mybundle --map-machines=existing,3=4
 
 ` + applicationReference
-
-const applicationReference = `Further reading:
-
-- https://canonical.com/juju/docs/juju-cli/latest/reference/application/
-`
 
 const deployExamples = `
 Deploy to a new machine:

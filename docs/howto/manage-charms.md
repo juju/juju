@@ -85,7 +85,7 @@ juju deploy <charm | charm bundle> | <path to the local charm or bundle>
 
 A second argument names the application when deploying a single charm. A bundle takes its application names from the bundle itself.
 
-On a machine model, select an existing machine or container explicitly with `--to` when deploying a single charm. For a bundle, use `--map-machines` to request reuse. Use {ref}`deploy-an-application` to choose placement, configuration and storage for the application.
+On a machine model, select an existing machine or container explicitly with `--to` when deploying a single charm. For a bundle, use `--map-machines` to request reuse. See {ref}`how to deploy an application <deploy-an-application>` for placement, configuration and storage options.
 
 ```{ibnote}
 See more: {ref}`command-juju-deploy`, {ref}`manage-machines`, {ref}`manage-applications`

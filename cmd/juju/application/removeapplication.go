@@ -48,7 +48,7 @@ type removeApplicationCommand struct {
 var helpSummaryRmApp = `
 Remove applications from the model.`[1:]
 
-var helpDetailsRmApp = `
+const helpDetailsRmApp = `
 Removing an application starts cleanup of its relations and units, and can
 retire machines no longer needed by other workloads. Save needed logs, check
 the units' storage and back up your data before removing the application.
@@ -61,8 +61,8 @@ The CLI can prompt before applying a removal. ` + "`--no-prompt`" + ` skips conf
 The controller application cannot be removed with this command. When removing
 more than one application, some can start removal while others fail.
 
-Force can bypass normal cleanup checks and prevent clean shutdown. Use it
-only when ordinary removal cannot proceed. ` + "`--no-wait`" + ` requires force and
+` + "`--force`" + ` can bypass normal cleanup checks and prevent clean shutdown. Use it
+only when ordinary removal cannot proceed. ` + "`--no-wait`" + ` requires ` + "`--force`" + ` and
 requests zero wait; it does not make cleanup synchronous. A successful
 request is not a report that removal has completed.
 

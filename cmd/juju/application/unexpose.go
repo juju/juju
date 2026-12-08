@@ -16,10 +16,9 @@ import (
 	"github.com/juju/juju/cmd/modelcmd"
 )
 
-var usageUnexposeSummary = `
-Removes exposure rules for an application.`[1:]
+const usageUnexposeSummary = "Removes exposure rules for an application."
 
-var usageUnexposeDetails = `
+const usageUnexposeDetails = `
 With no options, this clears the application's saved exposure rules.
 On machine clouds, Juju uses these rules to manage access to open ports.
 

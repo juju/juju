@@ -19,10 +19,9 @@ import (
 	"github.com/juju/juju/rpc/params"
 )
 
-var usageExposeSummary = `
-Sets exposure rules for an application.`[1:]
+const usageExposeSummary = "Sets exposure rules for an application."
 
-var usageExposeDetails = `
+const usageExposeDetails = `
 On machine clouds, Juju applies exposure rules to ports opened by the charm.
 Without options, this sets a default rule with ` + "`0.0.0.0/0`" + ` and ` + "`::/0`" + `.
 The provider determines whether IPv6 rules are applied. On Kubernetes, the

@@ -43,8 +43,8 @@ The CLI can prompt before applying a removal. `--no-prompt` skips confirmation.
 The controller application cannot be removed with this command. When removing
 more than one application, some can start removal while others fail.
 
-Force can bypass normal cleanup checks and prevent clean shutdown. Use it
-only when ordinary removal cannot proceed. `--no-wait` requires force and
+`--force` can bypass normal cleanup checks and prevent clean shutdown. Use it
+only when ordinary removal cannot proceed. `--no-wait` requires `--force` and
 requests zero wait; it does not make cleanup synchronous. A successful
 request is not a report that removal has completed.
 

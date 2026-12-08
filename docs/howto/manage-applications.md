@@ -419,7 +419,7 @@ See more: {ref}`command-juju-bind`
 See also: {ref}`refreshing-an-application`
 ```
 
-To upgrade an application, {ref}`choose a new charm revision <update-a-charm>`. If the refresh needs storage changes, check {ref}`the storage prerequisites <refreshing-an-application-with-storage>` before continuing. Use the configuration and trust tasks above to change those values separately.
+To upgrade an application, {ref}`choose a new charm revision <update-a-charm>`. If the refresh needs storage changes, check {ref}`the storage prerequisites <refreshing-an-application-with-storage>` before continuing. Change application {ref}`configuration <configure-an-application>` and {ref}`trust <trust-an-application-with-a-credential>` separately from the upgrade.
 
 ```{ibnote}
 See more: {ref}`command-juju-refresh`
@@ -450,7 +450,7 @@ If the model requires confirmation or the client cannot determine the confirmati
 
 Application removal also removes its relations. Juju marks a subordinate unit for removal when it has no live container-scoped relation left to its principal's application.
 
-Use `juju status kafka` to monitor cleanup. Use force only when ordinary cleanup cannot proceed and you have accounted for any data or resources that may be left behind.
+Use `juju status kafka` to monitor cleanup. Use `--force` only when ordinary cleanup cannot proceed and you have accounted for any data or resources that may be left behind.
 
 ```{ibnote}
 See more: {ref}`command-juju-remove-application`
