@@ -48,7 +48,7 @@ In a controller high availability scenario, `logsink.log` is not guaranteed to c
 (the-machine-lock-log-file)=
 ### The machine-lock log file
 
-The `machine-lock.log` file records completed lock operations. Juju writes each entry after releasing the lock.
+The `machine-lock.log` file records completed lock operations. Juju writes each entry just before releasing the lock.
 
 The machine lock is a file lock that synchronises hook execution on Juju machines. (A machine will only ever run one {ref}`hook <hook>` at a time.) The lock is used to serialize a number of activities of the agents on the machines started by Juju, as follows:
 
@@ -59,7 +59,7 @@ The machine lock is a file lock that synchronises hook execution on Juju machine
 (machine-lock-log-timings)=
 #### Machine lock log timings
 
-A completed entry gives the release time, the wait from request to acquisition and the hold from acquisition to release. Durations are rounded to seconds. For a hook operation that takes the lock, the interval spans preparation, execution and any commit; hold time is not charm-handler runtime.
+A completed entry gives the time the release began, the wait from request to acquisition, and the time from acquisition to the start of release. Durations are rounded to seconds. For a hook operation that takes the lock, that last interval includes preparation, execution and any commit; it is not charm-handler runtime.
 
 ## Juju agent logs - Kubernetes
 
