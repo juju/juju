@@ -10,7 +10,9 @@ def on_config_changed(event):
     print("config changed")
     other_file_func()
 
-    juju.set_status("config changed", kind="active")
+    config = juju.config()
+    token = config['token'] if 'token' in config else 'not set'
+    juju.set_status("active", message='token is %s' % token)
 
 def on_relation_created(event):
     print("relation created")
