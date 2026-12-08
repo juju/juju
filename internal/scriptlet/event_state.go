@@ -14,4 +14,3 @@ type ApplicationInfo struct {
 	// is exposed as None on the Starlark side.
 	Channel string
 }
-
