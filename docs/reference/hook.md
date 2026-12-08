@@ -44,7 +44,7 @@ A hook runs as one pass of a fixed cycle: A state change on the controller wakes
 
 - **One hook at a time per machine.** Hooks of different units on one machine share its execution lock, so they run one after another. Hooks on different machines run independently.
 - **Config is read once.** The unit agent fetches the application configuration when a hook command first needs it and reuses that value for the rest of the hook.
-- **Hook writes are buffered.** Relation settings, charm state and port changes are sent to the controller in a single commit when the hook exits successfully. A failed hook does not submit those changes. `status-set` takes effect immediately.
+- **Hook writes are buffered.** Relation settings, changes to charm secrets, charm state and port changes are sent to the controller in a single commit when the hook exits successfully. A failed hook does not submit those changes. `status-set` takes effect immediately.
 - **Leadership is a lease.** A successful leadership check holds for about 30 seconds, so the answer can change during a longer hook. A unit that finds it is not the leader stays a minion for the rest of the hook.
 
 The guarantees are independent: None builds on another, and none implies an order across machines or across the hooks of different units. Timing of access within a hook:

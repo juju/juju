@@ -210,7 +210,7 @@ For different controllers, the consuming controller must be able to reach an adv
 See also: {ref}`Juju CLI | View all the current relations <view-all-the-current-relations>`, {ref}`Juju CLI | Get the relation ID <get-the-relation-id>`
 ```
 
-Model status describes each listed relation by its local number, key, endpoint roles, interface, scope and status. Clients can present a subset of those fields. In the offering model, status omits the relations that connect consumers to an offer; the {ref}`offer connections <offer-connections>` identify the consumers there. A participating unit's details show its endpoint, relation ID and relation settings.
+The controller's model status includes each listed relation's local ID, key, endpoints, interface, scope and status. A client can omit fields, including the ID. A participating unit's details show its endpoint, relation ID and relation settings. In the offering model, status omits relations that connect consumers to an offer. The {ref}`offer connections <offer-connections>` show those consumers and the relation IDs assigned in the offering model.
 
 **Who can do this:** A user with at least {ref}`model read access <user-access-model-read>` on the addressed model.
 

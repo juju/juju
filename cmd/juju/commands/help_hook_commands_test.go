@@ -150,4 +150,6 @@ func (suite *HelpHookCommandsSuite) TestHelpHookCommandsName(c *tc.C) {
 	// Outside a hook, neither a remote unit nor a remote application supplies a default target.
 	usage, _, _ := strings.Cut(output, "\n")
 	c.Assert(usage, tc.Equals, "Usage: relation-get [options] <key> <unit-or-application>")
+	c.Check(output, tc.Contains, "Summary:\nGet relation settings.")
+	c.Check(output, tc.Matches, `(?s).*Options:.*--app\b.*Details:.*Read one key from the named unit's or application's\s+relation settings\..*`)
 }

@@ -76,8 +76,11 @@ Read a key from the named application on a selected relation:
 		doc += fmt.Sprintf("Current default unit id is %q.", name)
 	} else if !errors.Is(err, errors.NotFound) {
 		logger.Errorf(context.Background(), "Failed to retrieve remote unit name: %v", err)
-	} else if _, err := c.ctx.RemoteApplicationName(); err == nil {
+	} else if name, err := c.ctx.RemoteApplicationName(); err == nil {
 		args = "[<key> [<unit-or-application>]]"
+		doc += fmt.Sprintf("Current default application is %q.", name)
+	} else if !errors.Is(err, errors.NotFound) {
+		logger.Errorf(context.Background(), "Failed to retrieve remote application name: %v", err)
 	}
 	return jujucmd.Info(&cmd.Info{
 		Name:     "relation-get",
