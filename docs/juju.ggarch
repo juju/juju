@@ -310,7 +310,6 @@ model "Juju" {
     tutorial_client          -> tutorial_controller      [type: api, label: "sends requests to"]
     tutorial_controller      -> tutorial_cloud           [type: api, label: "gets resources from"]
     tutorial_controller      -> charmhub                 [type: api, label: "gets charms from"]
-    tutorial_integrator       -> tutorial_mongodb          [type: control, label: "requests access from"]
     tutorial_integrator_unit  -> tutorial_controller       [type: stream, label: "connects to"]
     tutorial_mongodb_unit     -> tutorial_controller       [type: stream, label: "connects to"]
 
@@ -594,7 +593,7 @@ diagram "The topology" from "Juju" {
 diagram "Tutorial setup" from "Juju" {
   select {
     nodes: tutorial_controller tutorial_client tutorial_user tutorial_cloud charmhub tutorial_model
-    edges: type api type stream type control
+    edges: type api type stream
     routing: orthogonal
     sizing: natural
     hidden: tutorial_user tutorial_model
@@ -620,7 +619,7 @@ diagram "Tutorial setup" from "Juju" {
 diagram "Tutorial authentication" from "Juju" {
   select {
     nodes: tutorial_controller tutorial_client tutorial_user tutorial_cloud charmhub tutorial_model
-    edges: type api type stream type control
+    edges: type api type stream
     routing: orthogonal
     sizing: natural
     hidden: tutorial_model
@@ -646,7 +645,7 @@ diagram "Tutorial authentication" from "Juju" {
 diagram "Tutorial deployment" from "Juju" {
   select {
     nodes: tutorial_controller tutorial_client tutorial_user tutorial_cloud charmhub tutorial_model
-    edges: type api type stream type control
+    edges: type api type stream
     routing: orthogonal
     sizing: natural
   }

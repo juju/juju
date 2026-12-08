@@ -256,8 +256,8 @@ At this point you could add further users and control their permissions. For thi
 ```{ggarch}
 :file: ../juju.ggarch
 :view: Tutorial deployment
-:caption: The model holds two applications, each with one unit. In every unit, a Juju agent checks in with the controller and runs the charm. The MongoDB charm operates the database. The cloud badges show that the controller and both units run on the same Kubernetes cloud in this tutorial.
-:alt: The model appears to the right of the controller and contains the Data Integrator and MongoDB applications, each with one unit. Both units connect to the controller, and Data Integrator requests access from MongoDB. The controller and both units have cloud badges.
+:caption: The model holds two applications, each with one unit. Each unit has a Juju agent that runs the charm and connects to the controller. The charms exchange relation data through the controller. The MongoDB charm operates the database. The cloud badges show that the controller and both units run on the same Kubernetes cloud in this tutorial.
+:alt: The model to the right of the controller contains the Data Integrator and MongoDB applications, each with one unit. A separate arrow runs from each unit to the controller. The controller and both units have cloud badges.
 ```
 
 Juju deploys and operates applications in a workspace called a model. Here, the model uses the same Kubernetes cluster as the controller. A controller can also manage models on other clouds added to it.
@@ -303,7 +303,7 @@ juju deploy data-integrator --channel latest/stable --base ubuntu@24.04 --config
 
 The warning that Data Integrator declares no containers is expected: it doesn't run a separate workload.
 
-Integrate Data Integrator's `mongodb` endpoint with MongoDB's `database` endpoint. The relation lets Data Integrator request the client credentials:
+Integrate Data Integrator's `mongodb` endpoint with MongoDB's `database` endpoint. The charms use the relation to exchange the request for access and the connection details through the Juju controller:
 
 ```{terminal}
 :copy:
@@ -332,7 +332,7 @@ Time to test the results! Get the username and password issued through the relat
 juju run --wait=2m data-integrator/leader get-credentials
 ```
 
-Keep the credentials in your test environment. To use the bundled MongoDB shell without exposing the database, open a shell in the MongoDB workload container:
+Keep the credentials in your test environment. The MongoDB shell connects directly to the database using those credentials. To use the bundled shell without exposing the database, open a shell in the MongoDB workload container:
 
 ```{terminal}
 :copy:
