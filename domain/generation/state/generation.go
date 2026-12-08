@@ -10,7 +10,9 @@ import (
 
 	"github.com/juju/juju/domain/generation"
 	generationerrors "github.com/juju/juju/domain/generation/errors"
+	"github.com/juju/juju/domain/generation/internal"
 	sequencestate "github.com/juju/juju/domain/sequence/state"
+	internaldatabase "github.com/juju/juju/internal/database"
 	"github.com/juju/juju/internal/errors"
 )
 
@@ -19,9 +21,9 @@ import (
 //
 // The following errors may be returned:
 //   - [generationerrors.GenerationAlreadyExists] if an in-flight generation
-//     with the same name already exists.
+//     with the same name or UUID already exists.
 func (st *State) AddGeneration(
-	ctx context.Context, gen generation.AddGenerationParams,
+	ctx context.Context, gen internal.AddGenerationParams,
 ) (uint64, error) {
 	db, err := st.DB(ctx)
 	if err != nil {
@@ -36,63 +38,35 @@ VALUES ($addGeneration.*)
 		return 0, errors.Capture(err)
 	}
 
-	addGen := addGeneration{
-		UUID:          gen.UUID,
-		Name:          gen.Name,
-		CreatedByUUID: gen.CreatedByUUID.String(),
-		CreatedAt:     gen.CreatedAt,
-	}
-
+	var generationID uint64
 	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
-		exists, err := st.checkExists(ctx, tx, gen.Name)
-		if err != nil {
-			return errors.Capture(err)
-		}
-		if exists {
-			return errors.Capture(generationerrors.GenerationAlreadyExists)
-		}
-
 		id, err := sequencestate.NextValue(
 			ctx, st, tx, generation.GenerationSequenceNamespace,
 		)
 		if err != nil {
 			return errors.Errorf("getting next generation id: %w", err)
 		}
-		addGen.GenerationID = id
 
+		addGen := addGeneration{
+			UUID:          gen.UUID,
+			GenerationID:  id,
+			Name:          gen.Name,
+			CreatedByUUID: gen.CreatedByUUID,
+			CreatedAt:     gen.CreatedAt,
+		}
 		if err := tx.Query(ctx, insertStmt, addGen).Run(); err != nil {
+			if internaldatabase.IsErrConstraintPrimaryKey(err) ||
+				internaldatabase.IsErrConstraintUnique(err) {
+				return errors.Capture(generationerrors.GenerationAlreadyExists)
+			}
 			return errors.Errorf("inserting generation: %w", err)
 		}
+		generationID = id
 		return nil
 	})
 	if err != nil {
 		return 0, errors.Capture(err)
 	}
 
-	return addGen.GenerationID, nil
-}
-
-// checkExists returns true if an in-flight generation with the given name
-// exists in the model.
-func (st *State) checkExists(
-	ctx context.Context, tx *sqlair.TX, name string,
-) (bool, error) {
-	arg := existsByName{Name: name}
-	stmt, err := st.Prepare(`
-SELECT g.name AS &existsByName.name
-FROM   generation AS g
-WHERE  g.name = $existsByName.name
-`, arg)
-	if err != nil {
-		return false, errors.Capture(err)
-	}
-
-	err = tx.Query(ctx, stmt, arg).Get(&arg)
-	if errors.Is(err, sqlair.ErrNoRows) {
-		return false, nil
-	} else if err != nil {
-		return false, errors.Errorf("checking generation exists: %w", err)
-	}
-
-	return true, nil
+	return generationID, nil
 }

@@ -2,3 +2,13 @@
 // Licensed under the AGPLv3, see LICENCE file for details.
 
 package internal
+
+import "time"
+
+// AddGenerationParams holds the values persisted when adding a generation.
+type AddGenerationParams struct {
+	UUID          string
+	Name          string
+	CreatedByUUID string
+	CreatedAt     time.Time
+}

@@ -11,6 +11,6 @@ const (
 	GenerationAlreadyExists = errors.ConstError("generation already exists")
 
 	// GenerationNameNotValid describes an error that occurs when a generation
-	// name is empty or reserved.
+	// name is empty, reserved or syntactically invalid.
 	GenerationNameNotValid = errors.ConstError("generation name not valid")
 )

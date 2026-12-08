@@ -5,11 +5,6 @@ package state
 
 import "time"
 
-// existsByName is used to check for an in-flight generation by name.
-type existsByName struct {
-	Name string `db:"name"`
-}
-
 // addGeneration represents a row of the generation table to be inserted.
 type addGeneration struct {
 	UUID          string    `db:"uuid"`
