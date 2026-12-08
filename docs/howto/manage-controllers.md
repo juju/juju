@@ -527,7 +527,7 @@ Controller recovery replays the databases onto replacement infrastructure for in
 On the recovering client, make sure the cloud named in the backup is available locally, has the recorded provider type, and that you have credentials to provision on it.
 
 - **Machine cloud:** Use a client on the same major and minor release line (and the same prerelease, if applicable). Make the archived region available if the backup records one. Make sure a Juju SSH private key is available on the recovering client. Recovery installs its matching public key for SSH access to the replacement machine, not for controller API access.
-- **Kubernetes:** Use the exact archive version, including any build number. The local cloud definition must record the region of the cloud hosting the cluster. Juju resolves the allocation region locally rather than taking it from the archive. To import a missing definition, see {ref}`juju add-k8s <command-juju-add-k8s>` for automatic discovery and `--region`. To correct an existing personal cloud definition, set `host-cloud-region` in its cloud definition file and supply the file with `juju update-k8s <cloud-name> --client -f <file>`.
+- **Kubernetes:** Use the exact archive version, including any build number. Juju selects the allocation region locally rather than taking it from the archive. If no host-cloud region is set or detected, the Kubernetes provider uses `other`. To import a missing definition, see {ref}`juju add-k8s <command-juju-add-k8s>` for automatic discovery and `--region`. To set the region on an existing personal cloud, add `host-cloud-region` to its cloud definition file and supply the file with `juju update-k8s <cloud-name> --client -f <file>`.
 
 With the archive and its matching assertion, run:
 
