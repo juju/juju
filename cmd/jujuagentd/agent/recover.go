@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -16,25 +17,26 @@ import (
 	"github.com/juju/juju/agent/agentbootstrap"
 	"github.com/juju/juju/agent/agentrecovery"
 	agentconfig "github.com/juju/juju/agent/config"
+	"github.com/juju/juju/caas"
 	"github.com/juju/juju/cloud"
 	jujucmd "github.com/juju/juju/cmd"
 	"github.com/juju/juju/cmd/cmd"
 	"github.com/juju/juju/cmd/internal/agent/agentconf"
+	coreapplication "github.com/juju/juju/core/application"
 	coredatabase "github.com/juju/juju/core/database"
-	corelogger "github.com/juju/juju/core/logger"
+	"github.com/juju/juju/core/network"
 	jujuversion "github.com/juju/juju/core/version"
 	controllernodeservice "github.com/juju/juju/domain/controllernode/service"
 	controllernodestate "github.com/juju/juju/domain/controllernode/state"
 	"github.com/juju/juju/environs"
 	environscloudspec "github.com/juju/juju/environs/cloudspec"
+	"github.com/juju/juju/internal/cloudconfig"
 	"github.com/juju/juju/internal/database"
 	"github.com/juju/juju/internal/errors"
+	"github.com/juju/juju/internal/password"
+	k8sconstants "github.com/juju/juju/internal/provider/kubernetes/constants"
 	internalrecovery "github.com/juju/juju/internal/recovery"
 )
-
-// RecoverDqliteFunc initialises the replacement controller's Dqlite database.
-// It is injectable for tests.
-type RecoverDqliteFunc = agentrecovery.DqliteInitialiserFunc
 
 // RecoverCommand represents a jujuagentd recover-state command. It prepares a
 // replacement controller's local configuration from an archived controller
@@ -46,7 +48,7 @@ type RecoverCommand struct {
 	agentconf.AgentConf
 
 	Timeout                   time.Duration
-	RecoverDqlite             RecoverDqliteFunc
+	NewDqliteRunner           func(database.DqliteRecoveryConfig) agentrecovery.DqliteRunner
 	DqliteBindAddressResolver agentbootstrap.DqliteBindAddressResolverFunc
 }
 
@@ -54,7 +56,7 @@ type RecoverCommand struct {
 func NewRecoverCommand() *RecoverCommand {
 	return &RecoverCommand{
 		AgentConf:                 agentconf.NewAgentConf(""),
-		RecoverDqlite:             recoverDqlite,
+		NewDqliteRunner:           newDqliteRunner,
 		DqliteBindAddressResolver: agentbootstrap.NewDqliteBindAddressResolver(logger),
 	}
 }
@@ -153,12 +155,12 @@ func (c *RecoverCommand) initialiseRecoveryDatabase(ctx *cmd.Context, params int
 	if err := c.replayRecoveryArchive(stdCtx, params, stagingDir); err != nil {
 		return errors.Capture(err)
 	}
-	// All dumps have committed and their staged copies are gone. Record
-	// completion even if cancellation has since arrived.
+	// Reconciliation, the local password write and staging cleanup succeeded.
+	// Record completion even if cancellation has since arrived.
 	if err := internalrecovery.WriteMarker(c.DataDir(), internalrecovery.InitialisedFile, params.SHA256); err != nil {
 		return errors.Capture(err)
 	}
-	logger.Infof(stdCtx, "replayed archived controller and model databases")
+	logger.Infof(stdCtx, "replayed archived databases and reconciled controller state")
 	return nil
 }
 
@@ -188,7 +190,7 @@ func (c *RecoverCommand) replayRecoveryArchive(
 			return errors.Capture(err)
 		}
 	}
-	if err := agentconfig.ReadAgentConfig(c, params.MachineName); err != nil {
+	if err := agentconfig.ReadAgentConfig(c, params.ControllerID); err != nil {
 		return errors.Errorf("reading recovery agent config: %w", err)
 	}
 	if modelUUID := c.CurrentConfig().Model().Id(); info.ControllerModelUUID != modelUUID {
@@ -212,8 +214,10 @@ func (c *RecoverCommand) replayRecoveryArchive(
 		Config:         node.ControllerModelConfig,
 	}
 	var env environs.BootstrapEnviron
+	var broker caas.Broker
 	if isK8s {
-		env, err = environsNewK8s(ctx, openParams, environs.NoopCredentialInvalidator())
+		broker, err = environsNewK8s(ctx, openParams, environs.NoopCredentialInvalidator())
+		env = broker
 	} else {
 		env, err = environsNewIAAS(ctx, openParams, environs.NoopCredentialInvalidator())
 	}
@@ -225,34 +229,96 @@ func (c *RecoverCommand) replayRecoveryArchive(
 	if err != nil {
 		return errors.Errorf("getting replacement controller addresses: %w", err)
 	}
+	var k8s *agentrecovery.K8sReplacement
+	if isK8s {
+		k8s, err = c.k8sReplacement(ctx, broker, addresses)
+		if err != nil {
+			return errors.Capture(err)
+		}
+	}
 	bindAddress, err := c.DqliteBindAddressResolver(ctx, addresses)
 	if err != nil {
 		return errors.Capture(err)
 	}
 
+	newPassword, err := password.RandomPassword()
+	if err != nil {
+		return errors.Capture(err)
+	}
+	initialiser, err := agentrecovery.NewInitialiser(agentrecovery.InitialiseConfig{
+		AgentConfig:     c.CurrentConfig(),
+		Contents:        contents,
+		Recovery:        params,
+		BindAddress:     bindAddress,
+		AgentPassword:   newPassword,
+		K8s:             k8s,
+		NewDqliteRunner: c.NewDqliteRunner,
+		Logger:          logger,
+	})
+	if err != nil {
+		return errors.Capture(err)
+	}
 	if err := internalrecovery.BeginInitialisation(c.DataDir(), params.SHA256); err != nil {
 		return errors.Capture(err)
 	}
-
-	return errors.Capture(agentrecovery.Initialise(
-		ctx, c.CurrentConfig(), contents, params.MachineName, bindAddress, c.RecoverDqlite, logger,
-	))
+	if err := initialiser.Run(ctx); err != nil {
+		return errors.Capture(err)
+	}
+	if err := c.ChangeConfig(func(agentConfig agent.ConfigSetter) error {
+		agentConfig.SetPassword(newPassword)
+		return nil
+	}); err != nil {
+		return errors.Errorf("cannot write agent config: %w", err)
+	}
+	return nil
 }
 
-// recoverDqlite wires the controller node service to the recovery session.
-func recoverDqlite(
+// k8sReplacement reads the same Secret and per-ordinal nonce used by the
+// controller pod. Resolve the live Service before claiming initialisation.
+func (c *RecoverCommand) k8sReplacement(
 	ctx context.Context,
-	mgr database.BootstrapNodeManager,
-	bindAddress string,
-	machineName string,
-	logger corelogger.Logger,
-	replay database.ReplayFunc,
-) error {
+	broker caas.Broker,
+	addresses network.ProviderAddresses,
+) (*agentrecovery.K8sReplacement, error) {
+	if len(addresses) != 1 || addresses[0].Type != network.HostName || addresses[0].Value == "" {
+		return nil, errors.New("expected one DNS name for the replacement controller pod")
+	}
+	service, err := broker.GetService(ctx, coreapplication.ControllerApplicationName, true)
+	if err != nil {
+		return nil, errors.Errorf("getting replacement controller API Service: %w", err)
+	}
+	if service == nil || service.Id == "" {
+		return nil, errors.New("replacement controller API Service has not been provisioned")
+	}
+	unitPassword := os.Getenv(k8sconstants.EnvJujuK8sUnitPassword)
+	applicationPassword := os.Getenv(k8sconstants.EnvJujuK8sApplicationPassword)
+	if len(unitPassword) < password.MinAgentPasswordLength || len(applicationPassword) < password.MinAgentPasswordLength {
+		return nil, errors.New("missing or invalid replacement controller unit or application password")
+	}
+	raw, err := os.ReadFile(filepath.Join(c.DataDir(), cloudconfig.NonceFile))
+	if err != nil {
+		return nil, errors.Errorf("reading replacement controller introduction nonce: %w", err)
+	}
+	nonce := strings.TrimSpace(string(raw))
+	if nonce == "" {
+		return nil, errors.New("missing replacement controller introduction nonce")
+	}
+	return &agentrecovery.K8sReplacement{
+		PodFQDN:             addresses[0].Value,
+		APIService:          *service,
+		UnitPassword:        unitPassword,
+		ApplicationPassword: applicationPassword,
+		IntroductionNonce:   nonce,
+	}, nil
+}
+
+// newDqliteRunner wires the controller node service to the recovery session.
+func newDqliteRunner(cfg database.DqliteRecoveryConfig) agentrecovery.DqliteRunner {
 	newControllerNodeService := func(runner coredatabase.TxnRunner) database.ControllerNodeService {
 		state := controllernodestate.NewState(func(context.Context) (coredatabase.TxnRunner, error) {
 			return runner, nil
 		})
-		return controllernodeservice.NewService(state, logger)
+		return controllernodeservice.NewService(state, cfg.Logger)
 	}
-	return database.RecoverDqlite(ctx, mgr, newControllerNodeService, bindAddress, machineName, logger, replay)
+	return database.NewDqliteRecovery(cfg, newControllerNodeService)
 }

@@ -264,7 +264,14 @@ func (s *bootstrapSuite) TestRecoveryModelDatabaseScope(c *tc.C) {
 
 	for i, replayErr := range []error{nil, errors.New("replay failed")} {
 		modelUUID := tc.Must0(c, coremodel.NewUUID).String()
-		err := session.WithRecoveryModelDatabase(ctx, modelUUID, func(runner *txn.RecoveryRunner) error {
+		var dying <-chan struct{}
+		err := session.WithModelDatabase(ctx, modelUUID, func(runner *txn.SingularRunner) error {
+			dying = runner.Dying()
+			select {
+			case <-dying:
+				c.Fatal("recovery database closed inside the callback")
+			default:
+			}
 			return runner.StdTxn(ctx, func(context.Context, *sql.Tx) error {
 				return replayErr
 			})
@@ -272,5 +279,10 @@ func (s *bootstrapSuite) TestRecoveryModelDatabaseScope(c *tc.C) {
 		c.Check(err, tc.ErrorIs, replayErr)
 		c.Assert(app.databases, tc.HasLen, i+1)
 		c.Check(app.databases[i].PingContext(ctx), tc.ErrorMatches, "sql: database is closed")
+		select {
+		case <-dying:
+		default:
+			c.Fatal("recovery database lifetime outlasted the callback")
+		}
 	}
 }

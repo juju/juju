@@ -43,10 +43,11 @@ const (
 // api-server's read-only bootstrap-params mount rather than the shared
 // controller volume.
 type Params struct {
-	ArchivePath  string                                `yaml:"archive-path"`
-	SHA256       string                                `yaml:"sha256"`
-	AgentVersion semversion.Number                     `yaml:"agent-version"`
-	MachineName  string                                `yaml:"machine-name"`
+	ArchivePath  string            `yaml:"archive-path"`
+	SHA256       string            `yaml:"sha256"`
+	AgentVersion semversion.Number `yaml:"agent-version"`
+	// ControllerID retains the historical machine-name key on both substrates.
+	ControllerID string                                `yaml:"machine-name"`
 	Node         instancecfg.StateInitializationParams `yaml:"-"`
 	NodeConfig   string                                `yaml:"node-config,omitempty"`
 }
@@ -83,13 +84,13 @@ func (p *Params) Unmarshal(data []byte) error {
 	}
 	sum := strings.TrimPrefix(parsed.SHA256, "sha256-")
 	if parsed.ArchivePath == "" || len(sum) != 64 || parsed.AgentVersion == semversion.Zero ||
-		parsed.MachineName == "" {
+		parsed.ControllerID == "" {
 		return errors.New("incomplete recovery parameters")
 	}
 	if _, err := hex.DecodeString(sum); err != nil {
 		return errors.New("invalid recovery checksum")
 	}
-	if err := machine.Name(parsed.MachineName).Validate(); err != nil {
+	if err := machine.Name(parsed.ControllerID).Validate(); err != nil {
 		return errors.Capture(err)
 	}
 	if parsed.NodeConfig != "" {

@@ -118,8 +118,8 @@ func (s *recoverySuite) TestRun(c *tc.C) {
 		archiveName   = "backup.tar.gz"
 		assertionName = "backup.assert"
 		// TODO(recovery): expect success once the controller is finalised.
-		terminalError = "controller recovery state reconciliation is not available in this build; " +
-			"replayed database dumps on instance test-instance"
+		terminalError = "controller recovery object store unpack is not available in this build; " +
+			"reconciled controller state on instance test-instance"
 	)
 	newProvisionedCommand := func() cmd.Command {
 		return newRecoveryCommandWithProvisioner(func(
@@ -333,7 +333,7 @@ func (s *recoverySuite) TestRunPassesArchiveInfoToProvisioner(c *tc.C) {
 	c.Check(got.AgentVersion.String(), tc.Equals, "4.1.0")
 	c.Check(got.SourceBase, tc.Equals, "ubuntu@24.04/stable")
 	c.Check(got.SourceArch, tc.Equals, "amd64")
-	c.Check(got.MachineName, tc.Equals, "0")
+	c.Check(got.ControllerID, tc.Equals, "0")
 	c.Check(got.CloudName, tc.Equals, "lxd")
 	c.Check(got.CloudType, tc.Equals, "lxd")
 }
@@ -499,7 +499,7 @@ func (s *recoverySuite) TestProvisionRecoveryMachineRejectsOtherVersionLine(c *t
 			AgentVersion: semversion.MustParse(test.archived),
 			SourceBase:   "ubuntu@24.04",
 			SourceArch:   "amd64",
-			MachineName:  "0",
+			ControllerID: "0",
 		})
 		c.Check(err, tc.ErrorMatches,
 			"archive was created by agent version .* but this binary is .*; "+
@@ -516,7 +516,7 @@ func (s *recoverySuite) TestProvisionRecoveryRequiresMachineName(c *tc.C) {
 			AgentVersion: version.Current,
 			SourceBase:   "ubuntu@24.04",
 			SourceArch:   "amd64",
-			MachineName:  machineName,
+			ControllerID: machineName,
 		})
 		c.Check(err, tc.ErrorMatches, "archive does not record a usable controller machine")
 	}
@@ -560,6 +560,16 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesRequiresExactAgentVersion
 		c.Check(err, tc.ErrorMatches,
 			"archive was created by agent version .* but this binary is .*; recovery requires the exact same version")
 	}
+}
+
+// TestProvisionRecoveryKubernetesRejectsNonZeroOrdinal checks that a
+// Kubernetes backup taken from a non-zero controller ordinal is rejected before
+// allocating a namespace because Kubernetes recovery bootstraps controller-0.
+func (s *recoverySuite) TestProvisionRecoveryKubernetesRejectsNonZeroOrdinal(c *tc.C) {
+	info := validKubernetesArchiveInfo(nil)
+	info.ControllerID = "2"
+	err := provisionRecovery(cmdtesting.Context(c), nil, "", info)
+	c.Check(err, tc.ErrorMatches, `archive records Kubernetes controller ordinal "2"; recovery only supports controller/0`)
 }
 
 // TestProvisionRecoveryRequiresIAASMachineName checks that a machine
@@ -838,7 +848,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetes(c *tc.C) {
 
 	err := provisionRecovery(cmdtesting.Context(c), store, archivePath, info)
 	c.Assert(err, tc.ErrorMatches,
-		`controller recovery state reconciliation is not available in this build; replayed database dumps in namespace controller-source-ctrl`)
+		`controller recovery object store unpack is not available in this build; reconciled controller state in namespace controller-source-ctrl`)
 
 	c.Check(openParams.ControllerUUID, tc.Equals, info.ControllerUUID)
 	c.Assert(openParams.Config, tc.NotNil)

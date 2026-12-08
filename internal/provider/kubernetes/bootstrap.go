@@ -989,15 +989,15 @@ func (c *controllerStack) ensureControllerConfigmapAgentConf(ctx context.Context
 		if c.pcfg.Bootstrap.AgentVersion == semversion.Zero {
 			return errors.NotValidf("recovery mode without agent version")
 		}
-		machineName := c.pcfg.ControllerId
-		if machineName == "" {
-			machineName = agent.BootstrapControllerId
+		controllerID := c.pcfg.ControllerId
+		if controllerID == "" {
+			controllerID = agent.BootstrapControllerId
 		}
 		paramsData, err := (internalrecovery.Params{
 			ArchivePath:  path.Join(c.pcfg.DataDir, internalrecovery.ArchiveFile),
 			SHA256:       c.pcfg.Bootstrap.RecoveryArchiveSHA256,
 			AgentVersion: c.pcfg.Bootstrap.AgentVersion,
-			MachineName:  machineName,
+			ControllerID: controllerID,
 		}).MarshalWithoutNode()
 		if err != nil {
 			return errors.Annotate(err, "marshalling recovery params")
