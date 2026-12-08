@@ -433,6 +433,10 @@ FROM   "upgrade_info_controller_node" AS t`, v4_1_0.UpgradeInfoControllerNode{},
 	if err != nil {
 		return nil, fmt.Errorf("preparing UserAuthentication statement: %w", err)
 	}
+	stmtUserMacaroonRootKey, err := sqlair.Prepare(`SELECT &UserMacaroonRootKey.* FROM "user_macaroon_root_key"`, v4_1_0.UserMacaroonRootKey{})
+	if err != nil {
+		return nil, fmt.Errorf("preparing UserMacaroonRootKey statement: %w", err)
+	}
 	stmtUserPassword, err := sqlair.Prepare(`SELECT &UserPassword.* FROM "user_password"`, v4_1_0.UserPassword{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing UserPassword statement: %w", err)
@@ -780,6 +784,9 @@ FROM   "upgrade_info_controller_node" AS t`, v4_1_0.UpgradeInfoControllerNode{},
 		}
 		if err := tx.Query(ctx, stmtUserAuthentication).GetAll(&controllerExport.UserAuthentication); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return fmt.Errorf("querying UserAuthentication (table user_authentication): %w", err)
+		}
+		if err := tx.Query(ctx, stmtUserMacaroonRootKey).GetAll(&controllerExport.UserMacaroonRootKey); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+			return fmt.Errorf("querying UserMacaroonRootKey (table user_macaroon_root_key): %w", err)
 		}
 		if err := tx.Query(ctx, stmtUserPassword).GetAll(&controllerExport.UserPassword); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return fmt.Errorf("querying UserPassword (table user_password): %w", err)

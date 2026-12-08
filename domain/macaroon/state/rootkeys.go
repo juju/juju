@@ -17,16 +17,57 @@ import (
 	"github.com/juju/juju/internal/errors"
 )
 
-// RootKeyState describes the persistence layer for
-// macaroon root keys
+// RootKeyState describes the persistence layer for macaroon root keys.
 type RootKeyState struct {
 	*domain.StateBase
+
+	queries rootKeyQueries
 }
 
-// NewRootKeyState return a new macaroon root key state reference
-func NewRootKeyState(factory coredatabase.TxnRunnerFactory) *RootKeyState {
+type rootKeyQueries struct {
+	getKey                  string
+	findLatestKey           string
+	insertKey               string
+	removeKeysExpiredBefore string
+}
+
+// NewCMRRootKeyState returns the root key state for CMR macaroons.
+func NewCMRRootKeyState(factory coredatabase.TxnRunnerFactory) *RootKeyState {
 	return &RootKeyState{
 		StateBase: domain.NewStateBase(factory),
+		queries: rootKeyQueries{
+			getKey: "SELECT &rootKey.* FROM macaroon_root_key AS mrk WHERE mrk.id = $rootKeyID.id",
+			findLatestKey: `
+SELECT &rootKey.*
+FROM macaroon_root_key AS mrk
+WHERE mrk.created_at >= $M.created_after
+AND mrk.expires_at >= $M.expires_after
+AND mrk.expires_at <= $M.expires_before
+ORDER BY mrk.created_at DESC
+`,
+			insertKey:               "INSERT INTO macaroon_root_key (*) VALUES ($rootKey.*)",
+			removeKeysExpiredBefore: "DELETE FROM macaroon_root_key WHERE expires_at < $M.cutoff",
+		},
+	}
+}
+
+// NewUserRootKeyState returns the root key state for user macaroons.
+func NewUserRootKeyState(factory coredatabase.TxnRunnerFactory) *RootKeyState {
+	return &RootKeyState{
+		StateBase: domain.NewStateBase(factory),
+		queries: rootKeyQueries{
+			getKey: "SELECT &rootKey.* FROM user_macaroon_root_key AS mrk WHERE mrk.id = $rootKeyID.id",
+			findLatestKey: `
+SELECT &rootKey.*
+FROM user_macaroon_root_key AS mrk
+WHERE mrk.created_at >= $M.created_after
+AND mrk.expires_at >= $M.expires_after
+AND mrk.expires_at <= $M.expires_before
+ORDER BY mrk.created_at DESC
+`,
+			insertKey:               "INSERT INTO user_macaroon_root_key (*) VALUES ($rootKey.*)",
+			removeKeysExpiredBefore: "DELETE FROM user_macaroon_root_key WHERE expires_at < $M.cutoff",
+		},
 	}
 }
 
@@ -38,7 +79,8 @@ func (st *RootKeyState) GetKey(ctx context.Context, id []byte, now time.Time) (m
 		return macaroon.RootKey{}, errors.Capture(err)
 	}
 	key := rootKeyID{ID: id}
-	getKeyStmt, err := st.Prepare("SELECT &rootKey.* FROM macaroon_root_key WHERE id = $rootKeyID.id", rootKey{}, key)
+
+	getKeyStmt, err := st.Prepare(st.queries.getKey, rootKey{}, key)
 	if err != nil {
 		return macaroon.RootKey{}, errors.Errorf("preparing get root key statement: %w", err)
 	}
@@ -83,15 +125,7 @@ func (st *RootKeyState) FindLatestKey(ctx context.Context, createdAfter, expires
 		"expires_before": expiresBefore,
 	}
 
-	q := `
-SELECT &rootKey.*
-FROM   macaroon_root_key
-WHERE  created_at >= $M.created_after
-AND    expires_at >= $M.expires_after
-AND    expires_at <= $M.expires_before
-ORDER BY created_at DESC
-`
-	stmt, err := st.Prepare(q, rootKey{}, m)
+	stmt, err := st.Prepare(st.queries.findLatestKey, rootKey{}, m)
 	if err != nil {
 		return macaroon.RootKey{}, errors.Errorf("preparing get latest key statement: %w", err)
 	}
@@ -133,7 +167,8 @@ func (st *RootKeyState) InsertKey(ctx context.Context, key macaroon.RootKey) err
 		Expires: key.Expires,
 		RootKey: key.RootKey,
 	}
-	insertKeyStmt, err := st.Prepare("INSERT INTO macaroon_root_key (*) VALUES ($rootKey.*)", row)
+
+	insertKeyStmt, err := st.Prepare(st.queries.insertKey, row)
 	if err != nil {
 		return errors.Errorf("preparing insert root key statement: %w", err)
 	}
@@ -154,7 +189,7 @@ func (st *RootKeyState) removeKeysExpiredBefore(ctx context.Context, tx *sqlair.
 		"cutoff": cutoff,
 	}
 
-	removeExpiredStmt, err := st.Prepare("DELETE FROM macaroon_root_key WHERE expires_at < $M.cutoff", m)
+	removeExpiredStmt, err := st.Prepare(st.queries.removeKeysExpiredBefore, m)
 	if err != nil {
 		return errors.Errorf("preparing remove expired root key statement: %w", err)
 	}

@@ -38,7 +38,7 @@ import (
 	"github.com/juju/juju/domain/blockcommand"
 	blockcommanderrors "github.com/juju/juju/domain/blockcommand/errors"
 	domainexport "github.com/juju/juju/domain/export"
-	v4_0_17 "github.com/juju/juju/domain/export/types/v4_0_17"
+	v4_0_18 "github.com/juju/juju/domain/export/types/v4_0_18"
 	domainmodel "github.com/juju/juju/domain/model"
 	modelerrors "github.com/juju/juju/domain/model/errors"
 	"github.com/juju/juju/domain/modeldefaults"
@@ -503,6 +503,20 @@ func (s *modelManagerSuite) TestCreateModelArgsWithAgentVersion(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 }
 
+func (s *modelManagerSuite) TestCreateModelAnotherUsersCredential(c *tc.C) {
+	defer s.setUpAPIWithUser(c, names.NewUserTag("eve")).Finish()
+
+	s.modelService.EXPECT().DefaultModelCloudInfo(gomock.Any()).Return("dummy", "dummy-region", nil)
+
+	args := params.ModelCreateArgs{
+		Name:               "foo",
+		Qualifier:          "eve",
+		CloudCredentialTag: "cloudcred-some-cloud_bob_bar",
+	}
+	_, err := s.api.CreateModel(c.Context(), args)
+	c.Assert(err, tc.ErrorMatches, `permission denied`)
+}
+
 func (s *modelManagerSuite) TestCreateModelWithTargetControllerSet(c *tc.C) {
 	args := params.ModelCreateArgs{
 		Name:               "foo",
@@ -837,10 +851,10 @@ func (s *modelManagerSuite) TestDumpModel(c *tc.C) {
 
 	modelUUID, modelTag := generateModelUUIDAndTag(c)
 	expected := &domainexport.ModelExport{
-		Version: semversion.MustParse("4.0.17"),
-		Payload: &v4_0_17.ModelExport{
-			AgentBinaryStore: []v4_0_17.AgentBinaryStore{{
-				Version:         "4.0.17",
+		Version: semversion.MustParse("4.0.18"),
+		Payload: &v4_0_18.ModelExport{
+			AgentBinaryStore: []v4_0_18.AgentBinaryStore{{
+				Version:         "4.0.18",
 				ArchitectureID:  1,
 				ObjectStoreUUID: "object-store-uuid",
 			}},
@@ -863,13 +877,13 @@ func (s *modelManagerSuite) TestDumpModel(c *tc.C) {
 
 	var wireExport struct {
 		Version string              `yaml:"version"`
-		Payload v4_0_17.ModelExport `yaml:"payload"`
+		Payload v4_0_18.ModelExport `yaml:"payload"`
 	}
 	err := yaml.Unmarshal([]byte(results.Results[0].Result), &wireExport)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(wireExport.Version, tc.Equals, "4.0.17")
+	c.Check(wireExport.Version, tc.Equals, "4.0.18")
 
-	expectedPayload, ok := expected.Payload.(*v4_0_17.ModelExport)
+	expectedPayload, ok := expected.Payload.(*v4_0_18.ModelExport)
 	c.Assert(ok, tc.IsTrue)
 	c.Check(&wireExport.Payload, tc.DeepEquals, expectedPayload)
 }
@@ -897,8 +911,8 @@ func (s *modelManagerSuite) TestDumpModelUsers(c *tc.C) {
 	defer s.setUpAPIWithUser(c, user).Finish()
 
 	expected := &domainexport.ModelExport{
-		Version: semversion.MustParse("4.0.17"),
-		Payload: &v4_0_17.ModelExport{},
+		Version: semversion.MustParse("4.0.18"),
+		Payload: &v4_0_18.ModelExport{},
 	}
 
 	s.domainServicesGetter.EXPECT().DomainServicesForModel(
@@ -914,7 +928,7 @@ func (s *modelManagerSuite) TestDumpModelUsers(c *tc.C) {
 
 	c.Assert(results.Results, tc.HasLen, 1)
 	c.Check(results.Results[0].Error, tc.IsNil)
-	c.Check(results.Results[0].Result, tc.Matches, "(?s).*version: 4.0.17.*")
+	c.Check(results.Results[0].Result, tc.Matches, "(?s).*version: 4.0.18.*")
 }
 
 func (s *modelManagerSuite) TestUpdatedModel(c *tc.C) {

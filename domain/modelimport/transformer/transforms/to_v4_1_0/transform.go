@@ -8,84 +8,84 @@ package to_v4_1_0
 import (
 	"context"
 
-	"github.com/juju/juju/domain/export/types/v4_0_17"
+	"github.com/juju/juju/domain/export/types/v4_0_18"
 	"github.com/juju/juju/domain/export/types/v4_1_0"
 	"github.com/juju/juju/domain/modelimport/transformer"
 	"github.com/juju/juju/internal/errors"
 )
 
-// Deltas lists the tables whose schema changed between 4.0.17 and 4.1.0,
+// Deltas lists the tables whose schema changed between 4.0.18 and 4.1.0,
 // plus any new tables in the target that have no source counterpart.
 // Engineers implement this interface in deltas.go; the package will not
 // compile until every method has a receiver.
 type Deltas interface {
 	// ApplicationAgent: struct shape changed in 4.1.0.
-	ApplicationAgent(ctx context.Context, src []v4_0_17.ApplicationAgent, model *v4_0_17.ModelExport) ([]v4_1_0.ApplicationAgent, error)
+	ApplicationAgent(ctx context.Context, src []v4_0_18.ApplicationAgent, model *v4_0_18.ModelExport) ([]v4_1_0.ApplicationAgent, error)
 	// ApplicationPlatform: struct shape changed in 4.1.0.
-	ApplicationPlatform(ctx context.Context, src []v4_0_17.ApplicationPlatform, model *v4_0_17.ModelExport) ([]v4_1_0.ApplicationPlatform, error)
+	ApplicationPlatform(ctx context.Context, src []v4_0_18.ApplicationPlatform, model *v4_0_18.ModelExport) ([]v4_1_0.ApplicationPlatform, error)
 	// ApplicationScale: struct shape changed in 4.1.0.
-	ApplicationScale(ctx context.Context, src []v4_0_17.ApplicationScale, model *v4_0_17.ModelExport) ([]v4_1_0.ApplicationScale, error)
+	ApplicationScale(ctx context.Context, src []v4_0_18.ApplicationScale, model *v4_0_18.ModelExport) ([]v4_1_0.ApplicationScale, error)
 	// CharmConfig: struct shape changed in 4.1.0.
-	CharmConfig(ctx context.Context, src []v4_0_17.CharmConfig, model *v4_0_17.ModelExport) ([]v4_1_0.CharmConfig, error)
+	CharmConfig(ctx context.Context, src []v4_0_18.CharmConfig, model *v4_0_18.ModelExport) ([]v4_1_0.CharmConfig, error)
 	// CharmContainerMount: struct shape changed in 4.1.0.
-	CharmContainerMount(ctx context.Context, src []v4_0_17.CharmContainerMount, model *v4_0_17.ModelExport) ([]v4_1_0.CharmContainerMount, error)
+	CharmContainerMount(ctx context.Context, src []v4_0_18.CharmContainerMount, model *v4_0_18.ModelExport) ([]v4_1_0.CharmContainerMount, error)
 	// CharmManifestBase: constraints changed in 4.1.0.
-	CharmManifestBase(ctx context.Context, src []v4_0_17.CharmManifestBase, model *v4_0_17.ModelExport) ([]v4_1_0.CharmManifestBase, error)
+	CharmManifestBase(ctx context.Context, src []v4_0_18.CharmManifestBase, model *v4_0_18.ModelExport) ([]v4_1_0.CharmManifestBase, error)
 	// Constraint: struct shape changed in 4.1.0.
-	Constraint(ctx context.Context, src []v4_0_17.Constraint, model *v4_0_17.ModelExport) ([]v4_1_0.Constraint, error)
+	Constraint(ctx context.Context, src []v4_0_18.Constraint, model *v4_0_18.ModelExport) ([]v4_1_0.Constraint, error)
 	// Machine: struct shape changed in 4.1.0.
-	Machine(ctx context.Context, src []v4_0_17.Machine, model *v4_0_17.ModelExport) ([]v4_1_0.Machine, error)
+	Machine(ctx context.Context, src []v4_0_18.Machine, model *v4_0_18.ModelExport) ([]v4_1_0.Machine, error)
 	// MachinePlatform: struct shape changed in 4.1.0.
-	MachinePlatform(ctx context.Context, src []v4_0_17.MachinePlatform, model *v4_0_17.ModelExport) ([]v4_1_0.MachinePlatform, error)
+	MachinePlatform(ctx context.Context, src []v4_0_18.MachinePlatform, model *v4_0_18.ModelExport) ([]v4_1_0.MachinePlatform, error)
 	// ModelLife: struct shape changed in 4.1.0.
-	ModelLife(ctx context.Context, src []v4_0_17.ModelLife, model *v4_0_17.ModelExport) ([]v4_1_0.ModelLife, error)
+	ModelLife(ctx context.Context, src []v4_0_18.ModelLife, model *v4_0_18.ModelExport) ([]v4_1_0.ModelLife, error)
 	// Offer: struct shape changed in 4.1.0.
-	Offer(ctx context.Context, src []v4_0_17.Offer, model *v4_0_17.ModelExport) ([]v4_1_0.Offer, error)
+	Offer(ctx context.Context, src []v4_0_18.Offer, model *v4_0_18.ModelExport) ([]v4_1_0.Offer, error)
 	// Operation: struct shape changed in 4.1.0.
-	Operation(ctx context.Context, src []v4_0_17.Operation, model *v4_0_17.ModelExport) ([]v4_1_0.Operation, error)
+	Operation(ctx context.Context, src []v4_0_18.Operation, model *v4_0_18.ModelExport) ([]v4_1_0.Operation, error)
 	// RelationApplicationSetting: struct shape changed in 4.1.0.
-	RelationApplicationSetting(ctx context.Context, src []v4_0_17.RelationApplicationSetting, model *v4_0_17.ModelExport) ([]v4_1_0.RelationApplicationSetting, error)
+	RelationApplicationSetting(ctx context.Context, src []v4_0_18.RelationApplicationSetting, model *v4_0_18.ModelExport) ([]v4_1_0.RelationApplicationSetting, error)
 	// RelationApplicationSettingsHash: struct shape changed in 4.1.0.
-	RelationApplicationSettingsHash(ctx context.Context, src []v4_0_17.RelationApplicationSettingsHash, model *v4_0_17.ModelExport) ([]v4_1_0.RelationApplicationSettingsHash, error)
+	RelationApplicationSettingsHash(ctx context.Context, src []v4_0_18.RelationApplicationSettingsHash, model *v4_0_18.ModelExport) ([]v4_1_0.RelationApplicationSettingsHash, error)
 	// RelationStatus: struct shape changed in 4.1.0.
-	RelationStatus(ctx context.Context, src []v4_0_17.RelationStatus, model *v4_0_17.ModelExport) ([]v4_1_0.RelationStatus, error)
+	RelationStatus(ctx context.Context, src []v4_0_18.RelationStatus, model *v4_0_18.ModelExport) ([]v4_1_0.RelationStatus, error)
 	// RelationStatusType: struct shape changed in 4.1.0.
-	RelationStatusType(ctx context.Context, src []v4_0_17.RelationStatusType, model *v4_0_17.ModelExport) ([]v4_1_0.RelationStatusType, error)
+	RelationStatusType(ctx context.Context, src []v4_0_18.RelationStatusType, model *v4_0_18.ModelExport) ([]v4_1_0.RelationStatusType, error)
 	// RelationUnitSetting: struct shape changed in 4.1.0.
-	RelationUnitSetting(ctx context.Context, src []v4_0_17.RelationUnitSetting, model *v4_0_17.ModelExport) ([]v4_1_0.RelationUnitSetting, error)
+	RelationUnitSetting(ctx context.Context, src []v4_0_18.RelationUnitSetting, model *v4_0_18.ModelExport) ([]v4_1_0.RelationUnitSetting, error)
 	// RelationUnitSettingsHash: struct shape changed in 4.1.0.
-	RelationUnitSettingsHash(ctx context.Context, src []v4_0_17.RelationUnitSettingsHash, model *v4_0_17.ModelExport) ([]v4_1_0.RelationUnitSettingsHash, error)
+	RelationUnitSettingsHash(ctx context.Context, src []v4_0_18.RelationUnitSettingsHash, model *v4_0_18.ModelExport) ([]v4_1_0.RelationUnitSettingsHash, error)
 	// Removal: struct shape changed in 4.1.0.
-	Removal(ctx context.Context, src []v4_0_17.Removal, model *v4_0_17.ModelExport) ([]v4_1_0.Removal, error)
+	Removal(ctx context.Context, src []v4_0_18.Removal, model *v4_0_18.ModelExport) ([]v4_1_0.Removal, error)
 	// SecretPermission: struct shape changed in 4.1.0.
-	SecretPermission(ctx context.Context, src []v4_0_17.SecretPermission, model *v4_0_17.ModelExport) ([]v4_1_0.SecretPermission, error)
+	SecretPermission(ctx context.Context, src []v4_0_18.SecretPermission, model *v4_0_18.ModelExport) ([]v4_1_0.SecretPermission, error)
 	// Unit: struct shape changed in 4.1.0.
-	Unit(ctx context.Context, src []v4_0_17.Unit, model *v4_0_17.ModelExport) ([]v4_1_0.Unit, error)
+	Unit(ctx context.Context, src []v4_0_18.Unit, model *v4_0_18.ModelExport) ([]v4_1_0.Unit, error)
 	// UnitResource: struct shape changed in 4.1.0.
-	UnitResource(ctx context.Context, src []v4_0_17.UnitResource, model *v4_0_17.ModelExport) ([]v4_1_0.UnitResource, error)
+	UnitResource(ctx context.Context, src []v4_0_18.UnitResource, model *v4_0_18.ModelExport) ([]v4_1_0.UnitResource, error)
 	// UnitStateRelation: struct shape changed in 4.1.0.
-	UnitStateRelation(ctx context.Context, src []v4_0_17.UnitStateRelation, model *v4_0_17.ModelExport) ([]v4_1_0.UnitStateRelation, error)
-	// MachineReprovision: new table in 4.1.0; derive from *v4_0_17.ModelExport.
-	MachineReprovision(ctx context.Context, src *v4_0_17.ModelExport) ([]v4_1_0.MachineReprovision, error)
-	// MachineVirtualSshHostKey: new table in 4.1.0; derive from *v4_0_17.ModelExport.
-	MachineVirtualSshHostKey(ctx context.Context, src *v4_0_17.ModelExport) ([]v4_1_0.MachineVirtualSshHostKey, error)
-	// RelationUnitDeparture: new table in 4.1.0; derive from *v4_0_17.ModelExport.
-	RelationUnitDeparture(ctx context.Context, src *v4_0_17.ModelExport) ([]v4_1_0.RelationUnitDeparture, error)
-	// SecretBackendIssuedToken: new table in 4.1.0; derive from *v4_0_17.ModelExport.
-	SecretBackendIssuedToken(ctx context.Context, src *v4_0_17.ModelExport) ([]v4_1_0.SecretBackendIssuedToken, error)
-	// SshConnectionRequest: new table in 4.1.0; derive from *v4_0_17.ModelExport.
-	SshConnectionRequest(ctx context.Context, src *v4_0_17.ModelExport) ([]v4_1_0.SshConnectionRequest, error)
-	// SshKeyAlgorithmType: new table in 4.1.0; derive from *v4_0_17.ModelExport.
-	SshKeyAlgorithmType(ctx context.Context, src *v4_0_17.ModelExport) ([]v4_1_0.SshKeyAlgorithmType, error)
-	// UnitVirtualSshHostKey: new table in 4.1.0; derive from *v4_0_17.ModelExport.
-	UnitVirtualSshHostKey(ctx context.Context, src *v4_0_17.ModelExport) ([]v4_1_0.UnitVirtualSshHostKey, error)
+	UnitStateRelation(ctx context.Context, src []v4_0_18.UnitStateRelation, model *v4_0_18.ModelExport) ([]v4_1_0.UnitStateRelation, error)
+	// MachineReprovision: new table in 4.1.0; derive from *v4_0_18.ModelExport.
+	MachineReprovision(ctx context.Context, src *v4_0_18.ModelExport) ([]v4_1_0.MachineReprovision, error)
+	// MachineVirtualSshHostKey: new table in 4.1.0; derive from *v4_0_18.ModelExport.
+	MachineVirtualSshHostKey(ctx context.Context, src *v4_0_18.ModelExport) ([]v4_1_0.MachineVirtualSshHostKey, error)
+	// RelationUnitDeparture: new table in 4.1.0; derive from *v4_0_18.ModelExport.
+	RelationUnitDeparture(ctx context.Context, src *v4_0_18.ModelExport) ([]v4_1_0.RelationUnitDeparture, error)
+	// SecretBackendIssuedToken: new table in 4.1.0; derive from *v4_0_18.ModelExport.
+	SecretBackendIssuedToken(ctx context.Context, src *v4_0_18.ModelExport) ([]v4_1_0.SecretBackendIssuedToken, error)
+	// SshConnectionRequest: new table in 4.1.0; derive from *v4_0_18.ModelExport.
+	SshConnectionRequest(ctx context.Context, src *v4_0_18.ModelExport) ([]v4_1_0.SshConnectionRequest, error)
+	// SshKeyAlgorithmType: new table in 4.1.0; derive from *v4_0_18.ModelExport.
+	SshKeyAlgorithmType(ctx context.Context, src *v4_0_18.ModelExport) ([]v4_1_0.SshKeyAlgorithmType, error)
+	// UnitVirtualSshHostKey: new table in 4.1.0; derive from *v4_0_18.ModelExport.
+	UnitVirtualSshHostKey(ctx context.Context, src *v4_0_18.ModelExport) ([]v4_1_0.UnitVirtualSshHostKey, error)
 }
 
-// NewTransform returns a transformer.TransformationFunc that walks a 4.0.17 payload
+// NewTransform returns a transformer.TransformationFunc that walks a 4.0.18 payload
 // into a 4.1.0 payload. It applies identity copies for unchanged tables
 // and delegates changed/new tables to the supplied Deltas implementation.
-func NewTransform(d Deltas) transformer.TransformationFunc[v4_0_17.ModelExport, v4_1_0.ModelExport] {
-	return func(ctx context.Context, src v4_0_17.ModelExport) (v4_1_0.ModelExport, error) {
+func NewTransform(d Deltas) transformer.TransformationFunc[v4_0_18.ModelExport, v4_1_0.ModelExport] {
+	return func(ctx context.Context, src v4_0_18.ModelExport) (v4_1_0.ModelExport, error) {
 		dst := v4_1_0.ModelExport{}
 
 		var err error
