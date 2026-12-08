@@ -72,7 +72,7 @@ For example, set the default rule and a CIDR rule for the `logs` endpoint:
 
 Each invocation replaces the rule for the same endpoint name. If the
 `apache2` application has a `logs` endpoint, the second successful command
-replaces its rule with one for `192.168.0.0/24` If another rule covers the
+replaces its rule with one for `192.168.0.0/24`. If another rule covers the
 same port, it may still allow access from other sources.
 
     juju expose apache2 --endpoints logs --to-cidrs 10.0.0.0/24

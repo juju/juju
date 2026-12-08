@@ -13,7 +13,7 @@ See also: {ref}`Juju CLI | Manage applications <manage-applications>`, {ref}`Ter
 
 ```{ggarch}
 :file: ../juju.ggarch
-:view: e09-application-in-model
+:view: Application in a workload model
 :caption: A named application groups its units in one model. Here mysql/0 and mysql/1 belong to the mysql application and use its selected charm.
 :alt: Inside a workload model, the mysql application contains units mysql/0 and mysql/1. An arrow from the application to a charm is labelled uses.
 ```
@@ -31,7 +31,7 @@ See also: {ref}`Juju CLI | Deploy an application <deploy-an-application>`, {ref}
 
 ```{ggarch}
 :file: ../juju.ggarch
-:view: e09-deploy-commit
+:view: Recording an application deployment
 :caption: Deployment records the desired application before the operator can tell whether its workload is ready. This sequence shows a successful single-charm create followed by a separate status request.
 :alt: The client sends a single-charm deploy request. The controller records the application and any initial units and returns. A later client request reads application and unit status.
 ```

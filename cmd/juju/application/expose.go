@@ -61,11 +61,7 @@ same port, it may still allow access from other sources.
     juju expose apache2 --endpoints logs --to-cidrs 10.0.0.0/24
     juju expose apache2 --endpoints logs --to-cidrs 192.168.0.0/24
 
-Further reading:
-
-- https://canonical.com/juju/docs/juju-cli/latest/reference/application/
-
-`[1:]
+` + applicationReference
 
 const example = `
 To expose an application:

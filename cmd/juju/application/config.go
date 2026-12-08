@@ -77,10 +77,7 @@ Or reset both keys:
 
     juju config apache2 --reset servername,lb_balancer_timeout
 
-Further reading:
-
-- https://canonical.com/juju/docs/juju-cli/latest/reference/application/
-`
+` + applicationReference
 
 	examples = `
 To view all configuration values for an application, run
@@ -103,7 +100,8 @@ for it, set that one option from the file:
 )
 
 var appConfigBase = config.ConfigCommandBase{
-	Resettable: true,
+	Resettable:    true,
+	FileFlagUsage: "Not supported for updating applications; use `key=value` or `key=@path`",
 }
 
 // NewConfigCommand returns a command used to get, reset, and set application

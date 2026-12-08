@@ -28,10 +28,7 @@ This keeps any separate default rule, which may then cover those endpoints.
 Clear all rules and re-add the ones you want if you need to narrow the
 default rule. Juju does not unexpose the controller application.
 
-Further reading:
-
-- https://canonical.com/juju/docs/juju-cli/latest/reference/application/
-`[1:]
+` + applicationReference
 
 // NewUnexposeCommand returns a command to unexpose applications.
 func NewUnexposeCommand() modelcmd.ModelCommand {

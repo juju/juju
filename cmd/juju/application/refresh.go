@@ -280,10 +280,7 @@ When a refresh applies a change, Juju records it for the application. Use
 ` + "`juju status`" + ` to check the units separately; the refresh result does not
 report that all units have finished upgrading.
 
-Further reading:
-
-- https://canonical.com/juju/docs/juju-cli/latest/reference/application/
-`
+` + applicationReference
 
 const refreshExamples = `
 To refresh the storage constraints for application ` + "`foo`" + `:

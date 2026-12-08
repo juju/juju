@@ -142,13 +142,13 @@ model "Juju" {
       }
     }
 
-    e09_model [type: entity, label: "Workload model", abstracts: "model", padding: compact] {
-      e09_app [type: entity, label: "Application: mysql", abstracts: "application"] {
-        e09_unit_0 [type: unit, label: "mysql/0"]
-        e09_unit_1 [type: unit, label: "mysql/1"]
+    mysql_model [type: entity, label: "Workload model", abstracts: "model", padding: compact] {
+      mysql_application [type: entity, label: "Application: mysql", abstracts: "application"] {
+        mysql_unit_0 [type: unit, label: "mysql/0"]
+        mysql_unit_1 [type: unit, label: "mysql/1"]
       }
     }
-    e09_charm [type: charm, label: "Charm", abstracts: "charm"]
+    mysql_charm [type: charm, label: "Charm", abstracts: "charm"]
 
     storage_attachment [type: entity, label: "Attachment"]
     storage_instance   [type: entity, label: "Storage instance"]
@@ -300,7 +300,7 @@ model "Juju" {
     unit_agent -> controller [type: stream,  label: "reconciles state with"]
     unit_agent -> charm      [type: control, label: "runs"]
     charm      -> workload   [type: control, label: "operates"]
-    e09_app -> e09_charm [type: control, label: "uses"]
+    mysql_application -> mysql_charm [type: control, label: "uses"]
 
     // The steps
     client     -> client     [type: api,    label: "saves to"]
@@ -486,7 +486,7 @@ model "Juju" {
       unit_agent -> charm:      call "run the config-changed hook"
       unit_agent -> controller: call "report the result"
     }
-    behaviour "e09-deploy-commit" {
+    behaviour "record application deployment" {
       client     -> controller: call "deploy one charm"
       controller -> controller: self "record application and units"
       controller -> client:     return "deployment recorded"
@@ -878,20 +878,20 @@ sequence "Ordinary unit removal" from "Juju" {
   select { behaviour: "ordinary unit removal" }
 }
 
-diagram "e09-application-in-model" from "Juju" {
+diagram "Application in a workload model" from "Juju" {
   select {
-    nodes: e09_model e09_charm
+    nodes: mysql_model mysql_charm
     edges: type control
     sizing: natural
   }
-  emphasize { focus [e09_app] }
+  emphasize { focus [mysql_application] }
   positions {
-    e09_app direction: down
-    e09_charm right-of e09_model gap: 95
-    e09_charm align-middle e09_app
+    mysql_application direction: down
+    mysql_charm right-of mysql_model gap: 95
+    mysql_charm align-middle mysql_application
   }
 }
 
-sequence "e09-deploy-commit" from "Juju" {
-  select { behaviour: "e09-deploy-commit" }
+sequence "Recording an application deployment" from "Juju" {
+  select { behaviour: "record application deployment" }
 }

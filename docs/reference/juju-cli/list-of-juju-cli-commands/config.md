@@ -15,7 +15,7 @@ juju config [options] <application name> [--reset <key[,key]>] [<attribute-key>]
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
 | `--color` | false | Use ANSI color codes in output |
-| `--file` |  | Path to yaml-formatted configuration file |
+| `--file` |  | Not supported for updating applications; use `key=value` or `key=@path` |
 | `--format` | yaml | Specify output format (json&#x7c;yaml) |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
 | `--no-color` | false | Disable ANSI color codes in tabular output |

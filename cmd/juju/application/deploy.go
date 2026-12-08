@@ -522,16 +522,28 @@ machines. Extra targets are not assigned to a unit, but Charmhub deployment
 may still check machines in the list while selecting a platform. Kubernetes
 models do not accept ` + "`--to`" + `.
 
+For a single charm, use ` + "`--base`" + ` to request a base. For a Charmhub charm
+on existing machines, the request must match their platform; if you omit
+it, Juju uses their platform instead of the model default. For bundles,
+set ` + "`base`" + ` per application or ` + "`default-base`" + ` in the bundle;
+` + "`--base`" + ` is not a bundle option. If neither field is set, the bundle
+planner can select a base from a local charm archive.
+
+If the base is still unspecified, Juju uses the model's explicit
+` + "`default-base`" + ` if set. Otherwise Juju prefers its default Ubuntu LTS if
+the charm supports it, then the first charm base that Juju supports.
+
 When deploying a machine-model bundle, use ` + "`--map-machines=existing`" + ` to reuse
 matching top-level machine IDs. Add explicit ` + "`bundle-id=existing-id`" + ` mappings
 to override particular matches:
 
     juju deploy mybundle --map-machines=existing,3=4
 
-Further reading:
+` + applicationReference
+
+const applicationReference = `Further reading:
 
 - https://canonical.com/juju/docs/juju-cli/latest/reference/application/
-
 `
 
 const deployExamples = `

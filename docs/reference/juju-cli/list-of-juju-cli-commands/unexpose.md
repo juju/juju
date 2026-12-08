@@ -33,7 +33,7 @@ To remove named rules while keeping any default rule:
 With no options, this clears the application's saved exposure rules.
 On machine clouds, Juju uses these rules to manage access to open ports.
 
-Use `--endpoints`to remove rules for a comma-delimited list of endpoints.
+Use `--endpoints` to remove rules for a comma-delimited list of endpoints.
 This keeps any separate default rule, which may then cover those endpoints.
 Clear all rules and re-add the ones you want if you need to narrow the
 default rule. Juju does not unexpose the controller application.

@@ -50,10 +50,7 @@ the saved set.
 
 Use ` + "`juju model-constraints`" + ` to inspect the separate model constraints.
 
-Further reading:
-
-- https://canonical.com/juju/docs/juju-cli/latest/reference/application/
-`
+` + applicationReference
 
 const usageSetConstraintsExamples = `
     juju set-constraints mysql mem=8G cores=4

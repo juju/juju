@@ -66,11 +66,7 @@ only when ordinary removal cannot proceed. ` + "`--no-wait`" + ` requires force 
 requests zero wait; it does not make cleanup synchronous. A successful
 request is not a report that removal has completed.
 
-Further reading:
-
-- https://canonical.com/juju/docs/juju-cli/latest/reference/application/
-
-`[1:]
+` + applicationReference
 
 const helpExamplesRmApp = `
     juju remove-application hadoop
