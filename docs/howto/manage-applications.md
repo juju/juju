@@ -16,6 +16,10 @@ This document shows how to manage applications with Juju.
 (deploy-an-application)=
 ## Deploy an application
 
+```{ibnote}
+See also: {ref}`creating-peer-relations`
+```
+
 To deploy an application, find and deploy a charm / bundle that delivers it.
 
 ```{ibnote}
@@ -238,9 +242,7 @@ Every time a unit is added to an application, Juju will spread out that applicat
 (integrate-an-application-with-another-application)=
 ## Integrate an application with another application
 
-```{ibnote}
-See more: {ref}`manage-relations`
-```
+Follow the steps to {ref}`integrate applications in the same model <integrate-applications-in-the-same-model>` or {ref}`integrate applications across models <integrate-applications-across-models>`.
 
 ## Manage an application’s public availability over the network
 

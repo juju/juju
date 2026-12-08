@@ -39,4 +39,4 @@ sphinx-structured-toc
 
 # Architecture diagrams (docs/*.ggarch), pinned to a known-good release.
 # Bump the version when a diagram needs a newer renderer.
-ggarch[sphinx]==0.26.15
+ggarch[sphinx]==0.26.16

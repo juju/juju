@@ -237,3 +237,9 @@ The `<risk>` refers to one of the following risk levels:
 #### Branch
 Finally, the `<branch>` is an optional finer subdivision of a channel for a published charm that allows for the creation of short-lived sequences of charms (guaranteed for only 30 days without modification) that can be pushed on demand by charm authors to help with fixes or temporary experimentation. Note that, if you use `--channel` to specify a branch (e.g., during `juju deploy` or `juju refresh`), you must specify a track and a risk level as well.
 
+(declaring-relation-endpoints)=
+## Declaring relation endpoints
+
+A charm declares named endpoints under `provides`, `requires` or `peers` in its metadata. An endpoint can specify an interface name directly or a mapping with `interface` and attributes such as `scope` and `limit`. Without an explicit scope it is global; without a positive limit it does not impose a relation count limit. A subordinate charm must declare at least one container-scoped `requires` endpoint. Juju supplies the {ref}`implicit juju-info endpoint <the-implicit-juju-info-relation-endpoint>` separately.
+
+A declaration can support {ref}`endpoint matching <matching-relation-endpoints>` without creating a pair. A {ref}`peer declaration <creating-peer-relations>` takes effect at application creation.

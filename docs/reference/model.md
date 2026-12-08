@@ -94,3 +94,14 @@ See also: {ref}`Juju CLI | Change the credential a model uses <change-the-creden
 Changing a model's credential binds that model to another existing credential on the controller for the same cloud, provided changes are not blocked on the model (the controller checks the block before model access). {ref}`Updating a credential's material <updating-a-credential>` changes what all models bound to that credential use.
 
 **Who can do this:** A {ref}`model admin <user-access-model-admin>` on this model or a {ref}`controller superuser <user-access-controller-superuser>`.
+
+(checking-relations-during-model-migration)=
+## Checking relations during model migration
+
+```{ibnote}
+See also: {ref}`Juju CLI | Migrate a model <migrate-a-model>`
+```
+
+Before transfer, the source controller checks whether application units have entered the relations returned by its model relation inventory. When validating the imported model, the destination checks expected members; for container scope it takes the subordinate unit's {ref}`principal affiliation <relation-scope>` into account.
+
+A required unit that has not joined can stop migration. The controller reports the unit name and relation key so the missing membership can be checked in the source model before retrying.

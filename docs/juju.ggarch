@@ -153,6 +153,27 @@ model "Juju" {
     bare_applications [type: external, label: "Applications", deployed: true,
                        collective: bare_node]
 
+    relation_frontend [type: entity, label: "Frontend application"] {
+      ports { db [label: "db", side: right] }
+    }
+    endpoint_relation [type: entity, label: "Relation"]
+    relation_database [type: entity, label: "Database application"] {
+      ports { server [label: "server", side: left] }
+    }
+
+    // Alternative scopes for the same pair of applications, from one unit's view.
+    scope_global_monitor [type: entity, label: "monitor/2\non database/0"]
+    scope_global_same    [type: entity, label: "audit/4\non database/0"]
+    scope_global_other   [type: entity, label: "audit/7\non database/1"]
+    scope_container_monitor [type: entity, label: "monitor/2\non database/0"]
+    scope_container_same    [type: entity, label: "audit/4\non database/0"]
+    scope_container_other   [type: entity, label: "audit/7\non database/1"]
+
+    publishing_user [type: person, label: "Offering\noperator"]
+    using_user [type: person, label: "Consuming\noperator"]
+    publishing_controller [type: juju-software, label: "Offering\ncontroller"]
+    using_controller [type: juju-software, label: "Consuming\ncontroller"]
+
     // Two unit agents, for integration.
     agent_foo [type: juju-software, label: "Unit agent\n(foo/0)"]
     agent_bar [type: juju-software, label: "Unit agent\n(bar/0)"]
@@ -194,6 +215,15 @@ model "Juju" {
   edges {
     space_binding    -> network_space [type: control, label: "names"]
     space_constraint -> network_space [type: control, label: "names"]
+
+    relation_frontend.db -> endpoint_relation [type: control, label: "is one end of"]
+    endpoint_relation -> relation_database.server [type: control, label: "has its other end at"]
+    scope_global_monitor -> scope_global_same [type: control, label: "sees"]
+    scope_global_monitor -> scope_global_other [type: control, label: "sees"]
+    scope_container_monitor -> scope_container_same [type: control, label: "sees"]
+    publishing_user -> publishing_controller [type: api, label: "publishes an offer"]
+    using_user -> using_controller [type: api, label: "integrates endpoints"]
+    using_controller -> publishing_controller [type: api, label: "registers a relation"]
 
     unit_node          -> storage_attachment [type: control, label: "uses"]
     storage_attachment -> storage_instance   [type: control, label: "connects to"]
@@ -282,6 +312,15 @@ model "Juju" {
   }
 
   behaviours {
+    behaviour "register cross-model relation" {
+      publishing_user -> publishing_controller: call "publish endpoint and grant access"
+      using_user -> using_controller: call "consume offer"
+      using_controller -> using_user: return "local application name"
+      using_user -> using_controller: call "integrate local endpoints"
+      using_controller -> using_controller: self "assign local relation ID"
+      using_controller -> publishing_controller: call "register consumer relation"
+      publishing_controller -> publishing_controller: self "record connection and local ID"
+    }
     behaviour "machine-ssh-reverse-tunnel" {
       ssh_controller -> ssh_machine_agent: async "publish a tunnel request"
       ssh_machine_agent -> ssh_controller: call "open tunnel back to requesting node"
@@ -419,7 +458,7 @@ model "Juju" {
     }
     behaviour "integrate" {
       user       -> client:     call "juju integrate foo bar"
-      client     -> controller: call "declare the integration"
+      client     -> controller: call "request a relation"
       controller -> controller: self "persist it in the database"
       controller -> agent_foo:  async "watcher fires"
       controller -> agent_bar:  async "watcher fires"
@@ -726,4 +765,47 @@ diagram "Cloud infrastructure and definition" from "Juju" {
 
 sequence "Rejected cloud update" from "Juju" {
   select { behaviour: "reject cloud update" }
+}
+
+diagram "Relation between application endpoints" from "Juju" {
+  select {
+    nodes: relation_frontend endpoint_relation relation_database
+    edges: type control
+    routing: orthogonal
+  }
+  positions {
+    relation_frontend left-of endpoint_relation gap: 76
+    relation_frontend align-middle endpoint_relation
+    relation_database right-of endpoint_relation gap: 100
+    relation_database align-middle endpoint_relation
+  }
+  emphasize { focus [endpoint_relation] }
+}
+
+comparison "Unit membership by relation scope" from "Juju" {
+  select {
+    nodes: scope_global_same scope_global_monitor scope_global_other
+           scope_container_same scope_container_monitor scope_container_other
+    edges: type control
+    routing: orthogonal
+  }
+  positions {
+    fan [scope_global_same scope_global_other] right-of scope_global_monitor gap: 48 spacing: 26
+    scope_container_monitor right-of scope_global_same gap: 64
+    scope_container_monitor align-middle scope_global_monitor
+    scope_container_same right-of scope_container_monitor gap: 48
+    scope_container_same align-middle scope_global_same
+    scope_container_other align-centre scope_container_same
+    scope_container_other align-middle scope_global_other
+  }
+  annotations {
+    box [nodes: "scope_global_monitor scope_global_same scope_global_other",
+         label: "Global scope", style: "solid", color: "quiet", label-color: "text"]
+    box [nodes: "scope_container_monitor scope_container_same scope_container_other",
+         label: "Container scope", style: "solid", color: "quiet", label-color: "text"]
+  }
+}
+
+sequence "Registering a cross-model relation" from "Juju" {
+  select { behaviour: "register cross-model relation" }
 }

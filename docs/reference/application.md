@@ -20,20 +20,15 @@ An application can have {ref}`resources <charm-resource>`, a {ref}`configuration
 (application-endpoint)=
 ## Application endpoint
 
-In Juju, an application **endpoint** is a struct defined in an {ref}`application <application>`'s {ref}`charm <charm>`'s `metadata.yaml` / (since Charmcraft 2.5) `charmcraft.yaml` consisting of
-- a name (charm-specific),
-- a role (one of `provides`, `requires` = 'can use', or `peers`), and
-- an interface
+An application endpoint is a named point at which the application can participate in a {ref}`relation <relation>`. The {ref}`charm declaration <declaring-relation-endpoints>` gives its role and interface. Juju {ref}`matches provider and requirer endpoints <matching-relation-endpoints>` when adding a pair and {ref}`creates each peer relation <creating-peer-relations>` with the application.
 
-whose purpose is to help define a {ref}`relation <relation>`.
-
-For example, the MySQL application deployed from the `mysql` charm has an endpoint called `mysql` with role `provides` and interface `mysql` and this can be used to form  a {ref}`non-subordinate relation <non-subordinate-relation>` relation with WordPress.
+For example, the `mysql` charm declares a provider endpoint named `mysql` for the `mysql` interface. It can match a requirer for that interface even if the requirer's endpoint has a different name.
 
 ```{ibnote}
 See more: [GitHub | `mysql-operator` > `metadata.yaml`](https://github.com/canonical/mysql-operator/blob/2bd2bcc65590937dab18d1d9b0fe21a445557bb6/metadata.yaml#L35), [Charmhub | `mysql`](https://charmhub.io/mysql/integrations#mysql)
 ```
 
-All charms have an implicit (not in their `metadata.yaml` / `charmcraft.yaml`) endpoint with name `juju-info`, interface `juju-info`, and role `provides`. This endpoint can be used to form {ref}`subordinate relations <subordinate-relation>` with subordinate charms that have an explicit endpoint with interface `juju-info` and role `requires`. See {ref}`the-implicit-juju-info-relation-endpoint` for details. Examples: [`ntp`](https://charmhub.io/ntp/integrations#juju-info), [`mysql-router`](https://charmhub.io/mysql-router/integrations#juju-info)
+The {ref}`implicit juju-info endpoint <the-implicit-juju-info-relation-endpoint>` lets a subordinate attach to a principal that lacks a suitable charm-specific endpoint.
 
 (reading-an-applications-storage-requests)=
 ## Reading an application's storage requests
@@ -45,3 +40,12 @@ The Application API's `GetApplicationStorage` method returns each application's 
 **Errors:** Reading an application's storage requests can return this error:
 
 - *Error message:* `application "<name>" not found`. *Trigger:* The selected model has no application with that name. *What to do:* Check the application name in that model.
+
+(removing-a-related-application)=
+## Removing a related application
+
+```{ibnote}
+See also: {ref}`Juju CLI | Remove an application <remove-an-application>`
+```
+
+Removing a deployed application schedules {ref}`removal of its relations <requesting-relation-removal>`, including its peer relations. Before marking the application dead, Juju checks for remaining units and relations.
