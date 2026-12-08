@@ -22,7 +22,7 @@ In Juju, an availability zone is a location defined by a {ref}`cloud <cloud>` pr
 
 The controller's [`AllZones` API](https://github.com/juju/juju/blob/11bc591cad40ddbaba5e41cf28c0cdd2f4d517ce/apiserver/facades/client/subnets/subnets.go#L89-L106) lists the zone names and availability reported by the model's cloud provider. A provider can list a zone even when it is unavailable for new placements. If the provider does not expose zone discovery or reports no zones, the API returns an empty inventory.
 
-**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>` can query the controller API.
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>` can query the controller API.
 
 (availability-zones-and-subnets)=
 ## Zones recorded for a subnet

@@ -60,7 +60,7 @@ The controller lists subnet records from the model. Each record includes its CID
 
 The list can be filtered by exact space name, exact recorded zone name, or both. Subnets with no recorded zones are omitted when filtering by zone name. A zone filter is not a check that a zone exists or is currently available.
 
-**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>`.
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>`.
 
 (looking-up-subnets-by-cidr)=
 ## Looking up subnets by CIDR
@@ -73,4 +73,4 @@ Supply canonical CIDR notation, with host bits set to zero. A non-canonical CIDR
 
 The controller API returns no records for an unmatched range and a separate subnet ID for each match when the range is shared. These IDs let clients select the record they intend to use when {ref}`moving subnets between spaces <moving-subnets-between-spaces>`.
 
-**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>`.
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>`.
