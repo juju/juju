@@ -24,7 +24,7 @@ In software design, a **controller** is an architectural component responsible f
 (controller-access-levels)=
 ## Controller access levels
 
-Controller access has two levels, from least to most privileged: {ref}`controller login access <user-access-controller-login>` and {ref}`controller superuser access <user-access-controller-superuser>`. Bootstrap grants the initial local `admin` user superuser access and a separate {ref}`model admin grant <user-access-model-admin>` on the controller model. Adding a local user grants controller login access.
+Controller access applies to one controller. The two levels, in increasing order, are `login` and `superuser`. Bootstrap grants the initial local `admin` user superuser access and a separate {ref}`model admin grant <user-access-model-admin>` on the controller model. Adding a local user grants controller login access.
 
 (user-access-controller-login)=
 ### Controller `login` access
@@ -36,7 +36,7 @@ Controller login access does not grant {ref}`model access <model-access-levels>`
 (user-access-controller-superuser)=
 ### Controller `superuser` access
 
-A controller superuser can administer the controller, including {ref}`adding users <adding-a-local-user>` and {ref}`changing controller access <changing-controller-access>`. A superuser can also administer a model on this controller without a separate model grant.
+A controller superuser can administer the controller, including {ref}`adding users <adding-a-local-user>` and {ref}`changing controller access <changing-controller-access>`. See {ref}`model access levels <model-access-levels>` for how this role applies to model administration.
 
 (changing-controller-access)=
 ### Changing controller access
