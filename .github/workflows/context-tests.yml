@@ -189,7 +189,7 @@ jobs:
     needs: [changed-files]
     name: Compare ggarch diagrams
     if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && needs.changed-files.outputs.check-ggarch == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
