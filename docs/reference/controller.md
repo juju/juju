@@ -24,9 +24,19 @@ In software design, a **controller** is an architectural component responsible f
 (controller-access-levels)=
 ## Controller access levels
 
-From least to most privileged, the levels are {ref}`controller login access <user-access-controller-login>` and {ref}`controller superuser access <user-access-controller-superuser>`. Bootstrap grants the initial local `admin` user superuser access and a separate administrator grant on the controller model. Adding a local user grants controller login.
+Controller access applies to one controller. The two levels, in increasing order, are `login` and `superuser`. Bootstrap grants the initial local `admin` user superuser access and a separate {ref}`model admin grant <model-admin-access>` on the controller model. Adding a local user grants controller login access.
 
-By default, a model sign-in requires controller access as well as access to the model, unless the caller is a controller superuser. Enabling {ref}`allow-model-access <controller-config-allow-model-access>` permits a user with model access to sign in to that model without a controller grant. It does not grant access to another model or to the controller endpoint alone.
+(controller-login-access)=
+### Controller `login` access
+
+A user with `login` may sign in to the controller and read the port and public host key for its {ref}`SSH jump server <ssh-server>`. That information alone does not grant authorization for a target SSH session. The user must be a {ref}`model admin <model-admin-access>` on the destination model or a {ref}`controller superuser <controller-superuser-access>`, and present a key registered for that user on that model.
+
+Controller login access does not grant {ref}`model access <model-access-levels>`. By default, signing in to a model requires both controller and model access, unless the user is a controller superuser. Setting {ref}`allow-model-access <controller-config-allow-model-access>` at bootstrap lets a user with model access sign in to that model without a controller grant. It does not grant access to another model or to the controller endpoint.
+
+(controller-superuser-access)=
+### Controller `superuser` access
+
+A controller superuser can administer the controller, including {ref}`adding users <adding-a-local-user>` and {ref}`changing controller access <changing-controller-access>`. See {ref}`model access levels <model-access-levels>` for how this role applies to model administration.
 
 (changing-controller-access)=
 ### Changing controller access
@@ -37,7 +47,7 @@ See also: {ref}`Juju CLI | Change a user's controller access <change-a-users-con
 
 Changing the grant updates the user's direct access to this controller.
 
-**Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** A {ref}`controller superuser <controller-superuser-access>`.
 
 (controller-storage)=
 ## Controller storage

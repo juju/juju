@@ -11,7 +11,7 @@ myst:
 See also: {ref}`controller`
 ```
 
-A user with controller {ref}`user-access-controller-superuser` access can manage the controller in every way from bootstrap to removal, and can also create users and give them access to the controller or to entities within the scope of the controller.
+A user with {ref}`controller superuser access <controller-superuser-access>` can manage the controller in every way from bootstrap to removal, and can also create users and give them access to the controller or to entities within the scope of the controller.
 
 (bootstrap-a-controller)=
 ## Bootstrap a controller

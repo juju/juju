@@ -157,7 +157,7 @@ See also: {ref}`Juju CLI | Add a secret backend <add-a-secret-backend>`, {ref}`J
 
 The controller validates the provider settings and checks the proposed store before recording the registration. The registration name must be unique on the controller and not {ref}`reserved <secret-backend-configuration-options>`. Unless the client supplies an ID, the controller allocates a UUID. Reusing a mutable registration's ID can update its name and rotation interval instead of creating a second backend; it does not change its type. Preparing a model migration does not normally require copying an ID.
 
-**Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** A {ref}`controller superuser <controller-superuser-access>`.
 
 (secret-backend-inspection)=
 ## Listing and inspecting secret backends
@@ -172,7 +172,7 @@ The secret count is the number of **distinct secrets** with revisions referencin
 
 An inspection probes Vault. A failed check returns status `error` and a message, such as `vault is sealed`. The controller does not probe a Kubernetes or controller backend on this read: `active` is neither a test write nor an indication that a model selected the registration.
 
-**Who can do this:** An authenticated controller user. Only a {ref}`controller superuser <user-access-controller-superuser>` can request sensitive configuration fields. Even that result contains backend settings, not the secret values in the store.
+**Who can do this:** An authenticated controller user. Only a {ref}`controller superuser <controller-superuser-access>` can request sensitive configuration fields. Even that result contains backend settings, not the secret values in the store.
 
 (secret-backend-check-selection)=
 ## Checking a model's selected secret backend
@@ -183,7 +183,7 @@ See also: {ref}`Juju CLI | Check a model's selected backend <check-model-secret-
 
 The model reports the registered name or `auto` for its platform default. This is the choice for future writes. It does not list revision locations or tell the reader whether a move has finished.
 
-**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>` to that model.
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>` to that model.
 
 (secret-backend-select)=
 ## Selecting a secret backend for a model
@@ -194,7 +194,7 @@ See also: {ref}`Juju CLI | Select a backend for a model <check-model-secret-back
 
 A model writer can select an existing user-added registration by name, or restore the platform default with `auto`; explicitly selecting `internal`, `kubernetes`, or a model-local display name ending in `-local` is refused. Success changes only that model's selection. The controller does not check provider health or wait for any values to move before accepting the selection.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` to that model.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` to that model.
 
 (secret-backend-movement)=
 ## Automatic revision movement after a secret backend change
@@ -225,7 +225,7 @@ An update identifies an existing registration by its current name. Juju overlays
 
 A rename requires a unique, non-reserved name and preserves the registration's ID, type and model selections. Built-in registrations cannot be updated. To connect to a different immutable endpoint, register a separate backend and select it for the intended models instead.
 
-**Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** A {ref}`controller superuser <controller-superuser-access>`.
 
 (secret-backend-rotation)=
 ## Rotating a secret backend token
@@ -240,7 +240,7 @@ The refresh interval specifies the token lifetime Juju requests, and applies onl
 
 Omitting the interval on update keeps the current setting; setting it to zero disables refresh. A Kubernetes secret backend requires the service account whenever an interval is supplied, including zero.
 
-**Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>` configures the interval; Juju attempts the refresh.
+**Who can do this:** A {ref}`controller superuser <controller-superuser-access>` configures the interval; Juju attempts the refresh.
 
 (secret-backend-remove)=
 ## Removing a secret backend
@@ -253,4 +253,4 @@ Ordinary removal refuses a registration while any revision on the controller ref
 
 Forced removal skips the revision-reference check, not {ref}`built-in protection <secret-backend-built-ins>` (attempting to remove a built-in returns the same in-use refusal, which by itself does not prove the store holds values). Forced removal discards tracking references without moving or deleting remote values. User and charm revisions still dependent on the registration can become unreadable through Juju.
 
-**Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** A {ref}`controller superuser <controller-superuser-access>`.

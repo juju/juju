@@ -33,7 +33,7 @@ An application secret is a {ref}`charm secret <charm-secret>` created on behalf 
 (user-secret)=
 ### User secret
 
-A **user secret** is a secret created by a {ref}`user <user>` with a {ref}`model admin access level <user-access-model-admin>` and (because this does not have a fixed identity) owned by the model. A user secret is shared with a charm (the secret 'observer') via a configuration option. The charm must support the configuration option.
+A **user secret** is a secret created by a {ref}`user <user>` with a {ref}`model admin access level <model-admin-access>` and (because this does not have a fixed identity) owned by the model. A user secret is shared with a charm (the secret 'observer') via a configuration option. The charm must support the configuration option.
 
 ## Secret identification
 

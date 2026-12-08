@@ -20,7 +20,7 @@ See also: {ref}`Juju CLI | Manage offers <manage-offers>`, {ref}`Terraform Provi
 
 In Juju, an **offer** is a set of {ref}`endpoints <application-endpoint>` that one {ref}`application <application>` shares outside its {ref}`model <model>` (the offering model). Applications in other models can use those endpoints to form a {ref}`cross-model relation <cross-model-relation>`. A {ref}`user <user>` can {ref}`consume the offer <consuming-an-offer>` in another model (the consuming model). Juju creates one {ref}`SAAS application <saas-application>` for the offer the first time it is consumed in that model. Each relation to that SAAS application counts as one {ref}`connection <offer-connections>` to the offer.
 
-Users of the offering model's {ref}`controller <controller>` can hold {ref}`offer access <offer-access>` separately from their model access. Only a {ref}`model admin <user-access-model-admin>` on the offering model or a {ref}`controller superuser <user-access-controller-superuser>` on its controller can {ref}`create <creating-an-offer>` or {ref}`remove <removing-an-offer>` offers. Either can {ref}`grant offer access <changing-access-to-an-offer>`, as can an {ref}`offer admin <user-access-offer-admin>`. A user with {ref}`model read access <user-access-model-read>` on the offering model can {ref}`find every offer <finding-offers>` in it; a model admin there can also {ref}`list its offers' connections <listing-offers-and-their-connections>`.
+Users of the offering model's {ref}`controller <controller>` can hold {ref}`offer access <offer-access>` separately from their model access. Only a {ref}`model admin <model-admin-access>` on the offering model or a {ref}`controller superuser <controller-superuser-access>` on its controller can {ref}`create <creating-an-offer>` or {ref}`remove <removing-an-offer>` offers. Either can {ref}`grant offer access <changing-access-to-an-offer>`, as can an {ref}`offer admin <offer-admin-access>`. A user with {ref}`model read access <model-read-access>` on the offering model can {ref}`find every offer <finding-offers>` in it; a model admin there can also {ref}`list its offers' connections <listing-offers-and-their-connections>`.
 
 (offer-urls)=
 ## Offer URLs
@@ -30,17 +30,32 @@ An offer URL has the form `<qualifier>/<model>.<offer>`. The qualifier and model
 (offer-access)=
 ## Offer access
 
-A user's access to an offer is one of three levels, in increasing order: {ref}`read <user-access-offer-read>`, {ref}`consume <user-access-offer-consume>` and {ref}`admin <user-access-offer-admin>`. The offering controller holds offer access separately from model access, and some access levels on the offering model and the offering controller also allow offer operations.
+A user's access to an offer is one of three levels, in increasing order: {ref}`read <offer-read-access>`, {ref}`consume <offer-consume-access>` and {ref}`admin <offer-admin-access>`. The offering controller holds offer access separately from model access, and some access levels on the offering model and the offering controller also allow offer operations.
 
 Every offer has an owner: the user who created it, or another user that they named as the owner when they {ref}`created it <creating-an-offer>`. When the offering controller creates an offer, it grants the owner `admin` on the offer, and grants `read` to the user `everyone@external`. The `everyone@external` user stands for every user authenticated by an external identity provider, so this `read` grant reaches only those users. Any other user, including every local user, has only the offer access that a user grants them by name.
 
 A user's access also decides which offers they see when they view or find offers, and whose access each offer lists:
 
-- A user with {ref}`model admin access <user-access-model-admin>` on the offering model, or with {ref}`controller superuser access <user-access-controller-superuser>` on the offering controller, sees every offer in the offering model and the access of every user to each.
-- A user with at least {ref}`model read access <user-access-model-read>` on the offering model sees every offer in it, whatever their access to the offer, and only their own offer access.
-- Any other user sees only the offers on which they have at least {ref}`offer read access <user-access-offer-read>`, and only their own offer access.
+- A user with {ref}`model admin access <model-admin-access>` on the offering model, or with {ref}`controller superuser access <controller-superuser-access>` on the offering controller, sees every offer in the offering model and the access of every user to each.
+- A user with at least {ref}`model read access <model-read-access>` on the offering model sees every offer in it, whatever their access to the offer, and only their own offer access.
+- Any other user sees only the offers on which they have at least {ref}`offer read access <offer-read-access>`, and only their own offer access.
 
 No list of users includes the `everyone@external` grant.
+
+(offer-read-access)=
+### Offer `read` access
+
+A user with `read` may {ref}`find <finding-offers>` and {ref}`view <viewing-an-offer>` the offer.
+
+(offer-consume-access)=
+### Offer `consume` access
+
+A user with `consume` may also obtain the offering controller's connection details to {ref}`consume the offer <consuming-an-offer>`. Adding the offered application to the consuming model also requires at least {ref}`model write access <model-write-access>` on that model.
+
+(offer-admin-access)=
+### Offer `admin` access
+
+An offer administrator can also {ref}`change other users' access to this offer <changing-access-to-an-offer>`.
 
 (offer-connections)=
 ## Offer connections
@@ -65,7 +80,7 @@ The user who creates the offer owns it, unless they name another existing user a
 
 An offer cannot be updated. If the offering model already has an offer with the requested name, the offering controller compares the two by application and endpoints. If they match, the request succeeds and changes nothing, even if other details, such as the owner, differ; if they do not, the offering controller refuses the request. To change an offer, a user removes it and creates it again.
 
-**Who can do this:** A user with {ref}`model admin access <user-access-model-admin>` on the offering model, or with {ref}`controller superuser access <user-access-controller-superuser>` on the offering controller.
+**Who can do this:** A user with {ref}`model admin access <model-admin-access>` on the offering model, or with {ref}`controller superuser access <controller-superuser-access>` on the offering controller.
 
 (viewing-an-offer)=
 ### Viewing an offer
@@ -78,7 +93,7 @@ Viewing an offer by its exact {ref}`URL <offer-urls>` (without an endpoint) retu
 
 The offering controller returns the offer's own description if it has one. Otherwise it returns the description from the offered application's charm metadata.
 
-**Who can do this:** A user with {ref}`controller superuser access <user-access-controller-superuser>` on the offering controller, at least {ref}`model read access <user-access-model-read>` on the offering model, or at least {ref}`offer read access <user-access-offer-read>` on this offer.
+**Who can do this:** A user with {ref}`controller superuser access <controller-superuser-access>` on the offering controller, at least {ref}`model read access <model-read-access>` on the offering model, or at least {ref}`offer read access <offer-read-access>` on this offer.
 
 (changing-access-to-an-offer)=
 ### Changing access to an offer
@@ -91,7 +106,7 @@ Changing access to an offer grants a user an offer access level or revokes one. 
 
 If a user relies on an offer grant to consume the offer, revoking `consume` or `read` takes away that ability. Before lowering the user's access, the offering controller suspends each of their relations to the offer with the message `offer access revoked`. If the user can still consume the offer as a model `admin` on the offering model or a controller `superuser` on the offering controller, their relations stay as they are. Granting access again does not resume a suspended relation; each one stays suspended until a user resumes it.
 
-**Who can do this:** A user with {ref}`offer admin access <user-access-offer-admin>` on the offer, with {ref}`model admin access <user-access-model-admin>` on the offering model, or with {ref}`controller superuser access <user-access-controller-superuser>` on the offering controller.
+**Who can do this:** A user with {ref}`offer admin access <offer-admin-access>` on the offer, with {ref}`model admin access <model-admin-access>` on the offering model, or with {ref}`controller superuser access <controller-superuser-access>` on the offering controller.
 
 (listing-offers-and-their-connections)=
 ### Listing offers and their connections
@@ -106,7 +121,7 @@ An offer name matches names containing that text, and an application name must m
 
 If no offer in the selected models matches, the list is empty. To look up one known offer instead, {ref}`view it by URL <viewing-an-offer>`.
 
-**Who can do this:** A user with {ref}`model admin access <user-access-model-admin>` on each offering model that the filters name, or with {ref}`controller superuser access <user-access-controller-superuser>` on the offering controller. Access to individual offers alone is not enough.
+**Who can do this:** A user with {ref}`model admin access <model-admin-access>` on each offering model that the filters name, or with {ref}`controller superuser access <controller-superuser-access>` on the offering controller. Access to individual offers alone is not enough.
 
 (removing-an-offer)=
 ### Removing an offer
@@ -128,7 +143,7 @@ If a request names several offers, the offering controller reports success or fa
 
 When the offering controller deletes an application, it also deletes the application's offers.
 
-**Who can do this:** A user with {ref}`model admin access <user-access-model-admin>` on the offering model, or with {ref}`controller superuser access <user-access-controller-superuser>` on the offering controller. Offer access alone is not enough.
+**Who can do this:** A user with {ref}`model admin access <model-admin-access>` on the offering model, or with {ref}`controller superuser access <controller-superuser-access>` on the offering controller. Offer access alone is not enough.
 
 (using-an-offer-on-the-consuming-side)=
 ## Using an offer on the consuming side
@@ -170,5 +185,5 @@ If the consuming model already has a SAAS application for the offer, consuming i
 
 **Who can do this:** The user needs access on **both** sides:
 
-- On the offering side: at least {ref}`offer consume access <user-access-offer-consume>` on the offer, {ref}`model admin access <user-access-model-admin>` on the offering model, or {ref}`controller superuser access <user-access-controller-superuser>` on the offering controller. Model `read` or `write` on the offering model alone is not enough.
-- On the consuming side: at least {ref}`model write access <user-access-model-write>` on the consuming model.
+- On the offering side: at least {ref}`offer consume access <offer-consume-access>` on the offer, {ref}`model admin access <model-admin-access>` on the offering model, or {ref}`controller superuser access <controller-superuser-access>` on the offering controller. Model `read` or `write` on the offering model alone is not enough.
+- On the consuming side: at least {ref}`model write access <model-write-access>` on the consuming model.
