@@ -53,7 +53,7 @@ Deployment inputs and checks vary by model type and deployment route:
 - **Configuration and networking**: Deploy can supply charm configuration, record trust and bind the default or named endpoints to {ref}`spaces <space>`. Those settings belong to the application, not to one unit. Without an explicit binding default, Juju uses the model's default space or `alpha` if none is configured.
 - **Bundles**: A {ref}`bundle <bundle>` applies its planned changes in order. It can name applications, map existing machines and override storage or devices for individual new applications. A listed change to the configuration of an existing application does not mean the bundle can apply it. Changing that configuration requires the {ref}`separate configuration operation <configuring-an-application>`. A failed bundle step can leave earlier changes in place. For example, {ref}`consuming an offer <consuming-an-offer>` can succeed even if integrating with the resulting {ref}`SAAS application <saas-application>` fails. For an already consumed offer, a bundle relation needs the {ref}`existing name of its SAAS application <saas-application-names>` in the target model.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` can deploy, subject to change blocks. The controller applies those checks to Charmhub preview too. A bundle that creates or consumes offers must meet the separate permissions for {ref}`creating <creating-an-offer>` or {ref}`consuming <consuming-an-offer>` an offer.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` can deploy, subject to change blocks. The controller applies those checks to Charmhub preview too. A bundle that creates or consumes offers must meet the separate permissions for {ref}`creating <creating-an-offer>` or {ref}`consuming <consuming-an-offer>` an offer.
 
 (viewing-applications)=
 ## Viewing applications
@@ -66,7 +66,7 @@ Model status lists applications and tracks their workloads. An exact details req
 
 When a charm has not set an explicit {ref}`application status <application-status>`, Juju derives it from the units' displayed statuses. With no units and no explicit status, it displays `unknown`.
 
-**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>` can view applications.
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>` can view applications.
 
 (configuring-an-application)=
 ## Configuring an application
@@ -77,7 +77,7 @@ See also: {ref}`Juju CLI | Configure an application <configure-an-application>`,
 
 An application starts with the charm's default values and any values supplied at deploy. After deployment, a configuration change sets individual keys to values the charm accepts. Resetting a key removes its override so the charm default applies. Application trust is a separate setting. Unit agents can run the charm's {ref}`configuration-change hook <hook-config-changed>` in response; a successful write does not establish that the charm has applied the change.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` can change application configuration, subject to change blocks. A user with at least {ref}`model read access <user-access-model-read>` can read it.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` can change application configuration, subject to change blocks. A user with at least {ref}`model read access <model-read-access>` can read it.
 
 (trusting-an-application)=
 ## Trusting an application
@@ -88,7 +88,7 @@ See also: {ref}`Juju CLI | Trust an application with a credential <trust-an-appl
 
 A charm can require trust to use the model's cloud credential or to receive additional permissions in a Kubernetes cluster. Trust can be set at deployment, or granted and revoked later. Writing the trust value does not verify the resulting Kubernetes permissions.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` can change the trust setting, subject to change blocks.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` can change the trust setting, subject to change blocks.
 
 (scaling-an-application)=
 ## Scaling an application
@@ -99,7 +99,7 @@ See also: {ref}`Juju CLI | Scale an application horizontally <scale-an-applicati
 
 On Kubernetes, scale sets the desired unit count. A request can set a non-negative count or change the current target by a relative amount, provided the target stays non-negative. Juju can accept a new target before the actual number of units has changed. Zero units leaves the application in the model; the controller application cannot be scaled to zero. On machine models, adding or removing units changes the unit count.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` can change the desired scale, subject to change blocks.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` can change the desired scale, subject to change blocks.
 
 (changing-application-constraints)=
 ## Changing application constraints
@@ -110,7 +110,7 @@ See also: {ref}`Juju CLI | Manage constraints for an application <manage-constra
 
 Changing the application constraints replaces its saved set. For subsequent provisioning, application values override model defaults for the same keys. Setting constraints does not resize an existing machine or guarantee that the provider can supply a match.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` can replace application constraints, subject to change blocks. A user with at least {ref}`model read access <user-access-model-read>` can read the stored set.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` can replace application constraints, subject to change blocks. A user with at least {ref}`model read access <model-read-access>` can read the stored set.
 
 (exposing-an-application)=
 ## Exposing an application
@@ -125,7 +125,7 @@ On machine clouds, a rule for a named endpoint takes precedence over the default
 
 Exposure by itself does not verify reachability.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` can change exposure, subject to change blocks. Juju does not unexpose the controller application.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` can change exposure, subject to change blocks. Juju does not unexpose the controller application.
 
 (changing-application-space-bindings)=
 ## Changing application space bindings
@@ -136,7 +136,7 @@ See also: {ref}`Juju CLI | Change space bindings <change-space-bindings-for-an-a
 
 A binding selects a {ref}`space <space>` for an application endpoint or for endpoints that use the default. Bindings can be set at deploy or updated on the existing application. The target model must support spaces. Juju checks names and, if a saved binding changes, checks whether existing units are in all requested spaces. For a standalone binding change, force bypasses the unit check, not name validation, and does not move the units.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` can change bindings, subject to change blocks.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` can change bindings, subject to change blocks.
 
 (refreshing-an-application)=
 ## Refreshing an application
@@ -149,7 +149,7 @@ Refreshing selects a charm revision or changes the application to another charm.
 
 A refresh that exits as up to date can leave proposed binding and storage changes unapplied. When a refresh does proceed, bindings for names absent from the replacement charm can be dropped. Changing {ref}`application configuration <configuring-an-application>` or {ref}`trust <trusting-an-application>` is a separate operation. After the application records a new charm, its units still have upgrade work to do.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` can refresh. The normal refresh path also checks the model's change block. Requesting a forced unit upgrade bypasses that block, but still requires model write access.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` can refresh. The normal refresh path also checks the model's change block. Requesting a forced unit upgrade bypasses that block, but still requires model write access.
 
 (removing-an-application)=
 ## Removing an application
@@ -162,7 +162,7 @@ A removal preview lists the named application's units and how their attached sto
 
 Removing an application can destroy its units' storage and backing. If the request does not ask Juju to destroy it, Juju detaches eligible storage; storage that cannot be detached may still be destroyed. Removing a {ref}`SAAS application <removing-a-saas-application>` uses a separate operation.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` can remove an application, subject to change and removal blocks. The controller application cannot be removed this way.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` can remove an application, subject to change and removal blocks. The controller application cannot be removed this way.
 
 (application-endpoint)=
 ## Application endpoint
