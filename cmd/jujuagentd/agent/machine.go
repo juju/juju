@@ -710,7 +710,9 @@ func (a *MachineAgent) makeEngineCreator(
 					logger.Infof(ctx, "recovery import pending; not starting the dependency engine yet")
 				})
 			case errors.Is(err, errRecoveryFinalisationPending):
-				logFinalisationWait.Do(func() { logger.Infof(ctx, "%v", errRecoveryFinalisationPending) })
+				logFinalisationWait.Do(func() {
+					logger.Infof(ctx, "Recovery import complete. The dependency engine will stay stopped because this build does not support recovery finalisation.")
+				})
 			default:
 				logger.Errorf(ctx, "%v", err)
 			}

@@ -100,7 +100,7 @@ func (s *MachineSuite) TestRecoveryEngineAcknowledgesCompletedImport(c *tc.C) {
 	entries := writer.Log()
 	c.Assert(entries, tc.HasLen, 2)
 	c.Check(entries[0].Message, tc.Equals, "recovery import pending; not starting the dependency engine yet")
-	c.Check(entries[1].Message, tc.Equals, errRecoveryFinalisationPending.Error())
+	c.Check(entries[1].Message, tc.Equals, "Recovery import complete. The dependency engine will stay stopped because this build does not support recovery finalisation.")
 	c.Check(entries[1].Level, tc.Equals, loggo.INFO)
 	_, err = os.Stat(filepath.Join(dataDir, agent.RecoveryAgentWaitingFile))
 	c.Assert(err, tc.ErrorIsNil)
