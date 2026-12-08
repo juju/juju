@@ -5,7 +5,7 @@ Reprovision a machine whose cloud instance has been lost.
 
 ## Usage
 ```text
-juju reprovision-machine [options] <machine>
+juju reprovision-machine [options] <machine-id>
 ```
 
 ### Options

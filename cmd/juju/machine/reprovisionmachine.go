@@ -58,7 +58,7 @@ const reprovisionMachineExamples = `
 func (c *reprovisionMachineCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "reprovision-machine",
-		Args:     "<machine>",
+		Args:     "<machine-id>",
 		Purpose:  "Reprovision a machine whose cloud instance has been lost.",
 		Doc:      reprovisionMachineDoc,
 		Examples: reprovisionMachineExamples,

@@ -16,7 +16,7 @@ juju add-machine [options] [lxd[:<machine-id>] | ssh:[<user>@]<host>]
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
 | `--base` |  | Specify the operating system base to install on the new machine(s) |
 | `--constraints` | [] | Specify machine constraints that override corresponding model constraints |
-| `--disks` |  | Accepted for compatibility; does not attach disks to a directly added machine |
+| `--disks` |  | Accepted for compatibility; it has no effect |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
 | `-n` | 1 | Specify the number of machines to add |
 | `--private-key` |  | Specify the path to the private key to use during the connection |

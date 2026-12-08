@@ -85,6 +85,7 @@ Adding a machine registers it in the model and returns its machine ID. For a new
 
 An LXD request can name an existing top-level host or ask Juju to create one. A named host must have recorded hardware information. If the requested architecture and the host's recorded architecture differ, Juju refuses the request. When Juju creates both host and child, it returns the child's machine ID.
 
+(registering-an-existing-host)=
 An existing host can join the model without asking the cloud to allocate another instance. The host supplies the base and hardware information, and the Juju machine agent must be installed on it. If the model blocks changes, Juju refuses an add request.
 
 **Who can do this:** A user with at least {ref}`model write access <model-access-levels>`.

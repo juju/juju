@@ -120,7 +120,7 @@ type addCommand struct {
 	Placement *instance.Placement
 	// NumMachines is the number of machines to add.
 	NumMachines int
-	// Disks describes disks that are to be attached to the machine.
+	// Disks holds the parsed compatibility flag; add-machine does not use it to provision storage.
 	Disks []storage.Directive
 	// PrivateKey is the path for a file containing the private key required
 	// by the server
@@ -150,7 +150,7 @@ func (c *addCommand) SetFlags(f *gnuflag.FlagSet) {
 	f.StringVar(&c.Base, "base", "", "Specify the operating system base to install on the new machine(s)")
 	f.IntVar(&c.NumMachines, "n", 1, "Specify the number of machines to add")
 	f.Var(&c.ConstraintsStr, "constraints", "Specify machine constraints that override corresponding model constraints")
-	f.Var(disksFlag{&c.Disks}, "disks", "Accepted for compatibility; does not attach disks to a directly added machine")
+	f.Var(disksFlag{&c.Disks}, "disks", "Accepted for compatibility; it has no effect")
 	f.StringVar(&c.PrivateKey, "private-key", "", "Specify the path to the private key to use during the connection")
 	f.StringVar(&c.PublicKey, "public-key", "", "Specify the path to the public key to add to the remote authorized keys")
 }

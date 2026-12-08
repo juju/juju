@@ -49,7 +49,7 @@ See more: {ref}`troubleshoot-your-deployment`
 ## Add an existing machine
 
 ```{ibnote}
-See also: {ref}`Adding a machine <adding-a-machine>`
+See also: {ref}`Registering an existing host <registering-an-existing-host>`
 ```
 
 To add a host you already manage, make sure your client can reach it by SSH and the host can reach the controller. Pass the SSH login as `ssh:<user>@<host>`:
