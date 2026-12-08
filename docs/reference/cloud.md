@@ -33,12 +33,12 @@ A {ref}`cloud definition <cloud-definition>` tells Juju which provider to use an
 
 Cloud access applies to one cloud registered with a controller. The two levels, in increasing order, are `add-model` and `admin`. The user who registers the cloud receives `admin`.
 
-(user-access-cloud-add-model)=
+(cloud-add-model-access)=
 ### Cloud `add-model` access
 
 A user with `add-model` may create a {ref}`model <model>` on this cloud. The grant supplies neither a {ref}`cloud credential <credential>` nor any access to an existing model.
 
-(user-access-cloud-admin)=
+(cloud-admin-access)=
 ### Cloud `admin` access
 
 A cloud administrator can create models on the cloud, {ref}`change other users' cloud access <changing-cloud-access>` and remove the cloud.
@@ -88,7 +88,7 @@ If a controller receives a new or replacement definition with no regions, it sup
 See also: {ref}`Juju CLI | Add a cloud <add-a-cloud>`, {ref}`Terraform Provider for Juju | Add a cloud <tfjuju:add-a-cloud>`
 ```
 
-Adding a cloud registers its definition under a new name on the controller. The controller rejects a name it already has and grants the registering user {ref}`cloud admin access <user-access-cloud-admin>` on a newly added cloud.
+Adding a cloud registers its definition under a new name on the controller. The controller rejects a name it already has and grants the registering user {ref}`cloud admin access <cloud-admin-access>` on a newly added cloud.
 
 By default, the controller accepts the following machine-cloud types, based on the type of cloud where it was bootstrapped:
 
@@ -103,7 +103,7 @@ By default, the controller accepts the following machine-cloud types, based on t
 
 A caller can override this check for a machine cloud. Overriding it does not establish that the controller can reach or use the cloud. The check does not apply when adding a Kubernetes cloud.
 
-**Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** A {ref}`controller superuser <controller-superuser-access>`.
 
 (listing-clouds)=
 ## Listing clouds
@@ -114,7 +114,7 @@ See also: {ref}`Juju CLI | View all the known clouds <view-all-the-known-clouds>
 
 A controller superuser receives the definitions registered on that controller. For other users, the controller checks cloud access for each definition. A missing grant can make the request fail instead of returning a shorter list.
 
-**Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`, or a user with at least {ref}`cloud add-model access <user-access-cloud-add-model>` on each cloud the controller checks.
+**Who can do this:** A {ref}`controller superuser <controller-superuser-access>`, or a user with at least {ref}`cloud add-model access <cloud-add-model-access>` on each cloud the controller checks.
 
 (viewing-a-cloud)=
 ## Viewing a cloud
@@ -125,7 +125,7 @@ See also: {ref}`Juju CLI | View details about a cloud <view-details-about-a-clou
 
 A lookup by name can return the registered definition, including its regions, or return cloud information with access details. In the access details, an administrator sees the cloud's access list; other users see their own entry. An external user's entry can reflect inherited access. If the controller cannot read the access list or has no entries to return, the lookup for cloud information with access details fails.
 
-**Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>` or a user with at least {ref}`cloud add-model access <user-access-cloud-add-model>` can look up the definition. A {ref}`controller superuser <user-access-controller-superuser>` or user with {ref}`cloud admin access <user-access-cloud-admin>` can see the access list; other users need their own entry in the list to view the access details.
+**Who can do this:** A {ref}`controller superuser <controller-superuser-access>` or a user with at least {ref}`cloud add-model access <cloud-add-model-access>` can look up the definition. A {ref}`controller superuser <controller-superuser-access>` or user with {ref}`cloud admin access <cloud-admin-access>` can see the access list; other users need their own entry in the list to view the access details.
 
 (updating-a-cloud)=
 ## Updating a cloud
@@ -145,7 +145,7 @@ An update replaces the controller's existing cloud definition. The cloud type st
 
 The replacement removes regions omitted from the new definition. If a model, including the controller model, still uses an omitted region, or model defaults are set for that region, Juju rejects the update and keeps the previous definition.
 
-**Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** A {ref}`controller superuser <controller-superuser-access>`.
 
 (changing-cloud-access)=
 ## Changing cloud access
@@ -156,12 +156,12 @@ See also: {ref}`Juju CLI | Change a user's cloud access <change-a-users-cloud-ac
 
 Changing the grant updates the user's direct access to a cloud registered on one controller. A user cannot change their own cloud access; another authorized administrator must make the change.
 
-**Who can do this:** A {ref}`cloud admin <user-access-cloud-admin>` on this cloud or a {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** A {ref}`cloud admin <cloud-admin-access>` on this cloud or a {ref}`controller superuser <controller-superuser-access>`.
 
 (granting-access-to-a-cloud)=
 ### Granting access to a cloud
 
-Grant {ref}`cloud add-model access <user-access-cloud-add-model>` to let another user create models on that cloud, or {ref}`cloud admin access <user-access-cloud-admin>` to let them administer it and create models.
+Grant {ref}`cloud add-model access <cloud-add-model-access>` to let another user create models on that cloud, or {ref}`cloud admin access <cloud-admin-access>` to let them administer it and create models.
 
 (revoking-access-to-a-cloud)=
 ### Revoking access to a cloud
@@ -177,5 +177,5 @@ See also: {ref}`Juju CLI | Remove a cloud <remove-a-cloud>`
 
 A controller refuses to remove a cloud while a model uses it or while cloud-wide or regional model defaults still refer to it. Successful removal deletes the definition, its regions, its access grants, and the cloud's {ref}`credentials <credential>` stored on that controller.
 
-**Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>` or a user with {ref}`cloud admin access <user-access-cloud-admin>` on that cloud.
+**Who can do this:** A {ref}`controller superuser <controller-superuser-access>` or a user with {ref}`cloud admin access <cloud-admin-access>` on that cloud.
 

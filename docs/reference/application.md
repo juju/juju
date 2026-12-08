@@ -35,7 +35,7 @@ The {ref}`implicit juju-info endpoint <the-implicit-juju-info-relation-endpoint>
 
 The Application API's `GetApplicationStorage` method returns each application's {ref}`storage requests <storage-requests>` keyed by the charm's storage names. Each entry gives the count per unit, size in MiB and source. Each requested application has its own result.
 
-**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>` can read the requests.
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>` can read the requests.
 
 **Errors:** Reading an application's storage requests can return this error:
 

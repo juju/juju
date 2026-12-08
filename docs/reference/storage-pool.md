@@ -61,7 +61,7 @@ See also: {ref}`Juju CLI | Create a storage pool <create-a-storage-pool>`, [Terr
 
 Creating a pool adds a named set of attributes for a storage provider to the model. The {ref}`name <storage-pool-names>` must be unique and the provider must exist in the model (available providers and their attributes depend on the {ref}`cloud <cloud>` — {ref}`List of supported clouds <list-of-supported-clouds>` > your cloud > Storage; machine clouds include `rootfs`, `tmpfs` and `loop`; `kubernetes` accepts attributes such as `storage-class` and `storage-mode`). The provider validates its own attributes; if creation fails with an unknown error, the controller log records the provider's reason.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>`.
 
 (listing-storage-pools)=
 ## Listing storage pools
@@ -74,7 +74,7 @@ Listing pools returns each matching pool's name, storage provider and attributes
 
 A filter can restrict the list by valid {ref}`pool names <storage-pool-names>`, existing providers, or both (when both are given, a pool must match both). Valid names that match no pool are omitted; an empty result is not an error.
 
-**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>`, or with {ref}`controller superuser access <user-access-controller-superuser>`.
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>`, or with {ref}`controller superuser access <controller-superuser-access>`.
 
 (updating-a-storage-pool)=
 ## Updating a storage pool
@@ -85,7 +85,7 @@ See also: {ref}`Juju CLI | Update a storage pool <update-a-storage-pool>`, [Terr
 
 Updating an existing pool replaces its attributes and can change its storage provider. The pool is identified by its valid {ref}`name <storage-pool-names>`, and changing the provider is refused while the pool is {ref}`in use <storage-pools-in-use>`. Any omitted attribute is cleared; the controller accepts an empty attribute set if the provider allows it.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>`.
 
 (removing-a-storage-pool)=
 ## Removing a storage pool
@@ -96,4 +96,4 @@ See also: {ref}`Juju CLI | Remove a storage pool <remove-a-storage-pool>`, [Terr
 
 Removing a pool deletes its settings from the model, not any storage provisioned from it. Removal is refused while the pool is {ref}`in use <storage-pools-in-use>`.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>`.

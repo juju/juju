@@ -57,4 +57,4 @@ A forced removal removes the relations at once, without waiting for the consumin
 
 If the offering model loses the offer (for example, when a user deletes the offered application), the consuming model's controller also removes the SAAS application and its relations. It gives the consuming model's units one minute to leave each relation and then forces the relation's removal.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` on the consuming model.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` on the consuming model.
