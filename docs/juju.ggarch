@@ -269,6 +269,25 @@ model "Juju" {
     invitee [type: person, label: "Invited user\nwith Juju CLI"]
     grant_admin_model [type: entity, label: "Staging model"]
     grant_read_model [type: entity, label: "Production model"]
+
+    // Machine reference: model identity versus backing, then two snapshots of a replacement.
+    machine_ref_record [type: entity, label: "Machine 3"]
+    machine_ref_instance [type: external, label: "Backing node", padding: compact] {
+      machine_ref_agent [type: juju-software, label: "Machine agent", abstracts: "ssh_machine_agent"]
+      machine_ref_unit [type: entity, label: "Unit"]
+    }
+    machine_ref_before [type: stage, label: "", padding: compact] {
+      machine_ref_before_id [type: entity, label: "Machine 3", abstracts: "machine_ref_record"]
+      machine_ref_before_instance [type: external, label: "Cloud instance A", padding: compact] {
+        machine_ref_before_unit [type: entity, label: "Unit web/0", abstracts: "machine_ref_unit"]
+      }
+    }
+    machine_ref_after [type: stage, label: "", padding: compact] {
+      machine_ref_after_id [type: entity, label: "Machine 3", abstracts: "machine_ref_record"]
+      machine_ref_after_instance [type: external, label: "Cloud instance B", padding: compact] {
+        machine_ref_after_unit [type: entity, label: "Unit web/1", abstracts: "machine_ref_unit"]
+      }
+    }
   }
 
   edges {
@@ -386,6 +405,9 @@ model "Juju" {
     shared_credential -> billing_model [type: control, label: "is used by"]
     binding_admin -> controller [type: api]
     credential_owner -> controller [type: api]
+    machine_ref_record -> machine_ref_instance [type: control, label: "is backed by"]
+    machine_ref_before_id -> machine_ref_before_instance [type: control]
+    machine_ref_after_id -> machine_ref_after_instance [type: control]
   }
 
   behaviours {
@@ -1103,6 +1125,48 @@ diagram "Application in a workload model" from "Juju" {
 
 sequence "Recording an application deployment" from "Juju" {
   select { behaviour: "record application deployment" }
+}
+
+diagram "Machine and its backing" from "Juju" {
+  select {
+    nodes: machine_ref_record machine_ref_instance
+    edges: type control
+    sizing: natural
+  }
+  emphasize { focus [machine_ref_record] }
+  positions {
+    machine_ref_instance right-of machine_ref_record gap: 116
+    machine_ref_instance align-middle machine_ref_record
+  }
+}
+
+comparison "Machine after reprovisioning" from "Juju" {
+  select {
+    nodes: machine_ref_before machine_ref_after
+    edges: type control
+    sizing: natural
+  }
+  emphasize { focus [machine_ref_before_id machine_ref_after_id] }
+  positions {
+    machine_ref_before direction: down
+    machine_ref_after direction: down
+    machine_ref_after right-of machine_ref_before gap: 30
+    machine_ref_after align-top machine_ref_before
+    machine_ref_before_instance below machine_ref_before_id gap: 48
+    machine_ref_before_instance align-centre machine_ref_before_id
+    machine_ref_after_instance below machine_ref_after_id gap: 48
+    machine_ref_after_instance align-centre machine_ref_after_id
+    machine_ref_before_unit align-centre machine_ref_before_instance
+    machine_ref_after_unit align-centre machine_ref_after_instance
+  }
+  annotations {
+    box [nodes: "machine_ref_before_id machine_ref_before_instance",
+         label: "Before loss", label-position: inside-top, style: "solid",
+         color: "quiet", label-color: "text", padding: 14]
+    box [nodes: "machine_ref_after_id machine_ref_after_instance",
+         label: "After replacement", label-position: inside-top, style: "solid",
+         color: "quiet", label-color: "text", padding: 14]
+  }
 }
 
 diagram "Charm on a unit" from "Juju" {

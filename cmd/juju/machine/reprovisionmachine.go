@@ -38,17 +38,16 @@ type ReprovisionMachineAPI interface {
 }
 
 const reprovisionMachineDoc = `
-Reprovision a machine whose backing cloud instance is operator-declared lost.
-This preserves the Juju machine identity, creates replacement units with new
-ordinals on that machine, and provisions a replacement cloud instance.
+Specify the ID of one top-level machine whose backing cloud instance
+you have confirmed is lost. The command reports acceptance of the
+request, not completion of replacement provisioning.
 
-Root disk, ephemeral disk, charm-local state, and machine-scoped storage data
-are NOT recovered. New empty machine-scoped storage is created for the
-replacement instance.
+The old instance's local data is not recovered and its units are replaced.
+Check the Machine reference for eligibility and storage restrictions.
 
-This command is only supported for top-level, non-controller, IaaS
-provider-backed machines without child container machines or attached
-model-scoped storage.
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/machine/
 `
 
 const reprovisionMachineExamples = `

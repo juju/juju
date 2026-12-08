@@ -1,7 +1,7 @@
 ---
 myst:
   html_meta:
-    description: "Complete guide to managing Juju machines: add, remove, upgrade, SSH access, and manual provisioning for cloud and bare metal infrastructure."
+    description: "Add, inspect, recover, and remove Juju machines. Connect to machines by SSH and copy files."
 ---
 
 (manage-machines)=
@@ -16,16 +16,19 @@ This document shows how to manage machines.
 (add-a-machine)=
 ## Add a machine
 
-To add a new machine to a model, run the `add-machine` command, as below. `juju` will start a new machine by requesting one from the cloud provider.
+```{ibnote}
+See also: {ref}`Adding a machine <adding-a-machine>`
+```
 
+To request a new machine in the current model, run:
 
 ```text
 juju add-machine
 ```
 
-The command also provides many options. By using them you can customize many things. For example, you can provision multiple machines, specify a base, choose to deploy on a LXD container *inside* a machine, apply various constraints to the machine (e.g., storage, spaces, ...) to override more general defaults (e.g., at the model level), etc.
+Use command options to request multiple machines, select a base, or set machine constraints. To add an LXD container, supply `lxd` for a new host or `lxd:<machine-id>` for an existing top-level host.
 
-Machines provisioned via `add-machine` can be used for an initial deployment (`deploy`) or a scale-out deployment (`add-unit`).
+The command reports the new machine ID. {ref}`Check its status <view-the-status-of-a-machine>` to follow provisioning before you use it.
 
 ```{ibnote}
 See more: {ref}`command-juju-add-machine`
@@ -34,7 +37,7 @@ See more: {ref}`command-juju-add-machine`
 ````{note}
 Issues during machine provisioning can occur at any stage in the following sequence: Provision resources/a machine M from the relevant cloud, via cloud-init maybe network config, download the `jujuagentd` binaries from the controller, start `jujuagentd`.
 
-To troubleshoot, try to gather more information until you understand what caused the issue.
+If provisioning stalls, check whether the instance ID is still `pending` or the instance is already running. A running instance with an agent that has not started needs different troubleshooting from a failed allocation.
 
 ```{ibnote}
 See more: {ref}`troubleshoot-your-deployment`
@@ -42,19 +45,31 @@ See more: {ref}`troubleshoot-your-deployment`
 
 ````
 
-## Retry provisioning for a failed machine
-
-To retry provisioning (a ) machine(s) (e.g., for a failed `deploy`, `add-unit`, or `add-machine`), run the `retry-provisioning` command followed by the (space-separated) machine ID(s). For example:
-
-```text
-juju retry-provisioning 3 27 57
-```
+(add-an-existing-machine)=
+## Add an existing machine
 
 ```{ibnote}
-See more: {ref}`command-juju-retry-provisioning`
+See also: {ref}`Adding a machine <adding-a-machine>`
 ```
 
+To add a host you already manage, make sure your client can reach it by SSH and the host can reach the controller. Pass the SSH login as `ssh:<user>@<host>`:
+
+```text
+juju add-machine ssh:ubuntu@192.0.2.10
+```
+
+Juju detects the host's base and installs the machine agent. To select keys for the SSH setup, use the `--private-key` and `--public-key` options as needed.
+
+```{ibnote}
+See more: {ref}`command-juju-add-machine`
+```
+
+(list-all-machines)=
 ## List all machines
+
+```{ibnote}
+See also: {ref}`Viewing machines <viewing-machines>`
+```
 
 To see a list of all the available machines, use the `machines` command:
 
@@ -70,86 +85,45 @@ Machine  State    Address         Inst id        Base          AZ  Message
 1        started  10.136.136.62   juju-552e37-1  ubuntu@22.04      Running
 ```
 
+Read `Machine` for the Juju machine ID. Container IDs include their host's ID. `Inst id` can show the provider's display name; {ref}`view the machine details <view-details-about-a-machine>` for its exact `instance-id`.
+
 ```{ibnote}
 See more: {ref}`command-juju-machines`
 ```
 
+(view-details-about-a-machine)=
 ## View details about a machine
 
-To see details about a machine, use the `show-machine` command followed by the machine ID. For example:
+```{ibnote}
+See also: {ref}`Viewing machines <viewing-machines>`
+```
+
+To inspect machine `0`, including any LXD containers it hosts, run:
 
 ```text
 juju show-machine 0
 ```
 
-````{dropdown} Example output
-
-```text
-model: localhost-model
-machines:
-  "0":
-    juju-status:
-      current: started
-      since: 27 Oct 2022 09:37:17+02:00
-      version: 4.0.15
-    hostname: juju-552e37-0
-    dns-name: 10.136.136.175
-    ip-addresses:
-    - 10.136.136.175
-    instance-id: juju-552e37-0
-    machine-status:
-      current: running
-      message: Running
-      since: 27 Oct 2022 09:36:10+02:00
-    base:
-      name: ubuntu
-      channel: "22.04"
-    network-interfaces:
-      eth0:
-        ip-addresses:
-        - 10.136.136.175
-        mac-address: 00:16:3e:cc:f2:16
-        gateway: 10.136.136.1
-        space: alpha
-        is-up: true
-    constraints: arch=amd64
-    hardware: arch=amd64 cores=0 mem=0M
-```
-
-````
+In the YAML output, check `juju-status` for the machine agent and `machine-status` for the backing instance. Details for LXD children appear in the host's `containers` mapping. For example, pass `0` to inspect `0/lxd/5`; passing `0/lxd/5` alone selects no top-level entry.
 
 ```{ibnote}
 See more: {ref}`command-juju-show-machine`
 ```
 
+(view-the-status-of-a-machine)=
 ## View the status of a machine
 
-To see the status of a machine, use the `status` command:
+```{ibnote}
+See also: {ref}`Viewing machines <viewing-machines>`
+```
+
+To check a machine's status alongside the units assigned to it, run:
 
 ```text
 juju status
 ```
 
-This will report the status of the model, its applications, its units, and also its machines.
-
-````{dropdown} Example output
-
-```text
-Model            Controller            Cloud/Region         Version  SLA          Timestamp
-localhost-model  localhost-controller  localhost/localhost  4.0.15   unsupported  13:51:33+02:00
-
-App       Version  Status   Scale  Charm     Channel  Rev  Exposed  Message
-influxdb           waiting    0/1  influxdb  stable    24  no       waiting for machine
-
-Unit        Workload  Agent       Machine  Public address  Ports  Message
-influxdb/0  waiting   allocating  2                               waiting for machine
-
-Machine  State    Address  Inst id  Base          AZ  Message
-2        pending           pending  ubuntu@20.04      Retrieving image: rootfs: 4% (10.87MB/s)
-
-```
-
-````
+Find the machine ID on its row in the `Machine` section. `State` shows the machine agent's status; `Message` can show the provider's provisioning progress or error. Cross-check the units in the `Unit` section before deciding which component to investigate.
 
 ```{ibnote}
 See more: {ref}`command-juju-status`
@@ -161,87 +135,93 @@ See more: {ref}`command-juju-status`
 See also: {ref}`constraint`
 ```
 
-**Set values.** You can set constraint values for an individual machine when you create it manually, by using the `add-machine` command with the `constraints` flag followed by a quotes-enclosed list of your desired key-value pairs, for example:
+**Set values.** To override specific model constraint values when requesting a new machine, pass those keys and values to `--constraints`. The model's values for other keys still apply:
 
 ```text
 juju add-machine --constraints="cores=4 mem=16G"
 ```
 
-````{dropdown} Example outcome
-
-```text
-$ juju add-machine --constraints="cores=4 mem=16G"
-created machine 0
-$ juju show-machine 0
-model: test
-machines:
-  "0":
-    juju-status:
-      current: pending
-      since: 20 Mar 2023 12:58:52+01:00
-    instance-id: pending
-    machine-status:
-      current: pending
-      since: 20 Mar 2023 12:58:52+01:00
-    base:
-      name: ubuntu
-      channel: "22.04"
-    constraints: cores=4 mem=16384M
-```
-
-````
-
+Use the returned machine ID with `juju show-machine` to check the effective constraints.
 
 ```{ibnote}
 See more: {ref}`command-juju-add-machine`, {ref}`add-a-machine`
 ```
 
-**Get values.** You can get constraint values for an individual machine by viewing details about the command with the `show-machine` command, for example:
+**Get values.** To view the constraints recorded for machine `0`, run:
 
 ```text
 juju show-machine 0
 ```
 
-````{dropdown} Example output
-
-```text
-model: controller
-machines:
-  "0":
-    juju-status:
-      current: started
-      since: 01 Mar 2023 15:08:34+01:00
-      version: 4.0.15
-    hostname: juju-6a1e1b-0
-    dns-name: 10.136.136.239
-    ip-addresses:
-    - 10.136.136.239
-    instance-id: juju-6a1e1b-0
-    machine-status:
-      current: running
-      message: Running
-      since: 07 Feb 2023 13:53:20+01:00
-    base:
-      name: ubuntu
-      channel: "22.04"
-    network-interfaces:
-      enp5s0:
-        ip-addresses:
-        - 10.136.136.239
-        mac-address: 00:16:3e:4d:aa:69
-        gateway: 10.136.136.1
-        space: alpha
-        is-up: true
-    constraints: virt-type=virtual-machine
-    hardware: arch=amd64 cores=0 mem=0M virt-type=virtual-machine
-    controller-member-status: has-vote
-```
-
-````
+Read the `constraints` field for that machine.
 
 ```{ibnote}
 See more: {ref}`command-juju-show-machine`
 ```
+
+(retry-provisioning-for-a-failed-machine)=
+## Retry provisioning for a failed machine
+
+```{ibnote}
+See also: {ref}`Retrying machine provisioning <retrying-machine-provisioning>`
+```
+
+After addressing the reported provisioning error for an unprovisioned top-level machine, request a retry by its machine ID. For example, to retry machine `3`:
+
+```text
+juju retry-provisioning 3
+```
+
+Check `juju show-machine 3` for provisioning progress and a backing instance ID. If the instance ID was already assigned and you have lost that instance, use {ref}`reprovisioning <reprovision-a-machine>` instead.
+
+If the failed machine is an LXD container, {ref}`inspect its host's entry <view-details-about-a-machine>` to read the child's status and {ref}`investigate the provisioning error <troubleshoot-your-deployment>`.
+
+```{ibnote}
+See more: {ref}`command-juju-retry-provisioning`, {ref}`command-juju-show-machine`
+```
+
+(reprovision-a-machine)=
+## Reprovision a machine
+
+```{ibnote}
+See also: {ref}`Reprovisioning a machine <reprovisioning-a-machine>`
+```
+
+Use reprovisioning after confirming with the cloud provider that the old instance is lost. Check that the machine is eligible and note its current instance ID. If the instance is still usable, restore its connectivity or agent rather than replacing it.
+
+```{warning}
+Reprovisioning replaces the machine's units and does not recover the old instance's local data. Check {ref}`storage backing <storage-backing>` and make sure you have a backup outside the lost machine for any data you need to restore.
+```
+
+1. Request replacement of the lost instance for machine `3`:
+
+   ```text
+   juju reprovision-machine 3
+   ```
+
+   ```{ibnote}
+   See more: {ref}`command-juju-reprovision-machine`
+   ```
+
+2. Check for a new instance ID and a started machine agent:
+
+   ```text
+   juju show-machine 3
+   ```
+
+   ```{ibnote}
+   See more: {ref}`command-juju-show-machine`
+   ```
+
+3. Check that the replacement units are assigned to machine `3` and their workloads have reached the expected status:
+
+   ```text
+   juju status
+   ```
+
+   ```{ibnote}
+   See more: {ref}`command-juju-status`
+   ```
 
 ## Execute a command inside a machine
 
@@ -358,26 +338,32 @@ See more: {ref}`command-juju-scp`
 ## Remove a machine
 
 ```{ibnote}
-See also: {ref}`removing-things`
+See also: {ref}`Removing a machine <removing-a-machine>`
 ```
 
-Before retiring a machine, {ref}`identify the backing <identify-storage-backing>` for any data you need to keep. Look in the model-wide inventory, not just at attachments on this machine. Verify a backup outside the machine if its data could be lost. The removal preview reports selected units' attachments, not all machine-owned storage; an empty preview does not establish that the data will survive.
+Before retiring a machine, {ref}`check the model's volume and filesystem inventory <identify-storage-backing>` for data you need to keep. Include unattached backing in the search. Verify a backup outside the machine if its data could be lost. The removal preview reports affected units' storage, not all machine-owned storage; an empty preview does not establish that the data will survive.
 
-To remove a machine, use the `remove-machine` command followed by the machine ID. For example:
+To remove machine `3`, first check what would be affected:
+
+```text
+juju remove-machine --dry-run 3
+```
+
+If you need to keep a cloud instance that still hosts a unit, stop before removing its last unit. That can {ref}`schedule removal of the machine <removing-the-last-units-on-a-machine>` and its backing. Do not rely on a later `--keep-instance` request to prevent that cleanup.
+
+If you do not need to keep the instance, remove any units or child containers listed in the preview. If machine `3` still appears in model status once those dependencies are gone, request removal without retention:
 
 ```text
 juju remove-machine 3
 ```
 
-```{important}
-It is not possible to remove a machine that is currently hosting either a unit or a container. Either remove all of its units (or containers) first or, as a last resort, use the `--force` option.
+If machine `3` already has no units or child containers and removal has not started, request removal from Juju with instance retention:
+
+```text
+juju remove-machine --keep-instance 3
 ```
 
-```{note}
-In some situations, even with the `--force` option, the machine on the backing cloud may be left alive. Examples of this include the Unmanaged cloud or if harvest provisioning mode is not set. In addition to those situations, if the client has lost connectivity with the backing cloud, any backing cloud, then the machine may not be destroyed, even if the machine's record has been removed from the Juju database and the client is no longer aware of it.
-```
-
-By using various options, you can also customize various other things, for example, the model or whether to keep the running cloud instance or not.
+Verify that the instance remains in the cloud. Use forced removal only as a last resort; verify any required provider cleanup separately from the machine's disappearance from model status.
 
 ```{ibnote}
 See more: {ref}`command-juju-remove-machine`
