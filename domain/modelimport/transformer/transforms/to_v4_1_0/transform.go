@@ -23,8 +23,6 @@ type Deltas interface {
 	ApplicationAgent(ctx context.Context, src []v4_0_17.ApplicationAgent, model *v4_0_17.ModelExport) ([]v4_1_0.ApplicationAgent, error)
 	// ApplicationPlatform: struct shape changed in 4.1.0.
 	ApplicationPlatform(ctx context.Context, src []v4_0_17.ApplicationPlatform, model *v4_0_17.ModelExport) ([]v4_1_0.ApplicationPlatform, error)
-	// ApplicationScale: struct shape changed in 4.1.0.
-	ApplicationScale(ctx context.Context, src []v4_0_17.ApplicationScale, model *v4_0_17.ModelExport) ([]v4_1_0.ApplicationScale, error)
 	// CharmConfig: struct shape changed in 4.1.0.
 	CharmConfig(ctx context.Context, src []v4_0_17.CharmConfig, model *v4_0_17.ModelExport) ([]v4_1_0.CharmConfig, error)
 	// CharmContainerMount: struct shape changed in 4.1.0.
@@ -65,6 +63,8 @@ type Deltas interface {
 	UnitResource(ctx context.Context, src []v4_0_17.UnitResource, model *v4_0_17.ModelExport) ([]v4_1_0.UnitResource, error)
 	// UnitStateRelation: struct shape changed in 4.1.0.
 	UnitStateRelation(ctx context.Context, src []v4_0_17.UnitStateRelation, model *v4_0_17.ModelExport) ([]v4_1_0.UnitStateRelation, error)
+	// ApplicationScale: struct shape changed in 4.1.0.
+	ApplicationScale(ctx context.Context, src []v4_0_17.ApplicationScale, model *v4_0_17.ModelExport) ([]v4_1_0.ApplicationScale, error)
 	// MachineReprovision: new table in 4.1.0; derive from *v4_0_17.ModelExport.
 	MachineReprovision(ctx context.Context, src *v4_0_17.ModelExport) ([]v4_1_0.MachineReprovision, error)
 	// MachineVirtualSshHostKey: new table in 4.1.0; derive from *v4_0_17.ModelExport.
@@ -1203,10 +1203,6 @@ func NewTransform(d Deltas) transformer.TransformationFunc[v4_0_17.ModelExport, 
 			return v4_1_0.ModelExport{}, errors.Errorf("ApplicationPlatform delta: %w", err)
 		}
 
-		if dst.ApplicationScale, err = d.ApplicationScale(ctx, src.ApplicationScale, &src); err != nil {
-			return v4_1_0.ModelExport{}, errors.Errorf("ApplicationScale delta: %w", err)
-		}
-
 		if dst.CharmConfig, err = d.CharmConfig(ctx, src.CharmConfig, &src); err != nil {
 			return v4_1_0.ModelExport{}, errors.Errorf("CharmConfig delta: %w", err)
 		}
@@ -1285,6 +1281,10 @@ func NewTransform(d Deltas) transformer.TransformationFunc[v4_0_17.ModelExport, 
 
 		if dst.UnitStateRelation, err = d.UnitStateRelation(ctx, src.UnitStateRelation, &src); err != nil {
 			return v4_1_0.ModelExport{}, errors.Errorf("UnitStateRelation delta: %w", err)
+		}
+
+		if dst.ApplicationScale, err = d.ApplicationScale(ctx, src.ApplicationScale, &src); err != nil {
+			return v4_1_0.ModelExport{}, errors.Errorf("ApplicationScale delta: %w", err)
 		}
 
 		if dst.MachineReprovision, err = d.MachineReprovision(ctx, &src); err != nil {

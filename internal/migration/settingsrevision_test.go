@@ -40,6 +40,7 @@ func (s *controllerImportSuite) TestActivateModelReconcilesLegacySettingsSequenc
 	modelUUID := s.importForActivation(c, "1.0.0")
 	modelFactory := s.modelFactory(c, modelUUID.String())
 	legacy := v4_0_17.ModelExport{
+		Model:      []v4_0_17.Model{{UUID: modelUUID.String(), Type: coremodel.IAAS.String()}},
 		ModelAgent: []v4_0_17.ModelAgent{{ModelUUID: modelUUID.String()}},
 		Charm: []v4_0_17.Charm{{
 			UUID: "charm", SourceID: 1, Revision: 1, ReferenceName: "test-charm",
