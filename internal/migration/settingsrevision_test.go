@@ -96,9 +96,7 @@ func (s *controllerImportSuite) TestActivateModelReconcilesLegacySettingsSequenc
 	exportSt := exportstate.NewState(modelFactory)
 	before, err := exportSt.Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(before.Sequence, tc.DeepEquals, []v4_1_0.Sequence{{
-		Namespace: "application_test-app", Value: 0,
-	}})
+	c.Check(before.Sequence, tc.HasLen, 0)
 
 	for range 2 {
 		err = s.activateModel(c, modelUUID, ActivateModelArgs{ModelUUID: modelUUID})
@@ -106,10 +104,9 @@ func (s *controllerImportSuite) TestActivateModelReconcilesLegacySettingsSequenc
 	}
 	prepared, err := exportSt.Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(prepared.Sequence, tc.DeepEquals, []v4_1_0.Sequence{
-		{Namespace: "application_test-app", Value: 0},
-		{Namespace: "relation-settings_relation", Value: unitVersion},
-	})
+	c.Check(prepared.Sequence, tc.DeepEquals, []v4_1_0.Sequence{{
+		Namespace: "relation-settings_relation", Value: unitVersion,
+	}})
 	c.Check(prepared.RelationUnitSettingsHash, tc.DeepEquals, before.RelationUnitSettingsHash)
 	c.Check(prepared.RelationApplicationSettingsHash, tc.DeepEquals, before.RelationApplicationSettingsHash)
 	c.Check(s.modelGateExists(c, modelUUID), tc.IsTrue)
@@ -165,10 +162,9 @@ func (s *controllerImportSuite) TestActivateModelReconcilesLegacySettingsSequenc
 	c.Check(exported.RelationUnitSettingsHash, tc.DeepEquals, []v4_1_0.RelationUnitSettingsHash{{
 		RelationUnitUUID: "relation-unit", Sha256: jsonUnitHash, Revision: unitVersion + 5,
 	}})
-	c.Check(exported.Sequence, tc.DeepEquals, []v4_1_0.Sequence{
-		{Namespace: "application_test-app", Value: 0},
-		{Namespace: "relation-settings_relation", Value: unitVersion + 5},
-	})
+	c.Check(exported.Sequence, tc.DeepEquals, []v4_1_0.Sequence{{
+		Namespace: "relation-settings_relation", Value: unitVersion + 5,
+	}})
 }
 
 func (s *controllerImportSuite) TestActivateModelSettingsSequenceFailureLeavesModelAbortable(c *tc.C) {
