@@ -112,7 +112,7 @@ Backing up a controller, whether on a machine or Kubernetes cloud, creates an ar
 
 Juju exports each database in a separate transaction, not in a controller-wide snapshot. A quiet window without model creation, removal or upgrades reduces the risk of capturing related state at different points. A lease prevents concurrent archive creation; Juju attempts to release it before streaming the archive to the client. There is no later download.
 
-**Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** A {ref}`controller superuser <controller-superuser-access>`.
 
 (recovering-a-controller)=
 ## Recovering a controller
@@ -127,7 +127,7 @@ Controller recovery has the following requirements, effects, and limitations:
 - **Kubernetes backup source**: Recovery bootstraps `controller-0`. Juju rejects backups taken from any Kubernetes controller unit other than `controller/0`, such as `controller/2`, before creating the replacement namespace. Scaling down a highly available controller can leave a unit other than `controller/0` as the sole replica.
 - **Kubernetes storage**: The replacement controller volume defaults to 20 GiB unless the backup records a `root-disk` constraint. Recovery fails if the archive exceeds the volume's capacity. The volume also needs room for the unpacked data.
 - **Kubernetes cluster**: Kubernetes recovery requires the original cluster and the same certificate authority (CA). Juju keeps the archived cloud endpoint, region, and CA in the restored controller database. The local cloud definition used to provision the replacement does not replace those values.
-- **Admin access**: The archived `admin` account must have {ref}`controller login access or higher <user-access-controller-login>`. Recovery re-enables authentication if `admin` was disabled on the source controller, but it does not grant missing access. Setting the recovery password clears any pending registration code for `admin`. Pending codes for other users remain usable.
+- **Admin access**: The archived `admin` account must have {ref}`controller login access or higher <controller-login-access>`. Recovery re-enables authentication if `admin` was disabled on the source controller, but it does not grant missing access. Setting the recovery password clears any pending registration code for `admin`. Pending codes for other users remain usable.
 - **Cloud credentials**: If the controller model has an archived cloud credential and recovery supplies a replacement, Juju keeps the credential's UUID and owner. It validates the replacement authentication type against the cloud, replaces the authentication type and attributes, and clears the revoked and invalid flags. Any other model sharing that credential uses the updated credential too.
 - **Machine SSH host keys**: Juju clears the archived SSH host keys for the controller machine so it can accept the replacement machine's new keys when the controller starts.
 - **Agent reconnection**: Existing Juju agents need to be reconnected manually.

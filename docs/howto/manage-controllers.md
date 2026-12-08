@@ -501,7 +501,7 @@ See more: {ref}`manage-a-users-login-details`
 See also: {ref}`backing-up-a-controller`
 ```
 
-As a {ref}`controller superuser <user-access-controller-superuser>`, choose a quiet period when models are not being created, removed, or upgraded. Target the controller model of the controller to back up:
+As a {ref}`controller superuser <controller-superuser-access>`, choose a quiet period when models are not being created, removed, or upgraded. Target the controller model of the controller to back up:
 
 ```text
 juju create-backup -m production:admin/controller --filename production.tar.gz
@@ -523,7 +523,7 @@ See more: {ref}`command-juju-create-backup`
 See also: {ref}`recovering-a-controller`
 ```
 
-Use a backup in which `admin` had {ref}`controller login access or higher <user-access-controller-login>`. The account can have been disabled.
+Use a backup in which `admin` had {ref}`controller login access or higher <controller-login-access>`. The account can have been disabled.
 
 Choose a compatible client version using the requirements in {ref}`juju recover <command-juju-recover>`. On that client, make sure the cloud named in the backup is available locally, has the recorded provider type, and that you have credentials to provision on it.
 
