@@ -176,7 +176,7 @@ The controller refuses a pair that already exists, including while it is being r
 
 A client can supply egress source networks when integrating applications across models. Juju rejects the same input for a same-model relation without leaving a partial pair. Success identifies the selected endpoints by application; it does not wait for {ref}`joining <joining-a-relation>` or return the model-local number.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` on the model where the pair is added. The model must allow changes.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` on the model where the pair is added. The model must allow changes.
 
 (cross-model-relation)=
 (registering-a-relation-across-models)=
@@ -212,7 +212,7 @@ See also: {ref}`Juju CLI | View all the current relations <view-all-the-current-
 
 The controller's model status includes each listed relation's local ID, key, endpoints, interface, scope and status. A client can omit fields, including the ID. A participating unit's details show its endpoint, relation ID and relation settings. In the offering model, status omits relations that connect consumers to an offer. The {ref}`offer connections <offer-connections>` show those consumers and the relation IDs assigned in the offering model.
 
-**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>` on the addressed model.
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>` on the addressed model.
 
 (suspending-and-resuming-a-relation)=
 ## Suspending and resuming a relation
@@ -227,7 +227,7 @@ Resumption allows the units to rejoin. The controller sets status to `joining` w
 
 The request uses the addressed model's relation IDs. Juju refuses to suspend a same-model relation. A request for the current state succeeds without changing the reason; this check comes first, so resuming an unsuspended local relation has no effect. After the access and model-change checks, Juju processes the IDs in request order and records an outcome for each; a failure does not roll back changes to other relations. Even for a single ID, a status update can fail after the suspended flag changes.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` on the addressed model. The model must allow changes.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` on the addressed model. The model must allow changes.
 
 (removing-a-relation)=
 ## Removing a relation
@@ -245,7 +245,7 @@ The controller selects an existing relation by its model-local ID or by two appl
 
 Ordinary removal changes a live relation to dying and schedules cleanup. The controller can schedule a dying relation again. Success acknowledges the request; the {ref}`departure gates <waiting-for-relation-members-to-leave>` determine when it disappears. A positive wait on a forced request schedules an ordinary attempt immediately and a forced job after the wait. With no positive wait, the forced job is scheduled immediately. A nonforced request ignores the delay.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` on the addressed model. The model must allow removals.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` on the addressed model. The model must allow removals.
 
 (waiting-for-relation-members-to-leave)=
 ### Waiting for relation members to leave
