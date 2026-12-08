@@ -173,9 +173,10 @@ func (t *RetryingTxnRunner) Txn(ctx context.Context, db *sqlair.DB, fn func(cont
 			return errors.Trace(err)
 		}
 
-		committed := false
+		// Defer rollback so it also runs if fn panics.
+		commitAttempted := false
 		defer func() {
-			if !committed {
+			if !commitAttempted {
 				t.rollback(ctx, tx)
 			}
 		}()
@@ -184,7 +185,7 @@ func (t *RetryingTxnRunner) Txn(ctx context.Context, db *sqlair.DB, fn func(cont
 			return errors.Trace(err)
 		}
 
-		committed = true
+		commitAttempted = true
 		return errors.Trace(t.commit(ctx, tx))
 	})
 }
@@ -213,9 +214,10 @@ func (t *RetryingTxnRunner) StdTxn(ctx context.Context, db *sql.DB, fn func(cont
 			return errors.Trace(err)
 		}
 
-		committed := false
+		// Defer rollback so it also runs if fn panics.
+		commitAttempted := false
 		defer func() {
-			if !committed {
+			if !commitAttempted {
 				t.rollback(ctx, tx)
 			}
 		}()
@@ -224,7 +226,7 @@ func (t *RetryingTxnRunner) StdTxn(ctx context.Context, db *sql.DB, fn func(cont
 			return errors.Trace(err)
 		}
 
-		committed = true
+		commitAttempted = true
 		return errors.Trace(t.commit(ctx, tx))
 	})
 }
@@ -356,7 +358,7 @@ func (t *RetryingTxnRunner) run(ctx context.Context, fn func(context.Context) er
 
 // RetryOptions configures a transaction retry strategy.
 // Non-positive MaxDuration disables the elapsed-time cap so retries are bounded
-// by attemps and the context.
+// by attempts and the context.
 type RetryOptions struct {
 	MaxDuration time.Duration
 }

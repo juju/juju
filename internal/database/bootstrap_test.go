@@ -11,6 +11,7 @@ import (
 	"math"
 	"net"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -301,15 +302,14 @@ func (s *bootstrapSuite) TestRecoveryModelDatabaseRetriesAndUsesCallerDeadline(c
 	defer session.close(ctx)
 
 	modelUUID := tc.Must0(c, coremodel.NewUUID).String()
-	var txnAttempts, stdTxnAttempts int
+	var txnAttempts, stdTxnAttempts atomic.Int64
 	var gotDeadline time.Time
 	var hasDeadline bool
 
 	err := session.WithModelDatabase(ctx, modelUUID, func(runner database.TxnRunner) error {
 		err := runner.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
-			txnAttempts++
 			gotDeadline, hasDeadline = ctx.Deadline()
-			if txnAttempts < 3 {
+			if txnAttempts.Add(1) < 3 {
 				return sqlite3.ErrBusy
 			}
 			return nil
@@ -318,16 +318,15 @@ func (s *bootstrapSuite) TestRecoveryModelDatabaseRetriesAndUsesCallerDeadline(c
 			return err
 		}
 		return runner.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-			stdTxnAttempts++
-			if stdTxnAttempts < 2 {
+			if stdTxnAttempts.Add(1) < 2 {
 				return sqlite3.ErrBusy
 			}
 			return nil
 		})
 	})
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(txnAttempts, tc.Equals, 3)
-	c.Check(stdTxnAttempts, tc.Equals, 2)
+	c.Check(txnAttempts.Load(), tc.Equals, int64(3))
+	c.Check(stdTxnAttempts.Load(), tc.Equals, int64(2))
 	c.Check(hasDeadline, tc.IsTrue)
 	c.Check(gotDeadline, tc.Equals, wantDeadline)
 }
@@ -340,19 +339,18 @@ func (s *bootstrapSuite) TestRecoveryModelDatabaseRetryCapAndRollback(c *tc.C) {
 
 	modelUUID := tc.Must0(c, coremodel.NewUUID).String()
 	err := session.WithModelDatabase(ctx, modelUUID, func(runner database.TxnRunner) error {
-		var retryAttempts int
+		var retryAttempts atomic.Int64
 		err := runner.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-			retryAttempts++
 			if _, err := tx.ExecContext(ctx, `INSERT INTO model_config (key, value) VALUES ('k', 'v')`); err != nil {
 				return err
 			}
-			if retryAttempts < 3 {
+			if retryAttempts.Add(1) < 3 {
 				return sqlite3.ErrBusy
 			}
 			return nil
 		})
 		c.Assert(err, tc.ErrorIsNil)
-		c.Check(retryAttempts, tc.Equals, 3)
+		c.Check(retryAttempts.Load(), tc.Equals, int64(3))
 
 		var rows int
 		err = runner.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
@@ -361,22 +359,22 @@ func (s *bootstrapSuite) TestRecoveryModelDatabaseRetryCapAndRollback(c *tc.C) {
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(rows, tc.Equals, 1)
 
-		var persistentAttempts int
+		var persistentAttempts atomic.Int64
 		err = runner.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
-			persistentAttempts++
+			persistentAttempts.Add(1)
 			return sqlite3.ErrBusy
 		})
 		c.Check(err, tc.ErrorMatches, "attempt count exceeded: .*")
-		c.Check(persistentAttempts, tc.Equals, txn.DefaultMaxAttempts)
+		c.Check(persistentAttempts.Load(), tc.Equals, int64(txn.DefaultMaxAttempts))
 
 		fatalErr := errors.New("fatal replay failure")
-		var fatalAttempts int
+		var fatalAttempts atomic.Int64
 		err = runner.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
-			fatalAttempts++
+			fatalAttempts.Add(1)
 			return fatalErr
 		})
 		c.Check(err, tc.ErrorIs, fatalErr)
-		c.Check(fatalAttempts, tc.Equals, 1)
+		c.Check(fatalAttempts.Load(), tc.Equals, int64(1))
 		return nil
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -404,13 +402,13 @@ func (s *bootstrapSuite) TestRetryingDBRunnerCancelledDuringBackoffReturnsContex
 		dying: c.Context().Done(),
 	}
 
-	var attempts int
+	var attempts atomic.Int64
 	err = runner.Txn(ctx, func(context.Context, *sqlair.TX) error {
-		attempts++
+		attempts.Add(1)
 		return sqlite3.ErrBusy
 	})
 	c.Assert(err, tc.ErrorIs, context.Canceled)
-	c.Check(attempts, tc.Equals, 1)
+	c.Check(attempts.Load(), tc.Equals, int64(1))
 }
 
 type cancelOnAfterClock struct {
