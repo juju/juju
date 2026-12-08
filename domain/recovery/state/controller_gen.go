@@ -685,6 +685,71 @@ func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.Controll
 			},
 		})
 	}
+	if dump.Present["openfga_assertion"] {
+		tables = append(tables, replayTable{
+			name:      "openfga_assertion",
+			deleteSQL: `DELETE FROM "openfga_assertion" AS t`,
+			insertSQL: `INSERT INTO "openfga_assertion" ("store_id", "model_id", "assertions") SELECT $M.store_id AS "store_id", $M.model_id AS "model_id", $M.assertions AS "assertions"`,
+			sample:    sqlair.M{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.OpenfgaAssertion, func(row exporttypes.OpenfgaAssertion) any {
+					return sqlair.M{
+						"store_id":   row.StoreID,
+						"model_id":   row.ModelID,
+						"assertions": binaryValue(row.Assertions),
+					}
+				})
+			},
+		})
+	}
+	if dump.Present["openfga_authorization_model"] {
+		tables = append(tables, replayTable{
+			name:      "openfga_authorization_model",
+			deleteSQL: `DELETE FROM "openfga_authorization_model" AS t`,
+			insertSQL: `INSERT INTO "openfga_authorization_model" ("store_id", "model_id", "model") SELECT $OpenfgaAuthorizationModel.store_id AS "store_id", $OpenfgaAuthorizationModel.model_id AS "model_id", $OpenfgaAuthorizationModel.model AS "model"`,
+			sample:    exporttypes.OpenfgaAuthorizationModel{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.OpenfgaAuthorizationModel, nil)
+			},
+		})
+	}
+	if dump.Present["openfga_store"] {
+		tables = append(tables, replayTable{
+			name:      "openfga_store",
+			deleteSQL: `DELETE FROM "openfga_store" AS t`,
+			insertSQL: `INSERT INTO "openfga_store" ("id", "name", "created_at", "updated_at", "deleted_at") SELECT $OpenfgaStore.id AS "id", $OpenfgaStore.name AS "name", $OpenfgaStore.created_at AS "created_at", $OpenfgaStore.updated_at AS "updated_at", $OpenfgaStore.deleted_at AS "deleted_at"`,
+			sample:    exporttypes.OpenfgaStore{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.OpenfgaStore, nil)
+			},
+		})
+	}
+	if dump.Present["openfga_tuple"] {
+		tables = append(tables, replayTable{
+			name:      "openfga_tuple",
+			deleteSQL: `DELETE FROM "openfga_tuple" AS t`,
+			insertSQL: `INSERT INTO "openfga_tuple" ("store_id", "object_type", "object_id", "relation", "user_object_type", "user_object_id", "user_relation", "user_type", "condition_name", "condition_context", "ulid", "inserted_at") SELECT $M.store_id AS "store_id", $M.object_type AS "object_type", $M.object_id AS "object_id", $M.relation AS "relation", $M.user_object_type AS "user_object_type", $M.user_object_id AS "user_object_id", $M.user_relation AS "user_relation", $M.user_type AS "user_type", $M.condition_name AS "condition_name", $M.condition_context AS "condition_context", $M.ulid AS "ulid", $M.inserted_at AS "inserted_at"`,
+			sample:    sqlair.M{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.OpenfgaTuple, func(row exporttypes.OpenfgaTuple) any {
+					return sqlair.M{
+						"store_id":          row.StoreID,
+						"object_type":       row.ObjectType,
+						"object_id":         row.ObjectID,
+						"relation":          row.Relation,
+						"user_object_type":  row.UserObjectType,
+						"user_object_id":    row.UserObjectID,
+						"user_relation":     row.UserRelation,
+						"user_type":         row.UserType,
+						"condition_name":    row.ConditionName,
+						"condition_context": nullableBinaryValue(row.ConditionContext),
+						"ulid":              row.Ulid,
+						"inserted_at":       row.InsertedAt,
+					}
+				})
+			},
+		})
+	}
 	if dump.Present["password_hash_algorithm"] {
 		tables = append(tables, replayTable{
 			name:      "password_hash_algorithm",

@@ -351,6 +351,22 @@ FROM   "model_migration_redirect" AS t`, v4_1_0.ModelMigrationRedirect{}, nullab
 	if err != nil {
 		return nil, fmt.Errorf("preparing ObjectStorePlacement statement: %w", err)
 	}
+	stmtOpenfgaAssertion, err := sqlair.Prepare(`SELECT &OpenfgaAssertion.* FROM "openfga_assertion"`, v4_1_0.OpenfgaAssertion{})
+	if err != nil {
+		return nil, fmt.Errorf("preparing OpenfgaAssertion statement: %w", err)
+	}
+	stmtOpenfgaAuthorizationModel, err := sqlair.Prepare(`SELECT &OpenfgaAuthorizationModel.* FROM "openfga_authorization_model"`, v4_1_0.OpenfgaAuthorizationModel{})
+	if err != nil {
+		return nil, fmt.Errorf("preparing OpenfgaAuthorizationModel statement: %w", err)
+	}
+	stmtOpenfgaStore, err := sqlair.Prepare(`SELECT &OpenfgaStore.* FROM "openfga_store"`, v4_1_0.OpenfgaStore{})
+	if err != nil {
+		return nil, fmt.Errorf("preparing OpenfgaStore statement: %w", err)
+	}
+	stmtOpenfgaTuple, err := sqlair.Prepare(`SELECT &OpenfgaTuple.* FROM "openfga_tuple"`, v4_1_0.OpenfgaTuple{})
+	if err != nil {
+		return nil, fmt.Errorf("preparing OpenfgaTuple statement: %w", err)
+	}
 	stmtPasswordHashAlgorithm, err := sqlair.Prepare(`SELECT &PasswordHashAlgorithm.* FROM "password_hash_algorithm"`, v4_1_0.PasswordHashAlgorithm{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing PasswordHashAlgorithm statement: %w", err)
@@ -714,6 +730,18 @@ FROM   "upgrade_info_controller_node" AS t`, v4_1_0.UpgradeInfoControllerNode{},
 		}
 		if err := tx.Query(ctx, stmtObjectStorePlacement).GetAll(&controllerExport.ObjectStorePlacement); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return fmt.Errorf("querying ObjectStorePlacement (table object_store_placement): %w", err)
+		}
+		if err := tx.Query(ctx, stmtOpenfgaAssertion).GetAll(&controllerExport.OpenfgaAssertion); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+			return fmt.Errorf("querying OpenfgaAssertion (table openfga_assertion): %w", err)
+		}
+		if err := tx.Query(ctx, stmtOpenfgaAuthorizationModel).GetAll(&controllerExport.OpenfgaAuthorizationModel); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+			return fmt.Errorf("querying OpenfgaAuthorizationModel (table openfga_authorization_model): %w", err)
+		}
+		if err := tx.Query(ctx, stmtOpenfgaStore).GetAll(&controllerExport.OpenfgaStore); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+			return fmt.Errorf("querying OpenfgaStore (table openfga_store): %w", err)
+		}
+		if err := tx.Query(ctx, stmtOpenfgaTuple).GetAll(&controllerExport.OpenfgaTuple); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+			return fmt.Errorf("querying OpenfgaTuple (table openfga_tuple): %w", err)
 		}
 		if err := tx.Query(ctx, stmtPasswordHashAlgorithm).GetAll(&controllerExport.PasswordHashAlgorithm); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return fmt.Errorf("querying PasswordHashAlgorithm (table password_hash_algorithm): %w", err)

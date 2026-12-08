@@ -200,6 +200,12 @@ func (s *controllerSchemaSuite) TestControllerTables(c *tc.C) {
 		"permission_object_type",
 		"permission",
 
+		// OpenFGA
+		"openfga_assertion",
+		"openfga_authorization_model",
+		"openfga_store",
+		"openfga_tuple",
+
 		// Secret backends
 		"secret_backend",
 		"secret_backend_config",
