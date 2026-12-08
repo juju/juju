@@ -7,7 +7,7 @@ Adds a workload model.
 
 ## Usage
 ```text
-juju add-model [options] <model name> [cloud|region|(cloud/region)]
+juju add-model [options] <model name> [cloud[/region]]
 ```
 
 ### Options
@@ -23,22 +23,31 @@ juju add-model [options] <model name> [cloud|region|(cloud/region)]
 
 ## Examples
 
-    juju add-model mymodel
-    juju add-model mymodel us-east-1
-    juju add-model mymodel aws/us-east-1
-    juju add-model mymodel --config my-config.yaml --config image-stream=daily
-    juju add-model mymodel --credential credential_name --config authorized-keys="ssh-rsa ..."
+Create a model when the controller lists exactly one cloud for your account:
+
+    juju add-model my-model
+
+Create a model in a region of a named cloud:
+
+    juju add-model my-model aws/us-east-1
+
+Create a model with settings from a file and an inline override:
+
+    juju add-model my-model --config my-config.yaml --config image-stream=daily
+
+Create a model with a named credential:
+
+    juju add-model my-model --credential my-credential
 
 
 ## Details
-Adding a model is typically done in order to run a specific workload.
+To add a model, you must specify a model name. Model names may only contain
+lowercase ASCII letters, digits and hyphens, and may not start with a hyphen.
 
-To add a model, you must specify a model name. Model names can be duplicated
-across controllers but must be unique per user for any given controller.
-In other words, Alice and Bob can each have their own model called "secret" but
-Alice can have only one model called "secret" in a controller.
-Model names may only contain lowercase letters, digits and hyphens, and
-may not start with a hyphen.
+Select a cloud by name, or use `cloud/region` to specify a region on
+that cloud. Without a selector, Juju needs to list exactly one cloud
+available to you. If it lists more than one, the command reports the choices
+in an error; run it again with a cloud or `cloud/region`.
 
 `--owner` selects the model-name qualifier; it does not grant model
 access to that user. Only a controller superuser can select another user.
@@ -51,14 +60,13 @@ looks for the named credential on the controller.
 If you omit `--credential` on a cloud that supports empty
 authentication, the CLI leaves credential selection to the controller.
 
-On a cloud that requires authentication, the CLI looks for a single
-credential for the selected user and cloud on the controller, then tries
-local selection. A locally selected name must already exist on the controller.
-To upload a local copy as part of model creation, name it explicitly.
+On a cloud that requires authentication, the CLI tries to select a
+credential on the controller, then locally. If it selects a local credential,
+the credential must already exist on the controller unless you name it with
+`--credential` to upload it.
 
-Supply model settings with `--config` and select a cloud and region
-with `cloud/region`. If exactly one cloud is available to you, you
-may omit the cloud or specify a region in that cloud.
+Use `--config` for initial model settings. Add SSH keys after model
+creation with `juju add-ssh-key`.
 
 Further reading:
 
