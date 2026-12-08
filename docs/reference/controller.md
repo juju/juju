@@ -121,12 +121,12 @@ Juju exports each database in a separate transaction, not in a controller-wide s
 See also: {ref}`Juju CLI | Recover a controller <recover-a-controller>`
 ```
 
-Before recovering a controller, check what recovery requires, what Juju changes, and what you need to do afterward:
+Controller recovery has the following requirements, effects, and limitations:
 
 - **Restored state:** Juju restores the archived controller and model databases onto a replacement machine or into a replacement Kubernetes namespace, keeping the archived controller identity. Juju validates the archive before allocation and verifies it again on the replacement before restoring it.
 - **Kubernetes backup source:** Recovery bootstraps `controller-0`. Juju rejects backups taken from any Kubernetes controller unit other than `controller/0`, such as `controller/2`, before creating the replacement namespace.
 - **Kubernetes storage:** The replacement controller volume defaults to 20 GiB unless the backup records a `root-disk` constraint. Recovery fails if the archive exceeds the volume's capacity. The volume also needs room for the unpacked data.
-- **Kubernetes cluster:** Recover onto the same cluster with the same certificate authority (CA). Juju keeps the archived cloud endpoint, region, and CA in the restored controller database. The local cloud definition used to provision the replacement does not replace those values.
+- **Kubernetes cluster:** Kubernetes recovery requires the original cluster and the same certificate authority (CA). Juju keeps the archived cloud endpoint, region, and CA in the restored controller database. The local cloud definition used to provision the replacement does not replace those values.
 - **Admin access:** Recovery re-enables `admin` if the account was disabled on the source controller. Setting the recovery password clears any pending registration code for `admin`. Pending codes for other users remain usable. You can disable `admin` again after recovery.
 - **Cloud credentials:** If the controller model has an archived cloud credential and recovery supplies a replacement, Juju keeps the credential's UUID and owner. It validates the replacement authentication type against the cloud, replaces the authentication type and attributes, and clears the revoked and invalid flags. Any other model sharing that credential uses the updated credential too.
 - **Machine SSH host keys:** Juju clears the archived SSH host keys for the controller machine so it can accept the replacement machine's new keys when the controller starts.
