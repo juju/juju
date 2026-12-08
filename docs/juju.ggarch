@@ -320,6 +320,21 @@ model "Juju" {
         machine_ref_after_unit [type: entity, label: "Unit web/1", abstracts: "machine_ref_unit"]
       }
     }
+
+    e04_controller [type: entity, label: "Juju controller", abstracts: "controller"]
+    e04_controller_model [type: entity, label: "Controller model", abstracts: "model", padding: compact] {
+      e04_controller_application [type: entity, label: "controller application", abstracts: "application"]
+    }
+    e04_storefront_model [type: entity, label: "Storefront model", abstracts: "model", padding: compact] {
+      e04_workload_web [type: entity, label: "Web app", abstracts: "application"]
+      e04_workload_database [type: entity, label: "Database", abstracts: "application"]
+    }
+    e04_monitoring_model [type: entity, label: "Monitoring model", abstracts: "model", padding: compact] {
+      e04_prometheus [type: entity, label: "Prometheus", abstracts: "application"]
+    }
+    e04_model_setting [type: entity, label: "Model setting\n30 minutes"]
+    e04_region_default [type: entity, label: "Region default\n15 minutes"]
+    e04_cloud_default [type: entity, label: "Cloud-wide default\n5 minutes"]
   }
 
   edges {
@@ -452,6 +467,11 @@ model "Juju" {
     credential_owner -> controller [type: api]
     machine_ref_before_id -> machine_ref_before_instance [type: control]
     machine_ref_after_id -> machine_ref_after_instance [type: control]
+
+    e04_controller -> e04_storefront_model [type: control, label: "manages"]
+    e04_controller -> e04_monitoring_model [type: control, label: "manages"]
+    e04_model_setting -> e04_region_default [type: control, label: "overrides"]
+    e04_region_default -> e04_cloud_default [type: control, label: "overrides"]
   }
 
   behaviours {
@@ -1300,4 +1320,51 @@ diagram "controller-api-paths" from "Juju" {
 
 sequence "controller-teardown-storage" from "Juju" {
   select { behaviour: "controller-teardown-storage" }
+}
+
+diagram "Workload models under one controller" from "Juju" {
+  select {
+    nodes: e04_controller e04_storefront_model e04_monitoring_model
+    edges: type control
+    routing: orthogonal
+    sizing: natural
+    zoom: 1.15
+  }
+  emphasize { focus [e04_storefront_model e04_monitoring_model] }
+  positions {
+    e04_controller min-width: 154
+    e04_controller min-height: 48
+    e04_workload_web min-width: 94
+    e04_workload_web min-height: 48
+    e04_workload_database same-size e04_workload_web
+    e04_workload_database right-of e04_workload_web gap: 18
+    e04_workload_database align-middle e04_workload_web
+    e04_prometheus same-size e04_workload_web
+    e04_prometheus align-centre e04_monitoring_model
+    e04_monitoring_model same-size e04_storefront_model
+    fan [e04_storefront_model e04_monitoring_model] right-of e04_controller gap: 138 spacing: 42
+  }
+}
+
+diagram "The controller application in its model" from "Juju" {
+  select { nodes: e04_controller_model sizing: natural zoom: 1.15 }
+  emphasize { focus [e04_controller_model] }
+  positions {
+    e04_controller_application min-width: 154
+    e04_controller_application min-height: 48
+  }
+}
+
+diagram "New model setting precedence" from "Juju" {
+  select {
+    nodes: e04_model_setting e04_region_default e04_cloud_default
+    edges: type control
+  }
+  emphasize { focus [e04_model_setting] }
+  positions {
+    e04_region_default right-of e04_model_setting gap: 100
+    e04_region_default align-middle e04_model_setting
+    e04_cloud_default right-of e04_region_default gap: 100
+    e04_cloud_default align-middle e04_region_default
+  }
 }
