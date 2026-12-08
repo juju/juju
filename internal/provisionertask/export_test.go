@@ -61,3 +61,7 @@ func QueueStartMachines(
 ) error {
 	return p.(*provisionerTask).queueStartMachines(c.Context(), machines)
 }
+
+func WaitForProvisionerPoolIdle(c *tc.C, p ProvisionerTask) bool {
+	return p.(*provisionerTask).wp.Idle(c.Context())
+}
