@@ -234,7 +234,7 @@ func (r *applicationRunner) handleEvent(ctx context.Context, eventName string) e
 
 	info, err := r.config.ApplicationInfoService.GetApplicationInfo(ctx, r.config.ApplicationUUID)
 	if err != nil {
-		return internalerrors.Errorf("getting application info: %w", err)
+		return internalerrors.Capture(err)
 	}
 
 	intents, err := r.executor.Handle(ctx, event, scriptlet.ApplicationInfo{

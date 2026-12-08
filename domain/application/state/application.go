@@ -2619,8 +2619,7 @@ WHERE  a.uuid = $entityUUID.uuid;
 
 	info := application.ApplicationInfo{Name: row.Name}
 	if row.Revision >= 0 {
-		revision := row.Revision
-		info.Revision = &revision
+		info.Revision = new(row.Revision)
 	}
 	if row.ChannelRisk.Valid {
 		info.Channel = fmt.Sprintf("%s/%s", row.ChannelTrack.String, row.ChannelRisk.String)
