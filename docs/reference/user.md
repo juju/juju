@@ -71,74 +71,24 @@ Granting a higher level raises the direct grant. Granting a level the user alrea
 Revocation sets an existing direct grant to the level immediately below the revoked level, even if the user currently holds a lower level; revoking the lowest level removes the direct grant. Either a grant or a revocation across multiple targets updates each target independently. Model and offer revocations are subject to the {ref}`model administrator requirement <keeping-an-active-model-administrator>` and {ref}`offer relation suspension <changing-access-to-an-offer>`.
 
 (valid-access-levels-for-controllers)=
-### Valid access levels for controllers
+### Controller access
 
-The {ref}`controller access levels <controller-access-levels>` govern access to one controller, including sign-in to its controller and model endpoints.
-
-(user-access-controller-login)=
-#### `login`
-
-A user with `login` may sign in to the controller and read the port and public host key for its SSH jump server. That information alone does not authorize a target SSH session. The user must be a {ref}`model admin <user-access-model-admin>` on the destination model or a {ref}`controller superuser <user-access-controller-superuser>`, and present a key registered for that user on that model.
-
-(user-access-controller-superuser)=
-#### `superuser`
-
-A controller superuser can administer this controller, including {ref}`adding users <adding-a-local-user>` and {ref}`changing controller access <changing-controller-access>`.
+The {ref}`controller access levels <controller-access-levels>` are <span id="login"></span><span id="user-access-controller-login"></span>{ref}`login <user-access-controller-login>` and <span id="superuser"></span><span id="user-access-controller-superuser"></span>{ref}`superuser <user-access-controller-superuser>`.
 
 (valid-access-levels-for-clouds)=
-### Valid access levels for clouds
+### Cloud access
 
-The {ref}`cloud access levels <cloud-access-levels>` apply to the named cloud as registered on this controller; the cloud's creator receives admin automatically.
-
-(user-access-cloud-add-model)=
-#### `add-model`
-
-The user may create a {ref}`model <model>` on this {ref}`cloud <cloud>`. The grant supplies permission, not a {ref}`cloud credential <credential>` or authority to grant access on an existing model.
-
-(user-access-cloud-admin)=
-#### `admin`
-
-The user may do anything possible at this level on the cloud, including {ref}`changing other users' access to it <changing-cloud-access>` and removing it.
+The {ref}`cloud access levels <cloud-access-levels>` are <span id="add-model"></span><span id="user-access-cloud-add-model"></span>{ref}`add-model <user-access-cloud-add-model>` and <span id="admin"></span><span id="user-access-cloud-admin"></span>{ref}`admin <user-access-cloud-admin>`.
 
 (valid-access-levels-for-models)=
-### Valid access levels for models
+### Model access
 
-The {ref}`model access levels <model-access-levels>` apply to the named model; its creator receives admin automatically.
-
-(user-access-model-read)=
-#### `read`
-
-The user may view the {ref}`model's <model>` {ref}`status <status>`. This level also meets the access requirement for requesting the {ref}`model user list <listing-users-with-model-access>`; the list applies separate rules to determine whose entries the caller can see.
-
-(user-access-model-write)=
-#### `write`
-
-The user may change workloads in this model, for example by adding {ref}`units <unit>` to an {ref}`application <application>`.
-
-(user-access-model-admin)=
-#### `admin`
-
-The user may do anything possible at this level on the model, including {ref}`changing other users' access to it <changing-model-access>` and authorizing SSH access to its {ref}`machines <machine>`.
+The {ref}`model access levels <model-access-levels>` are <span id="read"></span><span id="user-access-model-read"></span>{ref}`read <user-access-model-read>`, <span id="write"></span><span id="user-access-model-write"></span>{ref}`write <user-access-model-write>`, and <span id="user-access-model-admin"></span>{ref}`admin <user-access-model-admin>`.
 
 (valid-access-levels-for-application-offers)=
-### Valid access levels for application offers
+### Offer access
 
-The {ref}`offer access levels <offer-access>` apply to one offer in the model that publishes it.
-
-(user-access-offer-read)=
-#### `read`
-
-The user may {ref}`find <finding-offers>` and {ref}`view <viewing-an-offer>` the offer.
-
-(user-access-offer-consume)=
-#### `consume`
-
-The user may also obtain the offering controller's details to {ref}`consume the offer <consuming-an-offer>`. Adding the offered application to the consuming model also requires at least {ref}`model write access <user-access-model-write>` on that model.
-
-(user-access-offer-admin)=
-#### `admin`
-
-The user may also {ref}`change other users' access to this offer <changing-access-to-an-offer>`.
+The {ref}`offer access levels <offer-access>` are <span id="user-access-offer-read"></span>{ref}`read <user-access-offer-read>`, <span id="consume"></span><span id="user-access-offer-consume"></span>{ref}`consume <user-access-offer-consume>`, and <span id="user-access-offer-admin"></span>{ref}`admin <user-access-offer-admin>`.
 
 (adding-a-local-user)=
 ## Adding a local user

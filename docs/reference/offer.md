@@ -42,6 +42,21 @@ A user's access also decides which offers they see when they view or find offers
 
 No list of users includes the `everyone@external` grant.
 
+(user-access-offer-read)=
+### Offer `read` access
+
+A user with `read` may {ref}`find <finding-offers>` and {ref}`view <viewing-an-offer>` the offer.
+
+(user-access-offer-consume)=
+### Offer `consume` access
+
+A user with `consume` may also obtain the offering controller's connection details to {ref}`consume the offer <consuming-an-offer>`. Adding the offered application to the consuming model also requires at least {ref}`model write access <user-access-model-write>` on that model.
+
+(user-access-offer-admin)=
+### Offer `admin` access
+
+An offer administrator can also {ref}`change other users' access to this offer <changing-access-to-an-offer>`.
+
 (offer-connections)=
 ## Offer connections
 

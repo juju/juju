@@ -24,9 +24,19 @@ In software design, a **controller** is an architectural component responsible f
 (controller-access-levels)=
 ## Controller access levels
 
-From least to most privileged, the levels are {ref}`controller login access <user-access-controller-login>` and {ref}`controller superuser access <user-access-controller-superuser>`. Bootstrap grants the initial local `admin` user superuser access and a separate administrator grant on the controller model. Adding a local user grants controller login.
+Controller access has two levels, from least to most privileged: {ref}`controller login access <user-access-controller-login>` and {ref}`controller superuser access <user-access-controller-superuser>`. Bootstrap grants the initial local `admin` user superuser access and a separate {ref}`model admin grant <user-access-model-admin>` on the controller model. Adding a local user grants controller login access.
 
-By default, a model sign-in requires controller access as well as access to the model, unless the caller is a controller superuser. Enabling {ref}`allow-model-access <controller-config-allow-model-access>` permits a user with model access to sign in to that model without a controller grant. It does not grant access to another model or to the controller endpoint alone.
+(user-access-controller-login)=
+### Controller `login` access
+
+A user with `login` may sign in to the controller and read the port and public host key for its {ref}`SSH jump server <ssh-server>`. That information alone does not grant authorization for a target SSH session. The user must be a {ref}`model admin <user-access-model-admin>` on the destination model or a {ref}`controller superuser <user-access-controller-superuser>`, and present a key registered for that user on that model.
+
+Controller login access does not grant {ref}`model access <model-access-levels>`. By default, signing in to a model requires both controller and model access, unless the user is a controller superuser. Setting {ref}`allow-model-access <controller-config-allow-model-access>` at bootstrap lets a user with model access sign in to that model without a controller grant. It does not grant access to another model or to the controller endpoint.
+
+(user-access-controller-superuser)=
+### Controller `superuser` access
+
+A controller superuser can administer the controller, including {ref}`adding users <adding-a-local-user>` and {ref}`changing controller access <changing-controller-access>`. A superuser can also administer a model on this controller without a separate model grant.
 
 (changing-controller-access)=
 ### Changing controller access

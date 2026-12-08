@@ -31,7 +31,17 @@ A {ref}`cloud definition <cloud-definition>` tells Juju which provider to use an
 (cloud-access-levels)=
 ## Cloud access levels
 
-On a cloud registered with a controller, {ref}`cloud add-model access <user-access-cloud-add-model>` permits creating a model there; {ref}`cloud admin <user-access-cloud-admin>` also permits administering that cloud. The cloud owner receives cloud admin at creation. A cloud grant does not include provider credentials or give access to existing models.
+Cloud access applies to one cloud registered with a controller. The two levels, in increasing order, are `add-model` and `admin`. The user who registers the cloud receives `admin`.
+
+(user-access-cloud-add-model)=
+### Cloud `add-model` access
+
+A user with `add-model` may create a {ref}`model <model>` on this cloud. The grant supplies neither a {ref}`cloud credential <credential>` nor any access to an existing model.
+
+(user-access-cloud-admin)=
+### Cloud `admin` access
+
+A cloud administrator can create models on the cloud, {ref}`change other users' cloud access <changing-cloud-access>` and remove the cloud.
 
 (cloud-types)=
 (types-of-clouds)=

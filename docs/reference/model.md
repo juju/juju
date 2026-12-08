@@ -21,9 +21,24 @@ One can deploy multiple applications to the same model. Thus, models allow the l
 (model-access-levels)=
 ## Model access levels
 
-On a particular model, {ref}`model read access <user-access-model-read>` permits inspecting model status; {ref}`model write access <user-access-model-write>` also permits workload changes such as adding units. A {ref}`model admin <user-access-model-admin>` can also share the model. A {ref}`controller superuser <user-access-controller-superuser>` can administer it without an explicit model grant.
+Model access applies to one model. The three levels, in increasing order, are `read`, `write`, and `admin`. A {ref}`controller superuser <user-access-controller-superuser>` can administer a model on that controller without an explicit model grant.
 
 The authenticated user who creates a model receives model admin. Only a controller superuser can choose another user's qualifier for the model name; that choice does not transfer the creator's grant.
+
+(user-access-model-read)=
+### Model `read` access
+
+A user with `read` may view the model's {ref}`status <status>` and {ref}`request the model user list <listing-users-with-model-access>`. The list applies separate rules to decide whose entries the caller can see.
+
+(user-access-model-write)=
+### Model `write` access
+
+A user with `write` may also change workloads in the model, for example by adding {ref}`units <unit>` to an {ref}`application <application>`.
+
+(user-access-model-admin)=
+### Model `admin` access
+
+A model administrator can also {ref}`change other users' model access <changing-model-access>` and authorize SSH access to the model's {ref}`machines <machine>`.
 
 (listing-users-with-model-access)=
 ### Listing users with model access
