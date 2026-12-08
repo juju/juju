@@ -54,9 +54,11 @@ installs the matching public key for machine access, not controller API
 access.
 
 For Kubernetes recovery, the client version must match the archive's agent
-version exactly, including any build number. If no host-cloud region is
-set or detected, the Kubernetes provider uses ` + "`other`" + `. See
-` + "`juju help add-k8s`" + ` for automatic discovery and ` + "`--region`" + `.
+version exactly, including any build number. For a personal cloud, Juju
+needs a local kubeconfig context with the same name as the cloud to detect
+the host-cloud region or fall back to ` + "`other`" + `. Without that context,
+the cloud definition must explicitly record a host-cloud region. See
+` + "`juju help add-k8s`" + ` for initial discovery and ` + "`--region`" + `.
 To set the region on an existing personal cloud, add ` + "`host-cloud-region`" + `
 to its cloud definition file and supply the file with
 ` + "`juju update-k8s <cloud-name> --client -f <file>`" + `.

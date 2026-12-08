@@ -30,12 +30,9 @@ The model selected with ` + "`-m`" + ` identifies the controller to back up,
 not a single model to back up.
 
 The controller creates the archive and streams it to the local machine in
-the same request. The archive is verified against the recorded checksum
-before the download is considered complete. On a checksum mismatch, the
-client tries to rename the corrupt archive with a ".corrupt" suffix for
-inspection. If the checksum format is unsupported or the transfer is
-interrupted, the client tries to remove the unverified local file. Re-run
-the command to create the backup again.
+the same request. The client verifies the download against the recorded
+checksum. If the download or verification fails, re-run the command to
+create a new backup.
 
 Once the archive is verified and saved, the backup summary is written
 beside it as an unsigned YAML assertion file. The archive's ".tar.gz"
@@ -53,7 +50,12 @@ and its assertion: see "juju recover <backup-file> <assertion-file>".
 The model config attribute ` + "`backup-dir`" + ` only serves as scratch space
 during backup creation.
 
+Only one backup archive can be created at a time across the controller.
 If another creation is running, retry after it finishes.
+
+Choose a quiet period when models are not being created, removed, or
+upgraded. Juju exports the databases separately, so a backup is not a
+single point-in-time snapshot of the controller.
 
 Further reading:
 
