@@ -64,7 +64,7 @@ Retry failed hooks on every unit with an agent error in the selected model:
 func (c *resolvedCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "resolved",
-		Args:     "[<unit> ...]",
+		Args:     "<unit> [...] | --all",
 		Purpose:  "Mark unit hook errors for retry or skip.",
 		Aliases:  []string{"resolve"},
 		Doc:      resolvedCommandDoc,

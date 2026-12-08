@@ -7,7 +7,7 @@ Mark unit hook errors for retry or skip.
 
 ## Usage
 ```text
-juju resolved [options] [<unit> ...]
+juju resolved [options] <unit> [...] | --all
 ```
 
 ### Options
