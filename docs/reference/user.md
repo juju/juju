@@ -73,32 +73,20 @@ Revocation sets an existing direct grant to the level immediately below the revo
 (valid-access-levels-for-controllers)=
 ### Controller access
 
-<!-- Keep old heading permalinks separate from the access-level link entries. -->
-<div id="login"></div>
-<div id="superuser"></div>
-
 The {ref}`controller access levels <controller-access-levels>` are <span id="user-access-controller-login"></span>{ref}`login <user-access-controller-login>` and <span id="user-access-controller-superuser"></span>{ref}`superuser <user-access-controller-superuser>`.
 
 (valid-access-levels-for-clouds)=
 ### Cloud access
-
-<div id="add-model"></div>
-<div id="admin"></div>
 
 The {ref}`cloud access levels <cloud-access-levels>` are <span id="user-access-cloud-add-model"></span>{ref}`add-model <user-access-cloud-add-model>` and <span id="user-access-cloud-admin"></span>{ref}`admin <user-access-cloud-admin>`.
 
 (valid-access-levels-for-models)=
 ### Model access
 
-<div id="read"></div>
-<div id="write"></div>
-
 The {ref}`model access levels <model-access-levels>` are <span id="user-access-model-read"></span>{ref}`read <user-access-model-read>`, <span id="user-access-model-write"></span>{ref}`write <user-access-model-write>`, and <span id="user-access-model-admin"></span>{ref}`admin <user-access-model-admin>`.
 
 (valid-access-levels-for-application-offers)=
 ### Offer access
-
-<div id="consume"></div>
 
 The {ref}`offer access levels <offer-access>` are <span id="user-access-offer-read"></span>{ref}`read <user-access-offer-read>`, <span id="user-access-offer-consume"></span>{ref}`consume <user-access-offer-consume>`, and <span id="user-access-offer-admin"></span>{ref}`admin <user-access-offer-admin>`.
 
