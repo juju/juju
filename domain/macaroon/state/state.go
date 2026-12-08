@@ -7,17 +7,29 @@ import (
 	"github.com/juju/juju/core/database"
 )
 
-// State describes the persistence layer for macaroon bakery
-// bakery storage
+// State describes the persistence layer for macaroon bakery storage.
 type State struct {
 	*BakeryConfigState
-	*RootKeyState
+
+	cmrRootKeyState  *RootKeyState
+	userRootKeyState *RootKeyState
 }
 
-// NewState returns a new state reference
+// NewState returns a state with separate CMR and user root key stores.
 func NewState(factory database.TxnRunnerFactory) *State {
 	return &State{
 		BakeryConfigState: NewBakeryConfigState(factory),
-		RootKeyState:      NewRootKeyState(factory),
+		cmrRootKeyState:   NewCMRRootKeyState(factory),
+		userRootKeyState:  NewUserRootKeyState(factory),
 	}
+}
+
+// GetCMRRootKeyState returns the root key state for CMR macaroons.
+func (s *State) GetCMRRootKeyState() *RootKeyState {
+	return s.cmrRootKeyState
+}
+
+// GetUserRootKeyState returns the root key state for user macaroons.
+func (s *State) GetUserRootKeyState() *RootKeyState {
+	return s.userRootKeyState
 }

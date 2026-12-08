@@ -33,6 +33,8 @@ func TestJAASBakerySuite(t *testing.T) {
 func (s *jaasBakerySuite) TestNewJAASOfferBakery(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
+	s.store.EXPECT().GetCMRRootKeyBacking().Return(nil)
+
 	checker := checkers.New(apimacaroon.MacaroonNamespace)
 	bakery, err := NewJAASOfferBakery(
 		s.keyPair,
@@ -52,6 +54,8 @@ func (s *jaasBakerySuite) TestNewJAASOfferBakery(c *tc.C) {
 
 func (s *jaasBakerySuite) TestNewJAASOfferBakeryError(c *tc.C) {
 	defer s.setupMocks(c).Finish()
+
+	s.store.EXPECT().GetCMRRootKeyBacking().Return(nil)
 
 	checker := checkers.New(apimacaroon.MacaroonNamespace)
 	_, err := NewJAASOfferBakery(

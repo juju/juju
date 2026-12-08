@@ -245,6 +245,11 @@ func (m *ModelManagerAPI) CreateModel(ctx context.Context, args params.ModelCrea
 		if err != nil {
 			return result, errors.Trace(err)
 		}
+		// If the user is not a superuser and the credential belongs to another user, deny permission.
+		if !m.isAdmin && qualifier != coremodel.QualifierFromUserTag(cloudCredentialTag.Owner()) {
+			return result, errors.Annotatef(apiservererrors.ErrPerm, "cloud credential not found")
+		}
+
 		creationArgs.Credential = credential.KeyFromTag(cloudCredentialTag)
 	} else {
 		// we're looking up credentials for the apiUser - what if JIMM is creating a model on behalf of another user (JIMM always
