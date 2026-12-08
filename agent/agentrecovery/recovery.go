@@ -22,7 +22,6 @@ import (
 	"github.com/juju/juju/domain/services"
 	"github.com/juju/juju/internal/auth"
 	"github.com/juju/juju/internal/database"
-	"github.com/juju/juju/internal/database/txn"
 	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/recovery"
 )
@@ -126,7 +125,7 @@ func (i *Initialiser) Run(ctx context.Context) error {
 	return errors.Capture(i.runner.Run(ctx, i.replay))
 }
 
-func (i *Initialiser) replay(ctx context.Context, session *database.DqliteSession, controller *txn.SingularRunner) error {
+func (i *Initialiser) replay(ctx context.Context, session *database.DqliteSession, controller coredatabase.TxnRunner) error {
 	cfg := i.config
 	svc, err := services.NewRecoveryServices(services.RecoveryServicesConfig{
 		Controller:        controller,

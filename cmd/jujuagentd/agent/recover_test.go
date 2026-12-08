@@ -66,7 +66,6 @@ import (
 	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	"github.com/juju/juju/internal/cloudconfig/podcfg"
 	"github.com/juju/juju/internal/database"
-	"github.com/juju/juju/internal/database/txn"
 	"github.com/juju/juju/internal/errors"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	k8sconstants "github.com/juju/juju/internal/provider/kubernetes/constants"
@@ -659,10 +658,10 @@ func (s *recoveryMachineSuite) TestModelPlacementFailureLeavesImportIncomplete(c
 	command.NewDqliteRunner = func(config database.DqliteRecoveryConfig) agentrecovery.DqliteRunner {
 		runner := newRunner(config)
 		return dqliteRunFunc(func(ctx context.Context, replay database.ReplayFunc) error {
-			return runner.Run(ctx, func(ctx context.Context, session *database.DqliteSession, controller *txn.SingularRunner) error {
+			return runner.Run(ctx, func(ctx context.Context, session *database.DqliteSession, controller coredatabase.TxnRunner) error {
 				// Fail the model's placement write after the controller's
 				// placement transaction has committed.
-				err := session.WithModelDatabase(ctx, recoveryControllerModelUUID, func(model *txn.SingularRunner) error {
+				err := session.WithModelDatabase(ctx, recoveryControllerModelUUID, func(model coredatabase.TxnRunner) error {
 					return model.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 						_, err := tx.ExecContext(ctx, `
 CREATE TRIGGER reject_model_placement
@@ -1081,7 +1080,7 @@ func (s *recoveryMachineSuite) TestRecoverDqliteAddsNodeRowWithoutSeeding(c *tc.
 		NodeManager: mgr, BindAddress: bindAddress, ControllerID: recoveryArchivedMachine, Logger: logger,
 	})
 	err := runner.Run(c.Context(),
-		func(ctx context.Context, _ *database.DqliteSession, controller *txn.SingularRunner) error {
+		func(ctx context.Context, _ *database.DqliteSession, controller coredatabase.TxnRunner) error {
 			return controller.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
 				return tx.Query(ctx, nodeQuery).Get(&nodeAtReplay)
 			})

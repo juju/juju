@@ -12,14 +12,16 @@ import (
 	"net"
 	"strconv"
 	"testing"
+	"time"
 
+	"github.com/canonical/sqlair"
 	"github.com/juju/tc"
+	"github.com/mattn/go-sqlite3"
 
 	"github.com/juju/juju/core/database"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/internal/database/app"
 	"github.com/juju/juju/internal/database/client"
-	"github.com/juju/juju/internal/database/txn"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	"github.com/juju/juju/internal/testhelpers"
 	jujutesting "github.com/juju/juju/internal/testing"
@@ -265,7 +267,7 @@ func (s *bootstrapSuite) TestRecoveryModelDatabaseScope(c *tc.C) {
 	for i, replayErr := range []error{nil, errors.New("replay failed")} {
 		modelUUID := tc.Must0(c, coremodel.NewUUID).String()
 		var dying <-chan struct{}
-		err := session.WithModelDatabase(ctx, modelUUID, func(runner *txn.SingularRunner) error {
+		err := session.WithModelDatabase(ctx, modelUUID, func(runner database.TxnRunner) error {
 			dying = runner.Dying()
 			select {
 			case <-dying:
@@ -285,4 +287,45 @@ func (s *bootstrapSuite) TestRecoveryModelDatabaseScope(c *tc.C) {
 			c.Fatal("recovery database lifetime outlasted the callback")
 		}
 	}
+}
+
+func (s *bootstrapSuite) TestRecoveryModelDatabaseRetriesAndUsesCallerDeadline(c *tc.C) {
+	ctx, cancel := context.WithTimeout(c.Context(), time.Hour)
+	defer cancel()
+	wantDeadline, _ := ctx.Deadline()
+
+	app := &testInitialisationApp{c: c}
+	session := &DqliteSession{app: app, logger: loggertesting.WrapCheckLog(c)}
+	defer session.close(ctx)
+
+	modelUUID := tc.Must0(c, coremodel.NewUUID).String()
+	var txnAttempts, stdTxnAttempts int
+	var gotDeadline time.Time
+	var hasDeadline bool
+
+	err := session.WithModelDatabase(ctx, modelUUID, func(runner database.TxnRunner) error {
+		err := runner.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+			txnAttempts++
+			gotDeadline, hasDeadline = ctx.Deadline()
+			if txnAttempts < 3 {
+				return sqlite3.ErrBusy
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		return runner.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
+			stdTxnAttempts++
+			if stdTxnAttempts < 2 {
+				return sqlite3.ErrBusy
+			}
+			return nil
+		})
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(txnAttempts, tc.Equals, 3)
+	c.Check(stdTxnAttempts, tc.Equals, 2)
+	c.Check(hasDeadline, tc.IsTrue)
+	c.Check(gotDeadline, tc.Equals, wantDeadline)
 }

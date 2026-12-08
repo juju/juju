@@ -8,10 +8,12 @@ import (
 	"database/sql"
 	"testing"
 
+	"github.com/canonical/sqlair"
 	"github.com/juju/tc"
 
 	"github.com/juju/juju/cloud"
 	corecredential "github.com/juju/juju/core/credential"
+	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/instance"
 	coremachine "github.com/juju/juju/core/machine"
 	coremodel "github.com/juju/juju/core/model"
@@ -38,8 +40,8 @@ func TestRecoveryServicesSuite(t *testing.T) {
 func (s *recoveryServicesSuite) TestNewRecoveryServicesValidation(c *tc.C) {
 	log := loggertesting.WrapCheckLog(c)
 	ctrlDB := openMigratedMemoryDB(c, schema.ControllerDDL())
-	ctrlRunner := txn.NewSingularRunner(ctrlDB, c.Context().Done())
-	withModel := func(context.Context, string, func(*txn.SingularRunner) error) error { return nil }
+	ctrlRunner := newTestTxnRunner(ctrlDB, c.Context().Done())
+	withModel := func(context.Context, string, func(coredatabase.TxnRunner) error) error { return nil }
 
 	_, err := services.NewRecoveryServices(services.RecoveryServicesConfig{WithModelDatabase: withModel, Logger: log})
 	c.Check(err, tc.ErrorMatches, "recovery requires a controller database and a model database factory")
@@ -53,7 +55,7 @@ func (s *recoveryServicesSuite) TestWithModelValidationAndReconciliation(c *tc.C
 	log := loggertesting.WrapCheckLog(c)
 	ctrlDB := openMigratedMemoryDB(c, schema.ControllerDDL())
 	modelDB := openMigratedMemoryDB(c, schema.ModelDDL())
-	ctrlRunner := txn.NewSingularRunner(ctrlDB, c.Context().Done())
+	ctrlRunner := newTestTxnRunner(ctrlDB, c.Context().Done())
 
 	const modelUUID coremodel.UUID = "c0ffee00-aaaa-2222-3333-444455556666"
 
@@ -89,12 +91,12 @@ VALUES (?, true, 'cloud-uuid', 'cred-uuid', 0, 0, 'controller', 'admin')`, model
 	svc, err := services.NewRecoveryServices(services.RecoveryServicesConfig{
 		Controller: ctrlRunner,
 		Logger:     log,
-		WithModelDatabase: func(_ context.Context, gotModel string, fn func(*txn.SingularRunner) error) error {
+		WithModelDatabase: func(_ context.Context, gotModel string, fn func(coredatabase.TxnRunner) error) error {
 			c.Check(gotModel, tc.Equals, modelUUID.String())
 			if returnNilRunner {
 				return fn(nil)
 			}
-			return fn(txn.NewSingularRunner(modelDB, c.Context().Done()))
+			return fn(newTestTxnRunner(modelDB, c.Context().Done()))
 		},
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -158,7 +160,7 @@ func (s *recoveryServicesSuite) TestObjectStoreServicesScopedToControllerAndMode
 	log := loggertesting.WrapCheckLog(c)
 	ctrlDB := openMigratedMemoryDB(c, schema.ControllerDDL())
 	modelDB := openMigratedMemoryDB(c, schema.ModelDDL())
-	ctrlRunner := txn.NewSingularRunner(ctrlDB, c.Context().Done())
+	ctrlRunner := newTestTxnRunner(ctrlDB, c.Context().Done())
 
 	const modelUUID coremodel.UUID = "c0ffee00-aaaa-2222-3333-444455556666"
 
@@ -180,10 +182,10 @@ VALUES ('charm.ash', 'model-blob')`)
 	svc, err := services.NewRecoveryServices(services.RecoveryServicesConfig{
 		Controller: ctrlRunner,
 		Logger:     log,
-		WithModelDatabase: func(_ context.Context, gotModel string, fn func(*txn.SingularRunner) error) error {
+		WithModelDatabase: func(_ context.Context, gotModel string, fn func(coredatabase.TxnRunner) error) error {
 			c.Check(gotModel, tc.Equals, modelUUID.String())
 			opens++
-			return fn(txn.NewSingularRunner(modelDB, c.Context().Done()))
+			return fn(newTestTxnRunner(modelDB, c.Context().Done()))
 		},
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -226,7 +228,7 @@ func openMigratedMemoryDB(c *tc.C, s database.Schema) *sql.DB {
 	db, err := sql.Open("sqlite3", ":memory:?_foreign_keys=on")
 	c.Assert(err, tc.ErrorIsNil)
 	c.Cleanup(func() { _ = db.Close() })
-	runner := txn.NewSingularRunner(db, c.Context().Done())
+	runner := newTestTxnRunner(db, c.Context().Done())
 	err = database.NewDBMigration(runner, loggertesting.WrapCheckLog(c), s).Apply(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 	return db
@@ -236,4 +238,30 @@ func execSQL(c *tc.C, db *sql.DB, query string, args ...any) {
 	c.Helper()
 	_, err := db.ExecContext(c.Context(), query, args...)
 	c.Assert(err, tc.ErrorIsNil)
+}
+
+type testTxnRunner struct {
+	db     *sqlair.DB
+	runner *txn.RetryingTxnRunner
+	dying  <-chan struct{}
+}
+
+func newTestTxnRunner(db *sql.DB, dying <-chan struct{}) coredatabase.TxnRunner {
+	return &testTxnRunner{
+		db:     sqlair.NewDB(db),
+		runner: txn.NewRetryingTxnRunner(txn.WithTimeout(0)),
+		dying:  dying,
+	}
+}
+
+func (r *testTxnRunner) Txn(ctx context.Context, fn func(context.Context, *sqlair.TX) error) error {
+	return errors.Capture(r.runner.Txn(ctx, r.db, fn))
+}
+
+func (r *testTxnRunner) StdTxn(ctx context.Context, fn func(context.Context, *sql.Tx) error) error {
+	return errors.Capture(r.runner.StdTxn(ctx, r.db.PlainDB(), fn))
+}
+
+func (r *testTxnRunner) Dying() <-chan struct{} {
+	return r.dying
 }

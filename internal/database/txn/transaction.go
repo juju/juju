@@ -24,8 +24,9 @@ import (
 )
 
 const (
-	DefaultTimeout = time.Second * 30
-	txnInTxn       = "cannot start a transaction within a transaction"
+	DefaultTimeout          = time.Second * 30
+	DefaultRetryMaxDuration = time.Second * 25
+	txnInTxn                = "cannot start a transaction within a transaction"
 
 	// ErrTxnInTxn is an error indicating that an attempt was made
 	// to start a transaction when we already had one in flight.
@@ -48,9 +49,8 @@ type RetryStrategy func(context.Context, func() error) error
 // Option defines a function for setting options on a TransactionRunner.
 type Option func(*option)
 
-// WithTimeout defines a timeout for the transaction. This is useful for
-// defining a timeout for a transaction that is expected to take longer than
-// the default timeout.
+// WithTimeout defines a per-transaction timeout. A duration <= 0 disables the
+// runner's timeout so the caller's context deadline is used directly.
 func WithTimeout(timeout time.Duration) Option {
 	return func(o *option) {
 		o.timeout = timeout
@@ -87,9 +87,9 @@ func newOptions() *option {
 }
 
 // RetryingTxnRunner defines a generic runner for applying transactions
-// to a given database. It expects that no individual transaction function
-// should take longer than the default timeout.
-// Transient errors are retried based on the defined retry strategy.
+// to a given database. Unless configured with a non-positive timeout, each
+// transaction is bounded by the runner's timeout. Transient errors are retried
+// based on the defined retry strategy.
 type RetryingTxnRunner struct {
 	timeout       time.Duration
 	logger        logger.Logger
@@ -140,9 +140,10 @@ func NewRetryingTxnRunner(opts ...Option) *RetryingTxnRunner {
 // Txn executes the input function against the tracked database, using
 // the sqlair package. The sqlair package provides a mapping library for
 // SQL queries and statements.
-// Retry semantics are applied automatically based on transient failures.
-// This is the function that almost all downstream database consumers
-// should use.
+// When configured with a positive timeout, the transaction context inherits
+// that bound; otherwise the caller's context deadline is used directly.
+// A nil result means the transaction committed; if context cancellation rolls
+// the transaction back before Commit runs, the context error is returned.
 //
 // This should not be used directly, instead the TxnRunner should be used to
 // handle transactions.
@@ -161,20 +162,28 @@ func (t *RetryingTxnRunner) Txn(ctx context.Context, db *sqlair.DB, fn func(cont
 			return errors.Trace(err)
 		}
 
+		committed := false
+		defer func() {
+			if !committed {
+				t.rollback(ctx, tx)
+			}
+		}()
+
 		if err := fn(ctx, tx); err != nil {
-			t.rollback(ctx, tx)
 			return errors.Trace(err)
 		}
 
+		committed = true
 		return errors.Trace(t.commit(ctx, tx))
 	})
 }
 
 // StdTxn executes the input function against the tracked database,
 // within a transaction that depends on the input context.
-// Retry semantics are applied automatically based on transient failures.
-// This is the function that almost all downstream database consumers
-// should use.
+// When configured with a positive timeout, the transaction context inherits
+// that bound; otherwise the caller's context deadline is used directly.
+// A nil result means the transaction committed; if context cancellation rolls
+// the transaction back before Commit runs, the context error is returned.
 //
 // This should not be used directly, instead the TxnRunner should be used to
 // handle transactions.
@@ -193,11 +202,18 @@ func (t *RetryingTxnRunner) StdTxn(ctx context.Context, db *sql.DB, fn func(cont
 			return errors.Trace(err)
 		}
 
+		committed := false
+		defer func() {
+			if !committed {
+				t.rollback(ctx, tx)
+			}
+		}()
+
 		if err := fn(ctx, tx); err != nil {
-			t.rollback(ctx, tx)
 			return errors.Trace(err)
 		}
 
+		committed = true
 		return errors.Trace(t.commit(ctx, tx))
 	})
 }
@@ -269,8 +285,11 @@ func (t *RetryingTxnRunner) run(ctx context.Context, fn func(context.Context) er
 		span.End()
 	}()
 
-	ctx, cancel := context.WithTimeout(ctx, t.timeout)
-	defer cancel()
+	if t.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, t.timeout)
+		defer cancel()
+	}
 
 	// Txn ID is used to track the whole transaction, from the start to the end.
 	// This also includes the BEGIN, COMMIT and ROLLBACK.
@@ -322,10 +341,32 @@ func (t *RetryingTxnRunner) run(ctx context.Context, fn func(context.Context) er
 	return errors.Trace(err)
 }
 
+// RetryOption configures DefaultRetryStrategy.
+type RetryOption func(*retryOptions)
+
+type retryOptions struct {
+	maxDuration time.Duration
+}
+
+// WithRetryMaxDuration sets the maximum total duration across retries.
+// A duration <= 0 disables the duration cap so retries are bounded by
+// attempts and the caller's context.
+func WithRetryMaxDuration(maxDuration time.Duration) RetryOption {
+	return func(o *retryOptions) {
+		o.maxDuration = maxDuration
+	}
+}
+
 // DefaultRetryStrategy returns a function that can be used to apply a default
 // retry strategy to its input operation. It will retry in cases of transient
 // known database errors.
-func DefaultRetryStrategy(clock clock.Clock, log logger.Logger) func(context.Context, func() error) error {
+func DefaultRetryStrategy(clock clock.Clock, log logger.Logger, opts ...RetryOption) func(context.Context, func() error) error {
+	o := retryOptions{
+		maxDuration: DefaultRetryMaxDuration,
+	}
+	for _, opt := range opts {
+		opt(&o)
+	}
 	return func(ctx context.Context, fn func() error) error {
 		metrics := MetricsFromContext(ctx)
 		err := retry.Call(retry.CallArgs{
@@ -367,7 +408,7 @@ func DefaultRetryStrategy(clock clock.Clock, log logger.Logger) func(context.Con
 			Attempts:    250,
 			Delay:       time.Millisecond,
 			MaxDelay:    time.Millisecond * 100,
-			MaxDuration: time.Second * 25,
+			MaxDuration: o.maxDuration,
 			BackoffFunc: retry.ExpBackoff(time.Millisecond, time.Millisecond*100, 1.2, true),
 			Clock:       clock,
 			Stop:        ctx.Done(),

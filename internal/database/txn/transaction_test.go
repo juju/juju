@@ -279,6 +279,50 @@ func (s *transactionRunnerSuite) TestRetryForRetryableError(c *tc.C) {
 	c.Assert(count, tc.Equals, 250)
 }
 
+func (s *transactionRunnerSuite) TestWithTimeoutZeroUsesCallerDeadline(c *tc.C) {
+	db := s.openSingleConnSQLite(c)
+	runner := txn.NewRetryingTxnRunner(txn.WithTimeout(0))
+
+	ctx, cancel := context.WithTimeout(c.Context(), time.Hour)
+	defer cancel()
+	wantDeadline, _ := ctx.Deadline()
+
+	var gotDeadline time.Time
+	var hasDeadline bool
+	err := runner.StdTxn(ctx, db, func(ctx context.Context, tx *sql.Tx) error {
+		gotDeadline, hasDeadline = ctx.Deadline()
+		_, err := tx.ExecContext(ctx, "INSERT INTO replay VALUES (1)")
+		return err
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(hasDeadline, tc.IsTrue)
+	c.Check(gotDeadline, tc.Equals, wantDeadline)
+	checkReplayCount(c, db, 1)
+
+	// Without a caller deadline, WithTimeout(0) must not attach one.
+	noDeadlineCtx := context.Background()
+	err = runner.Txn(noDeadlineCtx, sqlair.NewDB(db), func(ctx context.Context, tx *sqlair.TX) error {
+		_, hasDeadline = ctx.Deadline()
+		return tx.Query(ctx, sqlair.MustPrepare("INSERT INTO replay VALUES (2)")).Run()
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(hasDeadline, tc.IsFalse)
+	checkReplayCount(c, db, 2)
+
+	// Automatic rollback under WithTimeout(0) still returns context.Canceled.
+	cancelCtx, cancel := context.WithCancel(c.Context())
+	defer cancel()
+	err = runner.Txn(cancelCtx, sqlair.NewDB(db), func(ctx context.Context, tx *sqlair.TX) error {
+		if err := tx.Query(ctx, sqlair.MustPrepare("DELETE FROM replay")).Run(); err != nil {
+			return err
+		}
+		cancel()
+		return db.PingContext(c.Context())
+	})
+	c.Assert(err, tc.ErrorIs, context.Canceled)
+	checkReplayCount(c, db, 2)
+}
+
 func (s *transactionRunnerSuite) TestCommitAfterAutomaticRollbackReturnsContextError(c *tc.C) {
 	db := s.openSingleConnSQLite(c)
 	_, err := db.ExecContext(c.Context(), "INSERT INTO replay VALUES (1)")
@@ -306,6 +350,33 @@ func (s *transactionRunnerSuite) TestCommitAfterAutomaticRollbackReturnsContextE
 	checkReplayCount(c, db, 1)
 }
 
+func (s *transactionRunnerSuite) TestCallbackPanicRollsBack(c *tc.C) {
+	db := s.openSingleConnSQLite(c)
+	runner := txn.NewRetryingTxnRunner()
+
+	c.Check(func() {
+		err := runner.StdTxn(c.Context(), db, func(ctx context.Context, tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO replay VALUES (1)"); err != nil {
+				return err
+			}
+			panic("interrupted-std")
+		})
+		c.Assert(err, tc.ErrorIsNil)
+	}, tc.PanicMatches, "interrupted-std")
+	checkReplayCount(c, db, 0)
+
+	c.Check(func() {
+		err := runner.Txn(c.Context(), sqlair.NewDB(db), func(ctx context.Context, tx *sqlair.TX) error {
+			if err := tx.Query(ctx, sqlair.MustPrepare("INSERT INTO replay VALUES (2)")).Run(); err != nil {
+				return err
+			}
+			panic("interrupted-sqlair")
+		})
+		c.Assert(err, tc.ErrorIsNil)
+	}, tc.PanicMatches, "interrupted-sqlair")
+	checkReplayCount(c, db, 0)
+}
+
 func (s *transactionRunnerSuite) TestCancellationDuringSuccessfulCommit(c *tc.C) {
 	db := s.openSingleConnSQLite(c)
 	err := cancelDuringCommit(c, db, 0)
@@ -320,6 +391,53 @@ func (s *transactionRunnerSuite) TestCancellationDuringFailedCommit(c *tc.C) {
 	c.Assert(errors.As(err, &constraint), tc.IsTrue)
 	c.Check(constraint.ExtendedCode, tc.Equals, sqlite3.ErrConstraintCommitHook)
 	checkReplayCount(c, db, 0)
+}
+
+func (s *transactionRunnerSuite) TestRetryWithZeroMaxDurationIgnoresElapsedTime(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	now := time.Now()
+	s.clock.EXPECT().Now().DoAndReturn(func() time.Time {
+		now = now.Add(time.Minute)
+		return now
+	}).AnyTimes()
+	s.clock.EXPECT().After(gomock.Any()).DoAndReturn(func(d time.Duration) <-chan time.Time {
+		ch := make(chan time.Time)
+		close(ch)
+		return ch
+	}).AnyTimes()
+
+	log := loggertesting.WrapCheckLog(c)
+
+	// Default 25s max duration stops once simulated elapsed time exceeds it.
+	defaultRunner := txn.NewRetryingTxnRunner(
+		txn.WithRetryStrategy(txn.DefaultRetryStrategy(s.clock, log)),
+	)
+	var defaultAttempts int
+	err := defaultRunner.Retry(c.Context(), func() error {
+		defaultAttempts++
+		if defaultAttempts < 5 {
+			return sqlite3.ErrBusy
+		}
+		return nil
+	})
+	c.Assert(err, tc.ErrorMatches, "max duration exceeded: .*")
+	c.Check(defaultAttempts, tc.Equals, 1)
+
+	// WithRetryMaxDuration(0) disables the elapsed-time cap.
+	unboundedRunner := txn.NewRetryingTxnRunner(
+		txn.WithRetryStrategy(txn.DefaultRetryStrategy(s.clock, log, txn.WithRetryMaxDuration(0))),
+	)
+	var unboundedAttempts int
+	err = unboundedRunner.Retry(c.Context(), func() error {
+		unboundedAttempts++
+		if unboundedAttempts < 5 {
+			return sqlite3.ErrBusy
+		}
+		return nil
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unboundedAttempts, tc.Equals, 5)
 }
 
 func (s *transactionRunnerSuite) openSingleConnSQLite(c *tc.C) *sql.DB {
