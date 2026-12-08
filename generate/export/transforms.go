@@ -46,7 +46,7 @@ func generateTransformPair(from, to string) error {
 
 	// Constraint changes need a delta even when the exported shape is unchanged.
 	var constraintChanges []string
-	if from == "4.0.17" && to == "4.1.0" {
+	if from == "4.0.18" && to == "4.1.0" {
 		constraintChanges = []string{"CharmManifestBase"}
 	}
 	c := classifyFields(srcStructs, tgtStructs, constraintChanges...)
@@ -458,7 +458,7 @@ func writeRegisteredFile(versions []string) error {
 	return os.WriteFile(path, formatted, 0644)
 }
 
-// versionToken converts "4.0.17" to "v4_0_17" (matches directory and
+// versionToken converts "4.0.18" to "v4_0_18" (matches directory and
 // package naming of generated types packages).
 func versionToken(v string) string {
 	return "v" + strings.ReplaceAll(v, ".", "_")

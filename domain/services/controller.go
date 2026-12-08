@@ -207,6 +207,7 @@ func (s *ControllerServices) Access() *accessservice.Service {
 		s.clock, s.logger.Child("access")), s.clock)
 }
 
+// SecretBackend returns a service for managing secret backends.
 func (s *ControllerServices) SecretBackend() *secretbackendservice.WatchableService {
 	log := s.logger.Child("secretbackend")
 
@@ -217,9 +218,14 @@ func (s *ControllerServices) SecretBackend() *secretbackendservice.WatchableServ
 	)
 }
 
+// Macaroon returns the macaroon service for managing bakery root key backing
+// stores.
 func (s *ControllerServices) Macaroon() *macaroonservice.Service {
+	st := macaroonstate.NewState(changestream.NewTxnRunnerFactory(s.controllerDB))
 	return macaroonservice.NewService(
-		macaroonstate.NewState(changestream.NewTxnRunnerFactory(s.controllerDB)),
+		st,
+		st.GetCMRRootKeyState(),
+		st.GetUserRootKeyState(),
 		s.clock,
 	)
 }
