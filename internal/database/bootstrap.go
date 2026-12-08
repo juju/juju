@@ -10,6 +10,7 @@ import (
 
 	"github.com/canonical/sqlair"
 	"github.com/juju/clock"
+	"github.com/juju/retry"
 
 	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/logger"
@@ -161,8 +162,9 @@ func (s *DqliteSession) withRecoveryDatabase(
 	retrying := txn.NewRetryingTxnRunner(
 		txn.WithTimeout(0),
 		txn.WithLogger(s.logger),
-		txn.WithRetryStrategy(txn.DefaultRetryStrategy(
-			clock.WallClock, s.logger, txn.WithRetryMaxDuration(0),
+		txn.WithQueryTracing(false),
+		txn.WithRetryStrategy(txn.NewRetryStrategy(
+			clock.WallClock, s.logger, txn.RetryOptions{Attempts: 5, MaxDuration: 0},
 		)),
 	)
 	runner := &retryingDBRunner{
@@ -256,15 +258,23 @@ type retryingDBRunner struct {
 }
 
 func (r *retryingDBRunner) Txn(ctx context.Context, fn func(context.Context, *sqlair.TX) error) error {
-	return errors.Capture(r.runner.Retry(ctx, func() error {
+	return r.retry(ctx, func() error {
 		return r.runner.Txn(ctx, r.db, fn)
-	}))
+	})
 }
 
 func (r *retryingDBRunner) StdTxn(ctx context.Context, fn func(context.Context, *sql.Tx) error) error {
-	return errors.Capture(r.runner.Retry(ctx, func() error {
+	return r.retry(ctx, func() error {
 		return r.runner.StdTxn(ctx, r.db.PlainDB(), fn)
-	}))
+	})
+}
+
+func (r *retryingDBRunner) retry(ctx context.Context, fn func() error) error {
+	err := r.runner.Retry(ctx, fn)
+	if retry.IsRetryStopped(err) && ctx.Err() != nil {
+		return errors.Capture(ctx.Err())
+	}
+	return errors.Capture(err)
 }
 
 func (r *retryingDBRunner) Dying() <-chan struct{} {

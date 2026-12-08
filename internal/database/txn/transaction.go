@@ -71,10 +71,19 @@ func WithRetryStrategy(retryStrategy RetryStrategy) Option {
 	}
 }
 
+// WithQueryTracing enables or disables per-query transaction tracing.
+// Disabling it avoids retaining per-statement SQL strings on bulk transactions.
+func WithQueryTracing(enabled bool) Option {
+	return func(o *option) {
+		o.queryTracing = enabled
+	}
+}
+
 type option struct {
 	timeout       time.Duration
 	logger        logger.Logger
 	retryStrategy RetryStrategy
+	queryTracing  bool
 }
 
 func newOptions() *option {
@@ -83,6 +92,7 @@ func newOptions() *option {
 		timeout:       DefaultTimeout,
 		logger:        logger,
 		retryStrategy: DefaultRetryStrategy(clock.WallClock, logger),
+		queryTracing:  true,
 	}
 }
 
@@ -94,6 +104,7 @@ type RetryingTxnRunner struct {
 	timeout       time.Duration
 	logger        logger.Logger
 	retryStrategy RetryStrategy
+	queryTracing  bool
 	tracePool     sync.Pool
 	loggerPool    sync.Pool
 	txnID         uint64
@@ -118,7 +129,7 @@ func NewRetryingTxnRunner(opts ...Option) *RetryingTxnRunner {
 		timeout:       o.timeout,
 		logger:        o.logger,
 		retryStrategy: o.retryStrategy,
-
+		queryTracing:  o.queryTracing,
 		tracePool: sync.Pool{
 			New: func() any {
 				return &dqliteTracer{
@@ -309,23 +320,25 @@ func (t *RetryingTxnRunner) run(ctx context.Context, fn func(context.Context) er
 	// dqlite library. Ideally we would push this into the dqlite only code,
 	// but that requires a lot of abstractions, that I'm unsure is worth it.
 	var queryable queryable
-	if tracer, enabled := trace.TracerFromContext(ctx); enabled {
-		dtracer := t.tracePool.Get().(*dqliteTracer)
-		defer t.tracePool.Put(dtracer)
+	if t.queryTracing {
+		if tracer, enabled := trace.TracerFromContext(ctx); enabled {
+			dtracer := t.tracePool.Get().(*dqliteTracer)
+			defer t.tracePool.Put(dtracer)
 
-		dtracer.prepare(tracer, txnID)
-		ctx = tracing.WithTracer(ctx, dtracer)
-		queryable = dtracer
-	} else {
-		// If the logger is trace enabled, then we can use the log tracer. The
-		// log tracer is a light weight tracer that just logs the query and the
-		// txnID. This is useful for debugging.
-		ltrace := t.loggerPool.Get().(*logTracer)
-		defer t.loggerPool.Put(ltrace)
+			dtracer.prepare(tracer, txnID)
+			ctx = tracing.WithTracer(ctx, dtracer)
+			queryable = dtracer
+		} else {
+			// If the logger is trace enabled, then we can use the log tracer. The
+			// log tracer is a light weight tracer that just logs the query and the
+			// txnID. This is useful for debugging.
+			ltrace := t.loggerPool.Get().(*logTracer)
+			defer t.loggerPool.Put(ltrace)
 
-		ltrace.prepare(txnID)
-		ctx = tracing.WithTracer(ctx, ltrace)
-		queryable = ltrace
+			ltrace.prepare(txnID)
+			ctx = tracing.WithTracer(ctx, ltrace)
+			queryable = ltrace
+		}
 	}
 
 	err = fn(ctx)
@@ -334,38 +347,35 @@ func (t *RetryingTxnRunner) run(ctx context.Context, fn func(context.Context) er
 	}
 
 	// If there is any constraint error then we should log it as an error.
-	if drivererrors.IsConstraintError(err) {
+	if drivererrors.IsConstraintError(err) && queryable != nil {
 		t.logger.Errorf(ctx, "constraint error %v - running queries:\n %v", err, queryable.Queries())
 	}
 
 	return errors.Trace(err)
 }
 
-// RetryOption configures DefaultRetryStrategy.
-type RetryOption func(*retryOptions)
-
-type retryOptions struct {
-	maxDuration time.Duration
-}
-
-// WithRetryMaxDuration sets the maximum total duration across retries.
-// A duration <= 0 disables the duration cap so retries are bounded by
-// attempts and the caller's context.
-func WithRetryMaxDuration(maxDuration time.Duration) RetryOption {
-	return func(o *retryOptions) {
-		o.maxDuration = maxDuration
-	}
+// RetryOptions configures a transaction retry strategy.
+// Non-positive Attempts defaults to 250. Non-positive MaxDuration disables
+// the elapsed-time cap so retries are bounded by Attempts and the context.
+type RetryOptions struct {
+	Attempts    int
+	MaxDuration time.Duration
 }
 
 // DefaultRetryStrategy returns a function that can be used to apply a default
 // retry strategy to its input operation. It will retry in cases of transient
 // known database errors.
-func DefaultRetryStrategy(clock clock.Clock, log logger.Logger, opts ...RetryOption) func(context.Context, func() error) error {
-	o := retryOptions{
-		maxDuration: DefaultRetryMaxDuration,
-	}
-	for _, opt := range opts {
-		opt(&o)
+func DefaultRetryStrategy(clock clock.Clock, log logger.Logger) func(context.Context, func() error) error {
+	return NewRetryStrategy(clock, log, RetryOptions{
+		Attempts:    250,
+		MaxDuration: DefaultRetryMaxDuration,
+	})
+}
+
+// NewRetryStrategy returns a retry strategy configured with opts.
+func NewRetryStrategy(clock clock.Clock, log logger.Logger, opts RetryOptions) func(context.Context, func() error) error {
+	if opts.Attempts <= 0 {
+		opts.Attempts = 250
 	}
 	return func(ctx context.Context, fn func() error) error {
 		metrics := MetricsFromContext(ctx)
@@ -405,10 +415,10 @@ func DefaultRetryStrategy(clock clock.Clock, log logger.Logger, opts ...RetryOpt
 				metrics.RecordError(unknownError)
 				return true
 			},
-			Attempts:    250,
+			Attempts:    opts.Attempts,
 			Delay:       time.Millisecond,
 			MaxDelay:    time.Millisecond * 100,
-			MaxDuration: o.maxDuration,
+			MaxDuration: opts.MaxDuration,
 			BackoffFunc: retry.ExpBackoff(time.Millisecond, time.Millisecond*100, 1.2, true),
 			Clock:       clock,
 			Stop:        ctx.Done(),

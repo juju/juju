@@ -350,6 +350,55 @@ func (s *transactionRunnerSuite) TestCommitAfterAutomaticRollbackReturnsContextE
 	checkReplayCount(c, db, 1)
 }
 
+func (s *transactionRunnerSuite) TestCommitAfterInternalTimeoutReturnsDeadlineExceeded(c *tc.C) {
+	db := s.openSingleConnSQLite(c)
+	_, err := db.ExecContext(c.Context(), "INSERT INTO replay VALUES (1)")
+	c.Assert(err, tc.ErrorIsNil)
+
+	runner := txn.NewRetryingTxnRunner(txn.WithTimeout(20 * time.Millisecond))
+	parentCtx := c.Context()
+
+	var attempts int
+	err = runner.Retry(parentCtx, func() error {
+		attempts++
+		return runner.Txn(parentCtx, sqlair.NewDB(db), func(ctx context.Context, tx *sqlair.TX) error {
+			if err := tx.Query(ctx, sqlair.MustPrepare("DELETE FROM replay")).Run(); err != nil {
+				return err
+			}
+			select {
+			case <-ctx.Done():
+			case <-parentCtx.Done():
+				return parentCtx.Err()
+			}
+			return db.PingContext(parentCtx)
+		})
+	})
+	c.Assert(err, tc.ErrorIs, context.DeadlineExceeded)
+	c.Check(parentCtx.Err(), tc.ErrorIsNil)
+	c.Check(attempts, tc.Equals, 1)
+	checkReplayCount(c, db, 1)
+}
+
+func (s *transactionRunnerSuite) TestTxnCallbackErrorRollsBackWithoutRetry(c *tc.C) {
+	db := s.openSingleConnSQLite(c)
+	runner := txn.NewRetryingTxnRunner()
+
+	want := errors.New("invalid dump")
+	var attempts int
+	err := runner.Retry(c.Context(), func() error {
+		attempts++
+		return runner.Txn(c.Context(), sqlair.NewDB(db), func(ctx context.Context, tx *sqlair.TX) error {
+			if err := tx.Query(ctx, sqlair.MustPrepare("INSERT INTO replay VALUES (1)")).Run(); err != nil {
+				return err
+			}
+			return want
+		})
+	})
+	c.Assert(err, tc.ErrorIs, want)
+	c.Check(attempts, tc.Equals, 1)
+	checkReplayCount(c, db, 0)
+}
+
 func (s *transactionRunnerSuite) TestCallbackPanicRollsBack(c *tc.C) {
 	db := s.openSingleConnSQLite(c)
 	runner := txn.NewRetryingTxnRunner()
@@ -424,9 +473,9 @@ func (s *transactionRunnerSuite) TestRetryWithZeroMaxDurationIgnoresElapsedTime(
 	c.Assert(err, tc.ErrorMatches, "max duration exceeded: .*")
 	c.Check(defaultAttempts, tc.Equals, 1)
 
-	// WithRetryMaxDuration(0) disables the elapsed-time cap.
+	// MaxDuration <= 0 disables the elapsed-time cap.
 	unboundedRunner := txn.NewRetryingTxnRunner(
-		txn.WithRetryStrategy(txn.DefaultRetryStrategy(s.clock, log, txn.WithRetryMaxDuration(0))),
+		txn.WithRetryStrategy(txn.NewRetryStrategy(s.clock, log, txn.RetryOptions{MaxDuration: 0})),
 	)
 	var unboundedAttempts int
 	err = unboundedRunner.Retry(c.Context(), func() error {
@@ -438,6 +487,71 @@ func (s *transactionRunnerSuite) TestRetryWithZeroMaxDurationIgnoresElapsedTime(
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(unboundedAttempts, tc.Equals, 5)
+}
+
+func (s *transactionRunnerSuite) TestRetryWithCustomAttempts(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.clock.EXPECT().Now().Return(time.Now()).AnyTimes()
+	s.clock.EXPECT().After(gomock.Any()).DoAndReturn(func(d time.Duration) <-chan time.Time {
+		ch := make(chan time.Time)
+		close(ch)
+		return ch
+	}).AnyTimes()
+
+	runner := txn.NewRetryingTxnRunner(
+		txn.WithRetryStrategy(txn.NewRetryStrategy(
+			s.clock, loggertesting.WrapCheckLog(c), txn.RetryOptions{Attempts: 5, MaxDuration: 0},
+		)),
+	)
+	var attempts int
+	err := runner.Retry(c.Context(), func() error {
+		attempts++
+		return sqlite3.ErrBusy
+	})
+	c.Assert(err, tc.ErrorMatches, "attempt count exceeded: .*")
+	c.Check(attempts, tc.Equals, 5)
+}
+
+func (s *transactionRunnerSuite) TestWithQueryTracingFalseSkipsConstraintQueryLog(c *tc.C) {
+	if _, isSQLite := s.DB().Driver().(*sqlite3.SQLiteDriver); isSQLite {
+		c.Skip("log tracer only receives queries from dqlite driver")
+	}
+
+	_, err := s.DB().ExecContext(c.Context(), "CREATE TABLE tracked (id INT PRIMARY KEY)")
+	c.Assert(err, tc.ErrorIsNil)
+
+	buf := new(strings.Builder)
+	runner := txn.NewRetryingTxnRunner(
+		txn.WithLogger(errorLogRecorder{builder: buf, c: c}),
+		txn.WithQueryTracing(false),
+	)
+	err = runner.StdTxn(c.Context(), s.DB(), func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO tracked VALUES (1)"); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "INSERT INTO tracked VALUES (1)")
+		return err
+	})
+	c.Assert(err, tc.NotNil)
+	c.Check(buf.String(), tc.Equals, "")
+}
+
+type errorLogRecorder struct {
+	logger.Logger
+
+	builder *strings.Builder
+	c       *tc.C
+}
+
+func (l errorLogRecorder) IsLevelEnabled(level logger.Level) bool {
+	return false
+}
+
+func (l errorLogRecorder) Errorf(ctx context.Context, format string, args ...any) {
+	l.c.Logf(format, args...)
+	l.builder.WriteString(fmt.Sprintf(format, args...))
+	l.builder.WriteString("\n")
 }
 
 func (s *transactionRunnerSuite) openSingleConnSQLite(c *tc.C) *sql.DB {

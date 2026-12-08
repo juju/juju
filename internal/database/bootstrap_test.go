@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/canonical/sqlair"
+	"github.com/juju/clock"
 	"github.com/juju/tc"
 	"github.com/mattn/go-sqlite3"
 
@@ -22,6 +23,7 @@ import (
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/internal/database/app"
 	"github.com/juju/juju/internal/database/client"
+	"github.com/juju/juju/internal/database/txn"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	"github.com/juju/juju/internal/testhelpers"
 	jujutesting "github.com/juju/juju/internal/testing"
@@ -328,4 +330,99 @@ func (s *bootstrapSuite) TestRecoveryModelDatabaseRetriesAndUsesCallerDeadline(c
 	c.Check(stdTxnAttempts, tc.Equals, 2)
 	c.Check(hasDeadline, tc.IsTrue)
 	c.Check(gotDeadline, tc.Equals, wantDeadline)
+}
+
+func (s *bootstrapSuite) TestRecoveryModelDatabaseRetryCapAndRollback(c *tc.C) {
+	ctx := c.Context()
+	app := &testInitialisationApp{c: c}
+	session := &DqliteSession{app: app, logger: loggertesting.WrapCheckLog(c)}
+	defer session.close(ctx)
+
+	modelUUID := tc.Must0(c, coremodel.NewUUID).String()
+	err := session.WithModelDatabase(ctx, modelUUID, func(runner database.TxnRunner) error {
+		var retryAttempts int
+		err := runner.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
+			retryAttempts++
+			if _, err := tx.ExecContext(ctx, `INSERT INTO model_config (key, value) VALUES ('k', 'v')`); err != nil {
+				return err
+			}
+			if retryAttempts < 3 {
+				return sqlite3.ErrBusy
+			}
+			return nil
+		})
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(retryAttempts, tc.Equals, 3)
+
+		var rows int
+		err = runner.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
+			return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM model_config WHERE key = 'k'`).Scan(&rows)
+		})
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(rows, tc.Equals, 1)
+
+		var persistentAttempts int
+		err = runner.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+			persistentAttempts++
+			return sqlite3.ErrBusy
+		})
+		c.Check(err, tc.ErrorMatches, "attempt count exceeded: .*")
+		c.Check(persistentAttempts, tc.Equals, 5)
+
+		fatalErr := errors.New("fatal replay failure")
+		var fatalAttempts int
+		err = runner.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+			fatalAttempts++
+			return fatalErr
+		})
+		c.Check(err, tc.ErrorIs, fatalErr)
+		c.Check(fatalAttempts, tc.Equals, 1)
+		return nil
+	})
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *bootstrapSuite) TestRetryingDBRunnerCancelledDuringBackoffReturnsContextError(c *tc.C) {
+	ctx, cancel := context.WithCancel(c.Context())
+	defer cancel()
+
+	db, err := sql.Open("sqlite3", ":memory:")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Cleanup(func() { c.Check(db.Close(), tc.ErrorIsNil) })
+
+	runner := &retryingDBRunner{
+		db: sqlair.NewDB(db),
+		runner: txn.NewRetryingTxnRunner(
+			txn.WithTimeout(0),
+			txn.WithQueryTracing(false),
+			txn.WithRetryStrategy(txn.NewRetryStrategy(
+				&cancelOnAfterClock{cancel: cancel},
+				loggertesting.WrapCheckLog(c),
+				txn.RetryOptions{Attempts: 5, MaxDuration: 0},
+			)),
+		),
+		dying: c.Context().Done(),
+	}
+
+	var attempts int
+	err = runner.Txn(ctx, func(context.Context, *sqlair.TX) error {
+		attempts++
+		return sqlite3.ErrBusy
+	})
+	c.Assert(err, tc.ErrorIs, context.Canceled)
+	c.Check(attempts, tc.Equals, 1)
+}
+
+type cancelOnAfterClock struct {
+	clock.Clock
+	cancel context.CancelFunc
+}
+
+func (c *cancelOnAfterClock) Now() time.Time {
+	return time.Now()
+}
+
+func (c *cancelOnAfterClock) After(time.Duration) <-chan time.Time {
+	c.cancel()
+	return make(chan time.Time)
 }

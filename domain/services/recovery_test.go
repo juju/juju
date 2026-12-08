@@ -255,11 +255,15 @@ func newTestTxnRunner(db *sql.DB, dying <-chan struct{}) coredatabase.TxnRunner 
 }
 
 func (r *testTxnRunner) Txn(ctx context.Context, fn func(context.Context, *sqlair.TX) error) error {
-	return errors.Capture(r.runner.Txn(ctx, r.db, fn))
+	return errors.Capture(r.runner.Retry(ctx, func() error {
+		return r.runner.Txn(ctx, r.db, fn)
+	}))
 }
 
 func (r *testTxnRunner) StdTxn(ctx context.Context, fn func(context.Context, *sql.Tx) error) error {
-	return errors.Capture(r.runner.StdTxn(ctx, r.db.PlainDB(), fn))
+	return errors.Capture(r.runner.Retry(ctx, func() error {
+		return r.runner.StdTxn(ctx, r.db.PlainDB(), fn)
+	}))
 }
 
 func (r *testTxnRunner) Dying() <-chan struct{} {
