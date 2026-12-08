@@ -542,7 +542,7 @@ See more: {ref}`command-juju-status`
 ## Update a charm
 
 ```{ibnote}
-See also: {ref}`Updating a deployed charm <changing-a-deployed-charm>`
+See also: {ref}`Updating a deployed charm <updating-a-deployed-charm>`
 ```
 
 First, {ref}`inspect the deployed charm <inspect-a-deployed-charm>` to find the application's charm name, revision and base. Before running a refresh, check that the replacement fits the base and the application's existing relations and storage. Choose the matching procedure below and pass the application name to `juju refresh`.

@@ -20,7 +20,7 @@ See also: {ref}`Juju CLI | Manage charms <manage-charms>`, {ref}`Terraform Provi
 
 In Juju, a charm is a {ref}`package of code and metadata <charm-anatomy>` that Juju uses to {ref}`deploy <deploying-a-charm>` and operate an {ref}`application <application>`. The application runs as {ref}`units <unit>`, each with a {ref}`unit agent <unit-agent>` that runs the charm's code. That code can manage a separately supplied workload, such as a database service packaged as a container image.
 
-The charm code an application uses comes from its selected {ref}`charm revision <charm-revision>`. For a revision from [Charmhub](https://charmhub.io/), the application's tracked {ref}`channel <charm-channel>` tells Juju where to look for a replacement. When Juju selects a replacement, the application can report the new revision {ref}`before its units adopt it <changing-a-deployed-charm>`.
+The charm code an application uses comes from its selected {ref}`charm revision <charm-revision>`. For a revision from [Charmhub](https://charmhub.io/), the application's tracked {ref}`channel <charm-channel>` tells Juju where to look for a replacement. When Juju selects a replacement, the application can report the new revision {ref}`before its units adopt it <updating-a-deployed-charm>`.
 
 (charm-anatomy)=
 ## Charm anatomy
@@ -296,6 +296,7 @@ An API client can retrieve an application's selected charm URL and origin by app
 **Who can do this:** A user with at least {ref}`model read access <model-read-access>`.
 
 (changing-a-deployed-charm)=
+(updating-a-deployed-charm)=
 ## Updating a deployed charm
 
 ```{ibnote}
@@ -320,7 +321,7 @@ A successful change records the application's selected charm. The application ca
 See also: {ref}`Juju CLI | Remove a charm or bundle <remove-a-charm-bundle>`
 ```
 
-Juju attempts to remove unused charm records when an application is removed or when an application and its units move off a previous revision. An application or unit that still refers to the revision keeps its record in the model. Scheduled cleanup also waits for references to the charm's resources to clear. An old {ref}`charm URL <listing-recorded-charms>` can therefore remain in the model after an application is removed or updated.
+Juju attempts to remove unused charm records when an application is removed or when an application and its units move off a previous revision. An application or unit that still refers to the revision keeps its record in the model. Scheduled cleanup also waits for references to the charm's resources to clear. An old {ref}`charm URL <charm-url>` can therefore remain in the model after an application is removed or updated.
 
 This cleanup affects the record in the model. The release published on Charmhub is unchanged.
 

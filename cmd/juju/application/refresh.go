@@ -180,7 +180,9 @@ application's current channel. An explicit revision can be chosen with the --rev
 
 To refresh from a local archive, pass the path to the packaged .charm file
 with --path. The archive must declare the name of the current charm. To
-switch to a different charm, pass a Charmhub charm name with --switch.
+switch to a different charm, pass a Charmhub charm name with ` + "`--switch`" + `.
+Juju checks compatibility with existing relations and storage, but passing
+these checks does not guarantee that the application will keep working.
 
 Resources may be uploaded at upgrade time by specifying the ` + "`--resource`" + ` option.
 The format is
@@ -254,7 +256,7 @@ When a refresh applies a change, Juju records it for the application. Use
 ` + "`juju status`" + ` to check the units separately; the refresh result does not
 report that all units have finished upgrading.
 
-` + applicationReference + `- https://canonical.com/juju/docs/juju-cli/latest/reference/charm/
+` + applicationReference + `- https://canonical.com/juju/docs/juju-cli/4.1/reference/charm/
 `
 
 const refreshExamples = `
