@@ -111,10 +111,10 @@ juju deploy ./mini_ubuntu-20.04-amd64.charm
 
 ````{dropdown} Example: Reuse a local charm revision
 
-If Juju recorded the local charm in the target model as `local:amd64/postgresql-1`, pass that exact URL:
+If Juju recorded revision `1` of a local `postgresql` charm in the target model, reuse it by name and revision:
 
 ```text
-juju deploy local:amd64/postgresql-1
+juju deploy local:postgresql-1
 ```
 
 ```{ibnote}
