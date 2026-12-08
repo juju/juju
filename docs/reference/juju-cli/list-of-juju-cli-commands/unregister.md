@@ -22,7 +22,9 @@ juju unregister [options] <controller name>
 
 ## Details
 
-Removes local connection information for the specified controller.
+Removes local connection information for the specified controller, including
+any local entries with the same controller UUID. It does not contact the
+controller.
 
 This command does not destroy the controller.  In order to regain access to an
 unregistered controller, it will need to be added again using the `juju register`

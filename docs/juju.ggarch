@@ -34,6 +34,38 @@ model "Juju" {
               collective: cloud]
 
     controller [type: juju-software, label: "Controller"]
+    controller_system_model [type: entity, label: "Controller model"]
+    controller_workload_model [type: entity, label: "Workload model"]
+
+    controller_arch_model [type: entity, label: "Controller model: controller", abstracts: "controller_system_model"] {
+      controller_arch_app [type: entity, label: "Application: controller"] {
+        controller_arch_unit [type: unit, label: "Unit: controller/0", deployed: true] {
+          controller_arch_agent [type: juju-software, label: "Controller agent", padding: compact] {
+            controller_arch_api [type: interface, label: "Juju API"]
+            controller_arch_db [type: database, label: "Local Dqlite\nnode"]
+          }
+          controller_arch_unit_agent [type: juju-software, label: "Unit agent"]
+          controller_arch_charm [type: charm, label: "juju-controller\ncharm"]
+        }
+      }
+    }
+
+    controller_cluster [type: juju-software, label: "Controller", abstracts: "controller"] {
+      controller_instance_leader [type: juju-software, label: "Controller instance"] {
+        controller_db_leader [type: database, label: "Dqlite leader"]
+      }
+      controller_instance_a [type: juju-software, label: "Controller instance"] {
+        controller_db_voter_a [type: database, label: "Dqlite voter"]
+      }
+      controller_instance_b [type: juju-software, label: "Controller instance"] {
+        controller_db_voter_b [type: database, label: "Dqlite voter"]
+      }
+    }
+
+    controller_api_callers [type: juju-software, label: "Client or\nworkload agent"]
+    controller_api_machine [type: juju-software, label: "Controller replica\n(machine)"]
+    controller_api_service [type: external, label: "Shared Kubernetes\nAPI Service"]
+    controller_api_pod [type: juju-software, label: "Controller replica\n(pod)"]
 
     backend_catalog [type: juju-software, label: "Controller", abstracts: "controller"] {
       named_backend [type: entity, label: "Secret backend\nmyvault"]
@@ -308,9 +340,22 @@ model "Juju" {
 
     // The topology: declare a goal state, persist it, reconcile with it
     user         -> client       [type: api,    label: "declares goal state to"]
-    client       -> controller   [type: api,    label: "persists goal state in"]
+    client       -> controller   [type: api,     label: "requests changes from"]
     controller   -> clouds       [type: api,    label: "gets nodes from"]
     controller   -> charmhub     [type: api,    label: "gets charms from"]
+    controller -> controller_system_model   [type: control, label: "runs in"]
+    controller -> controller_workload_model [type: control, label: "reconciles"]
+    controller_db_leader -> controller_db_voter_a [type: stream, label: "replicates to"]
+    controller_db_leader -> controller_db_voter_b [type: stream, label: "replicates to"]
+
+    client -> controller_arch_api [type: api, label: "calls"]
+    controller_arch_unit_agent -> controller_arch_api [type: api, label: "calls"]
+    controller_arch_charm -> controller_arch_agent [type: ipc, label: "configures"]
+    controller_arch_unit_agent -> controller_arch_charm [type: control, label: "runs hooks for"]
+
+    controller_api_callers -> controller_api_machine [type: api, label: "uses a machine address for"]
+    controller_api_callers -> controller_api_service [type: api, label: "connects to"]
+    controller_api_service -> controller_api_pod [type: control, label: "routes to"]
 
     // The topology
     unit_agent -> controller [type: stream,  label: "reconciles state with"]
@@ -535,6 +580,15 @@ model "Juju" {
     behaviour "make a Charmhub archive available" {
       charm_archive_pending -> charm_archive_available: async [on: "Juju stores it"]
     }
+
+    behaviour "controller-teardown-storage" {
+      user -> client: call "request destruction"
+      client -> controller: call "submit the destruction request"
+      controller -> controller: self "mark the controller for removal"
+      controller -> controller_workload_model: async "schedule workload-model removal with storage choice"
+      controller -> controller: self "wait until workload models are gone"
+      controller -> controller_system_model: async "schedule removal with storage destruction"
+    }
   }
 
   style {
@@ -544,8 +598,11 @@ model "Juju" {
     stage { stroke: "none" fill: "none" }
     // The dotted entity border is faint on a light page; thicken it there only.
     entity { stroke-width: 2 }
+    // A live Juju interface is neither a stored entity nor a separate process.
+    interface { stroke: "#E95420" fill: "none" font-color: "#333333" }
     @dark {
       stage { stroke: "none" fill: "none" }
+      interface { stroke: "#E95420" fill: "none" font-color: "#CDD6F4" }
     }
   }
 }
@@ -1026,4 +1083,68 @@ diagram "Charm on a unit" from "Juju" {
 
 state "Charmhub archive availability" from "Juju" {
   select { behaviour: "make a Charmhub archive available" }
+}
+
+diagram "controller-overview" from "Juju" {
+  select {
+    nodes: client controller controller_workload_model
+    edges: type api type control
+    routing: orthogonal
+    sizing: natural
+  }
+  positions {
+    client left-of controller gap: 140
+    client align-middle controller
+    controller_workload_model right-of controller gap: 120
+    controller_workload_model align-middle controller
+  }
+  emphasize { focus [controller] }
+}
+
+diagram "controller-unit-architecture" from "Juju" {
+  select {
+    nodes: client controller_arch_model
+    edges: type api type control type ipc
+    routing: orthogonal
+    sizing: natural
+  }
+  positions {
+    client left-of controller_arch_model gap: 48
+    client align-middle controller_arch_api
+    controller_arch_unit_agent right-of controller_arch_agent gap: 82
+    controller_arch_unit_agent align-middle controller_arch_api
+    controller_arch_charm below controller_arch_unit_agent gap: 66
+    controller_arch_charm align-centre controller_arch_unit_agent
+    controller_arch_db below controller_arch_api gap: 20
+    controller_arch_db align-centre controller_arch_api
+  }
+}
+
+diagram "controller-ha" from "Juju" {
+  select {
+    nodes: controller_cluster
+    edges: type stream
+    routing: orthogonal
+    sizing: natural
+  }
+  positions {
+    fan [controller_instance_a controller_instance_b] right-of controller_instance_leader gap: 122 spacing: 32
+  }
+}
+
+diagram "controller-api-paths" from "Juju" {
+  select {
+    nodes: controller_api_callers controller_api_machine controller_api_service controller_api_pod
+    edges: type api type control
+    routing: orthogonal
+  }
+  positions {
+    fan [controller_api_machine controller_api_service] right-of controller_api_callers gap: 135 spacing: 40
+    controller_api_pod right-of controller_api_service gap: 75
+    controller_api_pod align-middle controller_api_service
+  }
+}
+
+sequence "controller-teardown-storage" from "Juju" {
+  select { behaviour: "controller-teardown-storage" }
 }

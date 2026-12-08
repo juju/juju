@@ -1,25 +1,95 @@
 ---
 myst:
   html_meta:
-    description: "Juju controller reference: control plane architecture, database, high availability, and multi-cloud management capabilities."
+    description: "Juju controller reference: models, API access, configuration, high availability, upgrades, and teardown."
 ---
 
 (controller)=
 # Controller
 
 ```{ibnote}
-See also: {ref}`manage-controllers`
+See also: {ref}`Juju CLI | Manage controllers <manage-controllers>`, {ref}`Terraform Provider for Juju | Manage controllers <tfjuju:manage-controllers>`
 ```
 
-In software design, a **controller** is an architectural component responsible for managing the flow of data and interactions within a system, and for mediating between different parts of the system. In Juju, it is defined in the same way, with the mention that:
+```{ggarch}
+:file: ../juju.ggarch
+:view: controller-overview
+:caption: A controller records the desired state of a model and coordinates the work to bring it to that state. Here the client requests a change to a workload model.
+:alt: The client requests a change from the controller. The controller reconciles the workload model with its desired state.
+```
 
-- It is set up via the boostrap process.
-- It refers to the initial controller {ref}`unit <unit>` as well as any units added later on (for machine clouds, for the purpose of {ref}`high-availability <high-availability>`) -- each of which includes
-    - a {ref}`unit agent <unit-agent>`,
-    - [`juju-controller`](https://charmhub.io/juju-controller) charm code, and
-    - a {ref}`controller agent <controller-agent>` running, among other things, the Juju API server and an in-process embedded [Dqlite](https://canonical.com/dqlite) {ref}`database <database>`. <p>
-- It is responsible for implementing all the changes defined by a Juju {ref}`user <user>` via a Juju client post-bootstrap.
-- It stores state in the internal Dqlite {ref}`database <database>`.
+In Juju, a **controller** is the control plane that manages {ref}`models <model>` and serves the Juju API. It records the desired state of those models and coordinates the work of bringing them to that state.
+
+(controller-architecture)=
+## Controller architecture
+
+```{ggarch}
+:file: ../juju.ggarch
+:view: controller-unit-architecture
+:caption: A controller unit runs the control plane and the charm that configures it. The controller agent serves the Juju API and runs Dqlite in the same process. The unit agent runs the charm's hooks.
+:alt: Inside the controller model, the controller application contains a unit. The controller agent box contains the Juju API and its local Dqlite node. The client and the unit agent both call the API. The unit agent runs hooks for the juju-controller charm, which configures the controller agent through local sockets.
+```
+
+A controller runs in a dedicated {ref}`model <model>` named `controller`. The controller and that model have separate UUIDs. The model contains the `controller` {ref}`application <application>`, which runs as one or more {ref}`units <unit>`.
+
+On a {ref}`machine cloud <machine-cloud>`, each unit runs on a {ref}`machine <machine>`. On a {ref}`Kubernetes cloud <kubernetes-cloud>`, each runs in a pod. A {ref}`unit agent <unit-agent>` runs hooks for the `juju-controller` {ref}`charm <charm>`. On the same machine or pod, the {ref}`controller agent <controller-agent>` serves the API for {ref}`clients <client>` and workload agents and runs a {ref}`Dqlite node <controller-storage>` in the same process. In a highly available controller, that node belongs to the {ref}`controller's database cluster <controller-ha>`. It is not a separate database for the unit.
+
+The controller agent is the charm's workload, but Juju starts the agent; the charm does not. The charm communicates with the running agent through local Unix sockets.
+
+The controller model stays on the bootstrap cloud. A controller can also manage workload models on other {ref}`clouds registered with it <adding-a-cloud>`; those clouds provide workload infrastructure without hosting the control plane.
+
+(controller-storage)=
+## Controller storage
+
+Controller storage holds Juju's records of which models exist and what runs in each one, as well as files such as charm archives. Juju keeps the records in separate databases:
+
+- The controller database records controller-wide state, including which models the controller manages.
+- The controller model database records the state of the {ref}`controller model <controller-architecture>`, including the `controller` application and its units.
+- Each workload model has its own database for that model's state.
+
+All three kinds are {ref}`Dqlite databases <database>`. Juju stores blobs, such as charm archives, outside the databases, on the controller filesystem by default.
+
+On Kubernetes, controller pods use persistent volume claims for controller data. At bootstrap, Juju uses the storage class of the {ref}`storage pool <storage-pool>` named by the controller model's {ref}`storage-default-filesystem-source <model-config-storage-default-filesystem-source>` configuration key if that pool has a `storage-class` attribute. Otherwise, Juju discovers a class. A pool that does not exist or a named class that is unavailable causes bootstrap to fail.
+
+(controller-api-addresses)=
+## Controller API addresses
+
+```{ggarch}
+:file: ../juju.ggarch
+:view: controller-api-paths
+:caption: On machine clouds, clients and workload agents use per-instance API addresses. On Kubernetes, they use the shared API Service instead of choosing a controller pod.
+:alt: A client or workload agent connects to a controller replica by its machine address, or to a shared Kubernetes Service that routes to a controller pod.
+```
+
+A Juju {ref}`client <client>` or {ref}`workload agent <agent>` reaches the controller through its advertised API addresses. The API listens on TCP port `17070` by default, or `443` when bootstrap uses {ref}`autocert-dns-name <controller-config-autocert-dns-name>`. The {ref}`api-port <controller-config-api-port>` configuration key is read-only. A proxy or cloud Service may expose the API on a different port.
+
+On a machine cloud, the controller advertises addresses of its instances. The {ref}`juju-mgmt-space <controller-config-juju-mgmt-space>` configuration key makes Juju prefer addresses in the named {ref}`network space <space>` for agents and controller peers. If an instance has no eligible address in that space, Juju falls back to its other eligible addresses. This key neither filters addresses advertised to ordinary clients nor restricts network access to the API.
+
+On Kubernetes, clients and agents use the shared controller Service rather than individual pods. Clients prefer public addresses; agents prefer addresses local to the cloud. The Service type determines where the API is reachable. The management-space key does not select Kubernetes addresses.
+
+(controller-ha)=
+## Controller high availability
+
+```{ggarch}
+:file: ../juju.ggarch
+:view: controller-ha
+:caption: Controller high availability depends on database quorum, not just on the number of instances. In this example, each of the three instances runs a Dqlite voter, and the leader replicates state to the other two.
+:alt: One logical controller has three instances. The Dqlite leader replicates state to a voting member in each of the other two instances.
+```
+
+Controller high availability is the ability to keep serving Juju API requests after a controller instance fails. The controller database must retain quorum, and clients and agents must still be able to reach the {ref}`controller API <controller-api-addresses>`.
+
+The number of application units is not the number of voting members. The {ref}`Dqlite database <database>` aims for three voters and three standbys when enough nodes are available. Voters take part in elections, standbys replicate without voting, and spares do not replicate. With three healthy voters, the database can tolerate the loss of one voter.
+
+(controller-database-networking)=
+### Controller database networking
+
+Controller database peers exchange Dqlite addresses through the controller charm's `dbcluster` {ref}`peer endpoint <application-endpoint>`, independently of the addresses clients use for the API. On a machine cloud that supports {ref}`space bindings <spaces-as-constraints-and-bindings>`, a `dbcluster` binding lets the charm use an address from that space when it cannot otherwise choose a unique address. On Kubernetes, database peers use per-pod DNS through a headless Service, not the shared API Service.
+
+(single-instance-controller-workers)=
+### Single-instance controller workers
+
+For jobs assigned to a single controller instance, such as {ref}`machine provisioning <machine>`, Juju uses a lease per model to choose the replica that runs the job.
 
 (controller-access-levels)=
 ## Controller access levels
@@ -38,68 +108,112 @@ Controller login access does not grant {ref}`model access <model-access-levels>`
 
 A controller superuser can administer the controller, including {ref}`adding users <adding-a-local-user>` and {ref}`changing controller access <changing-controller-access>`. See {ref}`model access levels <model-access-levels>` for how this role applies to model administration.
 
+(bootstrapping-a-controller)=
+## Bootstrapping a controller
+
+```{ibnote}
+See also: {ref}`Juju CLI | Bootstrap a controller <bootstrap-a-controller>`, {ref}`Terraform Provider for Juju | Bootstrap a controller <tfjuju:bootstrap-a-controller>`
+```
+
+Bootstrapping a controller sets up a new control plane on a cloud. It requires a cloud definition, a valid region where applicable, and permission to allocate the cloud resources using any {ref}`credentials <credential>` the cloud requires. It does not require access to an existing controller.
+
+On a machine cloud, Juju provisions or takes up an instance for the controller software. On Kubernetes, it creates a namespace, a Service and a controller StatefulSet on an existing cluster. After allocating the infrastructure, Juju records the {ref}`controller model <controller-architecture>` before creating the `controller` application and its first unit in that model.
+
+Bootstrap accepts one-time settings separately from persistent controller configuration. For example, the bootstrap timeout limits how long the client waits for bootstrap. You can also set {ref}`configuration for the controller model <list-of-model-configuration-keys>` and defaults for new models on the cloud. For bootstrap and controller configuration, regional values override cloud-wide values, and explicitly supplied values override inherited ones.
+
+(inspecting-a-controller)=
+## Inspecting a controller
+
+```{ibnote}
+See also: {ref}`Juju CLI | View details about a controller <view-details-about-a-controller>`
+```
+
+Inspecting a controller can show two different versions: the version of the API server that handled the request, and the controller model's configured agent version. A signed-in user can query the first, which only describes the responding replica. The configured version is the rollout target, not proof that every replica runs it.
+
+The controller-wide inventory of models requires {ref}`controller superuser access <user-access-controller-superuser>`. Other users can list the models visible to their own account.
+
+(configuring-a-controller)=
+## Configuring a controller
+
+```{ibnote}
+See also: {ref}`Juju CLI | Configure a controller <configure-a-controller>`, {ref}`Terraform Provider for Juju | Configure a controller <tfjuju:configure-a-controller>`
+```
+
+Configuring a controller changes {ref}`configuration for the control plane as a whole <list-of-controller-configuration-keys>`. This is separate from the {ref}`controller model's configuration <list-of-model-configuration-keys>` and the {ref}`controller application's charm configuration <application-configuration>`.
+
+Reading returns the stored controller configuration with defaults filled in. Updates affect only the supplied keys. Juju rejects unknown keys and keys that cannot be changed after bootstrap.
+
+On Kubernetes, the {ref}`caas-image-repo <controller-config-caas-image-repo>` configuration key allows updating the credentials to an existing private image repository. It does not allow changing the repository or switching between public and private access.
+
+**Who can do this:** A signed-in controller user can read the configuration. A {ref}`controller superuser <user-access-controller-superuser>` can change it.
+
+(managing-constraints-for-a-controller)=
+## Managing constraints for a controller
+
+```{ibnote}
+See also: {ref}`Juju CLI | Manage constraints for a controller <manage-constraints-for-a-controller>`
+```
+
+A controller can have {ref}`constraints <constraint>` at three scopes:
+
+- **Bootstrap constraints** control allocation of the first controller machine or pod. Juju combines them with the model constraints supplied at bootstrap. A bootstrap value takes precedence over a model value for the same key.
+- **Controller model constraints** provide defaults for provisioning in that model. On machine clouds, Juju saves the supplied model constraints separately at bootstrap. On Kubernetes, the supplied values affect bootstrap allocation but do not set model defaults.
+- **Controller application constraints** apply to the `controller` application. Juju seeds them from the effective bootstrap constraints. On machine clouds, new controller units use the application constraints, which take precedence over model constraints for the same key. On Kubernetes, new replicas use the controller StatefulSet's pod template.
+
 (changing-controller-access)=
-### Changing controller access
+## Changing controller access
 
 ```{ibnote}
 See also: {ref}`Juju CLI | Change a user's controller access <change-a-users-controller-access>`
 ```
 
-Changing the grant updates the user's direct access to this controller.
+Changing controller access raises or lowers a user's {ref}`controller access level <controller-access-levels>` or removes the grant. Granting a level the user already holds or exceeds is rejected. Revoking superuser access leaves login access; revoking login access removes the controller grant.
 
-**Who can do this:** A {ref}`controller superuser <controller-superuser-access>`.
+**Who can do this:** A signed-in user can look up their own grant. A {ref}`controller superuser <user-access-controller-superuser>` can look up and change grants for other users.
 
-(controller-storage)=
-## Controller storage
+(connecting-to-a-controller)=
+## Connecting to a controller
 
-A Juju controller has two basic persistent storage needs: {ref}`database <database>` access and blob storage. By default, Juju will use the filesystem of the controller's supporting infrastructure.
+```{ibnote}
+See also: {ref}`Juju CLI | Register a controller <register-a-controller>`, {ref}`Juju CLI | Activate a local user <activate-a-local-user>`
+```
 
-<!-- ADD BACK IN WHEN WE MOVE THOSE VALUES INTO SECRETS.
+Connecting to a controller requires a reachable {ref}`API endpoint <controller-api-addresses>` and a user who can sign in. The controller identifies itself by UUID; a client can save the connection under a local name without changing that identity or granting permissions. A local user's invitation is for an existing account: redeeming it sets that user's password and consumes the invitation, without granting model access.
 
-However, either during bootstrap or later, you can (and, in a production-setting, should!) specify any S3-compatible object store you want (e.g., AWS S3, MicroCeph, MinIO, etc.) using the object-store-related controller configuration keys ({ref}`controller-config-object-store-type`, {ref}`controller-config-object-store-s3-endpoint`, {ref}`controller-config-object-store-s3-static-key`, {ref}`controller-config-object-store-s3-static-secret`, {ref}`controller-config-object-store-s3-static-session`, {ref}`controller-config-object-store-s3-region`).
+(scaling-a-controller)=
+## Scaling a controller
 
-Also, Juju will apply default S3 policy permissions, but you are free to change them, so long as they satisfy the following as a minimum (at least, during model creation):
+```{ibnote}
+See also: {ref}`Juju CLI | Make a controller highly available <make-a-controller-highly-available>`, {ref}`Terraform Provider for Juju | Enable controller high availability <tfjuju:enable-controller-high-availability>`
+```
 
-```text
-{
-   "Version" : "2012-10-17",
-   "Statement" : [
-      {
-         "Effect" : "Allow",
-         "Action" : [
-            "s3:CreateBucket",
-            "s3:PutBucketPolicy",
-            "s3:PutBucketTagging",
-            "s3:PutBucketVersioning",
-            "s3:PutBucketObjectLockConfiguration"
-         ],
-         "Resource" : "arn:aws:s3:::*"
-      },
-      {
-         "Effect" : "Allow",
-         "Action" : [
-            "s3:ListBucket",
-            "s3:ListBucketVersions",
-            "s3:ListAllMyBuckets",
-            "s3:GetBucketLocation",
-            "s3:GetBucketPolicy",
-            "s3:GetBucketTagging",
-            "s3:GetBucketVersioning",
-            "s3:GetBucketObjectLockConfiguration",
-            "s3:GetObject",
-            "s3:GetObjectLegalHold",
-            "s3:GetObjectRetention",
-            "s3:PutObject",
-            "s3:PutObjectLegalHold",
-            "s3:BypassGovernanceRetention",
-            "s3:PutObjectRetention",
-            "s3:DeleteObject"
-         ],
-         "Resource" : "arn:aws:s3:::*"
-      }
-   ]
-}
-``` -->
+Scaling a controller changes the number of units of the `controller` application in its controller model. This is {ref}`horizontal scaling <scaling>`. On machine clouds, Juju adds or removes individual controller units. On Kubernetes, the operation sets the desired replica count, which cannot be zero. Juju does not set a controller-specific maximum for the unit count; cloud limits still apply.
+
+Adding replicas can improve {ref}`controller high availability <controller-ha>`: additional instances can serve the API after a failure, and additional Dqlite voters can let the database tolerate a failure. A new replica contributes to quorum only after it joins the database cluster as a voter. Vertical scaling changes the resources of a replica without adding one.
+
+(collecting-controller-metrics)=
+## Collecting controller metrics
+
+```{ibnote}
+See also: {ref}`Juju CLI | Collect metrics about a controller <collect-metrics-about-a-controller>`
+```
+
+Controller metrics are available at `/introspection/metrics` on the controller's HTTPS API. A request returns Prometheus metrics from the responding process. Manual collection requires a signed-in user with {ref}`controller superuser access <user-access-controller-superuser>` or at least {ref}`read access <user-access-model-read>` to the controller model. The controller charm can also advertise scrape targets through its `metrics-endpoint` integration.
+
+(upgrading-a-controller)=
+## Upgrading a controller
+
+```{ibnote}
+See also: {ref}`Juju CLI | Upgrade a controller <upgrade-a-controller>`
+```
+
+Upgrading a controller changes the Juju version that manages its models. There are two paths: updating the existing controller in place, or moving the workload models to a new controller. An in-place upgrade can install a later patch with the same major and minor version. It cannot downgrade or move to another release line. A new controller must be able to import the workload models' export format.
+
+An in-place upgrade targets the controller model. By default, Juju looks for the latest patch on the current agent stream. Preflight requires at least one node report. It checks that each reported version is at least as recent as the current target and that the new target has a binary for each reported architecture. A dry run performs preflight without starting a rollout. A change block can still refuse the upgrade.
+
+Juju writes the controller model's target before the controller-wide target, so an error writing the latter can leave the model target changed. In-place upgrades roll out asynchronously; an accepted request does not establish completion. The upgrade operation does not cancel a rollout or upgrade workload models.
+
+**Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>` or a user with at least {ref}`model write access <user-access-model-write>` to the controller model can request an in-place upgrade through the API.
 
 (backing-up-a-controller)=
 ## Backing up a controller
@@ -132,4 +246,26 @@ Controller recovery has the following requirements, effects, and limitations:
 - **Machine SSH host keys**: Juju clears the archived SSH host keys for the controller machine so it can accept the replacement machine's new keys when the controller starts.
 - **Agent reconnection**: Existing Juju agents need to be reconnected manually.
 
+(destroying-a-controller)=
+## Destroying a controller
 
+```{ibnote}
+See also: {ref}`Juju CLI | Destroy a controller <destroy-a-controller>`, {ref}`Terraform Provider for Juju | Remove a controller <tfjuju:remove-a-controller>`
+```
+
+```{ggarch}
+:file: ../juju.ggarch
+:view: controller-teardown-storage
+:caption: Juju applies the release-or-destroy choice to workload models. It schedules removal of the controller model and destruction of its storage only after the workload models are gone.
+:alt: The user requests destruction through a client. The controller marks itself for removal and schedules removal of workload models with the requested storage choice. Once the workload models are gone, it schedules removal of the controller model with storage destruction.
+```
+
+Destroying a controller takes its control plane out of service and removes the controller model. Infrastructure cleanup depends on the cloud. On a manual cloud, Juju stops the controller agent and leaves the host in place.
+
+The destruction request goes through the controller model. If an activated workload model is still present, even if it is empty, the request must include removal of workload models. Command blocks can refuse the operation even when it is forced.
+
+For workload models with persistent storage, the requester can ask Juju to release that storage from its management or destroy it. This choice does not protect storage in the controller model: orderly teardown requests its destruction after removing workload models.
+
+Juju marks the controller for removal before scheduling workload models for removal individually. An error can leave removal under way without all models scheduled; it establishes neither rollback nor complete cleanup.
+
+**Who can do this:** A {ref}`controller superuser <controller-superuser-access>`.

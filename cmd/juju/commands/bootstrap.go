@@ -66,115 +66,63 @@ import (
 var provisionalProviders = map[string]string{}
 
 var usageBootstrapSummary = `
-Initializes a cloud environment.`[1:]
+Creates a Juju controller on a cloud.`[1:]
 
-var usageBootstrapDetailsPartOne = `
-Used without arguments, bootstrap will step you through the process of
-initializing a Juju cloud environment. Initialization consists of creating
-a 'controller' model and provisioning a machine to act as controller.
-
+var usageBootstrapDetails = `
+Without arguments, the command prompts for a cloud and controller name.
 Controller names may only contain lowercase letters, digits and hyphens, and
 may not start with a hyphen.
 We recommend you call your controller ‘username-region’ e.g. ‘fred-us-east-1’.
 See ` + "`--clouds`" + ` for a list of clouds and credentials.
 See ` + "`--regions <cloud>`" + ` for a list of available regions for a given cloud.
+Supply credentials if the cloud requires them and the client cannot detect
+them (see ` + "`juju add-credential`" + `).
 
-Credentials are set beforehand and are distinct from any other
-configuration (see `[1:] + "`juju add-credential`" + `).
+Use ` + "`--config`" + ` for bootstrap keys, controller configuration and
+configuration for the controller model. Use ` + "`--model-default`" + ` for defaults
+for new models. A pool supplied with ` + "`--storage-pool`" + ` is created in the controller model.
+Set that model's default filesystem source to a Kubernetes pool with a
+storage class to request that class for the controller's persistent storage.
 
-The 'controller' model typically does not run workloads. It should remain
-pristine to run and manage Juju's own infrastructure for the corresponding
-cloud. Additional models should be created with ` + "`juju add-model`" + ` for workload purposes.
+Juju combines ` + "`--constraints`" + ` and ` + "`--bootstrap-constraints`" + `
+to provision the controller and seed the controller application's constraints.
+On machine clouds, new replicas use the application constraints, and Juju
+saves ` + "`--constraints`" + ` as model defaults, as with ` + "`juju set-model-constraints`" + `.
+On Kubernetes, new replicas use the controller StatefulSet's pod template.
+` + "`--constraints`" + ` does not set model defaults on Kubernetes.
 
-If ` + "`--bootstrap-constraints`" + ` is used, its values will also apply to any
-future controllers provisioned for high availability (HA).
+Use ` + "`--to`" + ` to specify where to provision the controller, for example
+` + "`--to <host>.maas`" + ` on MAAS.
 
-If ` + "`--constraints`" + ` is used, its values will be set as the default
-constraints for all future workload machines in the model, exactly as if
-the constraints were set with ` + "`juju set-model-constraints`" + `.
+Use ` + "`--force`" + ` only if you intend to bypass the supported-base check.
+On a machine cloud, choose a supported base with ` + "`--bootstrap-base`" + `:
 
-It is possible to override constraints and the automatic machine selection
-algorithm by assigning a "placement directive" via the '--to' option. This
-dictates what machine to use for the controller. This would typically be
-used with the MAAS provider (` + "`--to <host>.maas`" + `).
+    juju bootstrap --bootstrap-base=ubuntu@22.04
 
-You can change the default timeout and retry delays used during the
-bootstrap by changing the following settings in your configuration
-(all values represent number of seconds):
+On machine clouds, use ` + "`--metadata-source`" + ` for a local directory with
+custom image or agent metadata. To supply SSH authorized keys at bootstrap,
+pass ` + "`--config authorized-keys=...`" + ` or ` + "`--config authorized-keys-path=...`" + `.
 
-    # How long to wait for a connection to the controller
-    bootstrap-timeout: 1200  # default: 20 minutes
-    # How long to wait between connection attempts to a controller address.
-    bootstrap-retry-delay: 5  # default: 5 seconds
-    # How often to refresh controller addresses from the API server.
-    bootstrap-addresses-delay: 10  # default: 10 seconds
+The default machine tools request uses the client version, with a possible
+fallback to a local build. Use ` + "`--auto-upgrade`" + ` to allow discovery of a
+newer patch on a machine cloud. On Kubernetes, the default is the client
+version. An explicit ` + "`--agent-version`" + ` must match the client's major
+and minor version and cannot be combined with ` + "`--build-agent`" + `.
 
-It is possible to override the base e.g. ` + "`ubuntu@22.04`" + `, Juju attempts
-to bootstrap on to, by supplying a base argument to ` + "`--bootstrap-base`" + `.
+On Kubernetes, choose a Service reachable by the client. The
+` + "`controller-service-type`" + `, ` + "`controller-external-name`" + ` and
+` + "`controller-external-ips`" + ` bootstrap keys control Service exposure.
+Advertised addresses must also be reachable by other controllers if you
+use cross-controller relations.
 
-An error is emitted if the determined base is not supported. Using the
-` + "`--force`" + ` option to override this check:
+Further reading:
 
-    juju bootstrap --bootstrap-base=ubuntu@22.04 --force
-
-Private clouds may need to specify their own custom image metadata and
-tools/agent. Use ` + "`--metadata-source`" + ` whose value is a local directory.
-
-By default, the Juju version of the agent binary that is downloaded and
-installed on all models for the new controller will be the same as that
-of the Juju client used to perform the bootstrap.
-However, a user can specify a different agent version via the ` + "`--agent-version`" + `
-option to bootstrap command. Juju will use this version for models' agents
-as long as the client's version is from the same Juju release base.
-In other words, a 4.1.1 client can bootstrap any 4.1.x agents but cannot
-bootstrap any 4.0.x or 4.2.x agents.
-The agent version can be specified a simple numeric version, e.g. 4.1.1.
-
-For example, at the time when 3.6.0, 3.6.1 and 3.6.2 are released and your
-agent stream is 'released' (default), then a 3.6.1 client can bootstrap:
-   * a 3.6.0 controller by running ` + "`... bootstrap --agent-version=3.6.0 ...`" + `;
-   * a 3.6.1 controller by running ` + "`... bootstrap ...`" + `;
-   * a 3.6.2 controller by running ` + "`bootstrap --auto-upgrade`" + `.
-However, if this client has a copy of the codebase, then a local copy of Juju
-will be built and bootstrapped -- 3.6.1.1.
-
-Bootstrapping to a Kubernetes cluster requires that the service set up to handle
-requests to the controller be accessible outside the cluster. Typically this
-means a service type of LoadBalancer is needed, and Juju does create such a
-service if it knows it is supported by the cluster. This is performed by
-interrogating the cluster for a well known managed deployment such as microk8s,
-GKE or EKS.
-
-When bootstrapping to a Kubernetes cluster Juju does not recognise, there's no
-guarantee a load balancer is available, so Juju defaults to a controller
-service type of ClusterIP. This may not be suitable, so there are three bootstrap
-options available to tell Juju how to set up the controller service. Part of
-the solution may require a load balancer for the cluster to be set up manually
-first, or perhaps an external k8s service via a FQDN will be used
-(this is a cluster specific implementation decision which Juju needs to be
-informed about so it can set things up correctly). The three relevant bootstrap
-options are (see list of bootstrap config items below for a full explanation):
-
-- ` + "`controller-service-type`" + `
-- ` + "`controller-external-name`" + `
-- ` + "`controller-external-ips`" + `
-
-Juju advertises those addresses to other controllers, so they must be resolveable from
-other controllers for cross-model (cross-controller, actually) relations to work.
-
-If a storage pool is specified using ` + "`--storage-pool`" + `, this will be created
-in the controller model.
-
-Authorized keys can be set by using --config authorized-keys and or
---config authorized-keys-path.
+- https://canonical.com/juju/docs/juju-cli/latest/reference/controller/
 `
 
 var usageBootstrapConfigTxt = `
 
 Available keys for use with ` + "`--config`" + ` are:
-`
-
-var usageBootstrapDetailsPartTwo = `
 `
 
 const usageBootstrapExamples = `
@@ -185,7 +133,7 @@ const usageBootstrapExamples = `
     juju bootstrap aws/us-east-1
     juju bootstrap google joe-us-east1
     juju bootstrap --config=~/config-rs.yaml google joe-syd
-    juju bootstrap --agent-version=2.2.4 aws joe-us-east-1
+    juju bootstrap --agent-version=4.1.0 aws joe-us-east-1
     juju bootstrap --config bootstrap-timeout=1200 azure joe-eastus
     juju bootstrap aws --storage-pool name=secret --storage-pool type=ebs --storage-pool encrypted=true
 	juju bootstrap lxd --bootstrap-base=ubuntu@22.04
@@ -267,12 +215,10 @@ func (c *bootstrapCommand) Info() *cmd.Info {
 		Purpose: usageBootstrapSummary,
 	}
 	configKeys := c.configDetails()
-
-	info.Doc = fmt.Sprintf("%s%s\n%s%s",
-		usageBootstrapDetailsPartOne,
+	info.Doc = fmt.Sprintf("%s%s\n%s",
+		usageBootstrapDetails,
 		usageBootstrapConfigTxt,
-		configKeys.Format(),
-		usageBootstrapDetailsPartTwo)
+		configKeys.Format())
 	return jujucmd.Info(info)
 }
 
@@ -348,16 +294,16 @@ func (c *bootstrapCommand) setControllerName(controllerName string) {
 
 func (c *bootstrapCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.ModelCommandBase.SetFlags(f)
-	f.Var(&c.ConstraintsStr, "constraints", "Set model constraints")
-	f.Var(&c.BootstrapConstraintsStr, "bootstrap-constraints", "Specify bootstrap machine constraints")
-	f.StringVar(&c.BootstrapBase, "bootstrap-base", "", "Specify the base of the bootstrap machine")
-	f.StringVar(&c.BootstrapImage, "bootstrap-image", "", "Specify the image of the bootstrap machine (requires `--bootstrap-constraints` specifying architecture)")
-	f.BoolVar(&c.BuildAgent, "build-agent", false, "Build local version of agent binary before bootstrapping")
+	f.Var(&c.ConstraintsStr, "constraints", "Set model constraints at bootstrap; saved as model defaults only on machine clouds")
+	f.Var(&c.BootstrapConstraintsStr, "bootstrap-constraints", "Specify constraints for the controller at bootstrap, including initial settings for later replicas")
+	f.StringVar(&c.BootstrapBase, "bootstrap-base", "", "Specify the base of the bootstrap machine (machine clouds only)")
+	f.StringVar(&c.BootstrapImage, "bootstrap-image", "", "Specify the bootstrap machine image (machine clouds only; requires `--bootstrap-base` and an architecture in `--constraints` or `--bootstrap-constraints`)")
+	f.BoolVar(&c.BuildAgent, "build-agent", false, "Build a local agent binary before bootstrapping (machine clouds only)")
 	f.StringVar(&c.MetadataSource, "metadata-source", "", "Local path to use as agent and/or image metadata source")
 	f.StringVar(&c.Placement, "to", "", "Placement directive indicating an instance to bootstrap")
 	f.BoolVar(&c.KeepBrokenEnvironment, "keep-broken", false,
-		"Do not destroy the provisioned controller instance if bootstrap fails")
-	f.BoolVar(&c.AutoUpgrade, "auto-upgrade", false, "After bootstrap, upgrade to the latest patch release")
+		"Skip the client's attempt to destroy a provisioned controller after bootstrap fails")
+	f.BoolVar(&c.AutoUpgrade, "auto-upgrade", false, "Allow discovery of a newer agent patch at machine bootstrap")
 	f.StringVar(&c.AgentVersionParam, "agent-version", "", "Version of agent binaries to use for Juju agents")
 	f.StringVar(&c.CredentialName, "credential", "", "Credentials to use when bootstrapping")
 	f.Var(&c.config, "config",

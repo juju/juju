@@ -5,7 +5,7 @@
 **Aliases:** list-controllers
 
 ## Summary
-Lists all controllers.
+Lists controllers registered with this Juju client.
 
 ## Usage
 ```text
@@ -29,4 +29,7 @@ juju controllers [options]
 
 
 ## Details
+
 In the default tabular output, the current controller is marked with an asterisk.
+With `--refresh` the client tries to contact each controller. If refresh fails
+for a controller, its entry can still show cached data.

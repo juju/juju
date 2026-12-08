@@ -164,6 +164,15 @@ Removing an application can destroy its units' storage and backing. If the reque
 
 **Who can do this:** A user with at least {ref}`model write access <model-write-access>` can remove an application, subject to change and removal blocks. The controller application cannot be removed this way.
 
+(high-availability-for-an-application)=
+## High availability for an application
+
+```{ibnote}
+See also: {ref}`Juju CLI | Make an application highly available <make-an-application-highly-available>`, [Terraform Provider for Juju | Make an application highly available](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-applications/#make-an-application-highly-available)
+```
+
+Application high availability protects the service the workload provides. Adding units may not be enough: depending on the charm, the workload can also need configuration or integrations to keep serving after losing a unit.
+
 (application-endpoint)=
 ## Application endpoint
 
