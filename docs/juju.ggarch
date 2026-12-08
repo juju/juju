@@ -138,11 +138,11 @@ model "Juju" {
     tutorial_cloud [type: external, label: "Canonical Kubernetes", abstracts: "cloud"]
     tutorial_controller [type: juju-software, label: "Controller", abstracts: "controller", deployed: true]
     tutorial_model [type: entity, label: "Model: my-db-model", abstracts: "model"] {
-      tutorial_integrator [type: entity, label: "Data Integrator", abstracts: "application"] {
-        tutorial_integrator_unit [type: node, label: "data-integrator/0", abstracts: "unit_node", deployed: true]
+      tutorial_integrator [type: entity, label: "Application: Data Integrator", abstracts: "application"] {
+        tutorial_integrator_unit [type: node, label: "Unit: data-integrator/0", abstracts: "unit_node", deployed: true]
       }
-      tutorial_mongodb [type: entity, label: "MongoDB", abstracts: "application"] {
-        tutorial_mongodb_unit [type: node, label: "mongodb-k8s/0", abstracts: "unit_node", deployed: true]
+      tutorial_mongodb [type: entity, label: "Application: MongoDB", abstracts: "application"] {
+        tutorial_mongodb_unit [type: node, label: "Unit: mongodb-k8s/0", abstracts: "unit_node", deployed: true]
       }
     }
 
@@ -604,6 +604,7 @@ diagram "Tutorial setup" from "Juju" {
     tutorial_user align-middle tutorial_client
     tutorial_client left-of tutorial_controller gap: 100
     tutorial_client align-middle tutorial_controller
+    tutorial_controller min-width: 140
     tutorial_cloud above tutorial_controller gap: 104
     tutorial_cloud align-centre tutorial_controller
     charmhub below tutorial_controller gap: 104
@@ -629,6 +630,7 @@ diagram "Tutorial authentication" from "Juju" {
     tutorial_user align-middle tutorial_client
     tutorial_client left-of tutorial_controller gap: 100
     tutorial_client align-middle tutorial_controller
+    tutorial_controller min-width: 140
     tutorial_cloud above tutorial_controller gap: 104
     tutorial_cloud align-centre tutorial_controller
     charmhub below tutorial_controller gap: 104
@@ -653,6 +655,7 @@ diagram "Tutorial deployment" from "Juju" {
     tutorial_user align-middle tutorial_client
     tutorial_client left-of tutorial_controller gap: 100
     tutorial_client align-middle tutorial_controller
+    tutorial_controller min-width: 140
     tutorial_cloud above tutorial_controller gap: 104
     tutorial_cloud align-centre tutorial_controller
     charmhub below tutorial_controller gap: 104

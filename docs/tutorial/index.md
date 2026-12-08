@@ -249,7 +249,7 @@ At this point you could add further users and control their permissions. For thi
 ```{ggarch}
 :file: ../juju.ggarch
 :view: Tutorial deployment
-:caption: The model holds two applications, each with one unit. In every unit, a Juju agent checks in with the controller and runs the charm. The MongoDB charm operates the database workload, and the Data Integrator charm requests access to it without running a separate workload. The cloud badges show that the controller and both units run on the same Kubernetes cloud in this tutorial.
+:caption: The model holds two applications, each with one unit. In every unit, a Juju agent checks in with the controller and runs the charm. The MongoDB charm operates the database. The cloud badges show that the controller and both units run on the same Kubernetes cloud in this tutorial.
 :alt: The model appears to the right of the controller and contains the Data Integrator and MongoDB applications, each with one unit. Both units connect to the controller, and Data Integrator requests access from MongoDB. The controller and both units have cloud badges.
 ```
 
