@@ -59,7 +59,11 @@ access.
 
 For Kubernetes recovery, the client version must match the archive's agent
 version exactly, including any build number. The local cloud definition
-must record a host-cloud region.
+must record the region of the cloud hosting the cluster. See
+` + "`juju help add-k8s`" + ` for automatic discovery and ` + "`--region`" + `.
+To correct an existing personal cloud definition, set ` + "`host-cloud-region`" + `
+in its cloud definition file and supply the file with
+` + "`juju update-k8s <cloud-name> --client -f <file>`" + `.
 
 Further reading:
 

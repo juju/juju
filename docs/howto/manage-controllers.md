@@ -47,7 +47,7 @@ See more: {ref}`manage-constraints-for-a-controller`, {ref}`make-a-controller-hi
 ```
 ````
 ````{dropdown} Tips for production - Kubernetes
-You can {ref}`back up a Kubernetes controller <back-up-a-controller>`. Recovery replays its databases but does not restore a working controller. If you prefer to host the controller on a machine cloud, add the Kubernetes cloud to that controller (`juju add-k8s myk8scloud --controller mymachinecontroller`).
+You can {ref}`back up a Kubernetes controller <back-up-a-controller>`. Recovery replays its databases but does not restore a working controller. Plan for high availability separately; backup and replay are not failover. If you host the controller on a machine cloud, add the Kubernetes cloud to that controller (`juju add-k8s myk8scloud --controller mymachinecontroller`).
 
 ```{ibnote}
 See more: {ref}`add-a-cloud`
@@ -526,8 +526,8 @@ Controller recovery replays the databases onto replacement infrastructure for in
 
 On the recovering client, make sure the cloud named in the backup is available locally, has the recorded provider type, and that you have credentials to provision on it.
 
-- **Machine cloud:** Use a client on the same major and minor release line (and the same prerelease, if applicable). Make the archived region available if the backup records one. Make sure a Juju SSH private key is available on the recovering client. Recovery installs its matching public key on the replacement machine so you can inspect it.
-- **Kubernetes:** Use the exact archive version, including any build number. The local cloud definition must provide host-cloud region metadata; Juju resolves the allocation region locally rather than taking it from the archive.
+- **Machine cloud:** Use a client on the same major and minor release line (and the same prerelease, if applicable). Make the archived region available if the backup records one. Make sure a Juju SSH private key is available on the recovering client. Recovery installs its matching public key for SSH access to the replacement machine, not for controller API access.
+- **Kubernetes:** Use the exact archive version, including any build number. The local cloud definition must record the region of the cloud hosting the cluster. Juju resolves the allocation region locally rather than taking it from the archive. To import a missing definition, see {ref}`juju add-k8s <command-juju-add-k8s>` for automatic discovery and `--region`. To correct an existing personal cloud definition, set `host-cloud-region` in its cloud definition file and supply the file with `juju update-k8s <cloud-name> --client -f <file>`.
 
 With the archive and its matching assertion, run:
 
