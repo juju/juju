@@ -501,7 +501,7 @@ func (s *transactionRunnerSuite) TestRetryWithCustomAttempts(c *tc.C) {
 
 	runner := txn.NewRetryingTxnRunner(
 		txn.WithRetryStrategy(txn.NewRetryStrategy(
-			s.clock, loggertesting.WrapCheckLog(c), txn.RetryOptions{Attempts: 5, MaxDuration: 0},
+			s.clock, loggertesting.WrapCheckLog(c), txn.RetryOptions{MaxDuration: 0},
 		)),
 	)
 	var attempts int
@@ -510,7 +510,7 @@ func (s *transactionRunnerSuite) TestRetryWithCustomAttempts(c *tc.C) {
 		return sqlite3.ErrBusy
 	})
 	c.Assert(err, tc.ErrorMatches, "attempt count exceeded: .*")
-	c.Check(attempts, tc.Equals, 5)
+	c.Check(attempts, tc.Equals, txn.DefaultMaxAttempts)
 }
 
 func (s *transactionRunnerSuite) TestWithQueryTracingFalseSkipsConstraintQueryLog(c *tc.C) {

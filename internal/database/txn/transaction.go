@@ -24,9 +24,9 @@ import (
 )
 
 const (
-	DefaultTimeout          = time.Second * 30
-	DefaultRetryMaxDuration = time.Second * 25
-	txnInTxn                = "cannot start a transaction within a transaction"
+	DefaultTimeout     = time.Second * 30
+	DefaultMaxAttempts = 250
+	txnInTxn           = "cannot start a transaction within a transaction"
 
 	// ErrTxnInTxn is an error indicating that an attempt was made
 	// to start a transaction when we already had one in flight.
@@ -355,10 +355,9 @@ func (t *RetryingTxnRunner) run(ctx context.Context, fn func(context.Context) er
 }
 
 // RetryOptions configures a transaction retry strategy.
-// Non-positive Attempts defaults to 250. Non-positive MaxDuration disables
-// the elapsed-time cap so retries are bounded by Attempts and the context.
+// Non-positive MaxDuration disables the elapsed-time cap so retries are bounded
+// by attemps and the context.
 type RetryOptions struct {
-	Attempts    int
 	MaxDuration time.Duration
 }
 
@@ -367,16 +366,12 @@ type RetryOptions struct {
 // known database errors.
 func DefaultRetryStrategy(clock clock.Clock, log logger.Logger) func(context.Context, func() error) error {
 	return NewRetryStrategy(clock, log, RetryOptions{
-		Attempts:    250,
-		MaxDuration: DefaultRetryMaxDuration,
+		MaxDuration: DefaultTimeout,
 	})
 }
 
 // NewRetryStrategy returns a retry strategy configured with opts.
 func NewRetryStrategy(clock clock.Clock, log logger.Logger, opts RetryOptions) func(context.Context, func() error) error {
-	if opts.Attempts <= 0 {
-		opts.Attempts = 250
-	}
 	return func(ctx context.Context, fn func() error) error {
 		metrics := MetricsFromContext(ctx)
 		err := retry.Call(retry.CallArgs{
@@ -415,7 +410,7 @@ func NewRetryStrategy(clock clock.Clock, log logger.Logger, opts RetryOptions) f
 				metrics.RecordError(unknownError)
 				return true
 			},
-			Attempts:    opts.Attempts,
+			Attempts:    DefaultMaxAttempts,
 			Delay:       time.Millisecond,
 			MaxDelay:    time.Millisecond * 100,
 			MaxDuration: opts.MaxDuration,

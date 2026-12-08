@@ -164,7 +164,7 @@ func (s *DqliteSession) withRecoveryDatabase(
 		txn.WithLogger(s.logger),
 		txn.WithQueryTracing(false),
 		txn.WithRetryStrategy(txn.NewRetryStrategy(
-			clock.WallClock, s.logger, txn.RetryOptions{Attempts: 5, MaxDuration: 0},
+			clock.WallClock, s.logger, txn.RetryOptions{MaxDuration: 0},
 		)),
 	)
 	runner := &retryingDBRunner{

@@ -367,7 +367,7 @@ func (s *bootstrapSuite) TestRecoveryModelDatabaseRetryCapAndRollback(c *tc.C) {
 			return sqlite3.ErrBusy
 		})
 		c.Check(err, tc.ErrorMatches, "attempt count exceeded: .*")
-		c.Check(persistentAttempts, tc.Equals, 5)
+		c.Check(persistentAttempts, tc.Equals, txn.DefaultMaxAttempts)
 
 		fatalErr := errors.New("fatal replay failure")
 		var fatalAttempts int
@@ -398,7 +398,7 @@ func (s *bootstrapSuite) TestRetryingDBRunnerCancelledDuringBackoffReturnsContex
 			txn.WithRetryStrategy(txn.NewRetryStrategy(
 				&cancelOnAfterClock{cancel: cancel},
 				loggertesting.WrapCheckLog(c),
-				txn.RetryOptions{Attempts: 5, MaxDuration: 0},
+				txn.RetryOptions{MaxDuration: 0},
 			)),
 		),
 		dying: c.Context().Done(),
