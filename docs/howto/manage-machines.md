@@ -64,6 +64,27 @@ Juju detects the host's base and installs the machine agent. To select keys for 
 See more: {ref}`command-juju-add-machine`
 ```
 
+(retry-provisioning-for-a-failed-machine)=
+## Retry provisioning for a failed machine
+
+```{ibnote}
+See also: {ref}`Retrying machine provisioning <retrying-machine-provisioning>`
+```
+
+After addressing the reported provisioning error for an unprovisioned top-level machine, request a retry by its machine ID. For example, to retry machine `3`:
+
+```text
+juju retry-provisioning 3
+```
+
+Check `juju show-machine 3` for provisioning progress and a backing instance ID. If the instance ID was already assigned and you have lost that instance, use {ref}`reprovisioning <reprovision-a-machine>` instead.
+
+If the failed machine is an LXD container, {ref}`inspect its host's entry <view-details-about-a-machine>` to read the child's status and {ref}`investigate the provisioning error <troubleshoot-your-deployment>`.
+
+```{ibnote}
+See more: {ref}`command-juju-retry-provisioning`, {ref}`command-juju-show-machine`
+```
+
 (list-all-machines)=
 ## List all machines
 
@@ -106,6 +127,42 @@ juju show-machine 0
 
 In the YAML output, check `juju-status` for the machine agent and `machine-status` for the backing instance. Details for LXD children appear in the host's `containers` mapping. For example, pass `0` to inspect `0/lxd/5`; passing `0/lxd/5` alone selects no top-level entry.
 
+````{dropdown} Example output
+
+```text
+model: localhost-model
+machines:
+  "0":
+    juju-status:
+      current: started
+      since: 27 Oct 2022 09:37:17+02:00
+      version: 4.0.15
+    hostname: juju-552e37-0
+    dns-name: 10.136.136.175
+    ip-addresses:
+    - 10.136.136.175
+    instance-id: juju-552e37-0
+    machine-status:
+      current: running
+      message: Running
+      since: 27 Oct 2022 09:36:10+02:00
+    base:
+      name: ubuntu
+      channel: "22.04"
+    network-interfaces:
+      eth0:
+        ip-addresses:
+        - 10.136.136.175
+        mac-address: 00:16:3e:cc:f2:16
+        gateway: 10.136.136.1
+        space: alpha
+        is-up: true
+    constraints: arch=amd64
+    hardware: arch=amd64 cores=0 mem=0M
+```
+
+````
+
 ```{ibnote}
 See more: {ref}`command-juju-show-machine`
 ```
@@ -125,6 +182,25 @@ juju status
 
 Find the machine ID on its row in the `Machine` section. `State` shows the machine agent's status; `Message` can show the provider's provisioning progress or error. Cross-check the units in the `Unit` section before deciding which component to investigate.
 
+````{dropdown} Example output
+
+```text
+Model            Controller            Cloud/Region         Version  SLA          Timestamp
+localhost-model  localhost-controller  localhost/localhost  4.0.15   unsupported  13:51:33+02:00
+
+App       Version  Status   Scale  Charm     Channel  Rev  Exposed  Message
+influxdb           waiting    0/1  influxdb  stable    24  no       waiting for machine
+
+Unit        Workload  Agent       Machine  Public address  Ports  Message
+influxdb/0  waiting   allocating  2                               waiting for machine
+
+Machine  State    Address  Inst id  Base          AZ  Message
+2        pending           pending  ubuntu@20.04      Retrieving image: rootfs: 4% (10.87MB/s)
+
+```
+
+````
+
 ```{ibnote}
 See more: {ref}`command-juju-status`
 ```
@@ -143,6 +219,30 @@ juju add-machine --constraints="cores=4 mem=16G"
 
 Use the returned machine ID with `juju show-machine` to check the effective constraints.
 
+````{dropdown} Example outcome
+
+```text
+$ juju add-machine --constraints="cores=4 mem=16G"
+created machine 0
+$ juju show-machine 0
+model: test
+machines:
+  "0":
+    juju-status:
+      current: pending
+      since: 20 Mar 2023 12:58:52+01:00
+    instance-id: pending
+    machine-status:
+      current: pending
+      since: 20 Mar 2023 12:58:52+01:00
+    base:
+      name: ubuntu
+      channel: "22.04"
+    constraints: cores=4 mem=16384M
+```
+
+````
+
 ```{ibnote}
 See more: {ref}`command-juju-add-machine`, {ref}`add-a-machine`
 ```
@@ -155,29 +255,45 @@ juju show-machine 0
 
 Read the `constraints` field for that machine.
 
-```{ibnote}
-See more: {ref}`command-juju-show-machine`
-```
-
-(retry-provisioning-for-a-failed-machine)=
-## Retry provisioning for a failed machine
-
-```{ibnote}
-See also: {ref}`Retrying machine provisioning <retrying-machine-provisioning>`
-```
-
-After addressing the reported provisioning error for an unprovisioned top-level machine, request a retry by its machine ID. For example, to retry machine `3`:
+````{dropdown} Example output
 
 ```text
-juju retry-provisioning 3
+model: controller
+machines:
+  "0":
+    juju-status:
+      current: started
+      since: 01 Mar 2023 15:08:34+01:00
+      version: 4.0.15
+    hostname: juju-6a1e1b-0
+    dns-name: 10.136.136.239
+    ip-addresses:
+    - 10.136.136.239
+    instance-id: juju-6a1e1b-0
+    machine-status:
+      current: running
+      message: Running
+      since: 07 Feb 2023 13:53:20+01:00
+    base:
+      name: ubuntu
+      channel: "22.04"
+    network-interfaces:
+      enp5s0:
+        ip-addresses:
+        - 10.136.136.239
+        mac-address: 00:16:3e:4d:aa:69
+        gateway: 10.136.136.1
+        space: alpha
+        is-up: true
+    constraints: virt-type=virtual-machine
+    hardware: arch=amd64 cores=0 mem=0M virt-type=virtual-machine
+    controller-member-status: has-vote
 ```
 
-Check `juju show-machine 3` for provisioning progress and a backing instance ID. If the instance ID was already assigned and you have lost that instance, use {ref}`reprovisioning <reprovision-a-machine>` instead.
-
-If the failed machine is an LXD container, {ref}`inspect its host's entry <view-details-about-a-machine>` to read the child's status and {ref}`investigate the provisioning error <troubleshoot-your-deployment>`.
+````
 
 ```{ibnote}
-See more: {ref}`command-juju-retry-provisioning`, {ref}`command-juju-show-machine`
+See more: {ref}`command-juju-show-machine`
 ```
 
 (reprovision-a-machine)=
