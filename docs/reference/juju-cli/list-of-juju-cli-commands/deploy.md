@@ -151,10 +151,12 @@ A local bundle may be deployed by specifying the path to its YAML file:
 
     juju deploy /path/to/bundle.yaml
 
-For a bundle, set each application's options in the bundle rather than with
-`--bind`, `--config`, `--constraints`, `--num-units`, `--base`, `--to`,
-`--resource` or `--attach-storage`. Use `--overlay` and `--map-machines` only
-with bundles.
+For bundles, set application options such as configuration and constraints
+in the bundle YAML. The following flags apply only to single charms:
+`--bind`, `--config`, `--constraints`, `--num-units` (`-n`), `--base`,
+`--to`, `--resource`, and `--attach-storage`.
+
+Use `--overlay` and `--map-machines` only when deploying a bundle.
 
 If a bundle marks applications as requiring trust, use `--trust` to consent.
 This requests trust for the marked new applications, not every application
@@ -180,7 +182,8 @@ Use `--constraints` to specify application requirements for provisioning.
 Use `--storage` to override a storage request declared by the charm.
 Use `<storage-name>=<directive>` for a single charm, or
 `<application>:<storage-name>=<directive>` for a new bundle application.
-If an override specifies only a pool or size, its count is one.
+If you specify a pool, a size, or both without a count, Juju requests one
+storage instance.
 
 On a machine model, `--attach-storage` reuses existing storage for one unit.
 The storage must be alive, unattached and compatible with the charm and the
