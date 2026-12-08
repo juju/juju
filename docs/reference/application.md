@@ -169,6 +169,8 @@ Check the unit storage and its backing before removal. Juju detaches eligible st
 
 An application endpoint is a named point at which the application can participate in a {ref}`relation <relation>`. The {ref}`charm declaration <declaring-relation-endpoints>` gives its role and interface. Juju {ref}`matches provider and requirer endpoints <matching-relation-endpoints>` when adding a pair and {ref}`creates each peer relation <creating-peer-relations>` with the application.
 
+Juju reads explicit application endpoints from `metadata.yaml` in the packaged charm.
+
 For example, the `mysql` charm declares a provider endpoint named `mysql` for the `mysql` interface. It can match a requirer for that interface even if the requirer's endpoint has a different name.
 
 ```{ibnote}
