@@ -27,26 +27,15 @@ First, [install Multipass](https://documentation.ubuntu.com/multipass/en/latest/
 
 Run `multipass list` before launching the VM. If you already have an instance named `my-juju-vm`, choose a different name and use it throughout the tutorial.
 
-Download {download}`cloud-init.yaml <cloud-init.yaml>` to your current directory. This [cloud-init](https://cloudinit.readthedocs.io/en/latest/) file sets up Canonical Kubernetes inside the VM, so you can focus on the Juju-specific steps. Use it when you launch the VM:
+Launch the VM from your workstation:
 
 ```{terminal}
 :copy:
 :user:
 :host:
-multipass launch 24.04 --cpus 4 --memory 8G --disk 50G --name my-juju-vm --cloud-init cloud-init.yaml
+multipass launch 24.04 --cpus 4 --memory 8G --disk 50G --name my-juju-vm
 
 Launched: my-juju-vm
-```
-
-Cloud-init can take several minutes. Check that it finishes with `status: done` before opening a shell:
-
-```{terminal}
-:copy:
-:user:
-:host:
-multipass exec my-juju-vm -- cloud-init status --wait
-
-status: done
 ```
 
 Now open a shell in the VM:
@@ -90,13 +79,31 @@ To Juju a cloud is anything that has an API where you can request compute, stora
 
 This includes traditional machine clouds (Amazon AWS, Google GCE, Microsoft Azure, but also MAAS, OpenStack, Oracle OCI, and LXD) as well as Kubernetes clusters (Amazon EKS, Google GKE, Microsoft AKS but also Canonical Kubernetes or MicroK8s).
 
-In this tutorial, we use [Canonical Kubernetes](https://documentation.ubuntu.com/canonical-kubernetes/) as a single-node cloud in the VM. Cloud-init installed and bootstrapped it for you. Verify that the cluster is ready:
+In this tutorial, we use [Canonical Kubernetes](https://documentation.ubuntu.com/canonical-kubernetes/) as a single-node cloud. Inside the VM, install the `k8s` snap:
 
 ```{terminal}
 :copy:
 :user: ubuntu
 :host: my-juju-vm
-sudo k8s status
+sudo snap install k8s --classic --channel=1.35-classic/stable
+```
+
+Bootstrap the cluster with the default configuration:
+
+```{terminal}
+:copy:
+:user: ubuntu
+:host: my-juju-vm
+sudo k8s bootstrap --timeout 5m
+```
+
+Wait for the cluster to report `ready` before continuing:
+
+```{terminal}
+:copy:
+:user: ubuntu
+:host: my-juju-vm
+sudo k8s status --wait-ready --timeout 5m
 
 cluster status:           ready
 ...
@@ -285,7 +292,7 @@ Now, let's deploy, configure, and integrate two charmed applications. First, dep
 juju deploy mongodb-k8s --channel 8/stable --base ubuntu@24.04 --trust
 ```
 
-Next, deploy [Data Integrator](https://charmhub.io/data-integrator). Set `database-name` to `demo` so it requests access to that database:
+[Data Integrator](https://charmhub.io/data-integrator) is a helper charm that obtains database credentials for a client. You'll use those credentials in the MongoDB shell. Deploy Data Integrator with `database-name` set to `demo` to request access to that database:
 
 ```{terminal}
 :copy:
@@ -294,7 +301,7 @@ Next, deploy [Data Integrator](https://charmhub.io/data-integrator). Set `databa
 juju deploy data-integrator --channel latest/stable --base ubuntu@24.04 --config database-name=demo
 ```
 
-The warning that Data Integrator declares no containers is expected: the charm requests credentials but doesn't run a separate workload.
+The warning that Data Integrator declares no containers is expected: it doesn't run a separate workload.
 
 Integrate Data Integrator's `mongodb` endpoint with MongoDB's `database` endpoint. The relation lets Data Integrator request the client credentials:
 

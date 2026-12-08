@@ -1,7 +1,0 @@
-#cloud-config
-runcmd:
-  - |
-    set -eu
-    snap install k8s --classic --channel=1.35-classic/stable
-    k8s bootstrap --timeout 5m
-    k8s status --wait-ready --timeout 5m
