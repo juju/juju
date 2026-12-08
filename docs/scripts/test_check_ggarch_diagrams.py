@@ -6,7 +6,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-
 # The comparison script is also a standalone CLI with a hyphenated filename.
 diagrams = runpy.run_path(str(Path(__file__).with_name("check-ggarch-diagrams.py")))
 
