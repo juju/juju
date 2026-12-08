@@ -139,17 +139,10 @@ model "Juju" {
     tutorial_controller [type: juju-software, label: "Controller", abstracts: "controller", deployed: true]
     tutorial_model [type: entity, label: "Model: my-db-model", abstracts: "model"] {
       tutorial_integrator [type: entity, label: "Data Integrator", abstracts: "application"] {
-        tutorial_integrator_unit [type: node, label: "data-integrator/0", abstracts: "unit_node", deployed: true] {
-          tutorial_integrator_agent [type: juju-software, label: "Unit agent", abstracts: "unit_agent"]
-          tutorial_integrator_charm [type: charm, label: "Charm", abstracts: "charm"]
-        }
+        tutorial_integrator_unit [type: node, label: "data-integrator/0", abstracts: "unit_node", deployed: true]
       }
       tutorial_mongodb [type: entity, label: "MongoDB", abstracts: "application"] {
-        tutorial_mongodb_unit [type: node, label: "mongodb-k8s/0", abstracts: "unit_node", deployed: true] {
-          tutorial_mongodb_agent [type: juju-software, label: "Unit agent", abstracts: "unit_agent"]
-          tutorial_mongodb_charm [type: charm, label: "Charm", abstracts: "charm"]
-          tutorial_mongodb_workload [type: workload, label: "Database", abstracts: "workload"]
-        }
+        tutorial_mongodb_unit [type: node, label: "mongodb-k8s/0", abstracts: "unit_node", deployed: true]
       }
     }
 
@@ -318,11 +311,8 @@ model "Juju" {
     tutorial_controller      -> tutorial_cloud           [type: api, label: "gets resources from"]
     tutorial_controller      -> charmhub                 [type: api, label: "gets charms from"]
     tutorial_integrator       -> tutorial_mongodb          [type: control, label: "requests access from"]
-    tutorial_integrator_agent -> tutorial_controller       [type: stream, label: "connects to"]
-    tutorial_mongodb_agent    -> tutorial_controller       [type: stream, label: "connects to"]
-    tutorial_integrator_agent -> tutorial_integrator_charm [type: control, label: "runs"]
-    tutorial_mongodb_agent    -> tutorial_mongodb_charm    [type: control, label: "runs"]
-    tutorial_mongodb_charm    -> tutorial_mongodb_workload [type: control, label: "operates"]
+    tutorial_integrator_unit  -> tutorial_controller       [type: stream, label: "connects to"]
+    tutorial_mongodb_unit     -> tutorial_controller       [type: stream, label: "connects to"]
 
     // The steps
     client     -> client     [type: api,    label: "saves to"]
@@ -606,6 +596,7 @@ diagram "Tutorial setup" from "Juju" {
     nodes: tutorial_controller tutorial_client tutorial_user tutorial_cloud charmhub tutorial_model
     edges: type api type stream type control
     routing: orthogonal
+    sizing: natural
     hidden: tutorial_user tutorial_model
   }
   positions {
@@ -613,27 +604,15 @@ diagram "Tutorial setup" from "Juju" {
     tutorial_user align-middle tutorial_client
     tutorial_client left-of tutorial_controller gap: 100
     tutorial_client align-middle tutorial_controller
-    tutorial_cloud above tutorial_controller gap: 96
+    tutorial_cloud above tutorial_controller gap: 104
     tutorial_cloud align-centre tutorial_controller
-    charmhub right-of tutorial_controller gap: 100
-    charmhub align-middle tutorial_controller
-    tutorial_controller above tutorial_model gap: 156
-    tutorial_controller align-centre tutorial_model
-    tutorial_controller min-width: 144
-    tutorial_integrator left-of tutorial_mongodb gap: 176
-    tutorial_integrator align-top tutorial_mongodb
-    tutorial_integrator_unit align-top tutorial_mongodb_unit
-    tutorial_integrator_unit align-centre tutorial_integrator
-    tutorial_mongodb_unit align-centre tutorial_mongodb
-    tutorial_integrator_agent above tutorial_integrator_charm gap: 36
-    tutorial_integrator_agent align-centre tutorial_integrator_charm
-    tutorial_integrator_agent align-top tutorial_mongodb_agent
-    tutorial_mongodb_agent above tutorial_mongodb_charm gap: 36
-    tutorial_mongodb_charm above tutorial_mongodb_workload gap: 56
-    tutorial_mongodb_agent align-centre tutorial_mongodb_charm
-    tutorial_mongodb_charm align-centre tutorial_mongodb_workload
-    tutorial_integrator_agent align-centre tutorial_integrator_unit
-    tutorial_mongodb_agent align-centre tutorial_mongodb_unit
+    charmhub below tutorial_controller gap: 104
+    charmhub align-centre tutorial_controller
+    tutorial_model right-of tutorial_controller gap: 120
+    tutorial_model align-middle tutorial_controller
+    tutorial_integrator above tutorial_mongodb gap: 76
+    tutorial_integrator align-centre tutorial_mongodb
+    tutorial_integrator_unit same-width tutorial_mongodb_unit
   }
 }
 
@@ -642,6 +621,7 @@ diagram "Tutorial authentication" from "Juju" {
     nodes: tutorial_controller tutorial_client tutorial_user tutorial_cloud charmhub tutorial_model
     edges: type api type stream type control
     routing: orthogonal
+    sizing: natural
     hidden: tutorial_model
   }
   positions {
@@ -649,27 +629,15 @@ diagram "Tutorial authentication" from "Juju" {
     tutorial_user align-middle tutorial_client
     tutorial_client left-of tutorial_controller gap: 100
     tutorial_client align-middle tutorial_controller
-    tutorial_cloud above tutorial_controller gap: 96
+    tutorial_cloud above tutorial_controller gap: 104
     tutorial_cloud align-centre tutorial_controller
-    charmhub right-of tutorial_controller gap: 100
-    charmhub align-middle tutorial_controller
-    tutorial_controller above tutorial_model gap: 156
-    tutorial_controller align-centre tutorial_model
-    tutorial_controller min-width: 144
-    tutorial_integrator left-of tutorial_mongodb gap: 176
-    tutorial_integrator align-top tutorial_mongodb
-    tutorial_integrator_unit align-top tutorial_mongodb_unit
-    tutorial_integrator_unit align-centre tutorial_integrator
-    tutorial_mongodb_unit align-centre tutorial_mongodb
-    tutorial_integrator_agent above tutorial_integrator_charm gap: 36
-    tutorial_integrator_agent align-centre tutorial_integrator_charm
-    tutorial_integrator_agent align-top tutorial_mongodb_agent
-    tutorial_mongodb_agent above tutorial_mongodb_charm gap: 36
-    tutorial_mongodb_charm above tutorial_mongodb_workload gap: 56
-    tutorial_mongodb_agent align-centre tutorial_mongodb_charm
-    tutorial_mongodb_charm align-centre tutorial_mongodb_workload
-    tutorial_integrator_agent align-centre tutorial_integrator_unit
-    tutorial_mongodb_agent align-centre tutorial_mongodb_unit
+    charmhub below tutorial_controller gap: 104
+    charmhub align-centre tutorial_controller
+    tutorial_model right-of tutorial_controller gap: 120
+    tutorial_model align-middle tutorial_controller
+    tutorial_integrator above tutorial_mongodb gap: 76
+    tutorial_integrator align-centre tutorial_mongodb
+    tutorial_integrator_unit same-width tutorial_mongodb_unit
   }
 }
 
@@ -678,33 +646,22 @@ diagram "Tutorial deployment" from "Juju" {
     nodes: tutorial_controller tutorial_client tutorial_user tutorial_cloud charmhub tutorial_model
     edges: type api type stream type control
     routing: orthogonal
+    sizing: natural
   }
   positions {
     tutorial_user left-of tutorial_client gap: 48
     tutorial_user align-middle tutorial_client
     tutorial_client left-of tutorial_controller gap: 100
     tutorial_client align-middle tutorial_controller
-    tutorial_cloud above tutorial_controller gap: 96
+    tutorial_cloud above tutorial_controller gap: 104
     tutorial_cloud align-centre tutorial_controller
-    charmhub right-of tutorial_controller gap: 100
-    charmhub align-middle tutorial_controller
-    tutorial_controller above tutorial_model gap: 156
-    tutorial_controller align-centre tutorial_model
-    tutorial_controller min-width: 144
-    tutorial_integrator left-of tutorial_mongodb gap: 176
-    tutorial_integrator align-top tutorial_mongodb
-    tutorial_integrator_unit align-top tutorial_mongodb_unit
-    tutorial_integrator_unit align-centre tutorial_integrator
-    tutorial_mongodb_unit align-centre tutorial_mongodb
-    tutorial_integrator_agent above tutorial_integrator_charm gap: 36
-    tutorial_integrator_agent align-centre tutorial_integrator_charm
-    tutorial_integrator_agent align-top tutorial_mongodb_agent
-    tutorial_mongodb_agent above tutorial_mongodb_charm gap: 36
-    tutorial_mongodb_charm above tutorial_mongodb_workload gap: 56
-    tutorial_mongodb_agent align-centre tutorial_mongodb_charm
-    tutorial_mongodb_charm align-centre tutorial_mongodb_workload
-    tutorial_integrator_agent align-centre tutorial_integrator_unit
-    tutorial_mongodb_agent align-centre tutorial_mongodb_unit
+    charmhub below tutorial_controller gap: 104
+    charmhub align-centre tutorial_controller
+    tutorial_model right-of tutorial_controller gap: 120
+    tutorial_model align-middle tutorial_controller
+    tutorial_integrator above tutorial_mongodb gap: 76
+    tutorial_integrator align-centre tutorial_mongodb
+    tutorial_integrator_unit same-width tutorial_mongodb_unit
   }
 }
 

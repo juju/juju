@@ -77,8 +77,8 @@ At any point:
 ```{ggarch}
 :file: ../juju.ggarch
 :view: Tutorial setup
-:caption: Juju's client sends requests to a controller. The controller gets resources from the cloud and charms from Charmhub.
-:alt: The Juju CLI connects to the controller, which connects separately to Canonical Kubernetes and Charmhub.
+:caption: Juju consists of a client and a controller. The controller gets compute, networking, and storage from the cloud, and gets charms from the Charmhub store or a local source.
+:alt: The Juju CLI sends requests to the controller. Canonical Kubernetes is above the controller and Charmhub is below it.
 ```
 
 You use a client to tell Juju what you want to run. The controller gets resources from a cloud and uses charms from [Charmhub](https://charmhub.io/) or a local source to deploy and operate applications. First, we'll set up a controller on our Kubernetes cloud.
@@ -212,8 +212,8 @@ At this point we could connect to it further clouds or set up the Juju dashboard
 ```{ggarch}
 :file: ../juju.ggarch
 :view: Tutorial authentication
-:caption: A Juju user logs in to the controller through a client. The controller checks what the user is allowed to do.
-:alt: A user appears beside the Juju CLI, which connects to the controller. The controller still connects to Canonical Kubernetes and Charmhub.
+:caption: A Juju user is someone who can log in to a controller through a client.
+:alt: A user appears to the left of the Juju CLI. The controller, cloud, and Charmhub stay in the same positions.
 ```
 
 Your client and controller can already talk to a cloud and Charmhub, but they don't run on their own -- enter the user! In Juju, the user is any person that can log in to a controller, and what they can do can be controlled at the level of the controller or some of the smaller entities associated with that controller. As the entity that has bootstrapped the controller, you have automatically been logged in and given `superuser` access. Let's verify:
@@ -249,11 +249,11 @@ At this point you could add further users and control their permissions. For thi
 ```{ggarch}
 :file: ../juju.ggarch
 :view: Tutorial deployment
-:caption: Every unit agent connects to the controller and runs its unit's charm. The MongoDB charm operates the database, and Data Integrator requests access to it. The cloud badges show that the controller and both units run on the same Kubernetes cluster in this tutorial.
-:alt: The model appears below the controller. Both the Data Integrator and MongoDB unit agents connect to the controller and run their charms. Data Integrator requests database access from MongoDB, where the charm operates the database. The controller and both units have cloud badges.
+:caption: The model holds two applications, each with one unit. In every unit, a Juju agent checks in with the controller and runs the charm. The MongoDB charm operates the database workload, and the Data Integrator charm requests access to it without running a separate workload. The cloud badges show that the controller and both units run on the same Kubernetes cloud in this tutorial.
+:alt: The model appears to the right of the controller and contains the Data Integrator and MongoDB applications, each with one unit. Both units connect to the controller, and Data Integrator requests access from MongoDB. The controller and both units have cloud badges.
 ```
 
-Juju deploys and operates applications in a workspace called a model. Each unit's Juju agent talks to the controller and runs the charm. Here, the model uses the same Kubernetes cluster as the controller. A controller can also manage models on other clouds added to it.
+Juju deploys and operates applications in a workspace called a model. Here, the model uses the same Kubernetes cluster as the controller. A controller can also manage models on other clouds added to it.
 
 Let's create the model that will hold our applications:
 
