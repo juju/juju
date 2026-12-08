@@ -130,7 +130,7 @@ See also: {ref}`Juju CLI | View details about a controller <view-details-about-a
 
 Inspecting a controller can show two different versions: the version of the API server that handled the request, and the controller model's configured agent version. A signed-in user can query the first, which only describes the responding replica. The configured version is the rollout target, not proof that every replica runs it.
 
-The controller-wide inventory of models requires {ref}`controller superuser access <user-access-controller-superuser>`. Other users can list the models visible to their own account.
+The controller-wide inventory of models requires {ref}`controller superuser access <controller-superuser-access>`. Other users can list the models visible to their own account.
 
 (configuring-a-controller)=
 ## Configuring a controller
@@ -145,7 +145,7 @@ Reading returns the stored controller configuration with defaults filled in. Upd
 
 On Kubernetes, the {ref}`caas-image-repo <controller-config-caas-image-repo>` configuration key allows updating the credentials to an existing private image repository. It does not allow changing the repository or switching between public and private access.
 
-**Who can do this:** A signed-in controller user can read the configuration. A {ref}`controller superuser <user-access-controller-superuser>` can change it.
+**Who can do this:** A signed-in controller user can read the configuration. A {ref}`controller superuser <controller-superuser-access>` can change it.
 
 (managing-constraints-for-a-controller)=
 ## Managing constraints for a controller
@@ -169,7 +169,7 @@ See also: {ref}`Juju CLI | Change a user's controller access <change-a-users-con
 
 Changing controller access raises or lowers a user's {ref}`controller access level <controller-access-levels>` or removes the grant. Granting a level the user already holds or exceeds is rejected. Revoking superuser access leaves login access; revoking login access removes the controller grant.
 
-**Who can do this:** A signed-in user can look up their own grant. A {ref}`controller superuser <user-access-controller-superuser>` can look up and change grants for other users.
+**Who can do this:** A signed-in user can look up their own grant. A {ref}`controller superuser <controller-superuser-access>` can look up and change grants for other users.
 
 (connecting-to-a-controller)=
 ## Connecting to a controller
@@ -198,7 +198,7 @@ Adding replicas can improve {ref}`controller high availability <controller-ha>`:
 See also: {ref}`Juju CLI | Collect metrics about a controller <collect-metrics-about-a-controller>`
 ```
 
-Controller metrics are available at `/introspection/metrics` on the controller's HTTPS API. A request returns Prometheus metrics from the responding process. Manual collection requires a signed-in user with {ref}`controller superuser access <user-access-controller-superuser>` or at least {ref}`read access <user-access-model-read>` to the controller model. The controller charm can also advertise scrape targets through its `metrics-endpoint` integration.
+Controller metrics are available at `/introspection/metrics` on the controller's HTTPS API. A request returns Prometheus metrics from the responding process. Manual collection requires a signed-in user with {ref}`controller superuser access <controller-superuser-access>` or at least {ref}`read access <model-read-access>` to the controller model. The controller charm can also advertise scrape targets through its `metrics-endpoint` integration.
 
 (upgrading-a-controller)=
 ## Upgrading a controller
@@ -213,7 +213,7 @@ An in-place upgrade targets the controller model. By default, Juju looks for the
 
 Juju writes the controller model's target before the controller-wide target, so an error writing the latter can leave the model target changed. In-place upgrades roll out asynchronously; an accepted request does not establish completion. The upgrade operation does not cancel a rollout or upgrade workload models.
 
-**Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>` or a user with at least {ref}`model write access <user-access-model-write>` to the controller model can request an in-place upgrade through the API.
+**Who can do this:** A {ref}`controller superuser <controller-superuser-access>` or a user with at least {ref}`model write access <model-write-access>` to the controller model can request an in-place upgrade through the API.
 
 (backing-up-a-controller)=
 ## Backing up a controller

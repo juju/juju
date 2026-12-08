@@ -154,7 +154,7 @@ On an existing controller, sign in and use `controller-config` to read the curre
 juju controller-config -c aws
 ```
 
-To change an updatable configuration key, you must have {ref}`controller superuser access <user-access-controller-superuser>`. This example enables auditing and saves a backup limit of five. The limit applies when the audit writer is created; an existing writer can keep its current limit.
+To change an updatable configuration key, you must have {ref}`controller superuser access <controller-superuser-access>`. This example enables auditing and saves a backup limit of five. The limit applies when the audit writer is created; an existing writer can keep its current limit.
 
 ```text
 juju controller-config -c aws auditing-enabled=true audit-log-max-backups=5
@@ -236,7 +236,7 @@ See more: {ref}`command-juju-unregister`
 See also: {ref}`scaling-a-controller`, {ref}`controller-database-networking`
 ```
 
-Use a {ref}`controller superuser <user-access-controller-superuser>` account and target the `controller` model on the controller you intend to change. Check the existing units first:
+Use a {ref}`controller superuser <controller-superuser-access>` account and target the `controller` model on the controller you intend to change. Check the existing units first:
 
 ```text
 juju status -m production:admin/controller --format yaml
@@ -381,7 +381,7 @@ See more:
 
 To scrape a controller directly, make sure Prometheus can reach its HTTPS API endpoint. This example uses a controller named `production` at `controller.example.net:17070`.
 
-1. As a {ref}`controller superuser <user-access-controller-superuser>`, create a dedicated Juju user, set its password, and grant it read access to the controller model:
+1. As a {ref}`controller superuser <controller-superuser-access>`, create a dedicated Juju user, set its password, and grant it read access to the controller model:
 
    ```text
    juju add-user -c production prometheus
@@ -428,7 +428,7 @@ Choose the procedure by version: upgrade a patch in place, or replace the contro
 See also: {ref}`upgrading-a-controller`
 ```
 
-Sign in as a {ref}`controller superuser <user-access-controller-superuser>`. First dry-run the upgrade on the target controller to check the latest patch on its current agent stream:
+Sign in as a {ref}`controller superuser <controller-superuser-access>`. First dry-run the upgrade on the target controller to check the latest patch on its current agent stream:
 
 ```text
 juju upgrade-controller -c production --dry-run
@@ -533,7 +533,7 @@ To remove only this client's connection details, see {ref}`unregister-a-controll
 See also: {ref}`destroying-a-controller`
 ```
 
-Sign in as a {ref}`controller superuser <user-access-controller-superuser>`. If model command blocks prevent destruction, review why those protections are in place before clearing them. The {ref}`command-juju-enable-destroy-controller` command clears blocks across models, including ones unrelated to destruction.
+Sign in as a {ref}`controller superuser <controller-superuser-access>`. If model command blocks prevent destruction, review why those protections are in place before clearing them. The {ref}`command-juju-enable-destroy-controller` command clears blocks across models, including ones unrelated to destruction.
 
 ```{warning}
 `--release-storage` applies to workload models only. Orderly teardown requests destruction of controller-model storage. Back up any data you need before continuing.
