@@ -346,7 +346,7 @@ type DeployCommand struct {
 }
 
 const deployDoc = `
-For a single principal charm, -n sets a positive initial unit count (default 1).
+For a single principal charm, ` + "`-n`" + ` sets a positive initial unit count (default 1).
 For a local subordinate charm, leave the count at one and omit placement and
 constraints: the client requests zero independent units.
 

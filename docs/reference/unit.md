@@ -280,7 +280,7 @@ The controller marks an alive unit dying, advances its storage attachments and, 
 
 An API client that specifies a positive maximum wait on a forced request allows ordinary removal first, then schedules forced cleanup. Zero schedules forced work without that interval; omitting the maximum on named removal also gives zero. Neither sets a deadline for disappearance.
 
-**Who can do this:** The controller schedules cleanup after it accepts a user’s {ref}`removal request <removing-named-machine-units>` or starts retiring the unit with its application.
+**Who can do this:** The controller schedules cleanup after it accepts a user's {ref}`removal request <removing-named-machine-units>` or starts retiring the unit with its application.
 
 (stopping-a-unit)=
 ## Stopping a unit

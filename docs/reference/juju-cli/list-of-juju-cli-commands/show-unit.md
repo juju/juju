@@ -54,7 +54,8 @@ charm, not necessarily the revision running on the unit.
 Relation filters affect only the relation part of the report. `--endpoint` selects
 a local endpoint. `--related-unit` narrows unit entries without filtering out
 application settings. `--app` skips populating unit entries even if
-`--related-unit` is set. An unpopulated local-unit in JSON is not proof that the unit is out of scope.
+`--related-unit` is set. An unpopulated `local-unit` in JSON is not proof
+that the unit is out of scope.
 
 Further reading:
 
