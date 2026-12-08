@@ -103,7 +103,7 @@ func (s *importSuite) TestImportRelationWithoutApplicationSettings(c *tc.C) {
 				Scope_:         "global",
 			},
 		},
-	})
+	}).SetStatus(description.StatusArgs{Value: "active"})
 	s.addApplicationWithRelation(c, desc, "app2", charmMetadataRelations{
 		Provides: map[string]description.CharmMetadataRelation{
 			"endpoint2": migrationtesting.Relation{
@@ -113,7 +113,7 @@ func (s *importSuite) TestImportRelationWithoutApplicationSettings(c *tc.C) {
 				Scope_:         "global",
 			},
 		},
-	})
+	}).SetStatus(description.StatusArgs{Value: "active"})
 
 	relKey := relationtesting.GenNewKey(c, "app1:endpoint1 app2:endpoint2")
 	rel := desc.AddRelation(description.RelationArgs{
@@ -127,6 +127,12 @@ func (s *importSuite) TestImportRelationWithoutApplicationSettings(c *tc.C) {
 			Role:            string(ep.Role),
 		})
 	}
+
+	// Exercise the representation received from the source controller.
+	data, err := description.Serialize(desc)
+	c.Assert(err, tc.ErrorIsNil)
+	desc, err = description.Deserialize(data)
+	c.Assert(err, tc.ErrorIsNil)
 
 	s.doImport(c, desc)
 
