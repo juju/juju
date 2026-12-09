@@ -80,9 +80,9 @@ func (er *EnvRegistry) App() *starform.AppObject {
 func (er *EnvRegistry) IntentCollectors() *IntentCollectors {
 	er.frozen.Store(true)
 
-	collectorByType = make(map[reflect.Type]any, len(er.intentCollectorFuncs))
+	collectorByType := make(map[reflect.Type]any, len(er.intentCollectorFuncs))
 	for typ, intentCollectorFunc := range er.intentCollectorFuncs {
-		ret.collectorByType[typ] = intentCollectorFunc()
+		collectorByType[typ] = intentCollectorFunc()
 	}
-	return &IntentCollectors{ collectorByType: collectorByType }
+	return &IntentCollectors{collectorByType: collectorByType}
 }
