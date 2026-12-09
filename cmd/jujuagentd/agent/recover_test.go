@@ -342,7 +342,7 @@ func (s *recoveryMachineSuite) TestRecoverMachineOtherArchiveMarker(c *tc.C) {
 	calls := &recoverCalls{}
 	command := s.newRecoverCommand(c, fixture, nil, calls)
 	err := command.Run(cmdtesting.Context(c))
-	c.Check(err, tc.ErrorMatches, "recovery marker belongs to another archive")
+	c.Check(err, tc.ErrorMatches, `recovery state file "recovery/initialisation-started" records a different archive checksum`)
 	c.Check(calls.dqliteRuns, tc.Equals, 0)
 
 	initFixture := s.provisionRecovery(c, nil)
@@ -350,7 +350,7 @@ func (s *recoveryMachineSuite) TestRecoverMachineOtherArchiveMarker(c *tc.C) {
 	initCalls := &recoverCalls{}
 	initCmd := s.newRecoverCommand(c, initFixture, nil, initCalls)
 	err = initCmd.Run(cmdtesting.Context(c))
-	c.Check(err, tc.ErrorMatches, "recovery marker belongs to another archive")
+	c.Check(err, tc.ErrorMatches, `recovery state file "recovery/initialisation-complete" records a different archive checksum`)
 	c.Check(initCalls.dqliteRuns, tc.Equals, 0)
 }
 

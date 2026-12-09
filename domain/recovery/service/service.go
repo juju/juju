@@ -15,7 +15,12 @@ import (
 // State supplies recovery persistence for one database. Load methods
 // atomically replace tables selected by service policy.
 type State interface {
+	// LoadControllerDump atomically replaces the selected controller database
+	// tables from the decoded dump.
 	LoadControllerDump(context.Context, *domainrecovery.ControllerDump) error
+
+	// LoadModelDump atomically replaces the selected model database tables from
+	// the decoded dump.
 	LoadModelDump(context.Context, *domainrecovery.ModelDump) error
 
 	// GetObjectMetadataPaths describes the files required by this database.
@@ -42,7 +47,8 @@ func NewService(controller State, withModelState func(context.Context, string, f
 	return &Service{controller: controller, withModelState: withModelState}, nil
 }
 
-// GetObjectInventory retrieves the required files from the replayed databases.
+// GetObjectInventory retrieves blob metadata for each replayed database,
+// including one representative path per metadata row where available.
 func (s *Service) GetObjectInventory(ctx context.Context, models []coremodel.UUID) ([]domainrecovery.ObjectInventory, error) {
 	var inventory []domainrecovery.ObjectInventory
 	err := s.forEachDatabaseState(ctx, models, func(namespace string, st State) error {

@@ -5,6 +5,7 @@ package agentrecovery
 
 import (
 	"context"
+	"time"
 
 	"github.com/juju/juju/agent"
 	"github.com/juju/juju/caas"
@@ -135,14 +136,20 @@ func (i *Initialiser) replay(ctx context.Context, session *database.DqliteSessio
 	if err != nil {
 		return errors.Capture(err)
 	}
+	replayStart := time.Now()
 	if err := recovery.Load(ctx, svc.Recovery, cfg.Contents, cfg.Logger); err != nil {
+		cfg.Logger.Warningf(ctx, "database dump replay failed after %s", time.Since(replayStart))
 		return errors.Capture(err)
 	}
+	cfg.Logger.Infof(ctx, "replayed database dumps in %s", time.Since(replayStart))
+
+	restoreStart := time.Now()
 	installed, err := cfg.Contents.RestoreObjectStore(ctx, svc.Recovery, cfg.AgentConfig.DataDir(), cfg.Recovery.ControllerID)
 	if err != nil {
+		cfg.Logger.Warningf(ctx, "object store restoration failed after %s", time.Since(restoreStart))
 		return errors.Capture(err)
 	}
-	cfg.Logger.Infof(ctx, "installed %d object store blobs", installed)
+	cfg.Logger.Infof(ctx, "installed %d object store blobs in %s", installed, time.Since(restoreStart))
 	if err := i.reconcileAdmin(ctx, svc.Access); err != nil {
 		return errors.Capture(err)
 	}

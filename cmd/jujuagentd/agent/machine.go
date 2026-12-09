@@ -682,7 +682,7 @@ func validateRecoveryEngineStart(dataDir string) error {
 	// The provider waits for this acknowledgement even when the import
 	// finished before the agent reached its fence.
 	if err := agent.AcknowledgeRecoveryWait(dataDir); err != nil {
-		return internalerrors.Errorf("acknowledging recovery import wait: %w", err)
+		return internalerrors.Errorf("acknowledging waiting for recovery import: %w", err)
 	}
 	if complete {
 		return errRecoveryFinalisationPending

@@ -166,7 +166,7 @@ func syncObjectStoreDirectories(root *os.Root, expected map[string]domainrecover
 
 // installBlob publishes a regular file after its contents match the archived
 // metadata. Temporary files share the destination filesystem.
-func installBlob(root *os.Root, key string, obj domainrecovery.ObjectMetadataPath, r io.Reader) error {
+func installBlob(root *os.Root, key string, obj domainrecovery.ObjectMetadataPath, r io.Reader) (retErr error) {
 	target := filepath.Join(objectStoreDirName, filepath.FromSlash(key))
 	if err := root.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return errors.Capture(err)
@@ -176,23 +176,31 @@ func installBlob(root *os.Root, key string, obj domainrecovery.ObjectMetadataPat
 	if err != nil {
 		return errors.Capture(err)
 	}
-	defer func() { _ = root.Remove(tmp) }()
+	defer func() {
+		if out != nil {
+			if closeErr := out.Close(); closeErr != nil {
+				retErr = errors.Join(retErr, closeErr)
+			}
+		}
+		_ = root.Remove(tmp)
+	}()
 	sum256, sum384 := sha256.New(), sha512.New384()
-	_, err = io.Copy(io.MultiWriter(out, sum256, sum384), r)
-	if err == nil && !strings.EqualFold(hex.EncodeToString(sum384.Sum(nil)), obj.SHA384) {
-		err = errors.New("SHA-384 mismatch")
-	}
-	if err == nil && !strings.EqualFold(hex.EncodeToString(sum256.Sum(nil)), obj.SHA256) {
-		err = errors.New("SHA-256 mismatch")
-	}
-	if err == nil {
-		err = out.Sync()
-	}
-	if closeErr := out.Close(); closeErr != nil {
-		err = errors.Join(err, closeErr)
-	}
-	if err != nil {
+	if _, err := io.Copy(io.MultiWriter(out, sum256, sum384), r); err != nil {
 		return errors.Capture(err)
+	}
+	if !strings.EqualFold(hex.EncodeToString(sum384.Sum(nil)), obj.SHA384) {
+		return errors.New("SHA-384 mismatch")
+	}
+	if !strings.EqualFold(hex.EncodeToString(sum256.Sum(nil)), obj.SHA256) {
+		return errors.New("SHA-256 mismatch")
+	}
+	if err := out.Sync(); err != nil {
+		return errors.Capture(err)
+	}
+	closeErr := out.Close()
+	out = nil
+	if closeErr != nil {
+		return errors.Capture(closeErr)
 	}
 	return errors.Capture(root.Rename(tmp, target))
 }

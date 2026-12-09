@@ -176,7 +176,7 @@ func HasMarker(dataDir, name, checksum string) (bool, error) {
 	// must not be reported as another one when a marker or a parameter
 	// spells the checksum differently.
 	if canonicalChecksum(string(data)) != canonicalChecksum(checksum) {
-		return false, errors.New("recovery marker belongs to another archive")
+		return false, errors.Errorf("recovery state file %q records a different archive checksum", name)
 	}
 	return true, nil
 }

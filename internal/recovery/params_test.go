@@ -201,7 +201,7 @@ func (s *paramsSuite) TestHasMarker(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(found, tc.IsTrue)
 	_, err = recovery.HasMarker(dataDir, recovery.StartedFile, "another-checksum")
-	c.Check(err, tc.ErrorMatches, "recovery marker belongs to another archive")
+	c.Check(err, tc.ErrorMatches, `recovery state file "recovery/initialisation-started" records a different archive checksum`)
 }
 
 func (s *paramsSuite) TestBeginInitialisationIsExclusive(c *tc.C) {
@@ -248,7 +248,7 @@ func (s *paramsSuite) TestMarkerChecksumSpelling(c *tc.C) {
 
 	// A different digest is another archive under any spelling.
 	_, err = recovery.HasMarker(dataDir, recovery.StartedFile, "sha256-"+strings.Repeat("0", 64))
-	c.Check(err, tc.ErrorMatches, "recovery marker belongs to another archive")
+	c.Check(err, tc.ErrorMatches, `recovery state file "recovery/initialisation-started" records a different archive checksum`)
 }
 
 func (s *paramsSuite) TestWriteMarker(c *tc.C) {
@@ -278,7 +278,7 @@ func (s *paramsSuite) TestWriteMarker(c *tc.C) {
 	c.Check(string(contents), tc.Equals, bare+"\n")
 
 	_, err = recovery.HasMarker(dataDir, recovery.InitialisedFile, "sha256-"+strings.Repeat("0", 64))
-	c.Check(err, tc.ErrorMatches, "recovery marker belongs to another archive")
+	c.Check(err, tc.ErrorMatches, `recovery state file "recovery/initialisation-complete" records a different archive checksum`)
 }
 
 func (s *paramsSuite) validParams(c *tc.C) recovery.Params {

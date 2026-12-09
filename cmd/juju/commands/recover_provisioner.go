@@ -5,6 +5,7 @@ package commands
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"os"
 	"os/signal"
@@ -132,7 +133,7 @@ func provisionMachineRecovery(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	return recoveryFinalisationUnavailable("replacement instance " + string(started) + " is available for inspection")
+	return recoveryFinalisationUnavailable(fmt.Sprintf("replacement instance %s is available for inspection", started))
 }
 
 // provisionK8sRecovery prepares and starts a replacement controller pod in
@@ -178,7 +179,7 @@ func provisionK8sRecovery(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	return recoveryFinalisationUnavailable("imported recovery archive in namespace " + namespace)
+	return recoveryFinalisationUnavailable(fmt.Sprintf("imported recovery archive in namespace %s", namespace))
 }
 
 // recoveryFinalisationUnavailable reports how far the replacement got before

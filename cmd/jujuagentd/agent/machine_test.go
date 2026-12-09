@@ -61,7 +61,7 @@ func (s *MachineSuite) TestValidateRecoveryEngineStart(c *tc.C) {
 	c.Assert(os.WriteFile(paramsFile, nil, 0600), tc.ErrorIsNil)
 	c.Assert(os.Mkdir(waiting, 0700), tc.ErrorIsNil)
 	err = validateRecoveryEngineStart(dataDir)
-	c.Check(err, tc.ErrorMatches, "acknowledging recovery import wait: .*")
+	c.Check(err, tc.ErrorMatches, "acknowledging waiting for recovery import: .*")
 	c.Assert(os.Remove(waiting), tc.ErrorIsNil)
 	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorIs, errRecoveryImportPending)
 }
@@ -105,7 +105,7 @@ func (s *MachineSuite) TestRecoveryEngineAcknowledgesCompletedImport(c *tc.C) {
 	_, err = os.Stat(filepath.Join(dataDir, agent.RecoveryAgentWaitingFile))
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(internalrecovery.WriteMarker(dataDir, internalrecovery.InitialisedFile, "different"), tc.ErrorIsNil)
-	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorMatches, "recovery marker belongs to another archive")
+	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorMatches, `recovery state file ".*" records a different archive checksum`)
 }
 
 // TestEngineCreatorWaitsForRecoveryImport exercises the engine creator the
