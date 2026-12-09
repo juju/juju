@@ -167,7 +167,7 @@ By passing options you can also specify a format, an output file, etc.
 See more: {ref}`command-juju-show-model`
 ```
 
-To check direct grants, use the separate {ref}`model roster <list-users-of-a-model>`. To switch to a different credential, follow {ref}`Change the credential a model uses <change-the-credential-a-model-uses>`.
+To check direct grants, {ref}`list the users of the model <list-users-of-a-model>`. To switch to a different credential, follow {ref}`Change the credential a model uses <change-the-credential-a-model-uses>`.
 
 (configure-a-model)=
 ## Configure a model
