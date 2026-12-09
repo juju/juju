@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/juju/tc"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/juju/juju/cmd/cmd"
 	"github.com/juju/juju/cmd/cmd/cmdtesting"
 	"github.com/juju/juju/cmd/modelcmd"
+	"github.com/juju/juju/controller"
 	"github.com/juju/juju/core/arch"
 	corebackups "github.com/juju/juju/core/backups"
 	"github.com/juju/juju/core/base"
@@ -37,6 +39,7 @@ import (
 	"github.com/juju/juju/domain/recovery"
 	"github.com/juju/juju/environs"
 	"github.com/juju/juju/environs/bootstrap"
+	environscmd "github.com/juju/juju/environs/cmd"
 	"github.com/juju/juju/environs/config"
 	"github.com/juju/juju/internal/cloudconfig/podcfg"
 	"github.com/juju/juju/internal/errors"
@@ -977,6 +980,75 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesReportsNamespaceOnCancell
 	c.Check(store.Controllers, tc.HasLen, 0)
 }
 
+func (s *recoverySuite) TestProvisionRecoveryKubernetesLateFailureKeepsRegistration(c *tc.C) {
+	archive := recoveryArchiveForControllerModel(c, "myk8s", "kubernetes", "caas")
+	sum := sha256.Sum256(archive)
+	archivePath := filepath.Join(c.MkDir(), "backup.tar.gz")
+	c.Assert(os.WriteFile(archivePath, archive, 0o600), tc.ErrorIsNil)
+	info := validKubernetesArchiveInfo(nil)
+	info.Checksum = corebackups.ChecksumSHA256(hex.EncodeToString(sum[:]))
+	for _, test := range []struct {
+		service   *caas.Service
+		svcErr    error
+		waitErr   error
+		wantMatch string
+	}{
+		{svcErr: errors.New("service lookup failed"), wantMatch: `replacement namespace "controller-source-ctrl" \(controller "source-ctrl" registered locally\): service lookup failed`},
+		{service: &caas.Service{Id: "replacement", Addresses: network.NewMachineAddresses([]string{"10.0.0.42"}).AsProviderAddresses()}, waitErr: errors.New("api not ready"), wantMatch: `replacement namespace "controller-source-ctrl" \(controller "source-ctrl" registered locally\): api not ready`},
+	} {
+		store := setupKubernetesRecoveryCloud(c)
+		hostRegion := "microk8s/localhost"
+		broker := &fakeK8sRecoveryBroker{c: c, service: test.service, serviceSet: true, serviceErr: test.svcErr}
+		replaceKubernetesProviderForTest(c, &fakeK8sRecoveryProvider{
+			hostCloudRegion: &hostRegion,
+			open: func(_ context.Context, args environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
+				broker.cfg = args.Config
+				return broker, nil
+			},
+		})
+		command := &recoveryCommand{}
+		command.SetClientStore(store)
+		s.PatchValue(&waitForAgentInitialisation, func(environs.BootstrapContext, *modelcmd.ModelCommandBase, bool, string, func(context.Context, *modelcmd.ModelCommandBase) error) error {
+			return test.waitErr
+		})
+		c.Check(provisionRecovery(command, cmdtesting.Context(c), store, archivePath, info), tc.ErrorMatches, test.wantMatch)
+		_, err := store.ControllerByName(info.ControllerName)
+		c.Check(err, tc.ErrorIsNil)
+	}
+}
+
+func (s *recoverySuite) TestRecoveryAllocationConnectAndFinish(c *tc.C) {
+	store := jujuclient.NewMemStore()
+	c.Assert(store.AddController("source-ctrl", jujuclient.ControllerDetails{ControllerUUID: "c0ffee00-1111-2222-3333-444455556666"}), tc.ErrorIsNil)
+
+	expiredCtx, cancel := context.WithDeadline(c.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	cmdCtx := cmdtesting.Context(c)
+	alloc := &recoveryAllocation{
+		interruptCtx: c.Context(), ctx: environscmd.BootstrapContext(expiredCtx, cmdCtx),
+		controllerConfig: controller.Config{controller.APIPort: 17070}, stop: func() {},
+	}
+	command := &recoveryCommand{}
+	command.SetClientStore(store)
+	s.PatchValue(&waitForAgentInitialisation, func(ctx environs.BootstrapContext, _ *modelcmd.ModelCommandBase, _ bool, _ string, _ func(context.Context, *modelcmd.ModelCommandBase) error) error {
+		c.Check(ctx.Err(), tc.ErrorIsNil)
+		return nil
+	})
+	c.Assert(alloc.connect(cmdCtx, command, store, validKubernetesArchiveInfo(nil), network.NewMachineAddresses([]string{"10.0.0.42"}).AsProviderAddresses(), false), tc.ErrorIsNil)
+	current, err := store.CurrentController()
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(current, tc.Equals, "source-ctrl")
+
+	removeErr, origErr := errors.New("store locked"), errors.New("allocation failed")
+	var resultErr error = origErr
+	(&recoveryAllocation{stop: func() {}}).finish(&failingRemoveStore{MemStore: store, removeErr: removeErr}, "source-ctrl", &resultErr)
+	c.Check(resultErr, tc.ErrorIs, origErr)
+	c.Check(resultErr, tc.ErrorIs, removeErr)
+	var keepErr error = errors.New("connect failed")
+	(&recoveryAllocation{keepRegistration: true, stop: func() {}}).finish(&failingRemoveStore{MemStore: store, removeErr: removeErr}, "source-ctrl", &keepErr)
+	c.Check(keepErr, tc.Not(tc.ErrorIs), removeErr)
+}
+
 func setupKubernetesRecoveryCloud(c *tc.C) *jujuclient.MemStore {
 	const endpoint = "https://127.0.0.1:16443"
 	c.Assert(jujucloud.WritePersonalCloudMetadata(map[string]jujucloud.Cloud{
@@ -1077,6 +1149,9 @@ type fakeK8sRecoveryBroker struct {
 	bootstrapArgs          environs.BootstrapParams
 	podConfig              *podcfg.ControllerPodConfig
 	afterFinalize          func()
+	service                *caas.Service
+	serviceSet             bool
+	serviceErr             error
 }
 
 func (b *fakeK8sRecoveryBroker) Config() *config.Config {
@@ -1124,6 +1199,12 @@ func (b *fakeK8sRecoveryBroker) Bootstrap(
 func (b *fakeK8sRecoveryBroker) GetService(_ context.Context, appName string, includeClusterIP bool) (*caas.Service, error) {
 	b.c.Check(appName, tc.Equals, bootstrap.ControllerApplicationName)
 	b.c.Check(includeClusterIP, tc.IsTrue)
+	if b.serviceErr != nil {
+		return nil, b.serviceErr
+	}
+	if b.serviceSet {
+		return b.service, nil
+	}
 	return &caas.Service{Id: "replacement", Addresses: network.NewMachineAddresses([]string{"10.0.0.42"}).AsProviderAddresses()}, nil
 }
 
@@ -1135,6 +1216,15 @@ func (b *fakeK8sRecoveryBroker) WaitForRecoveryAgent(_ context.Context, cfg *pod
 	b.c.Check(cfg, tc.Equals, b.podConfig)
 	b.steps = append(b.steps, "wait")
 	return nil
+}
+
+type failingRemoveStore struct {
+	*jujuclient.MemStore
+	removeErr error
+}
+
+func (s *failingRemoveStore) RemoveController(string) error {
+	return s.removeErr
 }
 
 // hookedOpenFS delegates every filesystem operation, except Open, to

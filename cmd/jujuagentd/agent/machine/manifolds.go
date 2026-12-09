@@ -411,6 +411,7 @@ func commonManifolds(config ManifoldsConfig) dependency.Manifolds {
 			APIPort:             config.APIPort,
 			AgentPassword:       config.AgentPassword,
 			ControllerID:        config.ControllerID,
+			Logger:              internallogger.GetLogger("juju.worker.recovery"),
 		})))),
 
 		// The upgrade database gate is used to coordinate workers that should

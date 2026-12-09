@@ -12,10 +12,12 @@ import (
 	"github.com/juju/names/v6"
 	"github.com/juju/tc"
 	"github.com/juju/worker/v5/dependency"
+	dependencytesting "github.com/juju/worker/v5/dependency/testing"
 	"github.com/juju/worker/v5/workertest"
 
 	"github.com/juju/juju/agent"
 	"github.com/juju/juju/agent/agenttest"
+	"github.com/juju/juju/agent/engine"
 	"github.com/juju/juju/api"
 	"github.com/juju/juju/cmd/jujuagentd/agent/machine"
 	"github.com/juju/juju/controller"
@@ -956,6 +958,42 @@ func (s *ManifoldsSuite) TestManifoldsDependenciesK8s(c *tc.C) {
 		}),
 		expectedMachineManifoldsWithDependenciesK8s,
 	)
+}
+
+func (s *ManifoldsSuite) TestRecoveryAndBootstrapMutualExclusion(c *tc.C) {
+	proxyFlag, upgradeFlag := engine.NewStaticFlagWorker(true), engine.NewStaticFlagWorker(true)
+	c.Cleanup(func() { proxyFlag.Kill(); upgradeFlag.Kill(); _ = proxyFlag.Wait(); _ = upgradeFlag.Wait() })
+	for _, build := range []func(machine.ManifoldsConfig) dependency.Manifolds{machine.IAASManifolds, machine.K8sManifolds} {
+		for _, isRecovery := range []bool{false, true} {
+			manifolds := build(machine.ManifoldsConfig{
+				Agent: &mockAgent{}, PreUpgradeSteps: preUpgradeSteps, IsRecovery: isRecovery,
+			})
+			startFlag := func(name string) engine.Flag {
+				w, err := manifolds[name].Start(c.Context(), nil)
+				c.Assert(err, tc.ErrorIsNil)
+				c.Cleanup(func() { w.Kill(); _ = w.Wait() })
+				var flag engine.Flag
+				c.Assert(manifolds[name].Output(w, &flag), tc.ErrorIsNil)
+				return flag
+			}
+			recFlag, notRecFlag := startFlag("is-recovery-flag"), startFlag("is-not-recovery-flag")
+			c.Check(recFlag.Check(), tc.Equals, isRecovery)
+			c.Check(notRecFlag.Check(), tc.Equals, !isRecovery)
+			getter := dependencytesting.StubGetter(map[string]any{
+				"is-recovery-flag": recFlag, "is-not-recovery-flag": notRecFlag,
+				"controller-proxy-ready-flag": proxyFlag, "upgrade-database-flag": upgradeFlag,
+			})
+			_, recErr := manifolds["recovery"].Start(c.Context(), getter)
+			_, bootErr := manifolds["bootstrap"].Start(c.Context(), getter)
+			if isRecovery {
+				c.Check(recErr, tc.ErrorMatches, "empty DataDir.*")
+				c.Check(bootErr, tc.ErrorIs, dependency.ErrMissing)
+			} else {
+				c.Check(recErr, tc.ErrorIs, dependency.ErrMissing)
+				c.Check(bootErr, tc.ErrorMatches, "empty DataDir.*")
+			}
+		}
+	}
 }
 
 var expectedMachineManifoldsWithDependenciesIAAS = map[string][]string{

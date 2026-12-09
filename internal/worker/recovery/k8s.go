@@ -6,46 +6,46 @@ package recovery
 import (
 	"context"
 	"os"
+	"path/filepath"
+	"strings"
 
 	coreapplication "github.com/juju/juju/core/application"
 	coremodel "github.com/juju/juju/core/model"
-	"github.com/juju/juju/core/providertracker"
-	"github.com/juju/juju/core/unit"
+	"github.com/juju/juju/core/network"
+	"github.com/juju/juju/internal/cloudconfig"
 	"github.com/juju/juju/internal/errors"
 	k8sconstants "github.com/juju/juju/internal/provider/kubernetes/constants"
-	"github.com/juju/juju/internal/services"
 	"github.com/juju/juju/internal/worker/bootstrap"
 )
 
-// finaliseK8sController rebinds the replacement controller application and
-// unit passwords, persists its introduction nonce, records the replacement
-// Service and publishes its API host ports.
-func finaliseK8sController(
-	ctx context.Context,
-	controller services.ControllerDomainServices,
-	modelServices services.ModelDomainServices,
-	factory providertracker.ProviderFactory,
-	controllerModelUUID string,
-	cfg ManifoldConfig,
-) error {
-	appPassword := os.Getenv(k8sconstants.EnvJujuK8sApplicationPassword)
-	unitPassword := os.Getenv(k8sconstants.EnvJujuK8sUnitPassword)
-	if appPassword == "" || unitPassword == "" {
-		return errors.New("missing replacement controller application or unit password")
-	}
-	if err := finaliseK8sPasswords(ctx, modelServices.AgentPassword(), modelServices.Application(),
-		k8sPasswordConfig{
-			ControllerID:        cfg.ControllerID,
-			AgentPassword:       cfg.AgentPassword,
-			ApplicationPassword: appPassword,
-			UnitPassword:        unitPassword,
-			NoncePath:           k8sconstants.ControllerNonceFilePath,
-		}); err != nil {
+type k8sControllerServices interface {
+	UpdateK8sService(context.Context, string, string, network.ProviderAddresses) error
+}
+
+type k8sFinalisationDeps struct {
+	controllerConfig bootstrap.ControllerConfigService
+	controllerNode   bootstrap.ControllerNodeService
+	network          bootstrap.NetworkService
+	passwords        bootstrap.AgentPasswordService
+	applications     k8sControllerServices
+	serviceManager   bootstrap.ServiceManagerGetterFunc
+	controllerID     string
+	dataDir          string
+	apiPort          int
+}
+
+// finaliseK8sController confirms the replacement pod's trimmed introduction
+// nonce matches state, refreshes the controller Service record and publishes
+// its API host ports. Application, unit and node passwords are already
+// reconciled during import (agent/agentrecovery).
+func finaliseK8sController(ctx context.Context, deps k8sFinalisationDeps) error {
+	if err := verifyK8sControllerNonce(ctx, deps.passwords, deps.controllerID,
+		filepath.Join(deps.dataDir, cloudconfig.NonceFile),
+	); err != nil {
 		return errors.Capture(err)
 	}
 
-	manager, err := providertracker.ProviderRunner[bootstrap.ServiceManager](
-		factory, controllerModelUUID)(ctx)
+	manager, err := deps.serviceManager(ctx)
 	if err != nil {
 		return errors.Capture(err)
 	}
@@ -53,64 +53,46 @@ func finaliseK8sController(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	if service == nil || service.Id == "" || len(service.Addresses) == 0 {
+	if service == nil || service.Id == "" {
+		return errors.New("replacement controller service has not been provisioned")
+	}
+	if len(service.Addresses) == 0 {
 		return errors.New("replacement controller service has no API addresses")
 	}
-	if err := modelServices.Application().UpdateK8sService(ctx,
-		k8sconstants.JujuControllerStackName, service.Id, service.Addresses); err != nil {
+	if err := deps.applications.UpdateK8sService(ctx,
+		coreapplication.ControllerApplicationName, service.Id, service.Addresses); err != nil {
 		return errors.Capture(err)
 	}
-	config, err := controller.ControllerConfig().ControllerConfig(ctx)
+	config, err := deps.controllerConfig.ControllerConfig(ctx)
 	if err != nil {
 		return errors.Capture(err)
 	}
-	return bootstrap.InitialiseAPIHostPorts(ctx, controller.ControllerNode(),
-		modelServices.Network(),
+	return errors.Capture(bootstrap.InitialiseAPIHostPorts(ctx, deps.controllerNode,
+		deps.network,
 		func(context.Context) (bootstrap.ServiceManager, error) { return manager, nil },
-		cfg.ControllerID, coremodel.CAAS, config, service.Addresses, cfg.APIPort)
+		deps.controllerID, coremodel.CAAS, config, service.Addresses, deps.apiPort))
 }
 
-type k8sPasswordConfig struct {
-	ControllerID, AgentPassword, ApplicationPassword, UnitPassword, NoncePath string
-}
-
-type k8sControllerApplication interface {
-	GetApplicationUUIDByName(context.Context, string) (coreapplication.UUID, error)
-}
-
-func finaliseK8sPasswords(
+// verifyK8sControllerNonce reads and trims the pod's introduction nonce from
+// noncePath and confirms it matches the nonce persisted for controllerID.
+func verifyK8sControllerNonce(
 	ctx context.Context,
 	passwords bootstrap.AgentPasswordService,
-	applications k8sControllerApplication,
-	cfg k8sPasswordConfig,
+	controllerID, noncePath string,
 ) error {
-	nonce, err := os.ReadFile(cfg.NoncePath)
+	rawNonce, err := os.ReadFile(noncePath)
 	if err != nil {
 		return errors.Errorf("reading replacement introduction nonce: %w", err)
 	}
-	if len(nonce) == 0 {
+	nonce := strings.TrimSpace(string(rawNonce))
+	if nonce == "" {
 		return errors.New("empty replacement introduction nonce")
 	}
-	applicationUUID, err := applications.GetApplicationUUIDByName(ctx, k8sconstants.JujuControllerStackName)
+	persisted, err := passwords.EnsureControllerNodeNonce(ctx, controllerID, nonce)
 	if err != nil {
 		return errors.Capture(err)
 	}
-	if err := passwords.SetApplicationPassword(ctx, applicationUUID, cfg.ApplicationPassword); err != nil {
-		return errors.Capture(err)
-	}
-	if err := passwords.SetUnitPassword(
-		ctx, unit.Name(k8sconstants.JujuControllerStackName+"/"+cfg.ControllerID), cfg.UnitPassword,
-	); err != nil {
-		return errors.Capture(err)
-	}
-	if err := passwords.SetControllerNodePassword(ctx, cfg.ControllerID, cfg.AgentPassword); err != nil {
-		return errors.Capture(err)
-	}
-	persisted, err := passwords.EnsureControllerNodeNonce(ctx, cfg.ControllerID, string(nonce))
-	if err != nil {
-		return errors.Capture(err)
-	}
-	if persisted != string(nonce) {
+	if persisted != nonce {
 		return errors.New("replacement introduction nonce disagrees with persisted nonce")
 	}
 	return nil

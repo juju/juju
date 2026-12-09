@@ -44,6 +44,10 @@ const (
 	// and credentials.
 	recoveryAllocationTimeout = 20 * time.Minute
 
+	// recoveryConnectTimeout bounds saving endpoints and waiting for the
+	// recovered controller's API after the replacement has started.
+	recoveryConnectTimeout = 5 * time.Minute
+
 	// recoveryDialRetryDelay is the delay between attempts to connect to
 	// the replacement instance during bootstrap configuration.
 	recoveryDialRetryDelay = 5 * time.Second
@@ -132,15 +136,22 @@ func provisionMachineRecovery(
 	if err != nil {
 		return errors.Capture(err)
 	}
+	allocation.keepRegistration = true
+	wrap := func(err error) error {
+		return errors.Errorf("replacement instance %q (controller %q registered locally): %w", started, info.ControllerName, err)
+	}
 	finder, err := environs.NewBootstrapAddressFinder(allocation.environ, started)
 	if err != nil {
-		return errors.Capture(err)
+		return wrap(err)
 	}
 	addresses, err := finder.BootstrapControllerAddresses(allocation.ctx)
 	if err != nil {
-		return errors.Capture(err)
+		return wrap(err)
 	}
-	return allocation.connect(command, store, info, addresses, false)
+	if err := allocation.connect(ctx, command, store, info, addresses, false); err != nil {
+		return wrap(err)
+	}
+	return nil
 }
 
 // provisionK8sRecovery prepares and starts a replacement controller pod in
@@ -178,34 +189,47 @@ func provisionK8sRecovery(
 	params.ArchiveSHA256 = info.Checksum
 	params.SystemIdentity = info.SystemIdentity
 
-	_, err = bootstrap.RecoverK8s(allocation.ctx, allocation.environ, params)
+	namespace, err := bootstrap.RecoverK8s(allocation.ctx, allocation.environ, params)
 	if err != nil {
 		return errors.Capture(err)
+	}
+	allocation.keepRegistration = true
+	wrap := func(err error) error {
+		return errors.Errorf("replacement namespace %q (controller %q registered locally): %w", namespace, info.ControllerName, err)
 	}
 	manager, ok := allocation.environ.(caas.ServiceManager)
 	if !ok {
-		return errors.Errorf("recovery provider %T cannot resolve the controller service", allocation.environ)
+		return wrap(errors.Errorf("recovery provider %T cannot resolve the controller service", allocation.environ))
 	}
 	svc, err := manager.GetService(allocation.ctx, k8sconstants.JujuControllerStackName, true)
 	if err != nil {
-		return errors.Capture(err)
+		return wrap(err)
 	}
 	if svc == nil || len(svc.Addresses) == 0 {
-		return errors.New("replacement controller service has no API addresses")
+		return wrap(errors.New("replacement controller service has no API addresses"))
 	}
-	return allocation.connect(command, store, info, svc.Addresses, true)
+	if err := allocation.connect(ctx, command, store, info, svc.Addresses, true); err != nil {
+		return wrap(err)
+	}
+	return nil
 }
 
 // recoveryAllocation is the replacement environment opened for allocation,
 // together with the archived inputs both recovery workflows populate their
 // parameters from.
 type recoveryAllocation struct {
+	// interruptCtx unwinds on Ctrl-C without carrying the allocation deadline.
+	interruptCtx context.Context
 	// ctx bounds allocation and unwinds on Ctrl-C.
 	ctx              environs.BootstrapContext
 	environ          environs.BootstrapEnviron
 	target           *recoveryTarget
 	controllerConfig controller.Config
 	adminSecret      string
+	// keepRegistration retains the local controller entry once the replacement
+	// has started so the newly minted admin password is not lost on a late
+	// connection timeout.
+	keepRegistration bool
 
 	// stop releases the allocation context and its interrupt handler.
 	stop func()
@@ -214,13 +238,24 @@ type recoveryAllocation struct {
 // connect saves the replacement endpoints and selects the controller once
 // the client can reach its API.
 func (a *recoveryAllocation) connect(
+	cmdCtx *cmd.Context,
 	command *recoveryCommand,
 	store jujuclient.ClientStore,
 	info *recovery.ArchiveInfo,
 	addresses network.ProviderAddresses,
 	isK8s bool,
 ) error {
-	if err := saveControllerConnection(a.ctx, store, info.ControllerName,
+	parent := a.interruptCtx
+	if parent == nil {
+		parent = a.ctx
+	}
+	stdCtx, cancel := context.WithTimeout(parent, recoveryConnectTimeout)
+	defer cancel()
+	connectCtx := a.ctx
+	if cmdCtx != nil {
+		connectCtx = environscmd.BootstrapContext(stdCtx, cmdCtx)
+	}
+	if err := saveControllerConnection(connectCtx, store, info.ControllerName,
 		a.environ, a.controllerConfig, info.AgentVersion.String(), addresses,
 	); err != nil {
 		return errors.Capture(err)
@@ -229,16 +264,17 @@ func (a *recoveryAllocation) connect(
 	if err := command.SetModelIdentifier(modelName, false); err != nil {
 		return errors.Capture(err)
 	}
-	if err := waitForAgentInitialisation(a.ctx, &command.ModelCommandBase, isK8s, info.ControllerName, common.TryAPI); err != nil {
+	if err := waitForAgentInitialisation(connectCtx, &command.ModelCommandBase, isK8s, info.ControllerName, common.TryAPI); err != nil {
 		return errors.Capture(err)
 	}
 	return errors.Capture(store.SetCurrentController(info.ControllerName))
 }
 
-// finish releases the allocation context and drops a failed registration.
+// finish releases the allocation context and drops a failed registration
+// unless the replacement controller has already started.
 func (a *recoveryAllocation) finish(store jujuclient.ClientStore, name string, resultErr *error) {
 	a.stop()
-	if *resultErr != nil {
+	if *resultErr != nil && !a.keepRegistration {
 		if err := store.RemoveController(name); err != nil {
 			*resultErr = errors.Join(*resultErr, errors.Errorf("removing recovery controller record: %w", err))
 		}
@@ -299,6 +335,7 @@ func openRecoveryAllocation(
 		return nil, errors.Capture(err)
 	}
 	return &recoveryAllocation{
+		interruptCtx:     interruptCtx,
 		ctx:              provisionCtx,
 		adminSecret:      adminSecret,
 		environ:          environ,

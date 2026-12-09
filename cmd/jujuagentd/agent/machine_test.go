@@ -12,8 +12,12 @@ import (
 	jujuerrors "github.com/juju/errors"
 	"github.com/juju/loggo/v3"
 	"github.com/juju/tc"
+	"github.com/juju/worker/v5"
+	"github.com/juju/worker/v5/dependency"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/juju/juju/agent"
+	"github.com/juju/juju/cmd/jujuagentd/agent/machine"
 	"github.com/juju/juju/core/semversion"
 	jujuversion "github.com/juju/juju/core/version"
 	internalerrors "github.com/juju/juju/internal/errors"
@@ -21,6 +25,7 @@ import (
 	internalrecovery "github.com/juju/juju/internal/recovery"
 	"github.com/juju/juju/internal/testhelpers"
 	internalworker "github.com/juju/juju/internal/worker"
+	"github.com/juju/juju/internal/worker/logsender"
 )
 
 type MachineSuite struct {
@@ -89,24 +94,45 @@ func (s *MachineSuite) TestRecoveryEngineAcknowledgesCompletedImport(c *tc.C) {
 	logs := loggo.NewContext(loggo.INFO)
 	c.Assert(logs.AddWriter("test", &writer), tc.ErrorIsNil)
 	c.Cleanup(testhelpers.PatchValue(&logger, internallogger.WrapLoggo(logs.GetLogger("agent"))))
-	a := &MachineAgent{AgentConfigWriter: &fakeMachineAgentConfigWriter{config: &fakeMachineConfig{dataDir: dataDir}}}
-	createEngine := a.makeEngineCreator("machine-0", semversion.Number{}, nil, nil, nil)
+	c.Assert(os.MkdirAll(agent.Dir(dataDir, (&fakeMachineConfig{dataDir: dataDir}).Tag()), 0o700), tc.ErrorIsNil)
+	var captured machine.ManifoldsConfig
+	var built bool
+	c.Cleanup(testhelpers.PatchValue(&iaasMachineManifolds, func(cfg machine.ManifoldsConfig) dependency.Manifolds {
+		captured = cfg
+		built = true
+		return dependency.Manifolds{}
+	}))
+	a := &MachineAgent{
+		AgentConfigWriter:  &fakeMachineAgentConfigWriter{config: &fakeMachineConfig{dataDir: dataDir}},
+		prometheusRegistry: prometheus.NewRegistry(),
+	}
+	bufferedLogger := logsender.NewBufferedLogWriter(1024)
+	createEngine := a.makeEngineCreator("machine-0", semversion.Number{}, bufferedLogger, nil, nil)
 	for range 2 {
 		_, err := createEngine(c.Context())
 		c.Assert(err, tc.ErrorIs, errRecoveryImportPending)
 	}
+	c.Check(built, tc.IsFalse)
 	c.Assert(internalrecovery.WriteMarker(dataDir, internalrecovery.InitialisedFile, checksum), tc.ErrorIsNil)
+	eng, err := createEngine(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(worker.Stop(eng), tc.ErrorIsNil)
+	c.Check(built, tc.IsTrue)
+	c.Check(captured.IsRecovery, tc.IsTrue)
+	c.Check(captured.DataDir, tc.Equals, dataDir)
 	entries := writer.Log()
 	c.Assert(entries, tc.HasLen, 1)
 	c.Check(entries[0].Message, tc.Equals, "recovery import pending; not starting the dependency engine yet")
-	isRecovery, err := validateRecoveryEngineStart(dataDir)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(isRecovery, tc.IsTrue)
 	_, err = os.Stat(filepath.Join(dataDir, agent.RecoveryAgentWaitingFile))
 	c.Assert(err, tc.ErrorIsNil)
+
 	c.Assert(internalrecovery.WriteMarker(dataDir, internalrecovery.InitialisedFile, "different"), tc.ErrorIsNil)
-	_, err = validateRecoveryEngineStart(dataDir)
+	_, err = createEngine(c.Context())
 	c.Check(err, tc.ErrorMatches, `recovery state file ".*" records a different archive checksum`)
+	entries = writer.Log()
+	c.Assert(entries, tc.HasLen, 2)
+	c.Check(entries[1].Level, tc.Equals, loggo.ERROR)
+	c.Check(entries[1].Message, tc.Matches, `.*recovery state file ".*" records a different archive checksum.*`)
 }
 
 func (s *MachineSuite) TestEngineCreatorAcknowledgesAlreadyCompletedImport(c *tc.C) {
@@ -124,14 +150,27 @@ func (s *MachineSuite) TestEngineCreatorAcknowledgesAlreadyCompletedImport(c *tc
 	c.Assert(os.MkdirAll(filepath.Dir(paramsFile), 0700), tc.ErrorIsNil)
 	c.Assert(os.WriteFile(paramsFile, data, 0600), tc.ErrorIsNil)
 	c.Assert(internalrecovery.WriteMarker(dataDir, internalrecovery.InitialisedFile, checksum), tc.ErrorIsNil)
+	c.Assert(os.MkdirAll(agent.Dir(dataDir, (&fakeMachineConfig{dataDir: dataDir}).Tag()), 0o700), tc.ErrorIsNil)
 
 	waiting := filepath.Join(dataDir, agent.RecoveryAgentWaitingFile)
 	_, err = os.Stat(waiting)
 	c.Assert(err, tc.ErrorIs, os.ErrNotExist)
 
-	isRecovery, err := validateRecoveryEngineStart(dataDir)
+	var captured machine.ManifoldsConfig
+	c.Cleanup(testhelpers.PatchValue(&iaasMachineManifolds, func(cfg machine.ManifoldsConfig) dependency.Manifolds {
+		captured = cfg
+		return dependency.Manifolds{}
+	}))
+	a := &MachineAgent{
+		AgentConfigWriter:  &fakeMachineAgentConfigWriter{config: &fakeMachineConfig{dataDir: dataDir}},
+		prometheusRegistry: prometheus.NewRegistry(),
+	}
+	bufferedLogger := logsender.NewBufferedLogWriter(1024)
+	createEngine := a.makeEngineCreator("machine-0", semversion.Number{}, bufferedLogger, nil, nil)
+	eng, err := createEngine(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(isRecovery, tc.IsTrue)
+	c.Assert(worker.Stop(eng), tc.ErrorIsNil)
+	c.Check(captured.IsRecovery, tc.IsTrue)
 
 	fi, err := os.Stat(waiting)
 	c.Assert(err, tc.ErrorIsNil)

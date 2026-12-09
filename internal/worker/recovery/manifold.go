@@ -9,8 +9,10 @@ import (
 	"github.com/juju/worker/v5"
 	"github.com/juju/worker/v5/dependency"
 
+	coreerrors "github.com/juju/juju/core/errors"
+	"github.com/juju/juju/core/logger"
 	"github.com/juju/juju/core/machine"
-	"github.com/juju/juju/core/model"
+	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/providertracker"
 	"github.com/juju/juju/environs"
 	"github.com/juju/juju/internal/errors"
@@ -22,9 +24,37 @@ import (
 
 // ManifoldConfig supplies startup values directly from the provisioned agent.
 type ManifoldConfig struct {
-	GateName, DomainServicesName, ProviderFactoryName string
-	DataDir, AgentPassword, ControllerID              string
-	APIPort                                           int
+	GateName            string
+	DomainServicesName  string
+	ProviderFactoryName string
+	DataDir             string
+	AgentPassword       string
+	ControllerID        string
+	APIPort             int
+	Logger              logger.Logger
+}
+
+// Validate checks dependencies before the manifold starts.
+func (cfg ManifoldConfig) Validate() error {
+	switch {
+	case cfg.GateName == "":
+		return errors.Errorf("empty GateName %w", coreerrors.NotValid)
+	case cfg.DomainServicesName == "":
+		return errors.Errorf("empty DomainServicesName %w", coreerrors.NotValid)
+	case cfg.ProviderFactoryName == "":
+		return errors.Errorf("empty ProviderFactoryName %w", coreerrors.NotValid)
+	case cfg.DataDir == "":
+		return errors.Errorf("empty DataDir %w", coreerrors.NotValid)
+	case cfg.AgentPassword == "":
+		return errors.Errorf("empty AgentPassword %w", coreerrors.NotValid)
+	case cfg.ControllerID == "":
+		return errors.Errorf("empty ControllerID %w", coreerrors.NotValid)
+	case cfg.APIPort == 0:
+		return errors.Errorf("missing APIPort %w", coreerrors.NotValid)
+	case cfg.Logger == nil:
+		return errors.Errorf("nil Logger %w", coreerrors.NotValid)
+	}
+	return nil
 }
 
 // Manifold returns the recovery finalisation manifold.
@@ -32,9 +62,8 @@ func Manifold(cfg ManifoldConfig) dependency.Manifold {
 	return dependency.Manifold{
 		Inputs: []string{cfg.GateName, cfg.DomainServicesName, cfg.ProviderFactoryName},
 		Start: func(ctx context.Context, getter dependency.Getter) (worker.Worker, error) {
-			if cfg.GateName == "" || cfg.DomainServicesName == "" || cfg.ProviderFactoryName == "" ||
-				cfg.DataDir == "" || cfg.AgentPassword == "" || cfg.ControllerID == "" || cfg.APIPort == 0 {
-				return nil, errors.New("incomplete recovery manifold configuration")
+			if err := cfg.Validate(); err != nil {
+				return nil, err
 			}
 			params, err := internalrecovery.ReadParams(cfg.DataDir)
 			if err != nil {
@@ -65,15 +94,39 @@ func Manifold(cfg ManifoldConfig) dependency.Manifold {
 				return nil, errors.Capture(err)
 			}
 			operation := func(ctx context.Context) error {
-				if controllerModel.ModelType == model.CAAS {
-					return finaliseK8sController(ctx, controller, modelServices, factory,
-						controllerModel.UUID.String(), cfg)
+				switch controllerModel.ModelType {
+				case coremodel.CAAS:
+					return finaliseK8sController(ctx, k8sFinalisationDeps{
+						controllerConfig: controller.ControllerConfig(),
+						controllerNode:   controller.ControllerNode(),
+						network:          modelServices.Network(),
+						passwords:        modelServices.AgentPassword(),
+						applications:     modelServices.Application(),
+						serviceManager: providertracker.ProviderRunner[bootstrap.ServiceManager](
+							factory, controllerModel.UUID.String(),
+						),
+						controllerID: cfg.ControllerID,
+						dataDir:      cfg.DataDir,
+						apiPort:      cfg.APIPort,
+					})
+				case coremodel.IAAS:
+					return finaliseMachineController(ctx, machineFinalisationDeps{
+						controllerConfig: controller.ControllerConfig(),
+						controllerNode:   controller.ControllerNode(),
+						machines:         modelServices.Machine(),
+						passwords:        modelServices.AgentPassword(),
+						network:          modelServices.Network(),
+						provider: providertracker.ProviderRunner[environs.BootstrapEnviron](
+							factory, controllerModel.UUID.String(),
+						),
+						params:        params,
+						controllerID:  cfg.ControllerID,
+						agentPassword: cfg.AgentPassword,
+						apiPort:       cfg.APIPort,
+					})
+				default:
+					return errors.Errorf("unsupported recovery model type %q", controllerModel.ModelType)
 				}
-				if controllerModel.ModelType != model.IAAS {
-					return errors.New("unsupported recovery model type")
-				}
-				return finaliseMachineController(ctx, controller, modelServices, factory,
-					controllerModel.UUID.String(), params, cfg)
 			}
 			return NewWorker(WorkerConfig{
 				ArchivePath: params.ArchivePath,
@@ -82,46 +135,55 @@ func Manifold(cfg ManifoldConfig) dependency.Manifold {
 				Operation:   operation,
 				FlagService: controller.Flag(),
 				Unlocker:    unlocker,
+				Logger:      cfg.Logger,
 			})
 		},
 	}
 }
 
+type machineFinalisationDeps struct {
+	controllerConfig       bootstrap.ControllerConfigService
+	controllerNode         bootstrap.ControllerNodeService
+	machines               bootstrap.MachineService
+	passwords              bootstrap.AgentPasswordService
+	network                bootstrap.NetworkService
+	provider               func(context.Context) (environs.BootstrapEnviron, error)
+	params                 internalrecovery.Params
+	controllerID           string
+	agentPassword          string
+	apiPort                int
+	removeBootstrapSSHKeys func([]string) error
+}
+
 // finaliseMachineController rebinds the replacement machine's passwords and
-// publishes its API addresses before ordinary workers start.
-func finaliseMachineController(
-	ctx context.Context,
-	controller services.ControllerDomainServices,
-	modelServices services.ModelDomainServices,
-	factory providertracker.ProviderFactory,
-	controllerModelUUID string,
-	params internalrecovery.Params,
-	cfg ManifoldConfig,
-) error {
-	name := machine.Name(params.ControllerID)
-	machineID, err := modelServices.Machine().GetMachineUUID(ctx, name)
+// publishes its API host ports before ordinary workers start.
+func finaliseMachineController(ctx context.Context, deps machineFinalisationDeps) error {
+	if deps.params.ControllerID != deps.controllerID {
+		return errors.Errorf("recovery controller ID %q does not match agent %q", deps.params.ControllerID, deps.controllerID)
+	}
+	name := machine.Name(deps.params.ControllerID)
+	machineID, err := deps.machines.GetMachineUUID(ctx, name)
 	if err != nil {
 		return errors.Capture(err)
 	}
-	id, displayName, err := modelServices.Machine().GetInstanceIDAndName(ctx, machineID)
+	id, displayName, err := deps.machines.GetInstanceIDAndName(ctx, machineID)
 	if err != nil {
 		return errors.Capture(err)
 	}
-	if id != params.Node.BootstrapMachineInstanceId || displayName != params.Node.BootstrapMachineDisplayName {
+	if id != deps.params.Node.BootstrapMachineInstanceId || displayName != deps.params.Node.BootstrapMachineDisplayName {
 		return errors.New("recovered machine does not describe the replacement instance")
 	}
-	if err := modelServices.AgentPassword().SetMachinePassword(ctx, name, cfg.AgentPassword); err != nil {
+	if err := deps.passwords.SetMachinePassword(ctx, name, deps.agentPassword); err != nil {
 		return errors.Capture(err)
 	}
-	if err := modelServices.AgentPassword().SetControllerNodePassword(ctx, cfg.ControllerID, cfg.AgentPassword); err != nil {
+	if err := deps.passwords.SetControllerNodePassword(ctx, deps.controllerID, deps.agentPassword); err != nil {
 		return errors.Capture(err)
 	}
-	provider, err := providertracker.ProviderRunner[environs.BootstrapEnviron](
-		factory, controllerModelUUID)(ctx)
+	provider, err := deps.provider(ctx)
 	if err != nil {
 		return errors.Capture(err)
 	}
-	finder, err := environs.NewBootstrapAddressFinder(provider, params.Node.BootstrapMachineInstanceId)
+	finder, err := environs.NewBootstrapAddressFinder(provider, deps.params.Node.BootstrapMachineInstanceId)
 	if err != nil {
 		return errors.Capture(err)
 	}
@@ -129,14 +191,18 @@ func finaliseMachineController(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	config, err := controller.ControllerConfig().ControllerConfig(ctx)
+	config, err := deps.controllerConfig.ControllerConfig(ctx)
 	if err != nil {
 		return errors.Capture(err)
 	}
-	if err := bootstrap.InitialiseAPIHostPorts(ctx, controller.ControllerNode(),
-		modelServices.Network(), nil, cfg.ControllerID, model.IAAS,
-		config, addresses, cfg.APIPort); err != nil {
+	if err := bootstrap.InitialiseAPIHostPorts(ctx, deps.controllerNode,
+		deps.network, nil, deps.controllerID, coremodel.IAAS,
+		config, addresses, deps.apiPort); err != nil {
 		return errors.Capture(err)
 	}
-	return bootstrap.DeleteBootstrapSSHKeys(params.Node.BootstrapSSHAuthorizedKeys)
+	removeKeys := deps.removeBootstrapSSHKeys
+	if removeKeys == nil {
+		removeKeys = bootstrap.DeleteBootstrapSSHKeys
+	}
+	return errors.Capture(removeKeys(deps.params.Node.BootstrapSSHAuthorizedKeys))
 }
