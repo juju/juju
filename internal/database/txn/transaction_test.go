@@ -7,12 +7,14 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	stdtesting "testing"
 	"time"
 
 	"github.com/canonical/gomock/gomock"
+	"github.com/canonical/sqlair"
 	"github.com/juju/errors"
 	"github.com/juju/tc"
 	"github.com/mattn/go-sqlite3"
@@ -228,6 +230,54 @@ func (s *transactionRunnerSuite) TestTxnRollback(c *tc.C) {
 	}
 }
 
+// TestTxnCallbackPanicRollsBack verifies that a panicking Txn callback rolls
+// back synchronously and releases the database connection before unwinding.
+func (s *transactionRunnerSuite) TestTxnCallbackPanicRollsBack(c *tc.C) {
+	s.assertCallbackPanicRollsBack(c, func(runner *txn.RetryingTxnRunner, db *sql.DB) error {
+		return runner.Txn(c.Context(), sqlair.NewDB(db), func(ctx context.Context, tx *sqlair.TX) error {
+			if err := tx.Query(ctx, sqlair.MustPrepare("INSERT INTO items VALUES (1)")).Run(); err != nil {
+				return err
+			}
+			panic("callback boom")
+		})
+	})
+}
+
+// TestStdTxnCallbackPanicRollsBack verifies that a panicking StdTxn callback
+// rolls back synchronously and releases the database connection before
+// unwinding.
+func (s *transactionRunnerSuite) TestStdTxnCallbackPanicRollsBack(c *tc.C) {
+	s.assertCallbackPanicRollsBack(c, func(runner *txn.RetryingTxnRunner, db *sql.DB) error {
+		return runner.StdTxn(c.Context(), db, func(ctx context.Context, tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO items VALUES (1)"); err != nil {
+				return err
+			}
+			panic("callback boom")
+		})
+	})
+}
+
+// TestTxnCommitSkipsDeferredRollback verifies that a successful Txn commit
+// persists writes without triggering the deferred rollback.
+func (s *transactionRunnerSuite) TestTxnCommitSkipsDeferredRollback(c *tc.C) {
+	s.assertCommitSkipsDeferredRollback(c, func(runner *txn.RetryingTxnRunner, db *sql.DB) error {
+		return runner.Txn(c.Context(), sqlair.NewDB(db), func(ctx context.Context, tx *sqlair.TX) error {
+			return tx.Query(ctx, sqlair.MustPrepare("INSERT INTO items VALUES (1)")).Run()
+		})
+	})
+}
+
+// TestStdTxnCommitSkipsDeferredRollback verifies that a successful StdTxn
+// commit persists writes without triggering the deferred rollback.
+func (s *transactionRunnerSuite) TestStdTxnCommitSkipsDeferredRollback(c *tc.C) {
+	s.assertCommitSkipsDeferredRollback(c, func(runner *txn.RetryingTxnRunner, db *sql.DB) error {
+		return runner.StdTxn(c.Context(), db, func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, "INSERT INTO items VALUES (1)")
+			return err
+		})
+	})
+}
+
 func (s *transactionRunnerSuite) TestRetryForNonRetryableError(c *tc.C) {
 	runner := txn.NewRetryingTxnRunner()
 
@@ -275,6 +325,75 @@ func (s *transactionRunnerSuite) TestRetryForRetryableError(c *tc.C) {
 	})
 	c.Assert(err, tc.ErrorMatches, "attempt count exceeded: .*")
 	c.Assert(count, tc.Equals, 250)
+}
+
+func (s *transactionRunnerSuite) assertCallbackPanicRollsBack(
+	c *tc.C, run func(*txn.RetryingTxnRunner, *sql.DB) error,
+) {
+	c.Helper()
+	db := s.openSingleConnSQLite(c)
+
+	buffer := new(strings.Builder)
+	runner := txn.NewRetryingTxnRunner(txn.WithLogger(logRecorder{
+		Logger:  loggertesting.WrapCheckLog(c),
+		builder: buffer,
+		c:       c,
+	}))
+
+	var recovered any
+	var inUseAfterRecover int
+	func() {
+		defer func() {
+			recovered = recover()
+			inUseAfterRecover = db.Stats().InUse
+		}()
+		_ = run(runner, db)
+	}()
+
+	c.Assert(recovered, tc.Equals, "callback boom")
+	c.Check(inUseAfterRecover, tc.Equals, 0)
+	c.Check(strings.Contains(buffer.String(), "with query: ROLLBACK"), tc.IsTrue)
+	c.Check(strings.Contains(buffer.String(), "with query: COMMIT"), tc.IsFalse)
+
+	var count int
+	err := db.QueryRowContext(c.Context(), "SELECT COUNT(*) FROM items").Scan(&count)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(count, tc.Equals, 0)
+}
+
+func (s *transactionRunnerSuite) assertCommitSkipsDeferredRollback(
+	c *tc.C, run func(*txn.RetryingTxnRunner, *sql.DB) error,
+) {
+	c.Helper()
+	db := s.openSingleConnSQLite(c)
+
+	buffer := new(strings.Builder)
+	runner := txn.NewRetryingTxnRunner(txn.WithLogger(logRecorder{
+		Logger:  loggertesting.WrapCheckLog(c),
+		builder: buffer,
+		c:       c,
+	}))
+
+	err := run(runner, db)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(strings.Contains(buffer.String(), "with query: COMMIT"), tc.IsTrue)
+	c.Check(strings.Contains(buffer.String(), "with query: ROLLBACK"), tc.IsFalse)
+
+	var count int
+	err = db.QueryRowContext(c.Context(), "SELECT COUNT(*) FROM items").Scan(&count)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(count, tc.Equals, 1)
+}
+
+func (s *transactionRunnerSuite) openSingleConnSQLite(c *tc.C) *sql.DB {
+	c.Helper()
+	db, err := sql.Open("sqlite3", filepath.Join(c.MkDir(), "transactions.db"))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Cleanup(func() { c.Check(db.Close(), tc.ErrorIsNil) })
+	db.SetMaxOpenConns(1)
+	_, err = db.ExecContext(c.Context(), "CREATE TABLE items (n INT)")
+	c.Assert(err, tc.ErrorIsNil)
+	return db
 }
 
 func (s *transactionRunnerSuite) createTable(c *tc.C) {
