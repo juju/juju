@@ -7,7 +7,7 @@ Removes an existing relation between two applications.
 
 ## Usage
 ```text
-juju remove-relation [options] <application1>[:<relation name1>] <application2>[:<relation name2>] | <relation-id>
+juju remove-relation [options] <application1>[:<endpoint1>] <application2>[:<endpoint2>] | <relation-id>
 ```
 
 ### Options
@@ -23,31 +23,23 @@ juju remove-relation [options] <application1>[:<relation name1>] <application2>[
     juju remove-relation 4
     juju remove-relation 4 --force
 
-In the case of multiple relations, the endpoint name should be specified
-at least once. For example, the commands below will all have the same effect:
+Specify both endpoint names if that is needed to select one pair:
 
     juju remove-relation mediawiki:db mariadb:db
-    juju remove-relation mediawiki mariadb:db
-    juju remove-relation mediawiki:db mariadb
 
 
 ## Details
-An existing relation between the two specified applications will be removed.
-This should not result in either of the applications entering an error state,
-but may result in either or both of the applications being unable to continue
-normal operation. In the case that there is more than one relation between
-two applications it is necessary to specify which is to be removed (see
-examples). Relations will automatically be removed when using the`juju
-remove-application` command.
 
-The relation is specified using the relation endpoint names, e.g., `mysql wordpress`, or
-`mediawiki:db mariadb:db`.
+Request removal of one existing relation. Success does not mean the relation
+has finished disappearing.
 
-It is also possible to specify the relation ID, if known. This is useful to
-terminate a relation originating from a different model, where only the ID is known.
+Give two application names, qualifying either or both with endpoint names
+until they select exactly one existing pair. Alternatively give the numeric
+ID from this model. For an offering model, get the connection ID from
+`juju offers`; the consuming model assigns its own number.
 
-Sometimes, the removal of the relation may fail as Juju encounters errors
-and failures that need to be dealt with before a relation can be removed.
-However, at times, there is a need to remove a relation ignoring
-all operational errors. In these rare cases, use the `--force` option but note
-that `--force` will remove a relation without giving it the opportunity to be removed cleanly.
+`--force` can bypass unit cleanup.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/relation/

@@ -44,7 +44,7 @@ func (s *versionSuite) TestOldestSupportedPayloadVersionCurrent(c *tc.C) {
 	c.Check(
 		OldestSupportedPayloadVersion(),
 		tc.Equals,
-		semversion.MustParse("4.0.17"),
+		semversion.MustParse("4.0.18"),
 	)
 }
 
@@ -92,15 +92,15 @@ func (s *versionSuite) TestCheckPayloadVersionRejections(c *tc.C) {
 	}, {
 		summary: "older patch of a line we import: the source is behind",
 		version: "4.0.11",
-		expect:  `source payload version "4.0.11" predates the 4.0 export format this controller imports \("4.0.17"\); upgrade the source controller in place to the latest 4.0 release, then retry the migration.*`,
+		expect:  `source payload version "4.0.11" predates the 4.0 export format this controller imports \("4.0.18"\); upgrade the source controller in place to the latest 4.0 release, then retry the migration.*`,
 	}, {
 		summary: "newer patch of a line we import: the target is behind on that line",
-		version: "4.0.18",
-		expect:  `source payload version "4.0.18" is newer than the 4.0 export format this controller imports \("4.0.17"\); upgrade the target controller first.*`,
+		version: "4.0.19",
+		expect:  `source payload version "4.0.19" is newer than the 4.0 export format this controller imports \("4.0.18"\); upgrade the target controller first.*`,
 	}, {
 		summary: "below the floor: too old to reach us in one hop",
 		version: "3.6.1",
-		expect:  `source payload version "3.6.1" is older than the oldest export format this controller imports \("4.0.17"\); upgrade the source controller through the intervening releases first.*`,
+		expect:  `source payload version "3.6.1" is older than the oldest export format this controller imports \("4.0.18"\); upgrade the source controller through the intervening releases first.*`,
 	}}
 
 	for _, test := range tests {

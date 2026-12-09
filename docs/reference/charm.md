@@ -102,14 +102,14 @@ Examples:
 (principal-charm)=
 #### Principal charm
 
-In {ref}`machine charms <machine-charm>`, a **principal charm** is any charm that has a {ref}`subordinate <subordinate-charm>`.
+In {ref}`machine charms <machine-charm>`, a principal charm is any charm that is not a subordinate and so can have a {ref}`subordinate <subordinate-charm>` related to it. Its units are {ref}`principal units <principal-and-subordinate-units>`.
 
 (subordinate-charm)=
 #### Subordinate charm
 
 In {ref}`machine charms <machine-charm>`, a **subordinate charm** is a charm designed to be deployed adjacent to another charm and to augment the functionality of that charm, known as its {ref}`principal <principal-charm>`.
 
-When a subordinate charm is deployed, no units are created; this happens only once a relation has been established between the principal and the subordinate.
+When a subordinate charm is deployed, no units are created. A subordinate unit is created when a principal unit {ref}`enters scope of a relation <principal-and-subordinate-units>` with the subordinate application; the principal does not need to have had a subordinate beforehand.
 
 Examples:
 - [Telegraf](https://charmhub.io/telegraf)
@@ -208,7 +208,7 @@ The revision increases with every new version of the charm being uploaded to Cha
 
 A revision only becomes available for consumption once it's been released into a {ref}`channel <charm-channel>`. At that point, charm users will be able to see the revision at `charmhub.io/<charm/channel>` or access it via `juju info <charm>` or `juju deploy <charm> --channel`. And to inspect a specific revision of a charm, use the `--revision` flag. The syntax is `juju info <charm> --revision <revision>`.
 
-An API client with at least {ref}`model read access <user-access-model-read>` can retrieve an installed revision's metadata with `Charms.CharmInfo` and the exact charm URL. This includes its declared {ref}`storage names <storage-names-and-instance-ids>`, even if no instances have been created.
+An API client with at least {ref}`model read access <model-read-access>` can retrieve an installed revision's metadata with `Charms.CharmInfo` and the exact charm URL. This includes its declared {ref}`storage names <storage-names-and-instance-ids>`, even if no instances have been created.
 
 (charm-channel)=
 ### Charm channel
@@ -237,3 +237,9 @@ The `<risk>` refers to one of the following risk levels:
 #### Branch
 Finally, the `<branch>` is an optional finer subdivision of a channel for a published charm that allows for the creation of short-lived sequences of charms (guaranteed for only 30 days without modification) that can be pushed on demand by charm authors to help with fixes or temporary experimentation. Note that, if you use `--channel` to specify a branch (e.g., during `juju deploy` or `juju refresh`), you must specify a track and a risk level as well.
 
+(declaring-relation-endpoints)=
+## Declaring relation endpoints
+
+A charm declares named endpoints under `provides`, `requires` or `peers` in its metadata. An endpoint can specify an interface name directly or a mapping with `interface` and attributes such as `scope` and `limit`. Without an explicit scope it is global; without a positive limit it does not impose a relation count limit. A subordinate charm must declare at least one container-scoped `requires` endpoint. Juju supplies the {ref}`implicit juju-info endpoint <the-implicit-juju-info-relation-endpoint>` separately.
+
+A declaration can support {ref}`endpoint matching <matching-relation-endpoints>` without creating a pair. A {ref}`peer declaration <creating-peer-relations>` takes effect at application creation.

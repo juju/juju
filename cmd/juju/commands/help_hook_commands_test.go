@@ -147,15 +147,9 @@ func (suite *HelpHookCommandsSuite) TestHelpHookCommands(c *tc.C) {
 
 func (suite *HelpHookCommandsSuite) TestHelpHookCommandsName(c *tc.C) {
 	output := badrun(c, 0, "help-hook-commands", "relation-get")
-	expectedHelp := `Usage: relation-get \[options\] <key> <unit id>
-
-Summary:
-Get relation settings.
-
-Options:
-(.|\n)*
-
-Details:
-` + "`relation-get`" + ` prints the value(.|\n)*`
-	c.Assert(output, tc.Matches, expectedHelp)
+	// Outside a hook, neither a remote unit nor a remote application supplies a default target.
+	usage, _, _ := strings.Cut(output, "\n")
+	c.Assert(usage, tc.Equals, "Usage: relation-get [options] <key> <unit-or-application>")
+	c.Check(output, tc.Contains, "Summary:\nGet relation settings.")
+	c.Check(output, tc.Matches, `(?s).*Options:.*--app\b.*Details:.*Read one key from the named unit's or application's\s+relation settings\..*`)
 }

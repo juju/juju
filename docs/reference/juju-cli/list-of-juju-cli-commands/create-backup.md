@@ -19,23 +19,23 @@ juju create-backup [options] [<notes>]
 
     juju create-backup
 
+Save a backup with a specific filename:
+
+    juju create-backup --filename production.tar.gz
+
 
 ## Details
 
 This command requests that Juju creates a backup of its state.
 You may provide a note to associate with the backup.
 
-The backup archive is always downloaded to the local machine: the
-controller creates the archive and streams it back in the same
-request, and nothing is kept on the controller once the request ends.
-The archive is verified against the recorded checksum before the
-download is considered complete; if verification fails, the corrupt
-archive is kept locally under a ".corrupt" suffix for inspection and
-the backup must be created again. When the controller records its
-checksum in a format this client cannot verify (an older controller),
-the download fails and no archive is kept. An interrupted transfer
-leaves no archive on either side: re-run the command to create the
-backup again.
+The model selected with `-m` identifies the controller to back up,
+not a single model to back up.
+
+The controller creates the archive and streams it to the local machine in
+the same request. The client verifies the download against the recorded
+checksum. If the download or verification fails, re-run the command to
+create a new backup.
 
 Once the archive is verified and saved, the backup summary is written
 beside it as an unsigned YAML assertion file. The archive's ".tar.gz"
@@ -51,16 +51,15 @@ Recovering a controller from a backup needs both files, the archive
 and its assertion: see "juju recover &lt;backup-file&gt; &lt;assertion-file&gt;".
 
 The model config attribute `backup-dir` only serves as scratch space
-during backup creation; no archive is kept there once the command
-finishes.
+during backup creation.
 
 Only one backup archive can be created at a time across the controller.
-If another creation is running, retry after it finishes. The creation
-lock is released before the completed archive is downloaded.
+If another creation is running, retry after it finishes.
 
-Each database (the controller database and every model database) is
-exported in its own transaction at a slightly different moment: the
-archive is not a single point-in-time snapshot of the whole controller.
-Create the backup during a quiet window, when models are not being
-deployed, destroyed or upgraded, so that concurrent changes cannot
-produce an inconsistent archive.
+Choose a quiet period when models are not being created, removed, or
+upgraded. Juju exports the databases separately, so a backup is not a
+single point-in-time snapshot of the controller.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/controller/#backing-up-a-controller

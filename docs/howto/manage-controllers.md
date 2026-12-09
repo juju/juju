@@ -11,7 +11,7 @@ myst:
 See also: {ref}`controller`
 ```
 
-A user with controller {ref}`user-access-controller-superuser` access can manage the controller in every way from bootstrap to removal, and can also create users and give them access to the controller or to entities within the scope of the controller.
+A user with {ref}`controller superuser access <controller-superuser-access>` can manage the controller in every way from bootstrap to removal, and can also create users and give them access to the controller or to entities within the scope of the controller.
 
 (bootstrap-a-controller)=
 ## Bootstrap a controller
@@ -47,7 +47,7 @@ See more: {ref}`manage-constraints-for-a-controller`, {ref}`make-a-controller-hi
 ```
 ````
 ````{dropdown} Tips for production - Kubernetes
-Juju does not currently support high-availability and backup and restore for Kubernetes controllers. Consider bootstrapping your controller on a machine cloud and then adding your Kubernetes cloud(s) to it, in a multi-cloud controller setup (`juju add-k8s myk8scloud --controller mymachinecontroller`).
+You can {ref}`back up a Kubernetes controller <back-up-a-controller>`. Plan for high availability separately from backup and recovery. If you host the controller on a machine cloud, add the Kubernetes cloud to that controller (`juju add-k8s myk8scloud --controller mymachinecontroller`).
 
 ```{ibnote}
 See more: {ref}`add-a-cloud`
@@ -492,6 +492,58 @@ juju change-user-password <user> --reset
 
 ```{ibnote}
 See more: {ref}`manage-a-users-login-details`
+```
+
+(back-up-a-controller)=
+## Back up a controller
+
+```{ibnote}
+See also: {ref}`backing-up-a-controller`
+```
+
+As a {ref}`controller superuser <controller-superuser-access>`, choose a quiet period when models are not being created, removed, or upgraded. Target the controller model of the controller to back up:
+
+```text
+juju create-backup -m production:admin/controller --filename production.tar.gz
+```
+
+Keep the downloaded `production.tar.gz` and `production.assert` together in restricted storage. The checksum detects a mismatch; the unsigned assertion is not proof of the archive's origin.
+
+The archive includes storage records, not the contents of workload volumes. Back up the volume data separately; controller recovery cannot restore it.
+
+```{ibnote}
+See more: {ref}`command-juju-create-backup`
+```
+
+(attempt-to-recover-a-controller)=
+(recover-a-controller)=
+## Recover a controller
+
+```{ibnote}
+See also: {ref}`recovering-a-controller`
+```
+
+Use a backup in which `admin` had {ref}`controller login access or higher <controller-login-access>`. The account can have been disabled.
+
+Choose a compatible client version using the requirements in {ref}`juju recover <command-juju-recover>`. On that client, make sure the cloud named in the backup is available locally, has the recorded provider type, and that you have credentials to provision on it.
+
+- **Machine cloud**: Make the archived region available if the backup records one. Make sure a Juju SSH private key is available on the recovering client. Recovery installs its matching public key for SSH access to the replacement machine, not for controller API access.
+- **Kubernetes**: For a personal cloud, load a local kubeconfig context with the same name as the cloud so Juju can detect the host-cloud region or fall back to `other`. To import a missing definition, see {ref}`juju add-k8s <command-juju-add-k8s>` for automatic discovery and `--region`. If there is no matching context for an existing personal cloud, set `host-cloud-region` in its cloud definition file and supply the file with `juju update-k8s <cloud-name> --client -f <file>`. Juju selects the allocation region locally rather than taking it from the archive.
+
+Before recovering on Kubernetes, check the backup source, cluster and CA, and replacement volume capacity against the {ref}`Controller recovery requirements <recovering-a-controller>`.
+
+Do not use controller recovery as a failover procedure.
+
+With the archive and its matching assertion, run:
+
+```text
+juju recover production.tar.gz production.assert
+```
+
+After recovery, reconnect your existing Juju agents manually. If `admin` was disabled on the source and you want to keep it disabled, {ref}`disable it again <disable-a-user>` once recovery is complete.
+
+```{ibnote}
+See more: {ref}`command-juju-recover`
 ```
 
 ## Remove a controller

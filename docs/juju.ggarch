@@ -133,6 +133,19 @@ model "Juju" {
       }
     }
 
+    tutorial_user [type: person, label: "User", abstracts: "user"]
+    tutorial_client [type: juju-software, label: "Juju CLI", abstracts: "client"]
+    tutorial_cloud [type: external, label: "Canonical Kubernetes", abstracts: "cloud"]
+    tutorial_controller [type: juju-software, label: "Controller", abstracts: "controller", deployed: true]
+    tutorial_model [type: entity, label: "Model: my-db-model", abstracts: "model"] {
+      tutorial_integrator [type: entity, label: "Application: Data Integrator", abstracts: "application"] {
+        tutorial_integrator_unit [type: node, label: "Unit: data-integrator/0", abstracts: "unit_node", deployed: true]
+      }
+      tutorial_mongodb [type: entity, label: "Application: MongoDB", abstracts: "application"] {
+        tutorial_mongodb_unit [type: node, label: "Unit: mongodb-k8s/0", abstracts: "unit_node", deployed: true]
+      }
+    }
+
     space_model [type: entity, label: "Model", abstracts: "model"] {
       space_binding    [type: entity, label: "Application\nendpoint binding"]
       space_constraint [type: entity, label: "Machine\nspace constraint"]
@@ -141,6 +154,14 @@ model "Juju" {
         space_subnet_b [type: entity, label: "Subnet\n10.0.2.0/24"]
       }
     }
+
+    mysql_model [type: entity, label: "Workload model", abstracts: "model", padding: compact] {
+      mysql_application [type: entity, label: "Application: mysql", abstracts: "application"] {
+        mysql_unit_0 [type: unit, label: "mysql/0"]
+        mysql_unit_1 [type: unit, label: "mysql/1"]
+      }
+    }
+    mysql_charm [type: charm, label: "Charm", abstracts: "charm"]
 
     storage_attachment [type: entity, label: "Attachment"]
     storage_instance   [type: entity, label: "Storage instance"]
@@ -152,6 +173,36 @@ model "Juju" {
     bare_node [type: external, label: "Node"]
     bare_applications [type: external, label: "Applications", deployed: true,
                        collective: bare_node]
+
+    relation_frontend [type: entity, label: "Frontend application"] {
+      ports { db [label: "db", side: right] }
+    }
+    endpoint_relation [type: entity, label: "Relation"]
+    relation_database [type: entity, label: "Database application"] {
+      ports { server [label: "server", side: left] }
+    }
+
+    // Alternative scopes for the same pair of applications, from one unit's view.
+    scope_global_monitor [type: entity, label: "monitor/2\non database/0"]
+    scope_global_same    [type: entity, label: "audit/4\non database/0"]
+    scope_global_other   [type: entity, label: "audit/7\non database/1"]
+    scope_container_monitor [type: entity, label: "monitor/2\non database/0"]
+    scope_container_same    [type: entity, label: "audit/4\non database/0"]
+    scope_container_other   [type: entity, label: "audit/7\non database/1"]
+
+    publishing_user [type: person, label: "Offering\noperator"]
+    using_user [type: person, label: "Consuming\noperator"]
+    publishing_controller [type: juju-software, label: "Offering\ncontroller"]
+    using_controller [type: juju-software, label: "Consuming\ncontroller"]
+
+    database_app [type: entity, label: "Application: database"] {
+      principal_a [type: unit, label: "Unit: database/0"]
+      principal_b [type: unit, label: "Unit: database/1"]
+    }
+
+    // The subordinate view pairs these same units by principal, not by host or number.
+    subordinate_a [type: unit, label: "Subordinate unit\nmonitor/5"]
+    subordinate_b [type: unit, label: "Subordinate unit\nmonitor/9"]
 
     // Two unit agents, for integration.
     agent_foo [type: juju-software, label: "Unit agent\n(foo/0)"]
@@ -195,6 +246,15 @@ model "Juju" {
     space_binding    -> network_space [type: control, label: "names"]
     space_constraint -> network_space [type: control, label: "names"]
 
+    relation_frontend.db -> endpoint_relation [type: control, label: "is one end of"]
+    endpoint_relation -> relation_database.server [type: control, label: "has its other end at"]
+    scope_global_monitor -> scope_global_same [type: control, label: "sees"]
+    scope_global_monitor -> scope_global_other [type: control, label: "sees"]
+    scope_container_monitor -> scope_container_same [type: control, label: "sees"]
+    publishing_user -> publishing_controller [type: api, label: "publishes an offer"]
+    using_user -> using_controller [type: api, label: "integrates endpoints"]
+    using_controller -> publishing_controller [type: api, label: "registers a relation"]
+
     unit_node          -> storage_attachment [type: control, label: "uses"]
     storage_attachment -> storage_instance   [type: control, label: "connects to"]
     storage_instance   -> storage_filesystem [type: control, label: "provides"]
@@ -213,6 +273,9 @@ model "Juju" {
     drain_worker -> controller [type: api, label: "tracks revision locations"]
     drain_worker -> old_store [type: api, label: "reads old values"]
     drain_worker -> new_store [type: api, label: "writes moved values"]
+    principal_a -> subordinate_a [type: control, label: "has"]
+    principal_b -> subordinate_b [type: control, label: "has"]
+
     // The problem
     sre  -> bare_applications [type: control, label: "operates"]
 
@@ -250,6 +313,14 @@ model "Juju" {
     unit_agent -> controller [type: stream,  label: "reconciles state with"]
     unit_agent -> charm      [type: control, label: "runs"]
     charm      -> workload   [type: control, label: "operates"]
+    mysql_application -> mysql_charm [type: control, label: "uses"]
+
+    tutorial_user            -> tutorial_client          [type: api, label: "uses"]
+    tutorial_client          -> tutorial_controller      [type: api, label: "sends requests to"]
+    tutorial_controller      -> tutorial_cloud           [type: api, label: "gets resources from"]
+    tutorial_controller      -> charmhub                 [type: api, label: "gets charms from"]
+    tutorial_integrator_unit  -> tutorial_controller       [type: stream, label: "connects to"]
+    tutorial_mongodb_unit     -> tutorial_controller       [type: stream, label: "connects to"]
 
     // The steps
     client     -> client     [type: api,    label: "saves to"]
@@ -282,6 +353,15 @@ model "Juju" {
   }
 
   behaviours {
+    behaviour "register cross-model relation" {
+      publishing_user -> publishing_controller: call "publish endpoint and grant access"
+      using_user -> using_controller: call "consume offer"
+      using_controller -> using_user: return "local application name"
+      using_user -> using_controller: call "integrate local endpoints"
+      using_controller -> using_controller: self "assign local relation ID"
+      using_controller -> publishing_controller: call "register consumer relation"
+      publishing_controller -> publishing_controller: self "record connection and local ID"
+    }
     behaviour "machine-ssh-reverse-tunnel" {
       ssh_controller -> ssh_machine_agent: async "publish a tunnel request"
       ssh_machine_agent -> ssh_controller: call "open tunnel back to requesting node"
@@ -329,6 +409,15 @@ model "Juju" {
       drain_worker -> new_store: call "save value"
       drain_worker -> controller: call "record new location"
       drain_worker -> old_store: call "attempt cleanup"
+    }
+
+    behaviour "ordinary unit removal" {
+      client -> controller: call "remove named unit"
+      controller -> controller: self "mark dying; schedule removal"
+      controller -> client: return "request accepted"
+      unit_agent -> controller: call "observe dying unit"
+      unit_agent -> unit_agent: self "finish departure and shutdown hooks"
+      controller -> controller: self "check cleanup; delete unit record"
     }
     behaviour "add-cloud" {
       user   -> client: call "juju add-cloud"
@@ -417,9 +506,16 @@ model "Juju" {
       unit_agent -> charm:      call "run the config-changed hook"
       unit_agent -> controller: call "report the result"
     }
+    behaviour "record application deployment" {
+      client     -> controller: call "deploy one charm"
+      controller -> controller: self "record application and units"
+      controller -> client:     return "deployment recorded"
+      client     -> controller: call "read status separately"
+      controller -> client:     return "application and unit status"
+    }
     behaviour "integrate" {
       user       -> client:     call "juju integrate foo bar"
-      client     -> controller: call "declare the integration"
+      client     -> controller: call "request a relation"
       controller -> controller: self "persist it in the database"
       controller -> agent_foo:  async "watcher fires"
       controller -> agent_bar:  async "watcher fires"
@@ -506,6 +602,84 @@ diagram "The topology" from "Juju" {
     charmhub align-centre controller
     model    right-of controller gap: 120
     model    align-middle controller
+  }
+}
+
+// The three tutorial stages share the full layout. Only visibility changes.
+diagram "Tutorial setup" from "Juju" {
+  select {
+    nodes: tutorial_controller tutorial_client tutorial_user tutorial_cloud charmhub tutorial_model
+    edges: type api type stream
+    routing: orthogonal
+    sizing: natural
+    hidden: tutorial_user tutorial_model
+  }
+  positions {
+    tutorial_user left-of tutorial_client gap: 48
+    tutorial_user align-middle tutorial_client
+    tutorial_client left-of tutorial_controller gap: 100
+    tutorial_client align-middle tutorial_controller
+    tutorial_controller min-width: 140
+    tutorial_cloud above tutorial_controller gap: 104
+    tutorial_cloud align-centre tutorial_controller
+    charmhub below tutorial_controller gap: 104
+    charmhub align-centre tutorial_controller
+    tutorial_model right-of tutorial_controller gap: 120
+    tutorial_model align-middle tutorial_controller
+    tutorial_integrator above tutorial_mongodb gap: 76
+    tutorial_integrator align-centre tutorial_mongodb
+    tutorial_integrator_unit same-width tutorial_mongodb_unit
+  }
+}
+
+diagram "Tutorial authentication" from "Juju" {
+  select {
+    nodes: tutorial_controller tutorial_client tutorial_user tutorial_cloud charmhub tutorial_model
+    edges: type api type stream
+    routing: orthogonal
+    sizing: natural
+    hidden: tutorial_model
+  }
+  positions {
+    tutorial_user left-of tutorial_client gap: 48
+    tutorial_user align-middle tutorial_client
+    tutorial_client left-of tutorial_controller gap: 100
+    tutorial_client align-middle tutorial_controller
+    tutorial_controller min-width: 140
+    tutorial_cloud above tutorial_controller gap: 104
+    tutorial_cloud align-centre tutorial_controller
+    charmhub below tutorial_controller gap: 104
+    charmhub align-centre tutorial_controller
+    tutorial_model right-of tutorial_controller gap: 120
+    tutorial_model align-middle tutorial_controller
+    tutorial_integrator above tutorial_mongodb gap: 76
+    tutorial_integrator align-centre tutorial_mongodb
+    tutorial_integrator_unit same-width tutorial_mongodb_unit
+  }
+}
+
+diagram "Tutorial deployment" from "Juju" {
+  select {
+    nodes: tutorial_controller tutorial_client tutorial_user tutorial_cloud charmhub tutorial_model
+    edges: type api type stream
+    routing: orthogonal
+    sizing: natural
+  }
+  positions {
+    tutorial_user left-of tutorial_client gap: 48
+    tutorial_user align-middle tutorial_client
+    tutorial_client left-of tutorial_controller gap: 100
+    tutorial_client align-middle tutorial_controller
+    tutorial_controller min-width: 140
+    tutorial_cloud above tutorial_controller gap: 104
+    tutorial_cloud align-centre tutorial_controller
+    charmhub below tutorial_controller gap: 104
+    charmhub align-centre tutorial_controller
+    tutorial_model right-of tutorial_controller gap: 120
+    tutorial_model align-middle tutorial_controller
+    tutorial_integrator above tutorial_mongodb gap: 76
+    tutorial_integrator align-centre tutorial_mongodb
+    tutorial_integrator_unit same-width tutorial_mongodb_unit
   }
 }
 
@@ -726,4 +900,96 @@ diagram "Cloud infrastructure and definition" from "Juju" {
 
 sequence "Rejected cloud update" from "Juju" {
   select { behaviour: "reject cloud update" }
+}
+
+diagram "Relation between application endpoints" from "Juju" {
+  select {
+    nodes: relation_frontend endpoint_relation relation_database
+    edges: type control
+    routing: orthogonal
+  }
+  positions {
+    relation_frontend left-of endpoint_relation gap: 76
+    relation_frontend align-middle endpoint_relation
+    relation_database right-of endpoint_relation gap: 100
+    relation_database align-middle endpoint_relation
+  }
+  emphasize { focus [endpoint_relation] }
+}
+
+comparison "Unit membership by relation scope" from "Juju" {
+  select {
+    nodes: scope_global_same scope_global_monitor scope_global_other
+           scope_container_same scope_container_monitor scope_container_other
+    edges: type control
+    routing: orthogonal
+  }
+  positions {
+    fan [scope_global_same scope_global_other] right-of scope_global_monitor gap: 48 spacing: 26
+    scope_container_monitor right-of scope_global_same gap: 64
+    scope_container_monitor align-middle scope_global_monitor
+    scope_container_same right-of scope_container_monitor gap: 48
+    scope_container_same align-middle scope_global_same
+    scope_container_other align-centre scope_container_same
+    scope_container_other align-middle scope_global_other
+  }
+  annotations {
+    box [nodes: "scope_global_monitor scope_global_same scope_global_other",
+         label: "Global scope", style: "solid", color: "quiet", label-color: "text"]
+    box [nodes: "scope_container_monitor scope_container_same scope_container_other",
+         label: "Container scope", style: "solid", color: "quiet", label-color: "text"]
+  }
+}
+
+sequence "Registering a cross-model relation" from "Juju" {
+  select { behaviour: "register cross-model relation" }
+}
+
+diagram "Named units of an application" from "Juju" {
+  select { nodes: database_app }
+  positions { database_app direction: right }
+  emphasize { focus [principal_a principal_b] }
+}
+
+comparison "Unit and principal on a machine" from "Juju" {
+  select {
+    nodes: principal_a principal_b subordinate_a subordinate_b
+    edges: type control
+    routing: orthogonal
+  }
+  positions {
+    principal_b below principal_a gap: 25
+    principal_b align-centre principal_a
+    subordinate_a right-of principal_a gap: 80
+    subordinate_a align-middle principal_a
+    subordinate_b right-of principal_b gap: 80
+    subordinate_b align-middle principal_b
+  }
+  annotations {
+    box [nodes: "principal_a principal_b subordinate_a subordinate_b",
+         label: "One machine", style: "solid", color: "#E95420", padding: 24]
+  }
+  emphasize { focus [principal_a principal_b subordinate_a subordinate_b] }
+}
+
+sequence "Ordinary unit removal" from "Juju" {
+  select { behaviour: "ordinary unit removal" }
+}
+
+diagram "Application in a workload model" from "Juju" {
+  select {
+    nodes: mysql_model mysql_charm
+    edges: type control
+    sizing: natural
+  }
+  emphasize { focus [mysql_application] }
+  positions {
+    mysql_application direction: down
+    mysql_charm right-of mysql_model gap: 95
+    mysql_charm align-middle mysql_application
+  }
+}
+
+sequence "Recording an application deployment" from "Juju" {
+  select { behaviour: "record application deployment" }
 }

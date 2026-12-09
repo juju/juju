@@ -40,37 +40,47 @@ type recoveryCommand struct {
 	provision     recoveryProvisioner
 }
 
+const usageRecoverDetails = `Use a backup archive and its matching unsigned SHA-256 assertion to recover
+a controller on a replacement machine or in a replacement Kubernetes namespace.
+
+The client must be able to resolve the cloud named in the archive and
+authenticate to provision on that provider. If the cloud is not already
+available locally, add it with ` + "`juju add-cloud --client`" + ` or ` + "`juju add-k8s --client`" + `.
+
+For machine recovery, the client must match the archive's major and minor
+version and, for a prerelease, its tag and prerelease number. The client
+needs a local Juju SSH private key to connect to the replacement. Juju
+installs the matching public key for machine access, not controller API
+access.
+
+For Kubernetes recovery, the client version must match the archive's agent
+version exactly, including any build number. For a personal cloud, Juju
+needs a local kubeconfig context with the same name as the cloud to detect
+the host-cloud region or fall back to ` + "`other`" + `. Without that context,
+the cloud definition must explicitly record a host-cloud region. See
+` + "`juju help add-k8s`" + ` for initial discovery and ` + "`--region`" + `.
+To set the region on an existing personal cloud, add ` + "`host-cloud-region`" + `
+to its cloud definition file and supply the file with
+` + "`juju update-k8s <cloud-name> --client -f <file>`" + `.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/controller/#recovering-a-controller`
+
+const usageRecoverExamples = `
+Recover a controller using a backup archive and its matching assertion:
+
+    juju recover production.tar.gz production.assert
+`
+
 func (c *recoveryCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
-		Name: "recover", Args: "<backup-file> <assertion-file>",
-		Purpose: "Recover a controller from a backup archive.",
-		// TODO(recovery): update the limitation below when the client can
-		// finalise and register the replacement.
-		Doc: `Controller recovery uses a backup archive and its unsigned SHA-256 assertion
-to restore a controller on a replacement machine or Kubernetes namespace.
-The client must be able to resolve the cloud named in the archive. On a new
-workstation, add the cloud with 'juju add-cloud --client', or a Kubernetes
-cloud with 'juju add-k8s --client', if it is not already available.
-
-Kubernetes recovery supports archives from controller/0. Scaling down an
-HA controller can leave another ordinal as the sole controller. Recovery
-rejects archives from that ordinal before creating a replacement namespace.
-
-The replacement verifies the uploaded archive, replays the controller and
-model databases, and updates the controller state, admin password and local
-agent password. Object store restoration and client registration are pending.
-The command leaves the replacement in place for inspection and exits with an
-error that identifies the instance or Kubernetes namespace.
-
-Recovery re-enables a disabled admin account and invalidates its pending
-registration code. The archived admin must have controller login access.
-If the controller model uses a cloud credential, recovery updates that
-credential in place. Every model sharing it uses the replacement credential.
-
-The recovering client's Juju SSH public keys are installed on the replacement
-machine so it can be inspected over SSH while recovery is pending. They grant
-access to the machine only, not to the controller API.`,
-		SeeAlso: []string{"bootstrap", "create-backup", "unregister"},
+		Name:     "recover",
+		Args:     "<backup-file> <assertion-file>",
+		Purpose:  "Recover a controller from a backup archive.",
+		Doc:      usageRecoverDetails,
+		Examples: usageRecoverExamples,
+		SeeAlso:  []string{"bootstrap", "create-backup", "unregister"},
 	})
 }
 

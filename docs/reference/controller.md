@@ -24,9 +24,19 @@ In software design, a **controller** is an architectural component responsible f
 (controller-access-levels)=
 ## Controller access levels
 
-From least to most privileged, the levels are {ref}`controller login access <user-access-controller-login>` and {ref}`controller superuser access <user-access-controller-superuser>`. Bootstrap grants the initial local `admin` user superuser access and a separate administrator grant on the controller model. Adding a local user grants controller login.
+Controller access applies to one controller. The two levels, in increasing order, are `login` and `superuser`. Bootstrap grants the initial local `admin` user superuser access and a separate {ref}`model admin grant <model-admin-access>` on the controller model. Adding a local user grants controller login access.
 
-By default, a model sign-in requires controller access as well as access to the model, unless the caller is a controller superuser. Enabling {ref}`allow-model-access <controller-config-allow-model-access>` permits a user with model access to sign in to that model without a controller grant. It does not grant access to another model or to the controller endpoint alone.
+(controller-login-access)=
+### Controller `login` access
+
+A user with `login` may sign in to the controller and read the port and public host key for its {ref}`SSH jump server <ssh-server>`. That information alone does not grant authorization for a target SSH session. The user must be a {ref}`model admin <model-admin-access>` on the destination model or a {ref}`controller superuser <controller-superuser-access>`, and present a key registered for that user on that model.
+
+Controller login access does not grant {ref}`model access <model-access-levels>`. By default, signing in to a model requires both controller and model access, unless the user is a controller superuser. Setting {ref}`allow-model-access <controller-config-allow-model-access>` at bootstrap lets a user with model access sign in to that model without a controller grant. It does not grant access to another model or to the controller endpoint.
+
+(controller-superuser-access)=
+### Controller `superuser` access
+
+A controller superuser can administer the controller, including {ref}`adding users <adding-a-local-user>` and {ref}`changing controller access <changing-controller-access>`. See {ref}`model access levels <model-access-levels>` for how this role applies to model administration.
 
 (changing-controller-access)=
 ### Changing controller access
@@ -37,7 +47,7 @@ See also: {ref}`Juju CLI | Change a user's controller access <change-a-users-con
 
 Changing the grant updates the user's direct access to this controller.
 
-**Who can do this:** A {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** A {ref}`controller superuser <controller-superuser-access>`.
 
 (controller-storage)=
 ## Controller storage
@@ -91,5 +101,35 @@ Also, Juju will apply default S3 policy permissions, but you are free to change 
 }
 ``` -->
 
+(backing-up-a-controller)=
+## Backing up a controller
+
+```{ibnote}
+See also: {ref}`Juju CLI | Back up a controller <back-up-a-controller>`
+```
+
+Backing up a controller, whether on a machine or Kubernetes cloud, creates an archive of the controller database and all model databases, including the controller model's. It also contains referenced blobs and selected controller files. Storage records in the archive do not include the contents of cloud or workload volumes.
+
+Juju exports each database in a separate transaction, not in a controller-wide snapshot. A quiet window without model creation, removal or upgrades reduces the risk of capturing related state at different points. A lease prevents concurrent archive creation; Juju attempts to release it before streaming the archive to the client. There is no later download.
+
+**Who can do this:** A {ref}`controller superuser <controller-superuser-access>`.
+
+(recovering-a-controller)=
+## Recovering a controller
+
+```{ibnote}
+See also: {ref}`Juju CLI | Recover a controller <recover-a-controller>`
+```
+
+Controller recovery has the following requirements, effects, and limitations:
+
+- **Restored state**: Juju restores the archived controller and model databases onto a replacement machine or into a replacement Kubernetes namespace, keeping the archived controller identity. Juju validates the archive before allocation and verifies it again on the replacement before restoring it.
+- **Kubernetes backup source**: Recovery bootstraps `controller-0`. Juju rejects backups taken from any Kubernetes controller unit other than `controller/0`, such as `controller/2`, before creating the replacement namespace. Scaling down a highly available controller can leave a unit other than `controller/0` as the sole replica.
+- **Kubernetes storage**: The replacement controller volume defaults to 20 GiB unless the backup records a `root-disk` constraint. Recovery fails if the archive exceeds the volume's capacity. The volume also needs room for the unpacked data.
+- **Kubernetes cluster**: Kubernetes recovery requires the original cluster and the same certificate authority (CA). Juju keeps the archived cloud endpoint, region, and CA in the restored controller database. The local cloud definition used to provision the replacement does not replace those values.
+- **Admin access**: The archived `admin` account must have {ref}`controller login access or higher <controller-login-access>`. Recovery re-enables authentication if `admin` was disabled on the source controller, but it does not grant missing access. Setting the recovery password clears any pending registration code for `admin`. Pending codes for other users remain usable.
+- **Cloud credentials**: If the controller model has an archived cloud credential and recovery supplies a replacement, Juju keeps the credential's UUID and owner. It validates the replacement authentication type against the cloud, replaces the authentication type and attributes, and clears the revoked and invalid flags. Any other model sharing that credential uses the updated credential too.
+- **Machine SSH host keys**: Juju clears the archived SSH host keys for the controller machine so it can accept the replacement machine's new keys when the controller starts.
+- **Agent reconnection**: Existing Juju agents need to be reconnected manually.
 
 

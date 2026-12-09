@@ -164,8 +164,8 @@ func (s *serviceSuite) TestModelLoadRejectsUnsupportedVersion(c *tc.C) {
 	st := &recordingState{}
 	svc, err := NewService(st, st.withModelState)
 	c.Assert(err, tc.ErrorIsNil)
-	// Migration accepts 4.0.17, but recovery requires the native format.
-	for _, version := range []string{"3.6.0", "4.0.17"} {
+	// Migration accepts 4.0.18, but recovery requires the native format.
+	for _, version := range []string{"3.6.0", "4.0.18"} {
 		data := strings.NewReader("version: " + version + "\npayload:\n  model:\n" + modelRowYAML)
 		err := svc.LoadModelDump(c.Context(), modelUUID, data)
 		c.Check(err, tc.ErrorMatches, fmt.Sprintf("model dump: unsupported dump format version %q: expected %q",

@@ -26,119 +26,55 @@ import (
 )
 
 const integrateDoc = `
-Integrate two applications. Integrated applications communicate over a common
-interface provided by the Juju controller that enables units to share information.
-This topology allows units to share data, without needing direct connectivity
-between units is restricted by firewall rules. Charms define the logic for
-transferring and interpreting relation data.
-
-The most common use of ` + "`juju integrate`" + ` specifies two applications that co-exist
-within the same model:
-
-    juju integrate <application> <application>
-
-Occasionally, more explicit syntax is required. Juju is able to integrate
-units that span models, controllers and clouds, as described below.
+Integrate two applications through compatible endpoints to create a relation.
+This command does not test whether the workloads can reach each other.
 
 ### Integrating applications in the same model
 
-The most common case specifies two applications, adding specific endpoint
-name(s) when required.
+Give two deployed application names in either order. If Juju reports
+ambiguity, use ` + "`" + `application:endpoint` + "`" + ` to select one of the reported pairs.
+Use endpoint names, not interface names. Qualify either or both applications.
 
-    juju integrate <application>[:<endpoint>] <application>[:<endpoint>]
-
-The role and endpoint names are described by charms' ` + "`metadata.yaml`" + ` file.
-
-The order does not matter, however each side must implement complementary roles.
-One side implements the ` + "`provides`" + ` role and the other implements the ` + "`requires`" + `
-role. Juju can always infer the role that each side is implementing, so specifying
-them is not necessary as command-line arguments.
-
-` + "`<application>`" + ` is the name of an application that has already been added to the
-model. The Applications section of ` + "`juju status`" + ` provides a list of current
-applications.
-
-` + "`<endpoint>`" + ` is the name of an endpoint defined within the metadata.yaml
-of the charm for ` + "`<application>`" + `. Valid endpoint names are defined within the
-` + "`provides:`" + ` and ` + "`requires:`" + ` section of that file. Juju will request that you
-specify the ` + "`<endpoint>`" + ` if there is more than one possible relation between
-the two applications.
-
-
-### Subordinate applications
-
-Subordinate applications are designed to be deployed alongside a primary
-application. They must define a container scoped endpoint. When that endpoint
-is related to a primary application, wherever a unit of the primary application
-is deployed, a corresponding unit of the subordinate application will also be
-deployed. Relation with the primary application has the same syntax as
-relation any two applications within the same model.
-
-
-### Peer relations
-
-Relations within an application between units (known as 'peer relations') do
-not need to be added manually. They are created when the ` + "`juju add-unit`" + ` and
-` + "`juju scale-application`" + ` commands are executed.
-
+Do not use ` + "`" + `integrate` + "`" + ` for a peer relation; Juju creates it when deploying
+the application.
 
 ### Cross-model relations
 
-Applications can be integrated even when they are deployed to different models.
-Those models may be managed by different controllers and/or be hosted on
-different clouds. This functionality is known as 'cross-model relation' (CMR).
+In the consuming model, integrate a local application with the local name of a
+consumed offer. Qualify that name to select one of the offered endpoints.
 
-A CMR always involves an offer. The admin of the offering model uses
-` + "`juju offer`" + ` to make an application available, then the consuming side
-integrates with it via an offer endpoint:
-
-    juju integrate <application>[:<endpoint>] <offer-endpoint>
-
-` + "`<offer-endpoint>`" + ` takes one of two forms:
-
-    <offer-alias>
-    <offer-url>[:<endpoint>]
-
-` + "`<offer-alias>`" + ` is an alias defined by the ` + "`juju consume`" + ` command.
-
-` + "`<offer-url>`" + ` identifies the offer across models and controllers:
-
-    [[<controller>:]<qualifier>/]<model-name>.<application-name>
-
-` + "`<controller>`" + ` is the name of a controller (` + "`juju controllers`" + `).
-` + "`<qualifier>`" + ` is used to disambiguate the model name.
+Alternatively, give one offer URL of the form
+` + "`" + `[controller:][qualifier/]model.offer` + "`" + ` without an endpoint suffix. The
+command consumes the offer first, so a local SAAS application can remain even
+if Juju fails to create the relation. If you already consumed the offer under
+an alias, use that alias instead of the URL.
 
 ### Cross-model relations: network management
 
-When the consuming side (the local application) is behind a firewall and/or
-NAT is used for outbound traffic, it is possible to use the ` + "`--via`" + ` option to
-inform the offering side (the remote application) the source of traffic to
-enable network ports to be opened.
+Use ` + "`" + `--via` + "`" + ` to supply a comma-separated list of egress source CIDRs for a
+cross-model relation. For an offered provider endpoint, use the source network
+the provider sees after any address translation.
 
-    ... --via <cidr-subnet>[,<cidr-subnet>[, ...]]
+Further reading:
 
+- https://canonical.com/juju/docs/juju-cli/latest/reference/relation/
 `
 
 const integrateExamples = `
-Integrate wordpress and percona-cluster, asking Juju to resolve
- the endpoint names. Expands to ` + "`wordpress:db`" + ` (with the ` + "`requires`" + ` role) and
- ` + "`percona-cluster:server`" + ` (with the ` + "`provides`" + ` role).
+Integrate two applications with a single compatible pair:
 
-    juju integrate wordpress percona-cluster
+    juju integrate wordpress mysql
 
-Integrate wordpress and postgresql, using an explicit
-endpoint name:
+Select the MediaWiki endpoint when that resolves the pair:
 
-    juju integrate wordpress postgresql:db
+    juju integrate mediawiki:db mysql
 
-Integrate an etcd instance within the current model to centrally managed
-EasyRSA Certificate Authority hosted in the ` + "`secrets`" + ` model:
+Integrate a local etcd application with an EasyRSA Certificate Authority
+offered from the ` + "`" + `secrets` + "`" + ` model:
 
     juju integrate etcd secrets.easyrsa
 
-Integrate a wordpress application with a mysql application hosted within the
-` + "`prod`" + ` model, using the ` + "`automation`" + ` user. Facilitate firewall management
-by specifying the routes used for relation data.
+Supply the source networks seen by the provider for a database offer:
 
     juju integrate wordpress automation/prod.mysql --via 192.168.0.0/16,10.0.0.0/8
 `
@@ -165,7 +101,7 @@ func (c *addRelationCommand) Info() *cmd.Info {
 	addCmd := &cmd.Info{
 		Name:     "integrate",
 		Aliases:  []string{"relate"},
-		Args:     "<application>[:<endpoint>] <application>[:<endpoint>]",
+		Args:     "<application>[:<endpoint>] <application>[:<endpoint>] | <application>[:<endpoint>] <offer-url>",
 		Purpose:  "Integrate two applications.",
 		Doc:      integrateDoc,
 		Examples: integrateExamples,

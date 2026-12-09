@@ -14,7 +14,7 @@ import (
 	"github.com/juju/tc"
 
 	coreerrors "github.com/juju/juju/core/errors"
-	"github.com/juju/juju/domain/export/types/v4_0_17"
+	"github.com/juju/juju/domain/export/types/v4_0_18"
 	"github.com/juju/juju/domain/export/types/v4_1_0"
 )
 
@@ -28,7 +28,7 @@ func TestDeltasSuite(t *testing.T) {
 // carried through while NULL and empty values are dropped, since the 4.1.0
 // value column is NOT NULL and disallows the empty string.
 func (s *deltasSuite) TestRelationApplicationSettingDropsEmptyValues(c *tc.C) {
-	src := []v4_0_17.RelationApplicationSetting{
+	src := []v4_0_18.RelationApplicationSetting{
 		{RelationEndpointUUID: "re-uuid", Key: "set", Value: new("v")},
 		{RelationEndpointUUID: "re-uuid", Key: "null", Value: nil},
 		{RelationEndpointUUID: "re-uuid", Key: "empty", Value: new("")},
@@ -45,7 +45,7 @@ func (s *deltasSuite) TestRelationApplicationSettingDropsEmptyValues(c *tc.C) {
 // through while NULL and empty values are dropped, since the 4.1.0 value column
 // is NOT NULL and disallows the empty string.
 func (s *deltasSuite) TestRelationUnitSettingDropsEmptyValues(c *tc.C) {
-	src := []v4_0_17.RelationUnitSetting{
+	src := []v4_0_18.RelationUnitSetting{
 		{RelationUnitUUID: "ru-uuid", Key: "set", Value: new("v")},
 		{RelationUnitUUID: "ru-uuid", Key: "null", Value: nil},
 		{RelationUnitUUID: "ru-uuid", Key: "empty", Value: new("")},
@@ -65,16 +65,16 @@ func (s *deltasSuite) TestRelationSettingsHashesPreserveLegacyVersions(c *tc.C) 
 		applicationVersion int64 = 0x3736353433323130
 		unitVersion        int64 = 0x6665646362613938
 	)
-	src := v4_0_17.ModelExport{
-		RelationApplicationSettingsHash: []v4_0_17.RelationApplicationSettingsHash{
+	src := v4_0_18.ModelExport{
+		RelationApplicationSettingsHash: []v4_0_18.RelationApplicationSettingsHash{
 			{RelationEndpointUUID: "endpoint-a", Sha256: applicationHash},
 			{RelationEndpointUUID: "endpoint-b", Sha256: ""},
 		},
-		RelationUnitSettingsHash: []v4_0_17.RelationUnitSettingsHash{
+		RelationUnitSettingsHash: []v4_0_18.RelationUnitSettingsHash{
 			{RelationUnitUUID: "unit-a", Sha256: unitHash},
 			{RelationUnitUUID: "unit-b", Sha256: ""},
 		},
-		Sequence: []v4_0_17.Sequence{
+		Sequence: []v4_0_18.Sequence{
 			{Namespace: "machine", Value: 7},
 			{Namespace: "relation-settings_relation-a", Value: 10000},
 		},
@@ -101,7 +101,7 @@ func (s *deltasSuite) TestRelationSettingsHashesPreserveLegacyVersions(c *tc.C) 
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(repeated.Sequence, tc.DeepEquals, got.Sequence)
 
-	empty, err := transform(c.Context(), v4_0_17.ModelExport{})
+	empty, err := transform(c.Context(), v4_0_18.ModelExport{})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(empty.RelationApplicationSettingsHash, tc.HasLen, 0)
 	c.Check(empty.RelationUnitSettingsHash, tc.HasLen, 0)
@@ -126,7 +126,7 @@ func (s *deltasSuite) TestApplicationScale(c *tc.C) {
 	scale := int64(2)
 	target := int64(3)
 	scaling := true
-	src := []v4_0_17.ApplicationScale{{
+	src := []v4_0_18.ApplicationScale{{
 		ApplicationUUID: "app-uuid",
 		Scale:           &scale,
 		ScaleTarget:     &target,
@@ -144,11 +144,11 @@ func (s *deltasSuite) TestApplicationScale(c *tc.C) {
 	}})
 }
 
-// TestOfferLeavesDescriptionNil verifies that offers exported from a 4.0.17
+// TestOfferLeavesDescriptionNil verifies that offers exported from a 4.0.18
 // model, which has no offer description column, are carried through with a
 // nil description.
 func (s *deltasSuite) TestOfferLeavesDescriptionNil(c *tc.C) {
-	src := []v4_0_17.Offer{
+	src := []v4_0_18.Offer{
 		{UUID: "offer-uuid", Name: "test-offer"},
 	}
 
@@ -160,7 +160,7 @@ func (s *deltasSuite) TestOfferLeavesDescriptionNil(c *tc.C) {
 }
 
 func (s *deltasSuite) TestRelationUnitDepartureStartsEmpty(c *tc.C) {
-	got, err := deltas{}.RelationUnitDeparture(c.Context(), &v4_0_17.ModelExport{})
+	got, err := deltas{}.RelationUnitDeparture(c.Context(), &v4_0_18.ModelExport{})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(got, tc.HasLen, 0)
 }
@@ -168,19 +168,19 @@ func (s *deltasSuite) TestRelationUnitDepartureStartsEmpty(c *tc.C) {
 func (s *deltasSuite) TestUnitResourceAddsNameAndReconcilesDuplicates(c *tc.C) {
 	oldTime := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 	newTime := oldTime.Add(time.Hour)
-	model := &v4_0_17.ModelExport{
-		Resource: []v4_0_17.Resource{
+	model := &v4_0_18.ModelExport{
+		Resource: []v4_0_18.Resource{
 			{UUID: "resource-a", CharmUUID: "charm-a", CharmResourceName: "foo"},
 			{UUID: "resource-a2", CharmUUID: "charm-a", CharmResourceName: "foo"},
 			{UUID: "resource-b", CharmUUID: "charm-b", CharmResourceName: "foo"},
 			{UUID: "resource-bar", CharmUUID: "charm-b", CharmResourceName: "bar"},
 		},
-		Unit: []v4_0_17.Unit{
+		Unit: []v4_0_18.Unit{
 			{UUID: "unit-0", CharmUUID: "charm-b"},
 			{UUID: "unit-1", CharmUUID: "charm-a"},
 		},
 	}
-	src := []v4_0_17.UnitResource{
+	src := []v4_0_18.UnitResource{
 		{ResourceUUID: "resource-a", UnitUUID: "unit-0", AddedAt: newTime},
 		{ResourceUUID: "resource-b", UnitUUID: "unit-0", AddedAt: oldTime},
 		{ResourceUUID: "resource-bar", UnitUUID: "unit-0", AddedAt: newTime},
@@ -212,15 +212,15 @@ func (s *deltasSuite) TestUnitResourceAddsNameAndReconcilesDuplicates(c *tc.C) {
 
 func (s *deltasSuite) TestUnitResourceBreaksEqualTimestampTieByUUID(c *tc.C) {
 	addedAt := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
-	model := &v4_0_17.ModelExport{
-		Resource: []v4_0_17.Resource{
+	model := &v4_0_18.ModelExport{
+		Resource: []v4_0_18.Resource{
 			{UUID: "resource-a", CharmUUID: "charm-a", CharmResourceName: "foo"},
 			{UUID: "resource-b", CharmUUID: "charm-a", CharmResourceName: "foo"},
 		},
-		Unit: []v4_0_17.Unit{{UUID: "unit-0", CharmUUID: "charm-a"}},
+		Unit: []v4_0_18.Unit{{UUID: "unit-0", CharmUUID: "charm-a"}},
 	}
 
-	for _, src := range [][]v4_0_17.UnitResource{
+	for _, src := range [][]v4_0_18.UnitResource{
 		{
 			{ResourceUUID: "resource-a", UnitUUID: "unit-0", AddedAt: addedAt},
 			{ResourceUUID: "resource-b", UnitUUID: "unit-0", AddedAt: addedAt},
@@ -247,7 +247,7 @@ func (s *deltasSuite) TestTextIDsParsedToIntegers(c *tc.C) {
 	ctx := c.Context()
 	startedAt := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 
-	agents, err := deltas{}.ApplicationAgent(ctx, []v4_0_17.ApplicationAgent{
+	agents, err := deltas{}.ApplicationAgent(ctx, []v4_0_18.ApplicationAgent{
 		{ApplicationUUID: "a", PasswordHashAlgorithmID: new("0"), PasswordHash: new("app-hash")},
 		{ApplicationUUID: "b"},
 	}, nil)
@@ -257,7 +257,7 @@ func (s *deltasSuite) TestTextIDsParsedToIntegers(c *tc.C) {
 		{ApplicationUUID: "b"},
 	})
 
-	machines, err := deltas{}.Machine(ctx, []v4_0_17.Machine{
+	machines, err := deltas{}.Machine(ctx, []v4_0_18.Machine{
 		{
 			UUID:                    "m",
 			Name:                    "0",
@@ -291,7 +291,7 @@ func (s *deltasSuite) TestTextIDsParsedToIntegers(c *tc.C) {
 		{UUID: "m-null", Name: "1", NetNodeUUID: "machine-node-null", LifeID: 2},
 	})
 
-	units, err := deltas{}.Unit(ctx, []v4_0_17.Unit{
+	units, err := deltas{}.Unit(ctx, []v4_0_18.Unit{
 		{
 			UUID:                    "u",
 			Name:                    "app/0",
@@ -319,7 +319,7 @@ func (s *deltasSuite) TestTextIDsParsedToIntegers(c *tc.C) {
 		{UUID: "u-null", Name: "app/1", LifeID: 1, ApplicationUUID: "a", NetNodeUUID: "unit-node-null", CharmUUID: "c"},
 	})
 
-	appPlatforms, err := deltas{}.ApplicationPlatform(ctx, []v4_0_17.ApplicationPlatform{
+	appPlatforms, err := deltas{}.ApplicationPlatform(ctx, []v4_0_18.ApplicationPlatform{
 		{ApplicationUUID: "a", OsID: "1", Channel: new("24.04"), ArchitectureID: 2},
 		{ApplicationUUID: "b", OsID: "0", ArchitectureID: 1},
 	}, nil)
@@ -329,7 +329,7 @@ func (s *deltasSuite) TestTextIDsParsedToIntegers(c *tc.C) {
 		{ApplicationUUID: "b", OsID: 0, ArchitectureID: 1},
 	})
 
-	machinePlatforms, err := deltas{}.MachinePlatform(ctx, []v4_0_17.MachinePlatform{
+	machinePlatforms, err := deltas{}.MachinePlatform(ctx, []v4_0_18.MachinePlatform{
 		{MachineUUID: "m", OsID: "1", Channel: new("24.04"), ArchitectureID: 2},
 		{MachineUUID: "m-null", OsID: "0", ArchitectureID: 1},
 	}, nil)
@@ -339,7 +339,7 @@ func (s *deltasSuite) TestTextIDsParsedToIntegers(c *tc.C) {
 		{MachineUUID: "m-null", OsID: 0, ArchitectureID: 1},
 	})
 
-	configs, err := deltas{}.CharmConfig(ctx, []v4_0_17.CharmConfig{
+	configs, err := deltas{}.CharmConfig(ctx, []v4_0_18.CharmConfig{
 		{CharmUUID: "c", Key: "k", TypeID: new("4"), DefaultValue: new("default"), Description: new("description")},
 		{CharmUUID: "c", Key: "nil"},
 	}, nil)
@@ -349,11 +349,11 @@ func (s *deltasSuite) TestTextIDsParsedToIntegers(c *tc.C) {
 		{CharmUUID: "c", Key: "nil"},
 	})
 
-	lives, err := deltas{}.ModelLife(ctx, []v4_0_17.ModelLife{{ModelUUID: "m", LifeID: "1"}}, nil)
+	lives, err := deltas{}.ModelLife(ctx, []v4_0_18.ModelLife{{ModelUUID: "m", LifeID: "1"}}, nil)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(lives, tc.DeepEquals, []v4_1_0.ModelLife{{ModelUUID: "m", LifeID: 1}})
 
-	perms, err := deltas{}.SecretPermission(ctx, []v4_0_17.SecretPermission{
+	perms, err := deltas{}.SecretPermission(ctx, []v4_0_18.SecretPermission{
 		{SecretID: "s", RoleID: 1, SubjectUUID: "subject", SubjectTypeID: 2, ScopeUUID: "scope", ScopeTypeID: "3"},
 	}, nil)
 	c.Assert(err, tc.ErrorIsNil)
@@ -368,14 +368,14 @@ func (s *deltasSuite) TestTextIDsRejectInvalid(c *tc.C) {
 	transform := NewTransform(deltas{})
 	for _, id := range []string{"", "alive", "1.5", "9223372036854775808"} {
 		c.Logf("invalid ID %q", id)
-		_, err := transform(c.Context(), v4_0_17.ModelExport{
-			ModelLife: []v4_0_17.ModelLife{{ModelUUID: "m", LifeID: id}},
+		_, err := transform(c.Context(), v4_0_18.ModelExport{
+			ModelLife: []v4_0_18.ModelLife{{ModelUUID: "m", LifeID: id}},
 		})
 		c.Check(err, tc.ErrorMatches, `ModelLife delta: invalid life_id .*`)
 		c.Check(err, tc.ErrorIs, coreerrors.NotValid)
 
-		_, err = transform(c.Context(), v4_0_17.ModelExport{
-			Unit: []v4_0_17.Unit{{UUID: "u", PasswordHashAlgorithmID: &id}},
+		_, err = transform(c.Context(), v4_0_18.ModelExport{
+			Unit: []v4_0_18.Unit{{UUID: "u", PasswordHashAlgorithmID: &id}},
 		})
 		c.Check(err, tc.ErrorMatches, `Unit delta: invalid password_hash_algorithm_id .*`)
 		c.Check(err, tc.ErrorIs, coreerrors.NotValid)
@@ -386,8 +386,8 @@ func (s *deltasSuite) TestTextIDsRejectInvalid(c *tc.C) {
 // without changing nullable messages or timestamps.
 func (s *deltasSuite) TestRelationStatusParsesIDs(c *tc.C) {
 	since := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
-	var statuses []v4_0_17.RelationStatus
-	var types []v4_0_17.RelationStatusType
+	var statuses []v4_0_18.RelationStatus
+	var types []v4_0_18.RelationStatusType
 	var expectedStatuses []v4_1_0.RelationStatus
 	var expectedTypes []v4_1_0.RelationStatusType
 	for id, name := range []string{"joining", "joined", "broken", "suspending", "suspended", "error"} {
@@ -397,11 +397,11 @@ func (s *deltasSuite) TestRelationStatusParsesIDs(c *tc.C) {
 		if id%2 != 0 {
 			message, updatedAt = &name, &since
 		}
-		statuses = append(statuses, v4_0_17.RelationStatus{
+		statuses = append(statuses, v4_0_18.RelationStatus{
 			RelationUUID: textID, RelationStatusTypeID: textID,
 			Message: message, UpdatedAt: updatedAt,
 		})
-		types = append(types, v4_0_17.RelationStatusType{ID: textID, Name: name})
+		types = append(types, v4_0_18.RelationStatusType{ID: textID, Name: name})
 		expectedStatuses = append(expectedStatuses, v4_1_0.RelationStatus{
 			RelationUUID: textID, RelationStatusTypeID: int64(id),
 			Message: message, UpdatedAt: updatedAt,
@@ -424,14 +424,14 @@ func (s *deltasSuite) TestRelationStatusRejectsInvalidIDs(c *tc.C) {
 	transform := NewTransform(deltas{})
 	for _, id := range []string{"", "joined", "1.5", "9223372036854775808"} {
 		c.Logf("invalid ID %q", id)
-		_, err := transform(c.Context(), v4_0_17.ModelExport{
-			RelationStatus: []v4_0_17.RelationStatus{{RelationUUID: "r", RelationStatusTypeID: id}},
+		_, err := transform(c.Context(), v4_0_18.ModelExport{
+			RelationStatus: []v4_0_18.RelationStatus{{RelationUUID: "r", RelationStatusTypeID: id}},
 		})
 		c.Check(err, tc.ErrorMatches, `RelationStatus delta: invalid relation_status_type_id .*`)
 		c.Check(err, tc.ErrorIs, coreerrors.NotValid)
 
-		_, err = transform(c.Context(), v4_0_17.ModelExport{
-			RelationStatusType: []v4_0_17.RelationStatusType{{ID: id, Name: "joining"}},
+		_, err = transform(c.Context(), v4_0_18.ModelExport{
+			RelationStatusType: []v4_0_18.RelationStatusType{{ID: id, Name: "joining"}},
 		})
 		c.Check(err, tc.ErrorMatches, `RelationStatusType delta: invalid relation_status_type.id .*`)
 		c.Check(err, tc.ErrorIs, coreerrors.NotValid)
@@ -440,8 +440,8 @@ func (s *deltasSuite) TestRelationStatusRejectsInvalidIDs(c *tc.C) {
 
 func (s *deltasSuite) TestUnitStateRelationKeys(c *tc.C) {
 	transform := NewTransform(deltas{})
-	got, err := transform(c.Context(), v4_0_17.ModelExport{
-		UnitStateRelation: []v4_0_17.UnitStateRelation{
+	got, err := transform(c.Context(), v4_0_18.ModelExport{
+		UnitStateRelation: []v4_0_18.UnitStateRelation{
 			{UnitUUID: "unit-0", Key: "0", Value: "zero"},
 			{UnitUUID: "unit-1", Key: "42", Value: "checkpoint"},
 		},
@@ -453,8 +453,8 @@ func (s *deltasSuite) TestUnitStateRelationKeys(c *tc.C) {
 	})
 
 	for _, key := range []string{"", "bad", "1.5", "9223372036854775808"} {
-		_, err := transform(c.Context(), v4_0_17.ModelExport{
-			UnitStateRelation: []v4_0_17.UnitStateRelation{{UnitUUID: "unit-0", Key: key}},
+		_, err := transform(c.Context(), v4_0_18.ModelExport{
+			UnitStateRelation: []v4_0_18.UnitStateRelation{{UnitUUID: "unit-0", Key: key}},
 		})
 		c.Check(err, tc.ErrorMatches, `UnitStateRelation delta: unit state relation for "unit-0": invalid unit_state_relation.key .*`)
 		c.Check(err, tc.ErrorIs, coreerrors.NotValid)
@@ -465,7 +465,7 @@ func (s *deltasSuite) TestUnitStateRelationKeys(c *tc.C) {
 // 0 to false and 1 to true, and that every other field is carried unchanged.
 func (s *deltasSuite) TestRemovalConvertsForceToBoolean(c *tc.C) {
 	scheduled := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	src := []v4_0_17.Removal{
+	src := []v4_0_18.Removal{
 		{UUID: "a", RemovalTypeID: 1, EntityUUID: "e1", Force: 0, ScheduledFor: scheduled},
 		{UUID: "b", RemovalTypeID: 2, EntityUUID: "e2", Force: 1, ScheduledFor: scheduled, Arg: new("{}")},
 	}
@@ -483,7 +483,7 @@ func (s *deltasSuite) TestRemovalConvertsForceToBoolean(c *tc.C) {
 // even when valid rows precede the invalid one.
 func (s *deltasSuite) TestRemovalRejectsInvalidForce(c *tc.C) {
 	for _, force := range []int64{-1, 2, 100, math.MinInt64, math.MaxInt64} {
-		src := []v4_0_17.Removal{
+		src := []v4_0_18.Removal{
 			{UUID: "valid-false", Force: 0},
 			{UUID: "valid-true", Force: 1},
 			{UUID: "invalid", Force: force},
@@ -508,7 +508,7 @@ func (s *deltasSuite) TestRemovalEmpty(c *tc.C) {
 // TestCharmContainerMountCopiesKey verifies that every field is carried through
 // and the container key, now NOT NULL, is dereferenced.
 func (s *deltasSuite) TestCharmContainerMountCopiesKey(c *tc.C) {
-	src := []v4_0_17.CharmContainerMount{
+	src := []v4_0_18.CharmContainerMount{
 		{ArrayIndex: 0, CharmUUID: "charm-uuid", CharmContainerKey: new("c1"),
 			Storage: new("data"), Location: new("/data")},
 		{ArrayIndex: 1, CharmUUID: "charm-uuid", CharmContainerKey: new("c1")},
@@ -526,7 +526,7 @@ func (s *deltasSuite) TestCharmContainerMountCopiesKey(c *tc.C) {
 // TestCharmContainerMountRejectsNullKey verifies that a mount without a
 // container key is rejected and that no partial result is returned.
 func (s *deltasSuite) TestCharmContainerMountRejectsNullKey(c *tc.C) {
-	src := []v4_0_17.CharmContainerMount{
+	src := []v4_0_18.CharmContainerMount{
 		{ArrayIndex: 0, CharmUUID: "charm-uuid", CharmContainerKey: new("c1")},
 		{ArrayIndex: 1, CharmUUID: "charm-uuid"},
 	}
@@ -540,7 +540,7 @@ func (s *deltasSuite) TestCharmContainerMountRejectsNullKey(c *tc.C) {
 // TestCharmManifestBasePreservesRows covers nullable attributes and positions
 // distinguished by either index or the charm UUID.
 func (s *deltasSuite) TestCharmManifestBasePreservesRows(c *tc.C) {
-	src := []v4_0_17.CharmManifestBase{
+	src := []v4_0_18.CharmManifestBase{
 		{CharmUUID: "charm-a", ArrayIndex: 0, NestedArrayIndex: 0, Risk: "stable"},
 		{CharmUUID: "charm-a", ArrayIndex: 0, NestedArrayIndex: 1, OsID: new(int64(0)),
 			Track: new("22.04"), Risk: "edge", Branch: new("test"), ArchitectureID: new(int64(0))},
@@ -559,13 +559,13 @@ func (s *deltasSuite) TestCharmManifestBasePreservesRows(c *tc.C) {
 // TestCharmManifestBaseRejectsDuplicatePosition checks both identical rows and
 // rows whose descriptive attributes differed under the legacy key.
 func (s *deltasSuite) TestCharmManifestBaseRejectsDuplicatePosition(c *tc.C) {
-	base := v4_0_17.CharmManifestBase{
+	base := v4_0_18.CharmManifestBase{
 		CharmUUID: "charm-a", ArrayIndex: 2, NestedArrayIndex: 3, Risk: "stable",
 	}
 	for _, track := range []*string{nil, new("24.04")} {
 		duplicate := base
 		duplicate.Track = track
-		got, err := deltas{}.CharmManifestBase(c.Context(), []v4_0_17.CharmManifestBase{base, duplicate}, nil)
+		got, err := deltas{}.CharmManifestBase(c.Context(), []v4_0_18.CharmManifestBase{base, duplicate}, nil)
 		c.Check(err, tc.ErrorMatches, `duplicate charm manifest base position \(2, 3\) for charm "charm-a"`)
 		c.Check(got, tc.IsNil)
 	}

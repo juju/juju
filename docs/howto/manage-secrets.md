@@ -40,7 +40,7 @@ To view all the (user and charm) secrets available in a model, run:
 juju secrets
 ```
 
-You can also add options to specify an output format, a model other than the current model, an owner, etc.
+You can select an output format or a model other than the current model. To filter by owner, give its tag; for example, {ref}`list secrets owned by a unit <list-secrets-owned-by-a-unit>`.
 
 ```{ibnote}
 See more: {ref}`command-juju-secrets`

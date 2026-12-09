@@ -13,7 +13,7 @@ juju add-unit [options] <application name>
 ### Options
 | Flag | Default | Usage |
 | --- | --- | --- |
-| `--attach-storage` |  | Specify an existing storage volume to attach to the deployed unit. |
+| `--attach-storage` |  | Specify comma-separated compatible storage IDs for a single new machine unit. |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
 | `-n`, `--num-units` | 1 | Specify the number of units to add. |
 | `--to` |  | (Machine models only) Specify a comma-separated list of placement directives. If the length of this list is less than `-n`, the remaining units will be added in the default way (i.e., to new machines). |
@@ -61,14 +61,15 @@ Add a unit of mysql to LXD container on a new machine:
 
 ## Details
 
-The `add-unit`command is used to scale out an application for improved performance or
-availability.
+Add one unit by default. `-n` specifies how many to add, not the final count.
+Use `--to` for placements on machines and `--attach-storage` to reuse storage with
+a single new machine unit.
 
-Note: Some charms will seamlessly support horizontal scaling while others may need
-an additional application support (e.g. a separate load balancer). See the
-documentation for specific charms to check how scale-out is supported.
+On Kubernetes this command increases the desired count. It cannot choose a
+placement or attach existing storage. Use `juju scale-application` to set a total.
+Check that the charm supports the intended scale. Use `juju status` to see the
+assigned names and check progress; `add-unit` does not print them.
 
 Further reading:
 
 - https://canonical.com/juju/docs/juju-cli/latest/reference/unit/
-- https://canonical.com/juju/docs/juju-cli/latest/reference/placement-directive/

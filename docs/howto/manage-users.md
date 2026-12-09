@@ -18,7 +18,7 @@ See also: {ref}`User <user>`
 See also: {ref}`Adding a local user <adding-a-local-user>`
 ```
 
-To invite a local user, sign in as a {ref}`controller superuser <user-access-controller-superuser>` on the controller where you want to create the account. Specify the controller and the new username. You can optionally add a display name after the username. For example, to invite `alex` to `team-controller`:
+To invite a local user, sign in as a {ref}`controller superuser <controller-superuser-access>` on the controller where you want to create the account. Specify the controller and the new username. You can optionally add a display name after the username. For example, to invite `alex` to `team-controller`:
 
 ```text
 juju add-user -c team-controller alex
@@ -45,7 +45,7 @@ Choose and confirm a new password, then accept or enter the local name for the c
 
 If the CLI recognizes the controller address, follow the message for the local name it found. Sign out the saved user before replacing its account. Use `--replace` for an intended update to the local controller entry, not to rename the same controller or obtain a new invitation.
 
-If the controller refuses registration, the CLI reports `Provided registration token may have expired.` That message doesn't establish an expiry time. Check that you used the latest invitation for the intended account. If registration failed after the controller accepted your password, use that password for your next login. If you cannot sign in and need a fresh invitation, ask a {ref}`controller superuser <user-access-controller-superuser>` to {ref}`reset your local user's password <reset-another-local-users-password>`.
+If the controller refuses registration, the CLI reports `Provided registration token may have expired.` That message doesn't establish an expiry time. Check that you used the latest invitation for the intended account. If registration failed after the controller accepted your password, use that password for your next login. If you cannot sign in and need a fresh invitation, ask a {ref}`controller superuser <controller-superuser-access>` to {ref}`reset your local user's password <reset-another-local-users-password>`.
 
 ```{ibnote}
 See more: {ref}`juju register <command-juju-register>`
@@ -155,7 +155,7 @@ Use separate arguments of the same kind for multiple targets. A model name-resol
 See also: {ref}`Changing controller access <changing-controller-access>`
 ```
 
-To grant an external user login access, sign in as a {ref}`controller superuser <user-access-controller-superuser>` on the controller they need to access. Specify that controller with `-c` and use the username from their identity provider:
+To grant an external user login access, sign in as a {ref}`controller superuser <controller-superuser-access>` on the controller they need to access. Specify that controller with `-c` and use the username from their identity provider:
 
 ```text
 juju grant -c <controller> <external-username> login
@@ -185,7 +185,7 @@ See also: {ref}`Granting access to a cloud <granting-access-to-a-cloud>`; {ref}`
 
 To change your own cloud grant, ask a different authorized administrator.
 
-To let a user add models on a cloud, sign in as a {ref}`cloud administrator <user-access-cloud-admin>` for that cloud or a {ref}`controller superuser <user-access-controller-superuser>`. Specify the controller where the cloud is registered, the recipient's username and the cloud name:
+To let a user add models on a cloud, sign in as a {ref}`cloud administrator <cloud-admin-access>` for that cloud or a {ref}`controller superuser <controller-superuser-access>`. Specify the controller where the cloud is registered, the recipient's username and the cloud name:
 
 ```text
 juju grant-cloud -c <controller> <username> add-model <cloud>
@@ -214,7 +214,7 @@ See more: {ref}`juju revoke-cloud <command-juju-revoke-cloud>`
 See also: {ref}`Changing model access <changing-model-access>`
 ```
 
-To let a user change workloads in a model, sign in as a {ref}`model administrator <user-access-model-admin>` for that model or a {ref}`controller superuser <user-access-controller-superuser>`. Specify the model's controller, the recipient's username and the model name:
+To let a user change workloads in a model, sign in as a {ref}`model administrator <model-admin-access>` for that model or a {ref}`controller superuser <controller-superuser-access>`. Specify the model's controller, the recipient's username and the model name:
 
 ```text
 juju grant -c <controller> <username> write <model>
@@ -361,7 +361,7 @@ Use disable and re-enable when the user should stop signing in to this controlle
 See also: {ref}`Disabling and re-enabling a user <disabling-and-re-enabling-a-user>`
 ```
 
-To suspend a user's sign-in, sign in as a {ref}`controller superuser <user-access-controller-superuser>` on the controller that holds the account. Check the models the user administers. If they are a model's {ref}`last active administrator <keeping-an-active-model-administrator>`, {ref}`grant another enabled user model admin access <change-a-users-model-access>` on that model. Then disable the account by username:
+To suspend a user's sign-in, sign in as a {ref}`controller superuser <controller-superuser-access>` on the controller that holds the account. Check the models the user administers. If they are a model's {ref}`last active administrator <keeping-an-active-model-administrator>`, {ref}`grant another enabled user model admin access <change-a-users-model-access>` on that model. Then disable the account by username:
 
 ```text
 juju disable-user -c <controller> <username>
@@ -382,7 +382,7 @@ See more: {ref}`juju disable-user <command-juju-disable-user>`
 See also: {ref}`Disabling and re-enabling a user <disabling-and-re-enabling-a-user>`
 ```
 
-To restore a disabled user's sign-in, sign in as a {ref}`controller superuser <user-access-controller-superuser>` on the controller that holds the account. Check that the user's retained grants are still appropriate, then re-enable the account by username:
+To restore a disabled user's sign-in, sign in as a {ref}`controller superuser <controller-superuser-access>` on the controller that holds the account. Check that the user's retained grants are still appropriate, then re-enable the account by username:
 
 ```text
 juju enable-user -c <controller> <username>
@@ -399,7 +399,7 @@ See more: {ref}`juju enable-user <command-juju-enable-user>`
 See also: {ref}`Removing a user <removing-a-user>`
 ```
 
-To remove a user permanently, sign in as a {ref}`controller superuser <user-access-controller-superuser>` on the controller that holds the account. Verify the username and arrange the handover before confirming removal. If the suspension is temporary, {ref}`disable the user <disable-a-user>` instead. The built-in controller owner `admin` cannot be removed. Then:
+To remove a user permanently, sign in as a {ref}`controller superuser <controller-superuser-access>` on the controller that holds the account. Verify the username and arrange the handover before confirming removal. If the suspension is temporary, {ref}`disable the user <disable-a-user>` instead. The built-in controller owner `admin` cannot be removed. Then:
 
 1. Give a different enabled user an explicit {ref}`model admin grant <change-a-users-model-access>` on every model that would otherwise fail the {ref}`model administrator check <keeping-an-active-model-administrator>`.
 2. Identify models using cloud credentials owned by the user. Find them with `juju models --all --format yaml` and look for `credential.owner`, or run `juju show-model <model>` for one model. Have the model administrators switch each model to a replacement with {ref}`juju set-credential <command-juju-set-credential>`. If a credential should also be retired from this controller, ask its owner to run {ref}`juju remove-credential <command-juju-remove-credential>` for the cloud and credential, specifying the controller with `-c`, while they can still sign in. Running that command from your own account targets your credential, not theirs.

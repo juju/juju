@@ -11,7 +11,7 @@ import (
 	"github.com/juju/tc"
 
 	coreerrors "github.com/juju/juju/core/errors"
-	"github.com/juju/juju/domain/export/types/v4_0_17"
+	"github.com/juju/juju/domain/export/types/v4_0_18"
 	"github.com/juju/juju/domain/export/types/v4_1_0"
 	coretesting "github.com/juju/juju/internal/testing"
 )
@@ -28,7 +28,7 @@ func TestLookupDeltasSuite(t *testing.T) {
 // lookup is checked, not just a representative ID/name pair. The fixed count
 // prevents a missing target type change from silently reducing coverage.
 func (s *lookupDeltasSuite) TestCompleteRows(c *tc.C) {
-	source := reflect.TypeFor[v4_0_17.ModelExport]()
+	source := reflect.TypeFor[v4_0_18.ModelExport]()
 	target := reflect.TypeFor[v4_1_0.ModelExport]()
 	lookups := 0
 	for field := range source.Fields() {
@@ -52,7 +52,7 @@ func (s *lookupDeltasSuite) TestCompleteRows(c *tc.C) {
 
 		call := func(rows reflect.Value) (reflect.Value, error) {
 			out := method.Call([]reflect.Value{
-				reflect.ValueOf(c.Context()), rows, reflect.ValueOf((*v4_0_17.ModelExport)(nil)),
+				reflect.ValueOf(c.Context()), rows, reflect.ValueOf((*v4_0_18.ModelExport)(nil)),
 			})
 			if !out[1].IsNil() {
 				return out[0], out[1].Interface().(error)
@@ -113,9 +113,9 @@ func (s *lookupDeltasSuite) TestCompleteRows(c *tc.C) {
 }
 
 func (s *lookupDeltasSuite) TestTransformPreservesTargetLocalExclusions(c *tc.C) {
-	got, err := NewTransform(NewDeltas())(c.Context(), v4_0_17.ModelExport{
-		ChangeLogEditType:  []v4_0_17.ChangeLogEditType{{EditType: new("legacy")}},
-		ChangeLogNamespace: []v4_0_17.ChangeLogNamespace{{Namespace: new("legacy"), Description: new("legacy")}},
+	got, err := NewTransform(NewDeltas())(c.Context(), v4_0_18.ModelExport{
+		ChangeLogEditType:  []v4_0_18.ChangeLogEditType{{EditType: new("legacy")}},
+		ChangeLogNamespace: []v4_0_18.ChangeLogNamespace{{Namespace: new("legacy"), Description: new("legacy")}},
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(got.ChangeLogEditType, tc.HasLen, 0)

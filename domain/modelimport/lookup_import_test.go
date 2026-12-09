@@ -16,7 +16,7 @@ import (
 	"github.com/juju/juju/domain/export"
 	exportstate "github.com/juju/juju/domain/export/state/model"
 	"github.com/juju/juju/domain/export/types/latest"
-	"github.com/juju/juju/domain/export/types/v4_0_17"
+	"github.com/juju/juju/domain/export/types/v4_0_18"
 	"github.com/juju/juju/domain/export/types/v4_1_0"
 	"github.com/juju/juju/domain/modelimport"
 )
@@ -27,20 +27,20 @@ func (s *importSuite) TestLegacyLookupPersistenceRoundTrip(c *tc.C) {
 	seeded, err := exporter.Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 
-	legacy := v4_0_17.ModelExport{
-		ModelAgent:         []v4_0_17.ModelAgent{{ModelUUID: s.ModelUUID()}},
-		ChangeLogEditType:  []v4_0_17.ChangeLogEditType{{EditType: new("source-only")}},
-		ChangeLogNamespace: []v4_0_17.ChangeLogNamespace{{Namespace: new("source-only"), Description: new("source-only")}},
-		AgentStream: []v4_0_17.AgentStream{
+	legacy := v4_0_18.ModelExport{
+		ModelAgent:         []v4_0_18.ModelAgent{{ModelUUID: s.ModelUUID()}},
+		ChangeLogEditType:  []v4_0_18.ChangeLogEditType{{EditType: new("source-only")}},
+		ChangeLogNamespace: []v4_0_18.ChangeLogNamespace{{Namespace: new("source-only"), Description: new("source-only")}},
+		AgentStream: []v4_0_18.AgentStream{
 			{ID: new(int64(0)), Name: "must-not-replace-released"},
 			{ID: new(int64(1)), Name: "must-not-replace-proposed"},
 		},
-		StorageVolumeDeviceType: []v4_0_17.StorageVolumeDeviceType{
+		StorageVolumeDeviceType: []v4_0_18.StorageVolumeDeviceType{
 			{ID: new(int64(0)), Name: "must-not-replace-local", Description: new("must-not-replace-description")},
 			{ID: new(int64(17)), Name: "custom-null"},
 			{ID: new(int64(18)), Name: "custom-described", Description: new("custom device description")},
 		},
-		SecretRole: []v4_0_17.SecretRole{
+		SecretRole: []v4_0_18.SecretRole{
 			{ID: new(int64(0)), Role: new("must-not-replace-none")},
 			{ID: new(int64(17))},
 			{ID: new(int64(18)), Role: new("custom-role")},
@@ -48,11 +48,11 @@ func (s *importSuite) TestLegacyLookupPersistenceRoundTrip(c *tc.C) {
 	}
 	data, err := yaml.Marshal(legacy)
 	c.Assert(err, tc.ErrorIsNil)
-	decoded, err := export.DecodePayload(semversion.MustParse("4.0.17"), data)
+	decoded, err := export.DecodePayload(semversion.MustParse("4.0.18"), data)
 	c.Assert(err, tc.ErrorIsNil)
 	transform, err := modelimport.NewTransformer()
 	c.Assert(err, tc.ErrorIsNil)
-	transformed, err := transform.Transform(c.Context(), semversion.MustParse("4.0.17"), decoded)
+	transformed, err := transform.Transform(c.Context(), semversion.MustParse("4.0.18"), decoded)
 	c.Assert(err, tc.ErrorIsNil)
 	payload, ok := transformed.(latest.ModelExport)
 	c.Assert(ok, tc.IsTrue)
@@ -104,11 +104,11 @@ OR (id = 18 AND name = 'custom-described' AND description = 'custom device descr
 func (s *importSuite) TestLegacyLookupMissingWireID(c *tc.C) {
 	for _, missing := range []string{"", "    id: null\n"} {
 		data := []byte(fmt.Sprintf("agent_stream:\n  - id: 0\n    name: released\n  - name: invalid\n%s", missing))
-		decoded, err := export.DecodePayload(semversion.MustParse("4.0.17"), data)
+		decoded, err := export.DecodePayload(semversion.MustParse("4.0.18"), data)
 		c.Assert(err, tc.ErrorIsNil)
 		transform, err := modelimport.NewTransformer()
 		c.Assert(err, tc.ErrorIsNil)
-		_, err = transform.Transform(c.Context(), semversion.MustParse("4.0.17"), decoded)
+		_, err = transform.Transform(c.Context(), semversion.MustParse("4.0.18"), decoded)
 		c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 		c.Check(err, tc.ErrorMatches, ".*agent_stream.*row 1.*id is NULL.*")
 	}
