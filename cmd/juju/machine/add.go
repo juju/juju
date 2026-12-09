@@ -32,7 +32,10 @@ import (
 )
 
 var addMachineDoc = `
-On a machine model, omit the argument to request a new cloud instance.
+Add a machine to a machine model. You can request a new cloud instance,
+create an LXD container, or register an existing host over SSH.
+
+To request a new cloud instance, omit the argument.
 Use ` + "`--base`" + ` to choose the base and ` + "`--constraints`" + ` to specify machine
 constraints. Use ` + "`-n`" + ` to request more than one machine.
 
@@ -44,8 +47,8 @@ Use ` + "`ssh:[<user>@]<host>`" + ` to add an existing computer reachable from t
 client over SSH. Pass key paths with ` + "`--private-key`" + ` and ` + "`--public-key`" + `.
 
 The command reports the machine or container ID; check ` + "`juju machines`" + `
-for provisioning progress. This command is for machine models; the
-unmanaged cloud provider cannot provision a new instance.
+for provisioning progress. The unmanaged cloud provider cannot provision
+a new instance.
 
 Further reading:
 

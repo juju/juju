@@ -13,18 +13,20 @@ See also: {ref}`Juju CLI | Manage machines <manage-machines>`, {ref}`Terraform P
 
 ```{ggarch}
 :file: ../juju.ggarch
-:view: Machine and its backing
-:caption: In the Juju model, this machine has ID 3. The cloud instance that backs it has its own ID and runs the machine agent and a unit.
-:alt: Juju machine 3 points to its backing node, which hosts a machine agent and a unit.
+:view: A provisioned machine
+:caption: A provisioned machine runs a machine agent and can host zero or more units.
+:alt: A single box labeled Machine 3 contains a machine agent and one example unit.
 ```
 
-In Juju, a machine is a {ref}`model <model>`'s compute resource for running {ref}`units <unit>` on a {ref}`machine cloud <machine-cloud>`. A machine can represent a cloud instance, an existing host you supply, or an LXD container on another machine. Juju can assign the {ref}`machine ID <machine-identity>` before a new instance exists.
+In Juju, a machine is a {ref}`model <model>`'s compute resource for running {ref}`units <unit>` on a {ref}`machine cloud <machine-cloud>`. A machine can represent a cloud instance, an existing host you supply, or an LXD container on another machine.
 
 (machine-designations)=
 (machine-identity)=
 ## Machine identity
 
-Juju assigns each top-level machine a numeric ID within its model, such as `0` or `3`. The ID identifies the machine in Juju. The backing instance, when present, has a separate instance ID. {ref}`Reprovisioning a machine <reprovisioning-a-machine>` keeps the machine ID while replacing the backing instance.
+Juju assigns each top-level machine a numeric ID within its model, such as `0` or `3`. For a new cloud machine, Juju assigns this ID before provisioning the instance. Until an instance is available, the machine cannot run units.
+
+The cloud instance has its own ID, such as `i-0123456789abcdef0` on Amazon EC2. {ref}`Reprovisioning a machine <reprovisioning-a-machine>` keeps the Juju machine ID while replacing the cloud instance.
 
 (machines-and-units)=
 ## Machines and units
@@ -110,7 +112,9 @@ Juju reports the machine agent and the backing instance separately. A running in
 See also: {ref}`Juju CLI | Retry provisioning for a failed machine <retry-provisioning-for-a-failed-machine>`
 ```
 
-Retrying provisioning asks Juju to make another attempt for a machine with a provisioning error and no backing instance. Juju records the request first and attempts provisioning in the background. Retry applies to a failed initial allocation, not to an instance that was assigned and has since been lost. The model's compute retry does not provide a supported retry of LXD provisioning on the container's host.
+Retrying provisioning asks Juju to try again after it fails to create a machine's initial cloud instance. Juju makes the new attempt in the background. If the machine already had an instance and you have lost it, see {ref}`reprovisioning a machine <reprovisioning-a-machine>`.
+
+This operation does not retry failed LXD container provisioning. Retrying the host machine does not retry the container.
 
 **Who can do this:** A user with at least {ref}`model write access <model-access-levels>`, provided the model allows changes.
 
@@ -130,9 +134,9 @@ See also: {ref}`Juju CLI | Reprovision a machine <reprovision-a-machine>`
 
 Reprovisioning replaces a lost cloud instance while keeping the machine ID. Juju accepts the request for a machine that has a recorded provider instance and is not being removed. The machine cannot be a controller, a manually added host, an LXD container, or a host of child containers. Juju refuses a second request while replacement is in progress, and refuses while the machine agent is present or the provider reports the instance running. It also refuses during model migration or controller upgrade.
 
-Juju refuses if the machine has attached {ref}`model-scoped storage <storage-backing>`, if its storage or attachments are being removed, or if Juju cannot reliably determine the backing or its scope. For eligible machine-scoped storage, Juju keeps the storage identity and attachment intent, but provisions fresh backing. The contents of the lost instance's local disks and charm-local state are not recovered.
+Juju refuses if the machine has attached {ref}`model-scoped storage <storage-backing>`, if its storage or attachments are being removed, or if Juju cannot reliably determine the backing or its scope. For eligible machine-scoped storage, Juju keeps the storage IDs and provisions new backing for the existing attachments. It does not recover the contents of the lost instance's local disks or charm-local state.
 
-When Juju accepts the request, it clears the old backing association and marks the machine pending. The affected applications get replacement units with new IDs on that machine. Acceptance is not a readiness signal: check for a new instance ID, a started agent, and the replacement workloads' status.
+Juju creates replacement units with new IDs. Reprovisioning continues in the background after Juju accepts the request. Before treating the machine as ready, check for a new instance ID, a started machine agent, and the status of the replacement units.
 
 **Who can do this:** A user with at least {ref}`model write access <model-access-levels>`, provided the model allows changes.
 

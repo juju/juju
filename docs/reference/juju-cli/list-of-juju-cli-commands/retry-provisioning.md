@@ -26,9 +26,11 @@ juju retry-provisioning [options] [<machine-id> ...]
 
 ## Details
 
-Pass one or more top-level machine IDs or use `--all`
-without IDs. The command requests a retry; check machine status to follow
-provisioning. Do not use `--all` to retry LXD container provisioning.
+Ask Juju to try again when it failed to provision a machine's initial
+cloud instance. Check machine status to follow the new attempt.
+
+Pass one or more top-level machine IDs or use `--all` without IDs.
+Neither form retries failed LXD container provisioning.
 
 Further reading:
 

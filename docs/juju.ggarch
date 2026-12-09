@@ -270,9 +270,9 @@ model "Juju" {
     grant_admin_model [type: entity, label: "Staging model"]
     grant_read_model [type: entity, label: "Production model"]
 
-    // Machine reference: model identity versus backing, then two snapshots of a replacement.
+    // Machine reference: a running machine and two snapshots of a replacement.
     machine_ref_record [type: entity, label: "Machine 3"]
-    machine_ref_instance [type: external, label: "Backing node", padding: compact] {
+    machine_ref_instance [type: external, label: "Machine 3", padding: compact] {
       machine_ref_agent [type: juju-software, label: "Machine agent", abstracts: "ssh_machine_agent"]
       machine_ref_unit [type: entity, label: "Unit"]
     }
@@ -405,7 +405,6 @@ model "Juju" {
     shared_credential -> billing_model [type: control, label: "is used by"]
     binding_admin -> controller [type: api]
     credential_owner -> controller [type: api]
-    machine_ref_record -> machine_ref_instance [type: control, label: "is backed by"]
     machine_ref_before_id -> machine_ref_before_instance [type: control]
     machine_ref_after_id -> machine_ref_after_instance [type: control]
   }
@@ -1127,17 +1126,12 @@ sequence "Recording an application deployment" from "Juju" {
   select { behaviour: "record application deployment" }
 }
 
-diagram "Machine and its backing" from "Juju" {
+diagram "A provisioned machine" from "Juju" {
   select {
-    nodes: machine_ref_record machine_ref_instance
-    edges: type control
+    nodes: machine_ref_instance
     sizing: natural
   }
-  emphasize { focus [machine_ref_record] }
-  positions {
-    machine_ref_instance right-of machine_ref_record gap: 116
-    machine_ref_instance align-middle machine_ref_record
-  }
+  emphasize { focus [machine_ref_instance] }
 }
 
 comparison "Machine after reprovisioning" from "Juju" {
