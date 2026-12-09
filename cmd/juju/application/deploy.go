@@ -391,21 +391,28 @@ A charm package is created with charmcraft pack command.
 A bundle can be expressed similarly to a charm:
 
     juju deploy mediawiki-single
-    juju deploy mediawiki-single --base ubuntu@22.04
     juju deploy ch:mediawiki-single
 
 A local bundle may be deployed by specifying the path to its YAML file:
 
     juju deploy /path/to/bundle.yaml
 
-The final charm/machine base is determined using an order of precedence (most
-preferred to least):
+For bundles, set application options such as configuration and constraints
+in the bundle YAML. The following flags apply only to single charms:
+` + "`--bind`" + `, ` + "`--config`" + `, ` + "`--constraints`" + `, ` + "`--num-units`" + ` (` + "`-n`" + `), ` + "`--base`" + `,
+` + "`--to`" + `, ` + "`--resource`" + `, and ` + "`--attach-storage`" + `.
 
-- the ` + "`--base`" + ` command option
-- for a bundle, the base stated in each charm URL (in the bundle file)
-- for a bundle, the base given at the top level (in the bundle file)
-- the ` + "`default-base`" + ` model configuration key
-- the first base specified in the charm's manifest file
+Use ` + "`--overlay`" + ` and ` + "`--map-machines`" + ` only when deploying a bundle.
+
+If a bundle marks applications as requiring trust, use ` + "`--trust`" + ` to consent.
+This requests trust for the marked new applications, not every application
+in the bundle.
+
+Use ` + "`--dry-run`" + ` with a Charmhub charm to resolve the deployment without
+creating the application. This does not run all create-time checks. With a
+bundle it lists the planned changes without applying them. With a local charm
+file or an already uploaded local charm, the flag is ignored and the command
+attempts to deploy.
 
 An 'application name' provides an alternate name for the application. It works
 only for charms; it is silently ignored for bundles (although the same can be
@@ -416,71 +423,64 @@ a letter and not have a group of all numbers follow a hyphen:
 - Valid:  ` + "`myappname`" + `, ` + "`custom-app`" + `, ` + "`app2-scat-23skidoo`" + `
 - Invalid: ` + "`myAppName`" + `, ` + "`custom--app`" + `, ` + "`app2-scat-23`" + `, ` + "`areacode-555-info`" + `
 
-Use the ` + "`--constraints`" + ` option to specify hardware requirements for new machines.
-These become the application's default constraints (i.e. they are used if the
-application is later scaled out with the ` + "`add-unit`" + ` command). To overcome this
-behaviour use the ` + "`set-constraints`" + ` command to change the application's default
-constraints or add a machine (` + "`add-machine`" + `) with a certain constraint and then
-target that machine with ` + "`add-unit`" + ` by using the ` + "`--to`" + ` option.
+Use ` + "`--constraints`" + ` to specify application requirements for provisioning.
 
-Use the ` + "`--storage`" + ` option to specify a storage directive for the application;
-see more: https://canonical.com/juju/docs/juju-cli/latest/reference/storage/#storage-directive.
-These directives will control the application's default persistent storage layout (i.e. they are used when the application is later
-scaled out with the ` + "`add-unit`" + ` command and new units need storage provisioned).
+Use ` + "`--storage`" + ` to override a storage request declared by the charm.
+Use ` + "`<storage-name>=<directive>`" + ` for a single charm, or
+` + "`<application>:<storage-name>=<directive>`" + ` for a new bundle application.
+If you specify a pool, a size, or both without a count, Juju requests one
+storage instance.
 
-Use the ` + "`--device`" + ` option to specify GPU device requirements (with Kubernetes).
-The below format is used for this option's value, where the 'label' is named in
-the charm metadata file:
+On a machine model, ` + "`--attach-storage`" + ` reuses existing storage for one unit.
+The storage must be alive, unattached and compatible with the charm and the
+unit's machine. A storage ID does not select a machine. A Charmhub preview
+does not check attachment eligibility.
 
-    <label>=[<count>,]<device-class>|<vendor/type>[,<attributes>]
+Use ` + "`--device`" + ` to record a request for a device name declared by the charm.
+For a new bundle application, prefix the device name with the application name
+and a colon. A device type alone requests one device. To supply attributes, use
+the form ` + "`<label>=<count>,<type>,<key>=<value>[;<key>=<value>...]`" + `
+and quote the value if it contains semicolons. A recorded device request does
+not add GPU resource requests for it to the Kubernetes pod.
 
-Use the ` + "`--config`" + ` option to specify application configuration values. This
-option accepts either a path to a YAML-formatted file or a key=value pair. A
-file should be of this format:
-
-    <charm name>:
-      <option name>: <option value>
-	...
-
-For example, to deploy 'mediawiki' with file 'mycfg.yaml' that contains:
+Use ` + "`--config`" + ` with one YAML file and/or one or more inline key=value pairs.
+For a Charmhub charm, key the file by the explicit application name if given,
+or by the name component of the charm reference otherwise. For a local charm,
+use the application name. The YAML below illustrates the shape of mycfg.yaml.
+Replace the example keys and values with ones the selected charm revision accepts:
 
     mediawiki:
-	  name: my media wiki
-	  admins: me:pwdOne
-	  debug: true
+      name: my media wiki
+      debug: true
 
-use
+Then run:
 
     juju deploy mediawiki --config mycfg.yaml
 
-Key=value pairs can also be passed directly in the command. For example, to
-declare the 'name' key:
+For the following examples, use a selected charm revision that accepts the
+named options and values.
+
+Set one option inline:
 
     juju deploy mediawiki --config name='my media wiki'
 
-To define multiple keys:
+Repeat the flag to set multiple options:
 
     juju deploy mediawiki --config name='my media wiki' --config debug=true
 
-If a key gets defined multiple times the last value will override any earlier
-values. For example,
+For ordinary charm options, an inline value overrides the file, regardless
+of flag order:
 
     juju deploy mediawiki --config name='my media wiki' --config mycfg.yaml
 
-Similar to the ` + "`juju config`" + ` command, if the value begins with an '@' character,
-it will be treated as a path to a config file and its contents will be assigned
-to the specified key. For example,
-
-    juju deploy mediawiki --config name='@wiki-name.txt"
-
-will set the 'name' key to the contents of file 'wiki-name.txt'.
-
-If mycfg.yaml contains a value for 'name', it will override the earlier 'my
-media wiki' value. The same applies to single value options. For example,
+When inline pairs repeat the same key, the last inline value wins:
 
     juju deploy mediawiki --config name='a media wiki' --config name='my wiki'
 
-the value of 'my wiki' will be used.
+To read one value from a file, use ` + "`key=@path`" + `. If the selected charm
+declares the name option and wiki-name.txt contains a valid value for it:
+
+    juju deploy mediawiki --config name=@wiki-name.txt
 
 Use the ` + "`--resource`" + ` option to specify the resources you want to use for your charm.
 The format is
@@ -510,45 +510,37 @@ as follows:
     c. a link to a public OCI image. Caveat: If you choose this, you will not be
 	 able to go back to using a resource from Charmhub.
 
-
 Note: If multiple resources are needed, repeat the option.
 
+If a local charm on Kubernetes declares OCI image resources, supply them
+explicitly, even when reusing an already-uploaded charm.
 
-Use the ` + "`--to`" + ` option to deploy to an existing machine or container by
-specifying a "placement directive". The ` + "`status`" + ` command should be used for
-guidance on how to refer to machines. A few placement directives are
-provider-dependent (e.g.: ` + "`zone`" + `).
+On a machine model use ` + "`--to`" + ` to supply an ordered list of targets for the
+initial units of a single charm. Use ` + "`juju status`" + ` to find existing machine
+and container IDs. A target can also request a new container or pass a
+provider-specific directive such as ` + "`zone`" + `. Units without a target get new
+machines. Extra targets are not assigned to a unit, but Charmhub deployment
+may still check machines in the list while selecting a platform. Kubernetes
+models do not accept ` + "`--to`" + `.
 
-In more complex scenarios, network spaces are used to partition the cloud
-networking layer into sets of subnets. Instances hosting units inside the same
-space can communicate with each other without any firewalls. Traffic crossing
-space boundaries could be subject to firewall and access restrictions. Using
-spaces as deployment targets, rather than their individual subnets, allows Juju
-to perform automatic distribution of units across availability zones to support
-high availability for applications. Spaces help isolate applications and their
-units, both for security purposes and to manage both traffic segregation and
-congestion.
+For a single charm, use ` + "`--base`" + ` to request a base. For a Charmhub charm
+on existing machines, the request must match their platform; if you omit
+it, Juju uses their platform instead of the model default. For bundles,
+set ` + "`base`" + ` per application or ` + "`default-base`" + ` in the bundle;
+` + "`--base`" + ` is not a bundle option. If neither field is set, the bundle
+planner can select a base from a local charm archive.
 
-When deploying an application or adding machines, the ` + "`spaces `" + ` constraint can
-be used to define a comma-delimited list of required and forbidden spaces (the
-latter prefixed with '^', similar to the 'tags' constraint).
+If the base is still unspecified, Juju uses the model's explicit
+` + "`default-base`" + ` if set. Otherwise Juju prefers its default Ubuntu LTS if
+the charm supports it, then the first charm base that Juju supports.
 
-When deploying bundles, machines specified in the bundle are added to the model
-as new machines. Use the ` + "`--map-machines=existing`" + ` option to make use of any
-existing machines. To map particular existing machines to machines defined in
-the bundle, multiple comma separated values of the form ` + "`bundle-id=existing-id`" + `
-can be passed. For example, for a bundle that specifies machines 1, 2, and 3;
-and a model that has existing machines 1, 2, 3, and 4, the below deployment
-would have existing machines 1 and 2 assigned to machines 1 and 2 defined in
-the bundle and have existing machine 4 assigned to machine 3 defined in the
-bundle.
+When deploying a machine-model bundle, use ` + "`--map-machines=existing`" + ` to reuse
+matching top-level machine IDs. Add explicit ` + "`bundle-id=existing-id`" + ` mappings
+to override particular matches:
 
     juju deploy mybundle --map-machines=existing,3=4
 
-Only top level machines can be mapped in this way, just as only top level
-machines can be defined in the machines section of the bundle.
-
-`
+` + applicationReference
 
 const deployExamples = `
 Deploy to a new machine:
@@ -600,12 +592,11 @@ Deploy to a machine that is in the 'dmz' network space but not in either the
 
     juju deploy haproxy -n 2 --constraints spaces=dmz,^cms,^database
 
-Deploy a Kubernetes charm that requires a single Nvidia GPU:
+Record a request for one GPU on a charm that declares the miner device:
 
     juju deploy mycharm --device miner=1,nvidia.com/gpu
 
-Deploy a Kubernetes charm that requires two Nvidia GPUs that have an
-attribute of 'gpu=nvidia-tesla-p100':
+Record a request for two GPUs with an attribute on a charm that declares the twingpu device:
 
     juju deploy mycharm --device \
        twingpu=2,nvidia.com/gpu,gpu=nvidia-tesla-p100
@@ -651,7 +642,7 @@ func (c *DeployCommand) SetFlags(f *gnuflag.FlagSet) {
 	f.Var(&c.ConstraintsStr, "constraints", "Set application constraints")
 	f.StringVar(&c.Base, "base", "", "The base on which to deploy")
 	f.IntVar(&c.Revision, "revision", -1, "The charm revision to deploy. This will implicitly change the resource revision to the one released with the specified charm revision. To override that use --resource")
-	f.BoolVar(&c.DryRun, "dry-run", false, "Just show what the deploy would do")
+	f.BoolVar(&c.DryRun, "dry-run", false, "Preview a Charmhub charm or bundle; ignored on local charms")
 	f.BoolVar(&c.Force, "force", false, "Allow a charm/bundle to be deployed by bypassing checks such as supported base requirements")
 	f.Var(storageFlag{&c.Storage, &c.BundleStorage}, "storage", "Charm storage directives")
 	f.Var(devicesFlag{&c.Devices, &c.BundleDevices}, "device", "Charm device constraints")

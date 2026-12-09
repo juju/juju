@@ -155,6 +155,14 @@ model "Juju" {
       }
     }
 
+    mysql_model [type: entity, label: "Workload model", abstracts: "model", padding: compact] {
+      mysql_application [type: entity, label: "Application: mysql", abstracts: "application"] {
+        mysql_unit_0 [type: unit, label: "mysql/0"]
+        mysql_unit_1 [type: unit, label: "mysql/1"]
+      }
+    }
+    mysql_charm [type: charm, label: "Charm", abstracts: "charm"]
+
     storage_attachment [type: entity, label: "Attachment"]
     storage_instance   [type: entity, label: "Storage instance"]
     storage_filesystem [type: entity, label: "Filesystem"]
@@ -305,6 +313,7 @@ model "Juju" {
     unit_agent -> controller [type: stream,  label: "reconciles state with"]
     unit_agent -> charm      [type: control, label: "runs"]
     charm      -> workload   [type: control, label: "operates"]
+    mysql_application -> mysql_charm [type: control, label: "uses"]
 
     tutorial_user            -> tutorial_client          [type: api, label: "uses"]
     tutorial_client          -> tutorial_controller      [type: api, label: "sends requests to"]
@@ -496,6 +505,13 @@ model "Juju" {
       unit_agent -> controller: call "fetch the current state"
       unit_agent -> charm:      call "run the config-changed hook"
       unit_agent -> controller: call "report the result"
+    }
+    behaviour "record application deployment" {
+      client     -> controller: call "deploy one charm"
+      controller -> controller: self "record application and units"
+      controller -> client:     return "deployment recorded"
+      client     -> controller: call "read status separately"
+      controller -> client:     return "application and unit status"
     }
     behaviour "integrate" {
       user       -> client:     call "juju integrate foo bar"
@@ -958,4 +974,22 @@ comparison "Unit and principal on a machine" from "Juju" {
 
 sequence "Ordinary unit removal" from "Juju" {
   select { behaviour: "ordinary unit removal" }
+}
+
+diagram "Application in a workload model" from "Juju" {
+  select {
+    nodes: mysql_model mysql_charm
+    edges: type control
+    sizing: natural
+  }
+  emphasize { focus [mysql_application] }
+  positions {
+    mysql_application direction: down
+    mysql_charm right-of mysql_model gap: 95
+    mysql_charm align-middle mysql_application
+  }
+}
+
+sequence "Recording an application deployment" from "Juju" {
+  select { behaviour: "record application deployment" }
 }
