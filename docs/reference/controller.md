@@ -130,6 +130,6 @@ Controller recovery has the following requirements, effects, and limitations:
 - **Admin access**: The archived `admin` account must have {ref}`controller login access or higher <controller-login-access>`. Recovery re-enables authentication if `admin` was disabled on the source controller, but it does not grant missing access. Setting the recovery password clears any pending registration code for `admin`. Pending codes for other users remain usable.
 - **Cloud credentials**: If the controller model has an archived cloud credential and recovery supplies a replacement, Juju keeps the credential's UUID and owner. It validates the replacement authentication type against the cloud, replaces the authentication type and attributes, and clears the revoked and invalid flags. Any other model sharing that credential uses the updated credential too.
 - **Machine SSH host keys**: Juju clears the archived SSH host keys for the controller machine so it can accept the replacement machine's new keys when the controller starts.
-- **Agent reconnection**: Existing Juju agents need to be reconnected manually.
+- **Agent reconnection**: Recovery does not reconnect existing Juju agents automatically. After they reconnect, agents fetch and save the API addresses advertised by the recovered controller.
 
 

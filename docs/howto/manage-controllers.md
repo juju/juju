@@ -540,7 +540,9 @@ With the archive and its matching assertion, run:
 juju recover production.tar.gz production.assert
 ```
 
-After recovery, reconnect your existing Juju agents manually. If `admin` was disabled on the source and you want to keep it disabled, {ref}`disable it again <disable-a-user>` once recovery is complete.
+After recovery, reconnect your existing Juju agents manually. If you control an old controller API endpoint that the agents can still reach, use a temporary TCP proxy there to forward connections to the recovered controller's API endpoint. Keep the proxy until the agents have saved the new API addresses and can connect directly.
+
+If `admin` was disabled on the source and you want to keep it disabled, {ref}`disable it again <disable-a-user>` once recovery is complete.
 
 ```{ibnote}
 See more: {ref}`command-juju-recover`
