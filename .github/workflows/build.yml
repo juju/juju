@@ -38,5 +38,7 @@ jobs:
           cache: false
 
       - name: "Build"
+        # Skip linux/arm64 and darwin/arm64 builds on merge queue to speed up checks
+        if: github.event_name != 'merge_group' || (matrix.platform.os == 'linux' && matrix.platform.arch == 'amd64')
         run: |
           GOOS=${{ matrix.platform.os }} GOARCH=${{ matrix.platform.arch }} make go-build
