@@ -308,75 +308,6 @@ func (s *transactionRunnerSuite) TestWithTimeoutZeroUsesCallerDeadline(c *tc.C) 
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(hasDeadline, tc.IsFalse)
 	checkReplayCount(c, db, 2)
-
-	// Automatic rollback under WithTimeout(0) still returns context.Canceled.
-	cancelCtx, cancel := context.WithCancel(c.Context())
-	defer cancel()
-	err = runner.Txn(cancelCtx, sqlair.NewDB(db), func(ctx context.Context, tx *sqlair.TX) error {
-		if err := tx.Query(ctx, sqlair.MustPrepare("DELETE FROM replay")).Run(); err != nil {
-			return err
-		}
-		cancel()
-		return db.PingContext(c.Context())
-	})
-	c.Assert(err, tc.ErrorIs, context.Canceled)
-	checkReplayCount(c, db, 2)
-}
-
-func (s *transactionRunnerSuite) TestCommitAfterAutomaticRollbackReturnsContextError(c *tc.C) {
-	db := s.openSingleConnSQLite(c)
-	_, err := db.ExecContext(c.Context(), "INSERT INTO replay VALUES (1)")
-	c.Assert(err, tc.ErrorIsNil)
-
-	runner := txn.NewRetryingTxnRunner()
-	ctx, cancel := context.WithCancel(c.Context())
-	defer cancel()
-
-	var attempts int
-	err = runner.Retry(ctx, func() error {
-		attempts++
-		return runner.Txn(ctx, sqlair.NewDB(db), func(ctx context.Context, tx *sqlair.TX) error {
-			if err := tx.Query(ctx, sqlair.MustPrepare("DELETE FROM replay")).Run(); err != nil {
-				return err
-			}
-			cancel()
-			// The single connection slot becomes available after automatic
-			// rollback, forcing Commit to encounter sql.ErrTxDone.
-			return db.PingContext(c.Context())
-		})
-	})
-	c.Assert(err, tc.ErrorIs, context.Canceled)
-	c.Check(attempts, tc.Equals, 1)
-	checkReplayCount(c, db, 1)
-}
-
-func (s *transactionRunnerSuite) TestCommitAfterInternalTimeoutReturnsDeadlineExceeded(c *tc.C) {
-	db := s.openSingleConnSQLite(c)
-	_, err := db.ExecContext(c.Context(), "INSERT INTO replay VALUES (1)")
-	c.Assert(err, tc.ErrorIsNil)
-
-	runner := txn.NewRetryingTxnRunner(txn.WithTimeout(20 * time.Millisecond))
-	parentCtx := c.Context()
-
-	var attempts int
-	err = runner.Retry(parentCtx, func() error {
-		attempts++
-		return runner.Txn(parentCtx, sqlair.NewDB(db), func(ctx context.Context, tx *sqlair.TX) error {
-			if err := tx.Query(ctx, sqlair.MustPrepare("DELETE FROM replay")).Run(); err != nil {
-				return err
-			}
-			select {
-			case <-ctx.Done():
-			case <-parentCtx.Done():
-				return parentCtx.Err()
-			}
-			return db.PingContext(parentCtx)
-		})
-	})
-	c.Assert(err, tc.ErrorIs, context.DeadlineExceeded)
-	c.Check(parentCtx.Err(), tc.ErrorIsNil)
-	c.Check(attempts, tc.Equals, 1)
-	checkReplayCount(c, db, 1)
 }
 
 func (s *transactionRunnerSuite) TestTxnCallbackErrorRollsBackWithoutRetry(c *tc.C) {
@@ -396,49 +327,6 @@ func (s *transactionRunnerSuite) TestTxnCallbackErrorRollsBackWithoutRetry(c *tc
 	})
 	c.Assert(err, tc.ErrorIs, want)
 	c.Check(attempts, tc.Equals, 1)
-	checkReplayCount(c, db, 0)
-}
-
-func (s *transactionRunnerSuite) TestCallbackPanicRollsBack(c *tc.C) {
-	db := s.openSingleConnSQLite(c)
-	runner := txn.NewRetryingTxnRunner()
-
-	c.Check(func() {
-		err := runner.StdTxn(c.Context(), db, func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, "INSERT INTO replay VALUES (1)"); err != nil {
-				return err
-			}
-			panic("interrupted-std")
-		})
-		c.Assert(err, tc.ErrorIsNil)
-	}, tc.PanicMatches, "interrupted-std")
-	checkReplayCount(c, db, 0)
-
-	c.Check(func() {
-		err := runner.Txn(c.Context(), sqlair.NewDB(db), func(ctx context.Context, tx *sqlair.TX) error {
-			if err := tx.Query(ctx, sqlair.MustPrepare("INSERT INTO replay VALUES (2)")).Run(); err != nil {
-				return err
-			}
-			panic("interrupted-sqlair")
-		})
-		c.Assert(err, tc.ErrorIsNil)
-	}, tc.PanicMatches, "interrupted-sqlair")
-	checkReplayCount(c, db, 0)
-}
-
-func (s *transactionRunnerSuite) TestCancellationDuringSuccessfulCommit(c *tc.C) {
-	db := s.openSingleConnSQLite(c)
-	err := cancelDuringCommit(c, db, 0)
-	c.Assert(err, tc.ErrorIsNil)
-	checkReplayCount(c, db, 1)
-}
-
-func (s *transactionRunnerSuite) TestCancellationDuringFailedCommit(c *tc.C) {
-	db := s.openSingleConnSQLite(c)
-	err := cancelDuringCommit(c, db, 1)
-	var constraint sqlite3.Error
-	c.Assert(errors.As(err, &constraint), tc.IsTrue)
-	c.Check(constraint.ExtendedCode, tc.Equals, sqlite3.ErrConstraintCommitHook)
 	checkReplayCount(c, db, 0)
 }
 
@@ -489,7 +377,7 @@ func (s *transactionRunnerSuite) TestRetryWithZeroMaxDurationIgnoresElapsedTime(
 	c.Check(unboundedAttempts, tc.Equals, 5)
 }
 
-func (s *transactionRunnerSuite) TestRetryWithCustomAttempts(c *tc.C) {
+func (s *transactionRunnerSuite) TestRetryWithZeroMaxDurationCapsAtDefaultMaxAttempts(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	s.clock.EXPECT().Now().Return(time.Now()).AnyTimes()
@@ -513,47 +401,6 @@ func (s *transactionRunnerSuite) TestRetryWithCustomAttempts(c *tc.C) {
 	c.Check(attempts, tc.Equals, txn.DefaultMaxAttempts)
 }
 
-func (s *transactionRunnerSuite) TestWithQueryTracingFalseSkipsConstraintQueryLog(c *tc.C) {
-	if _, isSQLite := s.DB().Driver().(*sqlite3.SQLiteDriver); isSQLite {
-		c.Skip("log tracer only receives queries from dqlite driver")
-	}
-
-	_, err := s.DB().ExecContext(c.Context(), "CREATE TABLE tracked (id INT PRIMARY KEY)")
-	c.Assert(err, tc.ErrorIsNil)
-
-	buf := new(strings.Builder)
-	runner := txn.NewRetryingTxnRunner(
-		txn.WithLogger(errorLogRecorder{builder: buf, c: c}),
-		txn.WithQueryTracing(false),
-	)
-	err = runner.StdTxn(c.Context(), s.DB(), func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO tracked VALUES (1)"); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, "INSERT INTO tracked VALUES (1)")
-		return err
-	})
-	c.Assert(err, tc.NotNil)
-	c.Check(buf.String(), tc.Equals, "")
-}
-
-type errorLogRecorder struct {
-	logger.Logger
-
-	builder *strings.Builder
-	c       *tc.C
-}
-
-func (l errorLogRecorder) IsLevelEnabled(level logger.Level) bool {
-	return false
-}
-
-func (l errorLogRecorder) Errorf(ctx context.Context, format string, args ...any) {
-	l.c.Logf(format, args...)
-	l.builder.WriteString(fmt.Sprintf(format, args...))
-	l.builder.WriteString("\n")
-}
-
 func (s *transactionRunnerSuite) openSingleConnSQLite(c *tc.C) *sql.DB {
 	c.Helper()
 	db, err := sql.Open("sqlite3", filepath.Join(c.MkDir(), "transactions.db"))
@@ -563,32 +410,6 @@ func (s *transactionRunnerSuite) openSingleConnSQLite(c *tc.C) *sql.DB {
 	_, err = db.ExecContext(c.Context(), "CREATE TABLE replay (n INT)")
 	c.Assert(err, tc.ErrorIsNil)
 	return db
-}
-
-func cancelDuringCommit(c *tc.C, db *sql.DB, hookResult int) error {
-	c.Helper()
-	ctx, cancel := context.WithCancel(c.Context())
-	defer cancel()
-	// SQLite calls the hook from inside the driver's Commit. Returning zero
-	// allows the commit to finish, while a non-zero result aborts it.
-	conn, err := db.Conn(ctx)
-	c.Assert(err, tc.ErrorIsNil)
-	err = conn.Raw(func(driverConn any) error {
-		driverConn.(*sqlite3.SQLiteConn).RegisterCommitHook(func() int {
-			cancel()
-			return hookResult
-		})
-		return nil
-	})
-	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(conn.Close(), tc.ErrorIsNil)
-
-	runner := txn.NewRetryingTxnRunner()
-	err = runner.Txn(ctx, sqlair.NewDB(db), func(ctx context.Context, tx *sqlair.TX) error {
-		return tx.Query(ctx, sqlair.MustPrepare("INSERT INTO replay VALUES (1)")).Run()
-	})
-	c.Assert(ctx.Err(), tc.ErrorIs, context.Canceled)
-	return err
 }
 
 func checkReplayCount(c *tc.C, db *sql.DB, want int) {

@@ -392,7 +392,6 @@ func (s *bootstrapSuite) TestRetryingDBRunnerCancelledDuringBackoffReturnsContex
 		db: sqlair.NewDB(db),
 		runner: txn.NewRetryingTxnRunner(
 			txn.WithTimeout(0),
-			txn.WithQueryTracing(false),
 			txn.WithRetryStrategy(txn.NewRetryStrategy(
 				&cancelOnAfterClock{cancel: cancel},
 				loggertesting.WrapCheckLog(c),

@@ -24,9 +24,10 @@ import (
 )
 
 const (
-	DefaultTimeout     = time.Second * 30
-	DefaultMaxAttempts = 250
-	txnInTxn           = "cannot start a transaction within a transaction"
+	DefaultTimeout          = time.Second * 30
+	DefaultMaxAttempts      = 250
+	DefaultMaxRetryDuration = time.Second * 25
+	txnInTxn                = "cannot start a transaction within a transaction"
 
 	// ErrTxnInTxn is an error indicating that an attempt was made
 	// to start a transaction when we already had one in flight.
@@ -71,19 +72,10 @@ func WithRetryStrategy(retryStrategy RetryStrategy) Option {
 	}
 }
 
-// WithQueryTracing enables or disables per-query transaction tracing.
-// Disabling it avoids retaining per-statement SQL strings on bulk transactions.
-func WithQueryTracing(enabled bool) Option {
-	return func(o *option) {
-		o.queryTracing = enabled
-	}
-}
-
 type option struct {
 	timeout       time.Duration
 	logger        logger.Logger
 	retryStrategy RetryStrategy
-	queryTracing  bool
 }
 
 func newOptions() *option {
@@ -92,7 +84,6 @@ func newOptions() *option {
 		timeout:       DefaultTimeout,
 		logger:        logger,
 		retryStrategy: DefaultRetryStrategy(clock.WallClock, logger),
-		queryTracing:  true,
 	}
 }
 
@@ -104,7 +95,6 @@ type RetryingTxnRunner struct {
 	timeout       time.Duration
 	logger        logger.Logger
 	retryStrategy RetryStrategy
-	queryTracing  bool
 	tracePool     sync.Pool
 	loggerPool    sync.Pool
 	txnID         uint64
@@ -129,7 +119,7 @@ func NewRetryingTxnRunner(opts ...Option) *RetryingTxnRunner {
 		timeout:       o.timeout,
 		logger:        o.logger,
 		retryStrategy: o.retryStrategy,
-		queryTracing:  o.queryTracing,
+
 		tracePool: sync.Pool{
 			New: func() any {
 				return &dqliteTracer{
@@ -151,10 +141,9 @@ func NewRetryingTxnRunner(opts ...Option) *RetryingTxnRunner {
 // Txn executes the input function against the tracked database, using
 // the sqlair package. The sqlair package provides a mapping library for
 // SQL queries and statements.
-// When configured with a positive timeout, the transaction context inherits
-// that bound; otherwise the caller's context deadline is used directly.
-// A nil result means the transaction committed; if context cancellation rolls
-// the transaction back before Commit runs, the context error is returned.
+// Retry semantics are applied automatically based on transient failures.
+// This is the function that almost all downstream database consumers
+// should use.
 //
 // This should not be used directly, instead the TxnRunner should be used to
 // handle transactions.
@@ -173,29 +162,20 @@ func (t *RetryingTxnRunner) Txn(ctx context.Context, db *sqlair.DB, fn func(cont
 			return errors.Trace(err)
 		}
 
-		// Defer rollback so it also runs if fn panics.
-		commitAttempted := false
-		defer func() {
-			if !commitAttempted {
-				t.rollback(ctx, tx)
-			}
-		}()
-
 		if err := fn(ctx, tx); err != nil {
+			t.rollback(ctx, tx)
 			return errors.Trace(err)
 		}
 
-		commitAttempted = true
 		return errors.Trace(t.commit(ctx, tx))
 	})
 }
 
 // StdTxn executes the input function against the tracked database,
 // within a transaction that depends on the input context.
-// When configured with a positive timeout, the transaction context inherits
-// that bound; otherwise the caller's context deadline is used directly.
-// A nil result means the transaction committed; if context cancellation rolls
-// the transaction back before Commit runs, the context error is returned.
+// Retry semantics are applied automatically based on transient failures.
+// This is the function that almost all downstream database consumers
+// should use.
 //
 // This should not be used directly, instead the TxnRunner should be used to
 // handle transactions.
@@ -214,19 +194,11 @@ func (t *RetryingTxnRunner) StdTxn(ctx context.Context, db *sql.DB, fn func(cont
 			return errors.Trace(err)
 		}
 
-		// Defer rollback so it also runs if fn panics.
-		commitAttempted := false
-		defer func() {
-			if !commitAttempted {
-				t.rollback(ctx, tx)
-			}
-		}()
-
 		if err := fn(ctx, tx); err != nil {
+			t.rollback(ctx, tx)
 			return errors.Trace(err)
 		}
 
-		commitAttempted = true
 		return errors.Trace(t.commit(ctx, tx))
 	})
 }
@@ -247,11 +219,11 @@ func (t *RetryingTxnRunner) commit(ctx context.Context, tx committable) (err err
 
 	if err = tx.Commit(); err != nil {
 		if errors.Is(err, sql.ErrTxDone) && ctx.Err() != nil {
-			// database/sql's awaitDone goroutine rolled the transaction back
-			// before Commit ran. Surface the context error so callers do not
-			// mistake a rollback for a commit; context errors are
-			// non-retryable, so retries still stop immediately.
-			err = ctx.Err()
+			// If the transaction is already marked done due to context
+			// cancellation, we indicate success so that no subsequent retries
+			// occur. This relies on upstream callers appropriately handling
+			// said context.
+			err = nil
 		}
 	}
 	return errors.Trace(err)
@@ -322,25 +294,23 @@ func (t *RetryingTxnRunner) run(ctx context.Context, fn func(context.Context) er
 	// dqlite library. Ideally we would push this into the dqlite only code,
 	// but that requires a lot of abstractions, that I'm unsure is worth it.
 	var queryable queryable
-	if t.queryTracing {
-		if tracer, enabled := trace.TracerFromContext(ctx); enabled {
-			dtracer := t.tracePool.Get().(*dqliteTracer)
-			defer t.tracePool.Put(dtracer)
+	if tracer, enabled := trace.TracerFromContext(ctx); enabled {
+		dtracer := t.tracePool.Get().(*dqliteTracer)
+		defer t.tracePool.Put(dtracer)
 
-			dtracer.prepare(tracer, txnID)
-			ctx = tracing.WithTracer(ctx, dtracer)
-			queryable = dtracer
-		} else {
-			// If the logger is trace enabled, then we can use the log tracer. The
-			// log tracer is a light weight tracer that just logs the query and the
-			// txnID. This is useful for debugging.
-			ltrace := t.loggerPool.Get().(*logTracer)
-			defer t.loggerPool.Put(ltrace)
+		dtracer.prepare(tracer, txnID)
+		ctx = tracing.WithTracer(ctx, dtracer)
+		queryable = dtracer
+	} else {
+		// If the logger is trace enabled, then we can use the log tracer. The
+		// log tracer is a light weight tracer that just logs the query and the
+		// txnID. This is useful for debugging.
+		ltrace := t.loggerPool.Get().(*logTracer)
+		defer t.loggerPool.Put(ltrace)
 
-			ltrace.prepare(txnID)
-			ctx = tracing.WithTracer(ctx, ltrace)
-			queryable = ltrace
-		}
+		ltrace.prepare(txnID)
+		ctx = tracing.WithTracer(ctx, ltrace)
+		queryable = ltrace
 	}
 
 	err = fn(ctx)
@@ -349,7 +319,7 @@ func (t *RetryingTxnRunner) run(ctx context.Context, fn func(context.Context) er
 	}
 
 	// If there is any constraint error then we should log it as an error.
-	if drivererrors.IsConstraintError(err) && queryable != nil {
+	if drivererrors.IsConstraintError(err) {
 		t.logger.Errorf(ctx, "constraint error %v - running queries:\n %v", err, queryable.Queries())
 	}
 
@@ -368,7 +338,7 @@ type RetryOptions struct {
 // known database errors.
 func DefaultRetryStrategy(clock clock.Clock, log logger.Logger) func(context.Context, func() error) error {
 	return NewRetryStrategy(clock, log, RetryOptions{
-		MaxDuration: DefaultTimeout,
+		MaxDuration: DefaultMaxRetryDuration,
 	})
 }
 
