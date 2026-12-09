@@ -85,7 +85,7 @@ A client that supports a leader selector can address a {ref}`charm action <actio
 
 If no unit holds the claim, a direct lookup has no holder to return. Check status again before targeting a leader.
 
-**Who can do this:** Unit agents claim leadership; a user with at least {ref}`model read access <user-access-model-read>` can look up the holder.
+**Who can do this:** Unit agents claim leadership; a user with at least {ref}`model read access <model-read-access>` can look up the holder.
 
 (adding-machine-units)=
 ## Adding machine units
@@ -100,7 +100,7 @@ The controller creates the units together, then records status history. If recor
 
 The controller refuses the machine add operation on Kubernetes. Change the {ref}`Kubernetes unit count <changing-the-kubernetes-unit-count>` there.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`, when the model allows changes.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>`, when the model allows changes.
 
 (changing-the-kubernetes-unit-count)=
 ## Changing the Kubernetes unit count
@@ -111,7 +111,7 @@ See also: {ref}`Juju CLI | Control the number of units <control-the-number-of-un
 
 In a Kubernetes model, a scale change sets a new desired unit count or adjusts the previous target. A decrease cannot exceed the previous target, and the controller application must retain at least one unit. Existing storage cannot be attached as part of the change. The reply acknowledges the desired count; the provisioner reconciles replicas, storage and unit records separately.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`, when the model allows changes.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>`, when the model allows changes.
 
 (selecting-units-at-kubernetes-scale-down)=
 ### Selecting units at Kubernetes scale-down
@@ -133,7 +133,7 @@ Full status finds applications, units and machines in the selected model. An app
 
 During a refresh, status can report a unit charm different from the application's charm. A successful read with no matching unit is not evidence that the unit is ready.
 
-**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>`.
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>`.
 
 (initial-unit-status)=
 ## Initial unit status
@@ -166,7 +166,7 @@ A unit's details describe the individual instance: its lifecycle state and the w
 
 The charm URL comes from the application; use {ref}`model status <finding-units-in-model-status>` to detect a unit on a different charm. Machine unit details include the machine and distinct opened port ranges, not their endpoint grouping. A public address can be absent. For a pod, details can include its provider ID, address and ports. Neither address nor ports prove that a connection succeeds.
 
-**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>`.
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>`.
 
 (relation-data-in-unit-details)=
 ## Relation data in unit details
@@ -234,7 +234,7 @@ A client can ask agents to retry a failed hook or skip it. The controller requir
 
 On the failed-hook path the agent clears the instruction and retries or skips as requested. Without an instruction it can retry on its configured timer. A forced charm upgrade to a changed charm can take precedence. Acceptance does not establish that a repair worked.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`, when the model allows changes.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>`, when the model allows changes.
 
 (removing-named-machine-units)=
 ## Removing named machine units
@@ -249,7 +249,7 @@ A preview checks the same targets and classifies attached storage without schedu
 
 On a real request the controller {ref}`schedules unit removal <scheduling-unit-removal>` separately for each valid name, even after another item fails. Check every result before repeating a batch. Removing the last unit leaves its application in the model; the {ref}`machine may also retire <machine-retirement-after-unit-removal>`.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`, when the model allows removals (including for preview).
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>`, when the model allows removals (including for preview).
 
 (retiring-subordinate-units)=
 ## Retiring subordinate units
