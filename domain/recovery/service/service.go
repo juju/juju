@@ -6,13 +6,11 @@ package service
 import (
 	"context"
 
-	coredatabase "github.com/juju/juju/core/database"
-	coremodel "github.com/juju/juju/core/model"
 	domainrecovery "github.com/juju/juju/domain/recovery"
 	"github.com/juju/juju/internal/errors"
 )
 
-// State supplies recovery persistence for one database. Load methods
+// State supplies recovery dump persistence for one database. Load methods
 // atomically replace tables selected by service policy.
 type State interface {
 	// LoadControllerDump atomically replaces the selected controller database
@@ -22,12 +20,6 @@ type State interface {
 	// LoadModelDump atomically replaces the selected model database tables from
 	// the decoded dump.
 	LoadModelDump(context.Context, *domainrecovery.ModelDump) error
-
-	// GetObjectMetadataPaths describes the files required by this database.
-	GetObjectMetadataPaths(context.Context) ([]domainrecovery.ObjectMetadataPath, error)
-
-	// RecordObjectPlacements publishes the target node after file verification.
-	RecordObjectPlacements(context.Context, string) error
 }
 
 // Service coordinates persistence during exclusive recovery bootstrap. Each
@@ -47,49 +39,52 @@ func NewService(controller State, withModelState func(context.Context, string, f
 	return &Service{controller: controller, withModelState: withModelState}, nil
 }
 
-// GetObjectInventory retrieves blob metadata for each replayed database,
-// including one representative path per metadata row where available.
-func (s *Service) GetObjectInventory(ctx context.Context, models []coremodel.UUID) ([]domainrecovery.ObjectInventory, error) {
-	var inventory []domainrecovery.ObjectInventory
-	err := s.forEachDatabaseState(ctx, models, func(namespace string, st State) error {
-		paths, err := st.GetObjectMetadataPaths(ctx)
-		if err != nil {
-			return err
-		}
-		inventory = append(inventory, domainrecovery.ObjectInventory{Namespace: namespace, Paths: paths})
-		return nil
-	})
+// ObjectStoreState supplies object metadata and placement persistence for one
+// database.
+type ObjectStoreState interface {
+	// GetObjectMetadataPaths describes the files required by this database.
+	GetObjectMetadataPaths(context.Context) ([]domainrecovery.ObjectMetadataPath, error)
+
+	// RecordObjectPlacements publishes the target node after file verification.
+	RecordObjectPlacements(context.Context, string) error
+}
+
+// ObjectStoreService queries object metadata and records placements for one
+// recovery database.
+type ObjectStoreService struct {
+	st ObjectStoreState
+}
+
+// NewObjectStoreService constructs a single-database object store service
+// backed by the supplied state.
+func NewObjectStoreService(st ObjectStoreState) (*ObjectStoreService, error) {
+	if st == nil {
+		return nil, errors.New("recovery object store requires state")
+	}
+	return &ObjectStoreService{st: st}, nil
+}
+
+// GetObjectMetadataPaths retrieves blob metadata for this database, including
+// one representative path per metadata row where available.
+func (s *ObjectStoreService) GetObjectMetadataPaths(ctx context.Context) ([]domainrecovery.ObjectMetadataPath, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, errors.Capture(err)
+	}
+	paths, err := s.st.GetObjectMetadataPaths(ctx)
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
-	return inventory, nil
+	return paths, nil
 }
 
-// RecordObjectPlacements records the replacement node in each database once
+// RecordObjectPlacements records the replacement node in this database once
 // the entire file inventory has been verified and installed.
-func (s *Service) RecordObjectPlacements(ctx context.Context, models []coremodel.UUID, nodeID string) error {
+func (s *ObjectStoreService) RecordObjectPlacements(ctx context.Context, nodeID string) error {
+	if err := ctx.Err(); err != nil {
+		return errors.Capture(err)
+	}
 	if nodeID == "" {
 		return errors.New("missing replacement object store node ID")
 	}
-	return errors.Capture(s.forEachDatabaseState(ctx, models, func(_ string, st State) error {
-		return st.RecordObjectPlacements(ctx, nodeID)
-	}))
-}
-
-func (s *Service) forEachDatabaseState(ctx context.Context, models []coremodel.UUID, visit func(string, State) error) error {
-	if err := visit(coredatabase.ControllerNS, s.controller); err != nil {
-		return errors.Errorf("controller object store: %w", err)
-	}
-	for _, model := range models {
-		if err := model.Validate(); err != nil {
-			return errors.Capture(err)
-		}
-		err := s.withModelState(ctx, model.String(), func(st State) error {
-			return visit(model.String(), st)
-		})
-		if err != nil {
-			return errors.Errorf("model %q object store: %w", model, err)
-		}
-	}
-	return nil
+	return errors.Capture(s.st.RecordObjectPlacements(ctx, nodeID))
 }

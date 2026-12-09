@@ -144,7 +144,7 @@ func (i *Initialiser) replay(ctx context.Context, session *database.DqliteSessio
 	cfg.Logger.Infof(ctx, "replayed database dumps in %s", time.Since(replayStart))
 
 	restoreStart := time.Now()
-	installed, err := cfg.Contents.RestoreObjectStore(ctx, svc.Recovery, cfg.AgentConfig.DataDir(), cfg.Recovery.ControllerID)
+	installed, err := cfg.Contents.RestoreObjectStore(ctx, objectStoreServices{services: svc}, cfg.AgentConfig.DataDir(), cfg.Recovery.ControllerID)
 	if err != nil {
 		cfg.Logger.Warningf(ctx, "object store restoration failed after %s", time.Since(restoreStart))
 		return errors.Capture(err)
@@ -173,6 +173,24 @@ func (i *Initialiser) replay(ctx context.Context, session *database.DqliteSessio
 
 func (i *Initialiser) reconcileMachineAgent(ctx context.Context, model services.RecoveryModelServices) error {
 	return model.AgentPasswords.SetMachinePassword(ctx, coremachine.Name(i.config.Recovery.ControllerID), i.config.AgentPassword)
+}
+
+type objectStoreServices struct {
+	services *services.RecoveryServices
+}
+
+func (s objectStoreServices) ControllerObjectStore() recovery.ObjectStoreService {
+	return s.services.ObjectStore
+}
+
+func (s objectStoreServices) WithModelObjectStore(
+	ctx context.Context,
+	model coremodel.UUID,
+	fn func(recovery.ObjectStoreService) error,
+) error {
+	return s.services.WithModel(ctx, model, func(m services.RecoveryModelServices) error {
+		return fn(m.ObjectStore)
+	})
 }
 
 type reconcileServices struct {

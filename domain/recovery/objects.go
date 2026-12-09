@@ -12,9 +12,3 @@ type ObjectMetadataPath struct {
 	SHA384 string
 	Size   int64
 }
-
-// ObjectInventory describes the files a recovered namespace needs.
-type ObjectInventory struct {
-	Namespace string
-	Paths     []ObjectMetadataPath
-}

@@ -25,35 +25,52 @@ import (
 
 const objectStoreDirName = "objectstore"
 
-// ObjectStoreService provides the inventories of the replayed databases and
-// records the replacement node as a location after its blobs are installed.
+// ObjectStoreService queries object metadata and records placements for one
+// replayed database.
 type ObjectStoreService interface {
-	GetObjectInventory(context.Context, []coremodel.UUID) ([]domainrecovery.ObjectInventory, error)
-	RecordObjectPlacements(context.Context, []coremodel.UUID, string) error
+	// GetObjectMetadataPaths describes the files required by this database.
+	GetObjectMetadataPaths(context.Context) ([]domainrecovery.ObjectMetadataPath, error)
+
+	// RecordObjectPlacements records the replacement node as the location of
+	// every restored object in this database.
+	RecordObjectPlacements(context.Context, string) error
+}
+
+// ObjectStoreServices supplies the controller object store service and opens
+// a model-scoped object store service for the duration of a callback. Callers
+// must not retain a model-scoped service after fn returns.
+type ObjectStoreServices interface {
+	// ControllerObjectStore returns the controller database's object store
+	// service.
+	ControllerObjectStore() ObjectStoreService
+
+	// WithModelObjectStore opens the named model database for the duration of
+	// fn and yields its scoped object store service.
+	WithModelObjectStore(ctx context.Context, model coremodel.UUID, fn func(ObjectStoreService) error) error
 }
 
 // RestoreObjectStore installs the verified archive's blobs for every replayed
 // database. ReadArchiveInto must stage the files archive first. Recovery
-// exclusively owns the target. An error prevents completion
-// even if some files or database transactions have already been committed.
-func (c *ArchiveContents) RestoreObjectStore(ctx context.Context, svc ObjectStoreService, dataDir, nodeID string) (int, error) {
+// exclusively owns the target. An error prevents completion even if some files
+// or database transactions have already been committed.
+func (c *ArchiveContents) RestoreObjectStore(ctx context.Context, svc ObjectStoreServices, dataDir, nodeID string) (int, error) {
 	if c.filesArchivePath == "" {
 		return 0, errors.New("object restoration requires root.tar to be staged with ReadArchiveInto")
 	}
+	if svc == nil {
+		return 0, errors.New("object restoration requires object store services")
+	}
+	controller := svc.ControllerObjectStore()
+	if controller == nil {
+		return 0, errors.New("object restoration requires a controller object store service")
+	}
+	if nodeID == "" {
+		return 0, errors.New("missing replacement object store node ID")
+	}
 	models := c.modelUUIDs()
-	inventories, err := svc.GetObjectInventory(ctx, models)
+	expected, err := collectExpectedObjects(ctx, svc, controller, models)
 	if err != nil {
 		return 0, errors.Capture(err)
-	}
-	expected := make(map[string]domainrecovery.ObjectMetadataPath)
-	for _, inventory := range inventories {
-		for _, obj := range inventory.Paths {
-			if !isHexSHA384(obj.SHA384) {
-				return 0, errors.Errorf("recovered object metadata references an invalid blob hash %q (namespace %q, path %q)",
-					obj.SHA384, inventory.Namespace, obj.Path)
-			}
-			expected[path.Join(inventory.Namespace, obj.SHA384)] = obj
-		}
 	}
 	f, err := os.Open(c.filesArchivePath)
 	if err != nil {
@@ -72,10 +89,74 @@ func (c *ArchiveContents) RestoreObjectStore(ctx context.Context, svc ObjectStor
 	if err := syncObjectStoreDirectories(root, expected); err != nil {
 		return 0, errors.Capture(err)
 	}
-	if err := svc.RecordObjectPlacements(ctx, models, nodeID); err != nil {
+	if err := recordObjectPlacements(ctx, svc, controller, models, nodeID); err != nil {
 		return 0, errors.Capture(err)
 	}
 	return len(expected), nil
+}
+
+func collectExpectedObjects(
+	ctx context.Context,
+	svc ObjectStoreServices,
+	controller ObjectStoreService,
+	models []coremodel.UUID,
+) (map[string]domainrecovery.ObjectMetadataPath, error) {
+	expected := make(map[string]domainrecovery.ObjectMetadataPath)
+	controllerPaths, err := controller.GetObjectMetadataPaths(ctx)
+	if err != nil {
+		return nil, errors.Errorf("controller object store: %w", err)
+	}
+	if err := addExpectedObjects(expected, coredatabase.ControllerNS, controllerPaths); err != nil {
+		return nil, errors.Capture(err)
+	}
+	for _, model := range models {
+		if err := collectModelObjects(ctx, svc, model, expected); err != nil {
+			return nil, errors.Capture(err)
+		}
+	}
+	return expected, nil
+}
+
+func collectModelObjects(
+	ctx context.Context,
+	svc ObjectStoreServices,
+	model coremodel.UUID,
+	expected map[string]domainrecovery.ObjectMetadataPath,
+) error {
+	if err := model.Validate(); err != nil {
+		return errors.Capture(err)
+	}
+	if err := ctx.Err(); err != nil {
+		return errors.Capture(err)
+	}
+	var paths []domainrecovery.ObjectMetadataPath
+	err := svc.WithModelObjectStore(ctx, model, func(modelSvc ObjectStoreService) error {
+		if modelSvc == nil {
+			return errors.New("missing model object store service")
+		}
+		var err error
+		paths, err = modelSvc.GetObjectMetadataPaths(ctx)
+		return err
+	})
+	if err != nil {
+		return errors.Errorf("model %q object store: %w", model, err)
+	}
+	return errors.Capture(addExpectedObjects(expected, model.String(), paths))
+}
+
+func addExpectedObjects(
+	expected map[string]domainrecovery.ObjectMetadataPath,
+	namespace string,
+	paths []domainrecovery.ObjectMetadataPath,
+) error {
+	for _, obj := range paths {
+		if !isHexSHA384(obj.SHA384) {
+			return errors.Errorf("recovered object metadata references an invalid blob hash %q (namespace %q, path %q)",
+				obj.SHA384, namespace, obj.Path)
+		}
+		expected[path.Join(namespace, obj.SHA384)] = obj
+	}
+	return nil
 }
 
 func unpackObjectStoreTar(r io.Reader, root *os.Root, expected map[string]domainrecovery.ObjectMetadataPath) error {
@@ -160,6 +241,45 @@ func syncObjectStoreDirectories(root *os.Root, expected map[string]domainrecover
 		if err := errors.Join(dir.Sync(), dir.Close()); err != nil {
 			return errors.Errorf("synchronising object store directory %q: %w", name, err)
 		}
+	}
+	return nil
+}
+
+func recordObjectPlacements(
+	ctx context.Context,
+	svc ObjectStoreServices,
+	controller ObjectStoreService,
+	models []coremodel.UUID,
+	nodeID string,
+) error {
+	if err := controller.RecordObjectPlacements(ctx, nodeID); err != nil {
+		return errors.Errorf("controller object store: %w", err)
+	}
+	for _, model := range models {
+		if err := recordModelPlacements(ctx, svc, model, nodeID); err != nil {
+			return errors.Capture(err)
+		}
+	}
+	return nil
+}
+
+func recordModelPlacements(
+	ctx context.Context,
+	svc ObjectStoreServices,
+	model coremodel.UUID,
+	nodeID string,
+) error {
+	if err := ctx.Err(); err != nil {
+		return errors.Capture(err)
+	}
+	err := svc.WithModelObjectStore(ctx, model, func(modelSvc ObjectStoreService) error {
+		if modelSvc == nil {
+			return errors.New("missing model object store service")
+		}
+		return modelSvc.RecordObjectPlacements(ctx, nodeID)
+	})
+	if err != nil {
+		return errors.Errorf("model %q object store: %w", model, err)
 	}
 	return nil
 }
