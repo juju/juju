@@ -161,11 +161,18 @@ func (t *RetryingTxnRunner) Txn(ctx context.Context, db *sqlair.DB, fn func(cont
 			return errors.Trace(err)
 		}
 
+		commitAttempted := false
+		defer func() {
+			if !commitAttempted {
+				t.rollback(ctx, tx)
+			}
+		}()
+
 		if err := fn(ctx, tx); err != nil {
-			t.rollback(ctx, tx)
 			return errors.Trace(err)
 		}
 
+		commitAttempted = true
 		return errors.Trace(t.commit(ctx, tx))
 	})
 }
@@ -193,11 +200,18 @@ func (t *RetryingTxnRunner) StdTxn(ctx context.Context, db *sql.DB, fn func(cont
 			return errors.Trace(err)
 		}
 
+		commitAttempted := false
+		defer func() {
+			if !commitAttempted {
+				t.rollback(ctx, tx)
+			}
+		}()
+
 		if err := fn(ctx, tx); err != nil {
-			t.rollback(ctx, tx)
 			return errors.Trace(err)
 		}
 
+		commitAttempted = true
 		return errors.Trace(t.commit(ctx, tx))
 	})
 }
