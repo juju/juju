@@ -1241,6 +1241,110 @@ func (s *ProvisionerTaskSuite) TestDedupStartInstance(c *tc.C) {
 	workertest.CleanKill(c, task)
 }
 
+func (s *ProvisionerTaskSuite) TestStalePendingDoesNotStartRegisteredMachineAgain(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	machine := &testMachine{
+		c:           c,
+		id:          "0",
+		life:        life.Alive,
+		constraints: "zones=az1",
+		infoSet:     make(chan struct{}, 1),
+	}
+	broker := s.setUpZonedEnviron(ctrl, machine)
+	firstStarted := make(chan environs.StartInstanceParams, 1)
+	finishFirst := make(chan struct{})
+	processed := make(chan struct{}, 2)
+	finder := &idleWaitingDistributionGroupFinder{}
+
+	azConstraints := newAZConstraintStartInstanceParamsMatcher("az1")
+	broker.EXPECT().DeriveAvailabilityZones(gomock.Any(), azConstraints).
+		Return([]string{}, nil).AnyTimes()
+	var startCalls atomic.Int32
+	broker.EXPECT().StartInstance(gomock.Any(), azConstraints).
+		DoAndReturn(func(ctx context.Context, args environs.StartInstanceParams) (*environs.StartInstanceResult, error) {
+			if startCalls.Add(1) > 1 {
+				return nil, errors.New("instance already exists")
+			}
+			firstStarted <- args
+			select {
+			case <-finishFirst:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			return &environs.StartInstanceResult{Instance: &testInstance{id: "instance-0"}}, nil
+		}).AnyTimes()
+
+	task, err := provisionertask.NewProvisionerTask(provisionertask.TaskConfig{
+		ControllerUUID:               internaltesting.ControllerTag.Id(),
+		ModelUUID:                    internaltesting.ModelTag.Id(),
+		Logger:                       loggertesting.WrapCheckLog(c),
+		ControllerAPI:                s.controllerAPI,
+		MachinesAPI:                  s.machinesAPI,
+		DistributionGroupFinder:      finder,
+		ToolsFinder:                  mockToolsFinder{},
+		MachineWatcher:               s.modelMachinesWatcher,
+		RetryWatcher:                 s.machineErrorRetryWatcher,
+		Broker:                       broker,
+		ImageStream:                  imagemetadata.ReleasedStream,
+		NumProvisionWorkers:          numProvisionWorkersForTesting,
+		GetMachineInstanceInfoSetter: machineInstanceInfoSetter,
+		EventProcessedCb: func(evt string) {
+			if evt == "processed-machines" {
+				processed <- struct{}{}
+			}
+		},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	defer workertest.CleanKill(c, task)
+	finder.waitIdle = func() {
+		provisionertask.WaitForProvisionerPoolIdle(c, task)
+	}
+
+	s.sendModelMachinesChange(c, "0")
+	<-processed
+	first := <-firstStarted
+	c.Check(first.InstanceConfig.APIInfo.Password != "", tc.IsTrue)
+	c.Check(machine.GetPassword() == first.InstanceConfig.APIInfo.Password, tc.IsTrue)
+
+	// The next machine event reads the instance ID while the first start
+	// is in flight. Before that read returns, let the first start register
+	// its instance, so the event sees a stale "not provisioned" result.
+	// Any later distribution group lookup waits for the first start to
+	// finish and clear its starting flag.
+	machine.setAfterInstanceIdOnce(func() {
+		close(finishFirst)
+		<-machine.infoSet
+	})
+	s.sendModelMachinesChange(c, "0")
+	<-processed
+	c.Assert(provisionertask.WaitForProvisionerPoolIdle(c, task), tc.IsTrue)
+
+	c.Check(startCalls.Load(), tc.Equals, int32(1))
+	instanceID, err := machine.InstanceId(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(instanceID, tc.Equals, instance.Id("instance-0"))
+	c.Check(machine.GetPassword() == first.InstanceConfig.APIInfo.Password, tc.IsTrue)
+}
+
+// idleWaitingDistributionGroupFinder waits for the provisioner worker pool
+// to become idle before answering any lookup after the first.
+type idleWaitingDistributionGroupFinder struct {
+	mockDistributionGroupFinder
+	calls    atomic.Int32
+	waitIdle func()
+}
+
+func (f *idleWaitingDistributionGroupFinder) DistributionGroupByMachineId(
+	ctx context.Context, tags ...names.MachineTag,
+) ([]apiprovisioner.DistributionGroupResult, error) {
+	if f.calls.Add(1) > 1 {
+		f.waitIdle()
+	}
+	return f.mockDistributionGroupFinder.DistributionGroupByMachineId(ctx, tags...)
+}
+
 func (s *ProvisionerTaskSuite) TestResizeWorkerPool(c *tc.C) {
 	ctrl := gomock.NewController(c)
 	defer ctrl.Finish()
@@ -2170,6 +2274,16 @@ type testMachine struct {
 	statusErr     error
 
 	infoSet chan struct{}
+
+	afterInstanceId func()
+}
+
+// setAfterInstanceIdOnce runs fn after the next InstanceId lookup computes
+// its result, before that result is returned.
+func (m *testMachine) setAfterInstanceIdOnce(fn func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.afterInstanceId = fn
 }
 
 func (m *testMachine) Id() string {
@@ -2202,7 +2316,17 @@ func (m *testMachine) WatchContainers(_ context.Context, cType instance.Containe
 
 func (m *testMachine) InstanceId(context.Context) (instance.Id, error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	id, err := m.instanceIdLocked()
+	after := m.afterInstanceId
+	m.afterInstanceId = nil
+	m.mu.Unlock()
+	if after != nil {
+		after()
+	}
+	return id, err
+}
+
+func (m *testMachine) instanceIdLocked() (instance.Id, error) {
 	if m.instanceIdErr != nil {
 		return "", m.instanceIdErr
 	}
