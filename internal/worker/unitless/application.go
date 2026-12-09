@@ -269,7 +269,7 @@ func (r *applicationRunner) applyIntents(ctx context.Context, eventName string, 
 	if statusCollector.Set {
 		r.config.Logger.Infof(
 			ctx, "scriptlet application %q event %q intent: set-status", r.config.ApplicationUUID, eventName)
-		if err := r.setStatus(ctx, corestatus.Status(statusCollector.Status), statusCollector.Message); err != nil {
+		if err := r.setStatus(ctx, statusCollector.Status, statusCollector.Message); err != nil {
 			return internalerrors.Errorf("applying set-status intent: %w", err)
 		}
 	}

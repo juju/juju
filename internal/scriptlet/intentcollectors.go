@@ -16,18 +16,6 @@ type IntentCollectors struct {
 	collectorByType map[reflect.Type]any
 }
 
-// add registers the given collector, panicking on duplicates.
-func (ic *IntentCollectors) add(collector any) {
-	if ic.collectorByType == nil {
-		ic.collectorByType = make(map[reflect.Type]any)
-	}
-	key := reflect.TypeOf(collector)
-	if _, ok := ic.collectorByType[key]; ok {
-		panic(fmt.Sprintf("intent collector already registered %v", key))
-	}
-	ic.collectorByType[key] = collector
-}
-
 // Get returns the collector registered for T. It panics if none
 // is registered.
 func (ic *IntentCollectors) Get[T any]() *T {
