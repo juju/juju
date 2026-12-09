@@ -45,22 +45,18 @@ type removeCommand struct {
 }
 
 const destroyMachineDoc = `
-Machines are specified by their numbers, which may be retrieved from the
-output of ` + "`juju status`." + `
+Pass the machine IDs shown by ` + "`juju status`" + `. Use ` + "`--dry-run`" + `
+to preview the affected machines, units and unit storage without removing
+them. The preview is not a complete list of machine-owned storage.
 
-It is possible to remove a machine from Juju model without affecting
-the corresponding cloud instance by using the ` + "`--keep-instance`" + ` option.
+Use ` + "`--keep-instance`" + ` to request retention of the backing cloud
+instance. Use ` + "`--force`" + ` only as a last resort. With ` + "`--force`" + `,
+` + "`--no-wait`" + ` schedules forced removal without a grace period; it does
+not wait for cleanup to complete.
 
-Machines responsible for the model cannot be removed.
+Further reading:
 
-Machines running units or containers can be removed using the ` + "`--force`" + `
-option; this will also remove those units and containers without giving
-them an opportunity to shut down cleanly.
-
-Machine removal is a multi-step process. Under normal circumstances, Juju will not
-proceed to the next step until the current step has finished.
-However, when using ` + "`--force`" + `, users can also specify ` + "`--no-wait`" + `
-to progress through steps without delay waiting for each step to complete.
+- https://canonical.com/juju/docs/juju-cli/latest/reference/machine/
 `
 
 const destroyMachineExamples = `
@@ -76,7 +72,7 @@ var removeMachineMsgPrefix = "This command will perform the following actions:"
 func (c *removeCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "remove-machine",
-		Args:     "<machine number> ...",
+		Args:     "<machine-id> ...",
 		Purpose:  "Removes one or more machines from a model.",
 		Doc:      destroyMachineDoc,
 		Examples: destroyMachineExamples,
@@ -90,10 +86,10 @@ func (c *removeCommand) Info() *cmd.Info {
 func (c *removeCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.ModelCommandBase.SetFlags(f)
 	c.RemoveConfirmationCommandBase.SetFlags(f)
-	f.BoolVar(&c.DryRun, "dry-run", false, "Print what this command would be removed without removing")
-	f.BoolVar(&c.Force, "force", false, "Completely remove a machine and all its dependencies")
-	f.BoolVar(&c.KeepInstance, "keep-instance", false, "Do not stop the running cloud instance")
-	f.BoolVar(&c.NoWait, "no-wait", false, "Rush through machine removal without waiting for each individual step to complete")
+	f.BoolVar(&c.DryRun, "dry-run", false, "Preview the removal without applying it")
+	f.BoolVar(&c.Force, "force", false, "Schedule forced removal, including dependants")
+	f.BoolVar(&c.KeepInstance, "keep-instance", false, "Request retention of the backing cloud instance")
+	f.BoolVar(&c.NoWait, "no-wait", false, "Schedule forced removal without a grace period (requires --force)")
 	c.fs = f
 }
 

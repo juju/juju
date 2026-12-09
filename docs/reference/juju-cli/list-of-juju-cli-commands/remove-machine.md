@@ -7,19 +7,19 @@ Removes one or more machines from a model.
 
 ## Usage
 ```text
-juju remove-machine [options] <machine number> ...
+juju remove-machine [options] <machine-id> ...
 ```
 
 ### Options
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
-| `--dry-run` | false | Print what this command would be removed without removing |
-| `--force` | false | Completely remove a machine and all its dependencies |
-| `--keep-instance` | false | Do not stop the running cloud instance |
+| `--dry-run` | false | Preview the removal without applying it |
+| `--force` | false | Schedule forced removal, including dependants |
+| `--keep-instance` | false | Request retention of the backing cloud instance |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
 | `--no-prompt` | false | Do not ask for confirmation. Overrides `mode` model config setting |
-| `--no-wait` | false | Rush through machine removal without waiting for each individual step to complete |
+| `--no-wait` | false | Schedule forced removal without a grace period (requires --force) |
 
 ## Examples
 
@@ -31,19 +31,15 @@ juju remove-machine [options] <machine number> ...
 
 ## Details
 
-Machines are specified by their numbers, which may be retrieved from the
-output of `juju status`.
+Pass the machine IDs shown by `juju status`. Use `--dry-run`
+to preview the affected machines, units and unit storage without removing
+them. The preview is not a complete list of machine-owned storage.
 
-It is possible to remove a machine from Juju model without affecting
-the corresponding cloud instance by using the `--keep-instance` option.
+Use `--keep-instance` to request retention of the backing cloud
+instance. Use `--force` only as a last resort. With `--force`,
+`--no-wait` schedules forced removal without a grace period; it does
+not wait for cleanup to complete.
 
-Machines responsible for the model cannot be removed.
+Further reading:
 
-Machines running units or containers can be removed using the `--force`
-option; this will also remove those units and containers without giving
-them an opportunity to shut down cleanly.
-
-Machine removal is a multi-step process. Under normal circumstances, Juju will not
-proceed to the next step until the current step has finished.
-However, when using `--force`, users can also specify `--no-wait`
-to progress through steps without delay waiting for each step to complete.
+- https://canonical.com/juju/docs/juju-cli/latest/reference/machine/

@@ -1,30 +1,37 @@
 ---
 myst:
   html_meta:
-    description: "Juju machine reference: compute resources on bare metal, VMs, and LXD containers. Understand machine provisioning and unit placement."
+    description: "How Juju identifies machines, provisions their backing instances, reports status, and handles recovery and removal."
 ---
 
 (machine)=
 # Machine
 
 ```{ibnote}
-See also: {ref}`manage-machines`
+See also: {ref}`Juju CLI | Manage machines <manage-machines>`, {ref}`Terraform Provider for Juju | Manage machines <tfjuju:manage-machines>`
 ```
 
-In Juju, a **machine** is a {ref}`compute resource <resource-compute>` requested implicitly (e.g., through {ref}`command-juju-deploy`, {ref}`command-juju-add-unit`, etc.) or explicitly (e.g., through {ref}`command-juju-add-machine`) from a machine {ref}`cloud <cloud>`.
-
-```{important}
-
-This definition suggests that, regardless of whether the cloud is a bare metal cloud, a virtual machine cloud, or a LXD container- or VM-based cloud, and regardless of whether the command targets a regular instance or rather a LXD container on a regular instance (all the commands above can apply to both), what's being provisioned is always, from the point of view of Juju, a 'machine'.
-
-From the point of view of an end user, this is absolutely true, with one small caveat -- even though listed in `juju` outputs under 'Machines', and in general handled via the same CLI commands as a machine, a LXD container provisioned on top of a regular cloud instance will be named after its host machine; e.g., `0/lxd/5` = LXD container `5` on machine `0`.
-
+```{ggarch}
+:file: ../juju.ggarch
+:view: A provisioned machine
+:caption: A provisioned machine runs a machine agent and can host zero or more units.
+:alt: A single box labeled Machine 3 contains a machine agent and one example unit.
 ```
+
+In Juju, a machine is a {ref}`model <model>`'s compute resource for running {ref}`units <unit>` on a {ref}`machine cloud <machine-cloud>`. A machine can represent a cloud instance, an existing host you supply, or an LXD container on another machine.
+
+(machine-designations)=
+(machine-identity)=
+## Machine identity
+
+Juju assigns each top-level machine a numeric ID within its model, such as `0` or `3`. For a new cloud machine, Juju assigns this ID before provisioning the instance. Until an instance is available, the machine cannot run units.
+
+The cloud instance has its own ID, such as `i-0123456789abcdef0` on Amazon EC2. {ref}`Reprovisioning a machine <reprovisioning-a-machine>` keeps the Juju machine ID while replacing the cloud instance.
 
 (machines-and-units)=
 ## Machines and units
 
-When you deploy an {ref}`application <application>` on a machine, there is usually one {ref}`unit <unit>` per machine. However, it is usually possible to optimise resources by deploying multiple units of the same or of different applications to the same machine.
+A machine can host units from one or more {ref}`applications <application>`. Units can share an existing machine or run on separate machines through {ref}`application placement <placement-directive-machine>`.
 
 (placing-a-unit-on-a-machine)=
 ## Placing a unit on a machine
@@ -58,67 +65,112 @@ When {ref}`unit removal is scheduled <scheduling-unit-removal>`, Juju can mark t
 **Who can do this:** The controller.
 
 (machines-and-system-containers)=
-## Machines and system (LXD) containers
+(machines-and-lxd-containers)=
+## Machines and LXD containers
 
-In Juju, they are both essentially the same -- 'machines'.  For example, most `juju` CLI commands that target machines can actually target system containers in the exact same way.
-
-````{dropdown} Example
-
-E.g., `juju add-machine lxd` starts a LXD container on a new machine and adds *both* as 'machines' -- the only difference being that the container 'machine' is prefixed with the ID of its host machine and the annotation `lxd`:
-
-```text
-$ juju add-machine lxd
-created container 1/lxd/0
-
-$ juju machines
-Machine  State    Address         Inst id        Base          AZ  Message
-0        started  10.154.118.110  juju-dadfb7-0  ubuntu@22.04      Running
-1        pending                  pending        ubuntu@22.04      Creating container
-1/lxd/0  pending                  pending        ubuntu@22.04
-```
-
-And if you then deploy an application to a LXD container (without specifying any particular container), that will again provision two machines:
-
-```text
-$ juju deploy postgresql --to lxd
-Located charm "postgresql" in charm-hub, revision 288
-Deploying "postgresql" from charm-hub charm "postgresql", revision 288 in channel 14/stable on ubuntu@22.04/stable
-ubuntu@charm-dev:~/.local/share/juju$ juju machines
-Machine  State    Address         Inst id              Base          AZ  Message
-0        started  10.154.118.110  juju-dadfb7-0        ubuntu@22.04      Running
-1        started  10.154.118.72   juju-dadfb7-1        ubuntu@22.04      Running
-1/lxd/0  pending                  juju-dadfb7-1-lxd-0  ubuntu@22.04      Container started
-2        started  10.154.118.209  juju-dadfb7-2        ubuntu@22.04      Running
-2/lxd/0  pending                  pending              ubuntu@22.04      acquiring LXD image
-```
-
-````
-
-(machine-designations)=
-## Machine designations
-
-In Juju, many different commands have a machine argument. The shape of this argument depends on whether the machine is existing vs. new and a regular cloud instance vs. a LXD container on top of a regular cloud instance. The argument can also contain combinations, in comma-separated format. The examples below illustrate all the various cases:
-
-| shape of the machine argument | meaning|
-|-|-|
-|  | a new machine |
-|`0`| machine 0 |
-|`0,4`| machines 0 and 4|
-| `lxd` | a new LXD container or (if specified with `virt-type=virtual-machine`) VM on a new machine |
-| `lxd:25`| a new LXD container or (if specified with `virt-type=virtual-machine`) VM on machine 25|
-| `0/lxd/4`| LXD container `4` on machine `0`|
-|`3,0/lxd/2,lxd:5`| machine 3, LXD container 2 on machine 0, and a new LXD container on machine 5|
-
-(machine-customisation)=
-## Machine customisation
-A machine's specific hardware can be customised via {ref}`constraints <constraint>`.
+An LXD container on a Juju machine is a separate machine in the same model. Its ID includes its host's ID: `0/lxd/5` is container `5` on machine `0`. Model status groups the container under its host. Juju provisions the child on a top-level host; it does not provision containers nested inside other containers.
 
 (machine-base)=
 ## Machine base
 
-In Juju, a **base** is  a way to identify a particular operating system (OS) image for a Juju {ref}`machine <machine>`.
+A machine's base identifies the operating system and its channel, such as `ubuntu@22.04` or `ubuntu@22.04/stable`. An add request without a base uses the model's {ref}`default-base <model-config-default-base>` setting or, if that is unset, Juju's preferred supported Ubuntu LTS base.
 
-This can be done via the name of the OS followed by the `@` symbol and the channel of the OS that you want to target, specified in terms of `<track>` or, optionally, `<track>/<risk>`. For example, `ubuntu@22.04` or `ubuntu@22.04/stable`.
+(machine-customisation)=
+(adding-a-machine)=
+## Adding a machine
 
-A 'base' replaces the older notion of 'series'.
+```{ibnote}
+See also: {ref}`Juju CLI | Add a machine <add-a-machine>`, {ref}`Juju CLI | Add an existing machine <add-an-existing-machine>`, [Terraform Provider for Juju | Add a machine](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-machines/#add-a-machine)
+```
 
+Adding a machine registers it in the model and returns its machine ID. For a new cloud instance, Juju checks the request with the provider before registering the machine, then provisions the instance in the background. A {ref}`machine-specific constraint <constraint>` overrides the model's value for the same key. Juju keeps model constraints for keys the request omits. The provider determines which constraints it can satisfy. For example, {ref}`MAAS can allocate an existing machine or compose a VM <maas-machine>`.
+
+An LXD request can name an existing top-level host or ask Juju to create one. A named host must have recorded hardware information. If the requested architecture and the host's recorded architecture differ, Juju refuses the request. When Juju creates both host and child, it returns the child's machine ID.
+
+(registering-an-existing-host)=
+An existing host can join the model without asking the cloud to allocate another instance. The host supplies the base and hardware information, and the Juju machine agent must be installed on it. If the model blocks changes, Juju refuses an add request.
+
+**Who can do this:** A user with at least {ref}`model write access <model-access-levels>`.
+
+(viewing-machines)=
+## Viewing machines
+
+```{ibnote}
+See also: {ref}`Juju CLI | List all machines <list-all-machines>`, {ref}`Juju CLI | View details about a machine <view-details-about-a-machine>`, {ref}`Juju CLI | View the status of a machine <view-the-status-of-a-machine>`, [Terraform Provider for Juju | Reference an externally managed machine](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-machines/#reference-an-externally-managed-machine)
+```
+
+Model status shows each machine's ID, base, available addresses, hardware and constraints, and any child containers. The instance ID shows `pending` until Juju records a backing instance.
+
+Juju reports the machine agent and the backing instance separately. A running instance does not mean the agent has started. Check the agent's status and the instance's status or provisioning message to tell whether to investigate instance creation or agent startup.
+
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>` or a {ref}`controller superuser <controller-superuser-access>`.
+
+(retrying-machine-provisioning)=
+## Retrying machine provisioning
+
+```{ibnote}
+See also: {ref}`Juju CLI | Retry provisioning for a failed machine <retry-provisioning-for-a-failed-machine>`
+```
+
+Retrying provisioning asks Juju to try again after it fails to create a machine's initial cloud instance. Juju makes the new attempt in the background. If the machine already had an instance and you have lost it, see {ref}`reprovisioning a machine <reprovisioning-a-machine>`.
+
+This operation does not retry failed LXD container provisioning. Retrying the host machine does not retry the container.
+
+**Who can do this:** A user with at least {ref}`model write access <model-access-levels>`, provided the model allows changes.
+
+(reprovisioning-a-machine)=
+## Reprovisioning a machine
+
+```{ibnote}
+See also: {ref}`Juju CLI | Reprovision a machine <reprovision-a-machine>`
+```
+
+```{ggarch}
+:file: ../juju.ggarch
+:view: Machine after reprovisioning
+:caption: Reprovisioning keeps the Juju machine ID but replaces the lost cloud instance and its units. Here, cloud instance B backs machine 3 and hosts web/1, a replacement for web/0 in the same application.
+:alt: Before the loss, machine 3 points to cloud instance A hosting unit web/0. After replacement, the same machine 3 points to cloud instance B hosting unit web/1.
+```
+
+Reprovisioning replaces a lost cloud instance while keeping the machine ID. Juju accepts the request for a machine that has a recorded provider instance and is not being removed. The machine cannot be a controller, a manually added host, an LXD container, or a host of child containers. Juju refuses a second request while replacement is in progress, and refuses while the machine agent is present or the provider reports the instance running. It also refuses during model migration or controller upgrade.
+
+Juju refuses if the machine has attached {ref}`model-scoped storage <storage-backing>`, if its storage or attachments are being removed, or if Juju cannot reliably determine the backing or its scope. For eligible machine-scoped storage, Juju keeps the storage IDs and provisions new backing for the existing attachments. It does not recover the contents of the lost instance's local disks or charm-local state.
+
+Juju creates replacement units with new IDs. Reprovisioning continues in the background after Juju accepts the request. Before treating the machine as ready, check for a new instance ID, a started machine agent, and the status of the replacement units.
+
+**Who can do this:** A user with at least {ref}`model write access <model-access-levels>`, provided the model allows changes.
+
+(rebooting-a-machine)=
+## Rebooting a machine
+
+A charm can request a reboot of its unit's machine during a hook. It can wait until the hook succeeds or interrupt the hook so it starts again after the reboot. If a parent machine needs to reboot, Juju directs its child container to shut down. The {ref}`charm's reboot interface <hook-command-juju-reboot>` is not available during an action.
+
+**Who can do this:** A charm running a hook on a machine unit.
+
+(removing-the-last-units-on-a-machine)=
+## Removing the last units on a machine
+
+```{ibnote}
+See also: {ref}`Juju CLI | Remove a unit <remove-a-unit>`
+```
+
+If removing a unit leaves its machine with no live units and no child machines, Juju schedules that machine for removal. This also applies if you added the machine before deploying the unit.
+
+(removing-a-machine)=
+## Removing a machine
+
+```{ibnote}
+See also: {ref}`Juju CLI | Remove a machine <remove-a-machine>`, [Terraform Provider for Juju | Remove a machine](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-machines/#remove-a-machine)
+```
+
+Removing a machine schedules its removal from the model. Ordinary removal refuses while the machine still hosts units or non-dead child containers. A removal preview can show affected units and containers, and which of their storage attachments Juju expects to detach or remove. It is not a complete inventory of machine-owned storage.
+
+Forced removal also schedules the removal of hosted units and child containers. By default, Juju starts normal cleanup and gives it one minute before a forced job can bypass the wait for the instance to be marked dead. A request can set that grace period to zero. Neither setting guarantees a time at which removal will finish.
+
+Juju schedules removal of storage provisioned by the machine. Removing the units through this operation also detaches their storage without requesting destruction of independently provisioned unit storage. Consult the {ref}`storage backing <storage-backing>` before assuming data will outlive the machine.
+
+The provisioner requests cleanup of a known cloud instance before ordinary removal completes, unless the request tells Juju to keep the instance. The provider determines whether cleanup destroys an instance or releases it back to inventory. For example, MAAS deletes a VM Juju composed, while a pre-existing machine is released. An existing host added manually was not allocated by Juju and does not have a Juju provider allocation to release.
+
+If a request to keep an instance is refused after Juju records that preference, another removal request does not clear it. A forced request can also proceed if Juju cannot record the preference. Check the cloud when its outcome matters: disappearance from model status after forced removal does not show that the provider cleaned up the instance.
+
+**Who can do this:** A user with at least {ref}`model write access <model-access-levels>`, provided the model allows removal.
