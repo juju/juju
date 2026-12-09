@@ -163,6 +163,9 @@ model "Juju" {
     }
     mysql_charm [type: charm, label: "Charm", abstracts: "charm"]
 
+    charm_archive_pending   [type: entity, label: "Archive pending"]
+    charm_archive_available [type: entity, label: "Archive available"]
+
     storage_attachment [type: entity, label: "Attachment"]
     storage_instance   [type: entity, label: "Storage instance"]
     storage_filesystem [type: entity, label: "Filesystem"]
@@ -313,6 +316,7 @@ model "Juju" {
     unit_agent -> controller [type: stream,  label: "reconciles state with"]
     unit_agent -> charm      [type: control, label: "runs"]
     charm      -> workload   [type: control, label: "operates"]
+    charm_archive_pending -> charm_archive_available [type: control]
     mysql_application -> mysql_charm [type: control, label: "uses"]
 
     tutorial_user            -> tutorial_client          [type: api, label: "uses"]
@@ -528,6 +532,9 @@ model "Juju" {
       credential_owner -> controller: call "revoke old credential"
       controller -> credential_owner: return "unused credential removed"
     }
+    behaviour "make a Charmhub archive available" {
+      charm_archive_pending -> charm_archive_available: async [on: "Juju stores it"]
+    }
   }
 
   style {
@@ -684,14 +691,23 @@ diagram "Tutorial deployment" from "Juju" {
 }
 
 sequence "juju add-cloud"      from "Juju" { select { behaviour: "add-cloud" } }
+
 sequence "juju add-credential" from "Juju" { select { behaviour: "add-credential" } }
+
 sequence "juju bootstrap"      from "Juju" { select { behaviour: "bootstrap" } }
+
 sequence "juju add-k8s"        from "Juju" { select { behaviour: "add-k8s" } }
+
 sequence "juju bootstrap (Kubernetes)" from "Juju" { select { behaviour: "bootstrap-k8s" } }
+
 sequence "juju add-model"      from "Juju" { select { behaviour: "add-model" } }
+
 sequence "juju deploy"         from "Juju" { select { behaviour: "deploy" } }
+
 sequence "juju deploy (Kubernetes)" from "Juju" { select { behaviour: "deploy-k8s" } }
+
 sequence "juju config"         from "Juju" { select { behaviour: "config" } }
+
 sequence "juju integrate"      from "Juju" { select { behaviour: "integrate" } }
 
 sequence "Detaching a storage instance" from "Juju" {
@@ -992,4 +1008,22 @@ diagram "Application in a workload model" from "Juju" {
 
 sequence "Recording an application deployment" from "Juju" {
   select { behaviour: "record application deployment" }
+}
+
+diagram "Charm on a unit" from "Juju" {
+  select {
+    nodes: unit_agent charm workload
+    edges: type control
+  }
+  emphasize { focus [charm] }
+  positions {
+    unit_agent left-of charm gap: 65
+    unit_agent align-middle charm
+    workload right-of charm gap: 65
+    workload align-middle charm
+  }
+}
+
+state "Charmhub archive availability" from "Juju" {
+  select { behaviour: "make a Charmhub archive available" }
 }
