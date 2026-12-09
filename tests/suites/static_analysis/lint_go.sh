@@ -131,6 +131,10 @@ run_go_txncheck() {
 	go run ./scripts/txncheck/main.go "$PWD" 2>&1
 }
 
+run_go_sqlplaceholdercheck() {
+	go run ./scripts/sqlplaceholdercheck "$PWD" 2>&1
+}
+
 join() {
 	local IFS="$1"
 	shift
@@ -191,6 +195,7 @@ test_static_analysis_go() {
 		run_linter "run_go_tidy"
 		run_linter "run_go_fanout"
 		run_linter "run_go_txncheck"
+		run_linter "run_go_sqlplaceholdercheck"
 
 		# govulncheck static analysis
 		if which govulncheck >/dev/null 2>&1; then

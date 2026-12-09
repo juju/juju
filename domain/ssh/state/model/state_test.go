@@ -51,7 +51,7 @@ func (s *stateSuite) newState() *sshmodelstate.State {
 
 func (s *stateSuite) addControllerConfig(c *tc.C, key, value string) {
 	_, err := s.controllerDB.ExecContext(c.Context(),
-		`INSERT INTO controller_config (key, value) VALUES (?, ?)`, key, value)
+		`INSERT INTO controller_config (key, value) VALUES ($1, $2)`, key, value)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -59,7 +59,7 @@ func (s *stateSuite) TestGetModelInfo(c *tc.C) {
 	st := s.newState()
 	_, err := s.DB().ExecContext(c.Context(), `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type, is_controller_model)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 		s.ModelUUID(), "controller-uuid", "test-model", "prod", "iaas", "test-cloud", "ec2", true)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -94,7 +94,7 @@ func (s *stateSuite) TestGetUnitK8sPodInfo(c *tc.C) {
 	st := s.newState()
 	unitUUID := s.addUnit(c, "postgresql/0")
 	_, err := s.DB().ExecContext(c.Context(),
-		`INSERT INTO k8s_pod (unit_uuid, provider_id) VALUES (?, ?)`, unitUUID, "pod-0")
+		`INSERT INTO k8s_pod (unit_uuid, provider_id) VALUES ($1, $2)`, unitUUID, "pod-0")
 	c.Assert(err, tc.ErrorIsNil)
 
 	got, err := st.GetUnitK8sPodInfo(c.Context(), "postgresql/0")
@@ -114,10 +114,10 @@ func (s *stateSuite) TestGetUnitK8sPodInfoDead(c *tc.C) {
 	st := s.newState()
 	unitUUID := s.addUnit(c, "postgresql/0")
 	_, err := s.DB().ExecContext(c.Context(),
-		`INSERT INTO k8s_pod (unit_uuid, provider_id) VALUES (?, ?)`, unitUUID, "pod-0")
+		`INSERT INTO k8s_pod (unit_uuid, provider_id) VALUES ($1, $2)`, unitUUID, "pod-0")
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(c.Context(),
-		`UPDATE unit SET life_id = (SELECT id FROM life WHERE value = 'dead') WHERE uuid = ?`, unitUUID)
+		`UPDATE unit SET life_id = (SELECT id FROM life WHERE value = 'dead') WHERE uuid = $1`, unitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = st.GetUnitK8sPodInfo(c.Context(), "postgresql/0")
@@ -160,7 +160,7 @@ func (s *stateSuite) TestCheckMachineExistsDead(c *tc.C) {
 	st := s.newState()
 	machineUUID := s.addMachine(c, "1")
 	_, err := s.DB().ExecContext(c.Context(),
-		`UPDATE machine SET life_id = (SELECT id FROM life WHERE value = 'dead') WHERE uuid = ?`, machineUUID)
+		`UPDATE machine SET life_id = (SELECT id FROM life WHERE value = 'dead') WHERE uuid = $1`, machineUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	exists, err := st.CheckMachineExists(c.Context(), "1")
@@ -226,7 +226,7 @@ func (s *stateSuite) TestEnsureAndGetMachineVirtualHostKey(c *tc.C) {
 	row := s.DB().QueryRow(
 		`SELECT algorithm_type_id 
 		 FROM machine_virtual_ssh_host_key 
-		 WHERE machine_uuid = (SELECT uuid FROM machine WHERE name = ?)`, "1")
+		 WHERE machine_uuid = (SELECT uuid FROM machine WHERE name = $1)`, "1")
 	c.Assert(row.Scan(&algorithmTypeID), tc.ErrorIsNil)
 	c.Check(algorithmTypeID, tc.Equals, domainssh.SSHKeyAlgorithmTypeED25519ID)
 }
@@ -315,7 +315,7 @@ func (s *stateSuite) TestEnsureAndGetUnitVirtualHostKey(c *tc.C) {
 	c.Check(key, tc.Equals, testPrivateKey)
 
 	var algorithmTypeID int
-	row := s.DB().QueryRow(`SELECT algorithm_type_id FROM unit_virtual_ssh_host_key WHERE unit_uuid = (SELECT uuid FROM unit WHERE name = ?)`, "postgresql/0")
+	row := s.DB().QueryRow(`SELECT algorithm_type_id FROM unit_virtual_ssh_host_key WHERE unit_uuid = (SELECT uuid FROM unit WHERE name = $1)`, "postgresql/0")
 	c.Assert(row.Scan(&algorithmTypeID), tc.ErrorIsNil)
 	c.Check(algorithmTypeID, tc.Equals, domainssh.SSHKeyAlgorithmTypeED25519ID)
 }
@@ -432,7 +432,7 @@ func (s *stateSuite) TestWatchSSHConnRequestStatement(c *tc.C) {
 	st := sshmodelstate.NewState(txRunnerFactory(s.ModelTxnRunner()), txRunnerFactory(s.controllerRunner))
 	table, stmt := st.InitialWatchSSHConnRequestsStatement()
 	c.Check(table, tc.Equals, "ssh_connection_request")
-	c.Check(stmt, tc.Equals, "SELECT tunnel_id FROM ssh_connection_request WHERE machine_uuid = ?")
+	c.Check(stmt, tc.Equals, "SELECT tunnel_id FROM ssh_connection_request WHERE machine_uuid = $1")
 }
 
 // TestGetMachineUUIDByName checks the machine name is resolved to its UUID and
@@ -485,11 +485,11 @@ func (s *stateSuite) TestFilterSSHConnRequestsForMachineEmpty(c *tc.C) {
 func (s *stateSuite) addMachine(c *tc.C, name string) string {
 	machineUUID := internaluuid.MustNewUUID().String()
 	netNodeUUID := internaluuid.MustNewUUID().String()
-	_, err := s.DB().ExecContext(c.Context(), `INSERT INTO net_node (uuid) VALUES (?)`, netNodeUUID)
+	_, err := s.DB().ExecContext(c.Context(), `INSERT INTO net_node (uuid) VALUES ($1)`, netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(c.Context(), `
 INSERT INTO machine (uuid, name, net_node_uuid, life_id)
-VALUES (?, ?, ?, (SELECT id FROM life WHERE value = 'alive'))
+VALUES ($1, $2, $3, (SELECT id FROM life WHERE value = 'alive'))
 `, machineUUID, name, netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	return machineUUID
@@ -498,8 +498,8 @@ VALUES (?, ?, ?, (SELECT id FROM life WHERE value = 'alive'))
 func (s *stateSuite) connectUnitToMachine(c *tc.C, unitUUID, machineUUID string) {
 	_, err := s.DB().ExecContext(c.Context(), `
 UPDATE unit
-SET net_node_uuid = (SELECT net_node_uuid FROM machine WHERE uuid = ?)
-WHERE uuid = ?`, machineUUID, unitUUID)
+SET net_node_uuid = (SELECT net_node_uuid FROM machine WHERE uuid = $1)
+WHERE uuid = $2`, machineUUID, unitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -510,19 +510,19 @@ func (s *stateSuite) addUnit(c *tc.C, name string) string {
 	netNodeUUID := internaluuid.MustNewUUID().String()
 	spaceUUID := internaluuid.MustNewUUID().String()
 
-	_, err := s.DB().ExecContext(c.Context(), `INSERT INTO space (uuid, name) VALUES (?, ?)`, spaceUUID, "space-"+spaceUUID)
+	_, err := s.DB().ExecContext(c.Context(), `INSERT INTO space (uuid, name) VALUES ($1, $2)`, spaceUUID, "space-"+spaceUUID)
 	c.Assert(err, tc.ErrorIsNil)
-	_, err = s.DB().ExecContext(c.Context(), `INSERT INTO charm (uuid, source_id, reference_name, revision, architecture_id) VALUES (?, 0, 'postgresql', 0, 0)`, charmUUID)
+	_, err = s.DB().ExecContext(c.Context(), `INSERT INTO charm (uuid, source_id, reference_name, revision, architecture_id) VALUES ($1, 0, 'postgresql', 0, 0)`, charmUUID)
 	c.Assert(err, tc.ErrorIsNil)
-	_, err = s.DB().ExecContext(c.Context(), `INSERT INTO charm_metadata (charm_uuid, name) VALUES (?, 'postgresql')`, charmUUID)
+	_, err = s.DB().ExecContext(c.Context(), `INSERT INTO charm_metadata (charm_uuid, name) VALUES ($1, 'postgresql')`, charmUUID)
 	c.Assert(err, tc.ErrorIsNil)
-	_, err = s.DB().ExecContext(c.Context(), `INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, 0, ?, ?)`, applicationUUID, "postgresql", charmUUID, spaceUUID)
+	_, err = s.DB().ExecContext(c.Context(), `INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, 0, $3, $4)`, applicationUUID, "postgresql", charmUUID, spaceUUID)
 	c.Assert(err, tc.ErrorIsNil)
-	_, err = s.DB().ExecContext(c.Context(), `INSERT INTO net_node (uuid) VALUES (?)`, netNodeUUID)
+	_, err = s.DB().ExecContext(c.Context(), `INSERT INTO net_node (uuid) VALUES ($1)`, netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(c.Context(), `
 INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid)
-VALUES (?, ?, 0, ?, ?, ?)
+VALUES ($1, $2, 0, $3, $4, $5)
 `, unitUUID, name, applicationUUID, charmUUID, netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 

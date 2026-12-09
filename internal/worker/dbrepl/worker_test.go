@@ -223,7 +223,7 @@ INSERT INTO change_log_namespace (id, namespace) VALUES
 		for _, change := range changes {
 			if _, err := tx.ExecContext(ctx, `
 INSERT INTO change_log (id, edit_type_id, namespace_id, changed, created_at)
-VALUES (?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5)
 `, change.id, change.editTypeID, change.namespaceID, change.changed, change.createdAt); err != nil {
 				return err
 			}

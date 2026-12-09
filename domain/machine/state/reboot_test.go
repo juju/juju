@@ -74,7 +74,7 @@ func (s *stateSuite) TestRequireMachineRebootSeveralMachine(c *tc.C) {
 func (s *stateSuite) TestCancelMachineReboot(c *tc.C) {
 	// Setup: Create a machine and add its ID to the reboot table.
 	mUUID := s.createMachine(c)
-	s.runQuery(c, `INSERT INTO machine_requires_reboot (machine_uuid) VALUES (?)`, mUUID)
+	s.runQuery(c, `INSERT INTO machine_requires_reboot (machine_uuid) VALUES ($1)`, mUUID)
 
 	// Call the function under test
 	err := s.state.ClearMachineReboot(c.Context(), mUUID)
@@ -89,7 +89,7 @@ func (s *stateSuite) TestCancelMachineReboot(c *tc.C) {
 func (s *stateSuite) TestCancelMachineRebootIdempotent(c *tc.C) {
 	// Setup: Create a machine and add its ID to the reboot table.
 	mUUID := s.createMachine(c)
-	s.runQuery(c, `INSERT INTO machine_requires_reboot (machine_uuid) VALUES (?)`, mUUID)
+	s.runQuery(c, `INSERT INTO machine_requires_reboot (machine_uuid) VALUES ($1)`, mUUID)
 
 	// Call the function under test, twice (idempotency)
 	err := s.state.ClearMachineReboot(c.Context(), mUUID)
@@ -107,8 +107,8 @@ func (s *stateSuite) TestCancelMachineRebootSeveralMachine(c *tc.C) {
 	// Setup: Create several machine with a given IDs,  add both ids in the reboot table
 	machineUUID0, _ := s.addMachine(c)
 	machineUUID1, _ := s.addMachine(c)
-	s.runQuery(c, `INSERT INTO machine_requires_reboot (machine_uuid) VALUES (?)`, machineUUID0)
-	s.runQuery(c, `INSERT INTO machine_requires_reboot (machine_uuid) VALUES (?)`, machineUUID1)
+	s.runQuery(c, `INSERT INTO machine_requires_reboot (machine_uuid) VALUES ($1)`, machineUUID0)
+	s.runQuery(c, `INSERT INTO machine_requires_reboot (machine_uuid) VALUES ($1)`, machineUUID1)
 
 	// Call the function under test
 	err := s.state.ClearMachineReboot(c.Context(), machineUUID0)
@@ -142,7 +142,7 @@ func (s *stateSuite) TestRebootOrphan(c *tc.C) {
 
 	// Setup: machines and parent if any and setup reboot if required in test case
 	mUUID := s.createMachine(c)
-	s.runQuery(c, `INSERT INTO machine_requires_reboot (machine_uuid) VALUES (?)`, mUUID)
+	s.runQuery(c, `INSERT INTO machine_requires_reboot (machine_uuid) VALUES ($1)`, mUUID)
 
 	// Call the function under test
 	rebootAction, err := s.state.ShouldRebootOrShutdown(c.Context(), mUUID)
@@ -172,7 +172,7 @@ func (s *stateSuite) TestRebootChildNotParent(c *tc.C) {
 	// Setup: machines and parent if any and setup reboot if required in test case
 	_, childUUID := s.createContainer(c)
 
-	s.runQuery(c, `INSERT INTO machine_requires_reboot (machine_uuid) VALUES (?)`, childUUID)
+	s.runQuery(c, `INSERT INTO machine_requires_reboot (machine_uuid) VALUES ($1)`, childUUID)
 
 	// Call the function under test
 	rebootAction, err := s.state.ShouldRebootOrShutdown(c.Context(), childUUID)
@@ -188,7 +188,7 @@ func (s *stateSuite) TestRebootParentNotChild(c *tc.C) {
 	// Setup: machines and parent if any and setup reboot if required in test case
 	parentUUID, childUUID := s.createContainer(c)
 
-	s.runQuery(c, `INSERT INTO machine_requires_reboot (machine_uuid) VALUES (?)`, parentUUID)
+	s.runQuery(c, `INSERT INTO machine_requires_reboot (machine_uuid) VALUES ($1)`, parentUUID)
 
 	// Call the function under test
 	rebootAction, err := s.state.ShouldRebootOrShutdown(c.Context(), childUUID)
@@ -204,8 +204,8 @@ func (s *stateSuite) TestRebootParentChild(c *tc.C) {
 	// Setup: machines and parent if any and setup reboot if required in test case
 	parentUUID, childUUID := s.createContainer(c)
 
-	s.runQuery(c, `INSERT INTO machine_requires_reboot (machine_uuid) VALUES (?)`, parentUUID)
-	s.runQuery(c, `INSERT INTO machine_requires_reboot (machine_uuid) VALUES (?)`, childUUID)
+	s.runQuery(c, `INSERT INTO machine_requires_reboot (machine_uuid) VALUES ($1)`, parentUUID)
+	s.runQuery(c, `INSERT INTO machine_requires_reboot (machine_uuid) VALUES ($1)`, childUUID)
 
 	// Call the function under test
 	rebootAction, err := s.state.ShouldRebootOrShutdown(c.Context(), childUUID)

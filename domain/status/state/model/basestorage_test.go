@@ -35,7 +35,7 @@ func (s *baseStorageSuite) newCharm(c *tc.C) corecharm.ID {
 		c.Context(),
 		`
 INSERT INTO charm (uuid, source_id, reference_name, revision, architecture_id)
-VALUES (?, 0, ?, 1, 0)
+VALUES ($1, 0, $2, 1, 0)
 `,
 		charmUUID.String(), "foo-"+charmUUID[:4],
 	)
@@ -45,7 +45,7 @@ VALUES (?, 0, ?, 1, 0)
 		c.Context(),
 		`
 INSERT INTO charm_metadata (charm_uuid, name)
-VALUES (?, 'myapp')
+VALUES ($1, 'myapp')
 `,
 		charmUUID.String(),
 	)
@@ -64,7 +64,7 @@ func (s *baseStorageSuite) newCharmStorage(
 		`
 INSERT INTO charm_storage (charm_uuid, name, storage_kind_id, count_min,
                            count_max, shared)
-VALUES (?, ?, ?, 0, 1, false)
+VALUES ($1, $2, $3, 0, 1, false)
 `,
 		charmUUID, storageName, kind,
 	)
@@ -82,7 +82,7 @@ func (s *baseStorageSuite) newFilesystem(c *tc.C) (
 		c.Context(),
 		`
 INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, 0)
+VALUES ($1, $2, 0, 0)
 	`,
 		fsUUID.String(), fsID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -100,7 +100,7 @@ func (s *baseStorageSuite) newFilesystemWithStatus(
 		c.Context(),
 		`
 INSERT INTO storage_filesystem_status (filesystem_uuid, status_id)
-VALUES (?, ?)
+VALUES ($1, $2)
 `,
 		fsUUID.String(), int(sType),
 	)
@@ -139,7 +139,7 @@ func (s *baseStorageSuite) newStorageInstance(
 	var charmName string
 	err := s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT name FROM charm_metadata WHERE charm_uuid = ?",
+		"SELECT name FROM charm_metadata WHERE charm_uuid = $1",
 		charmUUID,
 	).Scan(&charmName)
 	c.Assert(err, tc.ErrorIsNil)
@@ -150,7 +150,7 @@ func (s *baseStorageSuite) newStorageInstance(
 INSERT INTO storage_instance(uuid, charm_name, storage_name, storage_id,
                              storage_kind_id, life_id, requested_size_mib,
                              storage_pool_uuid)
-VALUES (?, ?, ?, ?, ?, 0, 100, ?)
+VALUES ($1, $2, $3, $4, $5, 0, 100, $6)
 `,
 		storageInstanceUUID.String(),
 		charmName,
@@ -173,7 +173,7 @@ func (s *baseStorageSuite) newStorageInstanceFilesystem(
 		c.Context(),
 		`
 INSERT INTO storage_instance_filesystem (storage_instance_uuid, storage_filesystem_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `,
 		instanceUUID.String(),
 		filesystemUUID.String(),
@@ -189,7 +189,7 @@ func (s *baseStorageSuite) newStorageInstanceVolume(
 		c.Context(),
 		`
 INSERT INTO storage_instance_volume (storage_instance_uuid, storage_volume_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `,
 		instanceUUID.String(),
 		volumeUUID.String(),
@@ -208,7 +208,7 @@ func (s *baseStorageSuite) newStoragePool(c *tc.C,
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO storage_pool (uuid, name, type)
-VALUES (?, ?, ?)`, spUUID.String(), name, providerType)
+VALUES ($1, $2, $3)`, spUUID.String(), name, providerType)
 		if err != nil {
 			return err
 		}
@@ -216,7 +216,7 @@ VALUES (?, ?, ?)`, spUUID.String(), name, providerType)
 		for k, v := range attrs {
 			_, err = tx.ExecContext(ctx, `
 INSERT INTO storage_pool_attribute (storage_pool_uuid, key, value)
-VALUES (?, ?, ?)`, spUUID.String(), k, v)
+VALUES ($1, $2, $3)`, spUUID.String(), k, v)
 			if err != nil {
 				return err
 			}
@@ -240,7 +240,7 @@ func (s *baseStorageSuite) newVolume(c *tc.C) (storage.VolumeUUID, string) {
 		c.Context(),
 		`
 INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, 0)
+VALUES ($1, $2, 0, 0)
 	`,
 		vsUUID.String(), vsID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -260,7 +260,7 @@ func (s *baseStorageSuite) newVolumeWithStatus(
 		c.Context(),
 		`
 INSERT INTO storage_volume_status(volume_uuid, status_id)
-VALUES (?, ?)
+VALUES ($1, $2)
 `,
 		vsUUID.String(), int(sType),
 	)

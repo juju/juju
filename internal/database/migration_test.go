@@ -25,7 +25,7 @@ func (s *migrationSuite) TestMigrationSuccess(c *tc.C) {
 	patches := schema.New()
 	patches.Add(
 		schema.MakePatch("CREATE TABLE band(name TEXT NOT NULL PRIMARY KEY);"),
-		schema.MakePatch("INSERT INTO band VALUES (?);", "Blood Incantation"),
+		schema.MakePatch("INSERT INTO band VALUES ($1);", "Blood Incantation"),
 	)
 
 	db := s.DB()
@@ -40,4 +40,26 @@ func (s *migrationSuite) TestMigrationSuccess(c *tc.C) {
 	c.Assert(rows.Next(), tc.IsTrue)
 	c.Assert(rows.Scan(&band), tc.ErrorIsNil)
 	c.Check(band, tc.Equals, "Blood Incantation")
+}
+
+func (s *migrationSuite) TestRawNumberedPlaceholderBinding(c *tc.C) {
+	var first, second, repeated string
+	err := s.DB().QueryRowContext(c.Context(),
+		"SELECT $1, $2, $1", "first", "second",
+	).Scan(&first, &second, &repeated)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(first, tc.Equals, "first")
+	c.Check(second, tc.Equals, "second")
+	c.Check(repeated, tc.Equals, "first")
+
+	// This deliberately uses out-of-order numbers to demonstrate SQLite's
+	// first-appearance binding; ordinary queries must number in appearance order.
+	// sqlplaceholdercheck:ignore demonstrates SQLite's first-appearance binding
+	err = s.DB().QueryRowContext(c.Context(),
+		"SELECT $2, $1, $2", "first", "second",
+	).Scan(&first, &second, &repeated)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(first, tc.Equals, "first")
+	c.Check(second, tc.Equals, "second")
+	c.Check(repeated, tc.Equals, "first")
 }

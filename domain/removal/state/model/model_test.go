@@ -135,7 +135,7 @@ func (s *modelSuite) TestEnsureModelNotAliveCascadeContainerHosts(c *tc.C) {
 	machineUUIDFromName := func(name machine.Name) string {
 		var mUUID string
 		err := s.DB().QueryRowContext(
-			c.Context(), "SELECT uuid FROM machine WHERE name = ?", name,
+			c.Context(), "SELECT uuid FROM machine WHERE name = $1", name,
 		).Scan(&mUUID)
 		c.Assert(err, tc.ErrorIsNil)
 		return mUUID
@@ -145,11 +145,11 @@ func (s *modelSuite) TestEnsureModelNotAliveCascadeContainerHosts(c *tc.C) {
 	deadUUID := machineUUIDFromName("1")
 
 	_, err := s.DB().Exec(`
-INSERT INTO machine_parent (machine_uuid, parent_uuid) VALUES (?, ?)
+INSERT INTO machine_parent (machine_uuid, parent_uuid) VALUES ($1, $2)
 	`, containerUUID, hostUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = s.DB().Exec(`UPDATE machine SET life_id = 2 WHERE uuid = ?`, deadUUID)
+	_, err = s.DB().Exec(`UPDATE machine SET life_id = 2 WHERE uuid = $1`, deadUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
@@ -224,7 +224,7 @@ func (s *modelSuite) TestEnsureModelNotAliveCascadeRetryReturnsDyingRelations(c 
 	c.Check(secondArtifacts, tc.DeepEquals, firstArtifacts)
 
 	// The relation should still be in the dying state.
-	row := s.DB().QueryRowContext(c.Context(), "SELECT life_id FROM relation where uuid = ?", relUUID.String())
+	row := s.DB().QueryRowContext(c.Context(), "SELECT life_id FROM relation where uuid = $1", relUUID.String())
 	var relationLife life.Life
 	err = row.Scan(&relationLife)
 	c.Assert(err, tc.ErrorIsNil)
@@ -254,7 +254,7 @@ func (s *modelSuite) TestEnsureModelNotAliveCascadeDetachedStorage(c *tc.C) {
 
 	s.checkModelLife(c, modelUUID, life.Dying)
 	var storageInstanceLife int
-	res := s.DB().QueryRow("SELECT life_id FROM storage_instance WHERE uuid = ?", siUUID)
+	res := s.DB().QueryRow("SELECT life_id FROM storage_instance WHERE uuid = $1", siUUID)
 	c.Assert(res.Scan(&storageInstanceLife), tc.ErrorIsNil)
 	c.Check(storageInstanceLife, tc.Equals, int(life.Dying))
 }
@@ -274,10 +274,10 @@ func (s *modelSuite) TestEnsureModelNotAliveCascadeOrphanedFilesystemAndVolume(c
 	c.Check(artifacts.StorageVolumeUUIDs, tc.DeepEquals, []string{volUUID})
 
 	var fsLife, volLife int
-	res := s.DB().QueryRow("SELECT life_id FROM storage_filesystem WHERE uuid = ?", fsUUID)
+	res := s.DB().QueryRow("SELECT life_id FROM storage_filesystem WHERE uuid = $1", fsUUID)
 	c.Assert(res.Scan(&fsLife), tc.ErrorIsNil)
 	c.Check(fsLife, tc.Equals, int(life.Dying))
-	res = s.DB().QueryRow("SELECT life_id FROM storage_volume WHERE uuid = ?", volUUID)
+	res = s.DB().QueryRow("SELECT life_id FROM storage_volume WHERE uuid = $1", volUUID)
 	c.Assert(res.Scan(&volLife), tc.ErrorIsNil)
 	c.Check(volLife, tc.Equals, int(life.Dying))
 }
@@ -307,7 +307,7 @@ func (s *modelSuite) TestEnsureModelNotAliveCascadeRefusesPersistentStorageWhenN
 	// Verify model and storage instance are still Alive.
 	s.checkModelLife(c, modelUUID, life.Alive)
 	var storageInstanceLife int
-	res := s.DB().QueryRow("SELECT life_id FROM storage_instance WHERE uuid = ?", siUUID)
+	res := s.DB().QueryRow("SELECT life_id FROM storage_instance WHERE uuid = $1", siUUID)
 	c.Assert(res.Scan(&storageInstanceLife), tc.ErrorIsNil)
 	c.Check(storageInstanceLife, tc.Equals, int(life.Alive))
 }
@@ -325,7 +325,7 @@ func (s *modelSuite) TestEnsureModelNotAliveCascadeProceedsWhenDestroyStorageFal
 
 	s.checkModelLife(c, modelUUID, life.Dying)
 	var storageInstanceLife int
-	res := s.DB().QueryRow("SELECT life_id FROM storage_instance WHERE uuid = ?", siUUID)
+	res := s.DB().QueryRow("SELECT life_id FROM storage_instance WHERE uuid = $1", siUUID)
 	c.Assert(res.Scan(&storageInstanceLife), tc.ErrorIsNil)
 	c.Check(storageInstanceLife, tc.Equals, int(life.Dying))
 }
@@ -370,7 +370,7 @@ func (s *modelSuite) TestEnsureModelNotAliveCascadeRefusesModelScopedVolumeWhenN
 	// Verify model and storage instance are still Alive.
 	s.checkModelLife(c, modelUUID, life.Alive)
 	var storageInstanceLife int
-	res := s.DB().QueryRow("SELECT life_id FROM storage_instance WHERE uuid = ?", siUUID)
+	res := s.DB().QueryRow("SELECT life_id FROM storage_instance WHERE uuid = $1", siUUID)
 	c.Assert(res.Scan(&storageInstanceLife), tc.ErrorIsNil)
 	c.Check(storageInstanceLife, tc.Equals, int(life.Alive))
 }
@@ -490,7 +490,7 @@ func (s *modelSuite) TestEnsureModelNotAliveCascadeStorageAttachment(c *tc.C) {
 	// Verify the attachment is now Dying.
 	var attachmentLife int
 	res := s.DB().QueryRow(
-		"SELECT life_id FROM storage_attachment WHERE uuid = ?", saUUID,
+		"SELECT life_id FROM storage_attachment WHERE uuid = $1", saUUID,
 	)
 	c.Assert(res.Scan(&attachmentLife), tc.ErrorIsNil)
 	c.Check(attachmentLife, tc.Equals, int(life.Dying))
@@ -512,7 +512,7 @@ func (s *modelSuite) TestModelRemovalNormalSuccess(c *tc.C) {
 	// We should have a removal job scheduled immediately.
 	ensureRemovalJob := func(removalUUID string, idType int) {
 		row := s.DB().QueryRow(
-			"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal where uuid = ?",
+			"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal where uuid = $1",
 			removalUUID,
 		)
 		var (
@@ -551,7 +551,7 @@ func (s *modelSuite) TestModelRemovalNotExistsSuccess(c *tc.C) {
 		row := s.DB().QueryRow(`
 SELECT t.name, r.entity_uuid, r.force, r.scheduled_for 
 FROM   removal r JOIN removal_type t ON r.removal_type_id = t.id
-where  r.uuid = ?`, removalUUID,
+where  r.uuid = $1`, removalUUID,
 		)
 
 		var (
@@ -587,7 +587,7 @@ func (s *modelSuite) TestControllerModelRemovalNormalSuccess(c *tc.C) {
 	// We should have a removal job scheduled immediately.
 	ensureRemovalJob := func(removalUUID string, idType int) {
 		row := s.DB().QueryRow(
-			"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal where uuid = ?",
+			"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal where uuid = $1",
 			removalUUID,
 		)
 		var (
@@ -626,7 +626,7 @@ func (s *modelSuite) TestControllerModelRemovalNotExistsSuccess(c *tc.C) {
 		row := s.DB().QueryRow(`
 SELECT t.name, r.entity_uuid, r.force, r.scheduled_for 
 FROM   removal r JOIN removal_type t ON r.removal_type_id = t.id
-where  r.uuid = ?`, removalUUID,
+where  r.uuid = $1`, removalUUID,
 		)
 
 		var (
@@ -783,7 +783,7 @@ func (s *modelSuite) TestIsControllerModelControllerModel(c *tc.C) {
 			return err
 		}
 
-		_, err = tx.ExecContext(ctx, `UPDATE model SET is_controller_model = 1 WHERE uuid = ?`, s.getModelUUID(c))
+		_, err = tx.ExecContext(ctx, `UPDATE model SET is_controller_model = 1 WHERE uuid = $1`, s.getModelUUID(c))
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)

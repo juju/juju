@@ -127,7 +127,7 @@ func (s *stateSuite) TestGetControllerInfo(c *tc.C) {
 	// Arrange: a public DNS address in the controller config.
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO controller_config ("key", value) VALUES (?, ?)
+INSERT INTO controller_config ("key", value) VALUES ($1, $2)
 `, controller.PublicDNSAddress, "controller.test.com:1234")
 		return err
 	})

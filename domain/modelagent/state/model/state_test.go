@@ -340,7 +340,7 @@ SELECT machine_uuid,
        name
 FROM machine_agent_version
 INNER JOIN architecture ON machine_agent_version.architecture_id = architecture.id
-WHERE machine_uuid = ?
+WHERE machine_uuid = $1
 	`
 
 		return tx.QueryRowContext(ctx, stmt, machineUUID).Scan(
@@ -383,7 +383,7 @@ SELECT machine_uuid,
        name
 FROM machine_agent_version
 INNER JOIN architecture ON machine_agent_version.architecture_id = architecture.id
-WHERE machine_uuid = ?
+WHERE machine_uuid = $1
 	`
 
 		return tx.QueryRowContext(ctx, stmt, machineUUID).Scan(
@@ -638,7 +638,7 @@ SET source_id = 2, architecture_id = NULL
 WHERE uuid = (
     SELECT charm_uuid
     FROM application
-    WHERE uuid = ?
+    WHERE uuid = $1
 )`, remoteAppUUID)
 		return err
 	})
@@ -676,7 +676,7 @@ SET source_id = 2, architecture_id = NULL
 WHERE uuid = (
     SELECT charm_uuid
     FROM application
-    WHERE uuid = ?
+    WHERE uuid = $1
 )`, remoteAppUUID)
 		return err
 	})
@@ -752,7 +752,7 @@ func (s *modelStateSuite) TestUnitsNotAtTargetAgentVersionExcludesRemoteUnits(c 
 		_, err := tx.ExecContext(ctx, `
 UPDATE charm
 SET source_id = 2, architecture_id = NULL
-WHERE uuid = (SELECT charm_uuid FROM application WHERE uuid = ?)`,
+WHERE uuid = (SELECT charm_uuid FROM application WHERE uuid = $1)`,
 			remoteAppUUID.String())
 		return err
 	})
@@ -1034,7 +1034,7 @@ func (s *modelStateSuite) TestGetUnitsAgentBinaryMetadataIgnoresSyntheticCMRUnit
 		_, err := tx.ExecContext(ctx, `
 UPDATE charm
 SET source_id = 2, architecture_id = NULL
-WHERE uuid = (SELECT charm_uuid FROM application WHERE uuid = ?)`,
+WHERE uuid = (SELECT charm_uuid FROM application WHERE uuid = $1)`,
 			remoteAppUUID.String())
 		return err
 	})
@@ -1600,16 +1600,16 @@ func (s *modelStateSuite) addMachineWithBaseAndArch(
 	machineUUID := tc.Must(c, machine.NewUUID)
 
 	netNodeInsert := `
-INSERT INTO net_node(uuid) VALUES (?)
+INSERT INTO net_node(uuid) VALUES ($1)
 `
 	machineInsert := `
 INSERT INTO machine (uuid, name, net_node_uuid, life_id)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 `
 
 	machinePlatform := `
 INSERT INTO machine_platform (machine_uuid, os_id, channel, architecture_id)
-VALUES (?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4)`
 
 	err = s.ModelTxnRunner().StdTxn(
 		c.Context(), func(ctx context.Context, tx *sql.Tx) error {
@@ -1654,16 +1654,16 @@ func (s *modelStateSuite) addMachineWithNullChannelBase(c *tc.C) machine.UUID {
 	machineUUID := tc.Must(c, machine.NewUUID)
 
 	netNodeInsert := `
-INSERT INTO net_node(uuid) VALUES (?)
+INSERT INTO net_node(uuid) VALUES ($1)
 `
 	machineInsert := `
 INSERT INTO machine (uuid, name, net_node_uuid, life_id)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 `
 
 	machinePlatform := `
 INSERT INTO machine_platform (machine_uuid, os_id, channel, architecture_id)
-VALUES (?, ?, ?, 0)`
+VALUES ($1, $2, $3, 0)`
 
 	channel := sql.NullString{String: "", Valid: false}
 
@@ -1789,7 +1789,7 @@ func (s *modelStateSuite) insertModel(c *tc.C, modelType model.ModelType) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-VALUES (?, 'controller-uuid', 'model-name', 'admin', ?, 'cloud', 'cloud-type')`,
+VALUES ($1, 'controller-uuid', 'model-name', 'admin', $2, 'cloud', 'cloud-type')`,
 			s.ModelUUID(), modelType.String())
 		return err
 	})
@@ -1823,7 +1823,7 @@ func (s *modelStateSuite) setModelTargetAgentVersionInfo(
 func (s *modelStateSuite) setMachineAgentVersion(c *tc.C, machineUUID, running string) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			"INSERT INTO machine_agent_version (machine_uuid, version, architecture_id) values (?, ?, ?)",
+			"INSERT INTO machine_agent_version (machine_uuid, version, architecture_id) values ($1, $2, $3)",
 			machineUUID, running, 0)
 		return err
 	})
@@ -1835,7 +1835,7 @@ func (s *modelStateSuite) setUnitAgentVersion(
 ) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			"INSERT INTO unit_agent_version (unit_uuid, version, architecture_id) values (?, ?, ?)",
+			"INSERT INTO unit_agent_version (unit_uuid, version, architecture_id) values ($1, $2, $3)",
 			unitUUID.String(), running, 0)
 		return err
 	})

@@ -6,8 +6,6 @@ package model
 import (
 	"context"
 	"database/sql"
-	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -83,7 +81,7 @@ func (s *applicationSuite) TestEnsureApplicationNotAliveCascadeNormalSuccess(c *
 	c.Check(artifacts.IsEmpty(), tc.Equals, true)
 
 	// Unit had life "alive" and should now be "dying".
-	row := s.DB().QueryRow("SELECT life_id FROM application where uuid = ?", appUUID.String())
+	row := s.DB().QueryRow("SELECT life_id FROM application where uuid = $1", appUUID.String())
 	var lifeID int
 	err = row.Scan(&lifeID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -119,11 +117,11 @@ VALUES ('instance-uuid', 'does-not-matter', 'pool-uuid', 100, 'charm-name', 'sto
 
 	attach := `
 INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id)
-VALUES ('storage-attachment-uuid', 'instance-uuid', ?, 0)`
+VALUES ('storage-attachment-uuid', 'instance-uuid', $1, 0)`
 	_, err = db.ExecContext(ctx, attach, allUnitUUIDs[0])
 	c.Assert(err, tc.ErrorIsNil)
 
-	owned := "INSERT INTO storage_unit_owner (storage_instance_uuid, unit_uuid) VALUES ('instance-uuid', ?)"
+	owned := "INSERT INTO storage_unit_owner (storage_instance_uuid, unit_uuid) VALUES ('instance-uuid', $1)"
 	_, err = db.ExecContext(ctx, owned, allUnitUUIDs[0])
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -171,9 +169,9 @@ func (s *applicationSuite) TestEnsureApplicationNotAliveCascadeNormalSuccessWith
 	// Update one of the units and its associated machine to be "dying". This
 	// will simulate a scenario that someone did `juju remove-unit` on one of
 	// the units and then `juju remove-application` was called.
-	_, err := s.DB().Exec(`UPDATE unit SET life_id = 1 WHERE uuid = ?`, allUnitUUIDs[0].String())
+	_, err := s.DB().Exec(`UPDATE unit SET life_id = 1 WHERE uuid = $1`, allUnitUUIDs[0].String())
 	c.Assert(err, tc.ErrorIsNil)
-	_, err = s.DB().Exec(`UPDATE machine SET life_id = 1 WHERE uuid = ?`, allMachineUUIDs[0].String())
+	_, err = s.DB().Exec(`UPDATE machine SET life_id = 1 WHERE uuid = $1`, allMachineUUIDs[0].String())
 	c.Assert(err, tc.ErrorIsNil)
 
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
@@ -210,7 +208,7 @@ func (s *applicationSuite) TestEnsureApplicationNotAliveCascadeReturnsDedupedCha
 
 	// Model an application upgrade where some units still use the old charm.
 	_, err := s.DB().ExecContext(c.Context(), `
-UPDATE unit SET charm_uuid = ? WHERE uuid IN (?, ?)`,
+UPDATE unit SET charm_uuid = $1 WHERE uuid IN ($2, $3)`,
 		oldCharmUUID, unitUUIDs[0].String(), unitUUIDs[1].String())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -373,7 +371,7 @@ func (s *applicationSuite) TestEnsureApplicationNotAliveCascadeDyingSuccess(c *t
 	c.Check(artifacts.IsEmpty(), tc.Equals, true)
 
 	// Unit was already "dying" and should be unchanged.
-	row := s.DB().QueryRow("SELECT life_id FROM application where uuid = ?", appUUID.String())
+	row := s.DB().QueryRow("SELECT life_id FROM application where uuid = $1", appUUID.String())
 	var lifeID int
 	err = row.Scan(&lifeID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -427,7 +425,7 @@ func (s *applicationSuite) TestEnsureApplicationNotAliveCascadeRetryReturnsDying
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(secondArtifacts, tc.DeepEquals, firstArtifacts)
 
-	row := s.DB().QueryRowContext(c.Context(), "SELECT life_id FROM relation WHERE uuid = ?", firstArtifacts.RelationUUIDs[0])
+	row := s.DB().QueryRowContext(c.Context(), "SELECT life_id FROM relation WHERE uuid = $1", firstArtifacts.RelationUUIDs[0])
 	var relationLife life.Life
 	err = row.Scan(&relationLife)
 	c.Assert(err, tc.ErrorIsNil)
@@ -458,11 +456,11 @@ VALUES ('instance-uuid', 'does-not-matter', 'pool-uuid', 100, 'charm-name', 'sto
 
 	_, err = db.ExecContext(ctx, `
 INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id)
-VALUES ('storage-attachment-uuid', 'instance-uuid', ?, 0)`, allUnitUUIDs[0])
+VALUES ('storage-attachment-uuid', 'instance-uuid', $1, 0)`, allUnitUUIDs[0])
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = db.ExecContext(ctx,
-		"INSERT INTO storage_unit_owner (storage_instance_uuid, unit_uuid) VALUES ('instance-uuid', ?)",
+		"INSERT INTO storage_unit_owner (storage_instance_uuid, unit_uuid) VALUES ('instance-uuid', $1)",
 		allUnitUUIDs[0],
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -518,7 +516,7 @@ func (s *applicationSuite) TestApplicationRemovalNormalSuccess(c *tc.C) {
 
 	// We should have a removal job scheduled immediately.
 	row := s.DB().QueryRow(
-		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal where uuid = ?",
+		"SELECT removal_type_id, entity_uuid, force, scheduled_for FROM removal where uuid = $1",
 		"removal-uuid",
 	)
 	var (
@@ -551,7 +549,7 @@ func (s *applicationSuite) TestApplicationRemovalNotExistsSuccess(c *tc.C) {
 	row := s.DB().QueryRow(`
 SELECT t.name, r.entity_uuid, r.force, r.scheduled_for
 FROM   removal r JOIN removal_type t ON r.removal_type_id = t.id
-where  r.uuid = ?`, "removal-uuid",
+where  r.uuid = $1`, "removal-uuid",
 	)
 
 	var (
@@ -912,7 +910,7 @@ func (s *applicationSuite) TestDeleteCAASApplicationWithK8sService(c *tc.C) {
 	// Capture the net node UUID before deletion so we can verify it is removed.
 	var netNodeUUID string
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT net_node_uuid FROM k8s_service WHERE application_uuid = ?", appUUID.String(),
+		"SELECT net_node_uuid FROM k8s_service WHERE application_uuid = $1", appUUID.String(),
 	).Scan(&netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -931,13 +929,13 @@ func (s *applicationSuite) TestDeleteCAASApplicationWithK8sService(c *tc.C) {
 	// Verify the net node and cloud service rows were cleaned up, not orphaned.
 	var count int
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM net_node WHERE uuid = ?", netNodeUUID,
+		"SELECT COUNT(*) FROM net_node WHERE uuid = $1", netNodeUUID,
 	).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0, tc.Commentf("net_node should be deleted"))
 
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM k8s_service WHERE application_uuid = ?", appUUID.String(),
+		"SELECT COUNT(*) FROM k8s_service WHERE application_uuid = $1", appUUID.String(),
 	).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0, tc.Commentf("k8s_service should be deleted"))
@@ -1062,18 +1060,18 @@ func (s *applicationSuite) TestDeleteApplicationWithObjectstoreResource(c *tc.C)
 
 	// Arrange: Manually create a resource object store entry
 	objectStoreUUID := objectstoretesting.GenObjectStoreUUID(c)
-	_, err := s.DB().Exec("INSERT INTO object_store_metadata (uuid, sha_384, sha_256, size) VALUES (?, ?, ?, ?)",
+	_, err := s.DB().Exec("INSERT INTO object_store_metadata (uuid, sha_384, sha_256, size) VALUES ($1, $2, $3, $4)",
 		objectStoreUUID.String(), "sha384", "sha256", 42)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = s.DB().Exec("INSERT INTO object_store_metadata_path (metadata_uuid, path) VALUES (?, ?)",
+	_, err = s.DB().Exec("INSERT INTO object_store_metadata_path (metadata_uuid, path) VALUES ($1, $2)",
 		objectStoreUUID.String(), "/path/to/resource")
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = s.DB().Exec("INSERT INTO object_store_placement (uuid, node_id) VALUES (?, 0)", objectStoreUUID.String())
+	_, err = s.DB().Exec("INSERT INTO object_store_placement (uuid, node_id) VALUES ($1, 0)", objectStoreUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = s.DB().Exec("INSERT INTO resource_file_store (resource_uuid, store_uuid, size, sha384) VALUES (?, ?, ?, ?)",
+	_, err = s.DB().Exec("INSERT INTO resource_file_store (resource_uuid, store_uuid, size, sha384) VALUES ($1, $2, $3, $4)",
 		resourceUUID, objectStoreUUID.String(), 42, "sha_384")
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1088,13 +1086,13 @@ func (s *applicationSuite) TestDeleteApplicationWithObjectstoreResource(c *tc.C)
 	c.Check(exists, tc.Equals, false)
 
 	var count int
-	row := s.DB().QueryRow("SELECT COUNT(*) FROM object_store_placement WHERE uuid = ?", objectStoreUUID.String())
+	row := s.DB().QueryRow("SELECT COUNT(*) FROM object_store_placement WHERE uuid = $1", objectStoreUUID.String())
 	err = row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 
 	// Assert: The resource object store entry is deleted
-	row = s.DB().QueryRow("SELECT COUNT(*) FROM object_store_metadata WHERE uuid = ?", objectStoreUUID.String())
+	row = s.DB().QueryRow("SELECT COUNT(*) FROM object_store_metadata WHERE uuid = $1", objectStoreUUID.String())
 	err = row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
@@ -1115,7 +1113,7 @@ func (s *applicationSuite) TestDeleteApplicationWithADanglingResource(c *tc.C) {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO resource (uuid, charm_uuid, charm_resource_name, revision,
        origin_type_id, state_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)`, "1", charmUUID, "buzz", 1, 0, 0, time.Now())
+VALUES ($1, $2, $3, $4, $5, $6, $7)`, "1", charmUUID, "buzz", 1, 0, 0, time.Now())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1157,11 +1155,11 @@ func (s *applicationSuite) TestDeleteOrphanedResourcesRetainsPendingApplicationR
 	resourceUUID := s.getAppResourceUUID(c, appUUID)
 
 	_, err := s.DB().ExecContext(c.Context(), `
-DELETE FROM application_resource WHERE resource_uuid = ?`, resourceUUID)
+DELETE FROM application_resource WHERE resource_uuid = $1`, resourceUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(c.Context(), `
 INSERT INTO pending_application_resource (resource_uuid, application_name)
-VALUES (?, 'pending-app')`, resourceUUID)
+VALUES ($1, 'pending-app')`, resourceUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
@@ -1182,16 +1180,16 @@ SELECT r.uuid, r.charm_resource_name, u.uuid
 FROM   resource AS r
 JOIN   application_resource AS ar ON ar.resource_uuid = r.uuid
 JOIN   unit AS u ON u.application_uuid = ar.application_uuid
-WHERE  ar.application_uuid = ?
+WHERE  ar.application_uuid = $1
 AND    r.state_id = 0`, appUUID).Scan(&resourceUUID, &resourceName, &unitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(c.Context(), `
 INSERT INTO unit_resource (resource_uuid, unit_uuid, charm_resource_name, added_at)
-VALUES (?, ?, ?, ?)`, resourceUUID, unitUUID, resourceName, time.Now().UTC())
+VALUES ($1, $2, $3, $4)`, resourceUUID, unitUUID, resourceName, time.Now().UTC())
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(c.Context(), `
-DELETE FROM application_resource WHERE resource_uuid = ?`, resourceUUID)
+DELETE FROM application_resource WHERE resource_uuid = $1`, resourceUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
@@ -1259,7 +1257,7 @@ func (s *applicationSuite) TestDeleteCharmReturnConstraintError(c *tc.C) {
 
 		_, err = tx.ExecContext(ctx, `
 		INSERT INTO charm_external_reference (uuid, charm_uuid, created_at)
-		VALUES (?, ?, ?)`, "dangling-charm-ref-1", charmUUID, time.Now())
+		VALUES ($1, $2, $3)`, "dangling-charm-ref-1", charmUUID, time.Now())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1281,7 +1279,7 @@ func (s *applicationSuite) TestDeleteCharmIfUnusedWithAnnotation(c *tc.C) {
 	s.advanceApplicationLife(c, appUUID, life.Dead)
 	charmUUID := s.getCharmUUIDForApplication(c, appUUID.String())
 	_, err := s.DB().Exec(`
-INSERT INTO annotation_charm (uuid, key, value) VALUES (?, ?, ?)`,
+INSERT INTO annotation_charm (uuid, key, value) VALUES ($1, $2, $3)`,
 		charmUUID, "key", "value")
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1294,7 +1292,7 @@ INSERT INTO annotation_charm (uuid, key, value) VALUES (?, ?, ?)`,
 
 	// Assert: The charm and its annotation are deleted.
 	s.checkNoCharmsExist(c)
-	row := s.DB().QueryRow("SELECT COUNT(*) FROM annotation_charm WHERE uuid = ?", charmUUID)
+	row := s.DB().QueryRow("SELECT COUNT(*) FROM annotation_charm WHERE uuid = $1", charmUUID)
 	var count int
 	err = row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1315,7 +1313,7 @@ func (s *applicationSuite) TestDeleteCharmIfUnusedWithScriptlets(c *tc.C) {
 		{path: "status.star", content: "set status"},
 	} {
 		_, err := s.DB().Exec(`
-INSERT INTO charm_scriptlet (charm_uuid, path, content) VALUES (?, ?, ?)`,
+INSERT INTO charm_scriptlet (charm_uuid, path, content) VALUES ($1, $2, $3)`,
 			charmUUID, scriptlet.path, scriptlet.content)
 		c.Assert(err, tc.ErrorIsNil)
 	}
@@ -1329,7 +1327,7 @@ INSERT INTO charm_scriptlet (charm_uuid, path, content) VALUES (?, ?, ?)`,
 
 	// Assert: The charm and its scriptlets are deleted.
 	s.checkNoCharmsExist(c)
-	row := s.DB().QueryRow("SELECT COUNT(*) FROM charm_scriptlet WHERE charm_uuid = ?", charmUUID)
+	row := s.DB().QueryRow("SELECT COUNT(*) FROM charm_scriptlet WHERE charm_uuid = $1", charmUUID)
 	var count int
 	err = row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1394,23 +1392,23 @@ func (s *applicationSuite) TestDeleteApplicationWithSharedObjectstoreResource(c 
 	// Arrange: Manually create a resource object store entry
 	// NOTE: We only add one, since resources can share the same object store entry
 	objectStoreUUID := objectstoretesting.GenObjectStoreUUID(c)
-	_, err := s.DB().Exec("INSERT INTO object_store_metadata (uuid, sha_384, sha_256, size) VALUES (?, ?, ?, ?)",
+	_, err := s.DB().Exec("INSERT INTO object_store_metadata (uuid, sha_384, sha_256, size) VALUES ($1, $2, $3, $4)",
 		objectStoreUUID.String(), "sha384", "sha256", 42)
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = s.DB().Exec("INSERT INTO object_store_metadata_path (metadata_uuid, path) VALUES (?, ?)",
+	_, err = s.DB().Exec("INSERT INTO object_store_metadata_path (metadata_uuid, path) VALUES ($1, $2)",
 		objectStoreUUID.String(), "/path/to/resource")
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = s.DB().Exec("INSERT INTO object_store_metadata_path (metadata_uuid, path) VALUES (?, ?)",
+	_, err = s.DB().Exec("INSERT INTO object_store_metadata_path (metadata_uuid, path) VALUES ($1, $2)",
 		objectStoreUUID.String(), "/path/to/resource2")
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = s.DB().Exec("INSERT INTO resource_file_store (resource_uuid, store_uuid, size, sha384) VALUES (?, ?, ?, ?)",
+	_, err = s.DB().Exec("INSERT INTO resource_file_store (resource_uuid, store_uuid, size, sha384) VALUES ($1, $2, $3, $4)",
 		app1ResourceUUID, objectStoreUUID.String(), 42, "sha_384")
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = s.DB().Exec("INSERT INTO resource_file_store (resource_uuid, store_uuid, size, sha384) VALUES (?, ?, ?, ?)",
+	_, err = s.DB().Exec("INSERT INTO resource_file_store (resource_uuid, store_uuid, size, sha384) VALUES ($1, $2, $3, $4)",
 		app2ResourceUUID, objectStoreUUID.String(), 42, "sha_384")
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1456,7 +1454,7 @@ func (s *applicationSuite) getAppResourceUUID(c *tc.C, appUUID coreapplication.U
 SELECT uuid
 FROM application_resource ar
 JOIN resource r ON ar.resource_uuid = r.uuid
-WHERE ar.application_uuid = ?`, appUUID.String())
+WHERE ar.application_uuid = $1`, appUUID.String())
 	var resourceUUID string
 	err := row.Scan(&resourceUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1466,7 +1464,7 @@ WHERE ar.application_uuid = ?`, appUUID.String())
 func (s *applicationSuite) checkResourceExists(c *tc.C, resourceUUID string) {
 	var count int
 	err := s.DB().QueryRowContext(c.Context(), `
-SELECT COUNT(*) FROM resource WHERE uuid = ?`, resourceUUID).Scan(&count)
+SELECT COUNT(*) FROM resource WHERE uuid = $1`, resourceUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 1)
 }
@@ -1484,7 +1482,7 @@ func (s *applicationSuite) checkMachineContents(c *tc.C, actual []string, expect
 }
 
 func (s *applicationSuite) checkApplicationDyingState(c *tc.C, appUUID coreapplication.UUID) {
-	row := s.DB().QueryRow("SELECT life_id FROM application where uuid = ?", appUUID.String())
+	row := s.DB().QueryRow("SELECT life_id FROM application where uuid = $1", appUUID.String())
 	var lifeID int
 	err := row.Scan(&lifeID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1496,7 +1494,7 @@ func (s *applicationSuite) checkNoApplicationSequence(c *tc.C, appName string) {
 
 	// Ensure that there are no sequences left for the application.
 	row := s.DB().QueryRow(`
-SELECT EXISTS(SELECT 1 FROM sequence WHERE namespace = CONCAT('application_', ?))`, appName)
+SELECT EXISTS(SELECT 1 FROM sequence WHERE namespace = CONCAT('application_', $1))`, appName)
 	var exists bool
 	err := row.Scan(&exists)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1508,7 +1506,7 @@ func (s *applicationSuite) checkApplicationSequence(c *tc.C, appName string, amo
 
 	// Ensure that there are no sequences left for the application.
 	row := s.DB().QueryRow(`
-SELECT COUNT(*) FROM sequence WHERE namespace = CONCAT('application_', ?)`, appName)
+SELECT COUNT(*) FROM sequence WHERE namespace = CONCAT('application_', $1)`, appName)
 	var count int
 	err := row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1524,18 +1522,13 @@ func (s *applicationSuite) checkUnitDyingState(c *tc.C, unitUUIDs []unit.UUID) {
 	c.Check(count, tc.Equals, 0)
 
 	// Ensure that all units are now "dying".
-	placeholders := strings.Repeat("?,", len(unitUUIDs)-1) + "?"
-	uuids := transform.Slice(unitUUIDs, func(u unit.UUID) any {
-		return u.String()
-	})
-
-	row = s.DB().QueryRow(fmt.Sprintf(`
-SELECT COUNT(*) FROM unit WHERE life_id = 1 AND uuid IN (%s)
-`, placeholders), uuids...)
-	var dyingCount int
-	err = row.Scan(&dyingCount)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(dyingCount, tc.Equals, len(unitUUIDs))
+	c.Assert(unitUUIDs, tc.Not(tc.HasLen), 0)
+	seen := make(map[unit.UUID]bool, len(unitUUIDs))
+	for _, unitUUID := range unitUUIDs {
+		c.Assert(seen[unitUUID], tc.IsFalse)
+		seen[unitUUID] = true
+		s.checkUnitLife(c, unitUUID.String(), life.Dying)
+	}
 }
 
 func (s *applicationSuite) checkMachineDyingState(c *tc.C, machineUUIDs []machine.UUID) {
@@ -1547,22 +1540,17 @@ func (s *applicationSuite) checkMachineDyingState(c *tc.C, machineUUIDs []machin
 	c.Check(count, tc.Equals, 0)
 
 	// Ensure that all machines are now "dying".
-	placeholders := strings.Repeat("?,", len(machineUUIDs)-1) + "?"
-	uuids := transform.Slice(machineUUIDs, func(u machine.UUID) any {
-		return u.String()
-	})
-
-	row = s.DB().QueryRow(fmt.Sprintf(`
-SELECT COUNT(*) FROM machine WHERE life_id = 1 AND uuid IN (%s)
-`, placeholders), uuids...)
-	var dyingCount int
-	err = row.Scan(&dyingCount)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(dyingCount, tc.Equals, len(machineUUIDs))
+	c.Assert(machineUUIDs, tc.Not(tc.HasLen), 0)
+	seen := make(map[machine.UUID]bool, len(machineUUIDs))
+	for _, machineUUID := range machineUUIDs {
+		c.Assert(seen[machineUUID], tc.IsFalse)
+		seen[machineUUID] = true
+		s.checkMachineLife(c, machineUUID.String(), life.Dying)
+	}
 }
 
 func (s *applicationSuite) getCharmUUIDForApplication(c *tc.C, appUUID string) string {
-	row := s.DB().QueryRow("SELECT charm_uuid FROM application WHERE uuid = ?", appUUID)
+	row := s.DB().QueryRow("SELECT charm_uuid FROM application WHERE uuid = $1", appUUID)
 	var charmUUID string
 	err := row.Scan(&charmUUID)
 	c.Assert(err, tc.ErrorIsNil)

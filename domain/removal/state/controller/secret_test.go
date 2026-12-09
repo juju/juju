@@ -52,7 +52,7 @@ func (s *secretSuite) insertSecretBackend(c *tc.C) string {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO secret_backend (uuid, name, backend_type_id)
-VALUES (?, ?, (SELECT id FROM secret_backend_type WHERE type = 'vault'))`,
+VALUES ($1, $2, (SELECT id FROM secret_backend_type WHERE type = 'vault'))`,
 			backendUUID, "test-vault-backend")
 		return err
 	})
@@ -67,7 +67,7 @@ func (s *secretSuite) insertSecretBackendReference(c *tc.C, backendID, modelUUID
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO secret_backend_reference (secret_backend_uuid, model_uuid, secret_revision_uuid, secret_id)
-VALUES (?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4)`,
 			backendID, modelUUID, secretRevisionID, secretRevisionID)
 		return err
 	})
@@ -80,7 +80,7 @@ func assertSecretBackendReferenceCount(c *tc.C, db *sql.DB, backendID string, ex
 	row := db.QueryRow(`
 SELECT COUNT(*)
 FROM secret_backend_reference
-WHERE secret_backend_uuid = ?`, backendID)
+WHERE secret_backend_uuid = $1`, backendID)
 	var refCount int
 	err := row.Scan(&refCount)
 	c.Assert(err, tc.IsNil)

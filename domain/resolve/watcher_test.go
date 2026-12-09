@@ -196,7 +196,7 @@ func (s *watcherSuite) createApplication(c *tc.C, name string, units ...applicat
 
 		for i, unitName := range unitNames {
 			var uuid coreunit.UUID
-			err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name = ?", unitName).Scan(&uuid)
+			err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name = $1", unitName).Scan(&uuid)
 			if err != nil {
 				return err
 			}

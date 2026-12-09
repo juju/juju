@@ -323,7 +323,7 @@ func (s *mergeLinkLayerSuite) TestCannotAddEmptyProviderLinkLayerDevice(c *tc.C)
 
 	query := `
 INSERT INTO provider_link_layer_device (provider_id, device_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 	`
 
 	// Act
@@ -347,7 +347,7 @@ func (s *mergeLinkLayerSuite) TestCannotAddEmptyProviderIPAddress(c *tc.C) {
 
 	query := `
 INSERT INTO provider_ip_address (provider_id, address_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 	`
 
 	// Act
@@ -1434,7 +1434,7 @@ func (s *mergeLinkLayerSuite) addProviderSubnet(
 ) {
 	s.query(c, `
 		INSERT INTO provider_subnet (provider_id, subnet_uuid)
-		VALUES (?, ?)`, providerID, subnetUUID)
+		VALUES ($1, $2)`, providerID, subnetUUID)
 }
 
 // addSpace adds a space to the database and returns its UUID.
@@ -1442,7 +1442,7 @@ func (s *mergeLinkLayerSuite) addSpace(c *tc.C, name string) string {
 	spaceUUID := uuid.MustNewUUID().String()
 	s.query(c, `
 		INSERT INTO space (uuid, name)
-		VALUES (?, ?)`, spaceUUID, name)
+		VALUES ($1, $2)`, spaceUUID, name)
 
 	return spaceUUID
 }
@@ -1461,7 +1461,7 @@ func (s *mergeLinkLayerSuite) addSubnetWithSpaceUUID(
 	subnetUUID := "subnet-" + cidr + "-uuid"
 	s.query(c, `
 		INSERT INTO subnet (uuid, cidr, space_uuid)
-		VALUES (?, ?, ?)`, subnetUUID, cidr, spaceUUID)
+		VALUES ($1, $2, $3)`, subnetUUID, cidr, spaceUUID)
 	return subnetUUID
 }
 
@@ -1520,7 +1520,7 @@ func (s *mergeLinkLayerSuite) fetchLinkLayerDevices(
 SELECT uuid, name, mac_address, provider_id
 FROM link_layer_device AS lld
 LEFT JOIN provider_link_layer_device AS plld ON lld.uuid = plld.device_uuid
-WHERE lld.net_node_uuid = ?
+WHERE lld.net_node_uuid = $1
 `
 	err := s.TxnRunner().StdTxn(c.Context(),
 		func(ctx context.Context, tx *sql.Tx) error {
@@ -1561,7 +1561,7 @@ SELECT uuid, address_value, provider_id, iao.name as origin, subnet_uuid
 FROM ip_address AS ia
 LEFT JOIN provider_ip_address AS pia ON ia.uuid = pia.address_uuid
 JOIN ip_address_origin AS iao ON ia.origin_id = iao.id
-WHERE ia.net_node_uuid = ?
+WHERE ia.net_node_uuid = $1
 `
 	err := s.TxnRunner().StdTxn(c.Context(),
 		func(ctx context.Context, tx *sql.Tx) error {
@@ -1596,7 +1596,7 @@ WHERE ia.net_node_uuid = ?
 }
 
 func (s *mergeLinkLayerSuite) findUUIDInTable(c *tc.C, table, uuid string) bool {
-	query := fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE uuid = ?`, table)
+	query := fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE uuid = $1`, table)
 	var count int
 	err := s.TxnRunner().StdTxn(c.Context(),
 		func(ctx context.Context, tx *sql.Tx) error {

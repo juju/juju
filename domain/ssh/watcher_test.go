@@ -149,13 +149,13 @@ func (s *watcherSuite) addMachine(c *tc.C, name string) string {
 	machineUUID := internaluuid.MustNewUUID().String()
 	netNodeUUID := internaluuid.MustNewUUID().String()
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO net_node (uuid) VALUES (?)`, netNodeUUID)
+		_, err := tx.ExecContext(ctx, `INSERT INTO net_node (uuid) VALUES ($1)`, netNodeUUID)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO machine (uuid, name, net_node_uuid, life_id)
-VALUES (?, ?, ?, (SELECT id FROM life WHERE value = 'alive'))
+VALUES ($1, $2, $3, (SELECT id FROM life WHERE value = 'alive'))
 `, machineUUID, name, netNodeUUID)
 		return err
 	})

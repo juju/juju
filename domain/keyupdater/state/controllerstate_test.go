@@ -46,7 +46,7 @@ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN8h8XBpjS9aBUG5cdoSWubs7wT2Lc/BEZIUQCqoaOZR
 // controllers config with the key defined in [controller.SystemSSHKeys].
 func (s *controllerStateSuite) ensureControllerConfigSSHKeys(c *tc.C, keys string) {
 	stmt := `
-INSERT INTO controller_config (key, value) VALUES(?, ?)
+INSERT INTO controller_config (key, value) VALUES($1, $2)
 `
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
@@ -81,7 +81,7 @@ func (s *controllerStateSuite) SetUpTest(c *tc.C) {
 	var userUUID user.UUID
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context,
 		tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT uuid FROM user where name = ?", "test-userkeys").Scan(&userUUID)
+		return tx.QueryRowContext(ctx, "SELECT uuid FROM user where name = $1", "test-userkeys").Scan(&userUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(userUUID, tc.NotNil)

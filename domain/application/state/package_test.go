@@ -92,7 +92,7 @@ func (s *baseSuite) getCharmMetadataName(c *tc.C, charmUUID corecharm.ID) string
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(
 			ctx,
-			"SELECT name FROM charm_metadata WHERE charm_uuid = ?",
+			"SELECT name FROM charm_metadata WHERE charm_uuid = $1",
 			charmUUID.String(),
 		).Scan(&name)
 	})
@@ -115,7 +115,7 @@ func (s *baseSuite) newCharmWithStorage(
 			ctx,
 			`
 INSERT INTO charm (uuid, reference_name, architecture_id, revision)
-VALUES (?, ?, 0, ?)
+VALUES ($1, $2, 0, $3)
 `,
 			charmUUID.String(),
 			charmName,
@@ -129,7 +129,7 @@ VALUES (?, ?, 0, ?)
 			ctx,
 			`
 INSERT INTO charm_metadata (charm_uuid, name)
-VALUES (?, ?)
+VALUES ($1, $2)
 `,
 			charmUUID.String(),
 			charmName,
@@ -153,7 +153,7 @@ INSERT INTO charm_storage (
 	minimum_size_mib,
 	location
 )
-VALUES (?, ?, ?, 1, false, false, 1, ?, 1024, '/')
+VALUES ($1, $2, $3, 1, false, false, 1, $4, 1024, '/')
 `,
 			charmUUID.String(),
 			storageName,
@@ -176,7 +176,7 @@ func (s *baseSuite) getUnitName(c *tc.C, unitUUID coreunit.UUID) string {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(
 			ctx,
-			"SELECT name FROM unit WHERE uuid = ?",
+			"SELECT name FROM unit WHERE uuid = $1",
 			unitUUID.String(),
 		).Scan(&name)
 	})
@@ -192,7 +192,7 @@ func (s *baseSuite) getUnitNetNodeUUID(
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(
 			ctx,
-			"SELECT net_node_uuid FROM unit WHERE uuid = ?",
+			"SELECT net_node_uuid FROM unit WHERE uuid = $1",
 			unitUUID.String(),
 		).Scan(&uuid)
 	})
@@ -211,7 +211,7 @@ func (s *baseSuite) getUnitMachineUUID(c *tc.C, unitUUID coreunit.UUID) coremach
 			ctx,
 			`SELECT m.uuid FROM machine m
 JOIN unit u ON m.net_node_uuid = u.net_node_uuid
-WHERE u.uuid = ?`,
+WHERE u.uuid = $1`,
 			unitUUID.String(),
 		).Scan(&uuid)
 	})
@@ -230,7 +230,7 @@ func (s *baseSuite) getMachineNetNodeUUID(
 	var uuid string
 	err := s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT net_node_uuid FROM machine WHERE uuid = ?",
+		"SELECT net_node_uuid FROM machine WHERE uuid = $1",
 		machineUUID.String(),
 	).Scan(&uuid)
 	c.Assert(err, tc.ErrorIsNil)
@@ -285,14 +285,14 @@ func (s *baseSuite) createObjectStoreBlob(c *tc.C, path string) objectstore.UUID
 	uuid := objectstoretesting.GenObjectStoreUUID(c)
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size) VALUES (?, 'foo', 'bar', 42)
+INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size) VALUES ($1, 'foo', 'bar', 42)
 `, uuid.String())
 		if err != nil {
 			return err
 		}
 
 		_, err = tx.ExecContext(ctx, `
-INSERT INTO object_store_metadata_path (path, metadata_uuid) VALUES (?, ?)
+INSERT INTO object_store_metadata_path (path, metadata_uuid) VALUES ($1, $2)
 `, path, uuid.String())
 		return err
 	})
@@ -474,12 +474,12 @@ func (s *baseSuite) createIAASApplicationWithNUnitsAndStorage(
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = ? WHERE name = ?", l, name)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = $1 WHERE name = $2", l, name)
 		if err != nil {
 			return err
 		}
 
-		_, err = tx.ExecContext(ctx, "UPDATE unit SET life_id = ? WHERE application_uuid = ?", l, appUUID.String())
+		_, err = tx.ExecContext(ctx, "UPDATE unit SET life_id = $1 WHERE application_uuid = $2", l, appUUID.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -562,12 +562,12 @@ func (s *baseSuite) createIAASApplicationWithReferenceName(c *tc.C, name string,
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = ? WHERE name = ?", l, name)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = $1 WHERE name = $2", l, name)
 		if err != nil {
 			return err
 		}
 
-		_, err = tx.ExecContext(ctx, "UPDATE unit SET life_id = ? WHERE application_uuid = ?", l, appUUID.String())
+		_, err = tx.ExecContext(ctx, "UPDATE unit SET life_id = $1 WHERE application_uuid = $2", l, appUUID.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -654,12 +654,12 @@ func (s *baseSuite) createIAASApplicationWithEndpointBindings(
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = ? WHERE name = ?", l, name)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = $1 WHERE name = $2", l, name)
 		if err != nil {
 			return err
 		}
 
-		_, err = tx.ExecContext(ctx, "UPDATE unit SET life_id = ? WHERE application_uuid = ?", l, appID)
+		_, err = tx.ExecContext(ctx, "UPDATE unit SET life_id = $1 WHERE application_uuid = $2", l, appID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -679,12 +679,12 @@ func (s *baseSuite) createSubnetForCAASModel(c *tc.C) {
 		}
 
 		subnetUUID := uuid.MustNewUUID().String()
-		_, err := tx.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr) VALUES (?, ?)", subnetUUID, "0.0.0.0/0")
+		_, err := tx.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr) VALUES ($1, $2)", subnetUUID, "0.0.0.0/0")
 		if err != nil {
 			return err
 		}
 		subnetUUID2 := uuid.MustNewUUID().String()
-		_, err = tx.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr) VALUES (?, ?)", subnetUUID2, "::/0")
+		_, err = tx.ExecContext(ctx, "INSERT INTO subnet (uuid, cidr) VALUES ($1, $2)", subnetUUID2, "::/0")
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -786,12 +786,12 @@ func (s *baseSuite) createCAASApplication(c *tc.C, name string, l life.Life, uni
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = ? WHERE name = ?", l, name)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = $1 WHERE name = $2", l, name)
 		if err != nil {
 			return err
 		}
 
-		_, err = tx.ExecContext(ctx, "UPDATE unit SET life_id = ? WHERE application_uuid = ?", l, appID)
+		_, err = tx.ExecContext(ctx, "UPDATE unit SET life_id = $1 WHERE application_uuid = $2", l, appID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -853,7 +853,7 @@ func (s *baseSuite) createCAASScalingApplication(c *tc.C, name string, l life.Li
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = ? WHERE name = ?", l, name)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = $1 WHERE name = $2", l, name)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -904,7 +904,7 @@ func (s *baseSuite) createMigratingApplication(c *tc.C, name string) (coreapplic
 
 	var charmID corecharm.ID
 	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT charm_uuid FROM application WHERE uuid = ?", id.String()).Scan(&charmID)
+		return tx.QueryRowContext(ctx, "SELECT charm_uuid FROM application WHERE uuid = $1", id.String()).Scan(&charmID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -916,7 +916,7 @@ func (s *baseSuite) getApplicationUnits(c *tc.C, appUUID coreapplication.UUID) [
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		dbVals = nil
 
-		rows, err := tx.QueryContext(ctx, "SELECT uuid FROM unit WHERE application_uuid = ?", appUUID.String())
+		rows, err := tx.QueryContext(ctx, "SELECT uuid FROM unit WHERE application_uuid = $1", appUUID.String())
 		if err != nil {
 			return err
 		}
@@ -952,26 +952,26 @@ func (s *baseSuite) assertApplication(
 		gotAvailable bool
 	)
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT uuid, charm_uuid, name FROM application WHERE name=?", name).Scan(&gotUUID, &gotCharmUUID, &gotName)
+		err := tx.QueryRowContext(ctx, "SELECT uuid, charm_uuid, name FROM application WHERE name=$1", name).Scan(&gotUUID, &gotCharmUUID, &gotName)
 		if err != nil {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, "SELECT scale, scaling, scale_target FROM application_scale WHERE application_uuid=?", gotUUID).
+		err = tx.QueryRowContext(ctx, "SELECT scale, scaling, scale_target FROM application_scale WHERE application_uuid=$1", gotUUID).
 			Scan(&gotScale.Scale, &gotScale.Scaling, &gotScale.ScaleTarget)
 		if err != nil {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, "SELECT channel, os_id, architecture_id FROM application_platform WHERE application_uuid=?", gotUUID).
+		err = tx.QueryRowContext(ctx, "SELECT channel, os_id, architecture_id FROM application_platform WHERE application_uuid=$1", gotUUID).
 			Scan(&gotPlatform.Channel, &gotPlatform.OSType, &gotPlatform.Architecture)
 		if err != nil {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, "SELECT track, risk, branch FROM application_channel WHERE application_uuid=?", gotUUID).
+		err = tx.QueryRowContext(ctx, "SELECT track, risk, branch FROM application_channel WHERE application_uuid=$1", gotUUID).
 			Scan(&gotChannel.Track, &gotChannel.Risk, &gotChannel.Branch)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, "SELECT available FROM charm WHERE uuid=?", gotCharmUUID).Scan(&gotAvailable)
+		err = tx.QueryRowContext(ctx, "SELECT available FROM charm WHERE uuid=$1", gotCharmUUID).Scan(&gotAvailable)
 		if err != nil {
 			return err
 		}
@@ -1003,7 +1003,7 @@ func (s *baseSuite) addUnitWithLife(c *tc.C, unitName coreunit.Name, appUUID cor
 		netNodeUUID := uuid.MustNewUUID().String()
 		_, err := tx.Exec(`
 INSERT INTO net_node (uuid)
-VALUES (?)
+VALUES ($1)
 `, netNodeUUID)
 		if err != nil {
 			return err
@@ -1011,9 +1011,9 @@ VALUES (?)
 
 		_, err = tx.Exec(`
 INSERT INTO unit (uuid, name, life_id, net_node_uuid, application_uuid, charm_uuid)
-SELECT ?, ?, ?, ?, uuid, charm_uuid
+SELECT $1, $2, $3, $4, uuid, charm_uuid
 FROM application
-WHERE uuid = ?
+WHERE uuid = $5
 `, unitUUID, unitName, l, netNodeUUID, appUUID)
 		if err != nil {
 			return err
@@ -1030,9 +1030,9 @@ func (s *baseSuite) addMachineToUnit(c *tc.C, unitUUID coreunit.UUID) (coremachi
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.Exec(`
 INSERT INTO machine (uuid, name, life_id, net_node_uuid)
-SELECT ?, ?, ?, net_node_uuid
+SELECT $1, $2, $3, net_node_uuid
 FROM unit
-WHERE uuid = ?
+WHERE uuid = $4
 `, machineUUID, machineName, 0 /* alive */, unitUUID)
 		if err != nil {
 			return err
@@ -1051,7 +1051,7 @@ SELECT u1.uuid
 FROM unit u1
 JOIN unit_principal up ON up.principal_uuid = u1.uuid
 JOIN unit u2 ON u2.uuid = up.unit_uuid
-WHERE u2.name = ?
+WHERE u2.name = $1
 `, subordinateName).Scan(&foundPrincipalUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1061,7 +1061,7 @@ WHERE u2.name = ?
 func (s *baseSuite) setUnitLife(c *tc.C, uuid coreunit.UUID, life life.Life) {
 	_, err := s.DB().ExecContext(
 		c.Context(),
-		"UPDATE unit SET life_id = ? WHERE uuid = ?",
+		"UPDATE unit SET life_id = $1 WHERE uuid = $2",
 		int(life),
 		uuid.String(),
 	)
@@ -1082,7 +1082,7 @@ func (s *baseSuite) addSpace(c *tc.C, name string) string {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO space (uuid, name)
-VALUES (?, ?)`, spaceUUID, name)
+VALUES ($1, $2)`, spaceUUID, name)
 		return errors.Capture(err)
 	})
 	c.Assert(err, tc.ErrorIsNil, tc.Commentf("(Arrange) Failed to add a space: %v", err))
