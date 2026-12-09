@@ -5,6 +5,7 @@ package scriptlet
 
 import (
 	"fmt"
+	"reflect"
 	"sync/atomic"
 
 	"github.com/canonical/starform/starform"
@@ -23,7 +24,7 @@ type EnvRegistry struct {
 	frozen               atomic.Bool
 	jujuMethods          []*starlark.Builtin
 	jujuMethodNames      map[string]struct{}
-	intentCollectorFuncs []func() any
+	intentCollectorFuncs map[reflect.Type]func() any
 }
 
 // AddAppMethod registers the given app method. It is not thread-safe and
@@ -53,9 +54,16 @@ func (er *EnvRegistry) AddIntentCollector[T any]() {
 		panic("internal error: environment frozen")
 	}
 
-	er.intentCollectorFuncs = append(er.intentCollectorFuncs, func() any {
+	if er.intentCollectorFuncs == nil {
+		er.intentCollectorFuncs = make(map[reflect.Type]func() any)
+	}
+	typ := reflect.TypeFor[*T]()
+	if _, ok := er.intentCollectorFuncs[typ]; ok {
+		panic(fmt.Sprintf("internal error: intent collector %v already registered", typ))
+	}
+	er.intentCollectorFuncs[typ] = func() any {
 		return new(T)
-	})
+	}
 }
 
 // App constructs an app object and freezes this registry.
@@ -72,9 +80,9 @@ func (er *EnvRegistry) App() *starform.AppObject {
 func (er *EnvRegistry) IntentCollectors() *IntentCollectors {
 	er.frozen.Store(true)
 
-	ret := &IntentCollectors{}
-	for _, intentCollectorFunc := range er.intentCollectorFuncs {
-		ret.add(intentCollectorFunc())
+	collectorByType = make(map[reflect.Type]any, len(er.intentCollectorFuncs))
+	for typ, intentCollectorFunc := range er.intentCollectorFuncs {
+		ret.collectorByType[typ] = intentCollectorFunc()
 	}
-	return ret
+	return &IntentCollectors{ collectorByType: collectorByType }
 }

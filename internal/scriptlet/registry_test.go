@@ -8,6 +8,8 @@ import (
 
 	"github.com/canonical/starlark/starlark"
 	"github.com/juju/tc"
+
+	corestatus "github.com/juju/juju/core/status"
 )
 
 func (s *scriptletSuite) TestRegisterEnv(c *tc.C) {
@@ -57,17 +59,17 @@ func (s *scriptletSuite) TestRegistryIntentCollectors(c *tc.C) {
 	// Each call yields fresh, independent collectors.
 	fresh := registry.IntentCollectors().Get[StatusCollector]()
 	c.Check(fresh.Set, tc.IsFalse)
-	c.Check(fresh.Status, tc.Equals, "")
+	c.Check(fresh.Status, tc.Equals, corestatus.Status(""))
 	c.Check(fresh.Message, tc.Equals, "")
 }
 
 func (s *scriptletSuite) TestIntentCollectorDuplicatePanics(c *tc.C) {
 	registry := &EnvRegistry{}
 	registry.AddIntentCollector[testCollector]()
-	registry.AddIntentCollector[testCollector]()
 
-	c.Check(func() { registry.IntentCollectors() },
-		tc.PanicMatches, `intent collector already registered \*scriptlet\.testCollector`)
+	// Duplicates are rejected at registration time.
+	c.Check(func() { registry.AddIntentCollector[testCollector]() },
+		tc.PanicMatches, `internal error: intent collector \*scriptlet\.testCollector already registered`)
 }
 
 // TestIntentCollectorsFreezes asserts that the first IntentCollectors

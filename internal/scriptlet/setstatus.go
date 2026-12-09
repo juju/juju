@@ -36,7 +36,7 @@ var setStatusBuiltin = starlark.NewBuiltinWithSafety("set_status", setStatusSafe
 type StatusCollector struct {
 	// Indicates whether any call to setStatus has been made.
 	Set     bool
-	Status  string
+	Status  corestatus.Status
 	Message string
 }
 
@@ -44,11 +44,12 @@ func setStatus(
 	thread *starlark.Thread, fn *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple,
 ) (starlark.Value, error) {
 	var message string
-	kind := corestatus.Active.String()
-	if err := starlark.UnpackArgs(fn.Name(), args, kwargs, "message", &message, "kind?", &kind); err != nil {
+	rawKind := corestatus.Active.String()
+	if err := starlark.UnpackArgs(fn.Name(), args, kwargs, "message", &message, "kind?", &rawKind); err != nil {
 		return nil, err
 	}
-	if !slices.Contains(allowedStatusKinds, corestatus.Status(kind)) {
+	kind := corestatus.Status(rawKind)
+	if !slices.Contains(allowedStatusKinds, kind) {
 		return nil, errors.Errorf(
 			"invalid status kind %q: expected one of %s",
 			kind, allowedStatusKindNames)

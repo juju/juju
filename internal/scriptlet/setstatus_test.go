@@ -12,6 +12,8 @@ import (
 	"github.com/canonical/starlark/starlark"
 	"github.com/canonical/starlark/startest"
 	"github.com/juju/tc"
+
+	corestatus "github.com/juju/juju/core/status"
 )
 
 // These must match Starform's event object thread-local bridge.
@@ -39,7 +41,7 @@ func (s *scriptletSuite) TestSetStatusCollectsIntent(c *tc.C) {
 
 	statusCollector := collectors.Get[StatusCollector]()
 	c.Check(statusCollector.Set, tc.IsTrue)
-	c.Check(statusCollector.Status, tc.Equals, "active")
+	c.Check(statusCollector.Status, tc.Equals, corestatus.Active)
 	c.Check(statusCollector.Message, tc.Equals, "updated")
 }
 
@@ -60,7 +62,7 @@ func (s *scriptletSuite) TestSetStatusDefaultKind(c *tc.C) {
 	`)
 
 	statusCollector := collectors.Get[StatusCollector]()
-	c.Check(statusCollector.Status, tc.Equals, "active")
+	c.Check(statusCollector.Status, tc.Equals, corestatus.Active)
 	c.Check(statusCollector.Message, tc.Equals, "updated")
 }
 
@@ -130,12 +132,12 @@ func (s *scriptletSuite) TestSetStatusKinds(c *tc.C) {
 					tc.Check(t, err.Error(), tc.Contains, `for parameter "kind"`)
 				}
 				// The rejected call left the collector untouched.
-				tc.Check(t, statusCollector.Status, tc.Equals, "")
+				tc.Check(t, statusCollector.Status, tc.Equals, corestatus.Status(""))
 				tc.Check(t, statusCollector.Message, tc.Equals, "")
 				return
 			}
 			tc.Check(t, err, tc.ErrorIsNil)
-			tc.Check(t, statusCollector.Status, tc.Equals, string(testCase.kind.(starlark.String)))
+			tc.Check(t, statusCollector.Status, tc.Equals, corestatus.Status(string(testCase.kind.(starlark.String))))
 			tc.Check(t, statusCollector.Message, tc.Equals, "message")
 		})
 	}
@@ -159,7 +161,7 @@ func (s *scriptletSuite) TestSetStatusUnobservedEventHasNoIntent(c *tc.C) {
 
 	statusCollector := collectors.Get[StatusCollector]()
 	c.Check(statusCollector.Set, tc.IsFalse)
-	c.Check(statusCollector.Status, tc.Equals, "")
+	c.Check(statusCollector.Status, tc.Equals, corestatus.Status(""))
 	c.Check(statusCollector.Message, tc.Equals, "")
 }
 

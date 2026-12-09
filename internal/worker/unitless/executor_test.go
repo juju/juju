@@ -11,6 +11,7 @@ import (
 	"github.com/juju/tc"
 
 	coreerrors "github.com/juju/juju/core/errors"
+	corestatus "github.com/juju/juju/core/status"
 	domainunitless "github.com/juju/juju/domain/unitless"
 	internallogger "github.com/juju/juju/internal/logger"
 	"github.com/juju/juju/internal/scriptlet"
@@ -128,7 +129,7 @@ def on_config_changed(event):
 	c.Assert(err, tc.ErrorIsNil)
 	statusCollector := collectors.Get[scriptlet.StatusCollector]()
 	c.Check(statusCollector.Set, tc.IsTrue)
-	c.Check(statusCollector.Status, tc.Equals, "active")
+	c.Check(statusCollector.Status, tc.Equals, corestatus.Active)
 	c.Check(statusCollector.Message, tc.Equals, "updated")
 }
 
@@ -169,15 +170,15 @@ def on_update_status(event):
 	// collectors, and the second event's collectors start from zero.
 	firstCollector := first.Get[scriptlet.StatusCollector]()
 	c.Check(firstCollector.Set, tc.IsTrue)
-	c.Check(firstCollector.Status, tc.Equals, "active")
+	c.Check(firstCollector.Status, tc.Equals, corestatus.Active)
 	c.Check(firstCollector.Message, tc.Equals, "updated")
 	secondCollector := second.Get[scriptlet.StatusCollector]()
 	c.Check(secondCollector.Set, tc.IsFalse)
-	c.Check(secondCollector.Status, tc.Equals, "")
+	c.Check(secondCollector.Status, tc.Equals, corestatus.Status(""))
 	c.Check(secondCollector.Message, tc.Equals, "")
 	// Minting the second event's collectors left the first's untouched.
 	c.Check(firstCollector.Set, tc.IsTrue)
-	c.Check(firstCollector.Status, tc.Equals, "active")
+	c.Check(firstCollector.Status, tc.Equals, corestatus.Active)
 	c.Check(firstCollector.Message, tc.Equals, "updated")
 }
 
