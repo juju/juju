@@ -87,13 +87,17 @@ Further reading:
 }
 
 // SetFlags implements cmd.Command.
-func (c *secretUpsertCommand) SetFlags(f *gnuflag.FlagSet) {
+func (c *secretAddCommand) SetFlags(f *gnuflag.FlagSet) {
+	c.setFlags(f, "Selects the secret owner (application or unit).")
+}
+
+func (c *secretUpsertCommand) setFlags(f *gnuflag.FlagSet, ownerHelp string) {
 	f.StringVar(&c.expireSpec, "expire", "", "Specifies either a duration or time when the secret should expire.")
 	f.StringVar(&c.rotatePolicy, "rotate", "", "Specifies the secret rotation policy.")
 	f.StringVar(&c.description, "description", "", "Specifies the secret description.")
 	f.StringVar(&c.label, "label", "", "Specifies a label used to identify the secret in hooks.")
 	f.StringVar(&c.fileName, "file", "", "Specifies a YAML file containing secret key values.")
-	f.StringVar(&c.owner, "owner", "application", "Chooses the owner for secret-add (application or unit); ignored by secret-set.")
+	f.StringVar(&c.owner, "owner", "application", ownerHelp)
 }
 
 const rcf3339NoTZ = "2006-01-02T15:04:05"

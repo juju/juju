@@ -15,7 +15,7 @@ secret-add [options] [key[#base64|#file]=value...]
 | `--expire` |  | Specifies either a duration or time when the secret should expire. |
 | `--file` |  | Specifies a YAML file containing secret key values. |
 | `--label` |  | Specifies a label used to identify the secret in hooks. |
-| `--owner` | application | Chooses the owner for secret-add (application or unit); ignored by secret-set. |
+| `--owner` | application | Selects the secret owner (application or unit). |
 | `--rotate` |  | Specifies the secret rotation policy. |
 
 ## Examples

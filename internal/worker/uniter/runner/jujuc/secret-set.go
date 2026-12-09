@@ -5,6 +5,7 @@ package jujuc
 
 import (
 	"github.com/juju/errors"
+	"github.com/juju/gnuflag"
 
 	jujucmd "github.com/juju/juju/cmd"
 	"github.com/juju/juju/cmd/cmd"
@@ -29,7 +30,7 @@ func (c *secretUpdateCommand) Info() *cmd.Info {
 	doc := `
 Supply the full set of keys for a content update. Use the ` + "`#base64`" + ` suffix
 on a key whose value is already base64 encoded. To update metadata alone, omit
-the content. This command accepts ` + "`--owner`" + ` but does not use it.
+the content.
 
 Further reading:
 
@@ -62,6 +63,11 @@ Further reading:
 		Doc:      doc,
 		Examples: examples,
 	})
+}
+
+// SetFlags implements cmd.Command.
+func (c *secretUpdateCommand) SetFlags(f *gnuflag.FlagSet) {
+	c.setFlags(f, "Accepts application or unit but does not change the secret owner.")
 }
 
 // Init implements cmd.Command.
