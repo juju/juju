@@ -23,8 +23,8 @@ juju refresh [options] <application>
 | `--force-units` | false | Refresh all units immediately, even if in error state |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
 | `--path` |  | Refresh to a charm located at path |
-| `--resource` |  | Resource to be uploaded to the controller |
-| `--revision` | -1 | Explicit revision of current charm. This will implicitly change the resource revision to the one released with the specified charm revision. To override that use --resource |
+| `--resource` |  | Resource override in name=value form; repeat for multiple resources |
+| `--revision` | -1 | Explicit revision of the charm to refresh to |
 | `--storage` |  | Charm storage directives |
 | `--switch` |  | Crossgrade to a different charm |
 | `--trust` | unset | Not applied by refresh; use juju trust |
@@ -39,7 +39,7 @@ To refresh the resources for application `foo` using a local file:
 
 	juju refresh foo --resource bar=/some/file.tgz --resource baz=./docs/cfg.xml
 
-To pin a resource to a specific Charmhub revision:
+To select Charmhub revision 42 of resource `bar` for the `foo` application:
 
 	juju refresh foo --resource bar=42
 
@@ -57,48 +57,22 @@ switch to a different charm, pass a Charmhub charm name with `--switch`.
 Juju checks compatibility with existing relations and storage, but passing
 these checks does not guarantee that the application will keep working.
 
-Resources may be uploaded at upgrade time by specifying the `--resource` option.
-The format is
+Use `--resource <name>=<value>` to replace a resource declared by the
+destination charm. To upload a file resource, pass its local path. For an
+OCI image resource, pass a registry image reference or the path to a JSON
+or YAML file containing the reference and any pull credentials.
 
-    --resource <resource name>=<resource>
+For a Charmhub charm, pass a published resource revision number to select
+it, including when replacing previously uploaded content. If you omit
+an override for an uploaded resource still declared by the destination
+charm, the command keeps the upload.
+When refreshing from a local charm archive that adds a resource, supply
+its content with this option.
 
-where the resource name is the name from the `metadata.yaml` file of the charm
-and where, depending on the type of the resource, the resource can be specified
-as follows:
+Repeat the option to change more than one resource. Leave out resources
+that are already at the requested Charmhub revision.
 
-- If the resource is type `file`, you can specify it by providing one of the following:
-
-    a. the resource revision number.
-
-    b. a path to a local file. Caveat: If you choose this, you will not be able
-	 to go back to using a resource from Charmhub.
-
-- If the resource is type `oci-image`, you can specify it by providing one of the following:
-
-    a. the resource revision number.
-
-	b. a path to the local file for your private OCI image as well as the
-	username and password required to access the private OCI image.
-	Caveat: If you choose this, you will not be able to go back to using a
-	resource from Charmhub.
-
-    c. a link to a public OCI image. Caveat: If you choose this, you will not be
-	 able to go back to using a resource from Charmhub.
-
-Note: If multiple resources are needed, repeat the option.
-
-Upload a local file:
-
-	b. a path to the local file for your private OCI image as well as the
-	username and password required to access the private OCI image.
-	Caveat: If you choose this, you will not be able to go back to using a
-	resource from Charmhub.
-
-Pin a resource to a specific Charmhub revision:
-
-    juju refresh foo --resource bar=42
-
-Note: If multiple resources are needed, repeat the option.
+Resource types and selection: https://canonical.com/juju/docs/juju-cli/latest/reference/resource-charm/
 
 Storage directives use the same format as in `juju deploy`. Juju can change
 stored directives when it applies a refresh; it does not resize existing

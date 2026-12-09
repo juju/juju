@@ -27,8 +27,8 @@ juju deploy [options] <charm or bundle> [<application name>]
 | `--map-machines` |  | Specify the existing machines to use for bundle deployments |
 | `-n`, `--num-units` | 1 | Number of application units to deploy for principal charms |
 | `--overlay` |  | Bundles to overlay on the primary bundle, applied in order |
-| `--resource` |  | Resource to be uploaded to the controller |
-| `--revision` | -1 | The charm revision to deploy. This will implicitly change the resource revision to the one released with the specified charm revision. To override that use --resource |
+| `--resource` |  | Resource override in name=value form; repeat for multiple resources |
+| `--revision` | -1 | The charm revision to deploy |
 | `--storage` |  | Charm storage directives |
 | `--to` |  | (Machine models only) Specify a comma-separated list of placement directives. If the length of this list is less than `-n`, the remaining units will be added in the default way (i.e., to new machines). |
 | `--trust` | false | Allows charm to run hooks that require access credentials |
@@ -230,38 +230,18 @@ declares the name option and wiki-name.txt contains a valid value for it:
 
     juju deploy mediawiki --config name=@wiki-name.txt
 
-Use the `--resource` option to specify the resources you want to use for your charm.
-The format is
+Use `--resource <name>=<value>` to supply a resource declared by the charm.
+Repeat the option to supply more than one resource.
 
-    --resource <resource name>=<resource>
-
-where the resource name is the name from the `metadata.yaml` file of the charm
-and where, depending on the type of the resource, the resource can be specified
-as follows:
-
-- If the resource is type `file`, you can specify it by providing one of the following:
-
-    a. the resource revision number.
-
-    b. a path to a local file. Caveat: If you choose this, you will not be able
-	 to go back to using a resource from Charmhub.
-
-- If the resource is type `oci-image`, you can specify it by providing one of the following:
-
-    a. the resource revision number.
-
-	b. a path to the local file for your private OCI image as well as the
-	username and password required to access the private OCI image.
-	Caveat: If you choose this, you will not be able to go back to using a
-	resource from Charmhub.
-
-    c. a link to a public OCI image. Caveat: If you choose this, you will not be
-	 able to go back to using a resource from Charmhub.
-
-Note: If multiple resources are needed, repeat the option.
+For a Charmhub charm, a published resource revision number selects that
+revision. To supply your own content, use a local path for a file resource.
+For an OCI image resource, use a registry image reference or the path to a
+JSON or YAML file containing the reference and any pull credentials.
 
 If a local charm on Kubernetes declares OCI image resources, supply them
 explicitly, even when reusing an already-uploaded charm.
+
+Resource types and selection: https://canonical.com/juju/docs/juju-cli/latest/reference/resource-charm/
 
 On a machine model use `--to` to supply an ordered list of targets for the
 initial units of a single charm. Use `juju status` to find existing machine
