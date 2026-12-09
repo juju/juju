@@ -55,6 +55,8 @@ func (s *checkerSuite) TestSinks(c *tc.C) {
 		{`tx.Prepare("?")`, "anonymous SQL placeholder"},
 		{`schema.MakePatch("?", 1)`, "anonymous SQL placeholder"},
 		{`tx.Prepare("?", sample)`, ""},
+		{`tx.PrepareContext(ctx, "?", sample)`, ""},
+		{`tx.PrepareContext("?")`, ""},
 		{`sa.Prepare("?")`, ""},
 		{`sa.MustPrepare("?")`, ""},
 		{`tx.Query(ctx, stmt)`, ""},

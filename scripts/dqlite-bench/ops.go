@@ -38,6 +38,8 @@ var (
 	}
 )
 
+// SliceToPlaceholder numbers the list from $1. Its values must be the initial
+// bind arguments, in slice order; later placeholders must continue the sequence.
 func SliceToPlaceholder[T any](in []T) string {
 	placeholders := make([]string, len(in))
 	for i := range in {
@@ -58,6 +60,7 @@ func seedModelAgents(numAgents int) ModelOperation {
 			if err != nil {
 				return err
 			}
+			// Each row contributes three placeholders and three arguments.
 			next := len(agentUUIDS) + 1
 			agentUUIDS = append(agentUUIDS, uuid.String(), model.Name, "inactive")
 			insertStrings = append(insertStrings, fmt.Sprintf("($%d, $%d, $%d)", next, next+1, next+2))
@@ -129,6 +132,7 @@ LIMIT $2
 			if err := rows.Scan(&agentUUID); err != nil {
 				return err
 			}
+			// Each row contributes two placeholders and two arguments.
 			next := len(agentUUIDS) + 1
 			agentUUIDS = append(agentUUIDS, agentUUID, "event")
 			insertStrings = append(insertStrings, fmt.Sprintf("($%d, $%d)", next, next+1))

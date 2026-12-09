@@ -4,4 +4,4 @@
 - Add a test for each new sink or exclusion.
 - Preserve the ignore directive's requirement for a reason and report unused
   directives.
-- See the package documentation in `main.go` for the checker design and limits.
+- See the package documentation in `doc.go` for the checker design and limits.

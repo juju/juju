@@ -1,29 +1,6 @@
 // Copyright 2026 Canonical Ltd.
 // Licensed under the AGPLv3, see LICENCE file for details.
 
-// sqlplaceholdercheck checks statically visible raw SQL at known database/sql
-// and schema.MakePatch sinks and package-local forwarding wrappers.
-// SQLite binds $N names in first-appearance order, not numeric order; repeated
-// names share a binding. Number parameters $1, $2, ... in first-appearance
-// order and supply arguments in that order to preserve positional binding.
-//
-// The checker uses syntactic sinks and wrappers rather than dataflow analysis.
-// It resolves promoted helpers through same-package embedded types, but not
-// through types in other packages. Dynamic queries and indirect callers may
-// be missed. Prepare is a sink only with one argument, to exclude Sqlair's
-// Prepare(query, types...) calls; calls to the Sqlair package are excluded.
-// Prepared statements bind arguments later.
-// Bind counts are checked only for queries with at least one $N, since
-// unrelated methods can have the same names as database/sql methods.
-// For an intentional exception, place a line comment of the form
-// "// sqlplaceholdercheck:ignore <reason>" immediately before the call.
-// The form without the space after // is also accepted. Unused directives and
-// directives without a reason are reported.
-//
-// This is not a PostgreSQL parser: bracketed expressions are treated as
-// SQLite quoted identifiers, so ARRAY and subscript placeholders are missed.
-// JSONB ? operators and dollar-quoted bodies may be misidentified. SQLite's
-// ?NNN form is not distinguished from anonymous ? placeholders.
 package main
 
 import (
@@ -480,7 +457,7 @@ func callSink(call *ast.CallExpr, sf *sourceFile, info *packageInfo) (sink, bool
 		case "ExecContext", "QueryContext", "QueryRowContext":
 			result, ok = sink{1, true}, true
 		case "PrepareContext":
-			result, ok = sink{1, false}, true
+			result, ok = sink{1, false}, len(call.Args) == 2
 		case "Prepare":
 			result, ok = sink{0, false}, len(call.Args) == 1
 		}
