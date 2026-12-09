@@ -11,114 +11,111 @@ myst:
 See also: {ref}`controller`
 ```
 
-A user with {ref}`controller superuser access <controller-superuser-access>` can manage the controller in every way from bootstrap to removal, and can also create users and give them access to the controller or to entities within the scope of the controller.
+Use these tasks to bootstrap, connect to, operate, or remove a Juju controller. Bootstrapping needs cloud access; operating an existing controller needs the Juju access specified by the task.
 
 (bootstrap-a-controller)=
 ## Bootstrap a controller
 
-Given a cloud you've already added to Juju, to bootstrap a Juju controller in that, use the `bootstrap` command followed by the name of the cloud and the name you want to assign to your new controller. For example:
+```{ibnote}
+See also: {ref}`bootstrapping-a-controller`, {ref}`controller-api-addresses`, {ref}`controller-storage`, {ref}`list-of-supported-clouds`
+```
+
+Use the name of a cloud available to your client and choose a name for the new controller. Make sure your client can reach the new controller's API and that your cloud credentials can create its resources. For example, to bootstrap on AWS:
 
 ```text
 juju bootstrap aws aws-controller
 ```
 
-You can also add many different options, to specify the cloud credentials to be used, to select a specific cloud region, to specify a storage pool, to constrain the controller or workload machines, to configure the deployment in various ways, to pass a cloud-specific setting, to choose a specific `juju` agent version, etc.
+By default, the client selects the new controller. For a cloud that is not yet available locally, {ref}`add the cloud <add-a-cloud>` and provide its required credentials first.
 
-```{ibnote}
-See more: {ref}`command-juju-bootstrap`, {ref}`cloud-specific reference docs <list-of-supported-clouds>`, {ref}`list-of-constraints`, {ref}`list-of-controller-configuration-keys`
-```
-
-````{dropdown} Recommended configuration - Kubernetes
-The Juju controller needs two container images (one for the controller agent container and one for the database container). These are by default downloaded from Docker Hub, but can also be downloaded from `public.ecr.aws/juju` or `https://ghcr.io/juju` if you pass them to the {ref}`controller-config-caas-image-repo` bootstrap configuration key. We currently recommend you get them from `public.ecr.aws/juju`, as below:
+On Kubernetes, choose a Service type appropriate for where your clients and workload agents run. On a cluster with a `fast-ssd` StorageClass, for example, bootstrap on `myk8s` with persistent controller storage using that class:
 
 ```text
-juju bootstrap mycloud --config caas-image-repo="public.ecr.aws/juju"
-```
-
-Note: While the {ref}`controller-config-caas-image-repo` *can* technically be changed after bootstrap, that is only for a very specific use case (adjusting credentials used for a custom registry). For most cases it is safe to assume you can only set it during bootstrap.
-
-````
-
-````{dropdown} Tips for production - machines
-Make sure to bootstrap with no less than 50 GB disk, 2 CPUs, and 4 GB RAM (e.g., `juju bootstrap aws/us-east-1 mymachinecontroller --bootstrap-constraints "root-disk=50G cores=2  mem=4G"`). Bootstrapping a controller like this allows you to manage a few hundred units. However, if your needs go beyond this, consider making the controller highly available.
-
-```{ibnote}
-See more: {ref}`manage-constraints-for-a-controller`, {ref}`make-a-controller-highly-available`
-```
-````
-````{dropdown} Tips for production - Kubernetes
-You can {ref}`back up a Kubernetes controller <back-up-a-controller>`. Plan for high availability separately from backup and recovery. If you host the controller on a machine cloud, add the Kubernetes cloud to that controller (`juju add-k8s myk8scloud --controller mymachinecontroller`).
-
-```{ibnote}
-See more: {ref}`add-a-cloud`
-```
-````
-
-````{dropdown} Tips for troubleshooting - machines
-Bootstrap on machines consists of the following steps:
-
-1. Provision resources/a machine M from the relevant cloud, via cloud-init write a nonce file to verify we’ve found the machine we’ve provisioned.
-1. Poll the newly created instance for an IP address, and attempt to connect to M.
-1. Run the machine configuration script for M, which downloads, e.g., the `jujuagentd` binaries, sets up networking, and starts jujuagentd.
-
-For failure at any point, retry the `bootstrap` command with the `--debug`, `--verbose`, and `keep-broken` flags:
-
-```text
-juju bootstrap <cloud> <controller> --debug --verbose --keep-broken
+juju bootstrap myk8s production \
+  --storage-pool name=controller-pool \
+  --storage-pool type=kubernetes \
+  --storage-pool storage-class=fast-ssd \
+  --config storage-default-filesystem-source=controller-pool
 ```
 
 ```{ibnote}
 See more: {ref}`command-juju-bootstrap`
 ```
 
-~5% of the time bootstrap failure is due to some mirror server; in that case, retrying should succeed, and the flags won't matter. However, ~95%  of the time bootstrap failure is due to something else; in that case, `keep-broken` will ensure that the machine isn't destroyed, so you can connect to it and examine the logs.
+````{dropdown} Recommended configuration - Kubernetes
+To download the controller images from the public Juju ECR repository instead of the default registry, set {ref}`caas-image-repo <controller-config-caas-image-repo>` at bootstrap:
+
+```text
+juju bootstrap mycloud --config caas-image-repo=public.ecr.aws/juju
+```
+````
+
+````{dropdown} Tips for production - machines
+Size the machine for the controller workload. For example, to request at least 50 GB of root disk, two cores and 4 GB of memory on the initial machine:
+
+```text
+juju bootstrap aws/us-east-1 mymachinecontroller --bootstrap-constraints "root-disk=50G cores=2 mem=4G"
+```
+
+Use {ref}`controller high availability <make-a-controller-highly-available>` to protect against loss of a controller instance; a larger single machine does not do that.
+````
+
+````{dropdown} Tips for production - Kubernetes
+Use persistent storage and a Service your clients and agents can reach. After bootstrap, you can {ref}`scale the controller <make-a-controller-highly-available>`. If you want to host the controller on a machine cloud instead, you can still {ref}`add a Kubernetes cloud <add-a-cloud>` for workload models.
+
+You can {ref}`back up a Kubernetes controller <back-up-a-controller>`. Plan for high availability separately from backup and recovery.
+````
+
+````{dropdown} Tips for troubleshooting - machines
+For provisioning or agent startup failures, rerun bootstrap with verbose debugging. If it gets far enough to allocate a machine, `--keep-broken` asks the client to leave it behind for inspection:
+
+```text
+juju bootstrap <cloud> <controller> --debug --verbose --keep-broken
+```
+
+This skips the client's cleanup attempt; it does not prevent the provider from cleaning up independently. If the machine remains, inspect its logs and account for any resources still allocated.
 
 ```{ibnote}
 See more: {ref}`view-the-log-files`, {ref}`troubleshoot-your-deployment`
 ```
-
 ````
+
 ````{dropdown} Tips for troubleshooting - Kubernetes
-Bootstrap on Kubernetes includes creating a Kubernetes pod called `controller-0` containing a container called `api-server`. Matching this, the output of the `juju bootstrap` command includes `Creating k8s resources for controller <namespace>`, where `<namespace>` is something like `controller-foobar`. To troubleshoot, inspect this `api-server` container with `kubectl`:
+If bootstrap leaves a `controller-0` pod, use the namespace reported by bootstrap to inspect the `api-server` container:
 
 ```text
-kubectl exec controller-0 -itc api-server -n <namespace> -- bash
+kubectl exec -it -n <namespace> controller-0 -c api-server -- bash
 ```
 ````
 
 ## View all the known controllers
 
-To see a list of all the controllers known to the `juju` client, run the `controllers` command:
+To list the controllers saved on this Juju client, run:
 
 ```text
 juju controllers
 ```
 
-Sample output for a case where there is just a single controller boostrapped into the `localhost` cloud:
-
-
-```text
-Use --refresh option with this command to see the latest information.
-
-Controller             Model       User   Access     Cloud/Region         Models  Nodes    HA  Version
-localhost-controller*  controller  admin  superuser  localhost/localhost       1      1  none  4.0.15
-```
-
-By specifying various options you can also choose a specific output format, an output file, etc.
+The asterisk in the default output marks the current controller. Use `juju controllers --refresh` to ask the client to contact each known controller. If refresh fails for a controller, its entry can still show cached data.
 
 ```{ibnote}
 See more: {ref}`command-juju-controllers`
 ```
 
+(view-details-about-a-controller)=
 ## View details about a controller
 
-To view detailed information about a controller, use the `show-controller` command, optionally followed by one or more controller names. For example, below we examine a controller called `localhost-controller`:
+```{ibnote}
+See also: {ref}`inspecting-a-controller`
+```
+
+To inspect a registered controller and the account the client uses to connect, run `show-controller` with the controller's local name:
 
 ```text
 juju show-controller localhost-controller
 ```
 
-By specifying various options you can also choose an output format, an output file, or get an output that includes the password for the logged in user.
+With no name, the command uses the current controller. It needs a working API connection even though some details come from the client store. The controller-wide model list is included only for a controller superuser.
 
 ```{ibnote}
 See more: {ref}`command-juju-show-controller`
@@ -140,23 +137,26 @@ See more: {ref}`command-juju-switch`
 ## Configure a controller
 
 ```{ibnote}
-See also: {ref}`configuration`, {ref}`list-of-controller-configuration-keys`
+See also: {ref}`configuring-a-controller`, {ref}`configuration`, {ref}`list-of-controller-configuration-keys`
 
 See related: {ref}`configure-a-model`
 ```
 
-**Set values.**
-A controller configuration key can be assigned a value during controller-creation time or post-creation time. The vast majority of keys are set in the former way.
+To set a configuration value during bootstrap, pass `--config` with a key-value pair or a configuration file. This example bootstraps the controller `lxd` on `localhost` with a bootstrap timeout of 700 seconds:
 
-- To set a controller's configuration at controller-creation time, use the `bootstrap` command with the `--config`  followed by the relevant `<key>=<value` pair(s). For example, the code below creates a controller `localhost` on a cloud `lxd` and at the same time configures the controller such that  the `bootstrap-timeout` key is 700 seconds:
-
-``` text
+```text
 juju bootstrap --config bootstrap-timeout=700 localhost lxd
 ```
 
-- To set a controller's configuration once it's already been created, use the `controller-config` command followed by the relevant `<key>=<value` pair(s). For example, the code below configures an existing controller named `aws` so as to record auditing information, with the number of old audit log files to keep being set at 5.
+On an existing controller, sign in and use `controller-config` to read the current configuration, including defaults:
 
-``` text
+```text
+juju controller-config -c aws
+```
+
+To change an updatable configuration key, you must have {ref}`controller superuser access <controller-superuser-access>`. This example enables auditing and saves a backup limit of five. The limit applies when the audit writer is created; an existing writer can keep its current limit.
+
+```text
 juju controller-config -c aws auditing-enabled=true audit-log-max-backups=5
 ```
 
@@ -164,33 +164,16 @@ juju controller-config -c aws auditing-enabled=true audit-log-max-backups=5
 See more: {ref}`command-juju-bootstrap`, {ref}`command-juju-controller-config`
 ```
 
-**Get values.** To get a controller's current configuration, run:
-
-``` text
-juju controller-config
-```
-
-This will output a list of configuration keys and their values. This will include those that were set during controller creation, inherited as a default value, or dynamically set by Juju.
-
-```{ibnote}
-See more: {ref}`command-juju-controller-config`
-```
-
 (manage-constraints-for-a-controller)=
 ## Manage constraints for a controller
 
 ```{ibnote}
-See also: {ref}`constraint`
+See also: {ref}`managing-constraints-for-a-controller`, {ref}`constraint`
 ```
 
-To manage constraints for the controller, manage them for the `controller` model or the `controller` application.
+To size the first controller machine or pod, pass `--bootstrap-constraints` when you {ref}`bootstrap the controller <bootstrap-a-controller>`. On a machine cloud, pass `--constraints` to save provisioning defaults for the controller model at bootstrap. On Kubernetes, set those model defaults after bootstrap.
 
-If you want to set both types of constraints at the same time, and they are different: You can. While the model-level constraints will apply to the entire `controller` model and anything it contains, the application-level constraints will override them for the `controller` application.
-
-
-```{ibnote}
-See more: {ref}`manage-constraints-for-a-model`, {ref}`manage-constraints-for-an-application`
-```
+For an existing controller, {ref}`manage model constraints <manage-constraints-for-a-model>` for the `controller` model, or {ref}`manage application constraints <manage-constraints-for-an-application>` for the `controller` application.
 
 ## Share a controller with other users
 
@@ -198,30 +181,24 @@ See more: {ref}`manage-constraints-for-a-model`, {ref}`manage-constraints-for-an
 See also: {ref}`user`
 ```
 
-The procedure for how to share a controller with other users depends on whether your controller is private or public.
+To give someone access to a private controller, {ref}`add them as a user <add-a-user>` and send them their invitation. Ensure the client can reach an {ref}`API address <controller-api-addresses>` carried in the invitation. Grant access to any models they need separately from controller access.
 
-**Share a private controller.** To share a private controller with other users:
-
-1. Create the users.
+For an existing public endpoint, send the reachable hostname and port for registration. Registering the endpoint does not give the new user additional permissions.
 
 ```{ibnote}
-See more: {ref}`add-a-user`
+See more: {ref}`register-a-controller`, {ref}`change-a-users-controller-access`, {ref}`change-a-users-model-access`
 ```
-
-2. Send the users the information they need to register your controller with their client and to set up their login information for the controller. The registration string carries the controller's API addresses, which use port `17070` unless you changed the controller's `api-port`; make sure the users' network can reach it.
-
-```{ibnote}
-See more: {ref}`register-a-controller`
-```
-
-**Share a public controller.** [TBA]
 
 ## Manage a controller's connection to the client
 
-To add / remove details of a controller to / from your Juju client, you need to register / unregister the controller.
+Register or unregister a controller to change the connection details saved on this client. To change what people can do on the controller, {ref}`manage controller access <change-a-users-controller-access>` instead.
 
 (register-a-controller)=
 ### Register a controller
+
+```{ibnote}
+See also: {ref}`connecting-to-a-controller`
+```
 
 To register using an invitation, {ref}`activate your local user <activate-a-local-user>`.
 
@@ -246,7 +223,7 @@ To remove knowledge of the controller from the `juju` client, run the `unregiste
 juju unregister localhost-controller-prod
 ```
 
-Note that this does not destroy the controller (though, to regain access to it, you will have to re-register it).
+Confirm removal when prompted. This removes saved entries for the controller from this client, not the controller or its users. To use it again from this client, register it again.
 
 ```{ibnote}
 See more: {ref}`command-juju-unregister`
@@ -256,41 +233,53 @@ See more: {ref}`command-juju-unregister`
 ## Make a controller highly available
 
 ```{ibnote}
-See also: {ref}`high-availability`
-```
-```{important}
-Currently only supported for controllers on a machine cloud.
+See also: {ref}`scaling-a-controller`, {ref}`controller-database-networking`
 ```
 
-To make a controller highly available,  add a unit using the `juju add-unit` command:
+Use a {ref}`controller superuser <controller-superuser-access>` account and target the `controller` model on the controller you intend to change. Check the existing units first:
 
 ```text
-juju add-unit -m controller controller -n 2
+juju status -m production:admin/controller --format yaml
 ```
 
-This will make sure that the number of controllers increases to the default minimum of 3. Sample output:
+On a machine cloud, if the controller charm cannot choose a unique database address and the provider supports spaces, {ref}`bind the endpoint <change-space-bindings-for-an-application>` `dbcluster` to the space that has the address the controller peers should use. For example, with an existing `db-space`:
 
 ```text
-maintaining machines: 0
-adding machines: 1, 2
+juju bind -m production:admin/controller controller dbcluster=db-space
 ```
 
-Optionally, you can also mention a specific controller and also the number of controller machines you want to use for HA, among other things (e.g., constraints). Note: The number of controllers must be an odd number in order for a master to be "voted in" amongst its peers. (A cluster with an even number of members will cause a random member to become inactive, though that member will remain on "hot standby" and automatically become active should some other member fail.) Furthermore, due to limitations of the underlying database in an HA context, that number cannot exceed seven. (Any member in excess of seven will become inactive.Thus, a cluster can only have three, five, or seven **active** members.)
-
-If a controller is misbehaving, or if you've decided that you don't need as many controllers for HA after all, you can remove it either by removing a unit or its host machine. For example, below we remove controller 1 by removing machine 1 from the controller model:
+From one unit, add two on either a machine or Kubernetes cloud:
 
 ```text
-juju remove-machine -m controller 1
+juju add-unit -m production:admin/controller controller -n 2
 ```
+
+Run `juju status -m production:admin/controller --format yaml` again after the units settle. On machines, look for three machines reporting `controller-cluster-role: voter`, not just three units. On Kubernetes, check for the expected unit count, idle agents and no workload errors. These checks show that the Kubernetes units are running; they do not show whether the replicas are database voters. If you have an accessible workload model, check that a request to it succeeds. This checks API access from your client, not whether it would survive the loss of an instance.
+
+Before reducing the count, decide how much failure tolerance you need to keep. On machines, remove a unit by name, using the name reported by status. For example:
+
+```text
+juju remove-unit -m production:admin/controller controller/2
+```
+
+On Kubernetes, request a reduction by count instead of naming a unit. For example, to remove one:
+
+```text
+juju remove-unit -m production:admin/controller controller --num-units 1
+```
+
+Check the remaining units and controller health again after reducing the count.
 
 ```{ibnote}
-See more: {ref}`manage-units`, {ref}`manage-machines`
+See more: {ref}`command-juju-add-unit`, {ref}`command-juju-remove-unit`
 ```
 
 (collect-metrics-about-a-controller)=
 ## Collect metrics about a controller
 
-Each controller provides an HTTPS endpoint to expose Prometheus metrics.
+```{ibnote}
+See also: {ref}`collecting-controller-metrics`
+```
 
 ```{ibnote}
 See more: [Charmhub | `juju-controller` > Endpoint metrics-endpoint > List of metrics](https://charmhub.io/juju-controller/docs/endpoint-metrics-endpoint-metrics)
@@ -390,108 +379,86 @@ See more:
 
 ### Configure Prometheus manually
 
-```{tip}
-Useful if your Prometheus is outside of Juju.
-```
+To scrape a controller directly, make sure Prometheus can reach its HTTPS API endpoint. This example uses a controller named `production` at `controller.example.net:17070`.
 
-```{important}
-The Prometheus server must be able to contact the controller's API address/port `17070`. (Juju controllers are usually set up to allow this automatically.)
-```
+1. As a {ref}`controller superuser <controller-superuser-access>`, create a dedicated Juju user, set its password, and grant it read access to the controller model:
 
-To configure Prometheus to scrape the controller for metrics manually:
+   ```text
+   juju add-user -c production prometheus
+   juju change-user-password -c production prometheus
+   juju grant -c production prometheus read admin/controller
+   ```
 
-1. On the Juju side create a user for Prometheus and grant the user read access to the controller model (e.g., `juju add-user prometheus`, `juju change-user-password prometheus`, `juju grant prometheus read controller` -- where `prometheus` is just the name we've assigned to our Juju user for Prometheus).
+2. Save the controller's CA certificate, then copy `juju-ca.crt` to a path readable by Prometheus:
 
-2. Either: On the Prometheus side, configure Prometheus to skip validation. Or: On the Juju side, configure the controller to store its CA certificate in a file that Prometheus can then use to verify the server’s certificate against (`juju controller-config ca-cert > /path/to/juju-ca.crt`).
+   ```text
+   juju controller-config -c production ca-cert > juju-ca.crt
+   ```
 
-3. Add a scrape target to Prometheus by configure your `prometheus.yaml` with the following:
+3. Add this job to your Prometheus configuration. Replace the target with the API address and port reachable from Prometheus, set the Juju user's password, and use the path where you installed the CA certificate. The example uses `juju-apiserver` to verify the certificate served directly by Juju. If you connect through an endpoint serving a different certificate, use the CA and server name for that certificate.
 
-```text
-scrape_configs:
-  job_name: juju
-    metrics_path: /introspection/metrics
-    scheme: https
-    static_configs:
-      targets: {ref}`'<controller-address>:17070']
-    basic_auth:
-      username: user-<name of Juju user for Prometheus, e.g., 'prometheus'>
-      password: <password of Juju user for Prometheus>
-    tls_config:
-      ca_file: /path/to/juju-ca.crt
-```
+   ```yaml
+   scrape_configs:
+     - job_name: juju
+       metrics_path: /introspection/metrics
+       scheme: https
+       static_configs:
+         - targets: ["controller.example.net:17070"]
+       basic_auth:
+         username: user-prometheus
+         password: "<password>"
+       tls_config:
+         ca_file: /path/to/juju-ca.crt
+         server_name: juju-apiserver
+   ```
 
 (upgrade-a-controller)=
 ## Upgrade a controller
 
-The procedure depends on whether you're upgrading your controller's patch version (e.g. `4.0.14` &rarr; `4.0.15`) or rather its minor or major version (e.g., `4.0` &rarr; `4.1` or `3.6` &rarr; `4.0`).
+```{ibnote}
+See also: {ref}`upgrading-a-controller`
+```
+
+Choose the procedure by version: upgrade a patch in place, or replace the controller to move to a new major or minor version. A controller upgrade is separate from upgrading its workload models.
 
 (upgrade-a-controllers-patch-version)=
 ### Upgrade a controller's patch version
 
-To upgrade your controller's patch version, on the target controller, use the `juju upgrade-controller` command with the `--agent-version` flag followed by the desired patch version (of the same major and minor):
-
-```text
-juju upgrade-controller --agent-version <current major. current minor. target patch>
+```{ibnote}
+See also: {ref}`upgrading-a-controller`
 ```
 
-For example, assuming a controller version `4.1.0`, to upgrade to `4.1.2`:
+Sign in as a {ref}`controller superuser <controller-superuser-access>`. First dry-run the upgrade on the target controller to check the latest patch on its current agent stream:
 
 ```text
-juju upgrade-controller --agent-version 4.1.2
+juju upgrade-controller -c production --dry-run
+```
+
+If preflight passes, request the upgrade:
+
+```text
+juju upgrade-controller -c production
+```
+
+To choose a different target patch in the same major and minor release, pass `--agent-version` to both commands. The upgrade request does not wait for all instances to finish. Check controller status after the request instead of treating the configured target as the running version.
+
+```{ibnote}
+See more: {ref}`command-juju-upgrade-controller`
 ```
 
 (upgrade-a-controllers-minor-or-major-version)=
 ### Upgrade a controller's minor or major version
 
-
-It is not possible to upgrade a controller's minor or major version. Instead, you should:
-
-1. Use a client upgraded to the desired version to bootstrap a new controller of that version. For example:
-
-```text
-snap refresh juju --channel=<target controller version>
-juju bootstrap <cloud> newcontroller
+```{ibnote}
+See also: {ref}`upgrading-a-controller`
 ```
+
+Use a client of the target release to {ref}`bootstrap a new controller <bootstrap-a-controller>`. Recreate the controller configuration, clouds, users and access they need on the new controller.
+
+Before migrating, make sure the target can import the source's model export format. If the target supports the source's release line but needs a newer format, patch the source to a compatible version. A newer source format needs a target that supports it. A source on an older, unsupported release line cannot migrate directly. Then {ref}`migrate the workload models <migrate-a-model>` and {ref}`upgrade them <upgrade-a-model>` as needed.
 
 ```{ibnote}
-See more: {ref}`upgrade-juju`, {ref}`bootstrap-a-controller`
-```
-
-2. Recreate your old controller's configuration (settings, users, clouds, and models) in the new controller.
-
-3. Migrate your models from the old controller to the new, then upgrade them to match the new controller's version.
-
-
-```text
-# Switch to the old controller:
-juju switch oldcontroller
-
-# Migrate your models to the new controller:
-juju migrate <model> newcontroller
-
-# Switch to the new controller:
-juju switch newcontroller
-
-# Upgrade the migrated models to match the new controller's agent version:
-juju upgrade-model --agent-version=<new controller's agent version>
-```
-
-```{ibnote}
-See more: {ref}`migrate-a-model`, {ref}`upgrade-a-model`
-```
-
-```text
-juju change-user-password <user> --reset
-# >>> Password for "<user>" has been reset.
-# >>> Ask the user to run:
-# >>>     juju register
-# >>> MEcTA2JvYjAWExQxMC4xMzYuMTM2LjIxNToxNzA3MAQgJCOhZjyTflOmFjl-mTx__qkvr3bAN4HAm7nxWssNDwETBnRlc3QyOQAA
-# When they use this registration string, they will be prompted to create a login for the new controller.
-
-```
-
-```{ibnote}
-See more: {ref}`manage-a-users-login-details`
+See more: {ref}`upgrade-your-juju-components-minor-or-major-version`
 ```
 
 (back-up-a-controller)=
@@ -552,40 +519,50 @@ See more: {ref}`command-juju-recover`
 See also: {ref}`removing-things`
 ```
 
-There are two ways to remove a controller. Below we demonstrate each, in order of severity.
+Use orderly destruction first. Emergency cleanup cannot promise to remove everything at the cloud.
 
 ```{note}
-For how to remove *knowledge* about a controller from a `juju` client, see {ref}`unregister-a-controller`
+To remove only this client's connection details, see {ref}`unregister-a-controller`.
 ```
 
 
 (destroy-a-controller)=
 ### Destroy a controller
 
-```{important}
-
-Any model in the controller that has disabled commands will block a controller
-from being destroyed. A controller administrator is able to enable all the commands across all the models in a Juju controller so that the controller can be destroyed if desired. This can be done via the {ref}`command-juju-enable-destroy-controller` command: `juju enable-destroy-controller`.
+```{ibnote}
+See also: {ref}`destroying-a-controller`
 ```
 
-Before destroying the controller, {ref}`check storage in each model <removing-a-unit-with-storage>`. If a storage disposition is required, the command fails before confirmation without one; it does not prompt you to choose. Select `--release-storage` to relinquish management, or `--destroy-storage` to request destruction. You are then prompted to type the controller name to confirm; use `--no-prompt` to skip this.
+Sign in as a {ref}`controller superuser <controller-superuser-access>`. If model command blocks prevent destruction, review why those protections are in place before clearing them. The {ref}`command-juju-enable-destroy-controller` command clears blocks across models, including ones unrelated to destruction.
 
-Use `juju destroy-controller <controller-name>`. If there are models other than the controller model, specify `--destroy-all-models`. For example, to destroy the controller named `aws` and its models while requesting release of their storage:
+```{warning}
+`--release-storage` applies to workload models only. Orderly teardown requests destruction of controller-model storage. Back up any data you need before continuing.
+```
+
+Check storage in each model first. When a storage choice is required, the command fails without one rather than prompting for it. Choose `--release-storage` to relinquish management of storage in workload models, or `--destroy-storage` to request its destruction.
+
+Pass `--destroy-all-models` to include workload models. For example, to destroy `aws` and its models while requesting release of persistent storage in its workload models:
 
 ```text
 juju destroy-controller aws --destroy-all-models --release-storage
 ```
 
+Type the controller name to confirm, or use `--no-prompt` to skip confirmation. If the command fails after starting removal, check what is still present before retrying.
+
 ```{ibnote}
 See more: {ref}`command-juju-destroy-controller`
 ```
 
-Use the `kill-controller` command as a last resort if the controller is not accessible for some reason.
-
-
+(kill-a-controller)=
 ### Kill a controller
 
-The `kill-controller` command deserves some attention as it is very destructive and also has exceptional behaviour modes. This command will first attempt to remove a controller and its models in an orderly fashion. That is, it will behave like `destroy-controller`. If this fails, usually due the controller itself being  unreachable, then the controller machine and the workload machines will be destroyed by having the client contact the backing cloud's API directly.
+If {ref}`orderly destruction <destroy-a-controller>` fails, you can try `kill-controller`. It requests destruction of workload models and their storage when it can reach the API. It offers no release option. For example, to attempt forcible removal of `aws`:
+
+```text
+juju kill-controller aws
+```
+
+Direct cloud cleanup is best effort. An unreachable controller can prevent this cleanup. Inspect the controller cloud and any clouds where its workload models run for resources left behind.
 
 ```{ibnote}
 See more: {ref}`command-juju-kill-controller`

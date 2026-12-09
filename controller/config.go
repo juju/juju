@@ -26,7 +26,10 @@ import (
 
 // docs:controller-config-keys
 const (
-	// APIPort is the port used for api connections.
+	// APIPort is the port used for Juju API connections. Juju defaults to
+	// 17070, or uses 443 when autocert-dns-name is set at bootstrap.
+	// You cannot set or change this key directly.
+	// See {ref}`controller-api-addresses`.
 	APIPort = "api-port"
 
 	// ControllerName is the canonical name for the controller.
@@ -205,13 +208,12 @@ const (
 	// executing a model migration.
 	MigrationMinionWaitMax = "migration-agent-wait-time"
 
-	// JujuManagementSpace is the network space that agents should use to
-	// communicate with controllers. Controller API addresses are filtered
-	// to those in the space; if the space is unknown, or the filter would
-	// remove every address, the unfiltered addresses are used so that
-	// agents never lose contact with the controller. At bootstrap, the
-	// space is also added to the spaces constraint of the controller
-	// machine.
+	// JujuManagementSpace selects preferred API addresses for agents and
+	// controller peers on machine clouds. If an instance has no eligible
+	// address in the selected space, Juju uses its other eligible addresses.
+	// It does not filter client addresses. When bootstrapping a machine, the
+	// space is added to the fallback spaces constraint; an explicit bootstrap
+	// spaces constraint takes precedence. See {ref}`controller-api-addresses`.
 	JujuManagementSpace = "juju-mgmt-space"
 
 	// CAASOperatorImagePath sets the URL of the docker image
