@@ -15,7 +15,7 @@ secret-set [options] <ID> [key[#base64|#file]=value...]
 | `--expire` |  | Specifies either a duration or time when the secret should expire. |
 | `--file` |  | Specifies a YAML file containing secret key values. |
 | `--label` |  | Specifies a label used to identify the secret in hooks. |
-| `--owner` | application | Chooses the owner for secret-add (application or unit); ignored by secret-set. |
+| `--owner` | application | Accepts application or unit but does not change the secret owner. |
 | `--rotate` |  | Specifies the secret rotation policy. |
 
 ## Examples
@@ -44,7 +44,7 @@ secret-set [options] <ID> [key[#base64|#file]=value...]
 
 Supply the full set of keys for a content update. Use the `#base64` suffix
 on a key whose value is already base64 encoded. To update metadata alone, omit
-the content. This command accepts `--owner` but does not use it.
+the content.
 
 Further reading:
 
