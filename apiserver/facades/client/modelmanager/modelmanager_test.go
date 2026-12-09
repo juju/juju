@@ -1006,6 +1006,9 @@ func (s *modelManagerSuite) TestModelInfoUsesSingleDomainServicesLookup(c *tc.C)
 	modelAgentService := NewMockModelAgentService(ctrl)
 	statusService := NewMockStatusService(ctrl)
 
+	s.modelService.EXPECT().ModelRedirection(gomock.Any(), modelUUID).Return(
+		domainmodel.ModelRedirection{}, modelerrors.ModelNotRedirected,
+	)
 	s.domainServicesGetter.EXPECT().DomainServicesForModel(
 		gomock.Any(), modelUUID,
 	).Return(modelDomainServices, nil).Times(1)
@@ -1058,6 +1061,9 @@ func (s *modelManagerSuite) TestModelInfoDBNotFoundTranslated(c *tc.C) {
 	modelDomainServices := NewMockModelDomainServices(ctrl)
 	modelInfoService := NewMockModelInfoService(ctrl)
 
+	s.modelService.EXPECT().ModelRedirection(gomock.Any(), modelUUID).Return(
+		domainmodel.ModelRedirection{}, modelerrors.ModelNotRedirected,
+	)
 	s.domainServicesGetter.EXPECT().DomainServicesForModel(
 		gomock.Any(), modelUUID,
 	).Return(modelDomainServices, nil)
@@ -1084,6 +1090,9 @@ func (s *modelManagerSuite) TestModelInfoDBDeadTranslated(c *tc.C) {
 	modelDomainServices := NewMockModelDomainServices(ctrl)
 	modelInfoService := NewMockModelInfoService(ctrl)
 
+	s.modelService.EXPECT().ModelRedirection(gomock.Any(), modelUUID).Return(
+		domainmodel.ModelRedirection{}, modelerrors.ModelNotRedirected,
+	)
 	s.domainServicesGetter.EXPECT().DomainServicesForModel(
 		gomock.Any(), modelUUID,
 	).Return(modelDomainServices, nil)
@@ -1100,6 +1109,61 @@ func (s *modelManagerSuite) TestModelInfoDBDeadTranslated(c *tc.C) {
 	c.Assert(results.Results[0].Result, tc.IsNil)
 	c.Assert(results.Results[0].Error, tc.NotNil)
 	c.Check(results.Results[0].Error.Code, tc.Equals, params.CodeNotFound)
+}
+
+// TestModelInfoForMigratedModel asserts that ModelInfo returns a redirect to
+// the target controller for a model that has migrated away, without reading
+// the model.
+func (s *modelManagerSuite) TestModelInfoForMigratedModel(c *tc.C) {
+	ctrl := s.setUpAPI(c)
+	defer ctrl.Finish()
+
+	modelUUID, modelTag := generateModelUUIDAndTag(c)
+	target := domainmodel.ModelRedirection{
+		Addresses:       []string{"10.10.10.10:17070"},
+		CACert:          "target-ca-cert",
+		ControllerUUID:  tc.Must(c, uuid.NewUUID).String(),
+		ControllerAlias: "target-alias",
+	}
+	s.modelService.EXPECT().ModelRedirection(gomock.Any(), modelUUID).Return(target, nil)
+
+	results, err := s.api.ModelInfo(c.Context(), params.Entities{
+		Entities: []params.Entity{{Tag: modelTag.String()}},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(results.Results, tc.HasLen, 1)
+	c.Check(results.Results[0].Result, tc.IsNil)
+
+	resErr := results.Results[0].Error
+	c.Assert(resErr, tc.NotNil)
+	c.Assert(params.IsRedirect(resErr), tc.IsTrue)
+	var info params.RedirectErrorInfo
+	c.Assert(resErr.UnmarshalInfo(&info), tc.ErrorIsNil)
+	c.Check(info.CACert, tc.Equals, target.CACert)
+	c.Check(info.ControllerTag, tc.Equals, names.NewControllerTag(target.ControllerUUID).String())
+	c.Check(info.ControllerAlias, tc.Equals, target.ControllerAlias)
+	c.Assert(info.Servers, tc.HasLen, 1)
+	c.Assert(info.Servers[0], tc.HasLen, 1)
+	c.Check(info.Servers[0][0].Value, tc.Equals, "10.10.10.10")
+	c.Check(info.Servers[0][0].Port, tc.Equals, 17070)
+}
+
+// TestModelInfoForMigratedModelNoAccess asserts that a user without access to
+// a migrated model is denied without learning where it migrated to.
+func (s *modelManagerSuite) TestModelInfoForMigratedModelNoAccess(c *tc.C) {
+	ctrl := s.setUpAPIWithUser(c, names.NewUserTag("some-other-user"))
+	defer ctrl.Finish()
+
+	_, modelTag := generateModelUUIDAndTag(c)
+
+	results, err := s.api.ModelInfo(c.Context(), params.Entities{
+		Entities: []params.Entity{{Tag: modelTag.String()}},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(results.Results, tc.HasLen, 1)
+	c.Assert(results.Results[0].Error, tc.NotNil)
+	c.Check(params.IsRedirect(results.Results[0].Error), tc.IsFalse)
+	c.Check(results.Results[0].Error.Code, tc.Equals, params.CodeUnauthorized)
 }
 
 func (s *modelManagerSuite) TestDestroyModelsBlockCheckerDBNotFoundTranslated(c *tc.C) {
