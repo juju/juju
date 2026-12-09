@@ -108,6 +108,39 @@ func (s *MachineSuite) TestRecoveryEngineAcknowledgesCompletedImport(c *tc.C) {
 	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorMatches, `recovery state file ".*" records a different archive checksum`)
 }
 
+func (s *MachineSuite) TestEngineCreatorAcknowledgesAlreadyCompletedImport(c *tc.C) {
+	dataDir := c.MkDir()
+	const checksum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	params := internalrecovery.Params{
+		ArchivePath:  internalrecovery.ArchiveFile,
+		SHA256:       checksum,
+		AgentVersion: jujuversion.Current,
+		ControllerID: "0",
+	}
+	data, err := params.MarshalWithoutNode()
+	c.Assert(err, tc.ErrorIsNil)
+	paramsFile := filepath.Join(dataDir, internalrecovery.ParamsFile)
+	c.Assert(os.MkdirAll(filepath.Dir(paramsFile), 0700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(paramsFile, data, 0600), tc.ErrorIsNil)
+	c.Assert(internalrecovery.WriteMarker(dataDir, internalrecovery.InitialisedFile, checksum), tc.ErrorIsNil)
+
+	waiting := filepath.Join(dataDir, agent.RecoveryAgentWaitingFile)
+	_, err = os.Stat(waiting)
+	c.Assert(err, tc.ErrorIs, os.ErrNotExist)
+
+	a := &MachineAgent{AgentConfigWriter: &fakeMachineAgentConfigWriter{
+		config: &fakeMachineConfig{dataDir: dataDir},
+	}}
+	createEngine := a.makeEngineCreator("machine-0", semversion.Number{}, nil, nil, nil)
+	w, err := createEngine(c.Context())
+	c.Check(w, tc.IsNil)
+	c.Assert(err, tc.ErrorIs, errRecoveryFinalisationPending)
+
+	fi, err := os.Stat(waiting)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(fi.Mode(), tc.Equals, os.FileMode(0600))
+}
+
 // TestEngineCreatorWaitsForRecoveryImport exercises the engine creator the
 // startup path uses, so removing the recovery guard from it fails here.
 func (s *MachineSuite) TestEngineCreatorWaitsForRecoveryImport(c *tc.C) {

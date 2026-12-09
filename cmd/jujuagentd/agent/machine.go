@@ -660,13 +660,20 @@ func (a *MachineAgent) Run(ctx *cmd.Context) (err error) {
 }
 
 // errRecoveryImportPending is returned by validateRecoveryEngineStart
-// while the allocation is waiting for its state import.
+// while the allocation is waiting for its external state import.
 var errRecoveryImportPending = internalerrors.New("recovery import has not completed")
 
+// errRecoveryFinalisationPending is returned by validateRecoveryEngineStart
+// once the recovery import is verified complete, because this build does not
+// yet implement recovery finalisation.
 var errRecoveryFinalisationPending = internalerrors.New("recovery finalisation is not available in this build")
 
-// validateRecoveryEngineStart holds the dependency engine until recovery
-// finalisation is available.
+// validateRecoveryEngineStart gates creation of the dependency engine on a
+// recovery allocation. Blocking before the engine starts keeps the normal
+// database accessor and controller workers out of Dqlite during early agent
+// starts while the external recovery import owns the state. Once the import
+// completion marker is verified, this build still lacks recovery finalisation,
+// so the engine remains stopped rather than starting normal controller workers.
 func validateRecoveryEngineStart(dataDir string) error {
 	isRecovery, err := agent.IsRecovery(dataDir)
 	if err != nil {
