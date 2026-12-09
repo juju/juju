@@ -369,7 +369,7 @@ func (s *deployerIAASSuite) expectCreateControllerApplication(referenceName stri
 				Status: status.Unset,
 				Since:  new(since),
 			},
-			IsController: true,
+			CharmKind: applicationservice.CharmKindController,
 		},
 		applicationservice.AddIAASUnitArg{
 			Nonce: new(agent.BootstrapNonce),

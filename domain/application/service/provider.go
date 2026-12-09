@@ -974,7 +974,7 @@ func makeCreateApplicationArgs(
 	// When encoding the charm, this will also validate the charm metadata,
 	// when parsing it. The controller application is exempt from the
 	// reserved relation name checks; see verifyNoReservedNameMisuses.
-	ch, _, err := encodeCharm(charm, args.IsController)
+	ch, _, err := encodeCharm(charm, args.CharmKind)
 	if err != nil {
 		return application.BaseAddApplicationArg{}, errors.Errorf("encoding charm: %w", err)
 	}
@@ -1031,7 +1031,7 @@ func makeCreateApplicationArgs(
 		Settings:          args.ApplicationSettings,
 		Status:            applicationStatus,
 		Devices:           args.Devices,
-		IsController:      args.IsController,
+		IsController:      args.CharmKind == CharmKindController,
 	}, nil
 }
 

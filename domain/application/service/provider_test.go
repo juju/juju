@@ -297,8 +297,8 @@ func (s *providerServiceSuite) TestCreateIAASApplicationWithApplicationStatus(c 
 }
 
 // TestCreateIAASApplicationWithControllerCharm asserts that the controller
-// charm, deployed at bootstrap with IsController set, may provide reserved
-// relation interface names. The controller charm's dashboard relation
+// charm, deployed at bootstrap with CharmKindController set, may provide
+// reserved relation interface names. The controller charm's dashboard relation
 // provides the reserved "juju-dashboard" interface and, since the charm was
 // split into the juju-controller and juju-controller-k8s Charmhub packages,
 // its metadata name is "controller", so the "juju-" prefix exemption for
@@ -350,17 +350,17 @@ func (s *providerServiceSuite) TestCreateIAASApplicationWithControllerCharm(c *t
 		ReferenceName:        "controller",
 		CharmObjectStoreUUID: objectStoreUUID,
 		Constraints:          coreconstraints.MustParse("arch=arm64"),
-		IsController:         true,
+		CharmKind:            CharmKindController,
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(receivedArgs.IsController, tc.IsTrue)
 }
 
-// TestCreateIAASApplicationWithReservedInterfaceForNonController asserts
-// that a charm which is not the controller charm is rejected when it
-// provides a reserved relation interface name, even if it carries the
+// TestCreateIAASApplicationWithReservedInterfaceForWorkloadCharm asserts
+// that a workload charm is rejected when it provides a reserved relation
+// interface name, even if it carries the
 // controller charm's metadata name.
-func (s *providerServiceSuite) TestCreateIAASApplicationWithReservedInterfaceForNonController(c *tc.C) {
+func (s *providerServiceSuite) TestCreateIAASApplicationWithReservedInterfaceForWorkloadCharm(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
 
@@ -451,7 +451,7 @@ func (s *providerServiceSuite) TestCreateCAASApplicationWithControllerCharm(c *t
 	}, AddApplicationArgs{
 		ReferenceName:        "controller",
 		CharmObjectStoreUUID: objectStoreUUID,
-		IsController:         true,
+		CharmKind:            CharmKindController,
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(receivedArgs.IsController, tc.IsTrue)
@@ -3610,6 +3610,7 @@ func (s *providerServiceSuite) TestAddStorageForCAASUnit(c *tc.C) {
 	})
 	c.Assert(err, tc.ErrorIs, nil)
 }
+
 func (s *providerServiceSuite) TestPrepareUnitAddStorage(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()

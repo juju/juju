@@ -162,8 +162,8 @@ func (d *K8sDeployer) EnsureControllerApplication(ctx context.Context, info Depl
 				Status: status.Unset,
 				Since:  new(d.clock.Now()),
 			},
-			Constraints:  controllerConstraints,
-			IsController: true,
+			Constraints: controllerConstraints,
+			CharmKind:   applicationservice.CharmKindController,
 		},
 		unitArg,
 	); err != nil && !errors.Is(err, applicationerrors.ApplicationAlreadyExists) {

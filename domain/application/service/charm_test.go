@@ -1856,7 +1856,7 @@ func (s *charmServiceSuite) TestReserveCharmRevision(c *tc.C) {
 	}
 
 	charmBase := internalcharm.NewCharmBase(metadata, manifest, config, actions)
-	ch, _, err := encodeCharm(charmBase, false)
+	ch, _, err := encodeCharm(charmBase, CharmKindWorkload)
 	c.Assert(err, tc.ErrorIsNil)
 
 	ch.Source = charm.CharmHubSource

@@ -388,7 +388,7 @@ func (s *metadataSuite) TestConvertMetadata(c *tc.C) {
 		c.Check(result, tc.DeepEquals, testCase.output)
 
 		// Ensure that the conversion is idempotent.
-		converted, err := encodeMetadata(&result, false)
+		converted, err := encodeMetadata(&result, CharmKindWorkload)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(converted, tc.DeepEquals, testCase.input)
 	}

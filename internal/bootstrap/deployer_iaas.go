@@ -146,8 +146,8 @@ func (d *IAASDeployer) EnsureControllerApplication(ctx context.Context, info Dep
 				Status: status.Unset,
 				Since:  new(d.clock.Now()),
 			},
-			Constraints:  d.constraints,
-			IsController: true,
+			Constraints: d.constraints,
+			CharmKind:   applicationservice.CharmKindController,
 		},
 		applicationservice.AddIAASUnitArg{
 			Nonce: new(agent.BootstrapNonce),

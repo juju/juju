@@ -387,7 +387,7 @@ func makeInsertApplicationArg(
 	// When encoding the charm, this will also validate the charm metadata,
 	// when parsing it. Only user models are imported, never the controller
 	// model, so the reserved relation name checks apply in full here.
-	ch, _, err := encodeCharm(args.Charm, false)
+	ch, _, err := encodeCharm(args.Charm, CharmKindWorkload)
 	if err != nil {
 		return application.InsertApplicationArgs{}, errors.Errorf("encoding charm: %w", err)
 	}

@@ -849,7 +849,7 @@ func (s *Service) addCharm(ctx context.Context, args charm.AddCharmArgs) (addCha
 
 	// A charm added without an application is never the controller
 	// application, so the reserved relation name checks apply in full.
-	ch, warnings, err := encodeCharm(args.Charm, false)
+	ch, warnings, err := encodeCharm(args.Charm, CharmKindWorkload)
 	if err != nil {
 		return addCharmResult{}, warnings, errors.Errorf("encoding charm: %w", err)
 	}
@@ -1047,15 +1047,15 @@ type addCharmResult struct {
 // encodeCharm encodes a charm to the service representation.
 // Returns an error if the charm metadata cannot be encoded.
 //
-// isController indicates that the charm belongs to the controller
+// charmKind identifies whether the charm belongs to the controller
 // application, which is exempt from the reserved relation name checks
 // performed while encoding the metadata; see verifyNoReservedNameMisuses.
-func encodeCharm(ch internalcharm.Charm, isController bool) (charm.Charm, []string, error) {
+func encodeCharm(ch internalcharm.Charm, charmKind CharmKind) (charm.Charm, []string, error) {
 	if ch == nil {
 		return charm.Charm{}, nil, applicationerrors.CharmNotValid
 	}
 
-	metadata, err := encodeMetadata(ch.Meta(), isController)
+	metadata, err := encodeMetadata(ch.Meta(), charmKind)
 	if err != nil {
 		return charm.Charm{}, nil, errors.Errorf("encoding metadata: %w", err)
 	}

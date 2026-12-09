@@ -325,8 +325,8 @@ func (s *deployerK8sSuite) expectCreateControllerApplication(referenceName strin
 				Status: status.Unset,
 				Since:  new(since),
 			},
-			Constraints:  constraints.Value{Arch: new("arm64"), Mem: new(uint64(4096))},
-			IsController: true,
+			Constraints: constraints.Value{Arch: new("arm64"), Mem: new(uint64(4096))},
+			CharmKind:   applicationservice.CharmKindController,
 		},
 		applicationservice.AddUnitArg{},
 	)

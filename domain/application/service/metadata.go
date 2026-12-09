@@ -18,6 +18,20 @@ import (
 	"github.com/juju/juju/internal/errors"
 )
 
+// CharmKind identifies whether a charm belongs to the controller application
+// or to a workload application.
+type CharmKind int
+
+const (
+	// CharmKindWorkload identifies a charm that does not belong to the
+	// controller application.
+	CharmKindWorkload CharmKind = iota
+
+	// CharmKindController identifies a charm that belongs to the controller
+	// application.
+	CharmKindController
+)
+
 // Conversion code is used to decode charm.Metadata code to non-domain
 // charm.Metadata code. The domain charm.Metadata code is used as the
 // normalisation layer for charm metadata. The persistence layer will ensure
@@ -322,7 +336,7 @@ func decodeMetadataAssumes(bytes []byte) (*assumes.ExpressionTree, error) {
 	return dst.Assumes, nil
 }
 
-func encodeMetadata(metadata *internalcharm.Meta, isController bool) (charm.Metadata, error) {
+func encodeMetadata(metadata *internalcharm.Meta, charmKind CharmKind) (charm.Metadata, error) {
 	if metadata == nil {
 		return charm.Metadata{}, applicationerrors.CharmMetadataNotValid
 	}
@@ -342,7 +356,7 @@ func encodeMetadata(metadata *internalcharm.Meta, isController bool) (charm.Meta
 		return charm.Metadata{}, errors.Errorf("encode peers relation: %w", err)
 	}
 
-	err = verifyRelations(metadata, provides, requires, peers, isController)
+	err = verifyRelations(metadata, provides, requires, peers, charmKind)
 	if err != nil {
 		return charm.Metadata{}, errors.Errorf("verifying charm relations: %w", err)
 	}
@@ -457,14 +471,14 @@ func encodeMetadataScope(scope internalcharm.RelationScope) (charm.RelationScope
 	}
 }
 
-func verifyRelations(metadata *internalcharm.Meta, provides, requires, peers map[string]charm.Relation, isController bool) error {
+func verifyRelations(metadata *internalcharm.Meta, provides, requires, peers map[string]charm.Relation, charmKind CharmKind) error {
 	if err := verifyRelationRoles(provides, requires, peers); err != nil {
 		return err
 	}
 	if err := verifyRelationNamesAreUnique(provides, requires, peers); err != nil {
 		return err
 	}
-	if err := verifyNoReservedNameMisuses(metadata, provides, requires, peers, isController); err != nil {
+	if err := verifyNoReservedNameMisuses(metadata, provides, requires, peers, charmKind); err != nil {
 		return err
 	}
 
@@ -517,14 +531,16 @@ func verifyRelationRoles(provides, requires, peers map[string]charm.Relation) er
 	return nil
 }
 
-func verifyNoReservedNameMisuses(metadata *internalcharm.Meta, provides, requires, peers map[string]charm.Relation, isController bool) error {
+func verifyNoReservedNameMisuses(
+	metadata *internalcharm.Meta, provides, requires, peers map[string]charm.Relation, charmKind CharmKind,
+) error {
 	// The controller application is allowed to provide the reserved
 	// interfaces; the controller charm's dashboard relation provides the
 	// "juju-dashboard" interface. Since the controller charm was split into
 	// the juju-controller and juju-controller-k8s Charmhub packages, its
 	// metadata name is "controller", so the "juju-" prefix exemption below
 	// no longer matches it.
-	if isController {
+	if charmKind == CharmKindController {
 		return nil
 	}
 
