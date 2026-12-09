@@ -71,25 +71,23 @@ To add a model, you must specify a model name. Model names may only contain
 lowercase ASCII letters, digits and hyphens, and may not start with a hyphen.
 
 Select a cloud by name, or use ` + "`cloud/region`" + ` to specify a region on
-that cloud. Without a selector, Juju needs to list exactly one cloud
-available to you. If it lists more than one, the command reports the choices
-in an error; run it again with a cloud or ` + "`cloud/region`" + `.
+that cloud. A region name by itself can be treated as a cloud name.
+Without a selector, Juju needs to list exactly one cloud available to you.
+If it lists more than one, the command reports the choices in an error;
+run it again with a cloud or ` + "`cloud/region`" + `.
 
 ` + "`--owner`" + ` selects the model-name qualifier; it does not grant model
 access to that user. Only a controller superuser can select another user.
 
-With ` + "`--credential NAME`" + `, the CLI first looks for that name on this
-client. It uploads a matching local copy under the selected user's name,
-even if that replaces a controller copy. If there is no local match, it
-looks for the named credential on the controller.
+With ` + "`--credential NAME`" + `, the CLI uploads a matching local credential
+under the selected user's name. This can replace the controller's copy.
+If there is no local match, the CLI uses the named credential on the controller.
 
-If you omit ` + "`--credential`" + ` on a cloud that supports empty
-authentication, the CLI leaves credential selection to the controller.
-
-On a cloud that requires authentication, the CLI tries to select a
-credential on the controller, then locally. If it selects a local credential,
-the credential must already exist on the controller unless you name it with
-` + "`--credential`" + ` to upload it.
+Without ` + "`--credential`" + `, the CLI does not upload a credential. If the cloud
+supports empty authentication, the CLI leaves credential selection to the
+controller. Otherwise, the CLI uses the selected user's credential for that
+cloud if the controller has exactly one. If it instead selects a credential
+by name locally, that name must already exist on the controller.
 
 Use ` + "`--config`" + ` for initial model settings. Add SSH keys after model
 creation with ` + "`juju add-ssh-key`" + `.

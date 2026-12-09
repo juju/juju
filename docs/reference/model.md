@@ -25,7 +25,7 @@ A {ref}`controller <controller>` runs in its controller model, using resources f
 (model-names)=
 ## Model names
 
-A qualified model name pairs a user qualifier with a short name. For example, `alice/my-model` and `bob/my-model` can coexist on the same controller. A model that has finished setup reserves its qualified name.
+A qualified model name pairs a user qualifier with a short name. For example, `alice/my-model` and `bob/my-model` can coexist on the same controller. A fully created model reserves its qualified name.
 
 The controller identifies the model itself by its UUID. The qualifier is part of the name; {ref}`model access <model-access-levels>` comes from grants.
 
@@ -82,9 +82,9 @@ A model that authenticates to its cloud uses a stored {ref}`controller credentia
 See also: {ref}`Juju CLI | List models on a controller <list-models-on-a-controller>`
 ```
 
-A user-scoped list returns the models on which that user has a direct grant, with the user's access and last recorded connection for each model. A model accessible only through a {ref}`shared grant <shared-access-for-external-users>` need not appear.
+A list for a specific user shows only models on which that user has a direct grant. For each model it shows the user's access level and last recorded connection. A {ref}`shared grant <shared-access-for-external-users>` alone does not put a model in that user's list.
 
-A controller-wide list includes the controller model and the workload models. The access level and last connection are fields of the user-scoped list.
+A controller-wide list shows both the controller model and the workload models. It does not show access levels or last connections for individual users.
 
 **Who can do this:** Users can request their own list. A {ref}`controller superuser <controller-superuser-access>` can request any user's list or the controller-wide list.
 
@@ -130,7 +130,7 @@ A model administrator can also {ref}`change other users' model access <changing-
 See also: {ref}`Juju CLI | List users of a model <list-users-of-a-model>`
 ```
 
-The model user list reports enabled users with direct grants and their last recorded connections to that model. After meeting the model read requirement, a model admin or controller superuser sees the full roster. Other callers can retrieve only their own direct entry. If a caller can request the list through {ref}`shared access <shared-access-for-external-users>` but has no direct entry and cannot see the full roster, the lookup reports that the user was not found on the model.
+The model user list reports enabled users with direct grants and their last recorded connections to that model. After meeting the model read requirement, a model admin or controller superuser sees all those entries. Other callers can retrieve only their own direct entry. If a caller can request the list through {ref}`shared access <shared-access-for-external-users>` but can see only their own entry and has no direct grant, the lookup reports that the user was not found on the model.
 
 **Who can do this:** A signed-in user with at least {ref}`model read access <model-read-access>` on that model. {ref}`Controller superuser access <controller-superuser-access>` alone does not meet this requirement.
 
