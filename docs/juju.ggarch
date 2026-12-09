@@ -224,6 +224,10 @@ model "Juju" {
     charm_archive_pending   [type: entity, label: "Archive pending"]
     charm_archive_available [type: entity, label: "Archive available"]
 
+    e24_charm_resource [type: entity, label: "Charm resource\nrules"]
+    e24_application [type: entity, label: "Application"]
+    e24_hook [type: charm, label: "Charm hook"]
+
     storage_attachment [type: entity, label: "Attachment"]
     storage_instance   [type: entity, label: "Storage instance"]
     storage_filesystem [type: entity, label: "Filesystem"]
@@ -331,6 +335,10 @@ model "Juju" {
     e18_reported_new -> e18_new_subnet [type: control, label: "is added as"]
     e18_ec2_subnet -> e18_ec2_zone [type: control, label: "requires"]
     e18_ec2_volume -> e18_ec2_zone [type: control, label: "requires"]
+
+    charm -> e24_charm_resource [type: control, label: "declares"]
+    e24_charm_resource -> e24_application [type: control, label: "is selected for"]
+    e24_hook -> unit_agent [type: control, label: "requests a resource from"]
 
     relation_frontend.db -> endpoint_relation [type: control, label: "is one end of"]
     endpoint_relation -> relation_database.server [type: control, label: "has its other end at"]
@@ -575,6 +583,15 @@ model "Juju" {
       controller -> controller: self "persist it in the database"
       controller -> client:     return "model ready"
     }
+
+    behaviour "e24-resource-read" {
+      e24_hook   -> unit_agent: call "request rules"
+      unit_agent -> controller: call "fetch selected resource"
+      controller -> unit_agent: return "file content"
+      unit_agent -> unit_agent: self "store the file on the unit"
+      unit_agent -> e24_hook:   return "local pathname"
+    }
+
     behaviour "deploy" {
       user       -> client:     call "juju deploy foo"
       client     -> controller: call "declare the application"
@@ -1181,6 +1198,25 @@ diagram "Application in a workload model" from "Juju" {
 
 sequence "Recording an application deployment" from "Juju" {
   select { behaviour: "record application deployment" }
+}
+
+diagram "e24-resource-selection" from "Juju" {
+  select {
+    nodes: charm e24_charm_resource e24_application
+    edges: type control
+    sizing: natural
+  }
+  positions {
+    e24_charm_resource right-of charm gap: 65
+    e24_charm_resource align-middle charm
+    e24_application right-of e24_charm_resource gap: 100
+    e24_application align-middle e24_charm_resource
+  }
+  emphasize { focus [e24_charm_resource] }
+}
+
+sequence "e24-resource-read" from "Juju" {
+  select { behaviour: "e24-resource-read" }
 }
 
 diagram "A provisioned machine" from "Juju" {

@@ -60,7 +60,7 @@ To list resources for a unit:
 
 	juju resources mysql/0
 
-To show detailed information about resources used by a unit:
+To compare the recorded resource versions for mysql/0 with the application's selections:
 
 	juju resources mysql/0 --details
 `
@@ -77,9 +77,12 @@ func (c *ListCommand) Info() *cmd.Info {
 			"charm-resources",
 		},
 		Doc: `
-This command shows the resources required by and those in use by an existing
-application or unit in your model.  When run for an application, it will also show any
-updates available for resources from a store.
+Pass an application name to list its resource selections and any different
+Charmhub revisions Juju has recorded for its Charmhub-sourced resources.
+Use ` + "`--details`" + ` to compare the selections with recorded unit versions.
+Pass a unit name to filter the application's resource list to that unit.
+
+Further reading: https://canonical.com/juju/docs/juju-cli/latest/reference/resource-charm/
 `,
 		Examples: listResourcesExamples,
 	})
@@ -95,7 +98,7 @@ func (c *ListCommand) SetFlags(f *gnuflag.FlagSet) {
 		"json":        cmd.FormatJson,
 	})
 
-	f.BoolVar(&c.details, "details", false, "Show detailed information about the resources used by each unit.")
+	f.BoolVar(&c.details, "details", false, "Compare selected resources with recorded unit versions.")
 }
 
 // Init implements cmd.Command.Init. It will return an error satisfying

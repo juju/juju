@@ -476,38 +476,18 @@ declares the name option and wiki-name.txt contains a valid value for it:
 
     juju deploy mediawiki --config name=@wiki-name.txt
 
-Use the ` + "`--resource`" + ` option to specify the resources you want to use for your charm.
-The format is
+Use ` + "`--resource <name>=<value>`" + ` to supply a resource declared by the charm.
+Repeat the option to supply more than one resource.
 
-    --resource <resource name>=<resource>
-
-where the resource name is the name from the ` + "`metadata.yaml`" + ` file of the charm
-and where, depending on the type of the resource, the resource can be specified
-as follows:
-
-- If the resource is type ` + "`file`" + `, you can specify it by providing one of the following:
-
-    a. the resource revision number.
-
-    b. a path to a local file. Caveat: If you choose this, you will not be able
-	 to go back to using a resource from Charmhub.
-
-- If the resource is type ` + "`oci-image`" + `, you can specify it by providing one of the following:
-
-    a. the resource revision number.
-
-	b. a path to the local file for your private OCI image as well as the
-	username and password required to access the private OCI image.
-	Caveat: If you choose this, you will not be able to go back to using a
-	resource from Charmhub.
-
-    c. a link to a public OCI image. Caveat: If you choose this, you will not be
-	 able to go back to using a resource from Charmhub.
-
-Note: If multiple resources are needed, repeat the option.
+For a Charmhub charm, a published resource revision number selects that
+revision. To supply your own content, use a local path for a file resource.
+For an OCI image resource, use a registry image reference or the path to a
+JSON or YAML file containing the reference and any pull credentials.
 
 If a local charm on Kubernetes declares OCI image resources, supply them
 explicitly, even when reusing an already-uploaded charm.
+
+Resource types and selection: https://canonical.com/juju/docs/juju-cli/latest/reference/resource-charm/
 
 On a machine model use ` + "`--to`" + ` to supply an ordered list of targets for the
 initial units of a single charm. Use ` + "`juju status`" + ` to find existing machine
@@ -635,12 +615,12 @@ func (c *DeployCommand) SetFlags(f *gnuflag.FlagSet) {
 	f.Var(cmd.NewAppendStringsValue(&c.BundleOverlayFile), "overlay", "Bundles to overlay on the primary bundle, applied in order")
 	f.Var(&c.ConstraintsStr, "constraints", "Set application constraints")
 	f.StringVar(&c.Base, "base", "", "The base on which to deploy")
-	f.IntVar(&c.Revision, "revision", -1, "The charm revision to deploy. This will implicitly change the resource revision to the one released with the specified charm revision. To override that use --resource")
+	f.IntVar(&c.Revision, "revision", -1, "The charm revision to deploy")
 	f.BoolVar(&c.DryRun, "dry-run", false, "Preview a Charmhub charm or bundle; ignored on local charms")
 	f.BoolVar(&c.Force, "force", false, "Allow a charm/bundle to be deployed by bypassing checks such as supported base requirements")
 	f.Var(storageFlag{&c.Storage, &c.BundleStorage}, "storage", "Charm storage directives")
 	f.Var(devicesFlag{&c.Devices, &c.BundleDevices}, "device", "Charm device constraints")
-	f.Var(stringMap{&c.Resources}, "resource", "Resource to be uploaded to the controller")
+	f.Var(stringMap{&c.Resources}, "resource", "Resource override in name=value form; repeat for multiple resources")
 	f.StringVar(&c.BindToSpaces, "bind", "", "Configure application endpoint bindings to spaces")
 	f.StringVar(&c.machineMap, "map-machines", "", "Specify the existing machines to use for bundle deployments")
 
