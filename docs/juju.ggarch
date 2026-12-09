@@ -146,6 +146,32 @@ model "Juju" {
       }
     }
 
+    e18_cloud_subnet [type: external, label: "Cloud subnet\n10.0.1.0/24"]
+    e18_subnet_model [type: entity, label: "Model", abstracts: "model"] {
+      e18_subnet_record [type: entity, label: "Subnet\n10.0.1.0/24"]
+    }
+
+    e18_subnet_discovery [type: external, label: "Cloud subnet inventory"] {
+      e18_reported_existing [type: external, label: "10.0.1.0/24"]
+      e18_reported_new [type: external, label: "10.0.2.0/24"]
+    }
+    e18_subnet_result [type: entity, label: "Model", abstracts: "model"] {
+      e18_matched_subnet [type: entity, label: "Existing subnet\n10.0.1.0/24"]
+      e18_new_subnet [type: entity, label: "New subnet\n10.0.2.0/24"]
+    }
+
+    e18_cloud_region [type: external, label: "Cloud region"] {
+      e18_zone_a [type: external, label: "Availability zone A"] {
+        e18_zone_machine_a [type: node, label: "Machine 1", deployed: true]
+      }
+      e18_zone_b [type: external, label: "Availability zone B"] {
+        e18_zone_machine_b [type: node, label: "Machine 2", deployed: true]
+      }
+    }
+    e18_ec2_subnet [type: external, label: "Requested EC2 subnet"]
+    e18_ec2_volume [type: external, label: "Existing EBS volume"]
+    e18_ec2_zone [type: external, label: "Availability zone\nus-east-1a"]
+
     space_model [type: entity, label: "Model", abstracts: "model"] {
       space_binding    [type: entity, label: "Application\nendpoint binding"]
       space_constraint [type: entity, label: "Machine\nspace constraint"]
@@ -248,6 +274,12 @@ model "Juju" {
   edges {
     space_binding    -> network_space [type: control, label: "names"]
     space_constraint -> network_space [type: control, label: "names"]
+
+    e18_cloud_subnet -> e18_subnet_record [type: control, label: "is recorded as"]
+    e18_reported_existing -> e18_matched_subnet [type: control, label: "matches"]
+    e18_reported_new -> e18_new_subnet [type: control, label: "is added as"]
+    e18_ec2_subnet -> e18_ec2_zone [type: control, label: "requires"]
+    e18_ec2_volume -> e18_ec2_zone [type: control, label: "requires"]
 
     relation_frontend.db -> endpoint_relation [type: control, label: "is one end of"]
     endpoint_relation -> relation_database.server [type: control, label: "has its other end at"]
@@ -883,6 +915,69 @@ diagram "Secret backend selection" from "Juju" {
 
 sequence "Moving a secret revision" from "Juju" {
   select { behaviour: "move revision" }
+}
+
+diagram "Subnet in a model" from "Juju" {
+  select {
+    nodes: e18_cloud_subnet e18_subnet_model
+    edges: type control
+    sizing: natural
+  }
+  positions {
+    e18_cloud_subnet left-of e18_subnet_model gap: 120
+    e18_cloud_subnet align-middle e18_subnet_record
+  }
+  emphasize { focus [e18_subnet_record] }
+}
+
+diagram "Subnet rediscovery" from "Juju" {
+  select {
+    nodes: e18_subnet_discovery e18_subnet_result
+    edges: type control
+    routing: orthogonal
+    sizing: natural
+  }
+  positions {
+    e18_subnet_discovery direction: down
+    e18_subnet_result direction: down
+    e18_reported_existing align-centre e18_subnet_discovery
+    e18_reported_new align-centre e18_subnet_discovery
+    e18_matched_subnet align-centre e18_subnet_result
+    e18_new_subnet align-centre e18_subnet_result
+    e18_subnet_discovery left-of e18_subnet_result gap: 115
+    e18_reported_existing align-middle e18_matched_subnet
+    e18_reported_new align-middle e18_new_subnet
+  }
+}
+
+diagram "Availability zones in a cloud region" from "Juju" {
+  select { nodes: e18_cloud_region }
+  positions {
+    e18_cloud_region direction: right
+    // Keep the headers clear at both levels of nesting.
+    e18_cloud_region min-height: 194
+    e18_zone_a min-height: 118
+    e18_zone_a same-size e18_zone_b
+    e18_zone_machine_a align-centre e18_zone_a
+    e18_zone_machine_b align-centre e18_zone_b
+    // Leave room between the machine name and its cloud badge.
+    e18_zone_machine_a min-width: 128
+    e18_zone_machine_a same-width e18_zone_machine_b
+  }
+  emphasize { focus [e18_zone_a e18_zone_b] }
+}
+
+diagram "Availability zone required by subnet and volume" from "Juju" {
+  select {
+    nodes: e18_ec2_subnet e18_ec2_volume e18_ec2_zone
+    edges: type control
+    routing: orthogonal
+    sizing: natural
+  }
+  positions {
+    fan [e18_ec2_subnet e18_ec2_volume] left-of e18_ec2_zone gap: 105 spacing: 20
+    e18_ec2_subnet same-width e18_ec2_volume
+  }
 }
 
 diagram "Space references and membership" from "Juju" {

@@ -59,10 +59,6 @@ Available for MAAS.
 
 **Purpose:** To specify an availability zone.
 
-```{important}
-
-The `zone` placement directive may be used to override a `zones` {ref}`constraint <constraint>`.
-
-```
+See {ref}`Selecting an availability zone <selecting-an-availability-zone>` for how placement interacts with the `zones` constraint.
 
 **Example:** `zone=us-east-1a`
