@@ -20,6 +20,7 @@ import (
 	"github.com/juju/juju/core/trace"
 	"github.com/juju/juju/internal/database/drivererrors"
 	"github.com/juju/juju/internal/database/tracing"
+	internalerrors "github.com/juju/juju/internal/errors"
 	internallogger "github.com/juju/juju/internal/logger"
 )
 
@@ -30,6 +31,10 @@ const (
 	// ErrTxnInTxn is an error indicating that an attempt was made
 	// to start a transaction when we already had one in flight.
 	ErrTxnInTxn = errors.ConstError(txnInTxn)
+
+	// ErrTxnCancelled indicates that a transaction was rolled back due to
+	// context cancellation or timeout before Commit could run.
+	ErrTxnCancelled = internalerrors.ConstError("transaction cancelled before commit")
 )
 
 // committable describes the ability to commit a transaction.
@@ -218,11 +223,11 @@ func (t *RetryingTxnRunner) commit(ctx context.Context, tx committable) (err err
 
 	if err = tx.Commit(); err != nil {
 		if errors.Is(err, sql.ErrTxDone) && ctx.Err() != nil {
-			// If the transaction is already marked done due to context
-			// cancellation, we indicate success so that no subsequent retries
-			// occur. This relies on upstream callers appropriately handling
-			// said context.
-			err = nil
+			// database/sql's awaitDone goroutine rolled the transaction back
+			// before Commit ran. Annotate ctx.Err() with ErrTxnCancelled so
+			// callers can inspect the context error and DefaultRetryStrategy
+			// explicitly treats it as fatal without retrying.
+			err = internalerrors.Errorf("%w", ctx.Err()).Add(ErrTxnCancelled)
 		}
 	}
 	return errors.Trace(err)
@@ -345,6 +350,13 @@ func DefaultRetryStrategy(clock clock.Clock, log logger.Logger) func(context.Con
 				// No point in re-trying or logging a no-row error.
 				if errors.Is(err, sql.ErrNoRows) {
 					metrics.RecordError(noRowsError)
+					return true
+				}
+
+				// Transaction was rolled back due to context cancellation or
+				// timeout before commit; never retry.
+				if errors.Is(err, ErrTxnCancelled) {
+					metrics.RecordError(cancelledError)
 					return true
 				}
 
