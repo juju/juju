@@ -79,4 +79,8 @@ const (
 	// LastModelAdmin describes an error that occurs if an attempt is made to remove a
 	// user and models would be left without an admin user.
 	LastModelAdmin = errors.ConstError("user is the last model admin for 1 or more models")
+
+	// TupleNotFound describes an error that occurs when an authorization tuple
+	// does not exist.
+	TupleNotFound = errors.ConstError("tuple not found")
 )
