@@ -37,9 +37,10 @@ type showOperationCommand struct {
 }
 
 const showOperationDoc = `
-Show the results returned by an operation with the given ID.
-To block until the result is known completed or failed, use
-the ` + "`--wait`" + ` option with a duration, as in ` + "`--wait 5s`" + ` or ` + "`--wait 1h`" + `.
+Show the status and tasks of the operation with the given ID.
+To read stored task output, use ` + "`juju show-task`" + ` with the task ID.
+To poll while the operation is pending or running, use
+the ` + "`--wait`" + ` option with a positive duration, as in ` + "`--wait 5s`" + ` or ` + "`--wait 1h`" + `.
 Use ` + "`--watch`" + ` to wait indefinitely.
 
 The default behavior without ` + "`--wait`" + ` or ` + "`--watch`" + ` is to immediately check and return;
@@ -74,7 +75,7 @@ func (c *showOperationCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "show-operation",
 		Args:     "<operation-id>",
-		Purpose:  "Show results of an operation.",
+		Purpose:  "Show an operation's state and tasks by ID.",
 		Doc:      showOperationDoc,
 		Examples: showOperationExamples,
 		SeeAlso: []string{

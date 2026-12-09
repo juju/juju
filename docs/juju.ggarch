@@ -302,6 +302,18 @@ model "Juju" {
     grant_admin_model [type: entity, label: "Staging model"]
     grant_read_model [type: entity, label: "Production model"]
 
+    // Action definitions, script requests and their recorded executions.
+    e25_deployed_charm [type: charm, label: "Deployed charm", abstracts: "charm"]
+    e25_action [type: entity, label: "Action: backup"]
+    e25_script [type: entity, label: "Script"]
+    e25_operation [type: entity, label: "Operation 21"]
+    e25_first_task [type: entity, label: "Task 22"]
+    e25_second_task [type: entity, label: "Task 23"]
+    e25_filter [type: entity, label: "Task status filter\ncompleted"]
+    e25_filtered_operation [type: entity, label: "Operation\nrunning"]
+    e25_matching_task [type: entity, label: "Task\ncompleted"]
+    e25_other_task [type: entity, label: "Task\nrunning"]
+
     // Machine reference: a running machine and two snapshots of a replacement.
     machine_ref_record [type: entity, label: "Machine 3"]
     machine_ref_instance [type: external, label: "Machine 3", padding: compact] {
@@ -445,6 +457,16 @@ model "Juju" {
     pool_app       -> pool_unit      [type: control, label: "runs as"]
     pool           -> pool_instance  [type: control, label: "supplies"]
     pool_unit      -> pool_instance  [type: control, label: "has attached"]
+
+    application -> e25_deployed_charm [type: control, label: "uses"]
+    e25_deployed_charm -> e25_action [type: control, label: "defines"]
+    e25_script -> e25_operation [type: control, label: "is queued as"]
+    e25_operation -> e25_first_task [type: control, label: "includes"]
+    e25_operation -> e25_second_task [type: control, label: "includes"]
+    e25_filter -> e25_matching_task [type: control, label: "matches"]
+    e25_filtered_operation -> e25_matching_task [type: control, label: "includes"]
+    e25_filtered_operation -> e25_other_task [type: control, label: "includes"]
+
     local_credential -> shared_credential [type: control, label: "can supply"]
     shared_credential -> payments_model [type: control, label: "is used by"]
     shared_credential -> billing_model [type: control, label: "is used by"]
@@ -615,6 +637,15 @@ model "Juju" {
       client     -> controller: call "read status separately"
       controller -> client:     return "application and unit status"
     }
+
+    behaviour "e25 queue an action" {
+      client -> controller: call "queue backup for a unit"
+      controller -> controller: self "check action name and queue task"
+      unit_agent -> controller: call "fetch pending task"
+      controller -> unit_agent: return "action name and parameters"
+      unit_agent -> unit_agent: self "validate task parameters"
+    }
+
     behaviour "integrate" {
       user       -> client:     call "juju integrate foo bar"
       client     -> controller: call "request a relation"
@@ -1236,6 +1267,57 @@ diagram "Charm on a unit" from "Juju" {
 
 state "Charmhub archive availability" from "Juju" {
   select { behaviour: "make a Charmhub archive available" }
+}
+
+diagram "e25-action" from "Juju" {
+  select {
+    nodes: application e25_deployed_charm e25_action
+    edges: type control
+    collapse: application
+  }
+  positions {
+    application left-of e25_deployed_charm gap: 86
+    e25_deployed_charm left-of e25_action gap: 86
+    application align-middle e25_deployed_charm
+    e25_deployed_charm align-middle e25_action
+  }
+  emphasize { focus [e25_action] }
+}
+
+sequence "e25-action-enqueue" from "Juju" {
+  select { behaviour: "e25 queue an action" }
+}
+
+diagram "e25-script" from "Juju" {
+  select {
+    nodes: e25_script e25_operation e25_first_task e25_second_task
+    edges: type control
+    routing: orthogonal
+  }
+  positions {
+    e25_script left-of e25_operation gap: 96
+    e25_script align-middle e25_operation
+    fan [e25_first_task e25_second_task] right-of e25_operation gap: 100
+  }
+  emphasize { focus [e25_script] }
+}
+
+diagram "e25-operation-filter" from "Juju" {
+  select {
+    nodes: e25_filter e25_filtered_operation e25_matching_task e25_other_task
+    edges: type control
+    routing: orthogonal
+  }
+  positions {
+    fan [e25_matching_task e25_other_task] right-of e25_filtered_operation gap: 110
+    e25_filter above e25_matching_task gap: 80
+    e25_filter align-centre e25_matching_task
+  }
+  annotations {
+    box [nodes: "e25_filtered_operation e25_matching_task e25_other_task",
+         label: "Returned together", label-position: inside-top, style: "solid",
+         color: "quiet", label-color: "text", label-style: "italic", padding: 18]
+  }
 }
 
 diagram "controller-overview" from "Juju" {
