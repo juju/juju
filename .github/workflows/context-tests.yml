@@ -183,7 +183,7 @@ jobs:
   client:
     needs: [changed-files]
     name: Client Tests
-    if: github.event.pull_request.draft == false && needs.changed-files.outputs.check-client == 'true'
+    if: github.event.pull_request.draft == false && needs.changed-files.outputs.check-client == 'true' && github.event_name != 'merge_group'
     uses: ./.github/workflows/client-tests.yml
 
   terraform:
@@ -220,7 +220,7 @@ jobs:
   smoke:
     needs: [changed-files]
     name: Smoke
-    if: github.event.pull_request.draft == false && needs.changed-files.outputs.check-smoke == 'true'
+    if: github.event.pull_request.draft == false && needs.changed-files.outputs.check-smoke == 'true' && github.event_name != 'merge_group'
     uses: ./.github/workflows/smoke.yml
 
   result-check:
