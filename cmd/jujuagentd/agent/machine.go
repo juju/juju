@@ -706,14 +706,14 @@ func (a *MachineAgent) makeEngineCreator(
 	return func(ctx context.Context) (worker.Worker, error) {
 		agentConfig := a.CurrentConfig()
 		isRecovery, err := validateRecoveryEngineStart(agentConfig.DataDir())
+		if errors.Is(err, errRecoveryImportPending) {
+			logRecoveryWait.Do(func() {
+				logger.Infof(ctx, "recovery import pending; not starting the dependency engine yet")
+			})
+			return nil, internalerrors.Capture(err)
+		}
 		if err != nil {
-			if errors.Is(err, errRecoveryImportPending) {
-				logRecoveryWait.Do(func() {
-					logger.Infof(ctx, "recovery import pending; not starting the dependency engine yet")
-				})
-			} else {
-				logger.Errorf(ctx, "%v", err)
-			}
+			logger.Errorf(ctx, "%v", err)
 			return nil, internalerrors.Capture(err)
 		}
 		engineConfigFunc := agentengine.DependencyEngineConfig

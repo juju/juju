@@ -15,11 +15,13 @@ import (
 	dependencytesting "github.com/juju/worker/v5/dependency/testing"
 
 	coreerrors "github.com/juju/juju/core/errors"
+	"github.com/juju/juju/core/providertracker"
 	jujuversion "github.com/juju/juju/core/version"
 	"github.com/juju/juju/environs/config"
 	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	internalrecovery "github.com/juju/juju/internal/recovery"
+	"github.com/juju/juju/internal/services"
 	"github.com/juju/juju/internal/testhelpers"
 	coretesting "github.com/juju/juju/internal/testing"
 )
@@ -122,8 +124,13 @@ func (s *manifoldSuite) TestStartErrors(c *tc.C) {
 	for _, missing := range []string{"is-bootstrap-gate", "domain-services", "provider-tracker"} {
 		resources := map[string]any{
 			"is-bootstrap-gate": &completion{},
-			"domain-services":   dependency.ErrMissing,
-			"provider-tracker":  dependency.ErrMissing,
+			"domain-services": struct {
+				services.ControllerDomainServices
+				services.DomainServicesGetter
+			}{},
+			"provider-tracker": struct {
+				providertracker.ProviderFactory
+			}{},
 		}
 		resources[missing] = dependency.ErrMissing
 		_, err := MachineManifold(cfg).Start(c.Context(), dependencytesting.StubGetter(resources))

@@ -221,6 +221,7 @@ func (p ControllerRecoveryParams) bootstrapParams(allocation AllocationParams) B
 // reports a successful allocation, even if a later check fails. In that case
 // the error also names the instance for manual cleanup. If the provider itself
 // fails, RecoverMachine returns an empty ID and preserves the provider's error.
+// Errors after possible startup match [environs.ErrRecoveryAgentMayBeRunning].
 func RecoverMachine(
 	ctx environs.BootstrapContext,
 	environ environs.BootstrapEnviron,
@@ -232,7 +233,7 @@ func RecoverMachine(
 
 	allocated, err := recoverMachine(ctx, environ, args)
 	if err == nil && IsContextDone(ctx) {
-		err = Cancelled()
+		err = errors.Errorf("%w", Cancelled()).Add(environs.ErrRecoveryAgentMayBeRunning)
 	}
 	if err != nil {
 		if allocated != "" {
@@ -293,7 +294,12 @@ func recoverMachine(
 	if archivedTools != nil {
 		defer func() {
 			if err := archivedTools.Close(); err != nil {
-				resultErr = stderrors.Join(resultErr, errors.Errorf("cleaning up archived agent: %w", err))
+				cleanupErr := errors.Errorf("cleaning up archived agent: %w", err)
+				if resultErr == nil {
+					// Provisioning succeeded before local cleanup failed.
+					cleanupErr = cleanupErr.Add(environs.ErrRecoveryAgentMayBeRunning)
+				}
+				resultErr = stderrors.Join(resultErr, cleanupErr)
 			}
 		}()
 	}
@@ -407,6 +413,7 @@ type k8sRecoveryEnviron interface {
 // runs and fails or observes cancellation afterwards, so the caller can name
 // it for manual cleanup. If bootstrap fails before finalisation runs,
 // RecoverK8s returns an empty namespace and preserves the provider's error.
+// Errors after possible startup match [environs.ErrRecoveryAgentMayBeRunning].
 func RecoverK8s(
 	ctx environs.BootstrapContext,
 	environ environs.BootstrapEnviron,
@@ -452,7 +459,7 @@ func RecoverK8s(
 	namespace := target.Namespace()
 	if err == nil {
 		if namespace == "" {
-			return "", errors.New("recovery provisioning returned no replacement namespace")
+			return "", errors.New("recovery provisioning returned no replacement namespace").Add(environs.ErrRecoveryAgentMayBeRunning)
 		}
 		if IsContextDone(ctx) {
 			err = Cancelled()
@@ -464,6 +471,10 @@ func RecoverK8s(
 			case err != nil:
 				err = errors.Errorf("waiting for replacement agent: %w", err)
 			}
+		}
+		if err != nil {
+			// The provider deployed the pod before the acknowledgement failed.
+			err = errors.Errorf("%w", err).Add(environs.ErrRecoveryAgentMayBeRunning)
 		}
 	}
 	if err != nil {

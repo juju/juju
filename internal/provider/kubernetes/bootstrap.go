@@ -25,6 +25,7 @@ import (
 	apps "k8s.io/api/apps/v1"
 	core "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -51,6 +52,7 @@ import (
 	"github.com/juju/juju/internal/cloudconfig/podcfg"
 	"github.com/juju/juju/internal/docker"
 	"github.com/juju/juju/internal/docker/registry"
+	internalerrors "github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/featureflag"
 	"github.com/juju/juju/internal/password"
 	"github.com/juju/juju/internal/provider/kubernetes/application"
@@ -463,13 +465,19 @@ func (c *controllerStack) uploadRecoveryArchive(ctx context.Context, podName str
 	}
 	defer archive.Close()
 
-	// Keep each attempt's bytes private until the pod verifies the digest.
-	// The temporary file and destination share a directory for atomic rename.
+	// Only the receiving script can confirm that a failure preceded the rename.
+	const archiveRejectedExitStatus = 42
 	const receiveArchive = `set -eu
 umask 077
-mkdir -p -- "${archive%/*}"
-partial=$(mktemp -- "$archive.partial.XXXXXX")
-trap 'rm -f -- "$partial"' EXIT
+mkdir -p -- "${archive%/*}" || exit "$rejected"
+partial=$(mktemp -- "$archive.partial.XXXXXX") || exit "$rejected"
+failure_status=$rejected
+cleanup() {
+    status=$?
+    rm -f -- "$partial" || status=1
+    if [ "$status" -ne 0 ]; then exit "$failure_status"; fi
+}
+trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 cat > "$partial"
 digest=$(sha256sum < "$partial")
@@ -477,6 +485,8 @@ if [ "${digest%% *}" != "$expected" ]; then
     echo "recovery archive checksum does not match the archive assertion" >&2
     exit 1
 fi
+# Once mv starts, an error can reach the client after the archive is in place.
+failure_status=1
 mv -fT -- "$partial" "$archive"`
 	var stderr bytes.Buffer
 	err = execClient.Exec(ctx, k8sexec.ExecParams{
@@ -484,29 +494,48 @@ mv -fT -- "$partial" "$archive"`
 		ContainerName: apiServerContainerName,
 		Commands:      []string{receiveArchive},
 		Env: []string{
+			"rejected=" + strconv.Itoa(archiveRejectedExitStatus),
 			"archive=" + path.Join(c.pcfg.DataDir, internalrecovery.ArchiveFile),
 			"expected=" + strings.ToLower(strings.TrimPrefix(c.pcfg.Bootstrap.RecoveryArchiveSHA256, "sha256-")),
 		},
 		Stdin:  archive,
 		Stderr: &stderr,
 	}, nil)
-	if err != nil && stderr.Len() > 0 {
-		return errors.Annotate(err, strings.TrimSpace(stderr.String()))
+	if err == nil {
+		return nil
 	}
-	return errors.Trace(err)
+	if stderr.Len() > 0 {
+		err = errors.Annotate(err, strings.TrimSpace(stderr.String()))
+	}
+	if exitErr, ok := errors.AsType[k8sexec.ExitError](err); ok && exitErr.ExitStatus() == archiveRejectedExitStatus {
+		return errors.Trace(err)
+	}
+	// Requests rejected before the container ran the script leave the pod
+	// waiting for the archive. Other failures can hide a successful rename.
+	if errors.HasType[*k8sexec.ContainerNotRunningError](err) ||
+		errors.Is(err, errors.NotFound) || errors.Is(err, errors.NotValid) ||
+		k8serrors.IsForbidden(err) || k8serrors.IsUnauthorized(err) {
+		return errors.Trace(err)
+	}
+	return internalerrors.Errorf("%w", err).Add(environs.ErrRecoveryAgentMayBeRunning)
 }
 
 func (c *controllerStack) uploadRecoveryArchiveWithRetry(ctx context.Context, podName string) error {
 	if c.pcfg.Bootstrap.RecoveryArchivePath == "" {
 		return nil
 	}
-	return retry.Call(retry.CallArgs{
+	var uncertainUpload error
+	err := retry.Call(retry.CallArgs{
 		Attempts: localControllerCharmUploadRetryAttempts,
 		Delay:    localControllerCharmUploadRetryDelay,
 		Stop:     ctx.Done(),
 		Clock:    c.broker.clock,
 		Func: func() error {
-			return c.uploadRecoveryArchive(ctx, podName)
+			err := c.uploadRecoveryArchive(ctx, podName)
+			if errors.Is(err, environs.ErrRecoveryAgentMayBeRunning) {
+				uncertainUpload = err
+			}
+			return err
 		},
 		IsFatalError: func(err error) bool {
 			return errors.Is(err, errors.NotValid)
@@ -515,6 +544,12 @@ func (c *controllerStack) uploadRecoveryArchiveWithRetry(ctx context.Context, po
 			logger.Debugf(ctx, "uploading recovery archive, attempt %d/%d failed: %v", attempt, localControllerCharmUploadRetryAttempts, err)
 		},
 	})
+	// A later failed retry cannot establish whether an earlier attempt
+	// installed the archive. Keep that attempt's error for the caller.
+	if err != nil && uncertainUpload != nil {
+		return internalerrors.Errorf("%w", err).Add(uncertainUpload)
+	}
+	return err
 }
 
 func (k *kubernetesClient) controllerExecClient() (k8sexec.Executor, error) {
@@ -669,6 +704,9 @@ func (c *controllerStack) Deploy(ctx context.Context) (err error) {
 		return errors.Annotate(err, "creating statefulset for controller")
 	}
 	if environsbootstrap.IsContextDone(ctx) {
+		if c.pcfg.Bootstrap.RecoveryMode {
+			return internalerrors.Errorf("%w", environsbootstrap.Cancelled()).Add(environs.ErrRecoveryAgentMayBeRunning)
+		}
 		return environsbootstrap.Cancelled()
 	}
 

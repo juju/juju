@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/juju/tc"
@@ -39,7 +40,6 @@ import (
 	"github.com/juju/juju/domain/recovery"
 	"github.com/juju/juju/environs"
 	"github.com/juju/juju/environs/bootstrap"
-	environscmd "github.com/juju/juju/environs/cmd"
 	"github.com/juju/juju/environs/config"
 	"github.com/juju/juju/internal/cloudconfig/podcfg"
 	"github.com/juju/juju/internal/errors"
@@ -883,15 +883,19 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetes(c *tc.C) {
 
 	command := &recoveryCommand{}
 	command.SetClientStore(store)
-	s.PatchValue(&waitForAgentInitialisation, func(_ environs.BootstrapContext, base *modelcmd.ModelCommandBase, isK8s bool, name string, _ func(context.Context, *modelcmd.ModelCommandBase) error) error {
+	command.tryAPI = func(ctx context.Context, base *modelcmd.ModelCommandBase) error {
 		c.Check(base, tc.Equals, &command.ModelCommandBase)
-		c.Check(isK8s, tc.IsTrue)
-		c.Check(name, tc.Equals, info.ControllerName)
+		deadline, ok := ctx.Deadline()
+		c.Check(ok, tc.IsTrue)
+		c.Check(deadline, tc.Equals, broker.discoveryDeadline)
 		broker.steps = append(broker.steps, "api")
 		return nil
-	})
-	err := provisionRecovery(command, cmdtesting.Context(c), store, archivePath, info)
+	}
+	cmdCtx := cmdtesting.Context(c)
+	err := provisionRecovery(command, cmdCtx, store, archivePath, info)
 	c.Assert(err, tc.ErrorIsNil)
+	c.Check(cmdtesting.Stderr(cmdCtx), tc.Contains, `Recovery complete, controller "source-ctrl" is now available`)
+	c.Check(cmdtesting.Stderr(cmdCtx), tc.Not(tc.Contains), "Bootstrap complete")
 	details, err := store.ControllerByName(info.ControllerName)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(details.APIEndpoints, tc.DeepEquals, []string{"10.0.0.42:17070"})
@@ -956,8 +960,8 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesReportsNamespaceOnCancell
 	cmdCtx.Context = ctx
 
 	broker := &fakeK8sRecoveryBroker{
-		c:             c,
-		afterFinalize: cancel,
+		c:          c,
+		duringWait: cancel,
 	}
 	replaceKubernetesProviderForTest(c, &fakeK8sRecoveryProvider{
 		hostCloudRegion: &hostRegion,
@@ -976,8 +980,31 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesReportsNamespaceOnCancell
 	err := provisionRecovery(nil, cmdCtx, store, archivePath, info)
 	c.Check(err, tc.ErrorIs, bootstrap.Cancelled())
 	c.Check(err, tc.ErrorMatches,
-		`replacement namespace "controller-source-ctrl" may require manual removal: cancelled`)
+		`controller "source-ctrl" registered locally: replacement namespace "controller-source-ctrl" may require manual removal: cancelled`)
+	c.Check(broker.steps, tc.DeepEquals, []string{"prepare", "bootstrap", "finalize", "wait"})
+	account, err := store.AccountDetails(info.ControllerName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(account.Password, tc.Not(tc.Equals), "")
+	c.Check(account.Password, tc.Equals, broker.podConfig.APIInfo.Password)
+}
+
+func (s *recoverySuite) TestProvisionRecoveryKubernetesPreStartupFailureRollsBack(c *tc.C) {
+	store := setupKubernetesRecoveryCloud(c)
+	hostRegion := "microk8s/localhost"
+	broker := &fakeK8sRecoveryBroker{c: c, bootstrapErr: errors.New("allocation failed")}
+	replaceKubernetesProviderForTest(c, &fakeK8sRecoveryProvider{
+		hostCloudRegion: &hostRegion,
+		open: func(_ context.Context, args environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
+			broker.cfg = args.Config
+			return broker, nil
+		},
+	})
+	info := validKubernetesArchiveInfo(nil)
+	info.Checksum = corebackups.ChecksumSHA256(strings.Repeat("0", sha256.Size*2))
+	err := provisionRecovery(nil, cmdtesting.Context(c), store, "backup.tar.gz", info)
+	c.Assert(err, tc.ErrorIs, broker.bootstrapErr)
 	c.Check(store.Controllers, tc.HasLen, 0)
+	c.Check(store.Accounts, tc.HasLen, 0)
 }
 
 func (s *recoverySuite) TestProvisionRecoveryKubernetesLateFailureKeepsRegistration(c *tc.C) {
@@ -987,18 +1014,20 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesLateFailureKeepsRegistrat
 	c.Assert(os.WriteFile(archivePath, archive, 0o600), tc.ErrorIsNil)
 	info := validKubernetesArchiveInfo(nil)
 	info.Checksum = corebackups.ChecksumSHA256(hex.EncodeToString(sum[:]))
+	const registered = `replacement namespace "controller-source-ctrl" \(controller "source-ctrl" registered locally\): `
 	for _, test := range []struct {
-		service   *caas.Service
 		svcErr    error
 		waitErr   error
+		selectErr error
 		wantMatch string
 	}{
-		{svcErr: errors.New("service lookup failed"), wantMatch: `replacement namespace "controller-source-ctrl" \(controller "source-ctrl" registered locally\): service lookup failed`},
-		{service: &caas.Service{Id: "replacement", Addresses: network.NewMachineAddresses([]string{"10.0.0.42"}).AsProviderAddresses()}, waitErr: errors.New("api not ready"), wantMatch: `replacement namespace "controller-source-ctrl" \(controller "source-ctrl" registered locally\): api not ready`},
+		{svcErr: errors.New("service lookup failed"), wantMatch: "service lookup failed"},
+		{waitErr: errors.New("api not ready"), wantMatch: "unable to contact api server.*api not ready"},
+		{selectErr: errors.New("selection failed"), wantMatch: "selection failed"},
 	} {
 		store := setupKubernetesRecoveryCloud(c)
 		hostRegion := "microk8s/localhost"
-		broker := &fakeK8sRecoveryBroker{c: c, service: test.service, serviceSet: true, serviceErr: test.svcErr}
+		broker := &fakeK8sRecoveryBroker{c: c, serviceErr: test.svcErr}
 		replaceKubernetesProviderForTest(c, &fakeK8sRecoveryProvider{
 			hostCloudRegion: &hostRegion,
 			open: func(_ context.Context, args environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
@@ -1006,47 +1035,96 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesLateFailureKeepsRegistrat
 				return broker, nil
 			},
 		})
-		command := &recoveryCommand{}
-		command.SetClientStore(store)
-		s.PatchValue(&waitForAgentInitialisation, func(environs.BootstrapContext, *modelcmd.ModelCommandBase, bool, string, func(context.Context, *modelcmd.ModelCommandBase) error) error {
-			return test.waitErr
-		})
-		c.Check(provisionRecovery(command, cmdtesting.Context(c), store, archivePath, info), tc.ErrorMatches, test.wantMatch)
-		_, err := store.ControllerByName(info.ControllerName)
-		c.Check(err, tc.ErrorIsNil)
+		var clientStore jujuclient.ClientStore = store
+		if test.selectErr != nil {
+			clientStore = &failingSelectStore{MemStore: store, selectErr: test.selectErr}
+		}
+		command := &recoveryCommand{
+			tryAPI: func(context.Context, *modelcmd.ModelCommandBase) error { return test.waitErr },
+		}
+		command.SetClientStore(clientStore)
+		ctx := cmdtesting.Context(c)
+		c.Check(provisionRecovery(command, ctx, clientStore, archivePath, info), tc.ErrorMatches, registered+test.wantMatch)
+		c.Check(cmdtesting.Stderr(ctx), tc.Not(tc.Contains), "Recovery complete")
+		c.Check(cmdtesting.Stderr(ctx), tc.Not(tc.Contains), "Bootstrap complete")
+		account, err := store.AccountDetails(info.ControllerName)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(account.Password, tc.Equals, broker.podConfig.APIInfo.Password)
 	}
 }
 
 func (s *recoverySuite) TestRecoveryAllocationConnectAndFinish(c *tc.C) {
-	store := jujuclient.NewMemStore()
-	c.Assert(store.AddController("source-ctrl", jujuclient.ControllerDetails{ControllerUUID: "c0ffee00-1111-2222-3333-444455556666"}), tc.ErrorIsNil)
-
-	expiredCtx, cancel := context.WithDeadline(c.Context(), time.Now().Add(-time.Second))
-	defer cancel()
-	cmdCtx := cmdtesting.Context(c)
-	alloc := &recoveryAllocation{
-		interruptCtx: c.Context(), ctx: environscmd.BootstrapContext(expiredCtx, cmdCtx),
-		controllerConfig: controller.Config{controller.APIPort: 17070}, stop: func() {},
-	}
-	command := &recoveryCommand{}
-	command.SetClientStore(store)
-	s.PatchValue(&waitForAgentInitialisation, func(ctx environs.BootstrapContext, _ *modelcmd.ModelCommandBase, _ bool, _ string, _ func(context.Context, *modelcmd.ModelCommandBase) error) error {
-		c.Check(ctx.Err(), tc.ErrorIsNil)
-		return nil
+	store := setupKubernetesRecoveryCloud(c)
+	hostRegion := "microk8s/localhost"
+	broker := &fakeK8sRecoveryBroker{c: c}
+	replaceKubernetesProviderForTest(c, &fakeK8sRecoveryProvider{
+		hostCloudRegion: &hostRegion,
+		open: func(_ context.Context, args environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
+			broker.cfg = args.Config
+			return broker, nil
+		},
 	})
-	c.Assert(alloc.connect(cmdCtx, command, store, validKubernetesArchiveInfo(nil), network.NewMachineAddresses([]string{"10.0.0.42"}).AsProviderAddresses(), false), tc.ErrorIsNil)
+	info := validKubernetesArchiveInfo(nil)
+	cmdCtx := cmdtesting.Context(c)
+	synctest.Test(c.T, func(t *testing.T) {
+		ctx := cmdCtx.With(t.Context())
+		allocation, allocationCtx, cancel, err := openRecoveryAllocation(ctx, store, info)
+		tc.Assert(t, err, tc.ErrorIsNil)
+		defer cancel()
+		<-allocationCtx.Done()
+		tc.Assert(t, allocationCtx.Err(), tc.ErrorIs, context.DeadlineExceeded)
+
+		deadline := time.Now().Add(recoveryConnectTimeout)
+		command := &recoveryCommand{tryAPI: func(ctx context.Context, _ *modelcmd.ModelCommandBase) error {
+			apiDeadline, ok := ctx.Deadline()
+			tc.Check(t, ok, tc.IsTrue)
+			tc.Check(t, apiDeadline, tc.Equals, deadline)
+			return ctx.Err()
+		}}
+		command.SetClientStore(store)
+		tc.Assert(t, allocation.connect(ctx, command, store, info, allocation.k8sControllerAddresses), tc.ErrorIsNil)
+		tc.Check(t, broker.discoveryDeadline, tc.Equals, deadline)
+	})
 	current, err := store.CurrentController()
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(current, tc.Equals, "source-ctrl")
+	c.Check(current, tc.Equals, info.ControllerName)
 
 	removeErr, origErr := errors.New("store locked"), errors.New("allocation failed")
-	var resultErr error = origErr
-	(&recoveryAllocation{stop: func() {}}).finish(&failingRemoveStore{MemStore: store, removeErr: removeErr}, "source-ctrl", &resultErr)
-	c.Check(resultErr, tc.ErrorIs, origErr)
-	c.Check(resultErr, tc.ErrorIs, removeErr)
-	var keepErr error = errors.New("connect failed")
-	(&recoveryAllocation{keepRegistration: true, stop: func() {}}).finish(&failingRemoveStore{MemStore: store, removeErr: removeErr}, "source-ctrl", &keepErr)
-	c.Check(keepErr, tc.Not(tc.ErrorIs), removeErr)
+	err = finishRecoveryAllocation(&failingRemoveStore{MemStore: store, removeErr: removeErr}, info.ControllerName, origErr)
+	c.Check(err, tc.ErrorIs, origErr)
+	c.Check(err, tc.ErrorIs, removeErr)
+}
+
+func (s *recoverySuite) TestRecoveryConnectRetriesEmptyMachineAddresses(c *tc.C) {
+	store := jujuclient.NewMemStore()
+	info := validKubernetesArchiveInfo(nil)
+	c.Assert(store.AddController(info.ControllerName, jujuclient.ControllerDetails{ControllerUUID: info.ControllerUUID}), tc.ErrorIsNil)
+	cmdCtx := cmdtesting.Context(c)
+	synctest.Test(c.T, func(t *testing.T) {
+		start := time.Now()
+		attempts := 0
+		getAddresses := func(ctx context.Context) (network.ProviderAddresses, error) {
+			attempts++
+			deadline, ok := ctx.Deadline()
+			tc.Check(t, ok, tc.IsTrue)
+			tc.Check(t, deadline, tc.Equals, start.Add(recoveryConnectTimeout))
+			if attempts == 1 {
+				return nil, nil
+			}
+			return network.NewMachineAddresses([]string{"10.0.0.42"}).AsProviderAddresses(), nil
+		}
+		command := &recoveryCommand{tryAPI: func(ctx context.Context, _ *modelcmd.ModelCommandBase) error {
+			tc.Check(t, attempts, tc.Equals, 2)
+			tc.Check(t, time.Since(start), tc.Equals, recoveryDialAddressesDelay)
+			return ctx.Err()
+		}}
+		command.SetClientStore(store)
+		allocation := recoveryAllocation{controllerConfig: controller.Config{controller.APIPort: 17070}}
+		tc.Assert(t, allocation.connect(cmdCtx.With(t.Context()), command, store, info, getAddresses), tc.ErrorIsNil)
+	})
+	details, err := store.ControllerByName(info.ControllerName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(details.APIEndpoints, tc.DeepEquals, []string{"10.0.0.42:17070"})
 }
 
 func setupKubernetesRecoveryCloud(c *tc.C) *jujuclient.MemStore {
@@ -1148,9 +1226,9 @@ type fakeK8sRecoveryBroker struct {
 	steps                  []string
 	bootstrapArgs          environs.BootstrapParams
 	podConfig              *podcfg.ControllerPodConfig
-	afterFinalize          func()
-	service                *caas.Service
-	serviceSet             bool
+	duringWait             func()
+	bootstrapErr           error
+	discoveryDeadline      time.Time
 	serviceErr             error
 }
 
@@ -1180,6 +1258,9 @@ func (b *fakeK8sRecoveryBroker) Bootstrap(
 ) (*environs.BootstrapResult, error) {
 	b.steps = append(b.steps, "bootstrap")
 	b.bootstrapArgs = args
+	if b.bootstrapErr != nil {
+		return nil, b.bootstrapErr
+	}
 	return &environs.BootstrapResult{
 		Arch: arch.AMD64,
 		Base: base.MustParseBaseFromString("ubuntu@24.04"),
@@ -1188,22 +1269,20 @@ func (b *fakeK8sRecoveryBroker) Bootstrap(
 		) error {
 			b.steps = append(b.steps, "finalize")
 			b.podConfig = pcfg
-			if b.afterFinalize != nil {
-				b.afterFinalize()
-			}
 			return nil
 		},
 	}, nil
 }
 
-func (b *fakeK8sRecoveryBroker) GetService(_ context.Context, appName string, includeClusterIP bool) (*caas.Service, error) {
+func (b *fakeK8sRecoveryBroker) GetService(ctx context.Context, appName string, includeClusterIP bool) (*caas.Service, error) {
+	b.discoveryDeadline, _ = ctx.Deadline()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	b.c.Check(appName, tc.Equals, bootstrap.ControllerApplicationName)
 	b.c.Check(includeClusterIP, tc.IsTrue)
 	if b.serviceErr != nil {
 		return nil, b.serviceErr
-	}
-	if b.serviceSet {
-		return b.service, nil
 	}
 	return &caas.Service{Id: "replacement", Addresses: network.NewMachineAddresses([]string{"10.0.0.42"}).AsProviderAddresses()}, nil
 }
@@ -1215,7 +1294,19 @@ func (b *fakeK8sRecoveryBroker) Namespace() string {
 func (b *fakeK8sRecoveryBroker) WaitForRecoveryAgent(_ context.Context, cfg *podcfg.ControllerPodConfig) error {
 	b.c.Check(cfg, tc.Equals, b.podConfig)
 	b.steps = append(b.steps, "wait")
+	if b.duringWait != nil {
+		b.duringWait()
+	}
 	return nil
+}
+
+type failingSelectStore struct {
+	*jujuclient.MemStore
+	selectErr error
+}
+
+func (s *failingSelectStore) SetCurrentController(string) error {
+	return s.selectErr
 }
 
 type failingRemoveStore struct {

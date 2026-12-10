@@ -19,7 +19,6 @@ import (
 	"github.com/juju/juju/core/flags"
 	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/environs"
-	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	internallogger "github.com/juju/juju/internal/logger"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	internalrecovery "github.com/juju/juju/internal/recovery"
@@ -31,6 +30,12 @@ type workerSuite struct{ coretesting.BaseSuite }
 
 func TestWorkerSuite(t *stdtesting.T) {
 	testhelpers.PrintGoroutineLeaks(t, func(t *stdtesting.T) { tc.Run(t, &workerSuite{}) })
+}
+
+type finaliseFunc func(context.Context) error
+
+func (f finaliseFunc) Finalise(ctx context.Context) error {
+	return f(ctx)
 }
 
 type completion struct {
@@ -51,14 +56,14 @@ func (s *workerSuite) TestValidateConfig(c *tc.C) {
 	f := &completion{}
 	baseW := WorkerConfig{
 		DataDir: c.MkDir(), Checksum: strings.Repeat("a", 64),
-		Operation:   func(context.Context) error { return nil },
+		Finaliser:   finaliseFunc(func(context.Context) error { return nil }),
 		FlagService: f, Unlocker: f, Logger: loggertesting.WrapCheckLog(c),
 	}
 	c.Assert(baseW.Validate(), tc.ErrorIsNil)
 	for _, mutate := range []func(*WorkerConfig){
 		func(w *WorkerConfig) { w.DataDir = "" },
 		func(w *WorkerConfig) { w.Checksum = "" },
-		func(w *WorkerConfig) { w.Operation = nil },
+		func(w *WorkerConfig) { w.Finaliser = nil },
 		func(w *WorkerConfig) { w.FlagService = nil },
 		func(w *WorkerConfig) { w.Unlocker = nil },
 		func(w *WorkerConfig) { w.Logger = nil },
@@ -80,7 +85,7 @@ func (s *workerSuite) TestCompletionAndRestart(c *tc.C) {
 	runs := 0
 	cfg := WorkerConfig{
 		DataDir: dir, ArchivePath: internalrecovery.ArchiveFile, Checksum: sum,
-		Operation:   func(context.Context) error { runs++; return nil },
+		Finaliser:   finaliseFunc(func(context.Context) error { runs++; return nil }),
 		FlagService: f, Unlocker: f, Logger: loggertesting.WrapCheckLog(c),
 	}
 	w, err := NewWorker(cfg)
@@ -116,12 +121,12 @@ func (s *workerSuite) TestFailureNeverOpensGateAndCanRetry(c *tc.C) {
 		cfg := WorkerConfig{
 			DataDir: dir, Checksum: sum, FlagService: f, Unlocker: f,
 			Logger: loggertesting.WrapCheckLog(c),
-			Operation: func(context.Context) error {
+			Finaliser: finaliseFunc(func(context.Context) error {
 				if operationFails {
 					return failure
 				}
 				return nil
-			},
+			}),
 		}
 		w, err := NewWorker(cfg)
 		c.Assert(err, tc.ErrorIsNil)
@@ -133,7 +138,7 @@ func (s *workerSuite) TestFailureNeverOpensGateAndCanRetry(c *tc.C) {
 		c.Check(done, tc.IsFalse)
 
 		f.err = nil
-		cfg.Operation = func(context.Context) error { return nil }
+		cfg.Finaliser = finaliseFunc(func(context.Context) error { return nil })
 		w, err = NewWorker(cfg)
 		c.Assert(err, tc.ErrorIsNil)
 		defer workertest.DirtyKill(c, w)
@@ -149,7 +154,7 @@ func (s *workerSuite) TestMarkersArchiveWarningAndCancellation(c *tc.C) {
 	cfg := WorkerConfig{
 		DataDir: dir, Checksum: sum, FlagService: f, Unlocker: f,
 		Logger:    loggertesting.WrapCheckLog(c),
-		Operation: func(context.Context) error { ran = true; return nil },
+		Finaliser: finaliseFunc(func(context.Context) error { ran = true; return nil }),
 	}
 	w, err := NewWorker(cfg)
 	c.Assert(err, tc.ErrorIsNil)
@@ -170,7 +175,11 @@ func (s *workerSuite) TestMarkersArchiveWarningAndCancellation(c *tc.C) {
 	c.Assert(os.Remove(filepath.Join(dir, internalrecovery.CompletedFile)), tc.ErrorIsNil)
 	started := make(chan struct{})
 	cancelCfg := cfg
-	cancelCfg.Operation = func(ctx context.Context) error { close(started); <-ctx.Done(); return ctx.Err() }
+	cancelCfg.Finaliser = finaliseFunc(func(ctx context.Context) error {
+		close(started)
+		<-ctx.Done()
+		return ctx.Err()
+	})
 	w, err = NewWorker(cancelCfg)
 	c.Assert(err, tc.ErrorIsNil)
 	defer workertest.DirtyKill(c, w)
@@ -202,37 +211,76 @@ func (s *workerSuite) TestMarkersArchiveWarningAndCancellation(c *tc.C) {
 	c.Check(warned, tc.IsTrue)
 }
 
-func (s *workerSuite) TestFinaliseMachineController(c *tc.C) {
-	f := &fakeRecoveryServices{
-		allowMachine: true,
-		instanceID:   "inst-0",
-		addresses:    network.NewMachineAddresses([]string{"10.0.0.10"}, network.WithScope(network.ScopeCloudLocal)).AsProviderAddresses(),
-	}
+func (s *workerSuite) TestMachineFinaliserRetriesEmptyAddresses(c *tc.C) {
+	dir, sum := c.MkDir(), strings.Repeat("a", 64)
+	c.Assert(internalrecovery.WriteMarker(dir, internalrecovery.InitialisedFile, sum), tc.ErrorIsNil)
+	f := &fakeRecoveryServices{allowMachine: true, instanceID: "inst-0"}
 	var removed []string
-	deps := machineFinalisationDeps{
-		controllerConfig: f, controllerNode: f, machines: f, passwords: f, network: f,
-		provider: func(context.Context) (environs.BootstrapEnviron, error) { return f, nil },
-		params: internalrecovery.Params{
-			ControllerID: "0",
-			Node: instancecfg.StateInitializationParams{
-				BootstrapMachineInstanceId: "inst-0",
-				BootstrapSSHAuthorizedKeys: []string{"ssh-ed25519 AAAA"},
-			},
-		},
-		controllerID: "0", agentPassword: "new-password", apiPort: 17070,
+	finaliser := &machineFinaliser{
+		controllerConfig:       f,
+		controllerNode:         f,
+		machines:               f,
+		passwords:              f,
+		network:                f,
+		provider:               func(context.Context) (environs.BootstrapEnviron, error) { return f, nil },
+		instanceID:             "inst-0",
+		bootstrapSSHKeys:       []string{"ssh-ed25519 AAAA"},
+		controllerID:           "0",
+		agentPassword:          "new-password",
+		apiPort:                17070,
 		removeBootstrapSSHKeys: func(keys []string) error { removed = keys; return nil },
 	}
-	c.Assert(finaliseMachineController(c.Context(), deps), tc.ErrorIsNil)
+	gate := &completion{}
+	cfg := WorkerConfig{
+		DataDir:     dir,
+		Checksum:    sum,
+		FlagService: gate,
+		Unlocker:    gate,
+		Logger:      loggertesting.WrapCheckLog(c),
+		Finaliser:   finaliser,
+	}
+	w, err := NewWorker(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	defer workertest.DirtyKill(c, w)
+	c.Check(workertest.CheckKilled(c, w), tc.ErrorMatches, "replacement controller machine has no API addresses")
+	c.Check(gate.unlocked, tc.IsFalse)
+	c.Check(gate.calls, tc.Equals, 0)
+	c.Check(f.apiArgs.Addresses, tc.HasLen, 0)
+	c.Check(removed, tc.HasLen, 0)
+	done, err := internalrecovery.HasMarker(dir, internalrecovery.CompletedFile, sum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(done, tc.IsFalse)
+
+	f.addresses = network.NewMachineAddresses([]string{"10.0.0.10"}, network.WithScope(network.ScopeCloudLocal)).AsProviderAddresses()
+	w, err = NewWorker(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	defer workertest.DirtyKill(c, w)
+	c.Assert(workertest.CheckKilled(c, w), tc.ErrorIsNil)
 	c.Check(f.machinePassword, tc.Equals, "new-password")
 	c.Check(f.nodePassword, tc.Equals, "new-password")
 	c.Check(f.apiArgs.APIPort, tc.Equals, 17070)
-	c.Check(f.apiArgs.Addresses["0"].Clients, tc.HasLen, 1)
+	clients := f.apiArgs.Addresses["0"].Clients
+	c.Assert(clients, tc.HasLen, 1)
+	c.Check(clients[0].Value, tc.Equals, "10.0.0.10")
 	c.Check(removed, tc.DeepEquals, []string{"ssh-ed25519 AAAA"})
+	c.Check(gate.unlocked, tc.IsTrue)
+	c.Check(gate.calls, tc.Equals, 1)
+	done, err = internalrecovery.HasMarker(dir, internalrecovery.CompletedFile, sum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(done, tc.IsTrue)
+}
 
-	badID := deps
-	badID.controllerID = "1"
-	c.Check(finaliseMachineController(c.Context(), badID), tc.ErrorMatches, `recovery controller ID "0" does not match agent "1"`)
+func (s *workerSuite) TestMachineFinaliserRejectsWrongController(c *tc.C) {
+	cfg := MachineManifoldConfig{ManifoldConfig: ManifoldConfig{ControllerID: "1"}}
+	_, err := newMachineFinaliser(cfg, &manifoldDependencies{params: internalrecovery.Params{ControllerID: "0"}})
+	c.Check(err, tc.ErrorMatches, `recovery controller ID "0" does not match agent "1"`)
+}
 
-	f.instanceID = "other"
-	c.Check(finaliseMachineController(c.Context(), deps), tc.ErrorMatches, "recovered machine does not describe the replacement instance")
+func (s *workerSuite) TestMachineFinaliserRejectsWrongInstance(c *tc.C) {
+	f := &fakeRecoveryServices{instanceID: "other"}
+	finaliser := &machineFinaliser{machines: f, passwords: f, controllerID: "0", instanceID: "inst-0"}
+	c.Check(finaliser.Finalise(c.Context()), tc.ErrorMatches, "recovered machine does not describe the replacement instance")
+	f.instanceID = "inst-0"
+	finaliser.displayName = "replacement-machine"
+	c.Check(finaliser.Finalise(c.Context()), tc.ErrorMatches, "recovered machine does not describe the replacement instance")
 }

@@ -44,7 +44,7 @@ const (
 	// and credentials.
 	recoveryAllocationTimeout = 20 * time.Minute
 
-	// recoveryConnectTimeout bounds saving endpoints and waiting for the
+	// recoveryConnectTimeout bounds endpoint discovery and waiting for the
 	// recovered controller's API after the replacement has started.
 	recoveryConnectTimeout = 5 * time.Minute
 
@@ -66,6 +66,10 @@ func provisionRecovery(
 	archivePath string,
 	info *recovery.ArchiveInfo,
 ) error {
+	// Both allocation and the subsequent connection must unwind on Ctrl-C.
+	interruptCtx, stop := signal.NotifyContext(ctx, os.Interrupt)
+	defer stop()
+	ctx = ctx.With(interruptCtx)
 	if jujucloud.CloudTypeIsCAAS(info.CloudType) {
 		// Kubernetes recovery does not obtain its agent from the archive.
 		if err := info.CheckAgentVersion(jujuversion.Current); err != nil {
@@ -89,7 +93,7 @@ func provisionMachineRecovery(
 	store jujuclient.ClientStore,
 	archivePath string,
 	info *recovery.ArchiveInfo,
-) (resultErr error) {
+) error {
 	params, err := recoveryParamsFromArchive(info)
 	if err != nil {
 		return errors.Capture(err)
@@ -111,11 +115,10 @@ func provisionMachineRecovery(
 		return errors.Errorf("reading Juju recovery SSH key: %w", err)
 	}
 
-	allocation, err := openRecoveryAllocation(ctx, store, info)
+	allocation, provisionCtx, cancel, err := openRecoveryAllocation(ctx, store, info)
 	if err != nil {
 		return errors.Capture(err)
 	}
-	defer allocation.finish(store, info.ControllerName, &resultErr)
 
 	allocation.apply(&params.AllocationParams)
 	params.CloudCredentialName = allocation.target.credentialName
@@ -132,24 +135,20 @@ func provisionMachineRecovery(
 	params.ArchiveSHA256 = info.Checksum
 	params.SystemIdentity = info.SystemIdentity
 
-	started, err := bootstrap.RecoverMachine(allocation.ctx, allocation.environ, params)
+	instanceID, err := bootstrap.RecoverMachine(provisionCtx, allocation.environ, params)
+	cancel()
 	if err != nil {
-		return errors.Capture(err)
+		return finishRecoveryAllocation(store, info.ControllerName, err)
 	}
-	allocation.keepRegistration = true
-	wrap := func(err error) error {
-		return errors.Errorf("replacement instance %q (controller %q registered locally): %w", started, info.ControllerName, err)
+	registeredControllerError := func(err error) error {
+		return errors.Errorf("replacement instance %q (controller %q registered locally): %w", instanceID, info.ControllerName, err)
 	}
-	finder, err := environs.NewBootstrapAddressFinder(allocation.environ, started)
+	finder, err := environs.NewBootstrapAddressFinder(allocation.environ, instanceID)
 	if err != nil {
-		return wrap(err)
+		return registeredControllerError(err)
 	}
-	addresses, err := finder.BootstrapControllerAddresses(allocation.ctx)
-	if err != nil {
-		return wrap(err)
-	}
-	if err := allocation.connect(ctx, command, store, info, addresses, false); err != nil {
-		return wrap(err)
+	if err := allocation.connect(ctx, command, store, info, finder.BootstrapControllerAddresses); err != nil {
+		return registeredControllerError(err)
 	}
 	return nil
 }
@@ -162,7 +161,7 @@ func provisionK8sRecovery(
 	store jujuclient.ClientStore,
 	archivePath string,
 	info *recovery.ArchiveInfo,
-) (resultErr error) {
+) error {
 	params, err := k8sRecoveryParamsFromArchive(info)
 	if err != nil {
 		return errors.Capture(err)
@@ -174,11 +173,10 @@ func provisionK8sRecovery(
 		)
 	}
 
-	allocation, err := openRecoveryAllocation(ctx, store, info)
+	allocation, provisionCtx, cancel, err := openRecoveryAllocation(ctx, store, info)
 	if err != nil {
 		return errors.Capture(err)
 	}
-	defer allocation.finish(store, info.ControllerName, &resultErr)
 
 	allocation.apply(&params.AllocationParams)
 	params.CloudCredentialName = allocation.target.credentialName
@@ -189,71 +187,56 @@ func provisionK8sRecovery(
 	params.ArchiveSHA256 = info.Checksum
 	params.SystemIdentity = info.SystemIdentity
 
-	namespace, err := bootstrap.RecoverK8s(allocation.ctx, allocation.environ, params)
+	namespace, err := bootstrap.RecoverK8s(provisionCtx, allocation.environ, params)
+	cancel()
 	if err != nil {
-		return errors.Capture(err)
+		return finishRecoveryAllocation(store, info.ControllerName, err)
 	}
-	allocation.keepRegistration = true
-	wrap := func(err error) error {
+	registeredControllerError := func(err error) error {
 		return errors.Errorf("replacement namespace %q (controller %q registered locally): %w", namespace, info.ControllerName, err)
 	}
-	manager, ok := allocation.environ.(caas.ServiceManager)
-	if !ok {
-		return wrap(errors.Errorf("recovery provider %T cannot resolve the controller service", allocation.environ))
-	}
-	svc, err := manager.GetService(allocation.ctx, k8sconstants.JujuControllerStackName, true)
-	if err != nil {
-		return wrap(err)
-	}
-	if svc == nil || len(svc.Addresses) == 0 {
-		return wrap(errors.New("replacement controller service has no API addresses"))
-	}
-	if err := allocation.connect(ctx, command, store, info, svc.Addresses, true); err != nil {
-		return wrap(err)
+	if err := allocation.connect(ctx, command, store, info, allocation.k8sControllerAddresses); err != nil {
+		return registeredControllerError(err)
 	}
 	return nil
 }
 
-// recoveryAllocation is the replacement environment opened for allocation,
-// together with the archived inputs both recovery workflows populate their
-// parameters from.
+// finishRecoveryAllocation rolls back a failed allocation unless the agent may
+// already be using the generated password in the client's controller record.
+func finishRecoveryAllocation(store jujuclient.ClientStore, name string, allocationErr error) error {
+	if errors.Is(allocationErr, environs.ErrRecoveryAgentMayBeRunning) {
+		return errors.Errorf("controller %q registered locally: %w", name, allocationErr)
+	}
+	if err := store.RemoveController(name); err != nil {
+		return errors.Join(allocationErr, errors.Errorf("removing recovery controller record: %w", err))
+	}
+	return errors.Capture(allocationErr)
+}
+
+// recoveryAllocation is the replacement environment together with the archived
+// inputs used to provision and connect to the controller.
 type recoveryAllocation struct {
-	// interruptCtx unwinds on Ctrl-C without carrying the allocation deadline.
-	interruptCtx context.Context
-	// ctx bounds allocation and unwinds on Ctrl-C.
-	ctx              environs.BootstrapContext
 	environ          environs.BootstrapEnviron
 	target           *recoveryTarget
 	controllerConfig controller.Config
 	adminSecret      string
-	// keepRegistration retains the local controller entry once the replacement
-	// has started so the newly minted admin password is not lost on a late
-	// connection timeout.
-	keepRegistration bool
-
-	// stop releases the allocation context and its interrupt handler.
-	stop func()
 }
 
-// connect saves the replacement endpoints and selects the controller once
+// connect discovers the replacement endpoints and selects the controller once
 // the client can reach its API.
 func (a *recoveryAllocation) connect(
-	cmdCtx *cmd.Context,
+	ctx *cmd.Context,
 	command *recoveryCommand,
 	store jujuclient.ClientStore,
 	info *recovery.ArchiveInfo,
-	addresses network.ProviderAddresses,
-	isK8s bool,
+	getAddresses func(context.Context) (network.ProviderAddresses, error),
 ) error {
-	parent := a.interruptCtx
-	if parent == nil {
-		parent = a.ctx
-	}
-	stdCtx, cancel := context.WithTimeout(parent, recoveryConnectTimeout)
+	stdCtx, cancel := context.WithTimeout(ctx, recoveryConnectTimeout)
 	defer cancel()
-	connectCtx := a.ctx
-	if cmdCtx != nil {
-		connectCtx = environscmd.BootstrapContext(stdCtx, cmdCtx)
+	connectCtx := environscmd.BootstrapContext(stdCtx, ctx)
+	addresses, err := waitForRecoveryAddresses(connectCtx, getAddresses)
+	if err != nil {
+		return errors.Capture(err)
 	}
 	if err := saveControllerConnection(connectCtx, store, info.ControllerName,
 		a.environ, a.controllerConfig, info.AgentVersion.String(), addresses,
@@ -264,21 +247,52 @@ func (a *recoveryAllocation) connect(
 	if err := command.SetModelIdentifier(modelName, false); err != nil {
 		return errors.Capture(err)
 	}
-	if err := waitForAgentInitialisation(connectCtx, &command.ModelCommandBase, isK8s, info.ControllerName, common.TryAPI); err != nil {
+	if err := common.WaitForControllerAPI(connectCtx, &command.ModelCommandBase, info.ControllerName, command.tryAPI); err != nil {
 		return errors.Capture(err)
 	}
-	return errors.Capture(store.SetCurrentController(info.ControllerName))
+	if err := store.SetCurrentController(info.ControllerName); err != nil {
+		return errors.Capture(err)
+	}
+	ctx.Infof("Recovery complete, controller %q is now available", info.ControllerName)
+	return nil
 }
 
-// finish releases the allocation context and drops a failed registration
-// unless the replacement controller has already started.
-func (a *recoveryAllocation) finish(store jujuclient.ClientStore, name string, resultErr *error) {
-	a.stop()
-	if *resultErr != nil && !a.keepRegistration {
-		if err := store.RemoveController(name); err != nil {
-			*resultErr = errors.Join(*resultErr, errors.Errorf("removing recovery controller record: %w", err))
+// waitForRecoveryAddresses retries a successful but empty lookup while the
+// provider assigns addresses to the replacement.
+func waitForRecoveryAddresses(
+	ctx context.Context,
+	getAddresses func(context.Context) (network.ProviderAddresses, error),
+) (network.ProviderAddresses, error) {
+	for {
+		addresses, err := getAddresses(ctx)
+		if err != nil {
+			return nil, errors.Capture(err)
+		}
+		if len(addresses) > 0 {
+			return addresses, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, errors.Errorf("waiting for replacement controller API addresses: %w", ctx.Err())
+		case <-time.After(recoveryDialAddressesDelay):
 		}
 	}
+}
+
+// k8sControllerAddresses fetches the external and cluster API addresses.
+func (a *recoveryAllocation) k8sControllerAddresses(ctx context.Context) (network.ProviderAddresses, error) {
+	manager, ok := a.environ.(caas.ServiceManager)
+	if !ok {
+		return nil, errors.Errorf("recovery provider %T cannot resolve the controller service", a.environ)
+	}
+	svc, err := manager.GetService(ctx, k8sconstants.JujuControllerStackName, true)
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
+	if svc == nil || len(svc.Addresses) == 0 {
+		return nil, errors.New("replacement controller service has no API addresses")
+	}
+	return svc.Addresses, nil
 }
 
 // apply fills the allocation inputs both recovery workflows take from the
@@ -292,36 +306,28 @@ func (a *recoveryAllocation) apply(params *bootstrap.AllocationParams) {
 
 // openRecoveryAllocation resolves the archived cloud, credentials and
 // configuration, then opens and prepares the replacement environment for
-// allocation and registers it locally. The caller must defer finish.
+// allocation and registers it locally. The returned context bounds agent
+// startup. The caller must cancel it once the provider returns.
 func openRecoveryAllocation(
 	ctx *cmd.Context,
 	store jujuclient.ClientStore,
 	info *recovery.ArchiveInfo,
-) (*recoveryAllocation, error) {
+) (*recoveryAllocation, environs.BootstrapContext, context.CancelFunc, error) {
 	target, err := recoveryCredentials(ctx, store, info)
 	if err != nil {
-		return nil, errors.Capture(err)
+		return nil, nil, nil, errors.Capture(err)
 	}
 	controllerConfig, modelConfig, err := recoveryConfigs(ctx, info, target.provider)
 	if err != nil {
-		return nil, errors.Capture(err)
-	}
-
-	// Let allocation unwind on Ctrl-C so it can report an instance or
-	// namespace that may need manual removal.
-	interruptCtx, stop := signal.NotifyContext(ctx, os.Interrupt)
-	stdCtx, cancel := context.WithTimeout(interruptCtx, recoveryAllocationTimeout)
-	provisionCtx := environscmd.BootstrapContext(stdCtx, ctx)
-	release := func() {
-		cancel()
-		stop()
+		return nil, nil, nil, errors.Capture(err)
 	}
 
 	adminSecret, err := password.RandomPassword()
 	if err != nil {
-		release()
-		return nil, errors.Capture(err)
+		return nil, nil, nil, errors.Capture(err)
 	}
+	stdCtx, cancel := context.WithTimeout(ctx, recoveryAllocationTimeout)
+	provisionCtx := environscmd.BootstrapContext(stdCtx, ctx)
 	environ, err := bootstrap.PrepareController(jujucloud.CloudTypeIsCAAS(info.CloudType), provisionCtx, store, bootstrap.PrepareParams{
 		ControllerConfig: controllerConfig,
 		ModelConfig:      modelConfig.AllAttrs(),
@@ -331,18 +337,15 @@ func openRecoveryAllocation(
 		AdminSecret:      adminSecret,
 	})
 	if err != nil {
-		release()
-		return nil, errors.Capture(err)
+		cancel()
+		return nil, nil, nil, errors.Capture(err)
 	}
 	return &recoveryAllocation{
-		interruptCtx:     interruptCtx,
-		ctx:              provisionCtx,
 		adminSecret:      adminSecret,
 		environ:          environ,
 		target:           target,
 		controllerConfig: controllerConfig,
-		stop:             release,
-	}, nil
+	}, provisionCtx, cancel, nil
 }
 
 // recoveryParamsFromArchive prepares the machine-specific inputs before cloud

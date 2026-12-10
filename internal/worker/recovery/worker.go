@@ -24,13 +24,19 @@ type FlagService interface {
 	SetFlag(context.Context, string, bool, string) error
 }
 
-// WorkerConfig supplies the retryable finalisation operation. Completion is
-// target-local: archived bootstrapped flags never skip this operation.
+// Finaliser updates the recovered controller for its replacement substrate.
+// Implementations must be idempotent so the worker can retry after failure.
+type Finaliser interface {
+	Finalise(context.Context) error
+}
+
+// WorkerConfig supplies the dependencies for recovery finalisation. The
+// completion marker is local to the replacement controller.
 type WorkerConfig struct {
 	DataDir     string
 	ArchivePath string
 	Checksum    string
-	Operation   func(context.Context) error
+	Finaliser   Finaliser
 	FlagService FlagService
 	Unlocker    gate.Unlocker
 	Logger      logger.Logger
@@ -43,8 +49,8 @@ func (cfg WorkerConfig) Validate() error {
 		return errors.Errorf("empty DataDir %w", coreerrors.NotValid)
 	case cfg.Checksum == "":
 		return errors.Errorf("empty Checksum %w", coreerrors.NotValid)
-	case cfg.Operation == nil:
-		return errors.Errorf("nil Operation %w", coreerrors.NotValid)
+	case cfg.Finaliser == nil:
+		return errors.Errorf("nil Finaliser %w", coreerrors.NotValid)
 	case cfg.FlagService == nil:
 		return errors.Errorf("nil FlagService %w", coreerrors.NotValid)
 	case cfg.Unlocker == nil:
@@ -98,7 +104,7 @@ func (w *recoveryWorker) loop() error {
 		w.logger.Infof(ctx, "recovery finalisation already complete; unlocking bootstrap gate")
 	} else {
 		w.logger.Infof(ctx, "starting recovery finalisation")
-		if err := w.cfg.Operation(ctx); err != nil {
+		if err := w.cfg.Finaliser.Finalise(ctx); err != nil {
 			w.logger.Errorf(ctx, "recovery finalisation failed: %v", err)
 			return errors.Capture(err)
 		}

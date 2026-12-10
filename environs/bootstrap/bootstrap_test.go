@@ -896,6 +896,7 @@ func (s *bootstrapSuite) TestBootstrapRecoveryMachineResultChecks(c *tc.C) {
 		id, err := bootstrap.RecoverMachine(envtesting.BootstrapTestContext(c), env, validMachineRecoveryParams(archivedVersion))
 		c.Check(id, tc.Equals, test.wantID)
 		c.Check(err, tc.ErrorMatches, test.err)
+		c.Check(err, tc.Not(tc.ErrorIs), environs.ErrRecoveryAgentMayBeRunning)
 		c.Check(env.finalizerCount, tc.Equals, 0)
 	}
 }
@@ -972,6 +973,7 @@ func (s *bootstrapSuite) TestBootstrapRecoveryMachineCancelled(c *tc.C) {
 	// Cleanup gets the allocated ID without parsing the error message.
 	c.Check(id, tc.Equals, instance.Id("test-instance"))
 	c.Check(err, tc.ErrorIs, bootstrap.Cancelled())
+	c.Check(err, tc.ErrorIs, environs.ErrRecoveryAgentMayBeRunning)
 	c.Check(err, tc.ErrorMatches,
 		`replacement instance "test-instance" may require manual removal: cancelled`)
 	c.Check(env.finalizerCount, tc.Equals, 1)
@@ -1199,6 +1201,7 @@ func (s *bootstrapSuite) TestBootstrapRecoveryK8sAgentWaitFailure(c *tc.C) {
 	ns, err := bootstrap.RecoverK8s(envtesting.BootstrapTestContext(c), env,
 		recoveryK8sParams(coretesting.FakeControllerConfig(), coretesting.FakeVersionNumber))
 	c.Check(err, tc.ErrorIs, env.waitErr)
+	c.Check(err, tc.ErrorIs, environs.ErrRecoveryAgentMayBeRunning)
 	c.Check(err, tc.ErrorMatches, `replacement namespace "controller-recovery-k8s" may require manual removal: waiting for replacement agent: agent wait failed`)
 	c.Check(ns, tc.Equals, env.namespace)
 	c.Check(env.waitCount, tc.Equals, 1)
@@ -1219,6 +1222,7 @@ func (s *bootstrapSuite) TestBootstrapRecoveryK8sCancelledDuringAgentWait(c *tc.
 		recoveryK8sParams(coretesting.FakeControllerConfig(), coretesting.FakeVersionNumber))
 	c.Check(ns, tc.Equals, env.namespace)
 	c.Check(err, tc.ErrorIs, bootstrap.Cancelled())
+	c.Check(err, tc.ErrorIs, environs.ErrRecoveryAgentMayBeRunning)
 	c.Check(err, tc.ErrorMatches,
 		`replacement namespace "controller-recovery-k8s" may require manual removal: cancelled`)
 	c.Check(env.waitCount, tc.Equals, 1)
@@ -1301,7 +1305,10 @@ func (s *bootstrapSuite) TestBootstrapRecoveryK8sResultChecks(c *tc.C) {
 		c.Check(ns, tc.Equals, "")
 		c.Check(err, tc.ErrorMatches, test.err)
 		if test.result == nil || test.result.CaasBootstrapFinalizer == nil {
+			c.Check(err, tc.Not(tc.ErrorIs), environs.ErrRecoveryAgentMayBeRunning)
 			c.Check(env.finalizerCount, tc.Equals, 0)
+		} else {
+			c.Check(err, tc.ErrorIs, environs.ErrRecoveryAgentMayBeRunning)
 		}
 	}
 }

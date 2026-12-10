@@ -4,10 +4,13 @@
 package commands
 
 import (
+	"context"
+
 	"github.com/juju/juju/api/jujuclient"
 	jujucmd "github.com/juju/juju/cmd"
 	"github.com/juju/juju/cmd/cmd"
 	"github.com/juju/juju/cmd/juju/backups"
+	"github.com/juju/juju/cmd/juju/common"
 	"github.com/juju/juju/cmd/modelcmd"
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/domain/recovery"
@@ -30,7 +33,7 @@ func newRecoveryCommand() cmd.Command {
 }
 
 func newRecoveryCommandWithProvisioner(provision recoveryProvisioner) cmd.Command {
-	c := &recoveryCommand{provision: provision}
+	c := &recoveryCommand{provision: provision, tryAPI: common.TryAPI}
 	c.CanClearCurrentModel = true
 	return modelcmd.Wrap(c, modelcmd.WrapSkipModelFlags, modelcmd.WrapSkipDefaultModel)
 }
@@ -40,6 +43,7 @@ type recoveryCommand struct {
 	archivePath   string
 	assertionPath string
 	provision     recoveryProvisioner
+	tryAPI        func(context.Context, *modelcmd.ModelCommandBase) error
 }
 
 const usageRecoverDetails = `Use a backup archive and its matching unsigned SHA-256 assertion to recover
