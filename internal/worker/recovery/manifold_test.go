@@ -4,7 +4,6 @@
 package recovery
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	dependencytesting "github.com/juju/worker/v5/dependency/testing"
 
 	coreerrors "github.com/juju/juju/core/errors"
-	coremodel "github.com/juju/juju/core/model"
 	jujuversion "github.com/juju/juju/core/version"
 	"github.com/juju/juju/environs/config"
 	"github.com/juju/juju/internal/cloudconfig/instancecfg"
@@ -32,25 +30,31 @@ func TestManifoldSuite(t *stdtesting.T) {
 	testhelpers.PrintGoroutineLeaks(t, func(t *stdtesting.T) { tc.Run(t, &manifoldSuite{}) })
 }
 
-func (s *manifoldSuite) validConfig(c *tc.C) ManifoldConfig {
+func (s *manifoldSuite) validBaseConfig(c *tc.C) ManifoldConfig {
 	return ManifoldConfig{
 		BootstrapGateName:   "is-bootstrap-gate",
 		DomainServicesName:  "domain-services",
 		ProviderFactoryName: "provider-tracker",
 		DataDir:             c.MkDir(),
-		AgentPassword:       "pw",
 		ControllerID:        "0",
 		APIPort:             17070,
-		Finalise:            func(context.Context, FinaliseDeps) error { return nil },
 		NewWorker:           func(WorkerConfig) (worker.Worker, error) { return nil, nil },
 		Logger:              loggertesting.WrapCheckLog(c),
 	}
 }
 
+func (s *manifoldSuite) validMachineConfig(c *tc.C) MachineManifoldConfig {
+	return MachineManifoldConfig{
+		ManifoldConfig:         s.validBaseConfig(c),
+		AgentPassword:          "pw",
+		RemoveBootstrapSSHKeys: func([]string) error { return nil },
+	}
+}
+
 func (s *manifoldSuite) TestValidateAndInputs(c *tc.C) {
-	base := s.validConfig(c)
-	c.Assert(base.Validate(), tc.ErrorIsNil)
-	c.Check(Manifold(base).Inputs, tc.SameContents, []string{
+	baseK8s := s.validBaseConfig(c)
+	c.Assert(baseK8s.Validate(), tc.ErrorIsNil)
+	c.Check(K8sManifold(baseK8s).Inputs, tc.SameContents, []string{
 		"is-bootstrap-gate",
 		"domain-services",
 		"provider-tracker",
@@ -60,23 +64,39 @@ func (s *manifoldSuite) TestValidateAndInputs(c *tc.C) {
 		func(m *ManifoldConfig) { m.DomainServicesName = "" },
 		func(m *ManifoldConfig) { m.ProviderFactoryName = "" },
 		func(m *ManifoldConfig) { m.DataDir = "" },
-		func(m *ManifoldConfig) { m.AgentPassword = "" },
 		func(m *ManifoldConfig) { m.ControllerID = "" },
 		func(m *ManifoldConfig) { m.APIPort = 0 },
-		func(m *ManifoldConfig) { m.Finalise = nil },
 		func(m *ManifoldConfig) { m.NewWorker = nil },
 		func(m *ManifoldConfig) { m.Logger = nil },
 	} {
-		cfg := base
+		cfg := baseK8s
 		mutate(&cfg)
-		_, err := Manifold(cfg).Start(c.Context(), nil)
+		_, err := K8sManifold(cfg).Start(c.Context(), nil)
+		c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+	}
+
+	baseMachine := s.validMachineConfig(c)
+	c.Assert(baseMachine.Validate(), tc.ErrorIsNil)
+	c.Check(MachineManifold(baseMachine).Inputs, tc.SameContents, []string{
+		"is-bootstrap-gate",
+		"domain-services",
+		"provider-tracker",
+	})
+	for _, mutate := range []func(*MachineManifoldConfig){
+		func(m *MachineManifoldConfig) { m.DataDir = "" },
+		func(m *MachineManifoldConfig) { m.AgentPassword = "" },
+		func(m *MachineManifoldConfig) { m.RemoveBootstrapSSHKeys = nil },
+	} {
+		cfg := baseMachine
+		mutate(&cfg)
+		_, err := MachineManifold(cfg).Start(c.Context(), nil)
 		c.Check(err, tc.ErrorIs, coreerrors.NotValid)
 	}
 }
 
 func (s *manifoldSuite) TestStartErrors(c *tc.C) {
-	cfg := s.validConfig(c)
-	_, err := Manifold(cfg).Start(c.Context(), dependencytesting.StubGetter(nil))
+	cfg := s.validMachineConfig(c)
+	_, err := MachineManifold(cfg).Start(c.Context(), dependencytesting.StubGetter(nil))
 	c.Check(err, tc.ErrorIs, os.ErrNotExist)
 
 	modelConfig, err := config.New(config.UseDefaults, map[string]any{
@@ -106,24 +126,9 @@ func (s *manifoldSuite) TestStartErrors(c *tc.C) {
 			"provider-tracker":  dependency.ErrMissing,
 		}
 		resources[missing] = dependency.ErrMissing
-		_, err := Manifold(cfg).Start(c.Context(), dependencytesting.StubGetter(resources))
+		_, err := MachineManifold(cfg).Start(c.Context(), dependencytesting.StubGetter(resources))
+		c.Check(err, tc.ErrorIs, dependency.ErrMissing)
+		_, err = K8sManifold(cfg.ManifoldConfig).Start(c.Context(), dependencytesting.StubGetter(resources))
 		c.Check(err, tc.ErrorIs, dependency.ErrMissing)
 	}
-}
-
-func (s *manifoldSuite) TestFinaliseModelTypeMismatch(c *tc.C) {
-	err := FinaliseMachine(func([]string) error { return nil })(c.Context(), FinaliseDeps{
-		ControllerModel: coremodel.Model{ModelType: coremodel.CAAS},
-	})
-	c.Check(err, tc.ErrorMatches, `expected machine controller model type for recovery, got "caas"`)
-
-	err = FinaliseMachine(nil)(c.Context(), FinaliseDeps{
-		ControllerModel: coremodel.Model{ModelType: coremodel.IAAS},
-	})
-	c.Check(err, tc.ErrorMatches, "nil removeBootstrapSSHKeys")
-
-	err = FinaliseK8s(c.Context(), FinaliseDeps{
-		ControllerModel: coremodel.Model{ModelType: coremodel.IAAS},
-	})
-	c.Check(err, tc.ErrorMatches, `expected Kubernetes controller model type for recovery, got "iaas"`)
 }

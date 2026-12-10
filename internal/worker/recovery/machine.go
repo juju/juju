@@ -9,7 +9,6 @@ import (
 	"github.com/juju/juju/core/instance"
 	"github.com/juju/juju/core/machine"
 	coremodel "github.com/juju/juju/core/model"
-	"github.com/juju/juju/core/providertracker"
 	"github.com/juju/juju/environs"
 	"github.com/juju/juju/internal/errors"
 	internalrecovery "github.com/juju/juju/internal/recovery"
@@ -26,35 +25,6 @@ type machinePasswordService interface {
 	SetControllerNodePassword(context.Context, string, string) error
 }
 
-// FinaliseMachine returns a [FinaliserFunc] that rebinds the replacement
-// machine's passwords, publishes its API host ports and removes bootstrap-only
-// SSH keys.
-func FinaliseMachine(removeBootstrapSSHKeys func([]string) error) FinaliserFunc {
-	return func(ctx context.Context, deps FinaliseDeps) error {
-		if deps.ControllerModel.ModelType != coremodel.IAAS {
-			return errors.Errorf("expected machine controller model type for recovery, got %q", deps.ControllerModel.ModelType)
-		}
-		if removeBootstrapSSHKeys == nil {
-			return errors.New("nil removeBootstrapSSHKeys")
-		}
-		return finaliseMachineController(ctx, machineFinalisationDeps{
-			controllerConfig: deps.Controller.ControllerConfig(),
-			controllerNode:   deps.Controller.ControllerNode(),
-			machines:         deps.Model.Machine(),
-			passwords:        deps.Model.AgentPassword(),
-			network:          deps.Model.Network(),
-			provider: providertracker.ProviderRunner[environs.BootstrapEnviron](
-				deps.ProviderFactory, deps.ControllerModel.UUID.String(),
-			),
-			params:                 deps.Params,
-			controllerID:           deps.ControllerID,
-			agentPassword:          deps.AgentPassword,
-			apiPort:                deps.APIPort,
-			removeBootstrapSSHKeys: removeBootstrapSSHKeys,
-		})
-	}
-}
-
 type machineFinalisationDeps struct {
 	controllerConfig       bootstrap.ControllerConfigService
 	controllerNode         bootstrap.ControllerNodeService
@@ -69,6 +39,8 @@ type machineFinalisationDeps struct {
 	removeBootstrapSSHKeys func([]string) error
 }
 
+// finaliseMachineController rebinds the replacement machine's passwords,
+// publishes its API host ports and removes bootstrap-only SSH keys.
 func finaliseMachineController(ctx context.Context, deps machineFinalisationDeps) error {
 	if deps.params.ControllerID != deps.controllerID {
 		return errors.Errorf("recovery controller ID %q does not match agent %q", deps.params.ControllerID, deps.controllerID)

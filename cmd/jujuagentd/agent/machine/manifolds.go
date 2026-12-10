@@ -1245,17 +1245,19 @@ func IAASManifolds(config ManifoldsConfig) dependency.Manifolds {
 
 		// Recovery worker finalises a recovered machine controller before
 		// ordinary controller workers start.
-		recoveryName: ifRecovery(ifControllerProxyReady(ifDatabaseUpgradeComplete(recovery.Manifold(recovery.ManifoldConfig{
-			BootstrapGateName:   isBootstrapGateName,
-			DomainServicesName:  domainServicesName,
-			ProviderFactoryName: providerTrackerName,
-			DataDir:             config.DataDir,
-			APIPort:             config.APIPort,
-			AgentPassword:       config.AgentPassword,
-			ControllerID:        config.ControllerID,
-			Finalise:            recovery.FinaliseMachine(bootstrap.DeleteBootstrapSSHKeys),
-			NewWorker:           recovery.NewWorker,
-			Logger:              internallogger.GetLogger("juju.worker.recovery"),
+		recoveryName: ifRecovery(ifControllerProxyReady(ifDatabaseUpgradeComplete(recovery.MachineManifold(recovery.MachineManifoldConfig{
+			ManifoldConfig: recovery.ManifoldConfig{
+				BootstrapGateName:   isBootstrapGateName,
+				DomainServicesName:  domainServicesName,
+				ProviderFactoryName: providerTrackerName,
+				DataDir:             config.DataDir,
+				APIPort:             config.APIPort,
+				ControllerID:        config.ControllerID,
+				NewWorker:           recovery.NewWorker,
+				Logger:              internallogger.GetLogger("juju.worker.recovery"),
+			},
+			AgentPassword:          config.AgentPassword,
+			RemoveBootstrapSSHKeys: bootstrap.DeleteBootstrapSSHKeys,
 		})))),
 
 		// The controller proxy config updater uses local domain services
@@ -1518,15 +1520,13 @@ func K8sManifolds(config ManifoldsConfig) dependency.Manifolds {
 
 		// Recovery worker finalises a recovered Kubernetes controller before
 		// ordinary controller workers start.
-		recoveryName: ifRecovery(ifControllerProxyReady(ifDatabaseUpgradeComplete(recovery.Manifold(recovery.ManifoldConfig{
+		recoveryName: ifRecovery(ifControllerProxyReady(ifDatabaseUpgradeComplete(recovery.K8sManifold(recovery.ManifoldConfig{
 			BootstrapGateName:   isBootstrapGateName,
 			DomainServicesName:  domainServicesName,
 			ProviderFactoryName: providerTrackerName,
 			DataDir:             config.DataDir,
 			APIPort:             config.APIPort,
-			AgentPassword:       config.AgentPassword,
 			ControllerID:        config.ControllerID,
-			Finalise:            recovery.FinaliseK8s,
 			NewWorker:           recovery.NewWorker,
 			Logger:              internallogger.GetLogger("juju.worker.recovery"),
 		})))),

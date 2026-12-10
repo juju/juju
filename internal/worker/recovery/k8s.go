@@ -12,7 +12,6 @@ import (
 	coreapplication "github.com/juju/juju/core/application"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/network"
-	"github.com/juju/juju/core/providertracker"
 	"github.com/juju/juju/internal/cloudconfig"
 	"github.com/juju/juju/internal/errors"
 	k8sconstants "github.com/juju/juju/internal/provider/kubernetes/constants"
@@ -27,29 +26,6 @@ type k8sNonceService interface {
 	EnsureControllerNodeNonce(context.Context, string, string) (string, error)
 }
 
-// FinaliseK8s confirms the replacement pod's trimmed introduction nonce
-// matches state, refreshes the controller Service record and publishes its API
-// host ports. Application, unit and node passwords are already reconciled
-// during import (agent/agentrecovery).
-func FinaliseK8s(ctx context.Context, deps FinaliseDeps) error {
-	if deps.ControllerModel.ModelType != coremodel.CAAS {
-		return errors.Errorf("expected Kubernetes controller model type for recovery, got %q", deps.ControllerModel.ModelType)
-	}
-	return finaliseK8sController(ctx, k8sFinalisationDeps{
-		controllerConfig: deps.Controller.ControllerConfig(),
-		controllerNode:   deps.Controller.ControllerNode(),
-		network:          deps.Model.Network(),
-		passwords:        deps.Model.AgentPassword(),
-		applications:     deps.Model.Application(),
-		serviceManager: providertracker.ProviderRunner[bootstrap.ServiceManager](
-			deps.ProviderFactory, deps.ControllerModel.UUID.String(),
-		),
-		controllerID: deps.ControllerID,
-		dataDir:      deps.DataDir,
-		apiPort:      deps.APIPort,
-	})
-}
-
 type k8sFinalisationDeps struct {
 	controllerConfig bootstrap.ControllerConfigService
 	controllerNode   bootstrap.ControllerNodeService
@@ -62,6 +38,10 @@ type k8sFinalisationDeps struct {
 	apiPort          int
 }
 
+// finaliseK8sController confirms the replacement pod's trimmed introduction
+// nonce matches state, refreshes the controller Service record and publishes
+// its API host ports. Application, unit and node passwords are already
+// reconciled during import (agent/agentrecovery).
 func finaliseK8sController(ctx context.Context, deps k8sFinalisationDeps) error {
 	if err := verifyK8sControllerNonce(ctx, deps.passwords, deps.controllerID,
 		filepath.Join(deps.dataDir, cloudconfig.NonceFile),
