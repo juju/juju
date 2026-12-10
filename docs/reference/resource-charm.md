@@ -40,7 +40,7 @@ A charm declares the resource's name and type. The name identifies what to suppl
 See also: {ref}`Juju CLI | Supply charm resources at deployment <supply-charm-resources-at-deployment>`, [Terraform Provider for Juju | Specify the resources to be deployed with a charm](https://documentation.ubuntu.com/terraform-provider-juju/latest/howto/manage-charm-resources/#specify-the-resources-to-be-deployed-with-a-charm)
 ```
 
-Supplying a resource at deployment selects its initial content for the new application. When a client deploys from Charmhub without overriding a resource, Juju prefers the resource revision released with the selected charm revision. A client can request a different Charmhub revision or supply its own content for a declared name.
+Supplying a resource at deployment selects its initial content for the new application. When a client deploys from Charmhub without overriding a resource, Juju uses the resource revision released with the selected charm revision if there is one. Otherwise, Juju asks Charmhub to resolve a revision. A client can request a different Charmhub revision or supply its own content for a declared name.
 
 Juju can create the application before a client uploads its override for a Charmhub charm. If the upload fails, the application can exist without that content. When deploying a local charm, Juju can record a file resource without its bytes; a hook cannot retrieve that file until the content is supplied. On Kubernetes, Juju needs the declared OCI image details to prepare the workload's containers.
 
@@ -69,11 +69,11 @@ A unit record shows a download, not what the workload uses. For example, Kuberne
 See also: {ref}`Juju CLI | Attach a charm resource <attach-a-charm-resource>`
 ```
 
-Attaching a resource replaces the content selected for a resource name on an existing application. For an uploaded file, the filename extension must match the final extension of the declared resource path. A model change block prevents the upload.
+Attaching a resource replaces the content selected for a resource name on an existing application. For an uploaded file, the filename extension must match the final extension of the declared resource path.
 
-Juju can switch the application's selection before it finishes validating and storing the upload. If the upload fails, check the selection and supply the content again if it is missing. A successful upload can schedule an `upgrade-charm` hook without changing the charm revision; the new selection does not mean that each unit has fetched it.
+Juju can select the replacement before it finishes validating and storing its content. If the upload fails after the selection changes, the application can be left with a selection whose content is unavailable. A successful upload can schedule an `upgrade-charm` hook without changing the charm revision; the new selection does not mean that each unit has fetched it.
 
-**Who can do this:** A user with at least {ref}`model write access <model-write-access>` or a {ref}`controller superuser <controller-superuser-access>`.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` or a {ref}`controller superuser <controller-superuser-access>`. A model change block prevents the upload.
 
 (refreshing-charm-resources)=
 ## Refreshing charm resources
@@ -98,9 +98,14 @@ If the destination charm no longer declares a resource, Juju detaches it from th
 :alt: A charm hook requests a file resource from its unit agent. The controller sends the selected file to the agent, which writes it locally and returns its path.
 ```
 
-A {ref}`hook's resource lookup <hook-command-resource-get>` returns a path on the unit where the {ref}`hook <hook>` runs. The controller normally serves the application's selected resource for that name. If the application has no matching resource but the unit retains one under that name, the controller can serve the unit's retained version.
+A {ref}`hook's resource lookup <hook-command-resource-get>` returns a path on the unit where the {ref}`hook <hook>` runs. For a `file` resource, the path points to the resource file. For an `oci-image` resource, it points to a YAML file with the image details.
 
-The controller uses its stored content when present. For a Charmhub resource not yet stored, it attempts to fetch the selected revision. An upload with missing content has no Charmhub fallback. An `oci-image` read provides the image details in a YAML file.
+Juju first looks for the application's selection for that resource name. If the application has no matching resource, Juju can use the version still recorded for the unit.
+
+Once Juju has identified the resource version, it serves the content from the controller if it is already stored there. If the content is missing:
+
+- For a Charmhub resource, Juju tries to fetch that revision from Charmhub.
+- For an uploaded resource, the lookup fails. Juju does not substitute a Charmhub revision.
 
 On Kubernetes, Juju also reads the image details when preparing the workload's containers, without waiting for a hook to request the resource.
 

@@ -39,9 +39,11 @@ To refresh the resources for application `foo` using a local file:
 
 	juju refresh foo --resource bar=/some/file.tgz --resource baz=./docs/cfg.xml
 
-To select Charmhub revision 42 of resource `bar` for the `foo` application:
+To select Charmhub revision 42 of resource `bar` without changing the
+charm revision for `foo`, pass the deployed charm revision (7 in this
+example). Check the `Rev` column of the application table in `juju status`.
 
-	juju refresh foo --resource bar=42
+	juju refresh foo --revision 7 --resource bar=42
 
 Where `bar` and `baz` are resources named in the metadata for the `foo` charm.
 
@@ -70,7 +72,8 @@ When refreshing from a local charm archive that adds a resource, supply
 its content with this option.
 
 Repeat the option to change more than one resource. Leave out resources
-that are already at the requested Charmhub revision.
+already at the requested Charmhub revision: including one alongside a
+changed resource can make the refresh fail.
 
 Resource types and selection: https://canonical.com/juju/docs/juju-cli/latest/reference/resource-charm/
 
