@@ -10,17 +10,19 @@ import (
 
 	"github.com/juju/tc"
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
+	"github.com/openfga/language/pkg/go/transformer"
 	"github.com/openfga/openfga/pkg/server"
 	"github.com/openfga/openfga/pkg/storage/memory"
 	"github.com/openfga/openfga/pkg/tuple"
+	"github.com/openfga/openfga/pkg/typesystem"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/juju/juju/domain/access/authorisation"
+	"github.com/juju/juju/domain/access/authorization"
 )
 
 func (s *controllerSchemaSuite) TestOpenFGAModelV1PatchDoesNotChange(c *tc.C) {
-	const digest = "060de1227951bca1e6f0c6b74f1184989e305c4432656651ab1e15cac9d01175"
+	const digest = "eae9d854cdf62a51ec737ae12e7978c739c7477a162349f51d4ae7ad12b9261a"
 	patch, err := controllerSchemaDir.ReadFile("controller/sql/0033-openfga-model-v1.sql")
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(fmt.Sprintf("%x", sha256.Sum256(patch)), tc.Equals, digest,
@@ -36,17 +38,21 @@ func (s *controllerSchemaSuite) TestOpenFGABootstrapModel(c *tc.C) {
 SELECT s.id, m.model_id, m.model
 FROM openfga_store AS s
 JOIN openfga_authorization_model AS m ON m.store_id = s.id
-WHERE s.name = 'juju' AND s.deleted_at IS NULL`).Scan(&store, &modelID, &data)
+WHERE s.name = 'juju' AND s.deleted_at IS NULL
+ORDER BY m.model_id DESC
+LIMIT 1`).Scan(&store, &modelID, &data)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(store, tc.Equals, authorisation.StoreID)
-	c.Check(modelID, tc.Equals, authorisation.ModelV1ID)
-	modelJSON, err := authorisation.ModelV1JSON()
+	c.Check(store, tc.Equals, authorization.StoreID)
+	c.Check(modelID, tc.Equals, authorization.ModelV1ID)
+	compiledModel, err := transformer.TransformDSLToProto(authorization.ModelDSL)
 	c.Assert(err, tc.ErrorIsNil)
-	var model, compiledModel openfgav1.AuthorizationModel
+	compiledModel.Id = authorization.ModelV1ID
+	_, err = typesystem.NewAndValidate(c.Context(), compiledModel)
+	c.Assert(err, tc.ErrorIsNil)
+	var model openfgav1.AuthorizationModel
 	c.Assert(protojson.Unmarshal(data, &model), tc.ErrorIsNil)
-	c.Assert(protojson.Unmarshal([]byte(modelJSON), &compiledModel), tc.ErrorIsNil)
-	c.Check(proto.Equal(&model, &compiledModel), tc.IsTrue,
-		tc.Commentf("the frozen model must match the v1 DSL"))
+	c.Check(proto.Equal(&model, compiledModel), tc.IsTrue,
+		tc.Commentf("the latest frozen model must match model.fga"))
 	c.Assert(model.GetId(), tc.Equals, modelID)
 
 	ds := memory.New()

@@ -15,7 +15,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/juju/juju/domain/access/authorisation"
+	"github.com/juju/juju/domain/access/authorization"
 	coretesting "github.com/juju/juju/internal/testing"
 )
 
@@ -37,7 +37,6 @@ func (s *generatorSuite) TestGenerate(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	c.Cleanup(func() { c.Check(db.Close(), tc.ErrorIsNil) })
 	_, err = db.ExecContext(c.Context(), `
-CREATE TABLE openfga_store (id TEXT, name TEXT, created_at TEXT, updated_at TEXT);
 CREATE TABLE openfga_authorization_model (store_id TEXT, model_id TEXT, model TEXT);`)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(), string(patch))
@@ -45,13 +44,12 @@ CREATE TABLE openfga_authorization_model (store_id TEXT, model_id TEXT, model TE
 
 	var storeID, modelID, modelJSON string
 	err = db.QueryRowContext(c.Context(), `
-SELECT s.id, m.model_id, m.model
-FROM openfga_store AS s
-JOIN openfga_authorization_model AS m ON s.id = m.store_id`).Scan(&storeID, &modelID, &modelJSON)
+SELECT store_id, model_id, model
+FROM openfga_authorization_model`).Scan(&storeID, &modelID, &modelJSON)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(storeID, tc.Equals, authorisation.StoreID)
-	c.Check(modelID, tc.Equals, authorisation.ModelV1ID)
-	compiledJSON, err := authorisation.ModelV1JSON()
+	c.Check(storeID, tc.Equals, authorization.StoreID)
+	c.Check(modelID, tc.Equals, authorization.ModelV1ID)
+	compiledJSON, err := ModelJSON()
 	c.Assert(err, tc.ErrorIsNil)
 	var model, compiledModel openfgav1.AuthorizationModel
 	c.Assert(protojson.Unmarshal([]byte(modelJSON), &model), tc.ErrorIsNil)
