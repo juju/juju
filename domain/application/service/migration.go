@@ -406,6 +406,13 @@ func makeInsertApplicationArg(
 	ch.Hash = origin.Hash
 	ch.Architecture = encodeArchitecture(origin.Platform.Architecture)
 
+	downloadInfo := &charm.DownloadInfo{
+		Provenance: charm.ProvenanceLegacyMigration,
+	}
+	if source == charm.CharmHubSource {
+		downloadInfo.CharmhubIdentifier = origin.ID
+	}
+
 	channelArg, platformArg, err := encodeChannelAndPlatform(origin)
 	if err != nil {
 		return application.InsertApplicationArgs{}, errors.Errorf("encoding charm origin: %w", err)
@@ -424,6 +431,7 @@ func makeInsertApplicationArg(
 	return application.InsertApplicationArgs{
 		ApplicationUUID:   args.UUID.String(),
 		Charm:             ch,
+		CharmDownloadInfo: downloadInfo,
 		Platform:          platformArg,
 		Channel:           channelArg,
 		EndpointBindings:  args.EndpointBindings,

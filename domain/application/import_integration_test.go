@@ -18,6 +18,8 @@ import (
 	"github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/modelmigration"
 	"github.com/juju/juju/core/network"
+	"github.com/juju/juju/core/objectstore"
+	objectstoretesting "github.com/juju/juju/core/objectstore/testing"
 	"github.com/juju/juju/core/semversion"
 	"github.com/juju/juju/domain"
 	"github.com/juju/juju/domain/application"
@@ -1285,6 +1287,114 @@ func (s *importSuite) TestApplicationConstraints(c *tc.C) {
 		Mem:              new(uint64(1024)),
 		Zones:            new([]string{"z1", "z2", "z3"}),
 	})
+}
+
+func (s *importSuite) TestImportPreservesCharmhubIDThroughArchiveResolution(c *tc.C) {
+	desc := description.NewModel(description.ModelArgs{
+		Type: string(model.IAAS),
+	})
+
+	addCharmhubApp := func(appName, charmName, charmURL string, rev int, originID, originHash string) {
+		app := desc.AddApplication(description.ApplicationArgs{
+			Name:     appName,
+			CharmURL: charmURL,
+		})
+		app.SetCharmOrigin(description.CharmOriginArgs{
+			Source:   "charm-hub",
+			ID:       originID,
+			Hash:     originHash,
+			Revision: rev,
+			Channel:  "latest/stable",
+			Platform: "amd64/ubuntu/24.04",
+		})
+		app.SetCharmMetadata(description.CharmMetadataArgs{
+			Name: charmName,
+		})
+		app.SetCharmManifest(description.CharmManifestArgs{
+			Bases: []description.CharmManifestBase{
+				migrationtesting.ManifestBase{
+					Name_:          "ubuntu",
+					Channel_:       "stable",
+					Architectures_: []string{"amd64"},
+				},
+			},
+		})
+	}
+
+	// Complete source origin.
+	addCharmhubApp("complete", "foo", "ch:foo-7", 7, "charmhub-id-foo", "source-hash-foo")
+	// Half-set source origin (ID set, Hash empty).
+	addCharmhubApp("halfset", "bar", "ch:bar-3", 3, "charmhub-id-bar", "")
+	// LP#1999060 dataset: first app missing ID and Hash, second app complete.
+	addCharmhubApp("lp-first", "baz", "ch:baz-5", 5, "", "")
+	addCharmhubApp("lp-second", "baz", "ch:baz-5", 5, "charmhub-id-baz", "source-hash-baz")
+
+	applicationmodelmigration.RegisterImport(s.coordinator, clock.WallClock, loggertesting.WrapCheckLog(c))
+	err := s.coordinator.Perform(c.Context(), s.scope, desc)
+	c.Assert(err, tc.ErrorIsNil)
+
+	modelUUID := model.UUID(s.ModelUUID())
+	st := state.NewState(
+		func(context.Context) (database.TxnRunner, error) { return s.ModelTxnRunner(), nil },
+		modelUUID,
+		clock.WallClock,
+		loggertesting.WrapCheckLog(c),
+	)
+
+	// Simulate archive transfer completion for each unique charm, matching
+	// service.ResolveMigratingUploadedCharm which passes ProvenanceLegacyMigration
+	// without a CharmhubIdentifier.
+	resolveCharm := func(appName, archiveHash string) {
+		charmID, err := st.GetCharmIDByApplicationName(c.Context(), appName)
+		c.Assert(err, tc.ErrorIsNil)
+		blobUUID := s.insertObjectStoreBlob(c, "archive-"+appName)
+		_, err = st.ResolveMigratingUploadedCharm(c.Context(), charmID, charm.ResolvedMigratingUploadedCharm{
+			ObjectStoreUUID: blobUUID,
+			ArchivePath:     "archive-" + appName,
+			Hash:            archiveHash,
+			DownloadInfo: &charm.DownloadInfo{
+				Provenance: charm.ProvenanceLegacyMigration,
+			},
+		})
+		c.Assert(err, tc.ErrorIsNil)
+	}
+
+	resolveCharm("complete", "recalculated-hash-foo")
+	resolveCharm("halfset", "recalculated-hash-bar")
+	resolveCharm("lp-first", "recalculated-hash-baz")
+
+	expected := map[string]struct {
+		id   string
+		hash string
+	}{
+		"complete":  {id: "charmhub-id-foo", hash: "recalculated-hash-foo"},
+		"halfset":   {id: "charmhub-id-bar", hash: "recalculated-hash-bar"},
+		"lp-first":  {id: "charmhub-id-baz", hash: "recalculated-hash-baz"},
+		"lp-second": {id: "charmhub-id-baz", hash: "recalculated-hash-baz"},
+	}
+	for appName, want := range expected {
+		origin, err := s.svc.GetApplicationCharmOrigin(c.Context(), appName)
+		c.Assert(err, tc.ErrorIsNil, tc.Commentf("app %s", appName))
+		c.Check(origin.ID, tc.Equals, want.id, tc.Commentf("app %s", appName))
+		c.Check(origin.Hash, tc.Equals, want.hash, tc.Commentf("app %s", appName))
+	}
+}
+
+func (s *importSuite) insertObjectStoreBlob(c *tc.C, path string) objectstore.UUID {
+	blobUUID := objectstoretesting.GenObjectStoreUUID(c)
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size) VALUES (?, ?, ?, 42)
+`, blobUUID.String(), "sha256-"+path, "sha384-"+path); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `
+INSERT INTO object_store_metadata_path (path, metadata_uuid) VALUES (?, ?)
+`, path, blobUUID.String())
+		return err
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	return blobUUID
 }
 
 func setupMinimalApplication(model description.Model) description.Application {
