@@ -2298,7 +2298,7 @@ const testLoginTokenRefreshURLConfig = "login-token-refresh-url=https://jimm.exa
 // testControllerQualifierConfig sets a qualifier that deliberately differs
 // from the "devcontroller" controller name used in these tests, to show the
 // qualifier is taken from config rather than the controller name.
-const testControllerQualifierConfig = "controller-qualifier=prod7"
+const testControllerQualifierConfig = "controller-qualifier=prod7@jaas"
 
 func (s *BootstrapSuite) TestBootstrapControllerQualifierParams(c *tc.C) {
 	var (
@@ -2362,23 +2362,11 @@ func (s *BootstrapSuite) TestBootstrapControllerQualifierInvalid(c *tc.C) {
 	// at least two characters.
 	_, err := cmdtesting.RunCommand(c, s.newBootstrapCommand(),
 		"dummy", "devcontroller",
-		"--config", "controller-qualifier=a",
+		"--config", "controller-qualifier=a@jaas",
 		"--config", testLoginTokenRefreshURLConfig,
 	)
 	c.Assert(err, tc.ErrorIs, errors.NotValid)
-	c.Check(err, tc.ErrorMatches, `.*controller-qualifier "a": "a@jaas" is not a valid model qualifier`)
-}
-
-func (s *BootstrapSuite) TestBootstrapControllerQualifierWithDomain(c *tc.C) {
-	// The @jaas domain is appended automatically, so supplying a domain is
-	// rejected rather than producing "prod7@jaas@jaas".
-	_, err := cmdtesting.RunCommand(c, s.newBootstrapCommand(),
-		"dummy", "devcontroller",
-		"--config", "controller-qualifier=prod7@jaas",
-		"--config", testLoginTokenRefreshURLConfig,
-	)
-	c.Assert(err, tc.ErrorIs, errors.NotValid)
-	c.Check(err, tc.ErrorMatches, `.*controller-qualifier "prod7@jaas" must not include a domain, "@jaas" is appended automatically`)
+	c.Check(err, tc.ErrorMatches, `.*controller-qualifier "a@jaas" is not a valid model qualifier`)
 }
 
 func (s *BootstrapSuite) TestBootstrapControllerQualifierRequiresLoginTokenRefreshURL(c *tc.C) {
