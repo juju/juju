@@ -20,7 +20,7 @@ import (
 )
 
 func (s *controllerSchemaSuite) TestOpenFGAModelV1PatchDoesNotChange(c *tc.C) {
-	const digest = "d27f3356d8bea081b9109d76fbf6dec7aadd937896afa90f1b1fc2608a8921f6"
+	const digest = "060de1227951bca1e6f0c6b74f1184989e305c4432656651ab1e15cac9d01175"
 	patch, err := controllerSchemaDir.ReadFile("controller/sql/0033-openfga-model-v1.sql")
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(fmt.Sprintf("%x", sha256.Sum256(patch)), tc.Equals, digest,
@@ -65,50 +65,50 @@ WHERE s.name = 'juju' AND s.deleted_at IS NULL`).Scan(&store, &modelID, &data)
 	otherModel := "model:106c3106-2b44-4e6e-ba70-78d04b136842"
 	cloud := "cloud:e77229f0-09b3-46fa-aeb0-f3cba64f407c"
 	otherCloud := "cloud:04e33b93-0d62-45f3-93e5-81aeec10f2c4"
-	offer := "offer:f01263aa-ddd4-4f70-8dc9-2784c249206f"
-	otherOffer := "offer:38bb86fe-89d0-42a5-b4ec-719bca01ee45"
-	foreignOffer := "offer:1358c44b-f1c6-42dd-8d02-3fe95b091b36"
-	missingOffer := "offer:4bc72fb7-7809-49c2-86c1-70a1a0c0e34d"
-	formerOffer := "offer:3ccea04d-5890-4d00-bf4b-df1e353527dc"
+	offer := "applicationoffer:f01263aa-ddd4-4f70-8dc9-2784c249206f"
+	otherOffer := "applicationoffer:38bb86fe-89d0-42a5-b4ec-719bca01ee45"
+	foreignOffer := "applicationoffer:1358c44b-f1c6-42dd-8d02-3fe95b091b36"
+	missingOffer := "applicationoffer:4bc72fb7-7809-49c2-86c1-70a1a0c0e34d"
+	formerOffer := "applicationoffer:3ccea04d-5890-4d00-bf4b-df1e353527dc"
 	c.Assert(ds.Write(c.Context(), store, nil, []*openfgav1.TupleKey{
-		tuple.NewTupleKey(controller, "superuser", alice),
-		tuple.NewTupleKey(modelA, "parent_controller", controller),
-		tuple.NewTupleKey(modelB, "parent_controller", controller),
-		tuple.NewTupleKey(otherModel, "parent_controller", otherController),
-		tuple.NewTupleKey(cloud, "parent_controller", controller),
-		tuple.NewTupleKey(otherCloud, "parent_controller", otherController),
-		tuple.NewTupleKey(offer, "parent_model", modelA),
-		tuple.NewTupleKey(otherOffer, "parent_model", modelB),
-		tuple.NewTupleKey(foreignOffer, "parent_model", otherModel),
-		tuple.NewTupleKey(formerOffer, "parent_model", modelA),
-		tuple.NewTupleKey(modelA, "admin", bob),
-		tuple.NewTupleKey(modelA, "write", carol),
-		tuple.NewTupleKey(offer, "read", "user:*"),
+		tuple.NewTupleKey(controller, "administrator", alice),
+		tuple.NewTupleKey(modelA, "controller", controller),
+		tuple.NewTupleKey(modelB, "controller", controller),
+		tuple.NewTupleKey(otherModel, "controller", otherController),
+		tuple.NewTupleKey(cloud, "controller", controller),
+		tuple.NewTupleKey(otherCloud, "controller", otherController),
+		tuple.NewTupleKey(offer, "model", modelA),
+		tuple.NewTupleKey(otherOffer, "model", modelB),
+		tuple.NewTupleKey(foreignOffer, "model", otherModel),
+		tuple.NewTupleKey(formerOffer, "model", modelA),
+		tuple.NewTupleKey(modelA, "administrator", bob),
+		tuple.NewTupleKey(modelA, "writer", carol),
+		tuple.NewTupleKey(offer, "reader", "user:*"),
 	}), tc.ErrorIsNil)
 
 	for _, test := range []struct {
 		user, object, relations string
 		allowed                 bool
 	}{
-		{alice, controller, "can_login can_superuser", true},
-		{alice, modelA, "can_read can_write can_admin", true},
-		{alice, cloud, "can_add_model can_admin", true},
-		{alice, offer, "can_read can_consume can_admin", true},
-		{alice, otherModel, "can_read can_write can_admin", false},
-		{alice, otherCloud, "can_add_model can_admin", false},
-		{alice, foreignOffer, "can_read can_consume can_admin", false},
-		{bob, offer, "can_read can_consume can_admin", true},
-		{bob, otherOffer, "can_read can_consume can_admin", false},
-		{bob, missingOffer, "can_read can_consume can_admin", false},
+		{alice, controller, "login administrator", true},
+		{alice, modelA, "reader writer administrator", true},
+		{alice, cloud, "add_model administrator", true},
+		{alice, offer, "reader consumer administrator", true},
+		{alice, otherModel, "reader writer administrator", false},
+		{alice, otherCloud, "add_model administrator", false},
+		{alice, foreignOffer, "reader consumer administrator", false},
+		{bob, offer, "reader consumer administrator", true},
+		{bob, otherOffer, "reader consumer administrator", false},
+		{bob, missingOffer, "reader consumer administrator", false},
 		// The graph still describes the former UUID until its tuples are removed.
-		{bob, formerOffer, "can_admin", true},
-		{carol, modelA, "can_read can_write", true},
-		{carol, modelA, "can_admin", false},
-		{"user:local-reader", offer, "can_read", true},
-		{"user:local-reader", offer, "can_consume can_admin", false},
-		{"user:reader@external", offer, "can_read", true},
-		{"user:reader@external", offer, "can_consume can_admin", false},
-		{"user:reader@external", otherOffer, "can_read", false},
+		{bob, formerOffer, "administrator", true},
+		{carol, modelA, "reader writer", true},
+		{carol, modelA, "administrator", false},
+		{"user:local-reader", offer, "reader", true},
+		{"user:local-reader", offer, "consumer administrator", false},
+		{"user:reader@external", offer, "reader", true},
+		{"user:reader@external", offer, "consumer administrator", false},
+		{"user:reader@external", otherOffer, "reader", false},
 	} {
 		for relation := range strings.FieldsSeq(test.relations) {
 			result, err := fga.Check(c.Context(), &openfgav1.CheckRequest{
