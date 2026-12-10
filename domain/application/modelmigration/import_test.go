@@ -1559,7 +1559,7 @@ func (s *importSuite) TestApplicationImportSubordinate(c *tc.C) {
 	}})
 }
 
-func (s *importSuite) TestCharmOriginCanonicalisesMissingFieldsFromSibling(c *tc.C) {
+func (s *importSuite) TestCharmOriginFillsMissingCharmhubIDFromSibling(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	model := description.NewModel(description.ModelArgs{
@@ -1585,8 +1585,9 @@ func (s *importSuite) TestCharmOriginCanonicalisesMissingFieldsFromSibling(c *tc
 	}
 
 	// app1 is imported before app2 and is missing both ID and Hash
-	// (LP#1999060). app2 carries the complete origin for the same charm URL,
-	// and app3 carries a half-set origin (ID without Hash).
+	// (LP#1999060). app2 carries the complete origin for the same charm,
+	// app3 carries a half-set origin (ID without Hash), and app4 is missing
+	// the ID on a different revision of the same charm.
 	addApp("app1", "ch:juju-qa-test-1", description.CharmOriginArgs{
 		Source:   "charm-hub",
 		Revision: 1,
@@ -1608,7 +1609,13 @@ func (s *importSuite) TestCharmOriginCanonicalisesMissingFieldsFromSibling(c *tc
 		Channel:  "latest/stable",
 		Platform: "amd64/ubuntu/24.04",
 	})
-	// A different charm URL must not borrow origin fields from another charm.
+	addApp("app4", "ch:juju-qa-test-2", description.CharmOriginArgs{
+		Source:   "charm-hub",
+		Revision: 2,
+		Channel:  "latest/stable",
+		Platform: "amd64/ubuntu/24.04",
+	})
+	// A different charm must not borrow the ID from another charm.
 	addApp("other", "ch:other-1", description.CharmOriginArgs{
 		Source:   "charm-hub",
 		Revision: 1,
@@ -1629,7 +1636,7 @@ func (s *importSuite) TestCharmOriginCanonicalisesMissingFieldsFromSibling(c *tc
 		gomock.Any(),
 		gomock.Any(),
 		gomock.Any(),
-	).Times(5).DoAndReturn(func(_ context.Context, name string, args service.ImportIAASApplicationArgs) error {
+	).Times(6).DoAndReturn(func(_ context.Context, name string, args service.ImportIAASApplicationArgs) error {
 		imported[name] = args
 		return nil
 	})
@@ -1642,10 +1649,15 @@ func (s *importSuite) TestCharmOriginCanonicalisesMissingFieldsFromSibling(c *tc
 	err := importOp.Execute(c.Context(), model)
 	c.Assert(err, tc.ErrorIsNil)
 
-	for _, name := range []string{"app1", "app2", "app3"} {
+	for _, name := range []string{"app1", "app2", "app3", "app4"} {
 		c.Check(imported[name].CharmOrigin.ID, tc.Equals, "charmhub-id-1", tc.Commentf("app %s", name))
-		c.Check(imported[name].CharmOrigin.Hash, tc.Equals, "charm-hash-1", tc.Commentf("app %s", name))
 	}
+	// The hash is passed through untouched: it is recalculated when the
+	// charm archive is uploaded, so there is nothing to repair.
+	c.Check(imported["app1"].CharmOrigin.Hash, tc.Equals, "")
+	c.Check(imported["app2"].CharmOrigin.Hash, tc.Equals, "charm-hash-1")
+	c.Check(imported["app3"].CharmOrigin.Hash, tc.Equals, "")
+	c.Check(imported["app4"].CharmOrigin.Hash, tc.Equals, "")
 	c.Check(imported["other"].CharmOrigin.ID, tc.Equals, "")
 	c.Check(imported["other"].CharmOrigin.Hash, tc.Equals, "")
 	c.Check(imported["localapp"].CharmOrigin.ID, tc.Equals, "")

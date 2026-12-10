@@ -118,7 +118,7 @@ func (i *importOperation) Execute(ctx context.Context, model description.Model) 
 	}
 
 	apps := append(principals, subordinates...)
-	canonicalOrigins := collectCanonicalCharmOrigins(apps)
+	charmhubIDs := collectCharmhubIDs(apps)
 
 	for _, app := range apps {
 		chURL, err := internalcharm.ParseURL(app.CharmURL())
@@ -136,7 +136,7 @@ func (i *importOperation) Execute(ctx context.Context, model description.Model) 
 			return errors.Errorf("importing model application %q charm: %w", app.Name(), err)
 		}
 
-		origin, err := i.importCharmOrigin(app, canonicalOrigins)
+		origin, err := i.importCharmOrigin(app, charmhubIDs)
 		if err != nil {
 			return errors.Errorf("parsing charm origin %v: %w", app.CharmOrigin(), err)
 		}
@@ -342,13 +342,13 @@ func (i *importOperation) importApplicationSettings(app description.Application)
 // defined. So if the received channel has no track, we can be confident it
 // should be 'latest'.
 //
-// For Charmhub charms, missing ID or Hash fields are filled from
-// canonicalOrigins (keyed by charm URL) to repair datasets affected by
-// LP#1999060, where N-1 of N applications deployed from the same charm are
-// missing origin fields.
+// For Charmhub charms, a missing ID is filled from charmhubIDs (keyed by
+// charm name) to repair datasets affected by LP#1999060, where N-1 of N
+// applications deployed from the same charm are missing the origin ID. The
+// hash is not repaired: it is recalculated when the charm archive is uploaded.
 func (i *importOperation) importCharmOrigin(
 	a description.Application,
-	canonicalOrigins map[string]canonicalCharmOrigin,
+	charmhubIDs map[string]string,
 ) (corecharm.Origin, error) {
 	sourceOrigin := a.CharmOrigin()
 	if sourceOrigin == nil {
@@ -399,14 +399,8 @@ func (i *importOperation) importCharmOrigin(
 		}
 	} else if corecharm.CharmHub.Matches(sourceOrigin.Source()) {
 		id := sourceOrigin.ID()
-		hash := sourceOrigin.Hash()
-		if canonical, ok := canonicalOrigins[chURL.String()]; ok {
-			if id == "" {
-				id = canonical.id
-			}
-			if hash == "" {
-				hash = canonical.hash
-			}
+		if id == "" {
+			id = charmhubIDs[chURL.Name]
 		}
 		origin = corecharm.Origin{
 			Source:   corecharm.CharmHub,
@@ -414,7 +408,7 @@ func (i *importOperation) importCharmOrigin(
 			Revision: &rev,
 			Platform: platform,
 			ID:       id,
-			Hash:     hash,
+			Hash:     sourceOrigin.Hash(),
 			Channel:  channel,
 		}
 	} else {
@@ -423,38 +417,31 @@ func (i *importOperation) importCharmOrigin(
 	return origin, nil
 }
 
-type canonicalCharmOrigin struct {
-	id   string
-	hash string
-}
-
-// collectCanonicalCharmOrigins records the first non-empty Charmhub ID and
-// hash observed for each charm URL across the migrating model. This repairs
-// datasets affected by LP#1999060 regardless of application import order.
-func collectCanonicalCharmOrigins(apps []description.Application) map[string]canonicalCharmOrigin {
-	origins := make(map[string]canonicalCharmOrigin)
+// collectCharmhubIDs records the first non-empty Charmhub ID observed for
+// each charm name across the migrating model. A Charmhub ID identifies the
+// charm rather than a revision, so applications on different revisions of the
+// same charm share it. This repairs datasets affected by LP#1999060
+// regardless of application import order.
+func collectCharmhubIDs(apps []description.Application) map[string]string {
+	ids := make(map[string]string)
 	for _, app := range apps {
 		sourceOrigin := app.CharmOrigin()
 		if sourceOrigin == nil || !corecharm.CharmHub.Matches(sourceOrigin.Source()) {
+			continue
+		}
+		id := sourceOrigin.ID()
+		if id == "" {
 			continue
 		}
 		chURL, err := internalcharm.ParseURL(app.CharmURL())
 		if err != nil {
 			continue
 		}
-		key := chURL.String()
-		entry := origins[key]
-		if entry.id == "" && sourceOrigin.ID() != "" {
-			entry.id = sourceOrigin.ID()
-		}
-		if entry.hash == "" && sourceOrigin.Hash() != "" {
-			entry.hash = sourceOrigin.Hash()
-		}
-		if entry.id != "" || entry.hash != "" {
-			origins[key] = entry
+		if _, ok := ids[chURL.Name]; !ok {
+			ids[chURL.Name] = id
 		}
 	}
-	return origins
+	return ids
 }
 
 func (i *importOperation) makeAddress(addr description.Address) (*network.SpaceAddress, *network.Origin) {
