@@ -1,7 +1,7 @@
 // Copyright 2026 Canonical Ltd.
 // Licensed under the AGPLv3, see LICENCE file for details.
 
-package authorisation
+package authorization
 
 import (
 	"crypto/sha256"
@@ -11,22 +11,33 @@ import (
 	"io/fs"
 	"path"
 	"strings"
+	"testing"
 	"testing/fstest"
 
 	"github.com/juju/tc"
 	"github.com/openfga/openfga/assets"
+
+	coretesting "github.com/juju/juju/internal/testing"
 )
 
 //go:embed sqlite-migrations.tsv
 var migrationManifest string
 
-func (s *modelSuite) TestUpstreamSQLiteMigrationReview(c *tc.C) {
+type migrationsSuite struct {
+	coretesting.BaseSuite
+}
+
+func TestMigrationsSuite(t *testing.T) {
+	tc.Run(t, &migrationsSuite{})
+}
+
+func (s *migrationsSuite) TestUpstreamSQLiteMigrationReview(c *tc.C) {
 	migrations, err := fs.Sub(assets.EmbedMigrations, assets.SqliteMigrationDir)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(verifyMigrations(migrations, migrationManifest), tc.ErrorIsNil)
 }
 
-func (s *modelSuite) TestMigrationReviewDetectsUpstreamChanges(c *tc.C) {
+func (s *migrationsSuite) TestMigrationReviewDetectsUpstreamChanges(c *tc.C) {
 	data := []byte("-- reviewed migration\n")
 	manifest := fmt.Sprintf("001.sql\t%x\tported\tJuju schema patch\n", sha256.Sum256(data))
 	migrations := fstest.MapFS{"001.sql": {Data: data}}

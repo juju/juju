@@ -43,11 +43,17 @@ CREATE TABLE openfga_tuple (
 );
 
 CREATE UNIQUE INDEX idx_openfga_tuple_ulid ON openfga_tuple (store_id, ulid);
+
 CREATE INDEX idx_openfga_tuple_user
 ON openfga_tuple (store_id, object_type, relation, user_object_type, user_object_id, user_relation);
+
 CREATE INDEX idx_openfga_tuple_partial_user
 ON openfga_tuple (store_id, object_type, object_id, relation, user_object_type, user_object_id, user_relation)
 WHERE user_type = 'user';
+
 CREATE INDEX idx_openfga_tuple_partial_userset
 ON openfga_tuple (store_id, object_type, object_id, relation, user_object_type, user_object_id, user_relation)
 WHERE user_type = 'userset';
+
+INSERT INTO openfga_store (id, name, created_at, updated_at)
+VALUES ('01J00000000000000000000000', 'juju', '2026-11-11T00:00:00.000000000Z', '2026-11-11T00:00:00.000000000Z');
