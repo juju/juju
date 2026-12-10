@@ -24,8 +24,10 @@ import (
 )
 
 const (
-	DefaultTimeout = time.Second * 30
-	txnInTxn       = "cannot start a transaction within a transaction"
+	DefaultTimeout          = time.Second * 30
+	DefaultMaxAttempts      = 250
+	DefaultMaxRetryDuration = time.Second * 25
+	txnInTxn                = "cannot start a transaction within a transaction"
 
 	// ErrTxnInTxn is an error indicating that an attempt was made
 	// to start a transaction when we already had one in flight.
@@ -48,9 +50,8 @@ type RetryStrategy func(context.Context, func() error) error
 // Option defines a function for setting options on a TransactionRunner.
 type Option func(*option)
 
-// WithTimeout defines a timeout for the transaction. This is useful for
-// defining a timeout for a transaction that is expected to take longer than
-// the default timeout.
+// WithTimeout defines a per-transaction timeout. A duration <= 0 disables the
+// runner's timeout so the caller's context deadline is used directly.
 func WithTimeout(timeout time.Duration) Option {
 	return func(o *option) {
 		o.timeout = timeout
@@ -87,9 +88,9 @@ func newOptions() *option {
 }
 
 // RetryingTxnRunner defines a generic runner for applying transactions
-// to a given database. It expects that no individual transaction function
-// should take longer than the default timeout.
-// Transient errors are retried based on the defined retry strategy.
+// to a given database. Unless configured with a non-positive timeout, each
+// transaction is bounded by the runner's timeout. Transient errors are retried
+// based on the defined retry strategy.
 type RetryingTxnRunner struct {
 	timeout       time.Duration
 	logger        logger.Logger
@@ -269,8 +270,11 @@ func (t *RetryingTxnRunner) run(ctx context.Context, fn func(context.Context) er
 		span.End()
 	}()
 
-	ctx, cancel := context.WithTimeout(ctx, t.timeout)
-	defer cancel()
+	if t.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, t.timeout)
+		defer cancel()
+	}
 
 	// Txn ID is used to track the whole transaction, from the start to the end.
 	// This also includes the BEGIN, COMMIT and ROLLBACK.
@@ -322,10 +326,24 @@ func (t *RetryingTxnRunner) run(ctx context.Context, fn func(context.Context) er
 	return errors.Trace(err)
 }
 
+// RetryOptions configures a transaction retry strategy.
+// Non-positive MaxDuration disables the elapsed-time cap so retries are bounded
+// by attempts and the context.
+type RetryOptions struct {
+	MaxDuration time.Duration
+}
+
 // DefaultRetryStrategy returns a function that can be used to apply a default
 // retry strategy to its input operation. It will retry in cases of transient
 // known database errors.
 func DefaultRetryStrategy(clock clock.Clock, log logger.Logger) func(context.Context, func() error) error {
+	return NewRetryStrategy(clock, log, RetryOptions{
+		MaxDuration: DefaultMaxRetryDuration,
+	})
+}
+
+// NewRetryStrategy returns a retry strategy configured with opts.
+func NewRetryStrategy(clock clock.Clock, log logger.Logger, opts RetryOptions) func(context.Context, func() error) error {
 	return func(ctx context.Context, fn func() error) error {
 		metrics := MetricsFromContext(ctx)
 		err := retry.Call(retry.CallArgs{
@@ -364,10 +382,10 @@ func DefaultRetryStrategy(clock clock.Clock, log logger.Logger) func(context.Con
 				metrics.RecordError(unknownError)
 				return true
 			},
-			Attempts:    250,
+			Attempts:    DefaultMaxAttempts,
 			Delay:       time.Millisecond,
 			MaxDelay:    time.Millisecond * 100,
-			MaxDuration: time.Second * 25,
+			MaxDuration: opts.MaxDuration,
 			BackoffFunc: retry.ExpBackoff(time.Millisecond, time.Millisecond*100, 1.2, true),
 			Clock:       clock,
 			Stop:        ctx.Done(),

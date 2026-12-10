@@ -23,7 +23,6 @@ import (
 	machinestate "github.com/juju/juju/domain/machine/state"
 	recoveryservice "github.com/juju/juju/domain/recovery/service"
 	recoverystate "github.com/juju/juju/domain/recovery/state"
-	"github.com/juju/juju/internal/database/txn"
 	"github.com/juju/juju/internal/errors"
 )
 
@@ -44,7 +43,7 @@ type RecoveryServices struct {
 	Credentials *credentialservice.Service
 
 	agentPasswordState *agentpasswordstate.ControllerState
-	withModelDatabase  func(context.Context, string, func(*txn.SingularRunner) error) error
+	withModelDatabase  func(context.Context, string, func(database.TxnRunner) error) error
 	log                logger.Logger
 }
 
@@ -62,7 +61,7 @@ func (s *RecoveryServices) WithModel(
 	if err := modelUUID.Validate(); err != nil {
 		return errors.Capture(err)
 	}
-	return s.withModelDatabase(ctx, modelUUID.String(), func(runner *txn.SingularRunner) error {
+	return s.withModelDatabase(ctx, modelUUID.String(), func(runner database.TxnRunner) error {
 		objectStore, err := recoveryservice.NewObjectStoreService(recoverystate.NewState(runner))
 		if err != nil {
 			return errors.Capture(err)
@@ -87,9 +86,9 @@ func (s *RecoveryServices) WithModel(
 
 // RecoveryServicesConfig supplies databases scoped to an exclusive session.
 type RecoveryServicesConfig struct {
-	Controller *txn.SingularRunner
+	Controller database.TxnRunner
 	// WithModelDatabase calls its callback with a live runner for that model.
-	WithModelDatabase func(context.Context, string, func(*txn.SingularRunner) error) error
+	WithModelDatabase func(context.Context, string, func(database.TxnRunner) error) error
 	Logger            logger.Logger
 }
 
@@ -110,8 +109,8 @@ func NewRecoveryServices(cfg RecoveryServicesConfig) (*RecoveryServices, error) 
 	if err := cfg.Validate(); err != nil {
 		return nil, errors.Capture(err)
 	}
-	withModelDatabase := func(ctx context.Context, model string, fn func(*txn.SingularRunner) error) error {
-		return cfg.WithModelDatabase(ctx, model, func(runner *txn.SingularRunner) error {
+	withModelDatabase := func(ctx context.Context, model string, fn func(database.TxnRunner) error) error {
+		return cfg.WithModelDatabase(ctx, model, func(runner database.TxnRunner) error {
 			if runner == nil {
 				panic("model database factory returned nil runner")
 			}
@@ -121,7 +120,7 @@ func NewRecoveryServices(cfg RecoveryServicesConfig) (*RecoveryServices, error) 
 	recovery, err := recoveryservice.NewService(
 		recoverystate.NewState(cfg.Controller),
 		func(ctx context.Context, model string, load func(recoveryservice.State) error) error {
-			return withModelDatabase(ctx, model, func(runner *txn.SingularRunner) error {
+			return withModelDatabase(ctx, model, func(runner database.TxnRunner) error {
 				return load(recoverystate.NewState(runner))
 			})
 		},

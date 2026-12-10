@@ -8,7 +8,6 @@ import (
 
 	"github.com/juju/juju/domain/recovery"
 	"github.com/juju/juju/domain/recovery/state"
-	"github.com/juju/juju/internal/database/txn"
 )
 
 func (s *modelSuite) TestObjectInventoryIncludesOnePathPerBlob(c *tc.C) {
@@ -16,7 +15,7 @@ func (s *modelSuite) TestObjectInventoryIncludesOnePathPerBlob(c *tc.C) {
 VALUES ('shared', '256a', '384a', 1), ('pathless', '256b', '384b', 2)`)
 	execSQL(c, s.DB(), `INSERT INTO object_store_metadata_path (path, metadata_uuid)
 VALUES ('second', 'shared'), ('first', 'shared')`)
-	st := state.NewState(txn.NewSingularRunner(s.DB(), c.Context().Done()))
+	st := state.NewState(s.TxnRunner())
 	got, err := st.GetObjectMetadataPaths(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(got, tc.SameContents, []recovery.ObjectMetadataPath{
