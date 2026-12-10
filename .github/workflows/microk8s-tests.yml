@@ -107,7 +107,10 @@ jobs:
         BUILD_INFO
         sg microk8s <<EOF
           set -eux
-          JUJU_BUILD_NUMBER=$JUJU_BUILD_NUMBER OCI_REGISTRY_USERNAME=$OCI_REGISTRY_USERNAME make microk8s-operator-update
+          JUJU_BUILD_NUMBER=$JUJU_BUILD_NUMBER \
+            OCI_REGISTRY_USERNAME=$OCI_REGISTRY_USERNAME \
+            PUSH_OCI_REGISTRY=$OCI_REGISTRY_USERNAME \
+            make microk8s-operator-update
           microk8s.ctr images list | grep juju
           juju version --all
 
