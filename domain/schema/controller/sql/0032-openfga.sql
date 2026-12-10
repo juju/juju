@@ -1,5 +1,9 @@
--- OpenFGA logical storage, owned by Juju's controller schema. The OpenFGA
--- datastore API permits tuple and model operations before store registration.
+-- OpenFGA logical storage, owned by Juju's controller schema and adapted from
+-- OpenFGA's schema upstream.
+--
+-- There is a lack of foreign-key constraints in this schema because the upstream
+-- schema also lacks them and when running the OpenFGA conformance tests, 
+-- foreign-key constraints would cause failures.
 CREATE TABLE openfga_store (
     id TEXT NOT NULL PRIMARY KEY,
     name TEXT NOT NULL,
