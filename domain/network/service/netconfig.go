@@ -5,7 +5,6 @@ package service
 
 import (
 	"context"
-	"slices"
 
 	"github.com/juju/collections/transform"
 
@@ -94,7 +93,7 @@ func (s *Service) withoutFanNetworking(
 			s.logger.Debugf(ctx, "ignoring fan device %q for machine %q", nic.Name, mUUID)
 			continue
 		}
-		if slices.ContainsFunc(nic.Addrs, isFanAddress) {
+		if len(nic.Addrs) > 0 {
 			addrs := make([]network.NetAddr, 0, len(nic.Addrs))
 			for _, addr := range nic.Addrs {
 				if isFanAddress(addr) {

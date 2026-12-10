@@ -75,6 +75,9 @@ type LinkLayerDeviceInfo struct {
 // one, using the type and parent of each device in devicesByName.
 // If the bridge type is unavailable, only its name is checked.
 func IsFanDevice(name string, devicesByName map[string]LinkLayerDeviceInfo) bool {
+	if len(devicesByName) == 0 {
+		return false
+	}
 	for range len(devicesByName) + 1 {
 		device := devicesByName[name]
 		if (device.Type == BridgeDevice || device.Type == UnknownDevice) && IsFanBridge(name) {
@@ -90,7 +93,11 @@ func IsFanDevice(name string, devicesByName map[string]LinkLayerDeviceInfo) bool
 
 // IsFanBridge reports whether name follows the default Ubuntu Fan bridge
 // naming scheme, such as "fan-252" or the sliced-mode "fan-252-3-4".
+// fanctl supports --bridge=<custom name>, which is not supported here.
 func IsFanBridge(name string) bool {
+	if name == "" {
+		return false
+	}
 	suffix, ok := strings.CutPrefix(name, FanBridgePrefix)
 	if !ok || strings.HasSuffix(suffix, "-0") {
 		return false

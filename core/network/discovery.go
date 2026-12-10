@@ -153,6 +153,8 @@ func createInterfaceInfo(nic ConfigSourceNIC,
 func addressesToConfig(nic InterfaceInfo, nicAddrs []ConfigSourceAddr) ([]ProviderAddress, error) {
 	var res ProviderAddresses
 
+	// Preserve existing discovery behaviour; this does not establish that the
+	// address is statically configured (see TODO above).
 	addrConfigType := ConfigStatic
 	if nic.InterfaceType == LoopbackDevice {
 		addrConfigType = ConfigLoopback

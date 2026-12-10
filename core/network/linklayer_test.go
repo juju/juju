@@ -124,6 +124,7 @@ func (s *linkLayerSuite) TestIsFanBridge(c *tc.C) {
 func (s *linkLayerSuite) TestIsFanDevice(c *tc.C) {
 	devices := map[string]LinkLayerDeviceInfo{
 		"fan-252":    {Type: BridgeDevice},
+		"fan-251":    {},
 		"ftun0":      {Type: VXLANDevice, ParentName: "fan-252"},
 		"veth0":      {Type: VirtualEthernetDevice, ParentName: "ftun0"},
 		"fan-250":    {Type: EthernetDevice},
@@ -135,11 +136,12 @@ func (s *linkLayerSuite) TestIsFanDevice(c *tc.C) {
 		"cycleB":     {ParentName: "cycleA"},
 	}
 
-	c.Check(IsFanDevice("fan-252", nil), tc.IsTrue)
 	c.Check(IsFanDevice("fan-252", devices), tc.IsTrue)
+	c.Check(IsFanDevice("fan-251", devices), tc.IsTrue)
 	c.Check(IsFanDevice("ftun0", devices), tc.IsTrue)
 	c.Check(IsFanDevice("veth0", devices), tc.IsTrue)
 
+	c.Check(IsFanDevice("fan-252", nil), tc.IsFalse)
 	c.Check(IsFanDevice("eth0", nil), tc.IsFalse)
 	c.Check(IsFanDevice("eth0", devices), tc.IsFalse)
 	c.Check(IsFanDevice("br-eth0", devices), tc.IsFalse)
