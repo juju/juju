@@ -13,6 +13,7 @@ import (
 
 	"github.com/juju/loggo/v3"
 	"github.com/juju/tc"
+	"github.com/juju/worker/v5/workertest"
 
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/flags"
@@ -46,7 +47,7 @@ func (f *completion) SetFlag(_ context.Context, name string, _ bool, _ string) e
 }
 func (f *completion) Unlock() { f.unlocked = true }
 
-func (s *workerSuite) TestValidateConfigs(c *tc.C) {
+func (s *workerSuite) TestValidateConfig(c *tc.C) {
 	f := &completion{}
 	baseW := WorkerConfig{
 		DataDir: c.MkDir(), Checksum: strings.Repeat("a", 64),
@@ -67,28 +68,6 @@ func (s *workerSuite) TestValidateConfigs(c *tc.C) {
 		_, err := NewWorker(cfg)
 		c.Check(err, tc.ErrorIs, coreerrors.NotValid)
 	}
-
-	baseM := ManifoldConfig{
-		GateName: "g", DomainServicesName: "d", ProviderFactoryName: "p",
-		DataDir: c.MkDir(), AgentPassword: "pw", ControllerID: "0", APIPort: 17070,
-		Logger: loggertesting.WrapCheckLog(c),
-	}
-	c.Assert(baseM.Validate(), tc.ErrorIsNil)
-	for _, mutate := range []func(*ManifoldConfig){
-		func(m *ManifoldConfig) { m.GateName = "" },
-		func(m *ManifoldConfig) { m.DomainServicesName = "" },
-		func(m *ManifoldConfig) { m.ProviderFactoryName = "" },
-		func(m *ManifoldConfig) { m.DataDir = "" },
-		func(m *ManifoldConfig) { m.AgentPassword = "" },
-		func(m *ManifoldConfig) { m.ControllerID = "" },
-		func(m *ManifoldConfig) { m.APIPort = 0 },
-		func(m *ManifoldConfig) { m.Logger = nil },
-	} {
-		cfg := baseM
-		mutate(&cfg)
-		_, err := Manifold(cfg).Start(c.Context(), nil)
-		c.Check(err, tc.ErrorIs, coreerrors.NotValid)
-	}
 }
 
 func (s *workerSuite) TestCompletionAndRestart(c *tc.C) {
@@ -106,7 +85,8 @@ func (s *workerSuite) TestCompletionAndRestart(c *tc.C) {
 	}
 	w, err := NewWorker(cfg)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(w.Wait(), tc.ErrorIsNil)
+	defer workertest.DirtyKill(c, w)
+	c.Assert(workertest.CheckKilled(c, w), tc.ErrorIsNil)
 	c.Check(runs, tc.Equals, 1)
 	c.Check(f.calls, tc.Equals, 1)
 	c.Check(f.flagName, tc.Equals, flags.BootstrapFlag)
@@ -117,7 +97,8 @@ func (s *workerSuite) TestCompletionAndRestart(c *tc.C) {
 	f.unlocked = false
 	w, err = NewWorker(cfg)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(w.Wait(), tc.ErrorIsNil)
+	defer workertest.DirtyKill(c, w)
+	c.Assert(workertest.CheckKilled(c, w), tc.ErrorIsNil)
 	c.Check(runs, tc.Equals, 1)
 	c.Check(f.calls, tc.Equals, 1)
 	c.Check(f.unlocked, tc.IsTrue)
@@ -144,7 +125,8 @@ func (s *workerSuite) TestFailureNeverOpensGateAndCanRetry(c *tc.C) {
 		}
 		w, err := NewWorker(cfg)
 		c.Assert(err, tc.ErrorIsNil)
-		c.Check(w.Wait(), tc.ErrorIs, failure)
+		defer workertest.DirtyKill(c, w)
+		c.Check(workertest.CheckKilled(c, w), tc.ErrorIs, failure)
 		c.Check(f.unlocked, tc.IsFalse)
 		done, err := internalrecovery.HasMarker(dir, internalrecovery.CompletedFile, sum)
 		c.Assert(err, tc.ErrorIsNil)
@@ -154,7 +136,8 @@ func (s *workerSuite) TestFailureNeverOpensGateAndCanRetry(c *tc.C) {
 		cfg.Operation = func(context.Context) error { return nil }
 		w, err = NewWorker(cfg)
 		c.Assert(err, tc.ErrorIsNil)
-		c.Assert(w.Wait(), tc.ErrorIsNil)
+		defer workertest.DirtyKill(c, w)
+		c.Assert(workertest.CheckKilled(c, w), tc.ErrorIsNil)
 		c.Check(f.unlocked, tc.IsTrue)
 	}
 }
@@ -170,7 +153,8 @@ func (s *workerSuite) TestMarkersArchiveWarningAndCancellation(c *tc.C) {
 	}
 	w, err := NewWorker(cfg)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(w.Wait(), tc.ErrorMatches, "recovery database initialisation has not completed")
+	defer workertest.DirtyKill(c, w)
+	c.Check(workertest.CheckKilled(c, w), tc.ErrorMatches, "recovery database initialisation has not completed")
 	c.Check(ran, tc.IsFalse)
 	c.Check(f.unlocked, tc.IsFalse)
 
@@ -178,7 +162,8 @@ func (s *workerSuite) TestMarkersArchiveWarningAndCancellation(c *tc.C) {
 	c.Assert(internalrecovery.WriteMarker(dir, internalrecovery.CompletedFile, strings.Repeat("b", 64)), tc.ErrorIsNil)
 	w, err = NewWorker(cfg)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(w.Wait(), tc.ErrorMatches, `recovery state file ".*" records a different archive checksum`)
+	defer workertest.DirtyKill(c, w)
+	c.Check(workertest.CheckKilled(c, w), tc.ErrorMatches, `recovery state file ".*" records a different archive checksum`)
 	c.Check(f.unlocked, tc.IsFalse)
 
 	// Cancellation leaves gate locked.
@@ -188,9 +173,10 @@ func (s *workerSuite) TestMarkersArchiveWarningAndCancellation(c *tc.C) {
 	cancelCfg.Operation = func(ctx context.Context) error { close(started); <-ctx.Done(); return ctx.Err() }
 	w, err = NewWorker(cancelCfg)
 	c.Assert(err, tc.ErrorIsNil)
+	defer workertest.DirtyKill(c, w)
 	<-started
 	w.Kill()
-	c.Check(w.Wait(), tc.ErrorIs, context.Canceled)
+	c.Check(workertest.CheckKilled(c, w), tc.ErrorIs, context.Canceled)
 	c.Check(f.unlocked, tc.IsFalse)
 
 	// Non-empty directory at ArchivePath warns instead of wedging the gate.
@@ -204,7 +190,8 @@ func (s *workerSuite) TestMarkersArchiveWarningAndCancellation(c *tc.C) {
 	cfg.Logger = internallogger.WrapLoggo(logs.GetLogger("recovery"))
 	w, err = NewWorker(cfg)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(w.Wait(), tc.ErrorIsNil)
+	defer workertest.DirtyKill(c, w)
+	c.Assert(workertest.CheckKilled(c, w), tc.ErrorIsNil)
 	c.Check(f.unlocked, tc.IsTrue)
 	var warned bool
 	for _, e := range writer.Log() {

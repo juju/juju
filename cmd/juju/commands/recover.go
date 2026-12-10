@@ -9,6 +9,7 @@ import (
 	"github.com/juju/juju/cmd/cmd"
 	"github.com/juju/juju/cmd/juju/backups"
 	"github.com/juju/juju/cmd/modelcmd"
+	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/domain/recovery"
 	"github.com/juju/juju/internal/errors"
 	internalrecovery "github.com/juju/juju/internal/recovery"
@@ -116,6 +117,8 @@ func (c *recoveryCommand) Run(ctx *cmd.Context) error {
 			return errors.Errorf(
 				"controller %q is already registered locally; run 'juju unregister %s' before recovering",
 				info.ControllerName, info.ControllerName)
+		} else if !errors.Is(err, coreerrors.NotFound) {
+			return errors.Errorf("checking local controller %q: %w", info.ControllerName, err)
 		}
 	}
 	return c.provision(c, ctx, c.ClientStore(), archivePath, info)

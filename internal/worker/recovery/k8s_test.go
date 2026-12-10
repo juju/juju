@@ -17,7 +17,6 @@ import (
 	"github.com/juju/juju/core/instance"
 	"github.com/juju/juju/core/machine"
 	"github.com/juju/juju/core/network"
-	"github.com/juju/juju/core/unit"
 	"github.com/juju/juju/domain/controllernode"
 	"github.com/juju/juju/environs"
 	"github.com/juju/juju/internal/cloudconfig"
@@ -43,12 +42,6 @@ type fakeRecoveryServices struct {
 	apiArgs                               controllernode.SetAPIAddressArgs
 }
 
-func (f *fakeRecoveryServices) SetApplicationPassword(context.Context, coreapplication.UUID, string) error {
-	return errors.New("unexpected application password mutation")
-}
-func (f *fakeRecoveryServices) SetUnitPassword(context.Context, unit.Name, string) error {
-	return errors.New("unexpected unit password mutation")
-}
 func (f *fakeRecoveryServices) SetMachinePassword(_ context.Context, _ machine.Name, pw string) error {
 	if !f.allowMachine {
 		return errors.New("unexpected machine password mutation")
@@ -93,9 +86,6 @@ func (f *fakeRecoveryServices) SpaceByName(context.Context, network.SpaceName) (
 func (f *fakeRecoveryServices) ReloadSpaces(context.Context) error { return nil }
 func (f *fakeRecoveryServices) GetMachineUUID(context.Context, machine.Name) (machine.UUID, error) {
 	return "machine-uuid-0", nil
-}
-func (f *fakeRecoveryServices) SetMachineCloudInstance(context.Context, machine.UUID, instance.Id, string, string, *instance.HardwareCharacteristics) error {
-	return errors.New("unexpected SetMachineCloudInstance")
 }
 func (f *fakeRecoveryServices) GetInstanceIDAndName(context.Context, machine.UUID) (instance.Id, string, error) {
 	return instance.Id(f.instanceID), "", nil

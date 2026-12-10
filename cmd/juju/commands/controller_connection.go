@@ -6,12 +6,12 @@ package commands
 import (
 	"context"
 
-	"github.com/juju/errors"
-
 	"github.com/juju/juju/api/jujuclient"
 	"github.com/juju/juju/controller"
+	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/environs"
+	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/proxy"
 	"github.com/juju/juju/juju"
 )
@@ -27,8 +27,8 @@ func saveControllerConnection(ctx context.Context, store jujuclient.ClientStore,
 	if connector, ok := provider.(environs.ConnectorInfo); ok {
 		var err error
 		proxier, err = connector.ConnectionProxyInfo(ctx)
-		if err != nil && !errors.Is(err, errors.NotFound) {
-			return errors.Trace(err)
+		if err != nil && !errors.Is(err, coreerrors.NotFound) {
+			return errors.Capture(err)
 		}
 	}
 	hostPorts := make(network.MachineHostPorts, len(addresses))
@@ -38,12 +38,16 @@ func saveControllerConnection(ctx context.Context, store jujuclient.ClientStore,
 			NetPort:        network.NetPort(cfg.APIPort()),
 		}
 	}
-	return errors.Annotate(juju.UpdateControllerDetailsFromLogin(store, name,
+	if err := juju.UpdateControllerDetailsFromLogin(store, name,
 		juju.UpdateControllerParams{
-			AgentVersion:     agentVersion,
-			CurrentHostPorts: []network.MachineHostPorts{hostPorts},
-			PublicDNSName:    newStringIfNonEmpty(cfg.AutocertDNSName()),
-			MachineCount:     new(1), ControllerMachineCount: new(1),
-			Proxier: proxier,
-		}), "saving controller connection")
+			AgentVersion:           agentVersion,
+			CurrentHostPorts:       []network.MachineHostPorts{hostPorts},
+			PublicDNSName:          newStringIfNonEmpty(cfg.AutocertDNSName()),
+			MachineCount:           new(1),
+			ControllerMachineCount: new(1),
+			Proxier:                proxier,
+		}); err != nil {
+		return errors.Errorf("saving controller connection: %w", err)
+	}
+	return nil
 }

@@ -848,8 +848,8 @@ func (s *recoverySuite) TestProvisionRecoveryFinalisesKubernetesCloudHostRegion(
 // provisioning branch: opening the Kubernetes broker with the archived
 // controller identity, preparing bootstrap with the archived controller name
 // before allocation, forwarding constraints, storage pools and agent version
-// into RecoverK8s, invoking the controller finaliser in recovery mode, and
-// reporting the replacement namespace in the terminal error.
+// into RecoverK8s, invoking the controller finaliser in recovery mode,
+// saving the replacement connection and waiting for the API.
 func (s *recoverySuite) TestProvisionRecoveryKubernetes(c *tc.C) {
 	store := setupKubernetesRecoveryCloud(c)
 	hostRegion := "microk8s/localhost"

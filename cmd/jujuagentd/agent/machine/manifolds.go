@@ -403,16 +403,6 @@ func commonManifolds(config ManifoldsConfig) dependency.Manifolds {
 		// Recovery is provisioned provenance, not a mutable database flag.
 		isRecoveryFlagName:    staticFlagManifold(config.IsRecovery),
 		isNotRecoveryFlagName: staticFlagManifold(!config.IsRecovery),
-		recoveryName: ifRecovery(ifControllerProxyReady(ifDatabaseUpgradeComplete(recovery.Manifold(recovery.ManifoldConfig{
-			GateName:            isBootstrapGateName,
-			DomainServicesName:  domainServicesName,
-			ProviderFactoryName: providerTrackerName,
-			DataDir:             config.DataDir,
-			APIPort:             config.APIPort,
-			AgentPassword:       config.AgentPassword,
-			ControllerID:        config.ControllerID,
-			Logger:              internallogger.GetLogger("juju.worker.recovery"),
-		})))),
 
 		// The upgrade database gate is used to coordinate workers that should
 		// not do anything until the upgrade-database worker has finished
@@ -1253,6 +1243,21 @@ func IAASManifolds(config ManifoldsConfig) dependency.Manifolds {
 			RemoveBootstrapSSHKeys:        bootstrap.DeleteBootstrapSSHKeys,
 		})))),
 
+		// Recovery worker finalises a recovered machine controller before
+		// ordinary controller workers start.
+		recoveryName: ifRecovery(ifControllerProxyReady(ifDatabaseUpgradeComplete(recovery.Manifold(recovery.ManifoldConfig{
+			BootstrapGateName:   isBootstrapGateName,
+			DomainServicesName:  domainServicesName,
+			ProviderFactoryName: providerTrackerName,
+			DataDir:             config.DataDir,
+			APIPort:             config.APIPort,
+			AgentPassword:       config.AgentPassword,
+			ControllerID:        config.ControllerID,
+			Finalise:            recovery.FinaliseMachine(bootstrap.DeleteBootstrapSSHKeys),
+			NewWorker:           recovery.NewWorker,
+			Logger:              internallogger.GetLogger("juju.worker.recovery"),
+		})))),
+
 		// The controller proxy config updater uses local domain services
 		// instead of calling back through the controller API server.
 		controllerProxyConfigUpdater: ifController(ifDatabaseUpgradeComplete(proxyupdater.ControllerManifold(proxyupdater.ControllerManifoldConfig{
@@ -1509,6 +1514,21 @@ func K8sManifolds(config ManifoldsConfig) dependency.Manifolds {
 			BootstrapAddressFinderGetter:  bootstrap.K8sAddressFinder,
 			AgentFinalizer:                bootstrap.K8sAgentFinalizer,
 			RemoveBootstrapSSHKeys:        func([]string) error { return nil },
+		})))),
+
+		// Recovery worker finalises a recovered Kubernetes controller before
+		// ordinary controller workers start.
+		recoveryName: ifRecovery(ifControllerProxyReady(ifDatabaseUpgradeComplete(recovery.Manifold(recovery.ManifoldConfig{
+			BootstrapGateName:   isBootstrapGateName,
+			DomainServicesName:  domainServicesName,
+			ProviderFactoryName: providerTrackerName,
+			DataDir:             config.DataDir,
+			APIPort:             config.APIPort,
+			AgentPassword:       config.AgentPassword,
+			ControllerID:        config.ControllerID,
+			Finalise:            recovery.FinaliseK8s,
+			NewWorker:           recovery.NewWorker,
+			Logger:              internallogger.GetLogger("juju.worker.recovery"),
 		})))),
 
 		// The controller proxy config updater uses local domain services

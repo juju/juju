@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/juju/worker/v5"
 	"gopkg.in/tomb.v2"
 
 	coreerrors "github.com/juju/juju/core/errors"
@@ -63,20 +64,25 @@ type recoveryWorker struct {
 // NewWorker starts finalisation in the background. Any failure closes the
 // tomb without unlocking the bootstrap gate, so the engine retries the whole
 // operation on the next engine start.
-func NewWorker(cfg WorkerConfig) (*recoveryWorker, error) {
+func NewWorker(cfg WorkerConfig) (worker.Worker, error) {
 	if err := cfg.Validate(); err != nil {
-		return nil, err
+		return nil, errors.Capture(err)
 	}
 	w := &recoveryWorker{cfg: cfg, logger: cfg.Logger.Child("worker")}
 	w.tomb.Go(w.loop)
 	return w, nil
 }
 
-func (w *recoveryWorker) Kill()       { w.tomb.Kill(nil) }
+// Kill implements worker.Worker.
+func (w *recoveryWorker) Kill() { w.tomb.Kill(nil) }
+
+// Wait implements worker.Worker.
 func (w *recoveryWorker) Wait() error { return w.tomb.Wait() }
 
 func (w *recoveryWorker) loop() error {
-	ctx := w.tomb.Context(context.Background())
+	ctx, cancel := context.WithCancel(w.tomb.Context(context.Background()))
+	defer cancel()
+
 	initialised, err := internalrecovery.HasMarker(w.cfg.DataDir, internalrecovery.InitialisedFile, w.cfg.Checksum)
 	if err != nil {
 		return errors.Capture(err)

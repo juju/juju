@@ -507,6 +507,7 @@ func (*ManifoldsSuite) TestSingularGuardsUsed(c *tc.C) {
 		"control-socket",
 		"object-store",
 		"object-store-s3-caller",
+		"recovery",
 	)
 
 	bootstrapWorkers := set.NewStrings(
