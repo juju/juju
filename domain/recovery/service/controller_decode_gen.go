@@ -6,7 +6,7 @@
 package service
 
 import (
-	exporttypes "github.com/juju/juju/domain/export/types/controller/v4_1_0"
+	exporttypes "github.com/juju/juju/domain/export/types/controller/v4_2_0"
 	"github.com/juju/juju/domain/recovery"
 	"github.com/juju/juju/internal/errors"
 )

@@ -19,7 +19,6 @@ import (
 	jujuversion "github.com/juju/juju/core/version"
 	"github.com/juju/juju/domain/export"
 	"github.com/juju/juju/domain/export/types/latest"
-	v4_1_0 "github.com/juju/juju/domain/export/types/v4_1_0"
 	modeltesting "github.com/juju/juju/domain/model/state/testing"
 	migrationclaimstate "github.com/juju/juju/domain/modelmigration/state/controller"
 	domainservicestesting "github.com/juju/juju/domain/services/testing"
@@ -67,12 +66,12 @@ func (s *modelImporterSuite) TestImportModel(c *tc.C) {
 	importer := migration.NewModelImporter(scope, s.ModelDomainServicesGetter(c), nil, "controller-uuid", loggertesting.WrapCheckLog(c), clock.WallClock)
 
 	payload := &latest.ModelExport{
-		AgentStream: []v4_1_0.AgentStream{{ID: new(int64(1)), Name: "proposed"}},
-		AgentVersion: []v4_1_0.AgentVersion{{
+		AgentStream: []latest.AgentStream{{ID: new(int64(1)), Name: "proposed"}},
+		AgentVersion: []latest.AgentVersion{{
 			StreamID: 1, TargetVersion: jujuversion.Current.String(),
 		}},
-		ModelAgent: []v4_1_0.ModelAgent{{ModelUUID: modelUUID.String()}},
-		ModelConfig: []v4_1_0.ModelConfig{
+		ModelAgent: []latest.ModelAgent{{ModelUUID: modelUUID.String()}},
+		ModelConfig: []latest.ModelConfig{
 			{Key: "agent-stream", Value: "devel"},
 			{Key: "agent-version", Value: "99.0.0"},
 		},
@@ -148,10 +147,10 @@ func (s *modelImporterSuite) TestImportModelNoSecretBackendRewriteRows(c *tc.C) 
 
 	passwordHash := "some-hash"
 	payload := &latest.ModelExport{
-		ModelAgent: []v4_1_0.ModelAgent{
+		ModelAgent: []latest.ModelAgent{
 			{ModelUUID: modelUUID.String(), PasswordHash: &passwordHash},
 		},
-		Sequence: []v4_1_0.Sequence{{Namespace: "machine", Value: 7}},
+		Sequence: []latest.Sequence{{Namespace: "machine", Value: 7}},
 	}
 
 	scope := func(coremodel.UUID) coremodelmigration.Scope {
@@ -231,22 +230,22 @@ func (s *modelImporterSuite) TestImportModelSecretBackendRewrite(c *tc.C) {
 	passwordHash := "some-hash"
 
 	payload := &latest.ModelExport{
-		ModelAgent: []v4_1_0.ModelAgent{
+		ModelAgent: []latest.ModelAgent{
 			{ModelUUID: modelUUID.String(), PasswordHash: &passwordHash},
 		},
-		Secret: []v4_1_0.Secret{
+		Secret: []latest.Secret{
 			{ID: secretID},
 		},
-		SecretMetadata: []v4_1_0.SecretMetadata{
+		SecretMetadata: []latest.SecretMetadata{
 			{SecretID: secretID, Version: 1, RotatePolicyID: 0, CreateTime: now, UpdateTime: now},
 		},
-		SecretRevision: []v4_1_0.SecretRevision{
+		SecretRevision: []latest.SecretRevision{
 			{UUID: revUUID1, SecretID: secretID, Revision: 1, CreateTime: now},
 		},
-		SecretValueRef: []v4_1_0.SecretValueRef{
+		SecretValueRef: []latest.SecretValueRef{
 			{RevisionUUID: revUUID1, BackendUUID: sourceBackendUUID, RevisionID: "ext-rev-1"},
 		},
-		SecretDeletedValueRef: []v4_1_0.SecretDeletedValueRef{
+		SecretDeletedValueRef: []latest.SecretDeletedValueRef{
 			{RevisionUUID: revUUID2, BackendUUID: sourceBackendUUID, RevisionID: "ext-rev-2"},
 		},
 	}
@@ -323,19 +322,19 @@ func (s *modelImporterSuite) TestImportModelSecretBackendRewriteMissingRef(c *tc
 	passwordHash := "some-hash"
 
 	payload := &latest.ModelExport{
-		ModelAgent: []v4_1_0.ModelAgent{
+		ModelAgent: []latest.ModelAgent{
 			{ModelUUID: modelUUID.String(), PasswordHash: &passwordHash},
 		},
-		Secret: []v4_1_0.Secret{
+		Secret: []latest.Secret{
 			{ID: secretID},
 		},
-		SecretMetadata: []v4_1_0.SecretMetadata{
+		SecretMetadata: []latest.SecretMetadata{
 			{SecretID: secretID, Version: 1, RotatePolicyID: 0, CreateTime: now, UpdateTime: now},
 		},
-		SecretRevision: []v4_1_0.SecretRevision{
+		SecretRevision: []latest.SecretRevision{
 			{UUID: revUUID, SecretID: secretID, Revision: 1, CreateTime: now},
 		},
-		SecretValueRef: []v4_1_0.SecretValueRef{
+		SecretValueRef: []latest.SecretValueRef{
 			{RevisionUUID: revUUID, BackendUUID: sourceBackendUUID, RevisionID: "ext-rev-1"},
 		},
 	}
@@ -391,19 +390,19 @@ func (s *modelImporterSuite) TestImportModelSecretBackendRewriteMissingBackend(c
 	passwordHash := "some-hash"
 
 	payload := &latest.ModelExport{
-		ModelAgent: []v4_1_0.ModelAgent{
+		ModelAgent: []latest.ModelAgent{
 			{ModelUUID: modelUUID.String(), PasswordHash: &passwordHash},
 		},
-		Secret: []v4_1_0.Secret{
+		Secret: []latest.Secret{
 			{ID: secretID},
 		},
-		SecretMetadata: []v4_1_0.SecretMetadata{
+		SecretMetadata: []latest.SecretMetadata{
 			{SecretID: secretID, Version: 1, RotatePolicyID: 0, CreateTime: now, UpdateTime: now},
 		},
-		SecretRevision: []v4_1_0.SecretRevision{
+		SecretRevision: []latest.SecretRevision{
 			{UUID: revUUID, SecretID: secretID, Revision: 1, CreateTime: now},
 		},
-		SecretValueRef: []v4_1_0.SecretValueRef{
+		SecretValueRef: []latest.SecretValueRef{
 			{RevisionUUID: revUUID, BackendUUID: sourceBackendUUID, RevisionID: "ext-rev-1"},
 		},
 	}

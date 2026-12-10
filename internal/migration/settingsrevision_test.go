@@ -20,8 +20,7 @@ import (
 	"github.com/juju/juju/domain/export"
 	exportstate "github.com/juju/juju/domain/export/state/model"
 	"github.com/juju/juju/domain/export/types/latest"
-	"github.com/juju/juju/domain/export/types/v4_0_17"
-	"github.com/juju/juju/domain/export/types/v4_1_0"
+	modeltypes "github.com/juju/juju/domain/export/types/v4_0_18"
 	"github.com/juju/juju/domain/modelimport"
 	migrationdomain "github.com/juju/juju/domain/modelmigration"
 	modelmigrationerrors "github.com/juju/juju/domain/modelmigration/errors"
@@ -39,53 +38,53 @@ func (s *controllerImportSuite) TestActivateModelReconcilesLegacySettingsSequenc
 	)
 	modelUUID := s.importForActivation(c, "1.0.0")
 	modelFactory := s.modelFactory(c, modelUUID.String())
-	legacy := v4_0_17.ModelExport{
-		ModelAgent: []v4_0_17.ModelAgent{{ModelUUID: modelUUID.String()}},
-		Charm: []v4_0_17.Charm{{
+	legacy := modeltypes.ModelExport{
+		ModelAgent: []modeltypes.ModelAgent{{ModelUUID: modelUUID.String()}},
+		Charm: []modeltypes.Charm{{
 			UUID: "charm", SourceID: 1, Revision: 1, ReferenceName: "test-charm",
 			CreateTime: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC),
 		}},
-		CharmRelation: []v4_0_17.CharmRelation{{
+		CharmRelation: []modeltypes.CharmRelation{{
 			UUID: "charm-relation", CharmUUID: "charm", Name: "peer", RoleID: 2,
 		}},
-		Application: []v4_0_17.Application{{
+		Application: []modeltypes.Application{{
 			UUID: "app", Name: "test-app", CharmUUID: "charm",
 			SpaceUUID: "656b4a82-e28c-53d6-a014-f0dd53417eb6",
 		}},
-		ApplicationEndpoint: []v4_0_17.ApplicationEndpoint{{
+		ApplicationEndpoint: []modeltypes.ApplicationEndpoint{{
 			UUID: "app-endpoint", ApplicationUUID: "app", CharmRelationUUID: "charm-relation",
 		}},
-		NetNode: []v4_0_17.NetNode{{UUID: "node"}},
-		Unit: []v4_0_17.Unit{{
+		NetNode: []modeltypes.NetNode{{UUID: "node"}},
+		Unit: []modeltypes.Unit{{
 			UUID: "unit", Name: "test-app/0", ApplicationUUID: "app", NetNodeUUID: "node", CharmUUID: "charm",
 		}},
-		Relation: []v4_0_17.Relation{{UUID: "relation", RelationID: 1}},
-		RelationEndpoint: []v4_0_17.RelationEndpoint{{
+		Relation: []modeltypes.Relation{{UUID: "relation", RelationID: 1}},
+		RelationEndpoint: []modeltypes.RelationEndpoint{{
 			UUID: "endpoint", RelationUUID: "relation", EndpointUUID: "app-endpoint",
 		}},
-		RelationUnit: []v4_0_17.RelationUnit{{
+		RelationUnit: []modeltypes.RelationUnit{{
 			UUID: "relation-unit", RelationEndpointUUID: "endpoint", UnitUUID: "unit",
 		}},
-		RelationApplicationSetting: []v4_0_17.RelationApplicationSetting{{
+		RelationApplicationSetting: []modeltypes.RelationApplicationSetting{{
 			RelationEndpointUUID: "endpoint", Key: "token", Value: new("B"),
 		}},
-		RelationApplicationSettingsHash: []v4_0_17.RelationApplicationSettingsHash{{
+		RelationApplicationSettingsHash: []modeltypes.RelationApplicationSettingsHash{{
 			RelationEndpointUUID: "endpoint", Sha256: applicationHash,
 		}},
-		RelationUnitSetting: []v4_0_17.RelationUnitSetting{{
+		RelationUnitSetting: []modeltypes.RelationUnitSetting{{
 			RelationUnitUUID: "relation-unit", Key: "token", Value: new("A"),
 		}},
-		RelationUnitSettingsHash: []v4_0_17.RelationUnitSettingsHash{{
+		RelationUnitSettingsHash: []modeltypes.RelationUnitSettingsHash{{
 			RelationUnitUUID: "relation-unit", Sha256: unitHash,
 		}},
 	}
 	data, err := yaml.Marshal(legacy)
 	c.Assert(err, tc.ErrorIsNil)
-	payload, err := export.DecodePayload(semversion.MustParse("4.0.17"), data)
+	payload, err := export.DecodePayload(semversion.MustParse("4.0.18"), data)
 	c.Assert(err, tc.ErrorIsNil)
 	transformer, err := modelimport.NewTransformer()
 	c.Assert(err, tc.ErrorIsNil)
-	transformed, err := transformer.Transform(c.Context(), semversion.MustParse("4.0.17"), payload)
+	transformed, err := transformer.Transform(c.Context(), semversion.MustParse("4.0.18"), payload)
 	c.Assert(err, tc.ErrorIsNil)
 	latestPayload, ok := transformed.(latest.ModelExport)
 	c.Assert(ok, tc.IsTrue)
@@ -103,7 +102,7 @@ func (s *controllerImportSuite) TestActivateModelReconcilesLegacySettingsSequenc
 	}
 	prepared, err := exportSt.Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(prepared.Sequence, tc.DeepEquals, []v4_1_0.Sequence{{
+	c.Check(prepared.Sequence, tc.DeepEquals, []latest.Sequence{{
 		Namespace: "relation-settings_relation", Value: unitVersion,
 	}})
 	c.Check(prepared.RelationUnitSettingsHash, tc.DeepEquals, before.RelationUnitSettingsHash)
@@ -158,10 +157,10 @@ func (s *controllerImportSuite) TestActivateModelReconcilesLegacySettingsSequenc
 
 	exported, err := exportSt.Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(exported.RelationUnitSettingsHash, tc.DeepEquals, []v4_1_0.RelationUnitSettingsHash{{
+	c.Check(exported.RelationUnitSettingsHash, tc.DeepEquals, []latest.RelationUnitSettingsHash{{
 		RelationUnitUUID: "relation-unit", Sha256: jsonUnitHash, Revision: unitVersion + 5,
 	}})
-	c.Check(exported.Sequence, tc.DeepEquals, []v4_1_0.Sequence{{
+	c.Check(exported.Sequence, tc.DeepEquals, []latest.Sequence{{
 		Namespace: "relation-settings_relation", Value: unitVersion + 5,
 	}})
 }
@@ -201,7 +200,7 @@ BEGIN SELECT RAISE(ABORT, 'sequence seeding rejected'); END;
 	c.Assert(err, tc.ErrorIsNil)
 	got, err := exportstate.NewState(s.modelFactory(c, modelUUID.String())).Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(got.Sequence, tc.DeepEquals, []v4_1_0.Sequence{{
+	c.Check(got.Sequence, tc.DeepEquals, []latest.Sequence{{
 		Namespace: "relation-settings_relation", Value: 10000,
 	}})
 }
@@ -241,7 +240,7 @@ func (s *controllerImportSuite) TestActivateModelRetriesAfterSettingsSequencesCo
 	exportSt := exportstate.NewState(s.modelFactory(c, modelUUID.String()))
 	before, err := exportSt.Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(before.Sequence, tc.DeepEquals, []v4_1_0.Sequence{{
+	c.Check(before.Sequence, tc.DeepEquals, []latest.Sequence{{
 		Namespace: "relation-settings_relation", Value: 10000,
 	}})
 

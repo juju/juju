@@ -11,7 +11,7 @@ import (
 
 	"github.com/canonical/sqlair"
 
-	"github.com/juju/juju/domain/export/types/controller/v4_1_0"
+	"github.com/juju/juju/domain/export/types/controller/v4_2_0"
 	"github.com/juju/juju/internal/errors"
 )
 
@@ -39,409 +39,409 @@ type nullableUpgradeInfoControllerNode struct {
 	NodeUpgradeCompletedAtIsNull bool `db:"node_upgrade_completed_at_is_null"`
 }
 
-// Export exports all controller data for version 4.1.0.
-func (st *State) Export(ctx context.Context) (*v4_1_0.ControllerExport, error) {
-	var controllerExport v4_1_0.ControllerExport
+// Export exports all controller data for version 4.2.0.
+func (st *State) Export(ctx context.Context) (*v4_2_0.ControllerExport, error) {
+	var controllerExport v4_2_0.ControllerExport
 	var err error
 
 	// Prepare statements first using the typed samples from the generated types package.
-	stmtAgentBinaryStore, err := sqlair.Prepare(`SELECT &AgentBinaryStore.* FROM "agent_binary_store"`, v4_1_0.AgentBinaryStore{})
+	stmtAgentBinaryStore, err := sqlair.Prepare(`SELECT &AgentBinaryStore.* FROM "agent_binary_store"`, v4_2_0.AgentBinaryStore{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing AgentBinaryStore statement: %w", err)
 	}
-	stmtArchitecture, err := sqlair.Prepare(`SELECT &Architecture.* FROM "architecture"`, v4_1_0.Architecture{})
+	stmtArchitecture, err := sqlair.Prepare(`SELECT &Architecture.* FROM "architecture"`, v4_2_0.Architecture{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing Architecture statement: %w", err)
 	}
-	stmtAuthType, err := sqlair.Prepare(`SELECT &AuthType.* FROM "auth_type"`, v4_1_0.AuthType{})
+	stmtAuthType, err := sqlair.Prepare(`SELECT &AuthType.* FROM "auth_type"`, v4_2_0.AuthType{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing AuthType statement: %w", err)
 	}
-	stmtAutocertCache, err := sqlair.Prepare(`SELECT &AutocertCache.* FROM "autocert_cache"`, v4_1_0.AutocertCache{})
+	stmtAutocertCache, err := sqlair.Prepare(`SELECT &AutocertCache.* FROM "autocert_cache"`, v4_2_0.AutocertCache{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing AutocertCache statement: %w", err)
 	}
-	stmtAutocertCacheEncoding, err := sqlair.Prepare(`SELECT &AutocertCacheEncoding.* FROM "autocert_cache_encoding"`, v4_1_0.AutocertCacheEncoding{})
+	stmtAutocertCacheEncoding, err := sqlair.Prepare(`SELECT &AutocertCacheEncoding.* FROM "autocert_cache_encoding"`, v4_2_0.AutocertCacheEncoding{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing AutocertCacheEncoding statement: %w", err)
 	}
-	stmtBakeryConfig, err := sqlair.Prepare(`SELECT &BakeryConfig.* FROM "bakery_config"`, v4_1_0.BakeryConfig{})
+	stmtBakeryConfig, err := sqlair.Prepare(`SELECT &BakeryConfig.* FROM "bakery_config"`, v4_2_0.BakeryConfig{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing BakeryConfig statement: %w", err)
 	}
-	stmtChangeLog, err := sqlair.Prepare(`SELECT &ChangeLog.* FROM "change_log"`, v4_1_0.ChangeLog{})
+	stmtChangeLog, err := sqlair.Prepare(`SELECT &ChangeLog.* FROM "change_log"`, v4_2_0.ChangeLog{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ChangeLog statement: %w", err)
 	}
-	stmtChangeLogEditType, err := sqlair.Prepare(`SELECT &ChangeLogEditType.* FROM "change_log_edit_type"`, v4_1_0.ChangeLogEditType{})
+	stmtChangeLogEditType, err := sqlair.Prepare(`SELECT &ChangeLogEditType.* FROM "change_log_edit_type"`, v4_2_0.ChangeLogEditType{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ChangeLogEditType statement: %w", err)
 	}
-	stmtChangeLogNamespace, err := sqlair.Prepare(`SELECT &ChangeLogNamespace.* FROM "change_log_namespace"`, v4_1_0.ChangeLogNamespace{})
+	stmtChangeLogNamespace, err := sqlair.Prepare(`SELECT &ChangeLogNamespace.* FROM "change_log_namespace"`, v4_2_0.ChangeLogNamespace{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ChangeLogNamespace statement: %w", err)
 	}
-	stmtChangeLogWitness, err := sqlair.Prepare(`SELECT &ChangeLogWitness.* FROM "change_log_witness"`, v4_1_0.ChangeLogWitness{})
+	stmtChangeLogWitness, err := sqlair.Prepare(`SELECT &ChangeLogWitness.* FROM "change_log_witness"`, v4_2_0.ChangeLogWitness{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ChangeLogWitness statement: %w", err)
 	}
-	stmtCharmTracingConfig, err := sqlair.Prepare(`SELECT &CharmTracingConfig.* FROM "charm_tracing_config"`, v4_1_0.CharmTracingConfig{})
+	stmtCharmTracingConfig, err := sqlair.Prepare(`SELECT &CharmTracingConfig.* FROM "charm_tracing_config"`, v4_2_0.CharmTracingConfig{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing CharmTracingConfig statement: %w", err)
 	}
-	stmtCloud, err := sqlair.Prepare(`SELECT &Cloud.* FROM "cloud"`, v4_1_0.Cloud{})
+	stmtCloud, err := sqlair.Prepare(`SELECT &Cloud.* FROM "cloud"`, v4_2_0.Cloud{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing Cloud statement: %w", err)
 	}
-	stmtCloudAuthType, err := sqlair.Prepare(`SELECT &CloudAuthType.* FROM "cloud_auth_type"`, v4_1_0.CloudAuthType{})
+	stmtCloudAuthType, err := sqlair.Prepare(`SELECT &CloudAuthType.* FROM "cloud_auth_type"`, v4_2_0.CloudAuthType{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing CloudAuthType statement: %w", err)
 	}
-	stmtCloudCaCert, err := sqlair.Prepare(`SELECT &CloudCaCert.* FROM "cloud_ca_cert"`, v4_1_0.CloudCaCert{})
+	stmtCloudCaCert, err := sqlair.Prepare(`SELECT &CloudCaCert.* FROM "cloud_ca_cert"`, v4_2_0.CloudCaCert{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing CloudCaCert statement: %w", err)
 	}
 	stmtCloudCredential, err := sqlair.Prepare(`SELECT &CloudCredential.*,
        t."revoked" IS NULL AS &nullableCloudCredential.revoked_is_null,
        t."invalid" IS NULL AS &nullableCloudCredential.invalid_is_null
-FROM   "cloud_credential" AS t`, v4_1_0.CloudCredential{}, nullableCloudCredential{})
+FROM   "cloud_credential" AS t`, v4_2_0.CloudCredential{}, nullableCloudCredential{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing CloudCredential statement: %w", err)
 	}
-	stmtCloudCredentialAttribute, err := sqlair.Prepare(`SELECT &CloudCredentialAttribute.* FROM "cloud_credential_attribute"`, v4_1_0.CloudCredentialAttribute{})
+	stmtCloudCredentialAttribute, err := sqlair.Prepare(`SELECT &CloudCredentialAttribute.* FROM "cloud_credential_attribute"`, v4_2_0.CloudCredentialAttribute{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing CloudCredentialAttribute statement: %w", err)
 	}
-	stmtCloudDefaults, err := sqlair.Prepare(`SELECT &CloudDefaults.* FROM "cloud_defaults"`, v4_1_0.CloudDefaults{})
+	stmtCloudDefaults, err := sqlair.Prepare(`SELECT &CloudDefaults.* FROM "cloud_defaults"`, v4_2_0.CloudDefaults{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing CloudDefaults statement: %w", err)
 	}
-	stmtCloudImageMetadata, err := sqlair.Prepare(`SELECT &CloudImageMetadata.* FROM "cloud_image_metadata"`, v4_1_0.CloudImageMetadata{})
+	stmtCloudImageMetadata, err := sqlair.Prepare(`SELECT &CloudImageMetadata.* FROM "cloud_image_metadata"`, v4_2_0.CloudImageMetadata{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing CloudImageMetadata statement: %w", err)
 	}
-	stmtCloudRegion, err := sqlair.Prepare(`SELECT &CloudRegion.* FROM "cloud_region"`, v4_1_0.CloudRegion{})
+	stmtCloudRegion, err := sqlair.Prepare(`SELECT &CloudRegion.* FROM "cloud_region"`, v4_2_0.CloudRegion{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing CloudRegion statement: %w", err)
 	}
-	stmtCloudRegionDefaults, err := sqlair.Prepare(`SELECT &CloudRegionDefaults.* FROM "cloud_region_defaults"`, v4_1_0.CloudRegionDefaults{})
+	stmtCloudRegionDefaults, err := sqlair.Prepare(`SELECT &CloudRegionDefaults.* FROM "cloud_region_defaults"`, v4_2_0.CloudRegionDefaults{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing CloudRegionDefaults statement: %w", err)
 	}
-	stmtCloudType, err := sqlair.Prepare(`SELECT &CloudType.* FROM "cloud_type"`, v4_1_0.CloudType{})
+	stmtCloudType, err := sqlair.Prepare(`SELECT &CloudType.* FROM "cloud_type"`, v4_2_0.CloudType{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing CloudType statement: %w", err)
 	}
-	stmtController, err := sqlair.Prepare(`SELECT &Controller.* FROM "controller"`, v4_1_0.Controller{})
+	stmtController, err := sqlair.Prepare(`SELECT &Controller.* FROM "controller"`, v4_2_0.Controller{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing Controller statement: %w", err)
 	}
-	stmtControllerAgentAddress, err := sqlair.Prepare(`SELECT &ControllerAgentAddress.* FROM "controller_agent_address"`, v4_1_0.ControllerAgentAddress{})
+	stmtControllerAgentAddress, err := sqlair.Prepare(`SELECT &ControllerAgentAddress.* FROM "controller_agent_address"`, v4_2_0.ControllerAgentAddress{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ControllerAgentAddress statement: %w", err)
 	}
 	stmtControllerApiAddress, err := sqlair.Prepare(`SELECT &ControllerApiAddress.*,
        t."is_agent" IS NULL AS &nullableControllerApiAddress.is_agent_is_null
-FROM   "controller_api_address" AS t`, v4_1_0.ControllerApiAddress{}, nullableControllerApiAddress{})
+FROM   "controller_api_address" AS t`, v4_2_0.ControllerApiAddress{}, nullableControllerApiAddress{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ControllerApiAddress statement: %w", err)
 	}
-	stmtControllerClientAddress, err := sqlair.Prepare(`SELECT &ControllerClientAddress.* FROM "controller_client_address"`, v4_1_0.ControllerClientAddress{})
+	stmtControllerClientAddress, err := sqlair.Prepare(`SELECT &ControllerClientAddress.* FROM "controller_client_address"`, v4_2_0.ControllerClientAddress{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ControllerClientAddress statement: %w", err)
 	}
-	stmtControllerConfig, err := sqlair.Prepare(`SELECT &ControllerConfig.* FROM "controller_config"`, v4_1_0.ControllerConfig{})
+	stmtControllerConfig, err := sqlair.Prepare(`SELECT &ControllerConfig.* FROM "controller_config"`, v4_2_0.ControllerConfig{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ControllerConfig statement: %w", err)
 	}
-	stmtControllerK8sService, err := sqlair.Prepare(`SELECT &ControllerK8sService.* FROM "controller_k8s_service"`, v4_1_0.ControllerK8sService{})
+	stmtControllerK8sService, err := sqlair.Prepare(`SELECT &ControllerK8sService.* FROM "controller_k8s_service"`, v4_2_0.ControllerK8sService{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ControllerK8sService statement: %w", err)
 	}
-	stmtControllerNode, err := sqlair.Prepare(`SELECT &ControllerNode.* FROM "controller_node"`, v4_1_0.ControllerNode{})
+	stmtControllerNode, err := sqlair.Prepare(`SELECT &ControllerNode.* FROM "controller_node"`, v4_2_0.ControllerNode{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ControllerNode statement: %w", err)
 	}
-	stmtControllerNodeAgentVersion, err := sqlair.Prepare(`SELECT &ControllerNodeAgentVersion.* FROM "controller_node_agent_version"`, v4_1_0.ControllerNodeAgentVersion{})
+	stmtControllerNodeAgentVersion, err := sqlair.Prepare(`SELECT &ControllerNodeAgentVersion.* FROM "controller_node_agent_version"`, v4_2_0.ControllerNodeAgentVersion{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ControllerNodeAgentVersion statement: %w", err)
 	}
-	stmtControllerNodeNonce, err := sqlair.Prepare(`SELECT &ControllerNodeNonce.* FROM "controller_node_nonce"`, v4_1_0.ControllerNodeNonce{})
+	stmtControllerNodeNonce, err := sqlair.Prepare(`SELECT &ControllerNodeNonce.* FROM "controller_node_nonce"`, v4_2_0.ControllerNodeNonce{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ControllerNodeNonce statement: %w", err)
 	}
-	stmtControllerNodePassword, err := sqlair.Prepare(`SELECT &ControllerNodePassword.* FROM "controller_node_password"`, v4_1_0.ControllerNodePassword{})
+	stmtControllerNodePassword, err := sqlair.Prepare(`SELECT &ControllerNodePassword.* FROM "controller_node_password"`, v4_2_0.ControllerNodePassword{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ControllerNodePassword statement: %w", err)
 	}
-	stmtControllerPeerAddress, err := sqlair.Prepare(`SELECT &ControllerPeerAddress.* FROM "controller_peer_address"`, v4_1_0.ControllerPeerAddress{})
+	stmtControllerPeerAddress, err := sqlair.Prepare(`SELECT &ControllerPeerAddress.* FROM "controller_peer_address"`, v4_2_0.ControllerPeerAddress{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ControllerPeerAddress statement: %w", err)
 	}
-	stmtControllerSshHostKey, err := sqlair.Prepare(`SELECT &ControllerSshHostKey.* FROM "controller_ssh_host_key"`, v4_1_0.ControllerSshHostKey{})
+	stmtControllerSshHostKey, err := sqlair.Prepare(`SELECT &ControllerSshHostKey.* FROM "controller_ssh_host_key"`, v4_2_0.ControllerSshHostKey{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ControllerSshHostKey statement: %w", err)
 	}
-	stmtControllerSshServerPort, err := sqlair.Prepare(`SELECT &ControllerSshServerPort.* FROM "controller_ssh_server_port"`, v4_1_0.ControllerSshServerPort{})
+	stmtControllerSshServerPort, err := sqlair.Prepare(`SELECT &ControllerSshServerPort.* FROM "controller_ssh_server_port"`, v4_2_0.ControllerSshServerPort{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ControllerSshServerPort statement: %w", err)
 	}
-	stmtExternalController, err := sqlair.Prepare(`SELECT &ExternalController.* FROM "external_controller"`, v4_1_0.ExternalController{})
+	stmtExternalController, err := sqlair.Prepare(`SELECT &ExternalController.* FROM "external_controller"`, v4_2_0.ExternalController{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ExternalController statement: %w", err)
 	}
-	stmtExternalControllerAddress, err := sqlair.Prepare(`SELECT &ExternalControllerAddress.* FROM "external_controller_address"`, v4_1_0.ExternalControllerAddress{})
+	stmtExternalControllerAddress, err := sqlair.Prepare(`SELECT &ExternalControllerAddress.* FROM "external_controller_address"`, v4_2_0.ExternalControllerAddress{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ExternalControllerAddress statement: %w", err)
 	}
-	stmtExternalModel, err := sqlair.Prepare(`SELECT &ExternalModel.* FROM "external_model"`, v4_1_0.ExternalModel{})
+	stmtExternalModel, err := sqlair.Prepare(`SELECT &ExternalModel.* FROM "external_model"`, v4_2_0.ExternalModel{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ExternalModel statement: %w", err)
 	}
 	stmtFlag, err := sqlair.Prepare(`SELECT &Flag.*,
        t."value" IS NULL AS &nullableFlag.value_is_null
-FROM   "flag" AS t`, v4_1_0.Flag{}, nullableFlag{})
+FROM   "flag" AS t`, v4_2_0.Flag{}, nullableFlag{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing Flag statement: %w", err)
 	}
 	stmtLease, err := sqlair.Prepare(`SELECT &Lease.*,
        t."start" IS NULL AS &nullableLease.start_is_null,
        t."expiry" IS NULL AS &nullableLease.expiry_is_null
-FROM   "lease" AS t`, v4_1_0.Lease{}, nullableLease{})
+FROM   "lease" AS t`, v4_2_0.Lease{}, nullableLease{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing Lease statement: %w", err)
 	}
-	stmtLeasePin, err := sqlair.Prepare(`SELECT &LeasePin.* FROM "lease_pin"`, v4_1_0.LeasePin{})
+	stmtLeasePin, err := sqlair.Prepare(`SELECT &LeasePin.* FROM "lease_pin"`, v4_2_0.LeasePin{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing LeasePin statement: %w", err)
 	}
-	stmtLeaseType, err := sqlair.Prepare(`SELECT &LeaseType.* FROM "lease_type"`, v4_1_0.LeaseType{})
+	stmtLeaseType, err := sqlair.Prepare(`SELECT &LeaseType.* FROM "lease_type"`, v4_2_0.LeaseType{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing LeaseType statement: %w", err)
 	}
-	stmtLife, err := sqlair.Prepare(`SELECT &Life.* FROM "life"`, v4_1_0.Life{})
+	stmtLife, err := sqlair.Prepare(`SELECT &Life.* FROM "life"`, v4_2_0.Life{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing Life statement: %w", err)
 	}
 	stmtLoggingLokiConfig, err := sqlair.Prepare(`SELECT &LoggingLokiConfig.*,
        t."insecure_skip_verify" IS NULL AS &nullableLoggingLokiConfig.insecure_skip_verify_is_null
-FROM   "logging_loki_config" AS t`, v4_1_0.LoggingLokiConfig{}, nullableLoggingLokiConfig{})
+FROM   "logging_loki_config" AS t`, v4_2_0.LoggingLokiConfig{}, nullableLoggingLokiConfig{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing LoggingLokiConfig statement: %w", err)
 	}
-	stmtMacaroonRootKey, err := sqlair.Prepare(`SELECT &MacaroonRootKey.* FROM "macaroon_root_key"`, v4_1_0.MacaroonRootKey{})
+	stmtMacaroonRootKey, err := sqlair.Prepare(`SELECT &MacaroonRootKey.* FROM "macaroon_root_key"`, v4_2_0.MacaroonRootKey{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing MacaroonRootKey statement: %w", err)
 	}
-	stmtModel, err := sqlair.Prepare(`SELECT &Model.* FROM "model"`, v4_1_0.Model{})
+	stmtModel, err := sqlair.Prepare(`SELECT &Model.* FROM "model"`, v4_2_0.Model{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing Model statement: %w", err)
 	}
-	stmtModelAuthorizedKeys, err := sqlair.Prepare(`SELECT &ModelAuthorizedKeys.* FROM "model_authorized_keys"`, v4_1_0.ModelAuthorizedKeys{})
+	stmtModelAuthorizedKeys, err := sqlair.Prepare(`SELECT &ModelAuthorizedKeys.* FROM "model_authorized_keys"`, v4_2_0.ModelAuthorizedKeys{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelAuthorizedKeys statement: %w", err)
 	}
-	stmtModelDatabaseDeletion, err := sqlair.Prepare(`SELECT &ModelDatabaseDeletion.* FROM "model_database_deletion"`, v4_1_0.ModelDatabaseDeletion{})
+	stmtModelDatabaseDeletion, err := sqlair.Prepare(`SELECT &ModelDatabaseDeletion.* FROM "model_database_deletion"`, v4_2_0.ModelDatabaseDeletion{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelDatabaseDeletion statement: %w", err)
 	}
-	stmtModelLastLogin, err := sqlair.Prepare(`SELECT &ModelLastLogin.* FROM "model_last_login"`, v4_1_0.ModelLastLogin{})
+	stmtModelLastLogin, err := sqlair.Prepare(`SELECT &ModelLastLogin.* FROM "model_last_login"`, v4_2_0.ModelLastLogin{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelLastLogin statement: %w", err)
 	}
-	stmtModelMigrationExport, err := sqlair.Prepare(`SELECT &ModelMigrationExport.* FROM "model_migration_export"`, v4_1_0.ModelMigrationExport{})
+	stmtModelMigrationExport, err := sqlair.Prepare(`SELECT &ModelMigrationExport.* FROM "model_migration_export"`, v4_2_0.ModelMigrationExport{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelMigrationExport statement: %w", err)
 	}
-	stmtModelMigrationExportMinionSync, err := sqlair.Prepare(`SELECT &ModelMigrationExportMinionSync.* FROM "model_migration_export_minion_sync"`, v4_1_0.ModelMigrationExportMinionSync{})
+	stmtModelMigrationExportMinionSync, err := sqlair.Prepare(`SELECT &ModelMigrationExportMinionSync.* FROM "model_migration_export_minion_sync"`, v4_2_0.ModelMigrationExportMinionSync{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelMigrationExportMinionSync statement: %w", err)
 	}
-	stmtModelMigrationExportOffer, err := sqlair.Prepare(`SELECT &ModelMigrationExportOffer.* FROM "model_migration_export_offer"`, v4_1_0.ModelMigrationExportOffer{})
+	stmtModelMigrationExportOffer, err := sqlair.Prepare(`SELECT &ModelMigrationExportOffer.* FROM "model_migration_export_offer"`, v4_2_0.ModelMigrationExportOffer{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelMigrationExportOffer statement: %w", err)
 	}
-	stmtModelMigrationExportPhase, err := sqlair.Prepare(`SELECT &ModelMigrationExportPhase.* FROM "model_migration_export_phase"`, v4_1_0.ModelMigrationExportPhase{})
+	stmtModelMigrationExportPhase, err := sqlair.Prepare(`SELECT &ModelMigrationExportPhase.* FROM "model_migration_export_phase"`, v4_2_0.ModelMigrationExportPhase{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelMigrationExportPhase statement: %w", err)
 	}
-	stmtModelMigrationExportStatus, err := sqlair.Prepare(`SELECT &ModelMigrationExportStatus.* FROM "model_migration_export_status"`, v4_1_0.ModelMigrationExportStatus{})
+	stmtModelMigrationExportStatus, err := sqlair.Prepare(`SELECT &ModelMigrationExportStatus.* FROM "model_migration_export_status"`, v4_2_0.ModelMigrationExportStatus{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelMigrationExportStatus statement: %w", err)
 	}
-	stmtModelMigrationExportTargetAuth, err := sqlair.Prepare(`SELECT &ModelMigrationExportTargetAuth.* FROM "model_migration_export_target_auth"`, v4_1_0.ModelMigrationExportTargetAuth{})
+	stmtModelMigrationExportTargetAuth, err := sqlair.Prepare(`SELECT &ModelMigrationExportTargetAuth.* FROM "model_migration_export_target_auth"`, v4_2_0.ModelMigrationExportTargetAuth{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelMigrationExportTargetAuth statement: %w", err)
 	}
-	stmtModelMigrationImport, err := sqlair.Prepare(`SELECT &ModelMigrationImport.* FROM "model_migration_import"`, v4_1_0.ModelMigrationImport{})
+	stmtModelMigrationImport, err := sqlair.Prepare(`SELECT &ModelMigrationImport.* FROM "model_migration_import"`, v4_2_0.ModelMigrationImport{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelMigrationImport statement: %w", err)
 	}
-	stmtModelMigrationImportExternalControllerModel, err := sqlair.Prepare(`SELECT &ModelMigrationImportExternalControllerModel.* FROM "model_migration_import_external_controller_model"`, v4_1_0.ModelMigrationImportExternalControllerModel{})
+	stmtModelMigrationImportExternalControllerModel, err := sqlair.Prepare(`SELECT &ModelMigrationImportExternalControllerModel.* FROM "model_migration_import_external_controller_model"`, v4_2_0.ModelMigrationImportExternalControllerModel{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelMigrationImportExternalControllerModel statement: %w", err)
 	}
-	stmtModelMigrationImportOffer, err := sqlair.Prepare(`SELECT &ModelMigrationImportOffer.* FROM "model_migration_import_offer"`, v4_1_0.ModelMigrationImportOffer{})
+	stmtModelMigrationImportOffer, err := sqlair.Prepare(`SELECT &ModelMigrationImportOffer.* FROM "model_migration_import_offer"`, v4_2_0.ModelMigrationImportOffer{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelMigrationImportOffer statement: %w", err)
 	}
-	stmtModelMigrationImportPhaseType, err := sqlair.Prepare(`SELECT &ModelMigrationImportPhaseType.* FROM "model_migration_import_phase_type"`, v4_1_0.ModelMigrationImportPhaseType{})
+	stmtModelMigrationImportPhaseType, err := sqlair.Prepare(`SELECT &ModelMigrationImportPhaseType.* FROM "model_migration_import_phase_type"`, v4_2_0.ModelMigrationImportPhaseType{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelMigrationImportPhaseType statement: %w", err)
 	}
-	stmtModelMigrationPhase, err := sqlair.Prepare(`SELECT &ModelMigrationPhase.* FROM "model_migration_phase"`, v4_1_0.ModelMigrationPhase{})
+	stmtModelMigrationPhase, err := sqlair.Prepare(`SELECT &ModelMigrationPhase.* FROM "model_migration_phase"`, v4_2_0.ModelMigrationPhase{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelMigrationPhase statement: %w", err)
 	}
 	stmtModelMigrationRedirect, err := sqlair.Prepare(`SELECT &ModelMigrationRedirect.*,
        t."completed_at" IS NULL AS &nullableModelMigrationRedirect.completed_at_is_null
-FROM   "model_migration_redirect" AS t`, v4_1_0.ModelMigrationRedirect{}, nullableModelMigrationRedirect{})
+FROM   "model_migration_redirect" AS t`, v4_2_0.ModelMigrationRedirect{}, nullableModelMigrationRedirect{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelMigrationRedirect statement: %w", err)
 	}
-	stmtModelMigrationRedirectUser, err := sqlair.Prepare(`SELECT &ModelMigrationRedirectUser.* FROM "model_migration_redirect_user"`, v4_1_0.ModelMigrationRedirectUser{})
+	stmtModelMigrationRedirectUser, err := sqlair.Prepare(`SELECT &ModelMigrationRedirectUser.* FROM "model_migration_redirect_user"`, v4_2_0.ModelMigrationRedirectUser{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelMigrationRedirectUser statement: %w", err)
 	}
-	stmtModelNamespace, err := sqlair.Prepare(`SELECT &ModelNamespace.* FROM "model_namespace"`, v4_1_0.ModelNamespace{})
+	stmtModelNamespace, err := sqlair.Prepare(`SELECT &ModelNamespace.* FROM "model_namespace"`, v4_2_0.ModelNamespace{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelNamespace statement: %w", err)
 	}
-	stmtModelSecretBackend, err := sqlair.Prepare(`SELECT &ModelSecretBackend.* FROM "model_secret_backend"`, v4_1_0.ModelSecretBackend{})
+	stmtModelSecretBackend, err := sqlair.Prepare(`SELECT &ModelSecretBackend.* FROM "model_secret_backend"`, v4_2_0.ModelSecretBackend{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelSecretBackend statement: %w", err)
 	}
-	stmtModelType, err := sqlair.Prepare(`SELECT &ModelType.* FROM "model_type"`, v4_1_0.ModelType{})
+	stmtModelType, err := sqlair.Prepare(`SELECT &ModelType.* FROM "model_type"`, v4_2_0.ModelType{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ModelType statement: %w", err)
 	}
-	stmtNamespaceList, err := sqlair.Prepare(`SELECT &NamespaceList.* FROM "namespace_list"`, v4_1_0.NamespaceList{})
+	stmtNamespaceList, err := sqlair.Prepare(`SELECT &NamespaceList.* FROM "namespace_list"`, v4_2_0.NamespaceList{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing NamespaceList statement: %w", err)
 	}
-	stmtObjectStoreBackend, err := sqlair.Prepare(`SELECT &ObjectStoreBackend.* FROM "object_store_backend"`, v4_1_0.ObjectStoreBackend{})
+	stmtObjectStoreBackend, err := sqlair.Prepare(`SELECT &ObjectStoreBackend.* FROM "object_store_backend"`, v4_2_0.ObjectStoreBackend{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ObjectStoreBackend statement: %w", err)
 	}
-	stmtObjectStoreBackendS3Config, err := sqlair.Prepare(`SELECT &ObjectStoreBackendS3Config.* FROM "object_store_backend_s3_config"`, v4_1_0.ObjectStoreBackendS3Config{})
+	stmtObjectStoreBackendS3Config, err := sqlair.Prepare(`SELECT &ObjectStoreBackendS3Config.* FROM "object_store_backend_s3_config"`, v4_2_0.ObjectStoreBackendS3Config{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ObjectStoreBackendS3Config statement: %w", err)
 	}
-	stmtObjectStoreBackendType, err := sqlair.Prepare(`SELECT &ObjectStoreBackendType.* FROM "object_store_backend_type"`, v4_1_0.ObjectStoreBackendType{})
+	stmtObjectStoreBackendType, err := sqlair.Prepare(`SELECT &ObjectStoreBackendType.* FROM "object_store_backend_type"`, v4_2_0.ObjectStoreBackendType{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ObjectStoreBackendType statement: %w", err)
 	}
-	stmtObjectStoreDrainInfo, err := sqlair.Prepare(`SELECT &ObjectStoreDrainInfo.* FROM "object_store_drain_info"`, v4_1_0.ObjectStoreDrainInfo{})
+	stmtObjectStoreDrainInfo, err := sqlair.Prepare(`SELECT &ObjectStoreDrainInfo.* FROM "object_store_drain_info"`, v4_2_0.ObjectStoreDrainInfo{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ObjectStoreDrainInfo statement: %w", err)
 	}
-	stmtObjectStoreDrainPhaseType, err := sqlair.Prepare(`SELECT &ObjectStoreDrainPhaseType.* FROM "object_store_drain_phase_type"`, v4_1_0.ObjectStoreDrainPhaseType{})
+	stmtObjectStoreDrainPhaseType, err := sqlair.Prepare(`SELECT &ObjectStoreDrainPhaseType.* FROM "object_store_drain_phase_type"`, v4_2_0.ObjectStoreDrainPhaseType{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ObjectStoreDrainPhaseType statement: %w", err)
 	}
-	stmtObjectStoreMetadata, err := sqlair.Prepare(`SELECT &ObjectStoreMetadata.* FROM "object_store_metadata"`, v4_1_0.ObjectStoreMetadata{})
+	stmtObjectStoreMetadata, err := sqlair.Prepare(`SELECT &ObjectStoreMetadata.* FROM "object_store_metadata"`, v4_2_0.ObjectStoreMetadata{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ObjectStoreMetadata statement: %w", err)
 	}
-	stmtObjectStoreMetadataPath, err := sqlair.Prepare(`SELECT &ObjectStoreMetadataPath.* FROM "object_store_metadata_path"`, v4_1_0.ObjectStoreMetadataPath{})
+	stmtObjectStoreMetadataPath, err := sqlair.Prepare(`SELECT &ObjectStoreMetadataPath.* FROM "object_store_metadata_path"`, v4_2_0.ObjectStoreMetadataPath{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ObjectStoreMetadataPath statement: %w", err)
 	}
-	stmtObjectStorePlacement, err := sqlair.Prepare(`SELECT &ObjectStorePlacement.* FROM "object_store_placement"`, v4_1_0.ObjectStorePlacement{})
+	stmtObjectStorePlacement, err := sqlair.Prepare(`SELECT &ObjectStorePlacement.* FROM "object_store_placement"`, v4_2_0.ObjectStorePlacement{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing ObjectStorePlacement statement: %w", err)
 	}
-	stmtPasswordHashAlgorithm, err := sqlair.Prepare(`SELECT &PasswordHashAlgorithm.* FROM "password_hash_algorithm"`, v4_1_0.PasswordHashAlgorithm{})
+	stmtPasswordHashAlgorithm, err := sqlair.Prepare(`SELECT &PasswordHashAlgorithm.* FROM "password_hash_algorithm"`, v4_2_0.PasswordHashAlgorithm{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing PasswordHashAlgorithm statement: %w", err)
 	}
-	stmtPermission, err := sqlair.Prepare(`SELECT &Permission.* FROM "permission"`, v4_1_0.Permission{})
+	stmtPermission, err := sqlair.Prepare(`SELECT &Permission.* FROM "permission"`, v4_2_0.Permission{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing Permission statement: %w", err)
 	}
-	stmtPermissionAccessType, err := sqlair.Prepare(`SELECT &PermissionAccessType.* FROM "permission_access_type"`, v4_1_0.PermissionAccessType{})
+	stmtPermissionAccessType, err := sqlair.Prepare(`SELECT &PermissionAccessType.* FROM "permission_access_type"`, v4_2_0.PermissionAccessType{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing PermissionAccessType statement: %w", err)
 	}
-	stmtPermissionObjectAccess, err := sqlair.Prepare(`SELECT &PermissionObjectAccess.* FROM "permission_object_access"`, v4_1_0.PermissionObjectAccess{})
+	stmtPermissionObjectAccess, err := sqlair.Prepare(`SELECT &PermissionObjectAccess.* FROM "permission_object_access"`, v4_2_0.PermissionObjectAccess{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing PermissionObjectAccess statement: %w", err)
 	}
-	stmtPermissionObjectType, err := sqlair.Prepare(`SELECT &PermissionObjectType.* FROM "permission_object_type"`, v4_1_0.PermissionObjectType{})
+	stmtPermissionObjectType, err := sqlair.Prepare(`SELECT &PermissionObjectType.* FROM "permission_object_type"`, v4_2_0.PermissionObjectType{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing PermissionObjectType statement: %w", err)
 	}
-	stmtSchema, err := sqlair.Prepare(`SELECT &Schema.* FROM "schema"`, v4_1_0.Schema{})
+	stmtSchema, err := sqlair.Prepare(`SELECT &Schema.* FROM "schema"`, v4_2_0.Schema{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing Schema statement: %w", err)
 	}
-	stmtSecretBackend, err := sqlair.Prepare(`SELECT &SecretBackend.* FROM "secret_backend"`, v4_1_0.SecretBackend{})
+	stmtSecretBackend, err := sqlair.Prepare(`SELECT &SecretBackend.* FROM "secret_backend"`, v4_2_0.SecretBackend{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing SecretBackend statement: %w", err)
 	}
-	stmtSecretBackendConfig, err := sqlair.Prepare(`SELECT &SecretBackendConfig.* FROM "secret_backend_config"`, v4_1_0.SecretBackendConfig{})
+	stmtSecretBackendConfig, err := sqlair.Prepare(`SELECT &SecretBackendConfig.* FROM "secret_backend_config"`, v4_2_0.SecretBackendConfig{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing SecretBackendConfig statement: %w", err)
 	}
-	stmtSecretBackendOrigin, err := sqlair.Prepare(`SELECT &SecretBackendOrigin.* FROM "secret_backend_origin"`, v4_1_0.SecretBackendOrigin{})
+	stmtSecretBackendOrigin, err := sqlair.Prepare(`SELECT &SecretBackendOrigin.* FROM "secret_backend_origin"`, v4_2_0.SecretBackendOrigin{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing SecretBackendOrigin statement: %w", err)
 	}
-	stmtSecretBackendReference, err := sqlair.Prepare(`SELECT &SecretBackendReference.* FROM "secret_backend_reference"`, v4_1_0.SecretBackendReference{})
+	stmtSecretBackendReference, err := sqlair.Prepare(`SELECT &SecretBackendReference.* FROM "secret_backend_reference"`, v4_2_0.SecretBackendReference{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing SecretBackendReference statement: %w", err)
 	}
-	stmtSecretBackendRotation, err := sqlair.Prepare(`SELECT &SecretBackendRotation.* FROM "secret_backend_rotation"`, v4_1_0.SecretBackendRotation{})
+	stmtSecretBackendRotation, err := sqlair.Prepare(`SELECT &SecretBackendRotation.* FROM "secret_backend_rotation"`, v4_2_0.SecretBackendRotation{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing SecretBackendRotation statement: %w", err)
 	}
-	stmtSecretBackendType, err := sqlair.Prepare(`SELECT &SecretBackendType.* FROM "secret_backend_type"`, v4_1_0.SecretBackendType{})
+	stmtSecretBackendType, err := sqlair.Prepare(`SELECT &SecretBackendType.* FROM "secret_backend_type"`, v4_2_0.SecretBackendType{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing SecretBackendType statement: %w", err)
 	}
-	stmtSshFingerprintHashAlgorithm, err := sqlair.Prepare(`SELECT &SshFingerprintHashAlgorithm.* FROM "ssh_fingerprint_hash_algorithm"`, v4_1_0.SshFingerprintHashAlgorithm{})
+	stmtSshFingerprintHashAlgorithm, err := sqlair.Prepare(`SELECT &SshFingerprintHashAlgorithm.* FROM "ssh_fingerprint_hash_algorithm"`, v4_2_0.SshFingerprintHashAlgorithm{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing SshFingerprintHashAlgorithm statement: %w", err)
 	}
-	stmtSshKeyAlgorithmType, err := sqlair.Prepare(`SELECT &SshKeyAlgorithmType.* FROM "ssh_key_algorithm_type"`, v4_1_0.SshKeyAlgorithmType{})
+	stmtSshKeyAlgorithmType, err := sqlair.Prepare(`SELECT &SshKeyAlgorithmType.* FROM "ssh_key_algorithm_type"`, v4_2_0.SshKeyAlgorithmType{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing SshKeyAlgorithmType statement: %w", err)
 	}
-	stmtUpgradeInfo, err := sqlair.Prepare(`SELECT &UpgradeInfo.* FROM "upgrade_info"`, v4_1_0.UpgradeInfo{})
+	stmtUpgradeInfo, err := sqlair.Prepare(`SELECT &UpgradeInfo.* FROM "upgrade_info"`, v4_2_0.UpgradeInfo{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing UpgradeInfo statement: %w", err)
 	}
 	stmtUpgradeInfoControllerNode, err := sqlair.Prepare(`SELECT &UpgradeInfoControllerNode.*,
        t."node_upgrade_completed_at" IS NULL AS &nullableUpgradeInfoControllerNode.node_upgrade_completed_at_is_null
-FROM   "upgrade_info_controller_node" AS t`, v4_1_0.UpgradeInfoControllerNode{}, nullableUpgradeInfoControllerNode{})
+FROM   "upgrade_info_controller_node" AS t`, v4_2_0.UpgradeInfoControllerNode{}, nullableUpgradeInfoControllerNode{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing UpgradeInfoControllerNode statement: %w", err)
 	}
-	stmtUpgradeStateType, err := sqlair.Prepare(`SELECT &UpgradeStateType.* FROM "upgrade_state_type"`, v4_1_0.UpgradeStateType{})
+	stmtUpgradeStateType, err := sqlair.Prepare(`SELECT &UpgradeStateType.* FROM "upgrade_state_type"`, v4_2_0.UpgradeStateType{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing UpgradeStateType statement: %w", err)
 	}
-	stmtUser, err := sqlair.Prepare(`SELECT &User.* FROM "user"`, v4_1_0.User{})
+	stmtUser, err := sqlair.Prepare(`SELECT &User.* FROM "user"`, v4_2_0.User{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing User statement: %w", err)
 	}
-	stmtUserActivationKey, err := sqlair.Prepare(`SELECT &UserActivationKey.* FROM "user_activation_key"`, v4_1_0.UserActivationKey{})
+	stmtUserActivationKey, err := sqlair.Prepare(`SELECT &UserActivationKey.* FROM "user_activation_key"`, v4_2_0.UserActivationKey{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing UserActivationKey statement: %w", err)
 	}
-	stmtUserAuthentication, err := sqlair.Prepare(`SELECT &UserAuthentication.* FROM "user_authentication"`, v4_1_0.UserAuthentication{})
+	stmtUserAuthentication, err := sqlair.Prepare(`SELECT &UserAuthentication.* FROM "user_authentication"`, v4_2_0.UserAuthentication{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing UserAuthentication statement: %w", err)
 	}
-	stmtUserPassword, err := sqlair.Prepare(`SELECT &UserPassword.* FROM "user_password"`, v4_1_0.UserPassword{})
+	stmtUserPassword, err := sqlair.Prepare(`SELECT &UserPassword.* FROM "user_password"`, v4_2_0.UserPassword{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing UserPassword statement: %w", err)
 	}
-	stmtUserPublicSshKey, err := sqlair.Prepare(`SELECT &UserPublicSshKey.* FROM "user_public_ssh_key"`, v4_1_0.UserPublicSshKey{})
+	stmtUserPublicSshKey, err := sqlair.Prepare(`SELECT &UserPublicSshKey.* FROM "user_public_ssh_key"`, v4_2_0.UserPublicSshKey{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing UserPublicSshKey statement: %w", err)
 	}
-	stmtWorkloadTracingConfig, err := sqlair.Prepare(`SELECT &WorkloadTracingConfig.* FROM "workload_tracing_config"`, v4_1_0.WorkloadTracingConfig{})
+	stmtWorkloadTracingConfig, err := sqlair.Prepare(`SELECT &WorkloadTracingConfig.* FROM "workload_tracing_config"`, v4_2_0.WorkloadTracingConfig{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing WorkloadTracingConfig statement: %w", err)
 	}
@@ -453,7 +453,7 @@ FROM   "upgrade_info_controller_node" AS t`, v4_1_0.UpgradeInfoControllerNode{},
 
 	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
 		// The transaction can be retried, so discard rows from prior attempts.
-		controllerExport = v4_1_0.ControllerExport{}
+		controllerExport = v4_2_0.ControllerExport{}
 		if err := tx.Query(ctx, stmtAgentBinaryStore).GetAll(&controllerExport.AgentBinaryStore); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return fmt.Errorf("querying AgentBinaryStore (table agent_binary_store): %w", err)
 		}

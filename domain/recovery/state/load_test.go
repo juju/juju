@@ -16,8 +16,8 @@ import (
 
 	exportcontroller "github.com/juju/juju/domain/export/state/controller"
 	exportmodel "github.com/juju/juju/domain/export/state/model"
-	controllertypes "github.com/juju/juju/domain/export/types/controller/v4_1_0"
-	modeltypes "github.com/juju/juju/domain/export/types/v4_1_0"
+	controllertypes "github.com/juju/juju/domain/export/types/controller/v4_2_0"
+	modeltypes "github.com/juju/juju/domain/export/types/latest"
 	"github.com/juju/juju/domain/recovery"
 	"github.com/juju/juju/domain/recovery/service"
 	"github.com/juju/juju/domain/recovery/state"

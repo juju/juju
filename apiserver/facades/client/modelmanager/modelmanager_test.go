@@ -38,7 +38,7 @@ import (
 	"github.com/juju/juju/domain/blockcommand"
 	blockcommanderrors "github.com/juju/juju/domain/blockcommand/errors"
 	domainexport "github.com/juju/juju/domain/export"
-	v4_0_17 "github.com/juju/juju/domain/export/types/v4_0_17"
+	modeltypes "github.com/juju/juju/domain/export/types/v4_0_18"
 	domainmodel "github.com/juju/juju/domain/model"
 	modelerrors "github.com/juju/juju/domain/model/errors"
 	"github.com/juju/juju/domain/modeldefaults"
@@ -838,8 +838,8 @@ func (s *modelManagerSuite) TestDumpModel(c *tc.C) {
 	modelUUID, modelTag := generateModelUUIDAndTag(c)
 	expected := &domainexport.ModelExport{
 		Version: semversion.MustParse("4.0.17"),
-		Payload: &v4_0_17.ModelExport{
-			AgentBinaryStore: []v4_0_17.AgentBinaryStore{{
+		Payload: &modeltypes.ModelExport{
+			AgentBinaryStore: []modeltypes.AgentBinaryStore{{
 				Version:         "4.0.17",
 				ArchitectureID:  1,
 				ObjectStoreUUID: "object-store-uuid",
@@ -862,14 +862,14 @@ func (s *modelManagerSuite) TestDumpModel(c *tc.C) {
 	c.Assert(results.Results[0].Error, tc.IsNil)
 
 	var wireExport struct {
-		Version string              `yaml:"version"`
-		Payload v4_0_17.ModelExport `yaml:"payload"`
+		Version string                 `yaml:"version"`
+		Payload modeltypes.ModelExport `yaml:"payload"`
 	}
 	err := yaml.Unmarshal([]byte(results.Results[0].Result), &wireExport)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(wireExport.Version, tc.Equals, "4.0.17")
 
-	expectedPayload, ok := expected.Payload.(*v4_0_17.ModelExport)
+	expectedPayload, ok := expected.Payload.(*modeltypes.ModelExport)
 	c.Assert(ok, tc.IsTrue)
 	c.Check(&wireExport.Payload, tc.DeepEquals, expectedPayload)
 }
@@ -898,7 +898,7 @@ func (s *modelManagerSuite) TestDumpModelUsers(c *tc.C) {
 
 	expected := &domainexport.ModelExport{
 		Version: semversion.MustParse("4.0.17"),
-		Payload: &v4_0_17.ModelExport{},
+		Payload: &modeltypes.ModelExport{},
 	}
 
 	s.domainServicesGetter.EXPECT().DomainServicesForModel(

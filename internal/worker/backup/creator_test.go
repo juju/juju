@@ -32,8 +32,8 @@ import (
 	"github.com/juju/juju/core/objectstore"
 	controllernodeerrors "github.com/juju/juju/domain/controllernode/errors"
 	domainexport "github.com/juju/juju/domain/export"
-	ctrlv4_1_0 "github.com/juju/juju/domain/export/types/controller/v4_1_0"
-	modelv4_1_0 "github.com/juju/juju/domain/export/types/v4_1_0"
+	controllertypes "github.com/juju/juju/domain/export/types/controller/v4_2_0"
+	modeltypes "github.com/juju/juju/domain/export/types/v4_2_0"
 	environsconfig "github.com/juju/juju/environs/config"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	objectstoreerrors "github.com/juju/juju/internal/objectstore/errors"
@@ -254,7 +254,7 @@ func (s *backupsSuite) expectControllerExport(controllerIDs ...string) {
 	s.controllerNodes.EXPECT().GetControllerIDs(gomock.Any()).Return(controllerIDs, nil)
 	s.controllerExport.EXPECT().Export(gomock.Any()).Return(&domainexport.ControllerExport{
 		Version: domainexport.LatestControllerExportVersion(),
-		Payload: &ctrlv4_1_0.ControllerExport{},
+		Payload: &controllertypes.ControllerExport{},
 	}, nil)
 }
 
@@ -325,7 +325,7 @@ func (s *backupsSuite) TestCreate(c *tc.C) {
 	s.modelServices.EXPECT().Export().Return(s.modelExport)
 	s.modelExport.EXPECT().Export(gomock.Any()).Return(&domainexport.ModelExport{
 		Version: domainexport.LatestSupportedPayloadVersion(),
-		Payload: &modelv4_1_0.ModelExport{},
+		Payload: &modeltypes.ModelExport{},
 	}, nil)
 
 	meta, archivePath, cleanup, err := s.newCreator(c, s.modelServicesFor()).Create(c.Context(), "test")
@@ -408,8 +408,8 @@ func (s *backupsSuite) TestCreateWithObjects(c *tc.C) {
 	s.controllerNodes.EXPECT().GetControllerIDs(gomock.Any()).Return([]string{"0"}, nil)
 	s.controllerExport.EXPECT().Export(gomock.Any()).Return(&domainexport.ControllerExport{
 		Version: domainexport.LatestControllerExportVersion(),
-		Payload: &ctrlv4_1_0.ControllerExport{
-			ObjectStoreMetadata: []ctrlv4_1_0.ObjectStoreMetadata{{
+		Payload: &controllertypes.ControllerExport{
+			ObjectStoreMetadata: []controllertypes.ObjectStoreMetadata{{
 				UUID:   uuid.MustNewUUID().String(),
 				Sha256: controllerSHA256Hex,
 				Sha384: controllerSHA384Hex,
@@ -421,8 +421,8 @@ func (s *backupsSuite) TestCreateWithObjects(c *tc.C) {
 	s.modelServices.EXPECT().Export().Return(s.modelExport)
 	s.modelExport.EXPECT().Export(gomock.Any()).Return(&domainexport.ModelExport{
 		Version: domainexport.LatestSupportedPayloadVersion(),
-		Payload: &modelv4_1_0.ModelExport{
-			ObjectStoreMetadata: []modelv4_1_0.ObjectStoreMetadata{{
+		Payload: &modeltypes.ModelExport{
+			ObjectStoreMetadata: []modeltypes.ObjectStoreMetadata{{
 				UUID:   uuid.MustNewUUID().String(),
 				Sha256: modelSHA256Hex,
 				Sha384: modelSHA384Hex,
@@ -591,7 +591,7 @@ func (s *backupsSuite) TestCreateStageDumpsFailure(c *tc.C) {
 	s.controller.EXPECT().GetModelNamespaces(gomock.Any()).Return([]string{s.modelUUID}, nil)
 	s.modelServices.EXPECT().Export().Return(s.modelExport)
 	s.modelExport.EXPECT().Export(gomock.Any()).Return(&domainexport.ModelExport{
-		Payload: &modelv4_1_0.ModelExport{},
+		Payload: &modeltypes.ModelExport{},
 	}, nil)
 	s.PatchValue(&corebackups.Create, func(context.Context, *corebackups.Metadata, corebackups.CreateArgs) (string, error) {
 		return "", errors.New("archive must not be created")
@@ -611,7 +611,7 @@ func (s *backupsSuite) TestCreateOversizedDumpCleansUpStaging(c *tc.C) {
 	s.controller.EXPECT().GetModelNamespaces(gomock.Any()).Return([]string{s.modelUUID}, nil)
 	s.modelServices.EXPECT().Export().Return(s.modelExport)
 	s.modelExport.EXPECT().Export(gomock.Any()).Return(&domainexport.ModelExport{
-		Payload: &modelv4_1_0.ModelExport{},
+		Payload: &modeltypes.ModelExport{},
 	}, nil)
 
 	// Extend the staged controller dump sparsely once staging completes,
@@ -772,7 +772,7 @@ func (s *backupsSuite) TestCreateArchiveFailure(c *tc.C) {
 	s.modelServices.EXPECT().Export().Return(s.modelExport)
 	s.modelExport.EXPECT().Export(gomock.Any()).Return(&domainexport.ModelExport{
 		Version: domainexport.LatestSupportedPayloadVersion(),
-		Payload: &modelv4_1_0.ModelExport{},
+		Payload: &modeltypes.ModelExport{},
 	}, nil)
 	s.PatchValue(&corebackups.Create, func(context.Context, *corebackups.Metadata, corebackups.CreateArgs) (string, error) {
 		return "", boom

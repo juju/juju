@@ -46,12 +46,12 @@ func (st *recordingState) withModelState(_ context.Context, _ string, load func(
 	return load(st)
 }
 
-const controllerYAML = `version: 4.1.0
+const controllerYAML = `version: 4.2.0
 payload:
   controller:
   - uuid: source
     model_uuid: model
-    target_version: 4.1.0
+    target_version: 4.2.0
     api_port: null
     cert: null
     ca_cert: null
@@ -93,7 +93,7 @@ func (s *serviceSuite) TestControllerLoadRequiresControllerRow(c *tc.C) {
 	st := &recordingState{}
 	svc, err := NewService(st, st.withModelState)
 	c.Assert(err, tc.ErrorIsNil)
-	err = svc.LoadControllerDump(c.Context(), strings.NewReader(`version: 4.1.0
+	err = svc.LoadControllerDump(c.Context(), strings.NewReader(`version: 4.2.0
 payload:
   flag:
   - {name: bootstrap, value: true}
@@ -136,7 +136,7 @@ func (s *serviceSuite) TestLoadRejectsReadErrorsBeforePersistence(c *tc.C) {
 	err = svc.LoadControllerDump(c.Context(), broken(controllerYAML))
 	c.Check(err, tc.ErrorMatches, ".*disk read failed.*")
 	c.Check(st.controller, tc.IsNil)
-	err = svc.LoadModelDump(c.Context(), modelUUID, broken("version: 4.1.0\npayload:\n  model:\n"+modelRowYAML))
+	err = svc.LoadModelDump(c.Context(), modelUUID, broken("version: 4.2.0\npayload:\n  model:\n"+modelRowYAML))
 	c.Check(err, tc.ErrorMatches, ".*disk read failed.*")
 }
 
@@ -207,7 +207,7 @@ func (s *serviceSuite) TestModelLoadPreservesK8sServiceIdentity(c *tc.C) {
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	// Older backups omit the token column from unit agent presence.
-	data := strings.NewReader("version: 4.1.0\npayload:\n  model:\n" + modelRowYAML + `  unit_agent_presence:
+	data := strings.NewReader("version: 4.2.0\npayload:\n  model:\n" + modelRowYAML + `  unit_agent_presence:
   - {unit_uuid: unit, last_seen: null}
   k8s_service:
   - {uuid: service, application_uuid: app, net_node_uuid: service-node, provider_id: provider}
@@ -237,7 +237,7 @@ func (s *serviceSuite) TestModelLoadRejectsWrongIdentityBeforeOpeningDatabase(c 
 		{"  model:\n" + modelRowYAML, "00000000-aaaa-2222-3333-444455556666",
 			`dump contains a different model "c0ffee00-aaaa-2222-3333-444455556666"`},
 	} {
-		err := svc.LoadModelDump(c.Context(), test.target, strings.NewReader("version: 4.1.0\npayload:\n"+test.rows))
+		err := svc.LoadModelDump(c.Context(), test.target, strings.NewReader("version: 4.2.0\npayload:\n"+test.rows))
 		c.Check(err, tc.ErrorMatches, test.err)
 	}
 }
