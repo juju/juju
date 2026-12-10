@@ -36,7 +36,6 @@ import (
 	"github.com/juju/juju/internal/database"
 	"github.com/juju/juju/internal/errors"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
-	"github.com/juju/juju/internal/secrets/provider"
 	"github.com/juju/juju/internal/secrets/provider/juju"
 	"github.com/juju/juju/internal/secrets/provider/kubernetes"
 	"github.com/juju/juju/internal/uuid"
@@ -1294,75 +1293,6 @@ func (s *stateSuite) TestListSecretBackendsEmpty(c *tc.C) {
 	backends, err := s.state.ListSecretBackends(c.Context())
 	c.Assert(err, tc.IsNil)
 	c.Assert(backends, tc.IsNil)
-}
-
-func (s *stateSuite) TestGetActiveModelSecretBackendIAASDefaultBackend(c *tc.C) {
-	modelUUID := s.createModel(c, coremodel.IAAS)
-	err := s.state.SetModelSecretBackend(c.Context(), modelUUID, provider.Internal)
-	c.Assert(err, tc.IsNil)
-
-	activeBackendID, backend, err := s.state.GetActiveModelSecretBackend(c.Context(), modelUUID)
-	c.Assert(err, tc.IsNil)
-	c.Assert(activeBackendID, tc.Equals, s.internalBackendID)
-	c.Assert(backend, tc.DeepEquals, &provider.ModelBackendConfig{
-		ControllerUUID: s.controllerUUID,
-		ModelUUID:      modelUUID.String(),
-		ModelName:      "my-model",
-		BackendConfig: provider.BackendConfig{
-			BackendType: "controller",
-		},
-	})
-}
-
-func (s *stateSuite) TestGetActiveModelSecretBackendWithVaultBackend(c *tc.C) {
-	modelUUID := s.createModel(c, coremodel.IAAS)
-	err := s.state.SetModelSecretBackend(c.Context(), modelUUID, "my-backend")
-	c.Assert(err, tc.IsNil)
-
-	activeBackendID, backend, err := s.state.GetActiveModelSecretBackend(c.Context(), modelUUID)
-	c.Assert(err, tc.IsNil)
-	c.Assert(activeBackendID, tc.Equals, s.vaultBackendID)
-	c.Assert(backend, tc.DeepEquals, &provider.ModelBackendConfig{
-		ControllerUUID: s.controllerUUID,
-		ModelUUID:      modelUUID.String(),
-		ModelName:      "my-model",
-		BackendConfig: provider.BackendConfig{
-			BackendType: "vault",
-			Config: map[string]any{
-				"key1": "value1",
-				"key2": "value2",
-			},
-		},
-	})
-}
-
-func (s *stateSuite) TestGetActiveModelSecretBackendCAASDefaultBackend(c *tc.C) {
-	modelUUID := s.createModel(c, coremodel.CAAS)
-	err := s.state.SetModelSecretBackend(c.Context(), modelUUID, kubernetes.BackendName)
-	c.Assert(err, tc.IsNil)
-
-	activeBackendID, backend, err := s.state.GetActiveModelSecretBackend(c.Context(), modelUUID)
-	c.Assert(err, tc.IsNil)
-	c.Assert(activeBackendID, tc.Equals, s.kubernetesBackendID)
-	c.Assert(backend, tc.DeepEquals, &provider.ModelBackendConfig{
-		ControllerUUID: s.controllerUUID,
-		ModelUUID:      modelUUID.String(),
-		ModelName:      "my-model",
-		BackendConfig: provider.BackendConfig{
-			BackendType: "kubernetes",
-			Config: map[string]any{
-				"endpoint":  "https://my-cloud.com",
-				"namespace": "my-model",
-				"ca-certs":  []string{"my-ca-cert"},
-				"token":     "token val",
-			},
-		},
-	})
-}
-
-func (s *stateSuite) TestGetActiveModelSecretBackendFailedWithModelNotFound(c *tc.C) {
-	_, _, err := s.state.GetActiveModelSecretBackend(c.Context(), tc.Must0(c, coremodel.NewUUID))
-	c.Assert(err, tc.ErrorIs, modelerrors.NotFound)
 }
 
 func (s *stateSuite) TestGetSecretBackendByName(c *tc.C) {

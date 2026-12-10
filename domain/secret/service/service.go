@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/juju/clock"
-	"github.com/juju/collections/set"
 
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/leadership"
@@ -22,8 +21,6 @@ import (
 	backenderrors "github.com/juju/juju/domain/secretbackend/errors"
 	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/secrets/provider"
-	"github.com/juju/juju/internal/secrets/provider/juju"
-	"github.com/juju/juju/internal/secrets/provider/kubernetes"
 	"github.com/juju/juju/internal/uuid"
 )
 
@@ -37,7 +34,6 @@ func NewSecretService(
 	return &SecretService{
 		secretState:        secretState,
 		secretBackendState: secretBackendState,
-		providerGetter:     provider.Provider,
 		leaderEnsurer:      leaderEnsurer,
 		uuidGenerator:      uuid.NewUUID,
 		clock:              clock.WallClock,
@@ -45,19 +41,12 @@ func NewSecretService(
 	}
 }
 
-// ProviderGetter is a func used to get a secret backend provider for a specified type.
-type ProviderGetter func(backendType string) (provider.SecretBackendProvider, error)
-
 // SecretService provides the API for working with secrets.
 type SecretService struct {
 	secretState        State
 	secretBackendState SecretBackendState
 
-	providerGetter ProviderGetter
-
-	activeBackendID string
-	backends        map[string]provider.SecretsBackend
-	uuidGenerator   func() (uuid.UUID, error)
+	uuidGenerator func() (uuid.UUID, error)
 
 	leaderEnsurer leadership.Ensurer
 
@@ -117,151 +106,6 @@ func (s *SecretService) GetReservedSecretIDs(ctx context.Context, accessor domai
 	return s.secretState.GetUnitReservedSecretIDs(ctx, unitUUID)
 }
 
-func (s *SecretService) getBackend(cfg *provider.ModelBackendConfig) (provider.SecretsBackend, error) {
-	p, err := s.providerGetter(cfg.BackendType)
-	if err != nil {
-		return nil, errors.Capture(err)
-	}
-	return p.NewBackend(cfg)
-}
-
-// getBackendForUserSecrets returns a secrets backend client restricted to the
-// secrets the given accessor is allowed to manage.
-//
-// newSecretIDs must be provided when the caller is about to create a secret
-// whose URI has not yet been persisted to state. The K8s backend cannot
-// restrict the "create" verb by resource name, so it pre-creates an empty
-// placeholder and grants the restricted service account "patch" access to it
-// by name. Without the new secret ID in the owned list, policyRulesForSecretAccess
-// omits the secrets rule entirely (the "if len(owned) > 0" guard is intentional
-// to avoid granting access to all secrets), and SaveContent will be forbidden.
-func (s *SecretService) getBackendForUserSecrets(
-	ctx context.Context,
-	accessor domainsecret.SecretAccessor,
-	newSecretIDs ...string,
-) (provider.SecretsBackend, string, error) {
-	modelUUID, err := s.secretState.GetModelUUID(ctx)
-	if err != nil {
-		return nil, "", errors.Errorf("getting model UUID: %w", err)
-	}
-
-	activeBackendID, modelBackendCfg, err := s.secretBackendState.GetActiveModelSecretBackend(ctx, modelUUID)
-	if err != nil {
-		return nil, "", errors.Errorf("getting model secret backend: %w", err)
-	}
-
-	p, err := s.providerGetter(modelBackendCfg.BackendType)
-	if err != nil {
-		return nil, "", errors.Capture(err)
-	}
-	err = p.Initialise(modelBackendCfg)
-	if err != nil {
-		return nil, "", errors.Errorf("initialising secrets provider: %w", err)
-	}
-
-	revInfo, err := s.ListGrantedSecretsForBackend(ctx, activeBackendID, secrets.RoleManage, accessor)
-	if err != nil {
-		return nil, "", errors.Errorf("listing granted secrets: %w", err)
-	}
-	owned := set.NewStrings()
-	ownedRevisions := provider.SecretRevisions{}
-	for _, r := range revInfo {
-		ownedRevisions.Add(r.URI, r.RevisionID)
-		owned.Add(r.URI.ID)
-	}
-	// Include any secrets being created in this call (not yet in state).
-	for _, id := range newSecretIDs {
-		owned.Add(id)
-	}
-	s.logger.Debugf(ctx, "secrets for %s:\nowned: %v", accessor, ownedRevisions)
-
-	issuedTokenUUID := ""
-	if p.IssuesTokens() {
-		// TODO(secrets): call state to save an issued token uuid.
-		u, err := uuid.NewUUID()
-		if err != nil {
-			return nil, "", errors.Errorf(
-				"generating issued token uuid: %w", err,
-			)
-		}
-		issuedTokenUUID = u.String()
-	}
-
-	// Get the restricted config for the provided accessor.
-	restrictedConfig, err := p.RestrictedConfig(ctx, modelBackendCfg, true, false, issuedTokenUUID, secrets.Accessor{
-		Kind: secrets.ModelAccessor,
-		ID:   accessor.ID,
-	}, owned.SortedValues(), ownedRevisions, provider.SecretRevisions{})
-	if err != nil {
-		return nil, "", errors.Capture(err)
-	}
-
-	info := &provider.ModelBackendConfig{
-		ControllerUUID: modelBackendCfg.ControllerUUID,
-		ModelUUID:      modelBackendCfg.ModelUUID,
-		ModelName:      modelBackendCfg.ModelName,
-		BackendConfig:  *restrictedConfig,
-	}
-	sb, err := p.NewBackend(info)
-	if err != nil {
-		return nil, "", errors.Capture(err)
-	}
-	return sb, activeBackendID, nil
-}
-
-func (s *SecretService) loadBackendInfo(ctx context.Context, activeOnly bool) error {
-	modelUUID, err := s.secretState.GetModelUUID(ctx)
-	if err != nil {
-		return errors.Errorf("getting model UUID: %w", err)
-	}
-
-	modelBackend, err := s.secretBackendState.GetModelSecretBackendDetails(ctx, modelUUID)
-	if err != nil {
-		return errors.Errorf("getting model secret backend: %w", err)
-	}
-	s.activeBackendID = modelBackend.SecretBackendID
-
-	backends, err := s.secretBackendState.ListSecretBackendsForModel(ctx, modelUUID, true)
-	if err != nil {
-		return errors.Errorf("listing secret backends: %w", err)
-	}
-
-	s.backends = make(map[string]provider.SecretsBackend)
-	for _, b := range backends {
-		if activeOnly && b.ID != s.activeBackendID {
-			continue
-		}
-
-		cfg := provider.ModelBackendConfig{
-			ControllerUUID: modelBackend.ControllerUUID,
-			ModelUUID:      modelUUID.String(),
-			ModelName:      modelBackend.ModelName,
-			BackendConfig: provider.BackendConfig{
-				BackendType: b.BackendType,
-				Config:      b.Config,
-			},
-		}
-
-		s.backends[b.ID], err = s.getBackend(&cfg)
-		if err != nil {
-			if b.ID != s.activeBackendID && cfg.BackendType == kubernetes.BackendType {
-				// TODO(secrets) - on an iaas controller, attempting to get the "model" k8s backend fails
-				// The root cause is not filtering backends to those that are in use.
-				s.logger.Debugf(ctx, "failed to load backend info for id %s (%s): %v", b.ID, cfg.BackendType, err)
-				continue
-			}
-			return errors.Errorf("acquiring secret backend %s: %w", b.ID, err)
-		}
-
-	}
-
-	if activeOnly && len(s.backends) == 0 {
-		// Should never happen.
-		return errors.New("no active secret backend")
-	}
-	return nil
-}
-
 // CreateUserSecret creates a user secret with the specified parameters, returning an error
 // satisfying [secreterrors.SecretLabelAlreadyExists] if the secret owner already has
 // a secret with the same label.
@@ -293,7 +137,10 @@ func (s *SecretService) CreateUserSecret(ctx context.Context, uri *secrets.URI, 
 	p.Data = make(map[string]string)
 	maps.Copy(p.Data, params.Data)
 
-	backend, backendID, err := s.getBackendForUserSecrets(ctx, params.Accessor, uri.ID)
+	if params.BackendGetter == nil {
+		return errors.Errorf("missing user secret backend getter %w", coreerrors.NotValid)
+	}
+	backend, backendID, err := params.BackendGetter(ctx)
 	if err != nil {
 		return errors.Capture(err)
 	}
@@ -377,7 +224,10 @@ func (s *SecretService) UpdateUserSecret(ctx context.Context, uri *secrets.URI, 
 			p.Data = make(map[string]string)
 			maps.Copy(p.Data, params.Data)
 
-			backend, backendID, err := s.getBackendForUserSecrets(innerCtx, params.Accessor)
+			if params.BackendGetter == nil {
+				return errors.Errorf("missing user secret backend getter %w", coreerrors.NotValid)
+			}
+			backend, backendID, err := params.BackendGetter(innerCtx)
 			if err != nil {
 				return errors.Capture(err)
 			}
@@ -461,17 +311,6 @@ func (s *SecretService) ListSecrets(ctx context.Context, uri *secrets.URI,
 		return nil, nil, errors.Errorf("cannot specify both URI and labels")
 	}
 
-	secretBackendUUIDstoNames, err := s.secretBackendState.GetSecretBackendNamesByUUID(ctx)
-	if err != nil {
-		return nil, nil, errors.Errorf("getting secret backend names with UUIDs: %w", err)
-	}
-
-	defer func() {
-		if err == nil && len(revisionsList) > 0 {
-			s.populateRevisionBackendNames(revisionsList, secretBackendUUIDstoNames)
-		}
-	}()
-
 	if uri != nil {
 		var metadata *secrets.SecretMetadata
 		var revisions []*secrets.SecretRevisionMetadata
@@ -507,41 +346,6 @@ func (s *SecretService) ListSecrets(ctx context.Context, uri *secrets.URI,
 	return
 }
 
-// populateRevisionBackendNames mutates the provided revisions by setting their
-// backend name based on the mapping of backend UUIDs to names, or sets a default
-// if no mapping exists.
-// Revisions are mutated in-place.
-// Backend name will be populated for all revisions.
-func (s *SecretService) populateRevisionBackendNames(
-	revisionsList [][]*secrets.SecretRevisionMetadata,
-	secretBackendUUIDstoNames map[string]string,
-) {
-	defaultBackendName := juju.BackendName
-
-	for _, revisionsForOneSecret := range revisionsList {
-		for _, revision := range revisionsForOneSecret {
-			if revision == nil {
-				continue
-			}
-			// ValueRef may not exist, eg. LXD model with no external vaults.
-			// In that case, we leave BackendName as the default value.
-			if revision.ValueRef == nil {
-				revision.BackendName = &defaultBackendName
-				continue
-			}
-			secretBackendName, exists := secretBackendUUIDstoNames[revision.ValueRef.BackendID]
-			if exists {
-				revision.BackendName = &secretBackendName
-				continue
-			}
-			// BackendUUID may not exist, eg. if backend is deleted.
-			// In that case, we set BackendName as unknown.
-			unknown := juju.UnknownBackendName
-			revision.BackendName = &unknown
-		}
-	}
-}
-
 func splitCharmSecretOwners(owners ...domainsecret.CharmSecretOwner) (domainsecret.ApplicationOwners, domainsecret.UnitOwners) {
 	var (
 		appOwners  domainsecret.ApplicationOwners
@@ -572,12 +376,6 @@ func (s *SecretService) ListCharmSecrets(
 		return nil, nil, errors.Capture(err)
 	}
 
-	secretBackendUUIDstoNames, err := s.secretBackendState.GetSecretBackendNamesByUUID(ctx)
-	if err != nil {
-		return nil, nil, errors.Errorf("getting secret backend names with UUIDs: %w", err)
-	}
-
-	s.populateRevisionBackendNames(revisionsList, secretBackendUUIDstoNames)
 	return metadataList, revisionsList, nil
 }
 
@@ -642,20 +440,25 @@ func (s *SecretService) GetSecretValue(ctx context.Context, uri *secrets.URI, re
 	return secrets.NewSecretValue(data), ref, errors.Capture(err)
 }
 
-// GetSecretContentFromBackend retrieves the content for the specified secret revision.
-// If the content is not found, it may be that the secret has been drained so it tries
-// again using the new active backend.
-func (s *SecretService) GetSecretContentFromBackend(ctx context.Context, uri *secrets.URI, rev int) (secrets.SecretValue, error) {
+// GetSecretContentFromBackend retrieves the content for the specified secret
+// revision. Backend clients are obtained from getBackends only when the
+// content is held in an external backend. If the content is missing from the
+// active backend, getBackends is called again with refresh set, since the
+// secret may have been drained to a new active backend.
+func (s *SecretService) GetSecretContentFromBackend(
+	ctx context.Context, uri *secrets.URI, rev int, getBackends ModelBackendsGetter,
+) (secrets.SecretValue, error) {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
-	if s.activeBackendID == "" {
-		err := s.loadBackendInfo(ctx, false)
-		if err != nil {
-			return nil, errors.Capture(err)
-		}
+	if getBackends == nil {
+		return nil, errors.Errorf("missing model backends getter %w", coreerrors.NotValid)
 	}
-	lastBackendID := ""
+	var (
+		activeBackendID string
+		backends        map[string]provider.SecretsBackend
+		lastBackendID   string
+	)
 	for {
 		data, ref, err := s.secretState.GetSecretValue(ctx, uri, rev)
 		val := secrets.NewSecretValue(data)
@@ -669,11 +472,17 @@ func (s *SecretService) GetSecretContentFromBackend(ctx context.Context, uri *se
 		if ref == nil {
 			return val, nil
 		}
+		if backends == nil {
+			activeBackendID, backends, err = getBackends(ctx, false)
+			if err != nil {
+				return nil, errors.Errorf("getting model secret backends: %w", err)
+			}
+		}
 
 		backendID := ref.BackendID
-		backend, ok := s.backends[backendID]
+		backend, ok := backends[backendID]
 		if !ok {
-			return nil, errors.Errorf("external secret backend %q not found, have %q", backendID, s.backends).Add(backenderrors.NotFound)
+			return nil, errors.Errorf("external secret backend %q not found, have %q", backendID, backends).Add(backenderrors.NotFound)
 		}
 		val, err = backend.GetContent(ctx, ref.RevisionID)
 		notFound := errors.Is(err, secreterrors.SecretNotFound) || errors.Is(err, secreterrors.SecretRevisionNotFound)
@@ -685,15 +494,17 @@ func (s *SecretService) GetSecretContentFromBackend(ctx context.Context, uri *se
 		}
 		lastBackendID = backendID
 		// Secret may have been drained to the active backend.
-		if backendID != s.activeBackendID {
+		if backendID != activeBackendID {
 			continue
 		}
 		// The active backend may have changed.
-		if initErr := s.loadBackendInfo(ctx, false); initErr != nil {
-			return nil, errors.Capture(initErr)
+		var getErr error
+		activeBackendID, backends, getErr = getBackends(ctx, true)
+		if getErr != nil {
+			return nil, errors.Errorf("getting model secret backends: %w", getErr)
 		}
-		if s.activeBackendID == backendID {
-			return nil, errors.Capture(err)
+		if activeBackendID == backendID {
+			return nil, errors.Errorf("secret %s revision %d not found", uri.ID, rev).Add(secreterrors.SecretRevisionNotFound)
 		}
 	}
 }

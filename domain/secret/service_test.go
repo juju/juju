@@ -95,27 +95,30 @@ func (s *serviceSuite) setupMocks(c *tc.C) *gomock.Controller {
 func (s *serviceSuite) createSecret(c *tc.C, data map[string]string) *coresecrets.URI {
 	ctx := c.Context()
 
-	s.secretBackendState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelUUID).Return(
-		"internal",
-		&provider.ModelBackendConfig{
-			ControllerUUID: coretesting.ControllerTag.Id(),
-			ModelUUID:      s.modelUUID.String(),
-			ModelName:      "test-model",
-			BackendConfig: provider.BackendConfig{
-				BackendType: juju.BackendType,
-			},
-		}, nil,
-	)
 	s.secretBackendState.EXPECT().AddSecretBackendReference(
 		gomock.Any(), nil, s.modelUUID, gomock.Any(), gomock.Any(),
 	).Return(func() error { return nil }, nil)
 
 	uri := coresecrets.NewURI()
-	err := s.svc.CreateUserSecret(ctx, uri, service.CreateUserSecretParams{
+	backendProvider, err := provider.Provider(juju.BackendType)
+	c.Assert(err, tc.ErrorIsNil)
+	backend, err := backendProvider.NewBackend(&provider.ModelBackendConfig{
+		ControllerUUID: coretesting.ControllerTag.Id(),
+		ModelUUID:      s.modelUUID.String(),
+		ModelName:      "test-model",
+		BackendConfig: provider.BackendConfig{
+			BackendType: juju.BackendType,
+		},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	err = s.svc.CreateUserSecret(ctx, uri, service.CreateUserSecretParams{
 		UpdateUserSecretParams: service.UpdateUserSecretParams{
 			Accessor: secret.SecretAccessor{
 				Kind: secret.ModelAccessor,
 				ID:   s.modelUUID.String(),
+			},
+			BackendGetter: func(context.Context) (provider.SecretsBackend, string, error) {
+				return backend, "internal", nil
 			},
 			Data:     data,
 			Checksum: "checksum-1",

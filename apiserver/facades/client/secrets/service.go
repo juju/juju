@@ -10,6 +10,7 @@ import (
 	"github.com/juju/juju/core/secrets"
 	domainsecret "github.com/juju/juju/domain/secret"
 	secretservice "github.com/juju/juju/domain/secret/service"
+	secretbackendservice "github.com/juju/juju/domain/secretbackend/service"
 	"github.com/juju/juju/internal/secrets/provider"
 )
 
@@ -19,11 +20,17 @@ type SecretService interface {
 
 	CreateUserSecret(context.Context, *secrets.URI, secretservice.CreateUserSecretParams) error
 	UpdateUserSecret(context.Context, *secrets.URI, secretservice.UpdateUserSecretParams) error
+	ListGrantedSecretsForBackend(
+		context.Context, string, secrets.SecretRole, ...domainsecret.SecretAccessor,
+	) ([]*secrets.SecretRevisionRef, error)
 
 	// View and fetch secrets.
 
 	GetUserSecretURIByLabel(ctx context.Context, label string) (*secrets.URI, error)
-	GetSecretContentFromBackend(ctx context.Context, uri *secrets.URI, rev int) (secrets.SecretValue, error)
+	GetSecretContentFromBackend(
+		ctx context.Context, uri *secrets.URI, rev int,
+		getBackends secretservice.ModelBackendsGetter,
+	) (secrets.SecretValue, error)
 	ListSecrets(ctx context.Context, uri *secrets.URI,
 		revision *int,
 		labels domainsecret.Labels,
@@ -43,5 +50,18 @@ type SecretService interface {
 
 // SecretBackendService provides access to the secret backend service,
 type SecretBackendService interface {
-	GetSecretBackendConfigForAdmin(ctx context.Context, modelUUID coremodel.UUID) (*provider.ModelBackendConfigInfo, error)
+	// GetBackendForUserSecrets returns a backend client restricted to
+	// the user secrets the accessor may manage, and the ID of that
+	// backend.
+	GetBackendForUserSecrets(
+		context.Context, secretbackendservice.UserSecretBackendParams,
+	) (provider.SecretsBackend, string, error)
+	// GetSecretBackendNames returns the names of all secret backends keyed
+	// by backend UUID.
+	GetSecretBackendNames(context.Context) (map[string]string, error)
+	// GetModelSecretBackends returns the ID of the model's active secret
+	// backend and clients for the model's secret backends, keyed by ID.
+	GetModelSecretBackends(
+		context.Context, coremodel.UUID,
+	) (string, map[string]provider.SecretsBackend, error)
 }

@@ -197,6 +197,110 @@ func (s *Service) BackendConfigInfo(
 	return &result, nil
 }
 
+// GetBackendForUserSecrets returns a backend client restricted to the
+// user secrets the accessor may manage, along with the ID of that
+// backend.
+func (s *Service) GetBackendForUserSecrets(
+	ctx context.Context, p UserSecretBackendParams,
+) (provider.SecretsBackend, string, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	if p.Accessor.Kind != secret.UnitAccessor && p.Accessor.Kind != secret.ModelAccessor {
+		return nil, "", errors.Errorf("secret accessor kind %q %w", p.Accessor.Kind, coreerrors.NotSupported)
+	}
+	if p.GrantedSecretsGetter == nil {
+		return nil, "", errors.Errorf(
+			"unexpected nil value for GrantedSecretsGetter",
+		)
+	}
+	info, err := s.GetSecretBackendConfigForAdmin(ctx, p.ModelUUID)
+	if err != nil {
+		return nil, "", errors.Errorf(
+			"getting model secret backend: %w", err,
+		)
+	}
+	activeBackendID := info.ActiveID
+	cfg := info.Configs[activeBackendID]
+	getter := func(
+		ctx context.Context, role coresecrets.SecretRole,
+		consumers ...secret.SecretAccessor,
+	) ([]*coresecrets.SecretRevisionRef, error) {
+		return p.GrantedSecretsGetter(ctx, activeBackendID, role, consumers...)
+	}
+	restrictedCfg, err := s.backendConfigInfo(
+		ctx, getter, &cfg, p.Accessor, nil, true, false, p.NewSecretIDs,
+	)
+	if err != nil {
+		return nil, "", errors.Capture(err)
+	}
+	backend, err := s.newBackend(restrictedCfg)
+	if err != nil {
+		return nil, "", errors.Capture(err)
+	}
+	return backend, activeBackendID, nil
+}
+
+// GetSecretBackendNames returns the names of all secret backends keyed by
+// backend UUID.
+func (s *Service) GetSecretBackendNames(
+	ctx context.Context,
+) (map[string]string, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	names, err := s.st.GetSecretBackendNamesByUUID(ctx)
+	if err != nil {
+		return nil, errors.Errorf("getting secret backend names: %w", err)
+	}
+	return names, nil
+}
+
+// GetModelSecretBackends returns the ID of the model's active secret backend
+// and admin clients for the model's secret backends, keyed by backend ID.
+// A non-active Kubernetes backend that cannot be constructed is omitted.
+func (s *Service) GetModelSecretBackends(
+	ctx context.Context, modelUUID coremodel.UUID,
+) (string, map[string]provider.SecretsBackend, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	info, err := s.GetSecretBackendConfigForAdmin(ctx, modelUUID)
+	if err != nil {
+		return "", nil, errors.Capture(err)
+	}
+	backends := make(map[string]provider.SecretsBackend, len(info.Configs))
+	for id, cfg := range info.Configs {
+		backend, err := s.newBackend(&cfg)
+		if err == nil {
+			backends[id] = backend
+			continue
+		}
+		if id != info.ActiveID && cfg.BackendType == kubernetes.BackendType {
+			// TODO(secrets) - on a machine controller, getting the
+			// "model" K8s backend fails. The root cause is not filtering
+			// backends to those that are in use.
+			s.logger.Debugf(ctx,
+				"skipping secret backend %s (%s): %v", id, cfg.BackendType, err,
+			)
+			continue
+		}
+		return "", nil, errors.Errorf("acquiring secret backend %s: %w", id, err)
+	}
+	return info.ActiveID, backends, nil
+}
+
+// newBackend returns a backend client for the given configuration.
+func (s *Service) newBackend(
+	cfg *provider.ModelBackendConfig,
+) (provider.SecretsBackend, error) {
+	p, err := s.registry(cfg.BackendType)
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
+	return p.NewBackend(cfg)
+}
+
 func (s *Service) backendConfigInfo(
 	ctx context.Context,
 	grantedSecretsGetter secretservice.GrantedSecretsForDrainGetter,
@@ -309,8 +413,12 @@ func (s *Service) backendConfigInfo(
 			ownedRevisions.Add(r.URI, r.RevisionID)
 			owned.Add(r.URI.ID)
 		}
-	default:
-		return nil, errors.Errorf("secret accessor kind %q %w", accessor.Kind, coreerrors.NotSupported)
+		// Include any secrets reserved by the accessor but not yet
+		// persisted, so creating them into an external backend is
+		// permitted by name.
+		for _, id := range reservedSecretIDs {
+			owned.Add(id)
+		}
 	}
 
 	// Revisions held in the internal backend have no external revision ID,
