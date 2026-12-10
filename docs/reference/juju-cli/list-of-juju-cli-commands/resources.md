@@ -41,6 +41,7 @@ To compare the recorded resource versions for mysql/0 with the application's sel
 Pass an application name to list its resource selections and any different
 Charmhub revisions Juju has recorded for its Charmhub-sourced resources.
 Use `--details` to compare the selections with recorded unit versions.
-Pass a unit name to filter the application's resource list to that unit.
+Pass a unit name to show the recorded versions for that unit only.
+Application resources with no recorded version for that unit can still appear.
 
 Further reading: https://canonical.com/juju/docs/juju-cli/latest/reference/resource-charm/

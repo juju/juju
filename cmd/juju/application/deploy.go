@@ -615,7 +615,7 @@ func (c *DeployCommand) SetFlags(f *gnuflag.FlagSet) {
 	f.Var(cmd.NewAppendStringsValue(&c.BundleOverlayFile), "overlay", "Bundles to overlay on the primary bundle, applied in order")
 	f.Var(&c.ConstraintsStr, "constraints", "Set application constraints")
 	f.StringVar(&c.Base, "base", "", "The base on which to deploy")
-	f.IntVar(&c.Revision, "revision", -1, "The charm revision to deploy")
+	f.IntVar(&c.Revision, "revision", -1, "The charm revision to deploy. For Charmhub, Juju prefers resources released with that revision unless you override them with --resource")
 	f.BoolVar(&c.DryRun, "dry-run", false, "Preview a Charmhub charm or bundle; ignored on local charms")
 	f.BoolVar(&c.Force, "force", false, "Allow a charm/bundle to be deployed by bypassing checks such as supported base requirements")
 	f.Var(storageFlag{&c.Storage, &c.BundleStorage}, "storage", "Charm storage directives")

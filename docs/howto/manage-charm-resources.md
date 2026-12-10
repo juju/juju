@@ -133,7 +133,7 @@ For a private registry, {ref}`prepare a YAML or JSON file with the registry deta
 juju attach-resource demo demo-image=./image.yaml
 ```
 
-If the upload fails, fix the cause and rerun the attachment. The {ref}`application and unit listings <view-the-resources-deployed-with-a-charm>` compare selections with unit records; they do not confirm whether Juju stored the upload.
+If the upload fails, fix the cause and rerun the attachment. Do not assume the previous content is still selected.
 
 ```{ibnote}
 See more: {ref}`command-juju-attach-resource`
@@ -148,15 +148,15 @@ See also: {ref}`refreshing-charm-resources`
 
 To select a published resource revision for a deployed Charmhub charm, pass `--resource NAME=REVISION` to `juju refresh`. Use the same command to return to Charmhub after uploading your own content. An ordinary refresh leaves an uploaded resource in place when the destination charm still declares it and you omit its override.
 
-This command can also update the charm. A resource override does not freeze the charm revision.
+To keep the deployed charm revision, pass it with `--revision`. Find it in the `Rev` column of the application table in {ref}`juju status <command-juju-status>`. Without `--revision`, the refresh can also update the charm.
 
-For example, if revision `3` of `foo-file` is published for the application `juju-qa-test`'s Charmhub charm:
+For example, if `juju-qa-test` is running charm revision `7` and you want to select published revision `3` of `foo-file`, run:
 
 ```text
-juju refresh juju-qa-test --resource foo-file=3
+juju refresh juju-qa-test --revision 7 --resource foo-file=3
 ```
 
-When selecting several revisions, omit any resource already at its intended Charmhub revision from the arguments. Then {ref}`inspect the application and unit records <view-the-resources-deployed-with-a-charm>` to check what changed.
+When selecting several revisions, pass only the overrides you need: repeating an already-selected Charmhub revision alongside a change can make the refresh fail. Then {ref}`inspect the application and unit records <view-the-resources-deployed-with-a-charm>` to check what changed.
 
 To upload a local file as part of the same refresh, use the local file example in the command reference.
 
@@ -178,7 +178,7 @@ juju resources demo
 juju resources demo --details
 ```
 
-To check the record for a particular unit, pass the unit name instead, for example `juju resources demo/0 --details`. Verify the unit name in {ref}`juju status <command-juju-status>` first: the resource command filters the application's records by name.
+To see versions recorded for just one unit, pass its name, for example `juju resources demo/0 --details`. Verify the unit name in {ref}`juju status <command-juju-status>` first: the resource command does not check whether the unit exists.
 
 In the `--details` table, compare the unit's recorded `Revision` with the application's `Expected` version. A `-` in the `Revision` column means there is no recorded version to display for that unit and resource.
 

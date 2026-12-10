@@ -28,7 +28,7 @@ juju deploy [options] <charm or bundle> [<application name>]
 | `-n`, `--num-units` | 1 | Number of application units to deploy for principal charms |
 | `--overlay` |  | Bundles to overlay on the primary bundle, applied in order |
 | `--resource` |  | Resource override in name=value form; repeat for multiple resources |
-| `--revision` | -1 | The charm revision to deploy |
+| `--revision` | -1 | The charm revision to deploy. For Charmhub, Juju prefers resources released with that revision unless you override them with --resource |
 | `--storage` |  | Charm storage directives |
 | `--to` |  | (Machine models only) Specify a comma-separated list of placement directives. If the length of this list is less than `-n`, the remaining units will be added in the default way (i.e., to new machines). |
 | `--trust` | false | Allows charm to run hooks that require access credentials |
