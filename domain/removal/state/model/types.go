@@ -46,6 +46,36 @@ type entityUUID struct {
 	UUID string `db:"uuid"`
 }
 
+// cascadedRelation identifies a relation that becomes dying because another
+// entity is being removed, and whether it is a peer relation.
+type cascadedRelation struct {
+	UUID   string `db:"uuid"`
+	IsPeer bool   `db:"is_peer"`
+}
+
+type cascadedRelations []cascadedRelation
+
+// uuids returns the UUIDs of all the relations.
+func (rs cascadedRelations) uuids() uuids {
+	res := make(uuids, len(rs))
+	for i, r := range rs {
+		res[i] = r.UUID
+	}
+	return res
+}
+
+// nonPeerUUIDs returns the UUIDs of the relations that are not peer
+// relations.
+func (rs cascadedRelations) nonPeerUUIDs() []string {
+	res := make([]string, 0, len(rs))
+	for _, r := range rs {
+		if !r.IsPeer {
+			res = append(res, r.UUID)
+		}
+	}
+	return res
+}
+
 // entityUUIDs is a slice of entityUUID, used to hold multiple UUIDs.
 type entityUUIDs []entityUUID
 
