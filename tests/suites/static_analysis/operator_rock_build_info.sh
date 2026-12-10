@@ -20,6 +20,7 @@ run_operator_rock_build_info_fixtures() {
 	fixture_part_src=${work}/part-src
 	fixture_install_dir=${work}/install
 	fixture_stub_log=${work}/stub.log
+	fixture_craftctl_log=${work}/craftctl.log
 	fixture_files=${work}/fixtures
 	mkdir -p "${fixture_stubs}" "${fixture_files}"
 
@@ -37,8 +38,9 @@ run_operator_rock_build_info_fixtures() {
 		exit 1
 	}
 
-	# go, make and craftctl stubs: make and craftctl record their
-	# arguments; go answers the two queries the build script makes.
+	# go and make record their arguments together; craftctl records its
+	# unprefixed arguments separately so successful version checks are exact.
+	# go answers the two queries the build script makes.
 	{
 		echo '#!/bin/sh'
 		echo 'printf "%s\n" "$*" >> "$CI_STUB_LOG"'
@@ -54,7 +56,7 @@ run_operator_rock_build_info_fixtures() {
 	} >"${fixture_stubs}/go"
 	{
 		echo '#!/bin/sh'
-		echo 'printf "%s\n" "craftctl $*" >> "$CI_STUB_LOG"'
+		echo 'printf "%s\n" "$*" >> "$CI_CRAFTCTL_LOG"'
 	} >"${fixture_stubs}/craftctl"
 	chmod +x "${fixture_stubs}/make" "${fixture_stubs}/go" "${fixture_stubs}/craftctl"
 
@@ -115,8 +117,8 @@ run_operator_rock_build_info_fixtures() {
 		"JUJU_GOMOD_MODE=vendor" \
 		"PULL_OCI_REGISTRY=public.ecr.aws/jujuqabot/build-0123456" \
 		"GIT_TREE_STATE=archive" \
-		"CGO_RPATH=" \
-		"set version=4.2-beta1.42"
+		"CGO_RPATH="
+	_assert_craftctl_version "4.2-beta1.42"
 	for bin in jujud jujuagentd jujuc containeragent juju-introspect; do
 		if [ ! -e "${fixture_install_dir}/usr/bin/${bin}" ]; then
 			echo "fixture 'valid': ${bin} was not installed" >&2
@@ -156,7 +158,8 @@ run_operator_rock_build_info_fixtures() {
 
 	# Without the metadata file the rock keeps the local behaviour: no
 	# CI variables reach make, and the version stays unqualified.
-	_run_build_fixture none ok "set version=4.2-beta1"
+	_run_build_fixture none ok
+	_assert_craftctl_version "4.2-beta1"
 	if grep -q "GIT_COMMIT=" "${fixture_stub_log}"; then
 		echo "fixture 'none': the local build must not receive CI variables" >&2
 		exit 1
@@ -168,17 +171,17 @@ run_operator_rock_build_info_fixtures() {
 # _run_build_fixture executes the build script in a sandbox against the
 # named fixture under the fixture directory ("none" removes the metadata
 # file). The second argument is the expected outcome, ok or fail; the
-# remaining arguments are fixed strings that must appear in the combined
-# stderr and stub log of the run.
+# remaining arguments are fixed strings that must appear in stderr or the
+# non-craftctl stub log of the run.
 _run_build_fixture() {
 	local name outcome pattern result
 	name=${1:?fixture name required}
 	outcome=${2:?expected outcome required}
 	shift 2
 
-	# Reset the sandbox for the fixture: a fresh part source with the
-	# dummy agent binaries the install step copies, a fresh project
-	# directory, and an empty stub log.
+	# Reset the sandbox for the fixture: a fresh part source with the dummy agent
+	# binaries the install step copies, a fresh project directory, and empty stub
+	# logs.
 	rm -rf "${fixture_part_src}" "${fixture_install_dir}" "${fixture_project_dir}"
 	mkdir -p "${fixture_part_src}/_build/linux_amd64/bin" \
 		"${fixture_install_dir}" "${fixture_project_dir}"
@@ -187,6 +190,7 @@ _run_build_fixture() {
 		: >"${fixture_part_src}/_build/linux_amd64/bin/${bin}"
 	done
 	: >"${fixture_stub_log}"
+	: >"${fixture_craftctl_log}"
 	if [ "${name}" != "none" ]; then
 		cp "${fixture_files}/${name}" "${fixture_project_dir}/.ci-build-info"
 	fi
@@ -194,6 +198,7 @@ _run_build_fixture() {
 	if (
 		cd "${fixture_part_src}" &&
 			CI_STUB_LOG="${fixture_stub_log}" \
+				CI_CRAFTCTL_LOG="${fixture_craftctl_log}" \
 				PATH="${fixture_stubs}:${PATH}" \
 				CRAFT_STAGE="${fixture_dir}/stage" \
 				CRAFT_ARCH_TRIPLET_BUILD_FOR="x86_64-linux-gnu" \
@@ -217,6 +222,18 @@ _run_build_fixture() {
 			exit 1
 		fi
 	done
+}
+
+# _assert_craftctl_version requires the successful build to make exactly one
+# craftctl call with the complete expected version argument.
+_assert_craftctl_version() {
+	local expected actual
+	expected="set version=$1"
+	actual=$(cat "${fixture_craftctl_log}")
+	if [ "${actual}" != "${expected}" ]; then
+		echo "expected craftctl argument '${expected}', got '${actual:-<none>}'" >&2
+		exit 1
+	fi
 }
 
 # _valid_build_fixture echoes a metadata file that passes every guard.
