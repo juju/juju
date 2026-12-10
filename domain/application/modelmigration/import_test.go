@@ -1559,6 +1559,99 @@ func (s *importSuite) TestApplicationImportSubordinate(c *tc.C) {
 	}})
 }
 
+func (s *importSuite) TestCharmOriginCanonicalisesMissingFieldsFromSibling(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	model := description.NewModel(description.ModelArgs{
+		Type: coremodel.IAAS.String(),
+	})
+
+	addApp := func(name, charmURL string, origin description.CharmOriginArgs) {
+		app := model.AddApplication(description.ApplicationArgs{
+			Name:     name,
+			CharmURL: charmURL,
+		})
+		app.SetCharmMetadata(description.CharmMetadataArgs{
+			Name: name,
+		})
+		app.SetCharmManifest(description.CharmManifestArgs{
+			Bases: []description.CharmManifestBase{baseType{
+				name:          "ubuntu",
+				channel:       "24.04",
+				architectures: []string{"amd64"},
+			}},
+		})
+		app.SetCharmOrigin(origin)
+	}
+
+	// app1 is imported before app2 and is missing both ID and Hash
+	// (LP#1999060). app2 carries the complete origin for the same charm URL,
+	// and app3 carries a half-set origin (ID without Hash).
+	addApp("app1", "ch:juju-qa-test-1", description.CharmOriginArgs{
+		Source:   "charm-hub",
+		Revision: 1,
+		Channel:  "latest/stable",
+		Platform: "amd64/ubuntu/24.04",
+	})
+	addApp("app2", "ch:juju-qa-test-1", description.CharmOriginArgs{
+		Source:   "charm-hub",
+		ID:       "charmhub-id-1",
+		Hash:     "charm-hash-1",
+		Revision: 1,
+		Channel:  "latest/stable",
+		Platform: "amd64/ubuntu/24.04",
+	})
+	addApp("app3", "ch:juju-qa-test-1", description.CharmOriginArgs{
+		Source:   "charm-hub",
+		ID:       "charmhub-id-1",
+		Revision: 1,
+		Channel:  "latest/stable",
+		Platform: "amd64/ubuntu/24.04",
+	})
+	// A different charm URL must not borrow origin fields from another charm.
+	addApp("other", "ch:other-1", description.CharmOriginArgs{
+		Source:   "charm-hub",
+		Revision: 1,
+		Channel:  "latest/stable",
+		Platform: "amd64/ubuntu/24.04",
+	})
+	// A local charm must still drop ID and Hash.
+	addApp("localapp", "local:localapp-0", description.CharmOriginArgs{
+		Source:   "local",
+		ID:       "ignored-id",
+		Hash:     "ignored-hash",
+		Revision: 0,
+		Platform: "amd64/ubuntu/24.04",
+	})
+
+	imported := make(map[string]service.ImportIAASApplicationArgs)
+	s.importService.EXPECT().ImportIAASApplication(
+		gomock.Any(),
+		gomock.Any(),
+		gomock.Any(),
+	).Times(5).DoAndReturn(func(_ context.Context, name string, args service.ImportIAASApplicationArgs) error {
+		imported[name] = args
+		return nil
+	})
+
+	importOp := importOperation{
+		service: s.importService,
+		logger:  loggertesting.WrapCheckLog(c),
+	}
+
+	err := importOp.Execute(c.Context(), model)
+	c.Assert(err, tc.ErrorIsNil)
+
+	for _, name := range []string{"app1", "app2", "app3"} {
+		c.Check(imported[name].CharmOrigin.ID, tc.Equals, "charmhub-id-1", tc.Commentf("app %s", name))
+		c.Check(imported[name].CharmOrigin.Hash, tc.Equals, "charm-hash-1", tc.Commentf("app %s", name))
+	}
+	c.Check(imported["other"].CharmOrigin.ID, tc.Equals, "")
+	c.Check(imported["other"].CharmOrigin.Hash, tc.Equals, "")
+	c.Check(imported["localapp"].CharmOrigin.ID, tc.Equals, "")
+	c.Check(imported["localapp"].CharmOrigin.Hash, tc.Equals, "")
+}
+
 func (s *importSuite) setupMocks(c *tc.C) *gomock.Controller {
 	ctrl := gomock.NewController(c)
 
