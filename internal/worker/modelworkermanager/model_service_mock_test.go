@@ -29,6 +29,7 @@ type MockModelServiceMockRecorder struct {
 	mock                        *MockModelService
 	modelExpects                []*gomock.Call2_2[context.Context, model.UUID, model.Model, error]
 	watchActivatedModelsExpects []*gomock.Call1_2[context.Context, watcher.StringsWatcher, error]
+	watchModelRemovalsExpects   []*gomock.Call1_2[context.Context, watcher.StringsWatcher, error]
 }
 
 // NewMockModelService creates a new mock instance.
@@ -78,3 +79,21 @@ func (mr *MockModelServiceMockRecorder) WatchActivatedModels(ctx any) *MockModel
 
 // MockModelServiceWatchActivatedModelsCall is the typed call wrapper for WatchActivatedModels.
 type MockModelServiceWatchActivatedModelsCall = gomock.Call1_2[context.Context, watcher.StringsWatcher, error]
+
+// WatchModelRemovals mocks base method.
+func (m *MockModelService) WatchModelRemovals(ctx context.Context) (watcher.StringsWatcher, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch1_2(&m.recorder.watchModelRemovalsExpects, m.ctrl, m, "WatchModelRemovals", ctx)
+}
+
+// WatchModelRemovals indicates an expected call of WatchModelRemovals.
+func (mr *MockModelServiceMockRecorder) WatchModelRemovals(ctx any) *MockModelServiceWatchModelRemovalsCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall1_2[context.Context, watcher.StringsWatcher, error](mr.mock.ctrl.T, mr.mock, "WatchModelRemovals", gomock.EnsureMatcher(ctx))
+	mr.watchModelRemovalsExpects = append(mr.watchModelRemovalsExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockModelServiceWatchModelRemovalsCall is the typed call wrapper for WatchModelRemovals.
+type MockModelServiceWatchModelRemovalsCall = gomock.Call1_2[context.Context, watcher.StringsWatcher, error]
