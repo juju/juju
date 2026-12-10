@@ -133,7 +133,7 @@ For a private registry, {ref}`prepare a YAML or JSON file with the registry deta
 juju attach-resource demo demo-image=./image.yaml
 ```
 
-If the upload fails, fix the cause and rerun the attachment. Do not assume the previous content is still selected.
+If the upload fails, fix the cause and rerun the attachment.
 
 ```{ibnote}
 See more: {ref}`command-juju-attach-resource`

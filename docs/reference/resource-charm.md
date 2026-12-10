@@ -71,7 +71,7 @@ See also: {ref}`Juju CLI | Attach a charm resource <attach-a-charm-resource>`
 
 Attaching a resource replaces the content selected for a resource name on an existing application. For an uploaded file, the filename extension must match the final extension of the declared resource path.
 
-Juju can select the replacement before it finishes validating and storing its content. If the upload fails after the selection changes, the application can be left with a selection whose content is unavailable. A successful upload can schedule an `upgrade-charm` hook without changing the charm revision; the new selection does not mean that each unit has fetched it.
+A successful upload can schedule an `upgrade-charm` hook without changing the charm revision; the new selection does not mean that each unit has fetched it.
 
 **Who can do this:** A user with at least {ref}`model write access <model-write-access>` or a {ref}`controller superuser <controller-superuser-access>`. A model change block prevents the upload.
 
