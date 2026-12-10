@@ -51,6 +51,17 @@ func (s *validateSuite) TestReadArchiveStagesDatabaseDumps(c *tc.C) {
 	}
 	c.Check(modelFilenames, tc.SameContents, []string{"model-0.yaml", "model-1.yaml", "model-2.yaml"})
 
+	staged, err := os.ReadDir(filepath.Dir(contents.ControllerDumpPath))
+	c.Assert(err, tc.ErrorIsNil)
+	var filenames []string
+	for _, entry := range staged {
+		filenames = append(filenames, entry.Name())
+	}
+	c.Check(filenames, tc.DeepEquals, []string{"controller.yaml", "model-0.yaml", "model-1.yaml", "model-2.yaml"})
+
+	_, err = contents.RestoreObjectStore(c.Context(), &objectStoreServices{}, c.MkDir(), "0")
+	c.Check(err, tc.ErrorMatches, "object restoration requires root.tar to be staged with ReadArchiveInto")
+
 	// Overlapping offline reads of the same archive have separate lifetimes.
 	other, _, err := recovery.ReadArchive(c.Context(), log, archivePath, sum)
 	c.Assert(err, tc.ErrorIsNil)

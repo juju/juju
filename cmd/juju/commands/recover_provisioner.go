@@ -5,6 +5,7 @@ package commands
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"os"
 	"os/signal"
@@ -132,7 +133,7 @@ func provisionMachineRecovery(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	return recoveryObjectStoreUnavailable("reconciled controller state on instance " + string(started))
+	return recoveryFinalisationUnavailable(fmt.Sprintf("replacement instance %s is available for inspection", started))
 }
 
 // provisionK8sRecovery prepares and starts a replacement controller pod in
@@ -178,13 +179,13 @@ func provisionK8sRecovery(
 	if err != nil {
 		return errors.Capture(err)
 	}
-	return recoveryObjectStoreUnavailable("reconciled controller state in namespace " + namespace)
+	return recoveryFinalisationUnavailable(fmt.Sprintf("imported recovery archive in namespace %s", namespace))
 }
 
-// recoveryObjectStoreUnavailable reports how far the replacement got before
-// object store unpacking.
-func recoveryObjectStoreUnavailable(progress string) error {
-	return errors.Errorf("controller recovery object store unpack is not available in this build; %s", progress)
+// recoveryFinalisationUnavailable reports how far the replacement got before
+// finalisation.
+func recoveryFinalisationUnavailable(progress string) error {
+	return errors.Errorf("controller recovery finalisation is not available in this build; %s", progress)
 }
 
 // recoveryAllocation is the replacement environment opened for allocation,

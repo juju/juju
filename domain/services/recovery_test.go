@@ -17,6 +17,7 @@ import (
 	coremodel "github.com/juju/juju/core/model"
 	coreunit "github.com/juju/juju/core/unit"
 	"github.com/juju/juju/core/user"
+	domainrecovery "github.com/juju/juju/domain/recovery"
 	"github.com/juju/juju/domain/schema"
 	"github.com/juju/juju/domain/services"
 	"github.com/juju/juju/internal/database"
@@ -151,6 +152,73 @@ SELECT fa.address FROM fqdn_address AS fa
 JOIN net_node_fqdn_address AS nnfa ON nnfa.address_uuid = fa.uuid
 WHERE nnfa.net_node_uuid = 'unit-node'`).Scan(&fqdn), tc.ErrorIsNil)
 	c.Check(fqdn, tc.Equals, "controller-0.svc")
+}
+
+func (s *recoveryServicesSuite) TestObjectStoreServicesScopedToControllerAndModel(c *tc.C) {
+	log := loggertesting.WrapCheckLog(c)
+	ctrlDB := openMigratedMemoryDB(c, schema.ControllerDDL())
+	modelDB := openMigratedMemoryDB(c, schema.ModelDDL())
+	ctrlRunner := txn.NewSingularRunner(ctrlDB, c.Context().Done())
+
+	const modelUUID coremodel.UUID = "c0ffee00-aaaa-2222-3333-444455556666"
+
+	execSQL(c, ctrlDB, `
+INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size)
+VALUES ('ctrl-blob', 'ctrl-256', 'ctrl-384', 11)`)
+	execSQL(c, ctrlDB, `
+INSERT INTO object_store_metadata_path (path, metadata_uuid)
+VALUES ('tools.tar.gz', 'ctrl-blob')`)
+
+	execSQL(c, modelDB, `
+INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size)
+VALUES ('model-blob', 'model-256', 'model-384', 22)`)
+	execSQL(c, modelDB, `
+INSERT INTO object_store_metadata_path (path, metadata_uuid)
+VALUES ('charm.ash', 'model-blob')`)
+
+	var opens int
+	svc, err := services.NewRecoveryServices(services.RecoveryServicesConfig{
+		Controller: ctrlRunner,
+		Logger:     log,
+		WithModelDatabase: func(_ context.Context, gotModel string, fn func(*txn.SingularRunner) error) error {
+			c.Check(gotModel, tc.Equals, modelUUID.String())
+			opens++
+			return fn(txn.NewSingularRunner(modelDB, c.Context().Done()))
+		},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	ctrlPaths, err := svc.ObjectStore.GetObjectMetadataPaths(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(ctrlPaths, tc.DeepEquals, []domainrecovery.ObjectMetadataPath{
+		{Path: "tools.tar.gz", SHA256: "ctrl-256", SHA384: "ctrl-384", Size: 11},
+	})
+
+	var modelPaths []domainrecovery.ObjectMetadataPath
+	err = svc.WithModel(c.Context(), modelUUID, func(model services.RecoveryModelServices) error {
+		var err error
+		modelPaths, err = model.ObjectStore.GetObjectMetadataPaths(c.Context())
+		return err
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(modelPaths, tc.DeepEquals, []domainrecovery.ObjectMetadataPath{
+		{Path: "charm.ash", SHA256: "model-256", SHA384: "model-384", Size: 22},
+	})
+
+	c.Assert(svc.ObjectStore.RecordObjectPlacements(c.Context(), "7"), tc.ErrorIsNil)
+	err = svc.WithModel(c.Context(), modelUUID, func(model services.RecoveryModelServices) error {
+		return model.ObjectStore.RecordObjectPlacements(c.Context(), "7")
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(opens, tc.Equals, 2)
+
+	var ctrlNode, modelNode string
+	c.Assert(ctrlDB.QueryRowContext(c.Context(), `
+SELECT node_id FROM object_store_placement WHERE uuid = 'ctrl-blob'`).Scan(&ctrlNode), tc.ErrorIsNil)
+	c.Check(ctrlNode, tc.Equals, "7")
+	c.Assert(modelDB.QueryRowContext(c.Context(), `
+SELECT node_id FROM object_store_placement WHERE uuid = 'model-blob'`).Scan(&modelNode), tc.ErrorIsNil)
+	c.Check(modelNode, tc.Equals, "7")
 }
 
 func openMigratedMemoryDB(c *tc.C, s database.Schema) *sql.DB {

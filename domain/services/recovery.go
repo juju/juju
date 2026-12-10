@@ -28,16 +28,18 @@ import (
 )
 
 // RecoveryModelServices are scoped to one model database opened during
-// recovery reconciliation.
+// recovery object restoration or reconciliation.
 type RecoveryModelServices struct {
 	Machine        *machineservice.RecoveryService
 	Application    *applicationservice.RecoveryService
 	AgentPasswords *agentpasswordservice.Service
+	ObjectStore    *recoveryservice.ObjectStoreService
 }
 
 // RecoveryServices are scoped to one exclusive controller recovery session.
 type RecoveryServices struct {
 	Recovery    *recoveryservice.Service
+	ObjectStore *recoveryservice.ObjectStoreService
 	Access      *accessservice.Service
 	Credentials *credentialservice.Service
 
@@ -47,7 +49,7 @@ type RecoveryServices struct {
 }
 
 // WithModel opens the named model database for the duration of fn and wires
-// the domain services needed for recovery reconciliation on that model.
+// the domain services needed for recovery on that model.
 // Passing a nil callback is a programming error and panics.
 func (s *RecoveryServices) WithModel(
 	ctx context.Context,
@@ -61,6 +63,10 @@ func (s *RecoveryServices) WithModel(
 		return errors.Capture(err)
 	}
 	return s.withModelDatabase(ctx, modelUUID.String(), func(runner *txn.SingularRunner) error {
+		objectStore, err := recoveryservice.NewObjectStoreService(recoverystate.NewState(runner))
+		if err != nil {
+			return errors.Capture(err)
+		}
 		factory := func(context.Context) (database.TxnRunner, error) {
 			return runner, nil
 		}
@@ -74,6 +80,7 @@ func (s *RecoveryServices) WithModel(
 			Application: applicationservice.NewRecoveryService(
 				applicationstate.NewState(factory, modelUUID, clock.WallClock, appLog),
 			),
+			ObjectStore: objectStore,
 		})
 	})
 }
@@ -122,6 +129,10 @@ func NewRecoveryServices(cfg RecoveryServicesConfig) (*RecoveryServices, error) 
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
+	objectStore, err := recoveryservice.NewObjectStoreService(recoverystate.NewState(cfg.Controller))
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
 	controllerFactory := func(context.Context) (database.TxnRunner, error) {
 		return cfg.Controller, nil
 	}
@@ -129,6 +140,7 @@ func NewRecoveryServices(cfg RecoveryServicesConfig) (*RecoveryServices, error) 
 	credState := credentialstate.NewState(controllerFactory)
 	return &RecoveryServices{
 		Recovery:           recovery,
+		ObjectStore:        objectStore,
 		agentPasswordState: agentpasswordstate.NewControllerState(controllerFactory),
 		Access:             accessservice.NewService(accessState, clock.WallClock),
 		Credentials:        credentialservice.NewService(credState, cfg.Logger.Child("credential")),

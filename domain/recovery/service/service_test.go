@@ -241,3 +241,81 @@ func (s *serviceSuite) TestModelLoadRejectsWrongIdentityBeforeOpeningDatabase(c 
 		c.Check(err, tc.ErrorMatches, test.err)
 	}
 }
+
+type recordingObjectStoreState struct {
+	ObjectStoreState
+	paths           []domainrecovery.ObjectMetadataPath
+	getErr          error
+	recordErr       error
+	getCalls        int
+	recordedNodeIDs []string
+}
+
+func (st *recordingObjectStoreState) GetObjectMetadataPaths(context.Context) ([]domainrecovery.ObjectMetadataPath, error) {
+	st.getCalls++
+	return st.paths, st.getErr
+}
+
+func (st *recordingObjectStoreState) RecordObjectPlacements(_ context.Context, nodeID string) error {
+	st.recordedNodeIDs = append(st.recordedNodeIDs, nodeID)
+	return st.recordErr
+}
+
+func (s *serviceSuite) TestObjectStoreServiceRequiresState(c *tc.C) {
+	_, err := NewObjectStoreService(nil)
+	c.Check(err, tc.ErrorMatches, "recovery object store requires state")
+}
+
+func (s *serviceSuite) TestObjectStoreServiceGetObjectMetadataPaths(c *tc.C) {
+	paths := []domainrecovery.ObjectMetadataPath{
+		{Path: "charm.ash", SHA256: "256a", SHA384: "384a", Size: 42},
+		{SHA256: "256b", SHA384: "384b", Size: 7},
+	}
+	st := &recordingObjectStoreState{paths: paths}
+	svc, err := NewObjectStoreService(st)
+	c.Assert(err, tc.ErrorIsNil)
+
+	got, err := svc.GetObjectMetadataPaths(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, paths)
+	c.Check(st.getCalls, tc.Equals, 1)
+
+	failure := errors.New("metadata query failed")
+	st.getErr = failure
+	got, err = svc.GetObjectMetadataPaths(c.Context())
+	c.Check(err, tc.ErrorIs, failure)
+	c.Check(got, tc.IsNil)
+	c.Check(st.getCalls, tc.Equals, 2)
+
+	cancelled, cancel := context.WithCancel(c.Context())
+	cancel()
+	got, err = svc.GetObjectMetadataPaths(cancelled)
+	c.Check(err, tc.ErrorIs, context.Canceled)
+	c.Check(got, tc.IsNil)
+	c.Check(st.getCalls, tc.Equals, 2)
+}
+
+func (s *serviceSuite) TestObjectStoreServiceRecordObjectPlacements(c *tc.C) {
+	st := &recordingObjectStoreState{}
+	svc, err := NewObjectStoreService(st)
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = svc.RecordObjectPlacements(c.Context(), "")
+	c.Check(err, tc.ErrorMatches, "missing replacement object store node ID")
+	c.Check(st.recordedNodeIDs, tc.HasLen, 0)
+
+	c.Assert(svc.RecordObjectPlacements(c.Context(), "7"), tc.ErrorIsNil)
+	c.Check(st.recordedNodeIDs, tc.DeepEquals, []string{"7"})
+
+	failure := errors.New("placement write failed")
+	st.recordErr = failure
+	err = svc.RecordObjectPlacements(c.Context(), "7")
+	c.Check(err, tc.ErrorIs, failure)
+	c.Check(st.recordedNodeIDs, tc.DeepEquals, []string{"7", "7"})
+
+	cancelled, cancel := context.WithCancel(c.Context())
+	cancel()
+	err = svc.RecordObjectPlacements(cancelled, "7")
+	c.Check(err, tc.ErrorIs, context.Canceled)
+	c.Check(st.recordedNodeIDs, tc.DeepEquals, []string{"7", "7"})
+}

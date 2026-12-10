@@ -109,12 +109,8 @@ func (p *Params) Unmarshal(data []byte) error {
 // NodeConfig is omitted, StateInitializationParams is loaded from dataDir's
 // bootstrap-params file.
 func ReadParams(dataDir string) (Params, error) {
-	data, err := os.ReadFile(filepath.Join(dataDir, ParamsFile))
+	p, err := readParamsFile(dataDir)
 	if err != nil {
-		return Params{}, errors.Errorf("reading recovery parameters: %w", err)
-	}
-	var p Params
-	if err := p.Unmarshal(data); err != nil {
 		return Params{}, err
 	}
 	if p.NodeConfig == "" {
@@ -130,6 +126,34 @@ func ReadParams(dataDir string) (Params, error) {
 		}
 	}
 	return p, nil
+}
+
+func readParamsFile(dataDir string) (Params, error) {
+	data, err := os.ReadFile(filepath.Join(dataDir, ParamsFile))
+	if err != nil {
+		return Params{}, errors.Errorf("reading recovery parameters: %w", err)
+	}
+	var p Params
+	if err := p.Unmarshal(data); err != nil {
+		return Params{}, err
+	}
+	return p, nil
+}
+
+// ImportComplete checks the completion marker against the archive named in
+// the recovery parameters. The agent can reach its wait before parameters
+// are populated. Kubernetes keeps the node credentials in a separate mount.
+func ImportComplete(dataDir string) (bool, error) {
+	if _, err := os.Stat(filepath.Join(dataDir, InitialisedFile)); errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, errors.Capture(err)
+	}
+	params, err := readParamsFile(dataDir)
+	if err != nil {
+		return false, errors.Capture(err)
+	}
+	return HasMarker(dataDir, InitialisedFile, params.SHA256)
 }
 
 // IsRecovery reports whether dataDir contains recovery parameters. A missing
@@ -152,7 +176,7 @@ func HasMarker(dataDir, name, checksum string) (bool, error) {
 	// must not be reported as another one when a marker or a parameter
 	// spells the checksum differently.
 	if canonicalChecksum(string(data)) != canonicalChecksum(checksum) {
-		return false, errors.New("recovery marker belongs to another archive")
+		return false, errors.Errorf("recovery state file %q records a different archive checksum", name)
 	}
 	return true, nil
 }
