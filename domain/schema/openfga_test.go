@@ -4,6 +4,8 @@
 package schema
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"strings"
 
 	"github.com/juju/tc"
@@ -12,9 +14,18 @@ import (
 	"github.com/openfga/openfga/pkg/storage/memory"
 	"github.com/openfga/openfga/pkg/tuple"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/juju/juju/domain/access/authorisation"
 )
+
+func (s *controllerSchemaSuite) TestOpenFGAModelV1PatchDoesNotChange(c *tc.C) {
+	const digest = "d27f3356d8bea081b9109d76fbf6dec7aadd937896afa90f1b1fc2608a8921f6"
+	patch, err := controllerSchemaDir.ReadFile("controller/sql/0033-openfga-model-v1.sql")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(fmt.Sprintf("%x", sha256.Sum256(patch)), tc.Equals, digest,
+		tc.Commentf("add a new model version and patch instead of changing the frozen seed"))
+}
 
 func (s *controllerSchemaSuite) TestOpenFGABootstrapModel(c *tc.C) {
 	s.applyDDL(c, ControllerDDL())
@@ -31,9 +42,11 @@ WHERE s.name = 'juju' AND s.deleted_at IS NULL`).Scan(&store, &modelID, &data)
 	c.Check(modelID, tc.Equals, authorisation.ModelV1ID)
 	modelJSON, err := authorisation.ModelV1JSON()
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(string(data), tc.Equals, modelJSON)
-	var model openfgav1.AuthorizationModel
+	var model, compiledModel openfgav1.AuthorizationModel
 	c.Assert(protojson.Unmarshal(data, &model), tc.ErrorIsNil)
+	c.Assert(protojson.Unmarshal([]byte(modelJSON), &compiledModel), tc.ErrorIsNil)
+	c.Check(proto.Equal(&model, &compiledModel), tc.IsTrue,
+		tc.Commentf("the frozen model must match the v1 DSL"))
 	c.Assert(model.GetId(), tc.Equals, modelID)
 
 	ds := memory.New()

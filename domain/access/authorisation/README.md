@@ -25,19 +25,23 @@ Both local and external identities use the OpenFGA `user` type. The `everyone@ex
 and external users.
 
 At bootstrap, the [controller schema](../../schema/controller.go) seeds the
-store and model v1. Go embeds the DSL in [model_v1.fga](model_v1.fga), and the
-schema stores its canonical protobuf JSON under a fixed model ID. The stable
-JSON keeps the schema patch hash consistent across builds.
+store and model v1 from the committed [model seed SQL](../../schema/controller/sql/0033-openfga-model-v1.sql).
+The SQL is generated from [model_v1.fga](model_v1.fga) and frozen after release
+so dependency updates cannot change the schema patch hash. The bootstrap test
+compares the stored model semantically with the compiled DSL; a separate digest
+check guards the committed SQL against accidental edits.
 
 ## Updating the authorisation model
 
 1. Add a new versioned DSL file and give the authorisation model a new ID.
-2. Embed the new DSL and add a schema patch to insert the new model into the
-   existing store. Keep earlier model definitions, IDs and patches unchanged.
+2. Add a schema patch with the generated model to the existing store. Register
+   a `.PATCH.sql` post-patch for changes within the same major.minor version.
+   Keep earlier model definitions, IDs and released patches unchanged. The v1
+   generator never overwrites its destination.
 3. Check whether the new rules require changes to stored tuples. If they do,
    plan the tuple migration before switching permission checks to the new model.
-4. Add tests for the changed rules and run `go test ./domain/access/authorisation`
-   to verify that existing model versions remain unchanged.
+4. Add tests for the changed rules and run `go test ./domain/schema` to verify
+   the seed and its correspondence with the DSL.
 
 ## Porting upstream SQLite migrations
 

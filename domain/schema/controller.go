@@ -5,13 +5,10 @@ package schema
 
 import (
 	"embed"
-	"fmt"
-	"strings"
 
 	"github.com/juju/juju/core/database/schema"
 	"github.com/juju/juju/core/semversion"
 	coreversion "github.com/juju/juju/core/version"
-	"github.com/juju/juju/domain/access/authorisation"
 	"github.com/juju/juju/domain/schema/controller/triggers"
 )
 
@@ -28,6 +25,7 @@ import (
 //go:generate go run ./../../generate/triggergen -db=controller -destination=./controller/triggers/tracing-triggers.gen.go -package=triggers -tables=workload_tracing_config
 //go:generate go run ./../../generate/triggergen -db=controller -destination=./controller/triggers/model-database-deletion-triggers.gen.go -package=triggers -tables=model_database_deletion
 //go:generate go run ./../../generate/triggergen -db=controller -destination=./controller/triggers/ssh-triggers.gen.go -package=triggers -tables=controller_ssh_server_port
+//go:generate go run ./../../generate/openfgamodelgen -destination=./controller/sql/0033-openfga-model-v1.sql
 
 //go:embed controller/sql/*.sql
 var controllerSchemaDir embed.FS
@@ -94,8 +92,6 @@ func ControllerDDLForVersion(version semversion.Number) *schema.Schema {
 		panic(err)
 	}
 
-	patches = append(patches, openFGAModelV1Patch)
-
 	// Changestream triggers.
 	patches = append(patches,
 		triggers.ChangeLogTriggersForCloud("uuid", tableCloud),
@@ -161,15 +157,4 @@ func ControllerDDLForVersion(version semversion.Number) *schema.Schema {
 	}
 
 	return ctrlSchema
-}
-
-func openFGAModelV1Patch() schema.Patch {
-	modelJSON, err := authorisation.ModelV1JSON()
-	if err != nil {
-		panic(err)
-	}
-	return schema.MakePatch(fmt.Sprintf(`
-INSERT INTO openfga_authorization_model (store_id, model_id, model)
-VALUES ('%s', '%s', '%s');
-`, authorisation.StoreID, authorisation.ModelV1ID, strings.ReplaceAll(modelJSON, "'", "''")))
 }
