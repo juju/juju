@@ -22,6 +22,7 @@ type MetricErrorType string
 
 const (
 	noRowsError    MetricErrorType = "dqlite-no-rows"
+	cancelledError MetricErrorType = "dqlite-txn-cancelled"
 	retryableError MetricErrorType = "dqlite-retryable-error"
 	unknownError   MetricErrorType = "unknown-error"
 )

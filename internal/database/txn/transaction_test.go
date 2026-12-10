@@ -7,12 +7,14 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	stdtesting "testing"
 	"time"
 
 	"github.com/canonical/gomock/gomock"
+	"github.com/canonical/sqlair"
 	"github.com/juju/errors"
 	"github.com/juju/tc"
 	"github.com/mattn/go-sqlite3"
@@ -20,6 +22,7 @@ import (
 	"github.com/juju/juju/core/logger"
 	"github.com/juju/juju/internal/database/testing"
 	"github.com/juju/juju/internal/database/txn"
+	internalerrors "github.com/juju/juju/internal/errors"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	"github.com/juju/juju/internal/testhelpers"
 )
@@ -277,6 +280,271 @@ func (s *transactionRunnerSuite) TestRetryForRetryableError(c *tc.C) {
 	c.Assert(count, tc.Equals, 250)
 }
 
+func (s *transactionRunnerSuite) TestCommitAfterAutomaticRollbackReturnsContextError(c *tc.C) {
+	db := s.openSingleConnSQLite(c)
+	_, err := db.ExecContext(c.Context(), "INSERT INTO replay VALUES (1)")
+	c.Assert(err, tc.ErrorIsNil)
+
+	runner := txn.NewRetryingTxnRunner()
+	recorder := &metricsRecorder{}
+	ctx, cancel := context.WithCancel(txn.WithMetrics(c.Context(), recorder))
+	defer cancel()
+
+	var attempts int
+	err = runner.Retry(ctx, func() error {
+		attempts++
+		return runner.Txn(ctx, sqlair.NewDB(db), func(ctx context.Context, tx *sqlair.TX) error {
+			if err := tx.Query(ctx, sqlair.MustPrepare("DELETE FROM replay")).Run(); err != nil {
+				return err
+			}
+			cancel()
+			// The single connection slot becomes available after automatic
+			// rollback, forcing Commit to encounter sql.ErrTxDone.
+			return db.PingContext(c.Context())
+		})
+	})
+	c.Assert(err, tc.ErrorIs, context.Canceled)
+	c.Check(err, tc.ErrorIs, txn.ErrTxnCancelled)
+	c.Check(attempts, tc.Equals, 1)
+	c.Check(recorder.errors, tc.DeepEquals, []txn.MetricErrorType{"dqlite-txn-cancelled"})
+	c.Check(recorder.successes, tc.Equals, 0)
+	checkReplayCount(c, db, 1)
+}
+
+func (s *transactionRunnerSuite) TestCommitAfterInternalTimeoutReturnsDeadlineExceeded(c *tc.C) {
+	db := s.openSingleConnSQLite(c)
+	_, err := db.ExecContext(c.Context(), "INSERT INTO replay VALUES (1)")
+	c.Assert(err, tc.ErrorIsNil)
+
+	runner := txn.NewRetryingTxnRunner(txn.WithTimeout(20 * time.Millisecond))
+	recorder := &metricsRecorder{}
+	parentCtx := txn.WithMetrics(c.Context(), recorder)
+
+	var attempts int
+	err = runner.Retry(parentCtx, func() error {
+		attempts++
+		return runner.StdTxn(parentCtx, db, func(ctx context.Context, tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM replay"); err != nil {
+				return err
+			}
+			select {
+			case <-ctx.Done():
+			case <-parentCtx.Done():
+				return parentCtx.Err()
+			}
+			return db.PingContext(parentCtx)
+		})
+	})
+	c.Assert(err, tc.ErrorIs, context.DeadlineExceeded)
+	c.Check(err, tc.ErrorIs, txn.ErrTxnCancelled)
+	c.Check(parentCtx.Err(), tc.ErrorIsNil)
+	c.Check(attempts, tc.Equals, 1)
+	c.Check(recorder.errors, tc.DeepEquals, []txn.MetricErrorType{"dqlite-txn-cancelled"})
+	c.Check(recorder.successes, tc.Equals, 0)
+	checkReplayCount(c, db, 1)
+}
+
+func (s *transactionRunnerSuite) TestRetryTreatsErrTxnCancelledAsFatal(c *tc.C) {
+	runner := txn.NewRetryingTxnRunner()
+
+	for _, tcCase := range []struct {
+		name string
+		err  error
+	}{
+		{
+			name: "bare sentinel",
+			err:  txn.ErrTxnCancelled,
+		},
+		{
+			name: "retryable underlying error annotated with sentinel",
+			err:  internalerrors.Errorf("wrap: %w", sqlite3.ErrBusy).Add(txn.ErrTxnCancelled),
+		},
+	} {
+		c.Logf("case: %s", tcCase.name)
+		recorder := &metricsRecorder{}
+		ctx := txn.WithMetrics(c.Context(), recorder)
+
+		var attempts int
+		err := runner.Retry(ctx, func() error {
+			attempts++
+			return tcCase.err
+		})
+		c.Assert(err, tc.ErrorIs, txn.ErrTxnCancelled)
+		c.Check(attempts, tc.Equals, 1)
+		c.Check(recorder.errors, tc.DeepEquals, []txn.MetricErrorType{"dqlite-txn-cancelled"})
+		c.Check(recorder.successes, tc.Equals, 0)
+	}
+}
+
+// TestMultiTxnCancelledSecondCommitHaltsSequenceForRetry verifies that when a
+// multi-transaction sequence has its second write rolled back by context
+// cancellation right before Commit while the caller context stays live, the
+// runner surfaces context.Canceled / txn.ErrTxnCancelled instead of nil so
+// subsequent transactions do not execute on a rolled-back premise and a retry
+// can finish cleanly.
+func (s *transactionRunnerSuite) TestMultiTxnCancelledSecondCommitHaltsSequenceForRetry(c *tc.C) {
+	db := s.openSingleConnSQLite(c)
+	_, err := db.ExecContext(c.Context(), `
+		CREATE TABLE claim (id INT PRIMARY KEY, phase TEXT);
+		CREATE TABLE target (id INT PRIMARY KEY, activated INT);
+		INSERT INTO claim VALUES (1, 'importing');
+		INSERT INTO target VALUES (1, 0);
+	`)
+	c.Assert(err, tc.ErrorIsNil)
+
+	sqlairDB := sqlair.NewDB(db)
+	runner := txn.NewRetryingTxnRunner()
+
+	runSequence := func(ctx context.Context, cancelSecond bool) (step2Attempts int, step3Ran bool, err error) {
+		// Txn 1 (write #1): advance phase to activating.
+		err = runner.Retry(ctx, func() error {
+			return runner.Txn(ctx, sqlairDB, func(txCtx context.Context, tx *sqlair.TX) error {
+				return tx.Query(txCtx, sqlair.MustPrepare("UPDATE claim SET phase = 'activating' WHERE id = 1")).Run()
+			})
+		})
+		if err != nil {
+			return step2Attempts, step3Ran, err
+		}
+
+		// Txn 2 (write #2): activate target. When cancelSecond is set, cancel
+		// a child txn context right before Commit while keeping the caller ctx
+		// live so DefaultRetryStrategy decides fatality and txn #3 would run
+		// if txn #2 mistakenly returned nil.
+		err = runner.Retry(ctx, func() error {
+			step2Attempts++
+			txnCtx := ctx
+			var cancel context.CancelFunc
+			if cancelSecond {
+				txnCtx, cancel = context.WithCancel(ctx)
+				defer cancel()
+			}
+			return runner.Txn(txnCtx, sqlairDB, func(txCtx context.Context, tx *sqlair.TX) error {
+				if err := tx.Query(txCtx, sqlair.MustPrepare("UPDATE target SET activated = 1 WHERE id = 1")).Run(); err != nil {
+					return err
+				}
+				if !cancelSecond {
+					return nil
+				}
+				cancel()
+				// The single connection slot becomes available after automatic
+				// rollback, forcing Commit to encounter sql.ErrTxDone.
+				return db.PingContext(ctx)
+			})
+		})
+		if err != nil {
+			return step2Attempts, step3Ran, err
+		}
+
+		// Txn 3 (write #3): delete claim once target is activated.
+		step3Ran = true
+		err = runner.Retry(ctx, func() error {
+			return runner.Txn(ctx, sqlairDB, func(txCtx context.Context, tx *sqlair.TX) error {
+				return tx.Query(txCtx, sqlair.MustPrepare("DELETE FROM claim WHERE id = 1")).Run()
+			})
+		})
+		return step2Attempts, step3Ran, err
+	}
+
+	recorder := &metricsRecorder{}
+	ctx := txn.WithMetrics(c.Context(), recorder)
+
+	step2Attempts, step3Ran, err := runSequence(ctx, true)
+	c.Assert(err, tc.ErrorIs, context.Canceled)
+	c.Check(err, tc.ErrorIs, txn.ErrTxnCancelled)
+	c.Check(step2Attempts, tc.Equals, 1)
+	c.Check(step3Ran, tc.IsFalse)
+	c.Check(recorder.successes, tc.Equals, 1)
+	c.Check(recorder.errors, tc.DeepEquals, []txn.MetricErrorType{"dqlite-txn-cancelled"})
+
+	// Txn 2 rolled back and txn 3 did not run, leaving the claim intact in
+	// activating while target.activated remains 0.
+	var phase string
+	err = db.QueryRowContext(c.Context(), "SELECT phase FROM claim WHERE id = 1").Scan(&phase)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(phase, tc.Equals, "activating")
+
+	var activated int
+	err = db.QueryRowContext(c.Context(), "SELECT activated FROM target WHERE id = 1").Scan(&activated)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(activated, tc.Equals, 0)
+
+	// Retrying the sequence completes cleanly.
+	step2Attempts, step3Ran, err = runSequence(c.Context(), false)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(step2Attempts, tc.Equals, 1)
+	c.Check(step3Ran, tc.IsTrue)
+
+	var claimCount int
+	err = db.QueryRowContext(c.Context(), "SELECT COUNT(*) FROM claim").Scan(&claimCount)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(claimCount, tc.Equals, 0)
+
+	err = db.QueryRowContext(c.Context(), "SELECT activated FROM target WHERE id = 1").Scan(&activated)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(activated, tc.Equals, 1)
+}
+
+func (s *transactionRunnerSuite) TestCancellationDuringSuccessfulCommit(c *tc.C) {
+	db := s.openSingleConnSQLite(c)
+	err := cancelDuringCommit(c, db, 0)
+	c.Assert(err, tc.ErrorIsNil)
+	checkReplayCount(c, db, 1)
+}
+
+func (s *transactionRunnerSuite) TestCancellationDuringFailedCommit(c *tc.C) {
+	db := s.openSingleConnSQLite(c)
+	err := cancelDuringCommit(c, db, 1)
+	var constraint sqlite3.Error
+	c.Assert(errors.As(err, &constraint), tc.IsTrue)
+	c.Check(constraint.ExtendedCode, tc.Equals, sqlite3.ErrConstraintCommitHook)
+	checkReplayCount(c, db, 0)
+}
+
+func (s *transactionRunnerSuite) openSingleConnSQLite(c *tc.C) *sql.DB {
+	c.Helper()
+	db, err := sql.Open("sqlite3", filepath.Join(c.MkDir(), "transactions.db"))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Cleanup(func() { c.Check(db.Close(), tc.ErrorIsNil) })
+	db.SetMaxOpenConns(1)
+	_, err = db.ExecContext(c.Context(), "CREATE TABLE replay (n INT)")
+	c.Assert(err, tc.ErrorIsNil)
+	return db
+}
+
+func cancelDuringCommit(c *tc.C, db *sql.DB, hookResult int) error {
+	c.Helper()
+	ctx, cancel := context.WithCancel(c.Context())
+	defer cancel()
+	// SQLite calls the hook from inside the driver's Commit. Returning zero
+	// allows the commit to finish, while a non-zero result aborts it.
+	conn, err := db.Conn(ctx)
+	c.Assert(err, tc.ErrorIsNil)
+	err = conn.Raw(func(driverConn any) error {
+		driverConn.(*sqlite3.SQLiteConn).RegisterCommitHook(func() int {
+			cancel()
+			return hookResult
+		})
+		return nil
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(conn.Close(), tc.ErrorIsNil)
+
+	runner := txn.NewRetryingTxnRunner()
+	err = runner.Txn(ctx, sqlair.NewDB(db), func(ctx context.Context, tx *sqlair.TX) error {
+		return tx.Query(ctx, sqlair.MustPrepare("INSERT INTO replay VALUES (1)")).Run()
+	})
+	c.Assert(ctx.Err(), tc.ErrorIs, context.Canceled)
+	return err
+}
+
+func checkReplayCount(c *tc.C, db *sql.DB, want int) {
+	c.Helper()
+	var count int
+	err := db.QueryRowContext(c.Context(), "SELECT COUNT(*) FROM replay").Scan(&count)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(count, tc.Equals, want)
+}
+
 func (s *transactionRunnerSuite) createTable(c *tc.C) {
 	_, err := s.DB().Exec("CREATE TEMP TABLE foo (id INT PRIMARY KEY, name VARCHAR(255))")
 	c.Assert(err, tc.ErrorIsNil)
@@ -288,4 +556,22 @@ func (s *transactionRunnerSuite) setupMocks(c *tc.C) *gomock.Controller {
 	s.clock = NewMockClock(ctrl)
 
 	return ctrl
+}
+
+type metricsRecorder struct {
+	mu        sync.Mutex
+	successes int
+	errors    []txn.MetricErrorType
+}
+
+func (m *metricsRecorder) RecordSuccess() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.successes++
+}
+
+func (m *metricsRecorder) RecordError(errType txn.MetricErrorType) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.errors = append(m.errors, errType)
 }
