@@ -424,6 +424,10 @@ type StateInitializationParams struct {
 	// controller. It is only meaningful for Kubernetes controllers; an empty
 	// value means the provider default for the cloud type.
 	ControllerExternalIPs []string
+
+	// ControllerModelQualifier, if set, is the qualifier used for the
+	// controller model. If empty, the admin user name is used.
+	ControllerModelQualifier model.Qualifier
 }
 
 type stateInitializationParamsInternal struct {
@@ -453,6 +457,7 @@ type stateInitializationParamsInternal struct {
 	ControllerServiceType                   string                            `yaml:"controller-service-type,omitempty"`
 	ControllerExternalName                  string                            `yaml:"controller-external-name,omitempty"`
 	ControllerExternalIPs                   []string                          `yaml:"controller-external-ips,omitempty"`
+	ControllerModelQualifier                string                            `yaml:"controller-model-qualifier,omitempty"`
 }
 
 // Marshal marshals StateInitializationParams to an opaque byte array.
@@ -492,6 +497,7 @@ func (p *StateInitializationParams) Marshal() ([]byte, error) {
 		ControllerServiceType:                   p.ControllerServiceType,
 		ControllerExternalName:                  p.ControllerExternalName,
 		ControllerExternalIPs:                   p.ControllerExternalIPs,
+		ControllerModelQualifier:                p.ControllerModelQualifier.String(),
 	}
 	return yaml.Marshal(&internal)
 }
@@ -546,6 +552,7 @@ func (p *StateInitializationParams) Unmarshal(data []byte) error {
 		ControllerServiceType:                   internal.ControllerServiceType,
 		ControllerExternalName:                  internal.ControllerExternalName,
 		ControllerExternalIPs:                   internal.ControllerExternalIPs,
+		ControllerModelQualifier:                model.Qualifier(internal.ControllerModelQualifier),
 	}
 	return nil
 }

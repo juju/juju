@@ -10,6 +10,7 @@ import (
 
 	"github.com/juju/tc"
 
+	"github.com/juju/juju/core/model"
 	"github.com/juju/juju/environs/bootstrap"
 	"github.com/juju/juju/internal/testhelpers"
 	"github.com/juju/juju/internal/testing"
@@ -71,6 +72,49 @@ func (*ConfigSuite) TestConfigValuesSpecified(c *tc.C) {
 			ControllerExternalName:  "externalName",
 			ControllerExternalIPs:   externalIps,
 		})
+	}
+}
+
+// TestControllerQualifier checks that controller-qualifier is a bootstrap
+// attribute and is used as the controller model qualifier as is.
+func (*ConfigSuite) TestControllerQualifier(c *tc.C) {
+	c.Check(bootstrap.IsBootstrapAttribute(bootstrap.ControllerQualifierKey), tc.IsTrue)
+
+	for _, value := range []string{"prod7@jaas", "prod7@other", "prod7"} {
+		cfg, err := bootstrap.NewConfig(map[string]any{
+			bootstrap.ControllerQualifierKey: value,
+			"ca-cert":                        testing.CACert,
+			"ca-private-key":                 testing.CAKey,
+		})
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(cfg.ControllerQualifier, tc.Equals, value)
+		c.Check(cfg.ControllerModelQualifier(), tc.Equals, model.Qualifier(value))
+	}
+}
+
+// TestControllerQualifierUnset checks that no controller model qualifier is
+// set by default, so the admin user is used.
+func (*ConfigSuite) TestControllerQualifierUnset(c *tc.C) {
+	cfg, err := bootstrap.NewConfig(nil)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(cfg.ControllerQualifier, tc.Equals, "")
+	c.Check(cfg.ControllerModelQualifier(), tc.Equals, model.Qualifier(""))
+}
+
+// TestControllerQualifierInvalid checks that values which aren't a valid
+// model qualifier are rejected.
+func (s *ConfigSuite) TestControllerQualifierInvalid(c *tc.C) {
+	for value, expect := range map[string]string{
+		"a@jaas":          `controller-qualifier "a@jaas" is not a valid model qualifier`,
+		"foo-@jaas":       `controller-qualifier "foo-@jaas" is not a valid model qualifier`,
+		"prod7@":          `controller-qualifier "prod7@" is not a valid model qualifier`,
+		"prod7@jaas@jaas": `controller-qualifier "prod7@jaas@jaas" is not a valid model qualifier`,
+	} {
+		s.testConfigError(c, map[string]any{
+			bootstrap.ControllerQualifierKey: value,
+			"ca-cert":                        testing.CACert,
+			"ca-private-key":                 testing.CAKey,
+		}, expect)
 	}
 }
 

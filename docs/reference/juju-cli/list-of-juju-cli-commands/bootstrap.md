@@ -46,6 +46,7 @@ juju bootstrap [options] [<cloud name>[/region] [<controller name>]]
     juju bootstrap --config=~/config-rs.yaml google joe-syd
     juju bootstrap --agent-version=4.1.0 aws joe-us-east-1
     juju bootstrap --config bootstrap-timeout=1200 azure joe-eastus
+    juju bootstrap lxd prod7 --config login-token-refresh-url=https://jimm.example.com/.well-known/jwks.json --config controller-qualifier=prod7@jaas
     juju bootstrap aws --storage-pool name=secret --storage-pool type=ebs --storage-pool encrypted=true
 	juju bootstrap lxd --bootstrap-base=ubuntu@22.04
 
@@ -106,6 +107,13 @@ On Kubernetes, choose a Service reachable by the client. The
 Advertised addresses must also be reachable by other controllers if you
 use cross-controller relations.
 
+If `--config controller-qualifier=<qualifier>` is set, the controller
+model is qualified with '&lt;qualifier&gt;' instead of 'admin'. For example,
+`--config controller-qualifier=prod7@jaas` gives 'prod7@jaas/controller'.
+This allows the controller model to be exposed through JAAS. The qualifier
+cannot be changed after bootstrap. It requires the controller to be
+configured for JAAS with `--config login-token-refresh-url=<url>`.
+
 Further reading:
 
 - https://canonical.com/juju/docs/juju-cli/latest/reference/controller/
@@ -153,6 +161,11 @@ Bootstrap configuration keys:
     controller-external-name:
       type: string
       description: Sets the external name for a k8s controller of type external
+    controller-qualifier:
+      type: string
+      description: Qualifies the controller model with the given value, e.g. 'prod7@jaas',
+        instead of 'admin', so it can be exposed through JAAS. Requires login-token-refresh-url.
+        Cannot be changed after bootstrap
     controller-service-type:
       type: string
       description: |-

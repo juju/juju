@@ -13,6 +13,7 @@ import (
 	"github.com/juju/gnuflag"
 	"github.com/juju/names/v6"
 
+	"github.com/juju/juju/api/base"
 	"github.com/juju/juju/api/client/modelconfig"
 	"github.com/juju/juju/api/client/modelupgrader"
 	jujucmd "github.com/juju/juju/cmd"
@@ -141,6 +142,13 @@ type ModelUpgraderAPI interface {
 	) (semversion.Number, error)
 	UploadTools(ctx context.Context, r io.Reader, vers semversion.Binary) (coretools.List, error)
 
+	Close() error
+}
+
+// ModelSummariesAPI defines the model manager API methods used to find the
+// controller model.
+type ModelSummariesAPI interface {
+	ListModelSummaries(ctx context.Context, user string, all bool) ([]base.UserModelSummary, error)
 	Close() error
 }
 

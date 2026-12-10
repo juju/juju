@@ -70,27 +70,43 @@ func (s *freshStateSuite) TestPreparationDoesNotChangeConfigOrState(c *tc.C) {
 }
 
 func (s *freshStateSuite) TestFreshIAASState(c *tc.C) {
-	s.assertFreshState(c, "lxd", coremodel.IAAS, false)
+	s.assertFreshState(c, "lxd", coremodel.IAAS, false, "", "admin")
 }
 
 func (s *freshStateSuite) TestFreshK8sState(c *tc.C) {
-	s.assertFreshState(c, cloud.CloudTypeKubernetes, coremodel.CAAS, true)
+	s.assertFreshState(c, cloud.CloudTypeKubernetes, coremodel.CAAS, true, "", "admin")
 }
 
 // TestFreshK8sStateDefaults checks that a Kubernetes controller bootstrapped
 // without the service configuration still records its row, with the empty
 // values that mean the provider default service spec.
 func (s *freshStateSuite) TestFreshK8sStateDefaults(c *tc.C) {
-	s.assertFreshState(c, cloud.CloudTypeKubernetes, coremodel.CAAS, false)
+	s.assertFreshState(c, cloud.CloudTypeKubernetes, coremodel.CAAS, false, "", "admin")
+}
+
+func (s *freshStateSuite) TestFreshIAASStateControllerModelQualifier(c *tc.C) {
+	s.assertFreshState(c, "lxd", coremodel.IAAS, false, "prod7@jaas", "prod7@jaas")
+}
+
+func (s *freshStateSuite) TestFreshK8sStateControllerModelQualifier(c *tc.C) {
+	s.assertFreshState(c, cloud.CloudTypeKubernetes, coremodel.CAAS, true, "prod7@jaas", "prod7@jaas")
 }
 
 // assertFreshState runs a fresh state preparation for a controller of the
 // given cloud and model type and checks the resulting controller database.
 // serviceConfig selects whether the Kubernetes controller Service bootstrap
 // configuration carries test values or is left empty for the provider
-// default.
-func (s *freshStateSuite) assertFreshState(c *tc.C, cloudType string, modelType coremodel.ModelType, serviceConfig bool) {
+// default. qualifier is the requested controller model qualifier, and
+// expectedQualifier the qualifier the controller model must be created with.
+func (s *freshStateSuite) assertFreshState(
+	c *tc.C,
+	cloudType string,
+	modelType coremodel.ModelType,
+	serviceConfig bool,
+	qualifier, expectedQualifier coremodel.Qualifier,
+) {
 	b, cfg := s.newBootstrap(c, cloudType, serviceConfig)
+	b.stateInitialisationParams.ControllerModelQualifier = qualifier
 	info, ok := cfg.ControllerAgentInfo()
 	c.Assert(ok, tc.IsTrue)
 	b.bootstrapDqlite = func(ctx context.Context, _ database.BootstrapNodeManager, _ string, modelUUID coremodel.UUID, _ corelogger.Logger, ops ...database.BootstrapOpt) error {
@@ -157,6 +173,23 @@ FROM controller_k8s_service`).Scan(
 	c.Check(privateKey, tc.Equals, info.PrivateKey)
 	c.Check(caPrivateKey, tc.Equals, info.CAPrivateKey)
 	c.Check(systemIdentity, tc.Equals, info.SystemIdentity)
+
+	// The controller model is created with the expected qualifier, and its
+	// cloud is recognised as the controller cloud regardless of qualifier.
+	var gotQualifier string
+	err = s.DB().QueryRow(
+		"SELECT qualifier FROM model WHERE uuid = ?",
+		b.stateInitialisationParams.ControllerModelConfig.UUID(),
+	).Scan(&gotQualifier)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(gotQualifier, tc.Equals, expectedQualifier.String())
+
+	var isControllerCloud bool
+	err = s.DB().QueryRow(
+		"SELECT is_controller_cloud FROM v_cloud WHERE name = 'test-cloud'",
+	).Scan(&isControllerCloud)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(isControllerCloud, tc.IsTrue)
 
 	var hash string
 	var salt []byte

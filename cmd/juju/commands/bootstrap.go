@@ -21,6 +21,7 @@ import (
 	"github.com/juju/utils/v4/keyvalues"
 	jujusshtools "github.com/juju/utils/v4/ssh"
 
+	"github.com/juju/juju/api/jujuclient"
 	"github.com/juju/juju/caas"
 	k8s "github.com/juju/juju/caas/kubernetes"
 	jujucloud "github.com/juju/juju/cloud"
@@ -115,6 +116,13 @@ On Kubernetes, choose a Service reachable by the client. The
 Advertised addresses must also be reachable by other controllers if you
 use cross-controller relations.
 
+If ` + "`--config controller-qualifier=<qualifier>`" + ` is set, the controller
+model is qualified with '<qualifier>' instead of 'admin'. For example,
+` + "`--config controller-qualifier=prod7@jaas`" + ` gives 'prod7@jaas/controller'.
+This allows the controller model to be exposed through JAAS. The qualifier
+cannot be changed after bootstrap. It requires the controller to be
+configured for JAAS with ` + "`--config login-token-refresh-url=<url>`" + `.
+
 Further reading:
 
 - https://canonical.com/juju/docs/juju-cli/latest/reference/controller/
@@ -135,6 +143,7 @@ const usageBootstrapExamples = `
     juju bootstrap --config=~/config-rs.yaml google joe-syd
     juju bootstrap --agent-version=4.1.0 aws joe-us-east-1
     juju bootstrap --config bootstrap-timeout=1200 azure joe-eastus
+    juju bootstrap lxd prod7 --config login-token-refresh-url=https://jimm.example.com/.well-known/jwks.json --config controller-qualifier=prod7@jaas
     juju bootstrap aws --storage-pool name=secret --storage-pool type=ebs --storage-pool encrypted=true
 	juju bootstrap lxd --bootstrap-base=ubuntu@22.04
 
@@ -619,6 +628,16 @@ func (c *bootstrapCommand) Run(ctx *cmd.Context) (resultErr error) {
 		return errors.NewNotValid(nil, "controller name cannot be set via config, please use cmd args")
 	}
 
+	// The controller model qualifier is only meaningful for controllers
+	// managed by JAAS, which must be configured to trust its login tokens.
+	controllerModelQualifier := bootstrapCfg.bootstrap.ControllerModelQualifier()
+	if controllerModelQualifier != "" && bootstrapCfg.controller.LoginTokenRefreshURL() == "" {
+		return errors.NewNotValid(nil, fmt.Sprintf(
+			"%q requires %q to be set via --config",
+			bootstrap.ControllerQualifierKey, controller.LoginTokenRefreshURL,
+		))
+	}
+
 	// Read existing current controller so we can clean up on error.
 	var oldCurrentController string
 	store := c.ClientStore()
@@ -725,8 +744,9 @@ to create a new model to deploy %sworkloads.
 			CACertificates:   cloud.CACertificates,
 			SkipTLSVerify:    cloud.SkipTLSVerify,
 		},
-		CredentialName: credentials.name,
-		AdminSecret:    bootstrapCfg.bootstrap.AdminSecret,
+		CredentialName:           credentials.name,
+		AdminSecret:              bootstrapCfg.bootstrap.AdminSecret,
+		ControllerModelQualifier: controllerModelQualifier,
 	}
 	environ, err := bootstrapPrepareController(
 		isCAASController, bootstrapCtx, store, bootstrapPrepareParams,
@@ -796,6 +816,7 @@ to create a new model to deploy %sworkloads.
 		StoragePools:                  bootstrapCfg.storagePools,
 		ControllerCharmPath:           c.ControllerCharmPath,
 		ControllerCharmChannel:        c.ControllerCharmChannel,
+		ControllerModelQualifier:      controllerModelQualifier,
 		DialOpts: environs.BootstrapDialOpts{
 			IdentityFiles:  bootstrapSSHKeyFiles,
 			Timeout:        bootstrapCfg.bootstrap.BootstrapTimeout,
@@ -952,7 +973,13 @@ See %s.`[1:], "`juju kill-controller`")
 		return errors.Trace(err)
 	}
 
-	if err = c.SetModelIdentifier(modelcmd.JoinModelName(c.controllerName, bootstrap.ControllerModelName), false); err != nil {
+	controllerModelName := bootstrap.ControllerModelName
+	if controllerModelQualifier != "" {
+		controllerModelName = jujuclient.QualifyModelName(
+			controllerModelQualifier.String(), bootstrap.ControllerModelName,
+		)
+	}
+	if err = c.SetModelIdentifier(modelcmd.JoinModelName(c.controllerName, controllerModelName), false); err != nil {
 		return errors.Trace(err)
 	}
 

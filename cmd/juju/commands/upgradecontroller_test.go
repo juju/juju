@@ -12,6 +12,7 @@ import (
 	"github.com/juju/errors"
 	"github.com/juju/tc"
 
+	"github.com/juju/juju/api/base"
 	"github.com/juju/juju/api/jujuclient"
 	"github.com/juju/juju/cmd/cmd"
 	"github.com/juju/juju/cmd/cmd/cmdtesting"
@@ -76,6 +77,9 @@ func (s *upgradeControllerSuite) upgradeControllerCommand(c *tc.C, isCAAS bool) 
 		modelType = model.CAAS
 	}
 
+	s.store.EXPECT().BootstrapConfigForController("c-1").AnyTimes().Return(
+		nil, errors.NotFoundf("bootstrap config for controller c-1"),
+	)
 	s.store.EXPECT().ModelByName("c-1", "admin/controller").AnyTimes().Return(&jujuclient.ModelDetails{
 		ModelUUID: coretesting.ModelTag.Id(),
 		ModelType: modelType,
@@ -84,6 +88,283 @@ func (s *upgradeControllerSuite) upgradeControllerCommand(c *tc.C, isCAAS bool) 
 	return ctrl, newUpgradeControllerCommandForTest(s.store,
 		s.modelConfigAPI, s.modelUpgrader,
 	)
+}
+
+// TestControllerModelFromStoreByUUID ensures that a qualified controller
+// model is found by its UUID when there is no admin qualified controller
+// model.
+func (s *upgradeControllerSuite) TestControllerModelFromStoreByUUID(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+	store := mocks.NewMockClientStore(ctrl)
+
+	controllerModelUUID := coretesting.ModelTag.Id()
+	store.EXPECT().BootstrapConfigForController("c-1").Return(&jujuclient.BootstrapConfig{
+		ControllerModelUUID: controllerModelUUID,
+	}, nil)
+	store.EXPECT().ModelByName("c-1", "admin/controller").Return(
+		nil, errors.NotFoundf("model c-1:admin/controller"),
+	)
+	store.EXPECT().AllModels("c-1").Return(map[string]jujuclient.ModelDetails{
+		"admin/default": {
+			ModelUUID: "11111111-1111-4111-8111-111111111111",
+			ModelType: model.IAAS,
+		},
+		"prod7@jaas/controller": {
+			ModelUUID: controllerModelUUID,
+			ModelType: model.IAAS,
+		},
+	}, nil)
+
+	name, details, err := controllerModelFromStore(store, "c-1")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(name, tc.Equals, "prod7@jaas/controller")
+	c.Check(details, tc.DeepEquals, &jujuclient.ModelDetails{
+		ModelUUID: controllerModelUUID,
+		ModelType: model.IAAS,
+	})
+}
+
+// TestControllerModelFromStoreNoBootstrapConfig ensures that the admin
+// qualified controller model is used when there is no bootstrap config, e.g.
+// for a registered controller.
+func (s *upgradeControllerSuite) TestControllerModelFromStoreNoBootstrapConfig(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+	store := mocks.NewMockClientStore(ctrl)
+
+	expected := &jujuclient.ModelDetails{
+		ModelUUID: coretesting.ModelTag.Id(),
+		ModelType: model.IAAS,
+	}
+	store.EXPECT().BootstrapConfigForController("c-1").Return(
+		nil, errors.NotFoundf("bootstrap config for controller c-1"),
+	)
+	store.EXPECT().ModelByName("c-1", "admin/controller").Return(expected, nil)
+
+	name, details, err := controllerModelFromStore(store, "c-1")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(name, tc.Equals, "admin/controller")
+	c.Check(details, tc.Equals, expected)
+}
+
+// TestControllerModelFromStoreAdminQualified ensures that the common case, an
+// admin qualified controller model whose UUID matches the bootstrap config,
+// is returned without scanning all models.
+func (s *upgradeControllerSuite) TestControllerModelFromStoreAdminQualified(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+	store := mocks.NewMockClientStore(ctrl)
+
+	expected := &jujuclient.ModelDetails{
+		ModelUUID: coretesting.ModelTag.Id(),
+		ModelType: model.IAAS,
+	}
+	store.EXPECT().BootstrapConfigForController("c-1").Return(&jujuclient.BootstrapConfig{
+		ControllerModelUUID: coretesting.ModelTag.Id(),
+	}, nil)
+	store.EXPECT().ModelByName("c-1", "admin/controller").Return(expected, nil)
+
+	name, details, err := controllerModelFromStore(store, "c-1")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(name, tc.Equals, "admin/controller")
+	c.Check(details, tc.Equals, expected)
+}
+
+// TestControllerModelFromStoreAdminQualifiedUUIDMismatch ensures that a
+// workload model named "admin/controller" on a controller with a qualified
+// controller model is not mistaken for the controller model.
+func (s *upgradeControllerSuite) TestControllerModelFromStoreAdminQualifiedUUIDMismatch(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+	store := mocks.NewMockClientStore(ctrl)
+
+	controllerModelUUID := coretesting.ModelTag.Id()
+	workloadModelUUID := "11111111-1111-4111-8111-111111111111"
+	store.EXPECT().BootstrapConfigForController("c-1").Return(&jujuclient.BootstrapConfig{
+		ControllerModelUUID: controllerModelUUID,
+	}, nil)
+	store.EXPECT().ModelByName("c-1", "admin/controller").Return(&jujuclient.ModelDetails{
+		ModelUUID: workloadModelUUID,
+		ModelType: model.IAAS,
+	}, nil)
+	store.EXPECT().AllModels("c-1").Return(map[string]jujuclient.ModelDetails{
+		"admin/controller": {
+			ModelUUID: workloadModelUUID,
+			ModelType: model.IAAS,
+		},
+		"prod7@jaas/controller": {
+			ModelUUID: controllerModelUUID,
+			ModelType: model.IAAS,
+		},
+	}, nil)
+
+	name, details, err := controllerModelFromStore(store, "c-1")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(name, tc.Equals, "prod7@jaas/controller")
+	c.Check(details, tc.DeepEquals, &jujuclient.ModelDetails{
+		ModelUUID: controllerModelUUID,
+		ModelType: model.IAAS,
+	})
+}
+
+// TestControllerModelFromStoreNotFound ensures that a not found error is
+// returned when no model in the store has the controller model UUID, rather
+// than falling back to an unrelated model.
+func (s *upgradeControllerSuite) TestControllerModelFromStoreNotFound(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+	store := mocks.NewMockClientStore(ctrl)
+
+	store.EXPECT().BootstrapConfigForController("c-1").Return(&jujuclient.BootstrapConfig{
+		ControllerModelUUID: coretesting.ModelTag.Id(),
+	}, nil)
+	store.EXPECT().ModelByName("c-1", "admin/controller").Return(
+		nil, errors.NotFoundf("model c-1:admin/controller"),
+	)
+	store.EXPECT().AllModels("c-1").Return(map[string]jujuclient.ModelDetails{
+		"admin/default": {
+			ModelUUID: "11111111-1111-4111-8111-111111111111",
+			ModelType: model.IAAS,
+		},
+	}, nil)
+
+	_, _, err := controllerModelFromStore(store, "c-1")
+	c.Assert(err, tc.ErrorIs, errors.NotFound)
+	c.Check(err, tc.ErrorMatches, `controller model "deadbeef-0bad-400d-8000-4b1d0d06f00d" for controller "c-1" not found`)
+}
+
+// TestControllerModelFromStoreNoBootstrapConfigNotFound ensures that the not
+// found error for the admin qualified controller model is returned when there
+// is no bootstrap config to find the controller model by UUID.
+func (s *upgradeControllerSuite) TestControllerModelFromStoreNoBootstrapConfigNotFound(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+	store := mocks.NewMockClientStore(ctrl)
+
+	store.EXPECT().BootstrapConfigForController("c-1").Return(
+		nil, errors.NotFoundf("bootstrap config for controller c-1"),
+	)
+	store.EXPECT().ModelByName("c-1", "admin/controller").Return(
+		nil, errors.NotFoundf("model c-1:admin/controller"),
+	)
+
+	_, _, err := controllerModelFromStore(store, "c-1")
+	c.Assert(err, tc.ErrorIs, errors.NotFound)
+	c.Check(err, tc.ErrorMatches, `model c-1:admin/controller not found`)
+}
+
+// TestControllerModelFromStoreBootstrapConfigError ensures that unexpected
+// errors reading the bootstrap config are returned.
+func (s *upgradeControllerSuite) TestControllerModelFromStoreBootstrapConfigError(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+	store := mocks.NewMockClientStore(ctrl)
+
+	store.EXPECT().BootstrapConfigForController("c-1").Return(nil, errors.New("boom"))
+
+	_, _, err := controllerModelFromStore(store, "c-1")
+	c.Assert(err, tc.ErrorMatches, "boom")
+}
+
+// fakeModelSummariesAPI is a ModelSummariesAPI returning fixed summaries.
+type fakeModelSummariesAPI struct {
+	summaries []base.UserModelSummary
+	err       error
+
+	gotUser string
+	gotAll  bool
+	closed  bool
+}
+
+func (f *fakeModelSummariesAPI) ListModelSummaries(_ context.Context, user string, all bool) ([]base.UserModelSummary, error) {
+	f.gotUser, f.gotAll = user, all
+	return f.summaries, f.err
+}
+
+func (f *fakeModelSummariesAPI) Close() error {
+	f.closed = true
+	return nil
+}
+
+// TestControllerModelFromController ensures that the controller model is
+// found from the controller's model summaries, by its controller flag rather
+// than its name, and recorded in the client store. This covers clients that
+// did not bootstrap a controller with a qualified controller model.
+func (s *upgradeControllerSuite) TestControllerModelFromController(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+	store := mocks.NewMockClientStore(ctrl)
+
+	controllerModelUUID := coretesting.ModelTag.Id()
+	api := &fakeModelSummariesAPI{
+		summaries: []base.UserModelSummary{{
+			UUID:      "11111111-1111-4111-8111-111111111111",
+			Name:      "controller",
+			Qualifier: "admin",
+			Type:      model.IAAS,
+		}, {
+			UUID:         controllerModelUUID,
+			Name:         "controller",
+			Qualifier:    "prod7@jaas",
+			Type:         model.CAAS,
+			IsController: true,
+		}},
+	}
+	expected := jujuclient.ModelDetails{
+		ModelUUID: controllerModelUUID,
+		ModelType: model.CAAS,
+	}
+	store.EXPECT().UpdateModel("c-1", "prod7@jaas/controller", expected).Return(nil)
+
+	command := &upgradeControllerCommand{modelSummariesAPI: api}
+	name, details, err := command.controllerModelFromController(c.Context(), store, "c-1", "admin")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(name, tc.Equals, "prod7@jaas/controller")
+	c.Check(details, tc.DeepEquals, &expected)
+
+	// All models are listed, as the controller model is not owned by the
+	// user, and the client is closed.
+	c.Check(api.gotUser, tc.Equals, "admin")
+	c.Check(api.gotAll, tc.IsTrue)
+	c.Check(api.closed, tc.IsTrue)
+}
+
+// TestControllerModelFromControllerNotFound ensures that a not found error is
+// returned when no model summary is flagged as the controller model.
+func (s *upgradeControllerSuite) TestControllerModelFromControllerNotFound(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+	store := mocks.NewMockClientStore(ctrl)
+
+	api := &fakeModelSummariesAPI{
+		summaries: []base.UserModelSummary{{
+			UUID:      "11111111-1111-4111-8111-111111111111",
+			Name:      "default",
+			Qualifier: "admin",
+			Type:      model.IAAS,
+		}},
+	}
+
+	command := &upgradeControllerCommand{modelSummariesAPI: api}
+	_, _, err := command.controllerModelFromController(c.Context(), store, "c-1", "admin")
+	c.Assert(err, tc.ErrorIs, errors.NotFound)
+	c.Check(err, tc.ErrorMatches, `controller model for controller "c-1" not found`)
+}
+
+// TestControllerModelFromControllerError ensures that errors listing the
+// model summaries are returned.
+func (s *upgradeControllerSuite) TestControllerModelFromControllerError(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+	store := mocks.NewMockClientStore(ctrl)
+
+	api := &fakeModelSummariesAPI{err: errors.New("boom")}
+
+	command := &upgradeControllerCommand{modelSummariesAPI: api}
+	_, _, err := command.controllerModelFromController(c.Context(), store, "c-1", "admin")
+	c.Assert(err, tc.ErrorMatches, "boom")
+	c.Check(api.closed, tc.IsTrue)
 }
 
 func (s *upgradeControllerSuite) TestUpgradeModelFailedCAASWithBuildAgent(c *tc.C) {
