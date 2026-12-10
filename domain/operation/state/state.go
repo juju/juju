@@ -6,7 +6,9 @@ package state
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"reflect"
 	"strconv"
 	"time"
 
@@ -532,10 +534,22 @@ WHERE  metadata_uuid IN ($uuids[:])`, path{}, toDelete)
 // encodeParameterValue encodes the input value to a string that can be stored
 // in the database.
 func encodeParameterValue(value any) string {
-	// quote strings to keep them as strings in the database and not try to
-	// decode them on fetch
+	// Quote strings to keep them as strings in the database and not try to
+	// decode them on fetch.
 	if v, ok := value.(string); ok {
 		return fmt.Sprintf("%q", v)
+	}
+
+	// Encode composite values as JSON so their original structure and types
+	// can be reconstructed when fetched.
+	v := reflect.ValueOf(value)
+	if v.IsValid() {
+		switch v.Kind() {
+		case reflect.Array, reflect.Slice, reflect.Map:
+			if encoded, err := json.Marshal(value); err == nil {
+				return string(encoded)
+			}
+		}
 	}
 	return fmt.Sprintf("%v", value)
 }
@@ -543,7 +557,7 @@ func encodeParameterValue(value any) string {
 // decodeParameterValue decodes the input string stored in the DB
 // to its original type.
 func decodeParameterValue(storedStr string) any {
-	// Try to decode parameter values in its more precise type.
+	// Try to decode parameter values in their more precise type.
 	if value, err := strconv.ParseInt(storedStr, 10, 64); err == nil {
 		return value
 	}
@@ -553,11 +567,21 @@ func decodeParameterValue(storedStr string) any {
 	if value, err := strconv.ParseBool(storedStr); err == nil {
 		return value
 	}
-	// If the value is not a number, then it's a string.
-	// Remove the quotes from the string, if any
+
+	// Decode JSON arrays and objects.
+	if storedStr == "null" || (len(storedStr) > 0 && (storedStr[0] == '[' || storedStr[0] == '{')) {
+		var value any
+		if err := json.Unmarshal([]byte(storedStr), &value); err == nil {
+			return value
+		}
+	}
+
+	// If the value is not a number or composite value, treat it as a string.
+	// Remove the quotes from the string, if any.
 	if unquoted, err := strconv.Unquote(storedStr); err == nil {
 		return unquoted
 	}
+
 	// If no quotes were found, then return the string value as is.
 	return storedStr
 }

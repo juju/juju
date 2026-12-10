@@ -160,6 +160,46 @@ func (s *taskSuite) TestGetTaskWithTypedParameters(c *tc.C) {
 	c.Check(vStrWithQuote, tc.Equals, "state-get | grep \"{}\"")
 }
 
+func (s *taskSuite) TestGetTaskWithCompositeParameters(c *tc.C) {
+	taskID := "44"
+	operationUUID := s.addOperation(c)
+	s.addOperationTaskWithID(c, operationUUID, taskID, "running")
+
+	arrayValue := []any{"first", "second", map[string]any{"count": 42}}
+	objectValue := map[string]any{
+		"enabled": true,
+		"count":   42,
+		"items":   []any{"one", "two"},
+	}
+	var nilArray []any
+	var nilObject map[string]any
+	emptyArray := []any{}
+	emptyObject := map[string]any{}
+
+	s.addOperationParameter(c, operationUUID, "array", encodeParameterValue(arrayValue))
+	s.addOperationParameter(c, operationUUID, "object", encodeParameterValue(objectValue))
+	s.addOperationParameter(c, operationUUID, "nil-array", encodeParameterValue(nilArray))
+	s.addOperationParameter(c, operationUUID, "nil-object", encodeParameterValue(nilObject))
+	s.addOperationParameter(c, operationUUID, "empty-array", encodeParameterValue(emptyArray))
+	s.addOperationParameter(c, operationUUID, "empty-object", encodeParameterValue(emptyObject))
+
+	task, _, err := s.state.GetTask(c.Context(), taskID)
+	c.Assert(err, tc.ErrorIsNil)
+
+	c.Check(task.Parameters["array"], tc.DeepEquals, []any{
+		"first", "second", map[string]any{"count": float64(42)},
+	})
+	c.Check(task.Parameters["object"], tc.DeepEquals, map[string]any{
+		"enabled": true,
+		"count":   float64(42),
+		"items":   []any{"one", "two"},
+	})
+	c.Check(task.Parameters["nil-array"], tc.IsNil)
+	c.Check(task.Parameters["nil-object"], tc.IsNil)
+	c.Check(task.Parameters["empty-array"], tc.DeepEquals, []any{})
+	c.Check(task.Parameters["empty-object"], tc.DeepEquals, map[string]any{})
+}
+
 func (s *taskSuite) TestGetTaskWithLogs(c *tc.C) {
 
 	taskID := "42"
