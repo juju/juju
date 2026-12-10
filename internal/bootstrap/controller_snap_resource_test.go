@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"path/filepath"
 	stdtesting "testing"
 
 	"github.com/juju/tc"
@@ -101,21 +102,13 @@ func (s *controllerSnapResourceSuite) TestOpenControllerSnap(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	defer func() { _ = material.Close() }()
 
-	c.Check(material.hasAssertion, tc.IsFalse)
-
-	rawFingerprint, err := charmresource.GenerateFingerprint(bytes.NewReader(fixture))
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(material.rawSnapFingerprint.String(), tc.Equals, rawFingerprint.String())
-
-	// The bundle fingerprint is the SHA384 of the bundle bytes, not of the
-	// raw snap.
+	// The bundle fingerprint describes the bytes uploaded as the resource.
 	reader := material.Reader()
 	bundle, err := io.ReadAll(reader)
 	c.Assert(err, tc.ErrorIsNil)
 	bundleFingerprint, err := charmresource.GenerateFingerprint(bytes.NewReader(bundle))
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(material.fingerprint.String(), tc.Equals, bundleFingerprint.String())
-	c.Check(material.fingerprint.String(), tc.Not(tc.Equals), material.rawSnapFingerprint.String())
 }
 
 func (s *controllerSnapResourceSuite) TestOpenControllerSnapMissing(c *tc.C) {
@@ -141,18 +134,32 @@ func (s *controllerSnapResourceSuite) TestOpenControllerSnapDirectory(c *tc.C) {
 	c.Assert(err, tc.ErrorMatches, `staged controller snap "`+path+`" is a directory`)
 }
 
+func (s *controllerSnapResourceSuite) TestOpenControllerSnapNonRegularFile(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	cfg := s.newConfig(c)
+	path := bootstrap.ControllerSnapStagingPath(cfg.DataDir)
+	c.Assert(os.MkdirAll(filepath.Dir(path), 0o755), tc.ErrorIsNil)
+	c.Assert(os.Symlink(os.DevNull, path), tc.ErrorIsNil)
+
+	_, err := openControllerSnapMaterial(cfg.DataDir)
+	c.Assert(err, tc.ErrorMatches, `staged controller snap "`+path+`" is not a regular file`)
+}
+
 func (s *controllerSnapResourceSuite) TestOpenControllerSnapSignedPair(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	cfg := s.newConfig(c)
-	s.writeStagedControllerSnap(c, cfg.DataDir, controllerSnapFixture())
-	s.writeStagedControllerAssertion(c, cfg.DataDir, []byte("assertion-material"))
+	fixture := controllerSnapFixture()
+	assertion := []byte("assertion-material")
+	s.writeStagedControllerSnap(c, cfg.DataDir, fixture)
+	s.writeStagedControllerAssertion(c, cfg.DataDir, assertion)
 
 	material, err := openControllerSnapMaterial(cfg.DataDir)
 	c.Assert(err, tc.ErrorIsNil)
 	defer func() { _ = material.Close() }()
 
-	c.Check(material.hasAssertion, tc.IsTrue)
+	s.checkBundlePayload(c, material.Reader(), fixture, assertion)
 }
 
 func (s *controllerSnapResourceSuite) TestOpenControllerSnapEmptyAssertion(c *tc.C) {
@@ -178,6 +185,19 @@ func (s *controllerSnapResourceSuite) TestOpenControllerSnapAssertionDirectory(c
 	_, err := openControllerSnapMaterial(cfg.DataDir)
 	c.Assert(err, tc.ErrorMatches,
 		`staged controller assertion "`+assertPath+`" is a directory`)
+}
+
+func (s *controllerSnapResourceSuite) TestOpenControllerSnapNonRegularAssertion(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	cfg := s.newConfig(c)
+	s.writeStagedControllerSnap(c, cfg.DataDir, controllerSnapFixture())
+	assertPath := bootstrap.ControllerSnapAssertStagingPath(cfg.DataDir)
+	c.Assert(os.Symlink(os.DevNull, assertPath), tc.ErrorIsNil)
+
+	_, err := openControllerSnapMaterial(cfg.DataDir)
+	c.Assert(err, tc.ErrorMatches,
+		`staged controller assertion "`+assertPath+`" is not a regular file`)
 }
 
 // TestOpenControllerSnapBundleMembers verifies the deterministic bundle

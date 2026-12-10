@@ -502,8 +502,7 @@ func (s *deployerIAASSuite) newConfig(c *tc.C) IAASDeployerConfig {
 	}
 }
 
-// controllerSnapFixture is deterministic snap-shaped content: the squashfs
-// magic followed by repeated bytes.
+// controllerSnapFixture is deterministic staged snap content.
 func controllerSnapFixture() []byte {
 	return append([]byte("hsqs"), bytes.Repeat([]byte("snap-content"), 8)...)
 }

@@ -59,8 +59,8 @@ func controllerSnapResource(ch charm.Charm) (*charmresource.Meta, error) {
 	return &res, nil
 }
 
-// controllerSnapMaterial is the verified controller snap material, packaged as
-// the deterministic jujud-snap.tar bundle in a private temporary file.
+// controllerSnapMaterial is the controller snap material, packaged as the
+// deterministic jujud-snap.tar bundle in a private temporary file.
 type controllerSnapMaterial struct {
 	file *os.File
 	path string
@@ -68,12 +68,6 @@ type controllerSnapMaterial struct {
 	// claimed to StoreResource.
 	size        int64
 	fingerprint charmresource.Fingerprint
-	// rawSnapFingerprint is the SHA384 of the raw snap bytes. It is a
-	// diagnostic aid: the uploaded fingerprint is the bundle's.
-	rawSnapFingerprint charmresource.Fingerprint
-	// hasAssertion reports whether the bundle carries the optional
-	// jujud.assert member.
-	hasAssertion bool
 }
 
 // Reader returns a new reader over the whole bundle.
@@ -93,14 +87,15 @@ func (s *controllerSnapMaterial) Close() error {
 }
 
 // openControllerSnapMaterial opens the snap-private controller snap material
-// staged by cloud-init, verifies it, and packages it into the deterministic
-// jujud-snap.tar bundle that is uploaded as the jujud-snap resource.
+// staged by cloud-init and packages it into the deterministic jujud-snap.tar
+// bundle that is uploaded as the jujud-snap resource.
 //
-// The raw snap must be a regular file larger than the squashfs magic and must
-// start with that magic. The optional assertion is included only when it
-// exists, and must then be a non-empty regular file. A missing or malformed
+// The raw snap must be a regular file. Cloud-init installed the selected snap
+// before staging its material here, so this function does not validate the
+// snap file format. The optional assertion is included only when it exists,
+// and must then be a non-empty regular file. A missing or invalid staging
 // source is an error: bootstrap cannot deliver controller snap material it
-// cannot verify.
+// cannot read.
 //
 // The bundle is written without loading the snap into memory, and the caller
 // owns closing it.
@@ -108,28 +103,31 @@ func openControllerSnapMaterial(dataDir string) (*controllerSnapMaterial, error)
 	snapPath := bootstrap.ControllerSnapStagingPath(dataDir)
 	assertPath := bootstrap.ControllerSnapAssertStagingPath(dataDir)
 
-	snapFile, err := os.Open(snapPath)
+	info, err := os.Stat(snapPath)
 	if err != nil {
 		return nil, errors.Errorf(
 			"opening staged controller snap %q (bootstrap stages the controller snap archive at this path before deploying the controller charm): %w",
 			snapPath, err)
+	}
+	if info.IsDir() {
+		return nil, errors.Errorf("staged controller snap %q is a directory", snapPath)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.Errorf("staged controller snap %q is not a regular file", snapPath)
+	}
+
+	snapFile, err := os.Open(snapPath)
+	if err != nil {
+		return nil, errors.Errorf("opening staged controller snap %q: %w", snapPath, err)
 	}
 	closeSnap := func(err error) (*controllerSnapMaterial, error) {
 		_ = snapFile.Close()
 		return nil, err
 	}
 
-	info, err := snapFile.Stat()
-	if err != nil {
-		return closeSnap(errors.Errorf("inspecting staged controller snap %q: %w", snapPath, err))
-	}
-	if info.IsDir() {
-		return closeSnap(errors.Errorf("staged controller snap %q is a directory", snapPath))
-	}
-
-	// The staged snap is the archive that snapd installed on this machine
-	// during cloud-init, so its content is already established; its size is
-	// all the bundle writer needs.
+	// Cloud-init staged material from the snap it installed on this machine, so
+	// its format is already established; its size is all the bundle writer
+	// needs.
 
 	// The assertion is staged only when the bootstrap selected signed snap
 	// material, so its presence is the signal to include it.
@@ -137,30 +135,31 @@ func openControllerSnapMaterial(dataDir string) (*controllerSnapMaterial, error)
 	if err != nil {
 		return closeSnap(err)
 	}
-	if hasAssertion {
-		defer func() { _ = assertFile.Close() }()
+	closeAssertion := func() {
+		if hasAssertion {
+			_ = assertFile.Close()
+		}
 	}
 
-	// Hash the raw snap bytes as they stream into the bundle; the raw
-	// fingerprint is a diagnostic for the packaged material.
-	rawSnapHash := charmresource.NewFingerprintHash()
 	var assertionReader io.Reader
 	if hasAssertion {
 		assertionReader = io.NewSectionReader(assertFile, 0, assertSize)
 	}
 	material, err := writeControllerSnapBundle(dataDir,
-		io.TeeReader(io.NewSectionReader(snapFile, 0, info.Size()), rawSnapHash),
+		io.NewSectionReader(snapFile, 0, info.Size()),
 		info.Size(),
 		assertionReader,
 		assertSize,
 		hasAssertion)
 	if err != nil {
+		closeAssertion()
 		return closeSnap(err)
 	}
 
-	// The verified raw sources are no longer needed once the bundle exists;
+	// The raw sources are no longer needed once the bundle exists;
 	// the staged material itself stays untouched.
 	if err := snapFile.Close(); err != nil {
+		closeAssertion()
 		_ = material.Close()
 		return nil, errors.Errorf("closing staged controller snap %q: %w", snapPath, err)
 	}
@@ -171,8 +170,6 @@ func openControllerSnapMaterial(dataDir string) (*controllerSnapMaterial, error)
 		}
 	}
 
-	material.rawSnapFingerprint = rawSnapHash.Fingerprint()
-	material.hasAssertion = hasAssertion
 	return material, nil
 }
 
@@ -188,6 +185,9 @@ func openControllerSnapAssertion(path string) (*os.File, int64, bool, error) {
 	}
 	if info.IsDir() {
 		return nil, 0, false, errors.Errorf("staged controller assertion %q is a directory", path)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, 0, false, errors.Errorf("staged controller assertion %q is not a regular file", path)
 	}
 	if info.Size() == 0 {
 		return nil, 0, false, errors.Errorf("staged controller assertion %q is empty", path)
