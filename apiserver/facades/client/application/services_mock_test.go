@@ -362,7 +362,6 @@ type MockApplicationServiceMockRecorder struct {
 	getCharmDownloadInfoExpects                []*gomock.Call2_2[context.Context, charm0.CharmLocator, *charm0.DownloadInfo, error]
 	getCharmLocatorByApplicationNameExpects    []*gomock.Call2_2[context.Context, string, charm0.CharmLocator, error]
 	getCharmMetadataExpects                    []*gomock.Call2_2[context.Context, charm0.CharmLocator, charm1.Meta, error]
-	getCharmMetadataNameExpects                []*gomock.Call2_2[context.Context, charm0.CharmLocator, string, error]
 	getExposedEndpointsExpects                 []*gomock.Call2_2[context.Context, string, map[string]application0.ExposedEndpoint, error]
 	getSupportedFeaturesExpects                []*gomock.Call1_2[context.Context, assumes.FeatureSet, error]
 	getUnitK8sPodInfoExpects                   []*gomock.Call2_2[context.Context, unit.Name, application0.K8sPodInfo, error]
@@ -374,6 +373,7 @@ type MockApplicationServiceMockRecorder struct {
 	getUnitWorkloadVersionExpects              []*gomock.Call2_2[context.Context, unit.Name, string, error]
 	isApplicationExposedExpects                []*gomock.Call2_2[context.Context, string, bool, error]
 	isCharmAvailableExpects                    []*gomock.Call2_2[context.Context, charm0.CharmLocator, bool, error]
+	isControllerApplicationExpects             []*gomock.Call2_2[context.Context, string, bool, error]
 	isSubordinateApplicationExpects            []*gomock.Call2_2[context.Context, application.UUID, bool, error]
 	isSubordinateApplicationByNameExpects      []*gomock.Call2_2[context.Context, string, bool, error]
 	mergeApplicationEndpointBindingsExpects    []*gomock.Call4_1[context.Context, application.UUID, map[string]network.SpaceName, bool, error]
@@ -708,24 +708,6 @@ func (mr *MockApplicationServiceMockRecorder) GetCharmMetadata(ctx, locator any)
 // MockApplicationServiceGetCharmMetadataCall is the typed call wrapper for GetCharmMetadata.
 type MockApplicationServiceGetCharmMetadataCall = gomock.Call2_2[context.Context, charm0.CharmLocator, charm1.Meta, error]
 
-// GetCharmMetadataName mocks base method.
-func (m *MockApplicationService) GetCharmMetadataName(ctx context.Context, locator charm0.CharmLocator) (string, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch2_2(&m.recorder.getCharmMetadataNameExpects, m.ctrl, m, "GetCharmMetadataName", ctx, locator)
-}
-
-// GetCharmMetadataName indicates an expected call of GetCharmMetadataName.
-func (mr *MockApplicationServiceMockRecorder) GetCharmMetadataName(ctx, locator any) *MockApplicationServiceGetCharmMetadataNameCall {
-	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, charm0.CharmLocator, string, error](mr.mock.ctrl.T, mr.mock, "GetCharmMetadataName", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(locator))
-	mr.getCharmMetadataNameExpects = append(mr.getCharmMetadataNameExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockApplicationServiceGetCharmMetadataNameCall is the typed call wrapper for GetCharmMetadataName.
-type MockApplicationServiceGetCharmMetadataNameCall = gomock.Call2_2[context.Context, charm0.CharmLocator, string, error]
-
 // GetExposedEndpoints mocks base method.
 func (m *MockApplicationService) GetExposedEndpoints(ctx context.Context, appName string) (map[string]application0.ExposedEndpoint, error) {
 	m.ctrl.T.Helper()
@@ -923,6 +905,24 @@ func (mr *MockApplicationServiceMockRecorder) IsCharmAvailable(ctx, locator any)
 
 // MockApplicationServiceIsCharmAvailableCall is the typed call wrapper for IsCharmAvailable.
 type MockApplicationServiceIsCharmAvailableCall = gomock.Call2_2[context.Context, charm0.CharmLocator, bool, error]
+
+// IsControllerApplication mocks base method.
+func (m *MockApplicationService) IsControllerApplication(ctx context.Context, appName string) (bool, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_2(&m.recorder.isControllerApplicationExpects, m.ctrl, m, "IsControllerApplication", ctx, appName)
+}
+
+// IsControllerApplication indicates an expected call of IsControllerApplication.
+func (mr *MockApplicationServiceMockRecorder) IsControllerApplication(ctx, appName any) *MockApplicationServiceIsControllerApplicationCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_2[context.Context, string, bool, error](mr.mock.ctrl.T, mr.mock, "IsControllerApplication", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appName))
+	mr.isControllerApplicationExpects = append(mr.isControllerApplicationExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockApplicationServiceIsControllerApplicationCall is the typed call wrapper for IsControllerApplication.
+type MockApplicationServiceIsControllerApplicationCall = gomock.Call2_2[context.Context, string, bool, error]
 
 // IsSubordinateApplication mocks base method.
 func (m *MockApplicationService) IsSubordinateApplication(arg0 context.Context, arg1 application.UUID) (bool, error) {

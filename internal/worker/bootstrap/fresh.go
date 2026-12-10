@@ -12,7 +12,6 @@ import (
 	"github.com/juju/utils/v4/ssh"
 
 	"github.com/juju/juju/agent"
-	corecharm "github.com/juju/juju/core/charm"
 	"github.com/juju/juju/core/logger"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/network"
@@ -487,7 +486,7 @@ func (b *freshBootstrap) seedControllerCharm(
 		DataDir:                     dataDir,
 		BootstrapMachineConstraints: bootstrapArgs.BootstrapMachineConstraints,
 		BootstrapAddresses:          bootstrapAddresses,
-		ControllerCharmName:         controllerCharmName(bootstrapArgs.ControllerCharmPath),
+		ControllerCharmPath:         bootstrapArgs.ControllerCharmPath,
 		ControllerCharmChannel:      bootstrapArgs.ControllerCharmChannel,
 		CharmhubHTTPClient:          b.cfg.CharmhubHTTPClient,
 		UnitPassword:                b.cfg.UnitPassword,
@@ -512,13 +511,6 @@ func (b *freshBootstrap) bootstrapParams(ctx context.Context, dataDir string) (i
 		return instancecfg.StateInitializationParams{}, errors.Capture(err)
 	}
 	return args, nil
-}
-
-func controllerCharmName(controllerCharmPath string) string {
-	if controllerCharmPath == "" || corecharm.IsLocalCharmPath(controllerCharmPath) {
-		return ""
-	}
-	return controllerCharmPath
 }
 
 // initialStoragePools extracts any storage pools included with the bootstrap

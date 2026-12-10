@@ -21,6 +21,7 @@ import (
 	corecharm "github.com/juju/juju/core/charm"
 	"github.com/juju/juju/core/constraints"
 	"github.com/juju/juju/core/crossmodel"
+	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/life"
 	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/core/offer"
@@ -483,21 +484,18 @@ func (s *applicationSuite) TestDestroyUnitIsSubordinate(c *tc.C) {
 func (s *applicationSuite) TestDestroyApplicationController(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
-	// Arrange:
+	// Arrange: the durable controller-application marker identifies
+	// the "controller" application as the controller application; it
+	// cannot be destroyed.
 	s.setupAPI(c)
 
-	charmLocator := applicationcharm.CharmLocator{
-		Name:     "ctrl",
-		Revision: 42,
-		Source:   applicationcharm.CharmHubSource,
-	}
-	s.applicationService.EXPECT().GetCharmLocatorByApplicationName(gomock.Any(), "ctrl").Return(charmLocator, nil)
-	s.applicationService.EXPECT().GetCharmMetadataName(gomock.Any(), charmLocator).Return(bootstrap.ControllerCharmName, nil)
+	s.applicationService.EXPECT().IsControllerApplication(gomock.Any(), "controller").
+		Return(true, nil)
 
 	// Act:
 	res, err := s.api.DestroyApplication(c.Context(), params.DestroyApplicationsParams{
 		Applications: []params.DestroyApplicationParams{{
-			ApplicationTag: names.NewApplicationTag("ctrl").String(),
+			ApplicationTag: names.NewApplicationTag("controller").String(),
 		}},
 	})
 
@@ -505,6 +503,107 @@ func (s *applicationSuite) TestDestroyApplicationController(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(res.Results, tc.HasLen, 1)
 	c.Assert(res.Results[0].Error, tc.Satisfies, params.IsCodeNotSupported)
+}
+
+func (s *applicationSuite) TestDestroyApplicationControllerNameUnmarked(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// Arrange: an application named "controller" that does not carry the
+	// durable controller-application marker is not the controller
+	// application; destruction proceeds like any other, and here reports
+	// the application as not found.
+	s.setupAPI(c)
+
+	s.applicationService.EXPECT().IsControllerApplication(gomock.Any(), "controller").
+		Return(false, nil)
+	s.applicationService.EXPECT().GetUnitNamesAndUUIDsForApplication(gomock.Any(), "controller").
+		Return(nil, applicationerrors.ApplicationNotFound)
+
+	// Act:
+	res, err := s.api.DestroyApplication(c.Context(), params.DestroyApplicationsParams{
+		Applications: []params.DestroyApplicationParams{{
+			ApplicationTag: names.NewApplicationTag("controller").String(),
+		}},
+	})
+
+	// Assert:
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(res.Results, tc.HasLen, 1)
+	c.Check(res.Results[0].Error, tc.Satisfies, params.IsCodeNotFound)
+}
+
+func (s *applicationSuite) TestDestroyApplicationControllerModelOtherApplication(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// Arrange: an application with a different name is never the
+	// controller application; destruction proceeds like any other, and
+	// here reports the application as not found.
+	s.setupAPI(c)
+
+	s.applicationService.EXPECT().IsControllerApplication(gomock.Any(), "mysql").
+		Return(false, nil)
+	s.applicationService.EXPECT().GetUnitNamesAndUUIDsForApplication(gomock.Any(), "mysql").
+		Return(nil, applicationerrors.ApplicationNotFound)
+
+	// Act:
+	res, err := s.api.DestroyApplication(c.Context(), params.DestroyApplicationsParams{
+		Applications: []params.DestroyApplicationParams{{
+			ApplicationTag: names.NewApplicationTag("mysql").String(),
+		}},
+	})
+
+	// Assert:
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(res.Results, tc.HasLen, 1)
+	c.Check(res.Results[0].Error, tc.Satisfies, params.IsCodeNotFound)
+}
+
+func (s *applicationSuite) TestDeployControllerCharmReferenceRejected(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// The controller charm publishes as the juju-controller and
+	// juju-controller-k8s Charmhub packages; a pinned reference to
+	// either is rejected before the charm is looked up. A locally
+	// uploaded controller charm build carries no package identity,
+	// but the local URL name is derived from the charm metadata
+	// name, so that reference is rejected on the name instead. No
+	// application service expectations are required.
+	s.expectAuthClient()
+	s.newIAASAPI(c)
+
+	for _, curl := range []string{
+		fmt.Sprintf("ch:%s-42", bootstrap.ControllerCharmName),
+		fmt.Sprintf("ch:%s-42", bootstrap.ControllerCharmNameK8s),
+		fmt.Sprintf("local:%s-0", bootstrap.ControllerApplicationName),
+	} {
+		err := s.api.deployApplication(c.Context(), params.ApplicationDeploy{
+			ApplicationName: "foo",
+			CharmURL:        curl,
+		})
+		c.Check(err, tc.ErrorIs, coreerrors.NotSupported)
+		c.Check(err, tc.ErrorMatches, "manual deploy of the controller charm not supported")
+	}
+}
+
+func (s *applicationSuite) TestDeployLocalControllerCharmURLAllowed(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// A local archive named after the old controller package carries no
+	// Charmhub identity and its name is not the controller charm
+	// metadata name either, so both URL guards pass and the deploy
+	// proceeds to the charm lookup like any other local charm,
+	// failing here only because the charm has not been added.
+	s.expectAuthClient()
+	s.newIAASAPI(c)
+
+	s.applicationService.EXPECT().GetCharm(gomock.Any(), gomock.Any()).
+		Return(nil, applicationcharm.CharmLocator{}, false, applicationerrors.CharmNotFound)
+
+	err := s.api.deployApplication(c.Context(), params.ApplicationDeploy{
+		ApplicationName: "foo",
+		CharmURL:        "local:juju-controller-0",
+	})
+	c.Check(err, tc.ErrorMatches, `charm "juju-controller" not found`)
 }
 
 func (s *applicationSuite) TestGetApplicationConstraintsAppNotFound(c *tc.C) {
@@ -1038,7 +1137,6 @@ func (s *applicationSuite) TestSetCharm(c *tc.C) {
 		ResourceIDs: map[string]string{"foo": resourceUUID.String()},
 	})
 	c.Assert(err, tc.ErrorIsNil)
-
 }
 
 func (s *applicationSuite) TestSetConfigsYAMLNotImplemented(c *tc.C) {

@@ -27,7 +27,7 @@ You interact with Juju through a client -- a command-line or web interface for m
 
 ### Controller
 
-Clients connect to a controller -- the central management service that coordinates between clouds, [Charmhub](https://charmhub.io/), and your deployed resources. The controller records what you declare in its database and is itself deployed through the [`juju-controller` charm](https://charmhub.io/juju-controller).
+Clients connect to a controller -- the central management service that coordinates between clouds, [Charmhub](https://charmhub.io/), and your deployed resources. The controller records what you declare in its database and is itself deployed through a controller charm, published on Charmhub as [`juju-controller`](https://charmhub.io/juju-controller) for machine clouds and [`juju-controller-k8s`](https://charmhub.io/juju-controller-k8s) for Kubernetes.
 
 - {ref}`controller`
 - {ref}`ssh-server`

@@ -1362,15 +1362,38 @@ func (s *applicationServiceSuite) TestGetDeviceConstraints(c *tc.C) {
 func (s *applicationServiceSuite) TestIsControllerApplication(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
-	id := tc.Must(c, coreapplication.NewUUID)
-
-	s.state.EXPECT().IsControllerApplication(gomock.Any(), id).Return(false, nil)
-	isController, err := s.service.IsControllerApplication(c.Context(), id)
+	// An application with any other name is never the controller
+	// application; the name check happens before any state call.
+	isController, err := s.service.IsControllerApplication(c.Context(), "foo")
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(isController, tc.IsFalse)
 
-	s.state.EXPECT().IsControllerApplication(gomock.Any(), id).Return(true, nil)
-	isController, err = s.service.IsControllerApplication(c.Context(), id)
+	appUUID := tc.Must(c, coreapplication.NewUUID)
+
+	// The durable controller-application marker arbitrates; an unmarked
+	// application named "controller" is not the controller application.
+	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "controller").Return(appUUID, nil)
+	s.state.EXPECT().IsControllerApplication(gomock.Any(), appUUID).Return(false, nil)
+	isController, err = s.service.IsControllerApplication(
+		c.Context(), coreapplication.ControllerApplicationName,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(isController, tc.IsFalse)
+
+	// A missing application named "controller" is not found.
+	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "controller").
+		Return("", applicationerrors.ApplicationNotFound)
+	_, err = s.service.IsControllerApplication(
+		c.Context(), coreapplication.ControllerApplicationName,
+	)
+	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
+
+	// The marked application is the controller application.
+	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "controller").Return(appUUID, nil)
+	s.state.EXPECT().IsControllerApplication(gomock.Any(), appUUID).Return(true, nil)
+	isController, err = s.service.IsControllerApplication(
+		c.Context(), coreapplication.ControllerApplicationName,
+	)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(isController, tc.IsTrue)
 }

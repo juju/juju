@@ -6,14 +6,15 @@ package bootstrap
 import (
 	"context"
 
-	jujuerrors "github.com/juju/errors"
-
 	"github.com/juju/juju/agent"
 	corebase "github.com/juju/juju/core/base"
+	corecharm "github.com/juju/juju/core/charm"
+	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/status"
 	domainapplication "github.com/juju/juju/domain/application"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
 	applicationservice "github.com/juju/juju/domain/application/service"
+	"github.com/juju/juju/domain/deployment/charm"
 	"github.com/juju/juju/environs/bootstrap"
 	"github.com/juju/juju/internal/errors"
 )
@@ -34,10 +35,10 @@ func (c IAASDeployerConfig) Validate() error {
 		return errors.Capture(err)
 	}
 	if c.ApplicationService == nil {
-		return jujuerrors.NotValidf("ApplicationService")
+		return errors.Errorf("ApplicationService %w", coreerrors.NotValid)
 	}
 	if c.HostBaseFn == nil {
-		return jujuerrors.NotValidf("HostBaseFn")
+		return errors.Errorf("HostBaseFn %w", coreerrors.NotValid)
 	}
 	return nil
 }
@@ -56,11 +57,40 @@ func NewIAASDeployer(config IAASDeployerConfig) (*IAASDeployer, error) {
 	if err := config.Validate(); err != nil {
 		return nil, errors.Capture(err)
 	}
+	// Machine controllers resolve their charm from the juju-controller package;
+	// a misdirected bootstrap naming the Kubernetes package fails  here rather
+	// than in the charm itself.
+	if err := validateMachineControllerCharmPath(config.ControllerCharmPath); err != nil {
+		return nil, errors.Capture(err)
+	}
 	return &IAASDeployer{
-		baseDeployer:       makeBaseDeployer(config.BaseDeployerConfig),
+		baseDeployer:       makeBaseDeployer(config.BaseDeployerConfig, bootstrap.ControllerCharmName),
 		applicationService: config.ApplicationService,
 		hostBaseFn:         config.HostBaseFn,
 	}, nil
+}
+
+// validateMachineControllerCharmPath rejects an explicit non-local Charmhub
+// reference that names the Kubernetes controller charm package, whose charm
+// manages the Kubernetes runtime paths and cannot run here, so a misdirected
+// bootstrap fails actionably rather than in the charm itself.
+func validateMachineControllerCharmPath(path string) error {
+	if path == "" || corecharm.IsLocalCharmPath(path) {
+		return nil
+	}
+	curl, err := charm.ParseURL(path)
+	if err != nil {
+		return errors.Errorf(
+			"controller charm path %q is not a valid charm reference: %w", path, err,
+		).Add(coreerrors.NotValid)
+	}
+	if curl.Name != bootstrap.ControllerCharmNameK8s {
+		return nil
+	}
+	return errors.Errorf(
+		"%q is the Kubernetes controller charm package; use %q or omit --controller-charm-path",
+		curl.Name, bootstrap.ControllerCharmName,
+	).Add(coreerrors.NotValid)
 }
 
 // ControllerCharmBase returns the base used for deploying the controller
@@ -76,29 +106,35 @@ func (d *IAASDeployer) ControllerCharmBase() (corebase.Base, error) {
 
 // EnsureControllerApplication creates the IAAS controller application if needed
 // and ensures it is exposed.
-func (b *IAASDeployer) EnsureControllerApplication(ctx context.Context, info DeployCharmInfo) error {
+func (d *IAASDeployer) EnsureControllerApplication(ctx context.Context, info DeployCharmInfo) error {
 	if err := info.Validate(); err != nil {
 		return errors.Capture(err)
 	}
 
 	origin := *info.Origin
 
-	cfg, err := b.createCharmSettings(info.Charm)
+	cfg, err := d.createCharmSettings(info.Charm)
 	if err != nil {
 		return errors.Errorf("creating charm settings: %w", err)
 	}
 
-	downloadInfo, err := b.controllerDownloadInfo(info.URL.Schema, info.DownloadInfo)
+	downloadInfo, err := d.controllerDownloadInfo(info.URL.Schema, info.DownloadInfo)
 	if err != nil {
 		return errors.Errorf("creating download info: %w", err)
 	}
 
-	if _, err := b.applicationService.CreateIAASApplication(ctx,
+	if _, err := d.applicationService.CreateIAASApplication(ctx,
 		bootstrap.ControllerApplicationName,
 		info.Charm,
 		origin,
 		applicationservice.AddApplicationArgs{
-			ReferenceName:        bootstrap.ControllerCharmName,
+			// The charm reference name is the Charmhub package name
+			// resolved by the deployer, taken from the deployed charm's
+			// URL rather than the raw bootstrap override, so decorated
+			// references such as "ch:juju-controller-obscura" are
+			// recorded by package name. It is also what status reports
+			// as the charm name.
+			ReferenceName:        info.URL.Name,
 			CharmStoragePath:     info.ArchivePath,
 			CharmObjectStoreUUID: info.ObjectStoreUUID,
 			DownloadInfo:         downloadInfo,
@@ -108,10 +144,10 @@ func (b *IAASDeployer) EnsureControllerApplication(ctx context.Context, info Dep
 			},
 			ApplicationStatus: &status.StatusInfo{
 				Status: status.Unset,
-				Since:  new(b.clock.Now()),
+				Since:  new(d.clock.Now()),
 			},
-			Constraints:  b.constraints,
-			IsController: true,
+			Constraints: d.constraints,
+			CharmKind:   applicationservice.CharmKindController,
 		},
 		applicationservice.AddIAASUnitArg{
 			Nonce: new(agent.BootstrapNonce),
@@ -120,5 +156,5 @@ func (b *IAASDeployer) EnsureControllerApplication(ctx context.Context, info Dep
 		return errors.Errorf("creating IAAS controller application: %w", err)
 	}
 
-	return b.ensureControllerApplicationExposed(ctx)
+	return d.ensureControllerApplicationExposed(ctx)
 }

@@ -14,24 +14,11 @@ import (
 	"github.com/juju/juju/core/application"
 	coreunit "github.com/juju/juju/core/unit"
 	domainapplication "github.com/juju/juju/domain/application"
-	applicationcharm "github.com/juju/juju/domain/application/charm"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
 	"github.com/juju/juju/domain/removal"
 	domainstorage "github.com/juju/juju/domain/storage"
 	"github.com/juju/juju/rpc/params"
 )
-
-// expectDestroyCharm resolves the charm of the "foo" application through the
-// expectations required by [APIBase.DestroyApplication].
-func (s *applicationSuite) expectDestroyCharm(c *tc.C) {
-	charmLocator := applicationcharm.CharmLocator{
-		Name:     "foo",
-		Revision: 42,
-		Source:   applicationcharm.LocalSource,
-	}
-	s.applicationService.EXPECT().GetCharmLocatorByApplicationName(gomock.Any(), "foo").Return(charmLocator, nil)
-	s.applicationService.EXPECT().GetCharmMetadataName(gomock.Any(), charmLocator).Return("foo", nil)
-}
 
 func (s *applicationSuite) newStorageInstance(c *tc.C, id string, detachable bool) domainstorage.StorageInstanceClassification {
 	return domainstorage.StorageInstanceClassification{
@@ -57,7 +44,6 @@ func (s *applicationSuite) setupK8sApplicationDestroy(c *tc.C) coreunit.UUID {
 	s.expectAnyPermissions()
 	s.blockChecker.EXPECT().RemoveAllowed(gomock.Any()).Return(nil)
 	s.newCAASAPI(c)
-	s.expectDestroyCharm(c)
 	return tc.Must(c, coreunit.NewUUID)
 }
 
@@ -74,6 +60,7 @@ func (s *applicationSuite) expectApplicationStorageClassification(
 	for i, unit := range units {
 		unitUUIDs[i] = unit.UUID
 	}
+	s.applicationService.EXPECT().IsControllerApplication(gomock.Any(), "foo").Return(false, nil)
 	s.applicationService.EXPECT().GetUnitNamesAndUUIDsForApplication(gomock.Any(), "foo").Return(units, nil)
 	s.storageService.EXPECT().ClassifyStorageForUnitRemoval(gomock.Any(), unitUUIDs, destroyStorage).Return(classification, err)
 }
@@ -192,7 +179,6 @@ func (s *applicationSuite) TestDestroyApplicationClassifiesStorage(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	s.setupAPI(c)
-	s.expectDestroyCharm(c)
 
 	unitUUID1 := tc.Must(c, coreunit.NewUUID)
 	unitUUID2 := tc.Must(c, coreunit.NewUUID)
@@ -241,7 +227,6 @@ func (s *applicationSuite) TestDestroyApplicationDryRunClassifiesStorage(c *tc.C
 	defer s.setupMocks(c).Finish()
 
 	s.setupAPI(c)
-	s.expectDestroyCharm(c)
 
 	unitUUID := tc.Must(c, coreunit.NewUUID)
 	nonDetachable := s.newStorageInstance(c, "single-fs/0", false)
@@ -276,7 +261,6 @@ func (s *applicationSuite) TestDestroyApplicationStorageServiceError(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	s.setupAPI(c)
-	s.expectDestroyCharm(c)
 
 	unitUUID := tc.Must(c, coreunit.NewUUID)
 	s.expectApplicationStorageClassification(
@@ -539,8 +523,8 @@ func (s *applicationSuite) TestDestroyApplicationNoUnits(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	s.setupAPI(c)
-	s.expectDestroyCharm(c)
 
+	s.applicationService.EXPECT().IsControllerApplication(gomock.Any(), "foo").Return(false, nil)
 	s.applicationService.EXPECT().GetUnitNamesAndUUIDsForApplication(gomock.Any(), "foo").Return(
 		nil, nil,
 	)
