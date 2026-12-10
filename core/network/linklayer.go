@@ -4,6 +4,7 @@
 package network
 
 import (
+	"net/netip"
 	"runtime"
 	"strings"
 )
@@ -43,6 +44,9 @@ const (
 
 	// DefaultDockerBridge is the bridge that is set up by Docker.
 	DefaultDockerBridge = "docker0"
+
+	// FanBridgePrefix is the device name prefix used by Ubuntu Fan bridges.
+	FanBridgePrefix = "fan-"
 )
 
 func (t LinkLayerDeviceType) String() string {
@@ -59,6 +63,52 @@ func IsHostLocalBridge(name string) bool {
 		return true
 	}
 	return false
+}
+
+// LinkLayerDeviceInfo describes a named device's type and parent.
+type LinkLayerDeviceInfo struct {
+	Type       LinkLayerDeviceType
+	ParentName string
+}
+
+// IsFanDevice returns true if name is an Ubuntu Fan bridge or descends from
+// one, using the type and parent of each device in devicesByName.
+// If the bridge type is unavailable, only its name is checked.
+func IsFanDevice(name string, devicesByName map[string]LinkLayerDeviceInfo) bool {
+	if len(devicesByName) == 0 {
+		return false
+	}
+	for range len(devicesByName) + 1 {
+		device := devicesByName[name]
+		if (device.Type == BridgeDevice || device.Type == UnknownDevice) && IsFanBridge(name) {
+			return true
+		}
+		if device.ParentName == "" {
+			return false
+		}
+		name = device.ParentName
+	}
+	return false
+}
+
+// IsFanBridge reports whether name follows the default Ubuntu Fan bridge
+// naming scheme, such as "fan-252" or the sliced-mode "fan-252-3-4".
+// fanctl supports --bridge=<custom name>, which is not supported here.
+func IsFanBridge(name string) bool {
+	if name == "" {
+		return false
+	}
+	suffix, ok := strings.CutPrefix(name, FanBridgePrefix)
+	if !ok || strings.HasSuffix(suffix, "-0") {
+		return false
+	}
+	// fanctl joins the IPv4 octets with hyphens and drops trailing zeroes.
+	missingOctets := 3 - strings.Count(suffix, "-")
+	if missingOctets < 0 {
+		return false
+	}
+	ip, err := netip.ParseAddr(strings.ReplaceAll(suffix, "-", ".") + strings.Repeat(".0", missingOctets))
+	return err == nil && ip.Is4()
 }
 
 // IsValidLinkLayerDeviceType returns whether the given value is a valid
