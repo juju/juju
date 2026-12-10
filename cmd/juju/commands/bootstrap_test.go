@@ -707,7 +707,7 @@ func (s *BootstrapSuite) TestBootstrapAllSpacesAsConstraintsMerged(c *tc.C) {
 	c.Assert(err, tc.Equals, cmd.ErrSilent)
 
 	c.Log(bootstrapFuncs.args.BootstrapConstraints.String())
-	got := *(bootstrapFuncs.args.BootstrapConstraints.Spaces)
+	got := *bootstrapFuncs.args.BootstrapConstraints.Spaces
 	c.Check(got, tc.DeepEquals, []string{"ha-space", "management-space", "random-space"})
 }
 
@@ -2361,7 +2361,7 @@ func (s *BootstrapSuite) TestBootstrapWithLocalControllerCharmFailsWithWrongChar
 	_, err = cmdtesting.RunCommand(c, s.newBootstrapCommand(),
 		"dummy", "devcontroller", "--controller-charm-path", controllerCharmPath,
 	)
-	c.Assert(err, tc.ErrorMatches, `--controller-charm-path ".*" is not a "juju-controller" charm`)
+	c.Check(err, tc.ErrorMatches, `--controller-charm-path ".*" is not a "controller" charm`)
 }
 
 func (s *BootstrapSuite) TestBootstrapWithLocalControllerCharmFailsWithInvalidCharm(c *tc.C) {

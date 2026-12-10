@@ -87,10 +87,9 @@ type AddApplicationArgs struct {
 	// Placement is the placement of the application units.
 	Placement *instance.Placement
 
-	// IsController indicates whether the application is a controller
-	// application. This should only be set to true if the application
-	// is the controller application for the controller model.
-	IsController bool
+	// CharmKind identifies whether the charm belongs to the controller
+	// application or a workload application.
+	CharmKind CharmKind
 }
 
 // AddressParams contains parameters for a unit/k8s pod address.

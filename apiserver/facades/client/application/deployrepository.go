@@ -511,7 +511,8 @@ type deployFromRepositoryValidator struct {
 //   - Check minimum juju version against current as defined in charm.
 //   - NumUnits must be 1 if AttachedStorage used
 //   - CharmOrigin validation, see common.ValidateCharmOrigin
-//   - Manual deploy of juju-controller charm not allowed.
+//   - Manual deploy of the controller charm (juju-controller or
+//     juju-controller-k8s) not allowed.
 //
 // IAAS specific (see iaasDeployFromRepositoryValidator)
 // CAAS specific (see caasDeployFromRepositoryValidator)
@@ -1122,6 +1123,16 @@ func (v *deployFromRepositoryValidator) getCharm(ctx context.Context, arg params
 	}
 	v.logger.Tracef(ctx, "from createOrigin: %s, %s", initialCurl, pretty.Sprint(requestedOrigin))
 
+	// The controller charm publishes as the juju-controller and
+	// juju-controller-k8s Charmhub packages; neither may be deployed
+	// manually. Blocking the requested package, rather than any charm
+	// carrying the controller charm's metadata name, leaves unrelated
+	// charms named "controller" deployable.
+	if initialCurl.Name == bootstrap.ControllerCharmName ||
+		initialCurl.Name == bootstrap.ControllerCharmNameK8s {
+		return charmResult{}, errors.NotSupportedf("manual deploy of the controller charm")
+	}
+
 	// Fetch the essential metadata that we require to deploy the charm
 	// without downloading the full archive. The remaining metadata will
 	// be populated once the charm gets downloaded.
@@ -1137,9 +1148,6 @@ func (v *deployFromRepositoryValidator) getCharm(ctx context.Context, arg params
 	}
 
 	resolvedCharm := corecharm.NewCharmInfoAdaptor(essentialMetadata)
-	if resolvedCharm.Meta().Name == bootstrap.ControllerCharmName {
-		return charmResult{}, errors.NotSupportedf("manual deploy of the controller charm")
-	}
 
 	// Check if a charm already exists for this charm URL. If so, the
 	// charm has already been queued for download so this is a no-op. We

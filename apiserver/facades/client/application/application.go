@@ -456,6 +456,18 @@ func (api *APIBase) deployApplication(
 		return errors.Errorf("charm url must include revision")
 	}
 
+	// The controller charm publishes as the juju-controller and
+	// juju-controller-k8s Charmhub packages; neither may be deployed
+	// manually.
+	isControllerPackage := charm.CharmHub.Matches(curl.Schema) &&
+		(curl.Name == bootstrap.ControllerCharmName ||
+			curl.Name == bootstrap.ControllerCharmNameK8s)
+	isLocalControllerBuild := charm.Local.Matches(curl.Schema) &&
+		curl.Name == bootstrap.ControllerApplicationName
+	if isControllerPackage || isLocalControllerBuild {
+		return errors.NotSupportedf("manual deploy of the controller charm")
+	}
+
 	// This check is done early so that errors deeper in the call-stack do not
 	// leave an application deployment in an unrecoverable error state.
 	if err := checkMachinePlacement(args.Placement); err != nil {
@@ -1122,15 +1134,16 @@ func (api *APIBase) DestroyApplication(ctx context.Context, args params.DestroyA
 			return nil, err
 		}
 
-		locator, err := api.getCharmLocatorByApplicationName(ctx, tag.Id())
-		if err != nil {
-			return nil, errors.Trace(err)
-		}
-
-		name, err := api.getCharmName(ctx, locator)
-		if err != nil {
-			return nil, errors.Trace(err)
-		} else if name == bootstrap.ControllerCharmName {
+		// The controller application cannot be destroyed through the API.
+		// The service narrows the check to the application named
+		// "controller" and arbitrates with the durable
+		// controller-application marker.
+		if isController, err := api.applicationService.IsControllerApplication(ctx, tag.Id()); err != nil {
+			if errors.Is(err, applicationerrors.ApplicationNotFound) {
+				return nil, errors.NotFoundf("application %q", tag.Id())
+			}
+			return nil, errors.Annotatef(err, "checking controller application %q", tag.Id())
+		} else if isController {
 			return nil, errors.NotSupportedf("removing the controller application")
 		}
 

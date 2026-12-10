@@ -22,10 +22,18 @@ const (
 	// ControllerModelName is the name of the admin model in each controller.
 	ControllerModelName = "controller"
 
-	// ControllerCharmName is the name of the controller charm.
+	// ControllerCharmName is the Charmhub package name of the
+	// controller charm for machine controllers.
 	ControllerCharmName = "juju-controller"
 
+	// ControllerCharmNameK8s is the Charmhub package name of the
+	// controller charm for Kubernetes controllers.
+	ControllerCharmNameK8s = "juju-controller-k8s"
+
 	// ControllerApplicationName is the name of the controller application.
+	// It is also the charm metadata name carried by the controller charm
+	// archives published from both ControllerCharmName and
+	// ControllerCharmNameK8s.
 	ControllerApplicationName = "controller"
 
 	// ControllerCharmArchive is the name of the controller charm archive.
