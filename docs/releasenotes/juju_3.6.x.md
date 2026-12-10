@@ -11,6 +11,182 @@ myst:
 ```{note}
 Juju 3.6 series is LTS
 ```
+
+## 🔸 **Juju 3.6.31**
+
+This release adds Azure zone-redundant storage support and improves the
+reliability of secrets, model migration, machine removal, and cross-model
+relations. It also reduces memory use and database overhead for models with
+large action histories.
+
+```{note}
+Juju 3.6.30 was a security release, and Juju 3.6.31 includes those fixes.
+Before upgrading from 3.6.29 or earlier, read the
+[Juju 3.6.30 release notes](#juju-3-6-30), including the important upgrade
+information about administrator passwords and invalidated login sessions.
+```
+
+### 🚀 New features
+
+#### Azure zone-redundant storage
+
+Azure storage pools now support the `StandardSSD_ZRS` and `Premium_ZRS`
+account types for both root disks and additional charm storage volumes, in
+regions that support availability zones.
+
+For example:
+
+```text
+juju create-storage-pool azure-zrs azure account-type=StandardSSD_ZRS
+```
+
+See more: {ref}`command-juju-create-storage-pool`
+
+* feat(azure): add support for ZRS storage by @wallyworld https://github.com/juju/juju/pull/23894
+
+### 🛠️ Bug fixes
+
+#### Secret rotation and expiry
+
+Several fixes address missed secret events in long-running agents. Watchers
+now correctly merge events for different revisions of the same secret and
+preserve deletion ordering. Workers also correctly re-arm timers for secret
+expiry, secret rotation, and secret backend token rotation.
+
+Expiry and backend-rotation workers can restart to resynchronise after missed
+notifications. Previously, missed triggers could prevent `secret-expired` and
+`secret-rotate` hooks from running until the agent was restarted.
+
+* fix(secrets): fix watcher event merging and deletion ordering by @wallyworld https://github.com/juju/juju/pull/23891
+* fix(secrets): fix secret worker timer firing and add stale watcher restart by @wallyworld https://github.com/juju/juju/pull/23901
+
+#### Cross-controller secret consumption
+
+Secret-change notifications now work when a Juju 4 controller consumes an
+offer from a Juju 3.6 controller and supplies the offering application's token.
+
+Kubernetes secret backend configurations now substitute an in-cluster address
+for loopback endpoints when serving cross-controller consumers. This fixes
+secret reads between controllers sharing a Kubernetes cluster, such as
+MicroK8s. Routable cloud endpoints are unchanged.
+
+* fix: tolerate offering app tokens for consumed secret watches by @tugudd https://github.com/juju/juju/pull/23491
+* fix(secrets): patch loopback cloud endpoints for cross-controller consumers by @nvinuesa https://github.com/juju/juju/pull/23494
+
+#### Secret consumer metadata
+
+Secret consumer revision metadata lookups are now restricted to consumers
+belonging to the caller's application. A unit can still query metadata for
+peer units in the same application.
+
+* fix(secretsmanager): scope GetConsumerSecretsRevisionInfo to the caller by @SABITHSAHEB https://github.com/juju/juju/pull/23421
+
+#### Model migration
+
+Agents now reliably save the target controller addresses and report migration
+completion. This avoids races that could leave agents connected to the source
+controller or migrations waiting indefinitely. Agents also retry connections
+rejected by the target controller's rate limiter, rather than remaining
+configured for the source controller.
+
+Models on Kubernetes controllers can now be exported and migrated when they
+have cross-model relations to other models on the same controller. Previously,
+export failed because Juju read the controller API addresses through the
+workload model's state instead of the controller model's state.
+
+External users and JWT-authenticated clients now receive the appropriate
+redirect after a model migrates.
+
+* fix(agent): make migration success handoff reliable by @wallyworld https://github.com/juju/juju/pull/23942
+* fix(agent): retry rate-limited target dials during migration by @wallyworld https://github.com/juju/juju/pull/23952
+* fix: read API host ports via controller model state on export by @alesstimec https://github.com/juju/juju/pull/23583
+* fix(apiserver): redirect external users for migrated models by @luci1900 https://github.com/juju/juju/pull/23664
+
+#### Action-history performance and memory use
+
+Models with large numbers of actions or `juju exec` tasks benefit from several
+improvements:
+
+* Unit agents discard completed action IDs instead of retaining and repeatedly
+  scanning them.
+* Controller watchers avoid loading action parameters, results, and progress
+  messages when only metadata is needed.
+* Operation status lookups read task statuses without loading full task results.
+* Action pruning uses the appropriate model-scoped database index.
+* Size-based pruning checks the actions collection consistently, preventing
+  pruning from stopping before the configured size limit is reached.
+
+Action result and progress APIs continue to return their full content.
+
+* fix(uniter): prune completed actions from watcher by @xtrusia https://github.com/juju/juju/pull/23452
+* fix: reduce action watcher memory and correct size pruning by @xtrusia https://github.com/juju/juju/pull/23669
+* perf(state): skip task payloads when reading operation status by @xtrusia https://github.com/juju/juju/pull/23877
+* fix: the Action Pruner wasn't properly leveraging indexes by @jameinel https://github.com/juju/juju/pull/23560
+
+#### Machine removal and high availability
+
+Forced removal of a powered-off HA controller machine can now complete without
+waiting indefinitely for its controller unit. Machine and container cleanup
+is also more resilient to retries, missing resources, and concurrent state
+changes. Removal handles hosted units and containers through a common cleanup
+process, including relation-departed processing for surviving units.
+
+With an updated client and controller, approval to remove hosted units and
+containers is separate from `--force`. The `--force` option allows cleanup to
+proceed despite errors; it does not bypass required confirmation. Use
+`--no-prompt` to skip confirmation. Older controllers retain the requirement to
+use `--force` when removing machines with hosted units or containers.
+
+See more: {ref}`command-juju-remove-machine`
+
+* fix: force remove dead controller machine by @xtrusia https://github.com/juju/juju/pull/22814
+
+#### Cross-model relation cleanup
+
+Forced relation removal now handles dying endpoint applications, addressing
+cases where applications remained stuck in `dying` with no units and a
+remaining relation.
+
+Related improvements clean up dying consumed applications, retain failed
+cleanup jobs for retry, and return final transaction failures from forced
+relation, SAAS, and offer removal instead of incorrectly reporting success.
+Persistent inconsistencies in application relation counts still require
+separate repair.
+
+A separate fix removes a data race in remote-relation watching.
+
+* fix(state): allow forced relation removal with dying endpoints by @xtrusia https://github.com/juju/juju/pull/23352
+* fix(state): avoid race in watch remote relations by @luci1900 https://github.com/juju/juju/pull/23670
+
+#### Authentication recovery
+
+Controllers now retry failed JWK endpoint requests every 30 seconds rather
+than waiting 15 minutes. This improves recovery when JIMM and its backing
+controller restart and JIMM is initially unavailable.
+
+* feat: retry on jwk failures by @SimoneDutto https://github.com/juju/juju/pull/23799
+
+### Maintenance
+
+The database sanitisation script now covers secret content and additional
+sensitive fields.
+
+* fix: update sanitize-db.py for additional items by @jameinel https://github.com/juju/juju/pull/23287
+
+The Go toolchain has been updated to 1.26.11, along with dependency updates.
+
+### 🗒️ Docs
+
+Documentation updates clarify the lack of LXD firewall support, update CLI
+reference pages, and fix release-note formatting and documentation build
+dependencies.
+
+* docs(lxd): document lack of firewall support by @sajoupa https://github.com/juju/juju/pull/23702
+* build(docs): drop the removed rst2html package from the docs requirements by @tmihoc https://github.com/juju/juju/pull/23988
+* docs: fix non-consecutive header levels and formatting in 3.6 release notes by @abogdanov85 https://github.com/juju/juju/pull/23997
+
+Full changelog: https://github.com/juju/juju/compare/v3.6.29...v3.6.31
+
 ## 🔸 **Juju 3.6.30**
 
 This is a security release for Juju 3.6, which includes fixes for macaroon
