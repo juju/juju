@@ -43,9 +43,18 @@ func (c *JujuLogCommand) Info() *cmd.Info {
     juju-log -l 'WARN' Something has transpired
 `
 	return jujucmd.Info(&cmd.Info{
-		Name:     "juju-log",
-		Args:     "<message>",
-		Purpose:  "Writes a message to Juju logs.",
+		Name:    "juju-log",
+		Args:    "<message>",
+		Purpose: "Writes a message to Juju logs.",
+		Doc: `Use this hook command to write through the unit's logger. The unit's
+capture level still applies. The default level is INFO. ` + "`--debug`" + `
+overrides the specified level. If a level is invalid, the command logs
+a warning and uses INFO for the message.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/log/
+`,
 		Examples: examples,
 	})
 }
