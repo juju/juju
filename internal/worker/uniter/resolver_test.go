@@ -12,10 +12,12 @@ import (
 	"github.com/juju/names/v6"
 	"github.com/juju/tc"
 
+	"github.com/juju/juju/core/life"
 	"github.com/juju/juju/core/model"
 	"github.com/juju/juju/domain/deployment/charm/hooks"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	"github.com/juju/juju/internal/testhelpers"
+	"github.com/juju/juju/internal/worker"
 	"github.com/juju/juju/internal/worker/uniter"
 	uniteractions "github.com/juju/juju/internal/worker/uniter/actions"
 	unitercharm "github.com/juju/juju/internal/worker/uniter/charm"
@@ -540,16 +542,52 @@ func (s *resolverSuite) TestRunHookPendingUpgradeOperation(c *tc.C) {
 	c.Assert(op.String(), tc.Equals, fmt.Sprintf("upgrade to %s", s.charmURL))
 }
 
-func (s *resolverSuite) TestRunsSecretRotated(c *tc.C) {
+func (s *resolverSuite) TestShutdownUnacknowledgedLeaderElection(c *tc.C) {
 	localState := resolver.LocalState{
+		CharmURL: s.charmURL,
 		State: operation.State{
-			Kind:      operation.Continue,
+			Kind:      operation.RunHook,
+			Step:      operation.Pending,
+			Hook:      &hook.Info{Kind: hooks.LeaderElected},
 			Installed: true,
 			Started:   true,
 			Leader:    true,
 		},
 	}
+	s.remoteState.Life = life.Alive
 	s.remoteState.Leader = true
+	s.remoteState.Shutdown = true
+	op, err := s.resolver.NextOp(c.Context(), localState, s.remoteState, s.opFactory)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(op.String(), tc.Equals, "run stop hook")
+
+	// After stop, the election must remain unacknowledged without preventing
+	// the agent from terminating.
+	localState.Kind = operation.Continue
+	localState.Hook = nil
+	localState.Stopped = true
+	_, err = s.resolver.NextOp(c.Context(), localState, s.remoteState, s.opFactory)
+	c.Assert(err, tc.ErrorIs, worker.ErrTerminateAgent)
+
+	// On restart, leadership is still held and the election is rediscovered.
+	s.remoteState.Shutdown = false
+	op, err = s.resolver.NextOp(c.Context(), localState, s.remoteState, s.opFactory)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(op.String(), tc.Equals, "accept leadership")
+}
+
+func (s *resolverSuite) TestRunsSecretRotated(c *tc.C) {
+	localState := resolver.LocalState{
+		State: operation.State{
+			Kind:               operation.Continue,
+			Installed:          true,
+			Started:            true,
+			Leader:             true,
+			LeaderAcknowledged: true,
+		},
+	}
+	s.remoteState.Leader = true
+	s.remoteState.Life = life.Alive
 	s.remoteState.SecretRotations = []string{"secret:9m4e2mr0ui3e8a215n4g"}
 
 	op, err := s.resolver.NextOp(c.Context(), localState, s.remoteState, s.opFactory)
