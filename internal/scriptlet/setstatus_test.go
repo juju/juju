@@ -12,6 +12,8 @@ import (
 	"github.com/canonical/starlark/starlark"
 	"github.com/canonical/starlark/startest"
 	"github.com/juju/tc"
+
+	corestatus "github.com/juju/juju/core/status"
 )
 
 // These must match Starform's event object thread-local bridge.
@@ -22,12 +24,12 @@ type starformEventObjectStorage = struct {
 }
 
 func (s *scriptletSuite) TestSetStatusCollectsIntent(c *tc.C) {
-	collector := &IntentCollector{}
+	collectors := newTestEnv().IntentCollectors()
 	ft := formtest.From(c)
 	ft.SetApp(app())
 	ft.SetEvent(&starform.EventObject{
 		Name:  "config_changed",
-		State: collector,
+		State: collectors,
 	})
 	ft.RunString(`
 		def init():
@@ -37,22 +39,19 @@ func (s *scriptletSuite) TestSetStatusCollectsIntent(c *tc.C) {
 			juju.set_status("updated", kind="active")
 	`)
 
-	assertStatusIntents(c, collector.Intents(), Intent{
-		Type: IntentSetStatus,
-		Args: map[string]any{
-			"status":  "active",
-			"message": "updated",
-		},
-	})
+	statusCollector := collectors.Get[StatusCollector]()
+	c.Check(statusCollector.Set, tc.IsTrue)
+	c.Check(statusCollector.Status, tc.Equals, corestatus.Active)
+	c.Check(statusCollector.Message, tc.Equals, "updated")
 }
 
 func (s *scriptletSuite) TestSetStatusDefaultKind(c *tc.C) {
-	collector := &IntentCollector{}
+	collectors := newTestEnv().IntentCollectors()
 	ft := formtest.From(c)
 	ft.SetApp(app())
 	ft.SetEvent(&starform.EventObject{
 		Name:  "config_changed",
-		State: collector,
+		State: collectors,
 	})
 	ft.RunString(`
 		def init():
@@ -62,13 +61,9 @@ func (s *scriptletSuite) TestSetStatusDefaultKind(c *tc.C) {
 			juju.set_status("updated")
 	`)
 
-	assertStatusIntents(c, collector.Intents(), Intent{
-		Type: IntentSetStatus,
-		Args: map[string]any{
-			"status":  "active",
-			"message": "updated",
-		},
-	})
+	statusCollector := collectors.Get[StatusCollector]()
+	c.Check(statusCollector.Status, tc.Equals, corestatus.Active)
+	c.Check(statusCollector.Message, tc.Equals, "updated")
 }
 
 func (s *scriptletSuite) TestSetStatusKinds(c *tc.C) {
@@ -111,12 +106,12 @@ func (s *scriptletSuite) TestSetStatusKinds(c *tc.C) {
 	}}
 	for _, testCase := range tests {
 		c.Run(testCase.name, func(t *testing.T) {
-			collector := &IntentCollector{}
+			collectors := newTestEnv().IntentCollectors()
 			ft := formtest.From(t)
 			ft.SetApp(app())
 			ft.SetEvent(&starform.EventObject{
 				Name:  "config_changed",
-				State: collector,
+				State: collectors,
 			})
 
 			var err error
@@ -127,6 +122,7 @@ func (s *scriptletSuite) TestSetStatusKinds(c *tc.C) {
 				)
 			})
 
+			statusCollector := collectors.Get[StatusCollector]()
 			if testCase.expectErr {
 				tc.Assert(t, err, tc.NotNil)
 				if kind, ok := testCase.kind.(starlark.String); ok {
@@ -135,31 +131,25 @@ func (s *scriptletSuite) TestSetStatusKinds(c *tc.C) {
 				} else {
 					tc.Check(t, err.Error(), tc.Contains, `for parameter "kind"`)
 				}
-				tc.Check(t, collector.Intents(), tc.HasLen, 0)
+				// The rejected call left the collector untouched.
+				tc.Check(t, statusCollector.Status, tc.Equals, corestatus.Status(""))
+				tc.Check(t, statusCollector.Message, tc.Equals, "")
 				return
 			}
 			tc.Check(t, err, tc.ErrorIsNil)
-			expected := Intent{
-				Type: IntentSetStatus,
-				Args: map[string]any{
-					"status":  string(testCase.kind.(starlark.String)),
-					"message": "message",
-				},
-			}
-			for _, intent := range collector.Intents() {
-				tc.Check(t, intent, tc.DeepEquals, expected)
-			}
+			tc.Check(t, statusCollector.Status, tc.Equals, corestatus.Status(string(testCase.kind.(starlark.String))))
+			tc.Check(t, statusCollector.Message, tc.Equals, "message")
 		})
 	}
 }
 
 func (s *scriptletSuite) TestSetStatusUnobservedEventHasNoIntent(c *tc.C) {
-	collector := &IntentCollector{}
+	collectors := newTestEnv().IntentCollectors()
 	ft := formtest.From(c)
 	ft.SetApp(app())
 	ft.SetEvent(&starform.EventObject{
 		Name:  "update_status",
-		State: collector,
+		State: collectors,
 	})
 	ft.RunString(`
 		def init():
@@ -169,17 +159,42 @@ func (s *scriptletSuite) TestSetStatusUnobservedEventHasNoIntent(c *tc.C) {
 			juju.set_status("busy")
 	`)
 
-	c.Check(collector.Intents(), tc.HasLen, 0)
+	statusCollector := collectors.Get[StatusCollector]()
+	c.Check(statusCollector.Set, tc.IsFalse)
+	c.Check(statusCollector.Status, tc.Equals, corestatus.Status(""))
+	c.Check(statusCollector.Message, tc.Equals, "")
+}
+
+func (s *scriptletSuite) TestSetStatusWithoutCollectors(c *tc.C) {
+	st := startest.From(c)
+	st.AddLocal(starformEventObjectLocalKey, &starformEventObjectStorage{Event: &starform.EventObject{
+		Name: "config_changed",
+	}})
+
+	args := starlark.Tuple{starlark.String("active")}
+	st.RunThread(func(thread *starlark.Thread) {
+		_, err := starlark.Call(thread, setStatusBuiltin, args, nil)
+		c.Assert(err, tc.ErrorMatches, `.*getting status collector from thread: unavailable`)
+	})
+}
+
+func (s *scriptletSuite) TestCollectorNotRegistered(c *tc.C) {
+	collectors := (&EnvRegistry{}).IntentCollectors()
+	c.Check(func() {
+		collectors.Get[StatusCollector]()
+	}, tc.PanicMatches, `internal error: intent collector \*scriptlet\.StatusCollector not registered`)
 }
 
 func (s *scriptletSuite) TestSetStatusCPUSafe(c *tc.C) {
 	assertSetStatusSafety(c, starlark.CPUSafe, func(st *startest.ST) {
-		st.SetMinSteps(1)
+		st.SetMaxSteps(0)
 	})
 }
 
 func (s *scriptletSuite) TestSetStatusMemSafe(c *tc.C) {
-	assertSetStatusSafety(c, starlark.MemSafe, nil)
+	assertSetStatusSafety(c, starlark.MemSafe, func(st *startest.ST) {
+		st.SetMaxAllocs(0)
+	})
 }
 
 func (s *scriptletSuite) TestSetStatusTimeSafe(c *tc.C) {
@@ -190,6 +205,12 @@ func (s *scriptletSuite) TestSetStatusIOSafe(c *tc.C) {
 	assertSetStatusSafety(c, starlark.IOSafe, nil)
 }
 
+func newTestEnv() *EnvRegistry {
+	env := &EnvRegistry{}
+	RegisterEnv(env)
+	return env
+}
+
 func app() *starform.AppObject {
 	return &starform.AppObject{
 		Name:    "juju",
@@ -197,33 +218,35 @@ func app() *starform.AppObject {
 	}
 }
 
-func assertStatusIntents(c *tc.C, intents []Intent, expected Intent) {
-	c.Assert(len(intents), tc.Not(tc.Equals), 0)
-	for _, intent := range intents {
-		c.Check(intent, tc.DeepEquals, expected)
-	}
-}
-
 func assertSetStatusSafety(c *tc.C, safety starlark.SafetyFlags, configure func(*startest.ST)) {
-	collector := &IntentCollector{}
+	collectors := newTestEnv().IntentCollectors()
 	st := startest.From(c)
 	st.AddLocal(starformEventObjectLocalKey, &starformEventObjectStorage{Event: &starform.EventObject{
 		Name:  "config_changed",
-		State: collector,
+		State: collectors,
 	}})
 	st.RequireSafety(safety)
 	if configure != nil {
 		configure(st)
 	}
 
-	args := starlark.Tuple{starlark.String("updated")}
-	kwargs := []starlark.Tuple{{
-		starlark.String("kind"),
-		starlark.String("active"),
-	}}
+	// Incoming values are already accounted for by the interpreter, so
+	// they are allocated before the measured region; each iteration
+	// passes a distinct message.
+	messages := []string{"updated", "renewed", "refreshed"}
+	argsByMessage := make([]starlark.Tuple, len(messages))
+	kwargsByMessage := make([][]starlark.Tuple, len(messages))
+	for i, message := range messages {
+		argsByMessage[i] = starlark.Tuple{starlark.String(message)}
+		kwargsByMessage[i] = []starlark.Tuple{{
+			starlark.String("kind"),
+			starlark.String("active"),
+		}}
+	}
 	st.RunThread(func(thread *starlark.Thread) {
-		previousNumIntents := len(collector.intents)
 		for i := 0; i < st.N; i++ {
+			args := argsByMessage[i%len(argsByMessage)]
+			kwargs := kwargsByMessage[i%len(kwargsByMessage)]
 			result, err := starlark.Call(thread, setStatusBuiltin, args, kwargs)
 			if err != nil {
 				st.Error(err)
@@ -235,27 +258,13 @@ func assertSetStatusSafety(c *tc.C, safety starlark.SafetyFlags, configure func(
 			}
 		}
 
-		expectedNumIntents := previousNumIntents + st.N
-		if len(collector.intents) != expectedNumIntents {
-			st.Errorf("expected %d intents, got %d", expectedNumIntents, len(collector.intents))
+		statusCollector := collectors.Get[StatusCollector]()
+		expectedMessage := messages[(st.N-1)%len(messages)]
+		if statusCollector.Status != "active" || statusCollector.Message != expectedMessage {
+			st.Errorf(`expected last status "active"/%q, got %q/%q`,
+				expectedMessage, statusCollector.Status, statusCollector.Message)
 			return
 		}
-		if st.N > 0 {
-			assertSetStatusIntent(st, collector.intents[len(collector.intents)-1])
-		}
-		st.KeepAlive(collector.intents)
+		st.KeepAlive(statusCollector)
 	})
-}
-
-func assertSetStatusIntent(st *startest.ST, intent Intent) {
-	if intent.Type != IntentSetStatus {
-		st.Errorf("expected intent type %q, got %q", IntentSetStatus, intent.Type)
-		return
-	}
-	if status := intent.Args["status"]; status != "active" {
-		st.Errorf(`expected status "active", got %q`, status)
-	}
-	if message := intent.Args["message"]; message != "updated" {
-		st.Errorf(`expected message "updated", got %q`, message)
-	}
 }
