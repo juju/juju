@@ -3713,6 +3713,50 @@ func (s *environSuite) TestGetArchFromResourceSKUARM64(c *tc.C) {
 	c.Assert(arch, tc.Equals, corearch.ARM64)
 }
 
+func (s *environSuite) TestGetArchFromResourceSKUCapability(c *tc.C) {
+	// The CpuArchitectureType capability decides the architecture, whatever
+	// the family. The v6 and local disk v5 families below are Arm64 based but
+	// are not in the fallback family list.
+	for _, family := range []string{
+		"standardDPSv6Family",
+		"standardDPLSv6Family",
+		"standardDPDSv6Family",
+		"standardEPDSv6Family",
+		"standardDPDSv5Family",
+	} {
+		arch := azure.GetArchFromResourceSKU(&armcompute.ResourceSKU{
+			Family: new(family),
+			Capabilities: []*armcompute.ResourceSKUCapabilities{{
+				Name:  new("vCPUs"),
+				Value: new("4"),
+			}, {
+				Name:  new("CpuArchitectureType"),
+				Value: new("Arm64"),
+			}},
+		})
+		c.Check(arch, tc.Equals, corearch.ARM64, tc.Commentf("family %s", family))
+	}
+
+	arch := azure.GetArchFromResourceSKU(&armcompute.ResourceSKU{
+		Family: new("standardDSv5Family"),
+		Capabilities: []*armcompute.ResourceSKUCapabilities{{
+			Name:  new("CpuArchitectureType"),
+			Value: new("x64"),
+		}},
+	})
+	c.Assert(arch, tc.Equals, corearch.AMD64)
+
+	// An unknown value falls back to the family list.
+	arch = azure.GetArchFromResourceSKU(&armcompute.ResourceSKU{
+		Family: new("standardDPSv5Family"),
+		Capabilities: []*armcompute.ResourceSKUCapabilities{{
+			Name:  new("CpuArchitectureType"),
+			Value: new(""),
+		}},
+	})
+	c.Assert(arch, tc.Equals, corearch.ARM64)
+}
+
 func (s *environSuite) TestGetArchFromResourceSKUAMD64(c *tc.C) {
 	arch := azure.GetArchFromResourceSKU(&armcompute.ResourceSKU{
 		Family: new(""),
