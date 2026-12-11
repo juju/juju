@@ -55,10 +55,17 @@ type ControllerPreflightDump struct {
 // intentionally not parsed here: the agent-version gate implies matching dump
 // formats, and the loader validates them.
 func DecodeControllerPreflight(r io.Reader) (*ControllerPreflightDump, error) {
+	var document yaml.Node
+	if err := yaml.NewDecoder(r).Decode(&document); err != nil {
+		return nil, errors.Capture(err)
+	}
+	if err := validatePreflightLookupIDs(&document, "cloud_type", "model_type"); err != nil {
+		return nil, errors.Capture(err)
+	}
 	var env struct {
 		Payload ControllerPreflightDump `yaml:"payload"`
 	}
-	if err := yaml.NewDecoder(r).Decode(&env); err != nil {
+	if err := document.Decode(&env); err != nil {
 		return nil, errors.Capture(err)
 	}
 	return &env.Payload, nil
@@ -102,10 +109,17 @@ type controllerModelDumpPayload struct {
 // inputs from a model database dump stream: the model config, the model and
 // controller application constraints, and the storage pools.
 func DecodeControllerModelProvisioning(r io.Reader) (ControllerModelProvisioning, error) {
+	var document yaml.Node
+	if err := yaml.NewDecoder(r).Decode(&document); err != nil {
+		return ControllerModelProvisioning{}, errors.Errorf("decoding dump: %w", err)
+	}
+	if err := validatePreflightLookupIDs(&document, "agent_stream", "container_type"); err != nil {
+		return ControllerModelProvisioning{}, errors.Errorf("decoding dump: %w", err)
+	}
 	var envelope struct {
 		Payload controllerModelDumpPayload `yaml:"payload"`
 	}
-	if err := yaml.NewDecoder(r).Decode(&envelope); err != nil {
+	if err := document.Decode(&envelope); err != nil {
 		return ControllerModelProvisioning{}, errors.Errorf("decoding dump: %w", err)
 	}
 	payload := &envelope.Payload
@@ -118,9 +132,7 @@ func DecodeControllerModelProvisioning(r io.Reader) (ControllerModelProvisioning
 	// through the model's agent version row.
 	streamNames := make(map[int64]string, len(payload.AgentStream))
 	for _, stream := range payload.AgentStream {
-		if stream.ID != nil {
-			streamNames[*stream.ID] = stream.Name
-		}
+		streamNames[stream.ID] = stream.Name
 	}
 	for _, av := range payload.AgentVersion {
 		if name := streamNames[av.StreamID]; name != "" {
@@ -143,6 +155,35 @@ func DecodeControllerModelProvisioning(r io.Reader) (ControllerModelProvisioning
 		ControllerConstraints: controllerConstraints,
 		StoragePools:          storagePoolsFromDump(payload),
 	}, nil
+}
+
+// validatePreflightLookupIDs checks IDs before scalar decoding can turn a
+// missing or null ID into the valid ID zero.
+func validatePreflightLookupIDs(document *yaml.Node, tables ...string) error {
+	var envelope struct {
+		Payload map[string]yaml.Node `yaml:"payload"`
+	}
+	if err := document.Decode(&envelope); err != nil {
+		return errors.Capture(err)
+	}
+	for _, table := range tables {
+		node, ok := envelope.Payload[table]
+		if !ok {
+			continue
+		}
+		var rows []*struct {
+			ID *int64 `yaml:"id"`
+		}
+		if err := node.Decode(&rows); err != nil {
+			return errors.Errorf("decoding table %q: %w", table, err)
+		}
+		for i, row := range rows {
+			if row == nil || row.ID == nil {
+				return errors.Errorf("table %q row %d: id must be present and non-NULL", table, i)
+			}
+		}
+	}
+	return nil
 }
 
 // modelConstraintFromDump returns the archived model constraints. A model
@@ -258,7 +299,7 @@ func decodeConstraint(uuid string, payload *controllerModelDumpPayload) (constra
 	}
 	if row.ContainerTypeID != nil {
 		for _, ct := range payload.ContainerType {
-			if ct.ID == nil || *ct.ID != *row.ContainerTypeID {
+			if ct.ID != *row.ContainerTypeID {
 				continue
 			}
 			containerType := instance.ContainerType(ct.Value)

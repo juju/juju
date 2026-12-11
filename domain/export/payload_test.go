@@ -155,8 +155,8 @@ func (s *payloadSuite) TestProjectionViewExtraction(c *tc.C) {
 			TargetVersion: "4.1.0",
 		}},
 		AgentStream: []v4_1_0.AgentStream{
-			{ID: new(int64(0)), Name: "released"},
-			{ID: &streamID, Name: "proposed"},
+			{ID: 0, Name: "released"},
+			{ID: streamID, Name: "proposed"},
 		},
 		ModelConfig: []v4_1_0.ModelConfig{
 			{Key: "agent-stream", Value: "devel"},
@@ -177,18 +177,27 @@ func (s *payloadSuite) TestProjectionViewStreamWithoutModelConfig(c *tc.C) {
 			StreamID:      streamID,
 			TargetVersion: "4.1.0",
 		}},
-		AgentStream: []v4_1_0.AgentStream{{ID: &streamID, Name: "testing"}},
+		AgentStream: []v4_1_0.AgentStream{{ID: streamID, Name: "testing"}},
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(view.AgentStream, tc.Equals, "testing")
+}
+
+func (s *payloadSuite) TestProjectionViewZeroStreamID(c *tc.C) {
+	view, err := ProjectionViewForPayload(v4_1_0.ModelExport{
+		AgentVersion: []v4_1_0.AgentVersion{{StreamID: 0, TargetVersion: "4.1.0"}},
+		AgentStream:  []v4_1_0.AgentStream{{ID: 0, Name: "released"}},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(view.AgentStream, tc.Equals, "released")
 }
 
 func (s *payloadSuite) TestProjectionViewInvalidAgentStream(c *tc.C) {
 	for _, streams := range [][]v4_1_0.AgentStream{
 		nil,
 		{{Name: "proposed"}},
-		{{ID: new(int64(0)), Name: "released"}},
-		{{ID: new(int64(1))}},
+		{{ID: 0, Name: "released"}},
+		{{ID: 1}},
 	} {
 		_, err := ProjectionViewForPayload(v4_1_0.ModelExport{
 			AgentVersion: []v4_1_0.AgentVersion{{
