@@ -13,7 +13,6 @@ import (
 	corestorage "github.com/juju/juju/core/storage"
 	"github.com/juju/juju/core/trace"
 	coreunit "github.com/juju/juju/core/unit"
-	"github.com/juju/juju/domain/application"
 	"github.com/juju/juju/domain/application/charm"
 	"github.com/juju/juju/domain/application/internal"
 	domainnetwork "github.com/juju/juju/domain/network"
@@ -60,20 +59,35 @@ type State interface {
 	// - [github.com/juju/juju/domain/application/errors.StorageNotDetachable]: when the type of storage is not detachable.
 	DetachStorage(ctx context.Context, storageUUID domainstorage.StorageInstanceUUID) error
 
-	// GetApplicationStorageDirectivesInfo returns the storage directives set for an application,
-	// keyed to the storage name. If the application does not have any storage
-	// directives set then an empty result is returned.
+	// GetApplicationStorageDirectivesInfo returns the persisted storage
+	// directives for an application's current charm, ordered by storage name.
+	// If the application has no storage directives, an empty slice is returned.
 	//
-	// If the application does not exist, then a [applicationerrors.ApplicationNotFound]
-	// error is returned.
+	// If the application does not exist, an error satisfying
+	// [applicationerrors.ApplicationNotFound] is returned.
 	GetApplicationStorageDirectivesInfo(
 		ctx context.Context,
-		appUUID coreapplication.UUID,
-	) (map[string]application.ApplicationStorageInfo, error)
+		appUUID string,
+	) ([]internal.ApplicationStorageDirective, error)
 
-	// GetApplicationStorageDirectives returns the storage directives that are
-	// set for an application. If the application does not have any storage
-	// directives set then an empty result is returned.
+	// GetApplicationStorageDirectiveInfoByName returns the persisted directive
+	// for a single storage name on an application's current charm.
+	//
+	// The following errors may be expected:
+	// - [applicationerrors.ApplicationNotFound] when the application does not
+	// exist.
+	// - [applicationerrors.StorageNameNotSupported] when the application has
+	// no storage directive for the storage name.
+	GetApplicationStorageDirectiveInfoByName(
+		ctx context.Context,
+		appUUID string,
+		storageName string,
+	) (internal.ApplicationStorageDirective, error)
+
+	// GetApplicationStorageDirectives returns the storage directives and
+	// associated charm storage metadata set for an application's current charm.
+	// If the application does not have any storage directives set then an empty
+	// result is returned.
 	//
 	// The following error types can be expected:
 	// - [github.com/juju/juju/domain/application/errors.ApplicationNotFound]
