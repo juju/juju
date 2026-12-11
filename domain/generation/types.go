@@ -23,6 +23,9 @@ type Generation struct {
 	// CreatedByUUID is the UUID of the user that created the generation.
 	CreatedByUUID coreuser.UUID
 
+	// CreatedByName is the name of the user that created the generation.
+	CreatedByName coreuser.Name
+
 	// CreatedAt is the time the generation was created at.
 	CreatedAt time.Time
 }
@@ -35,4 +38,7 @@ type AddGenerationParams struct {
 
 	// CreatedByUUID is the UUID of the user creating the generation.
 	CreatedByUUID coreuser.UUID
+
+	// CreatedByName is the name of the user creating the generation.
+	CreatedByName coreuser.Name
 }

@@ -18,5 +18,6 @@ type addGeneration struct {
 	GenerationID  uint64    `db:"generation_id"`
 	Name          string    `db:"name"`
 	CreatedByUUID string    `db:"created_by_uuid"`
+	CreatedByName string    `db:"created_by_name"`
 	CreatedAt     time.Time `db:"created_at"`
 }

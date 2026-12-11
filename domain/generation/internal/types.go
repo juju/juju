@@ -10,5 +10,6 @@ type AddGenerationParams struct {
 	UUID          string
 	Name          string
 	CreatedByUUID string
+	CreatedByName string
 	CreatedAt     time.Time
 }

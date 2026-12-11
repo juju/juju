@@ -10,6 +10,7 @@ import (
 
 	"github.com/juju/juju/core/logger"
 	"github.com/juju/juju/core/trace"
+	accesserrors "github.com/juju/juju/domain/access/errors"
 	"github.com/juju/juju/domain/generation"
 	"github.com/juju/juju/domain/generation/internal"
 	"github.com/juju/juju/internal/errors"
@@ -43,9 +44,10 @@ func NewService(st State, clock clock.Clock, logger logger.Logger) *Service {
 // AddGeneration adds a new in-flight generation to the model.
 //
 // The following errors may be returned:
-//   - [generationerrors.GenerationNameNotValid] if the name is empty, reserved
-//     or not a valid generation name.
+//   - [generationerrors.GenerationNameNotValid] if the name is empty, reserved,
+//     exceeds the maximum length or is not a valid generation name.
 //   - [coreerrors.NotValid] if the creator UUID is not valid.
+//   - [accesserrors.UserNameNotValid] if the creator name is empty.
 //   - [generationerrors.GenerationAlreadyExists] if an in-flight generation
 //     with the same name already exists.
 func (s *Service) AddGeneration(
@@ -60,6 +62,11 @@ func (s *Service) AddGeneration(
 	if err := params.CreatedByUUID.Validate(); err != nil {
 		return generation.Generation{}, errors.Errorf("created by uuid: %w", err)
 	}
+	if params.CreatedByName.IsZero() {
+		return generation.Generation{}, errors.New("created by name is empty").Add(
+			accesserrors.UserNameNotValid,
+		)
+	}
 
 	uuid, err := generation.NewUUID()
 	if err != nil {
@@ -71,6 +78,7 @@ func (s *Service) AddGeneration(
 		UUID:          uuid.String(),
 		Name:          params.Name,
 		CreatedByUUID: params.CreatedByUUID.String(),
+		CreatedByName: params.CreatedByName.String(),
 		CreatedAt:     createdAt,
 	})
 	if err != nil {
@@ -84,6 +92,7 @@ func (s *Service) AddGeneration(
 		ID:            id,
 		Name:          params.Name,
 		CreatedByUUID: params.CreatedByUUID,
+		CreatedByName: params.CreatedByName,
 		CreatedAt:     createdAt,
 	}, nil
 }

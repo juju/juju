@@ -15,6 +15,7 @@ import (
 
 	coreerrors "github.com/juju/juju/core/errors"
 	coreuser "github.com/juju/juju/core/user"
+	accesserrors "github.com/juju/juju/domain/access/errors"
 	"github.com/juju/juju/domain/generation"
 	generationerrors "github.com/juju/juju/domain/generation/errors"
 	"github.com/juju/juju/domain/generation/internal"
@@ -39,6 +40,7 @@ func (s *serviceSuite) TestAddGeneration(c *tc.C) {
 	args := generation.AddGenerationParams{
 		Name:          "test",
 		CreatedByUUID: tc.Must(c, coreuser.NewUUID),
+		CreatedByName: coreuser.AdminUserName,
 	}
 
 	var persisted internal.AddGenerationParams
@@ -57,6 +59,7 @@ func (s *serviceSuite) TestAddGeneration(c *tc.C) {
 	c.Check(generation.UUID(persisted.UUID).Validate(), tc.ErrorIsNil)
 	c.Check(persisted.Name, tc.Equals, args.Name)
 	c.Check(persisted.CreatedByUUID, tc.Equals, args.CreatedByUUID.String())
+	c.Check(persisted.CreatedByName, tc.Equals, args.CreatedByName.String())
 	c.Check(persisted.CreatedAt, tc.Equals, now.UTC())
 	c.Check(persisted.CreatedAt.Location(), tc.Equals, time.UTC)
 
@@ -65,6 +68,7 @@ func (s *serviceSuite) TestAddGeneration(c *tc.C) {
 		ID:            7,
 		Name:          args.Name,
 		CreatedByUUID: args.CreatedByUUID,
+		CreatedByName: args.CreatedByName,
 		CreatedAt:     now.UTC(),
 	})
 }
@@ -124,6 +128,7 @@ func (s *serviceSuite) TestAddGenerationInvalidName(c *tc.C) {
 		).AddGeneration(c.Context(), generation.AddGenerationParams{
 			Name:          tcCase.name,
 			CreatedByUUID: tc.Must(c, coreuser.NewUUID),
+			CreatedByName: coreuser.AdminUserName,
 		})
 		ctrl.Finish()
 
@@ -154,12 +159,29 @@ func (s *serviceSuite) TestAddGenerationInvalidCreatedByUUID(c *tc.C) {
 		).AddGeneration(c.Context(), generation.AddGenerationParams{
 			Name:          "test",
 			CreatedByUUID: tcCase.uuid,
+			CreatedByName: coreuser.AdminUserName,
 		})
 		ctrl.Finish()
 
 		c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 		c.Check(gen, tc.DeepEquals, generation.Generation{})
 	}
+}
+
+func (s *serviceSuite) TestAddGenerationInvalidCreatedByName(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	gen, err := NewService(
+		s.state, testclock.NewClock(now), loggertesting.WrapCheckLog(c),
+	).AddGeneration(c.Context(), generation.AddGenerationParams{
+		Name:          "test",
+		CreatedByUUID: tc.Must(c, coreuser.NewUUID),
+		CreatedByName: coreuser.Name{},
+	})
+
+	c.Assert(err, tc.ErrorIs, accesserrors.UserNameNotValid)
+	c.Check(gen, tc.DeepEquals, generation.Generation{})
 }
 
 func (s *serviceSuite) TestAddGenerationAlreadyExists(c *tc.C) {
@@ -175,6 +197,7 @@ func (s *serviceSuite) TestAddGenerationAlreadyExists(c *tc.C) {
 	).AddGeneration(c.Context(), generation.AddGenerationParams{
 		Name:          "test",
 		CreatedByUUID: tc.Must(c, coreuser.NewUUID),
+		CreatedByName: coreuser.AdminUserName,
 	})
 
 	c.Assert(err, tc.ErrorIs, generationerrors.GenerationAlreadyExists)
@@ -195,6 +218,7 @@ func (s *serviceSuite) TestAddGenerationStateError(c *tc.C) {
 	).AddGeneration(c.Context(), generation.AddGenerationParams{
 		Name:          "test",
 		CreatedByUUID: tc.Must(c, coreuser.NewUUID),
+		CreatedByName: coreuser.AdminUserName,
 	})
 
 	c.Assert(err, tc.ErrorIs, boom)

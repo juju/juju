@@ -36,6 +36,7 @@ type generationRow struct {
 	GenerationID  uint64
 	Name          string
 	CreatedByUUID string
+	CreatedByName string
 	CreatedAt     time.Time
 }
 
@@ -50,12 +51,14 @@ func (s *stateSuite) TestAddGeneration(c *tc.C) {
 		UUID:          uuid.MustNewUUID().String(),
 		Name:          "first",
 		CreatedByUUID: tc.Must(c, coreuser.NewUUID).String(),
+		CreatedByName: "admin",
 		CreatedAt:     createdAt,
 	}
 	params2 := internal.AddGenerationParams{
 		UUID:          uuid.MustNewUUID().String(),
 		Name:          "second",
 		CreatedByUUID: tc.Must(c, coreuser.NewUUID).String(),
+		CreatedByName: "alice@external",
 		CreatedAt:     createdAt.Add(time.Minute),
 	}
 
@@ -70,6 +73,7 @@ func (s *stateSuite) TestAddGeneration(c *tc.C) {
 	c.Check(row1.GenerationID, tc.Equals, id1)
 	c.Check(row1.Name, tc.Equals, params1.Name)
 	c.Check(row1.CreatedByUUID, tc.Equals, params1.CreatedByUUID)
+	c.Check(row1.CreatedByName, tc.Equals, params1.CreatedByName)
 	c.Check(row1.CreatedAt.Equal(params1.CreatedAt), tc.IsTrue)
 
 	row2 := s.getGeneration(c, params2.UUID)
@@ -77,6 +81,7 @@ func (s *stateSuite) TestAddGeneration(c *tc.C) {
 	c.Check(row2.GenerationID, tc.Equals, id2)
 	c.Check(row2.Name, tc.Equals, params2.Name)
 	c.Check(row2.CreatedByUUID, tc.Equals, params2.CreatedByUUID)
+	c.Check(row2.CreatedByName, tc.Equals, params2.CreatedByName)
 	c.Check(row2.CreatedAt.Equal(params2.CreatedAt), tc.IsTrue)
 }
 
@@ -179,6 +184,7 @@ func (s *stateSuite) newParams(c *tc.C, name string) internal.AddGenerationParam
 		UUID:          uuid.MustNewUUID().String(),
 		Name:          name,
 		CreatedByUUID: tc.Must(c, coreuser.NewUUID).String(),
+		CreatedByName: "admin",
 		CreatedAt:     time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC),
 	}
 }
@@ -188,11 +194,11 @@ func (s *stateSuite) getGeneration(c *tc.C, id string) generationRow {
 	var row generationRow
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `
-SELECT uuid, generation_id, name, created_by_uuid, created_at
+SELECT uuid, generation_id, name, created_by_uuid, created_by_name, created_at
 FROM   generation
 WHERE  uuid = ?`, id).Scan(
 			&row.UUID, &row.GenerationID, &row.Name, &row.CreatedByUUID,
-			&row.CreatedAt,
+			&row.CreatedByName, &row.CreatedAt,
 		)
 	})
 	c.Assert(err, tc.ErrorIsNil)

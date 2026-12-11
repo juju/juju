@@ -513,8 +513,10 @@ type CommittedGeneration struct {
 	GenerationID    int64     `db:"generation_id" json:"generation_id" yaml:"generation_id"`
 	Name            string    `db:"name" json:"name" yaml:"name"`
 	CreatedByUUID   string    `db:"created_by_uuid" json:"created_by_uuid" yaml:"created_by_uuid"`
+	CreatedByName   string    `db:"created_by_name" json:"created_by_name" yaml:"created_by_name"`
 	CreatedAt       time.Time `db:"created_at" json:"created_at" yaml:"created_at"`
 	CommittedByUUID string    `db:"committed_by_uuid" json:"committed_by_uuid" yaml:"committed_by_uuid"`
+	CommittedByName string    `db:"committed_by_name" json:"committed_by_name" yaml:"committed_by_name"`
 	CommittedAt     time.Time `db:"committed_at" json:"committed_at" yaml:"committed_at"`
 }
 
@@ -622,6 +624,7 @@ type Generation struct {
 	GenerationID  int64     `db:"generation_id" json:"generation_id" yaml:"generation_id"`
 	Name          string    `db:"name" json:"name" yaml:"name"`
 	CreatedByUUID string    `db:"created_by_uuid" json:"created_by_uuid" yaml:"created_by_uuid"`
+	CreatedByName string    `db:"created_by_name" json:"created_by_name" yaml:"created_by_name"`
 	CreatedAt     time.Time `db:"created_at" json:"created_at" yaml:"created_at"`
 }
 

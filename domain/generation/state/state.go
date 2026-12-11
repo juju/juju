@@ -50,7 +50,7 @@ func (st *State) AddGeneration(
 	}
 
 	insertStmt, err := st.Prepare(`
-INSERT INTO generation (uuid, generation_id, name, created_by_uuid, created_at)
+INSERT INTO generation (uuid, generation_id, name, created_by_uuid, created_by_name, created_at)
 VALUES ($addGeneration.*)
 `, addGeneration{})
 	if err != nil {
@@ -79,6 +79,7 @@ VALUES ($addGeneration.*)
 			GenerationID:  id,
 			Name:          gen.Name,
 			CreatedByUUID: gen.CreatedByUUID,
+			CreatedByName: gen.CreatedByName,
 			CreatedAt:     gen.CreatedAt,
 		}
 		if err := tx.Query(ctx, insertStmt, addGen).Run(); err != nil {
