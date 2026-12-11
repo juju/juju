@@ -105,6 +105,15 @@ model "Juju" {
       ssh_production_ben [type: entity, label: "Ben's workstation key"]
     }
 
+    secret_model [type: entity, label: "Model", abstracts: "model"]
+    user_secret [type: entity, label: "Secret"] {
+      secret_revision_one [type: entity, label: "Revision 1"]
+      secret_revision_two [type: entity, label: "Revision 2\n(latest)"]
+    }
+    secret_consumer_app [type: entity, label: "Reporting application"]
+    secret_consumer_one [type: entity, label: "reporting/0"]
+    secret_consumer_two [type: entity, label: "reporting/1"]
+
     // Offer: an application in the offering model offers chosen endpoints in
     // an offer; a consuming model consumes the offer as a SAAS application,
     // and applications there integrate with it. The application's endpoints
@@ -359,6 +368,12 @@ model "Juju" {
     drain_worker -> controller [type: api, label: "tracks revision locations"]
     drain_worker -> old_store [type: api, label: "reads old values"]
     drain_worker -> new_store [type: api, label: "writes moved values"]
+
+    secret_model -> user_secret [type: control, label: "owns"]
+    user_secret -> secret_consumer_app [type: control, label: "granted to"]
+    secret_consumer_one -> secret_revision_one [type: control, label: "tracks"]
+    secret_consumer_two -> secret_revision_two [type: control, label: "tracks"]
+
     principal_a -> subordinate_a [type: control, label: "has"]
     principal_b -> subordinate_b [type: control, label: "has"]
 
@@ -993,6 +1008,38 @@ diagram "Secret backend selection" from "Juju" {
 
 sequence "Moving a secret revision" from "Juju" {
   select { behaviour: "move revision" }
+}
+
+diagram "secret-overview" from "Juju" {
+  select {
+    nodes: secret_model user_secret secret_consumer_app
+    collapse: user_secret
+    edges: type control
+    sizing: natural
+  }
+  positions {
+    secret_model left-of user_secret gap: 85
+    user_secret left-of secret_consumer_app gap: 95
+    secret_model align-middle user_secret
+    secret_consumer_app align-middle user_secret
+  }
+  emphasize { focus [user_secret] }
+}
+
+diagram "secret-revisions" from "Juju" {
+  select {
+    nodes: secret_consumer_one secret_consumer_two user_secret
+    edges: type control
+    sizing: natural
+  }
+  positions {
+    user_secret direction: down
+    secret_revision_two below secret_revision_one gap: 20
+    secret_consumer_one left-of user_secret gap: 100
+    secret_consumer_one align-middle secret_revision_one
+    secret_consumer_two align-middle secret_revision_two
+    secret_consumer_two align-centre secret_consumer_one
+  }
 }
 
 diagram "Subnet in a model" from "Juju" {

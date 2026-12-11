@@ -5,7 +5,7 @@ Adds a new secret.
 
 ## Usage
 ```text
-secret-add [options] <key>[#base64]=<value> ...
+secret-add [options] [key[#base64|#file]=value...]
 ```
 
 ### Options
@@ -15,7 +15,7 @@ secret-add [options] <key>[#base64]=<value> ...
 | `--expire` |  | Specifies either a duration or time when the secret should expire. |
 | `--file` |  | Specifies a YAML file containing secret key values. |
 | `--label` |  | Specifies a label used to identify the secret in hooks. |
-| `--owner` | application | Specifies the owner of the secret, either the application or unit. |
+| `--owner` | application | Selects the secret owner (application or unit). |
 | `--rotate` |  | Specifies the secret rotation policy. |
 
 ## Examples
@@ -29,7 +29,7 @@ secret-add [options] <key>[#base64]=<value> ...
     secret-add --expire 2025-01-01T06:06:06 token=s3cret 
     secret-add --label db-password \
         --description "my database password" \
-        data#base64=s3cret== 
+        data#base64=ZGVtbw==
     secret-add --label db-password \
         --description "my database password" \
         --file=/path/to/file
@@ -45,6 +45,10 @@ prior to being stored.
 
 If a key has the `#file` suffix, the value is read from the corresponding file.
 
-By default, a secret is owned by the application, meaning only the unit
-leader can manage it. Use `--owner unit` to create a secret owned by the
-specific unit which created it.
+By default, the application owns the secret. Use `--owner unit` to make
+the current unit the owner instead.
+The command prints the new secret's URI.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/

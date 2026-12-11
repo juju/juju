@@ -26,6 +26,25 @@ func TestSecretUpdateSuite(t *testing.T) {
 	tc.Run(t, &SecretUpdateSuite{})
 }
 
+func (s *SecretUpdateSuite) TestOwnerFlagHelp(c *tc.C) {
+	hctx, _ := s.ContextSuite.NewHookContext()
+	for _, test := range []struct {
+		command string
+		want    string
+	}{
+		{command: "secret-add", want: "Selects the secret owner"},
+		{command: "secret-set", want: "Ignored"},
+	} {
+		c.Logf("checking %s", test.command)
+		com, err := jujuc.NewCommand(hctx, test.command)
+		c.Assert(err, tc.ErrorIsNil)
+		ctx := cmdtesting.Context(c)
+		code := cmd.Main(jujuc.NewJujucCommandWrappedForTest(com), ctx, []string{"--help"})
+		c.Assert(code, tc.Equals, 0)
+		c.Check(bufferString(ctx.Stdout), tc.Matches, `(?s).*\n[ \t]*--owner[^\n]*\n[ \t]+`+test.want+`.*`)
+	}
+}
+
 func (s *SecretUpdateSuite) TestUpdateSecretInvalidArgs(c *tc.C) {
 	hctx, _ := s.ContextSuite.NewHookContext()
 
@@ -45,6 +64,9 @@ func (s *SecretUpdateSuite) TestUpdateSecretInvalidArgs(c *tc.C) {
 		}, {
 			args: []string{"secret:9m4e2mr0ui3e8a215n4g", "foo=bar", "--rotate", "foo"},
 			err:  `ERROR rotate policy "foo" not valid`,
+		}, {
+			args: []string{"secret:9m4e2mr0ui3e8a215n4g", "foo=bar", "--owner", "foo"},
+			err:  `ERROR secret owner "foo" not valid`,
 		}, {
 			args: []string{"secret:9m4e2mr0ui3e8a215n4g", "foo=bar", "--expire", "-1h"},
 			err:  `ERROR negative expire duration "-1h" not valid`,
@@ -72,6 +94,7 @@ func (s *SecretUpdateSuite) TestUpdateSecret(c *tc.C) {
 	ctx := cmdtesting.Context(c)
 	code := cmd.Main(jujuc.NewJujucCommandWrappedForTest(com), ctx, []string{
 		"secret:9m4e2mr0ui3e8a215n4g", "data=secret",
+		"--owner", "unit",
 		"--rotate", "daily", "--expire", "1h",
 		"--description", "sssshhhh",
 		"--label", "foobar",

@@ -28,7 +28,15 @@ func NewSecretRemoveCommand(ctx Context) (cmd.Command, error) {
 // Info implements cmd.Command.
 func (c *secretRemoveCommand) Info() *cmd.Info {
 	doc := `
-Remove a secret with the specified URI.
+To remove one revision, pass a positive revision number with ` + "`--revision`" + `.
+To remove the entire secret, leave out ` + "`--revision`" + `.
+
+Warning: Do not pass zero or a negative number. Juju treats either as if you
+left out ` + "`--revision`" + ` and requests removal of the entire secret.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/
 `
 	examples := `
     secret-remove secret:9m4e2mr0ui3e8a215n4g
