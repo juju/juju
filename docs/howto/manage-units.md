@@ -293,7 +293,7 @@ See also: {ref}`Unit agents on machines <unit-agents-on-machines>`, {ref}`Unit c
 `````{tabs}
 
 ````{tab} Kubernetes
-To open a shell for a Kubernetes unit through the default SSH jump route, you need {ref}`model admin access <user-access-model-admin>` or {ref}`controller superuser access <user-access-controller-superuser>`. Use the unit name, for example to reach the charm container of `mediawiki/0`:
+To open a shell for a Kubernetes unit through the default SSH jump route, you need {ref}`model admin access <model-admin-access>` or {ref}`controller superuser access <controller-superuser-access>`. Use the unit name, for example to reach the charm container of `mediawiki/0`:
 
 ```text
 juju ssh mediawiki/0
