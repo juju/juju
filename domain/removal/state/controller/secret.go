@@ -493,7 +493,7 @@ func (rows cloudRows) toClouds() map[string]cloud.Cloud {
 		clouds[row.ID] = cld
 	}
 	for _, cld := range clouds {
-		sort.Strings(cld.CACertificates)
+		slices.Sort(cld.CACertificates)
 	}
 	return clouds
 }
