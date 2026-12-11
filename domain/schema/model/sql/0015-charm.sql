@@ -70,7 +70,7 @@ CREATE TABLE charm (
 
     -- create_time is purely used for ordering a charm by time, as we can't
     -- use the revision number to determine the order of the charm.
-    create_time DATETIME NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW', 'utc')),
+    create_time DATETIME NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')),
 
     CONSTRAINT fk_charm_source_source
     FOREIGN KEY (source_id)
