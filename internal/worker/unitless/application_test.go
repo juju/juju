@@ -22,7 +22,9 @@ import (
 	corestatus "github.com/juju/juju/core/status"
 	"github.com/juju/juju/core/watcher"
 	"github.com/juju/juju/core/watcher/watchertest"
+	domainapplication "github.com/juju/juju/domain/application"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
+	internalcharm "github.com/juju/juju/domain/deployment/charm"
 	domainunitless "github.com/juju/juju/domain/unitless"
 	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/scriptlet"
@@ -34,6 +36,8 @@ type applicationRunnerSuite struct {
 	coretesting.BaseSuite
 
 	scriptletService *MockScriptletService
+	infoService      *fakeApplicationInfoService
+	configService    *fakeApplicationConfigService
 	statusService    *MockApplicationStatusService
 	application      domainunitless.ScriptletApplication
 	logger           *recordingLogger
@@ -807,6 +811,77 @@ func (s *applicationRunnerSuite) TestSetStatusIntentFailureContinues(c *tc.C) {
 	fixture.assertWatchersStopped(c)
 }
 
+func (s *applicationRunnerSuite) TestEventUsesApplicationInfo(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	fixture := s.expectRunningApplication(c)
+	revision := 42
+	queried := make(chan coreapplication.UUID, 1)
+	s.infoService.getApplicationInfo = func(
+		_ context.Context, applicationUUID coreapplication.UUID,
+	) (domainapplication.ApplicationInfo, error) {
+		queried <- applicationUUID
+		return domainapplication.ApplicationInfo{
+			Name:     "test-app",
+			Revision: &revision,
+			Channel:  "latest/stable",
+		}, nil
+	}
+
+	event := domainunitless.Event{Name: "config_changed"}
+	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
+	runner := s.startRunner(c)
+	defer workertest.CleanKill(c, runner)
+	waitFor(c, fixture.executorConfigs)
+
+	fixture.eventChanges <- []string{event.Name.String()}
+	c.Check(waitFor(c, fixture.executor.handled), tc.DeepEquals, event)
+	got := fixture.executor.lastInfo()
+	c.Check(got.Name, tc.Equals, "test-app")
+	c.Assert(got.Revision, tc.NotNil)
+	c.Check(*got.Revision, tc.Equals, 42)
+	c.Check(got.Channel, tc.Equals, "latest/stable")
+	c.Check(waitFor(c, queried), tc.Equals, s.application.UUID)
+
+	workertest.CleanKill(c, runner)
+	fixture.assertWatchersStopped(c)
+}
+
+func (s *applicationRunnerSuite) TestEventUsesApplicationConfig(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	fixture := s.expectRunningApplication(c)
+	queried := make(chan coreapplication.UUID, 1)
+	s.configService.getApplicationConfig = func(
+		_ context.Context, applicationUUID coreapplication.UUID,
+	) (internalcharm.Config, error) {
+		queried <- applicationUUID
+		return internalcharm.Config{
+			"name": "test-app",
+			"port": 8080,
+		}, nil
+	}
+
+	event := domainunitless.Event{Name: "config_changed"}
+	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
+	runner := s.startRunner(c)
+	defer workertest.CleanKill(c, runner)
+	waitFor(c, fixture.executorConfigs)
+
+	fixture.eventChanges <- []string{event.Name.String()}
+	c.Check(waitFor(c, fixture.executor.handled), tc.DeepEquals, event)
+	c.Check(fixture.executor.lastConfig(), tc.DeepEquals, map[string]any{
+		"name": "test-app",
+		"port": 8080,
+	})
+	c.Check(waitFor(c, queried), tc.Equals, s.application.UUID)
+
+	workertest.CleanKill(c, runner)
+	fixture.assertWatchersStopped(c)
+}
+
 func (s *applicationRunnerSuite) expectStatusSets() chan corestatus.StatusInfo {
 	statuses := make(chan corestatus.StatusInfo, 10)
 	s.statusService.EXPECT().SetApplicationStatusByUUID(gomock.Any(), s.application.UUID, gomock.Any()).
@@ -951,7 +1026,7 @@ func (s *applicationRunnerSuite) TestShutdownCancelsEventExecutionAndStopsBatch(
 	contexts := make(chan context.Context, 1)
 	s.config.NewExecutor = func(_ context.Context, config ExecutorConfig) (Executor, error) {
 		fixture.executorConfigs <- config
-		return applicationExecutorFunc(func(ctx context.Context, _ domainunitless.Event) ([]scriptlet.Intent, error) {
+		return applicationExecutorFunc(func(ctx context.Context, _ domainunitless.Event, _ scriptlet.ApplicationInfo, _ map[string]any) ([]scriptlet.Intent, error) {
 			contexts <- ctx
 			<-ctx.Done()
 			return nil, ctx.Err()
@@ -980,6 +1055,24 @@ func (s *applicationRunnerSuite) setupMocks(c *tc.C) *gomock.Controller {
 		s.scriptletService = nil
 	})
 
+	s.infoService = &fakeApplicationInfoService{
+		getApplicationInfo: func(context.Context, coreapplication.UUID) (domainapplication.ApplicationInfo, error) {
+			return domainapplication.ApplicationInfo{Name: s.application.Name}, nil
+		},
+	}
+	c.Cleanup(func() {
+		s.infoService = nil
+	})
+
+	s.configService = &fakeApplicationConfigService{
+		getApplicationConfig: func(context.Context, coreapplication.UUID) (internalcharm.Config, error) {
+			return internalcharm.Config{"name": s.application.Name}, nil
+		},
+	}
+	c.Cleanup(func() {
+		s.configService = nil
+	})
+
 	s.statusService = NewMockApplicationStatusService(ctrl)
 	c.Cleanup(func() {
 		s.statusService = nil
@@ -997,9 +1090,11 @@ func (s *applicationRunnerSuite) setupMocks(c *tc.C) *gomock.Controller {
 	}
 	s.logger = newRecordingLogger()
 	s.config = applicationRunnerConfig{
-		ApplicationUUID:  s.application.UUID,
-		ScriptletService: s.scriptletService,
-		StatusService:    s.statusService,
+		ApplicationUUID:          s.application.UUID,
+		ScriptletService:         s.scriptletService,
+		ApplicationInfoService:   s.infoService,
+		ApplicationConfigService: s.configService,
+		StatusService:            s.statusService,
 		NewExecutor: func(context.Context, ExecutorConfig) (Executor, error) {
 			return nil, errors.New("unexpected executor creation")
 		},
@@ -1134,8 +1229,12 @@ func (w *applicationNotifyWatcher) Changes() <-chan struct{} {
 	return w.MockNotifyWatcher.Changes()
 }
 
-type applicationExecutorFunc func(context.Context, domainunitless.Event) ([]scriptlet.Intent, error)
+type applicationExecutorFunc func(
+	context.Context, domainunitless.Event, scriptlet.ApplicationInfo, map[string]any,
+) ([]scriptlet.Intent, error)
 
-func (f applicationExecutorFunc) Handle(ctx context.Context, event domainunitless.Event) ([]scriptlet.Intent, error) {
-	return f(ctx, event)
+func (f applicationExecutorFunc) Handle(
+	ctx context.Context, event domainunitless.Event, info scriptlet.ApplicationInfo, config map[string]any,
+) ([]scriptlet.Intent, error) {
+	return f(ctx, event, info, config)
 }

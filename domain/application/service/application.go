@@ -53,6 +53,11 @@ type ApplicationState interface {
 	// - [applicationerrors.ApplicationNotFound] if the application does not exist
 	GetApplicationName(context.Context, coreapplication.UUID) (string, error)
 
+	// GetApplicationInfo returns the deployed name, charm revision and
+	// followed channel of an application, or
+	// [applicationerrors.ApplicationNotFound].
+	GetApplicationInfo(context.Context, coreapplication.UUID) (application.ApplicationInfo, error)
+
 	// GetApplicationUUIDByName returns the application UUID for the named
 	// application.
 	// If no application is found, an error satisfying
@@ -725,6 +730,23 @@ func (s *Service) GetApplicationName(ctx context.Context, appUUID coreapplicatio
 		return "", errors.Errorf("getting application name: %w", err)
 	}
 	return name, nil
+}
+
+// GetApplicationInfo returns the deployed name, charm revision and followed
+// channel of an application, or [applicationerrors.ApplicationNotFound].
+func (s *Service) GetApplicationInfo(ctx context.Context, appUUID coreapplication.UUID) (application.ApplicationInfo, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	if err := appUUID.Validate(); err != nil {
+		return application.ApplicationInfo{}, errors.Errorf("application UUID: %w", err)
+	}
+
+	info, err := s.st.GetApplicationInfo(ctx, appUUID)
+	if err != nil {
+		return application.ApplicationInfo{}, errors.Errorf("getting application info: %w", err)
+	}
+	return info, nil
 }
 
 // GetApplicationUUIDByName returns an application UUID by application name. It

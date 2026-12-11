@@ -63,7 +63,9 @@ func (cfg ExecutorConfig) Validate() error {
 
 // Executor handles event and returns the collected intents.
 type Executor interface {
-	Handle(context.Context, domainunitless.Event) ([]scriptlet.Intent, error)
+	Handle(
+		context.Context, domainunitless.Event, scriptlet.ApplicationInfo, map[string]any,
+	) ([]scriptlet.Intent, error)
 }
 
 // ExecutorFactory creates an executor for a loaded application scriptlet.
@@ -108,9 +110,10 @@ type starformExecutor struct {
 	maxDuration time.Duration
 }
 
-// Handle handles a single Event, by dispatching it to the Scriptlet associated
-// with the event name, and returning the resulting intents.
-func (e *starformExecutor) Handle(ctx context.Context, event domainunitless.Event) ([]scriptlet.Intent, error) {
+// Handle dispatches an event to its observers and returns the intents.
+func (e *starformExecutor) Handle(
+	ctx context.Context, event domainunitless.Event, info scriptlet.ApplicationInfo, config map[string]any,
+) ([]scriptlet.Intent, error) {
 	ctx, cancel := context.WithTimeout(ctx, e.maxDuration)
 	defer cancel()
 
@@ -118,11 +121,15 @@ func (e *starformExecutor) Handle(ctx context.Context, event domainunitless.Even
 	if err != nil {
 		return nil, errors.Errorf("serialising event attrs: %w", err)
 	}
-	collector := scriptlet.IntentCollector{}
+	state := &scriptlet.EventState{
+		IntentCollector:   scriptlet.IntentCollector{},
+		ApplicationInfo:   info,
+		ApplicationConfig: config,
+	}
 	eo := starform.EventObject{
 		Name:  event.Name.String(),
 		Attrs: attrs,
-		State: &collector,
+		State: state,
 	}
 
 	if err := e.scriptSet.Handle(ctx, &eo); err != nil {
@@ -132,7 +139,7 @@ func (e *starformExecutor) Handle(ctx context.Context, event domainunitless.Even
 		}
 		return nil, errors.Errorf("handling event %q: %w", event.Name, err)
 	}
-	return collector.Intents(), nil
+	return state.IntentCollector.Intents(), nil
 }
 
 func attrsToStarlark(attrs map[string]any) (starlark.StringDict, error) {
