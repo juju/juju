@@ -76,13 +76,13 @@ See more: {ref}`command-juju-show-action`
 See also: {ref}`queuing-actions`
 ```
 
-To queue a backup and get its IDs without waiting, use an existing unit whose application defines a `backup` action that takes no required parameters. For unit `mysql/3`:
+To queue a backup and get its IDs without waiting, use a unit whose application defines a `backup` action that takes no required parameters. For unit `mysql/3`:
 
 ```text
 juju run mysql/3 backup --background
 ```
 
-Keep the operation ID to {ref}`inspect the request <show-details-about-an-operation>`. Check that the output includes a task ID for the unit you intended, then use that ID to {ref}`read the unit's result <show-details-about-a-task>`.
+Use the operation ID to {ref}`inspect the request <show-details-about-an-operation>`. Check that the output includes a task ID for the unit you intended, then use that ID to {ref}`read the unit's result <show-details-about-a-task>`.
 
 If the action takes parameters, {ref}`check its schema <list-all-actions>`, then pass `key=value` arguments or a YAML parameter map with `--params`.
 
