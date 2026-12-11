@@ -20,15 +20,6 @@ GOHOSTOS=$(shell go env GOHOSTOS)
 GOHOSTARCH=$(shell go env GOHOSTARCH)
 GO_INSTALL_PATH=$(shell go env GOBIN)
 
-# The last path element must match the installed executable name.
-GO_DEVELOPMENT_TOOLS = \
-	github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 \
-	github.com/daixiang0/gci@latest \
-	golang.org/x/tools/cmd/stress@latest \
-	mvdan.cc/sh/v3/cmd/shfmt@v3.7.0 \
-	github.com/google/go-licenses@latest \
-	golang.org/x/vuln/cmd/govulncheck@latest
-
 # Build number passed in must be a monotonic int representing
 # the build.
 JUJU_BUILD_NUMBER ?=
@@ -639,35 +630,11 @@ install-dependencies: install-snap-dependencies install-development-system-depen
 	@$(MAKE) install-development-go-tools
 
 .PHONY: install-development-go-tools
-# The golangci-lint version check expects "golangci-lint has version X.Y.Z".
 install-development-go-tools:
-## install-development-go-tools: Install missing Go development tools
-	@set -e; \
-	gobin="$(GO_INSTALL_PATH)"; \
-	PATH="$$PATH:$$gobin"; export PATH; \
-	for module in $(GO_DEVELOPMENT_TOOLS); do \
-		tool=$${module##*/}; \
-		tool=$${tool%@*}; \
-		if ! command -v "$$tool" >/dev/null 2>&1; then \
-			if [ -e "$$gobin/$$tool" ] || [ -L "$$gobin/$$tool" ]; then \
-				echo "Cannot install $$tool: $$gobin/$$tool already exists" >&2; \
-				exit 1; \
-			fi; \
-			echo "Installing $$tool"; \
-			GOOS='' GOARCH='' go install "$$module"; \
-		fi; \
-		if [ "$$tool" = golangci-lint ]; then \
-			version=$$(golangci-lint --version) || { \
-				echo "Cannot determine golangci-lint version on PATH" >&2; exit 1; \
-			}; \
-			version=$$(printf '%s\n' "$$version" | tr -s ' ' | cut -d ' ' -f 4 | cut -d '.' -f 1,2); \
-			if [ "$$version" != "2.14" ]; then \
-				echo "Incompatible golangci-lint on PATH: use version 2.14.x" >&2; \
-				exit 1; \
-			fi; \
-		fi; \
-	done; \
-	echo "Ensure $$gobin is on PATH when running development checks."
+## install-development-go-tools: Install Go development tools (replaces existing binaries)
+	@echo "Installing Go development tools into $(GO_INSTALL_PATH)"
+	@GOOS='' GOARCH='' go install tool
+	@echo "Add $(GO_INSTALL_PATH) to PATH to run the installed binaries."
 
 .PHONY: install-etc
 # Install bash_completion
@@ -821,7 +788,7 @@ STATIC_ANALYSIS_JOB ?=
 .PHONY: static-analysis
 static-analysis: dqlite-install-if-missing
 ## static-analysis: Check the go code using static-analysis
-	@cd tests && PATH="${PATH}:$(GO_INSTALL_PATH)" CGO_ENABLED=1 \
+	@cd tests && CGO_ENABLED=1 \
 		CGO_LDFLAGS_ALLOW="(-Wl,-wrap,pthread_create)|(-Wl,-z,now)" \
 		./main.sh static_analysis ${STATIC_ANALYSIS_JOB}
 

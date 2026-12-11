@@ -3,7 +3,7 @@
 set -e
 
 if [ "$#" -ne 1 ]; then
-    echo "need one package to refactor"
+	echo "need one package to refactor"
 fi
 
 set -e
@@ -16,19 +16,19 @@ go run scripts/errors-patch/return.go "${1}"
 
 # Step 2: Run the go patch files over the target directory.
 for patch_file in $(ls "$SCRIPT_DIR"/patches/*.patch | sort); do
-  # Execute each .patch file (you can replace `patch` with the command to execute the patch)
-  echo "running go patch with: $patch_file"
-  gopatch -p "${patch_file}" "${1}/..."
+	# Execute each .patch file (you can replace `patch` with the command to execute the patch)
+	echo "running go patch with: $patch_file"
+	gopatch -p "${patch_file}" "${1}/..."
 done
 
 # Step 4 fix up imports that have been modified by go patch.
-gci  write --skip-generated -s standard -s default -s 'Prefix(github.com/juju/juju)' "${1}/."
+go tool gci write --skip-generated -s standard -s default -s 'Prefix(github.com/juju/juju)' "${1}/."
 
 # Step 5 remove unused imports that are going to blow up the compiler.
 goimports -w "${1}/."
 
 #  Step 6 run the post patch file that renames imports after everything is in a
-    # state we can accept.
+# state we can accept.
 gopatch -p "${SCRIPT_DIR}/post.patch" "${1}/..."
 
 # Step 7: Run sed replacement steps over go patched files.
@@ -37,12 +37,12 @@ gopatch -p "${SCRIPT_DIR}/post.patch" "${1}/..."
 # This sed step is fixing lines of the form:
 # - errors.Errorf("some message" + ": %w", err) to errors.Errorf("some message %w", err)
 # We do this because go patch doesn't have the ability to modify strings.
-find "$1" -type f -iname '*.go' -exec sed -i '' -E "s,\"(.*)\"[ ]?\+[ ]?\"\: \%w\",\"\1\: \%w\",g" "{}" +;
+find "$1" -type f -iname '*.go' -exec sed -i '' -E "s,\"(.*)\"[ ]?\+[ ]?\"\: \%w\",\"\1\: \%w\",g" "{}" +
 #
 # This sed step is fixing lines of the form:
 # - errors.Errorf("some message" + " %w", err) to errors.Errorf("some message %w", err)
 # We do this because go patch doesn't have the ability to modify strings.
-find "$1" -type f -iname '*.go' -exec sed -i '' -E "s,\"(.*)\"[ ]?\+[ ]?\"\ \%w\",\"\1\ \%w\",g" "{}" +;
+find "$1" -type f -iname '*.go' -exec sed -i '' -E "s,\"(.*)\"[ ]?\+[ ]?\"\ \%w\",\"\1\ \%w\",g" "{}" +
 
 # Step 7b: Remove %w for errors that were using errors.Hide
 # We can identify these types of lines by the fact that they will have a leading
@@ -52,6 +52,6 @@ find "$1" -type f -iname '*.go' -exec sed -i '' -E "s,\"(.*)\"[ ]?\+[ ]?\"\ \%w\
 # This step is to remove the %w.
 #
 # Remove trailing %w
-find "$1" -type f -iname '*.go' -exec sed -i '' -E "s,\"(.*[^ ])\%w\",\"\1\",g" "{}" +;
+find "$1" -type f -iname '*.go' -exec sed -i '' -E "s,\"(.*[^ ])\%w\",\"\1\",g" "{}" +
 # Remove leading %w
-find "$1" -type f -iname '*.go' -exec sed -i '' -E "s,\"\%w(.*[^ ])\",\"\1\",g" "{}" +;
+find "$1" -type f -iname '*.go' -exec sed -i '' -E "s,\"\%w(.*[^ ])\",\"\1\",g" "{}" +

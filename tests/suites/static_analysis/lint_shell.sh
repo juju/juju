@@ -11,13 +11,13 @@ run_shellcheck() {
 run_shfmt() {
 	# shellcheck disable=SC2038
 	OUT=$(find ./tests ./scripts -type f -name "*.sh" | grep -n './tests/tmp' |
-		xargs -I% shfmt -l -s % | wc -l | grep "0" || echo "FAILED")
+		xargs -I% go tool shfmt -l -s % | wc -l | grep "0" || echo "FAILED")
 
 	if [[ ${OUT} == "FAILED" ]]; then
 		echo ""
 		echo "$(red 'Found some issues:')"
 		# shellcheck disable=SC2038
-		echo "$(find ./tests -type f -name "*.sh" | xargs -I% shfmt -l -s %)"
+		echo "$(find ./tests -type f -name "*.sh" | xargs -I% go tool shfmt -l -s %)"
 		exit 1
 	fi
 }
@@ -54,12 +54,7 @@ test_static_analysis_shell() {
 			echo "shellcheck not found, shell static analysis disabled"
 		fi
 
-		# shfmt static analysis
-		if which shfmt >/dev/null 2>&1; then
-			run_linter "run_shfmt"
-		else
-			echo "shfmt not found, shell static analysis disabled"
-		fi
+		run_linter "run_shfmt"
 
 		## Trailing whitespace in scripts
 		run_linter "run_trailing_whitespace"
