@@ -124,8 +124,12 @@ func (s *macaroonAuthWrongPublicKeySuite) TestDischargeFailsWithWrongPublicKey(c
 	}
 	anotherKey, err := bakery.GenerateKey()
 	c.Assert(err, tc.ErrorIsNil)
+	wrongKey, err := bakery.GenerateKey()
+	c.Assert(err, tc.ErrorIsNil)
 	loc := bakery.NewThirdPartyStore()
-	loc.AddInfo(s.discharger.Location(), bakery.ThirdPartyInfo{})
+	loc.AddInfo(s.discharger.Location(), bakery.ThirdPartyInfo{
+		PublicKey: wrongKey.Public,
+	})
 	err = mac.AddCaveat(ctx, cav, anotherKey, loc)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = client.DischargeAll(ctx, mac)
