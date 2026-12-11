@@ -23,7 +23,9 @@ In Juju, a log is a record of events reported by an {ref}`agent <agent>` or by a
 (log-records)=
 ## Log records
 
-A model log record identifies the emitting agent or controller and the model it was acting on. It carries a timestamp, a severity, a module name for the component that emitted it, a source location, and the message. Labels can add context shared by records from different modules.
+Workers on the controller record activity for the controller itself or for a specific model, such as provisioning machines in that model. Machine and unit agents also record their own activity in the models they serve. Unit agents add {ref}`charm hook output and explicit charm messages <writing-charm-logs>` to the unit's model log when the logging level allows it.
+
+A model log record identifies the emitting agent or controller and the model it was acting on. It carries a timestamp, a severity, a source location, and the message. The module name identifies the logger that emitted the record. Names such as `juju.worker.provisioner` group related loggers by separating levels with dots. Labels can add context shared by records from different modules.
 
 (juju-agent-logs---kubernetes)=
 (agent-log-files)=
@@ -74,7 +76,7 @@ Reading a model log returns records for that {ref}`model <model>`. When the cont
 
 A recent read selects up to the requested number of matching records and returns them in file order. A replay starts at the beginning of the active file; it doesn't search rotated backups. A one-shot replay ends when it reaches the requested count or the end of the file. A following stream can pick up new records after rotation. The controller ends each stream when {ref}`max-debug-log-duration <controller-config-max-debug-log-duration>` expires (24 hours by default).
 
-A reader can filter by emitting entity, module, minimum severity or label. Entity patterns can match a set of source tags. A module filter matches that module and its dotted descendants. Label inclusion matches at least one of the selected key-value pairs.
+A reader can filter by emitting entity, module, minimum severity or label. Entity patterns can match a set of source tags. A module filter matches the module name itself and names that start with it followed by a dot. Label inclusion matches at least one of the selected key-value pairs.
 
 **Who can do this:** A user with at least {ref}`model read access <model-read-access>` on that model, or a {ref}`controller superuser <controller-superuser-access>` on its controller.
 

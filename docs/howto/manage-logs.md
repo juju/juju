@@ -118,7 +118,7 @@ See more: {ref}`command-juju-model-config`, {ref}`model-config-logging-config`
 See also: {ref}`Forwarding model logs <forwarding-model-logs>`
 ```
 
-To forward a controller's model logs, integrate its `controller:loki-push-api` endpoint with a Loki Push API provider. Before integrating, make sure the advertised push URL is reachable from the controller and the agents that will send logs.
+To forward a controller's model logs, integrate its `controller:loki-push-api` endpoint with a Loki Push API provider. The controller and logging agents need to be able to reach the Loki push URL that the provider advertises.
 
 For an HTTPS push URL, use the [CA provider for the endpoint's certificate](https://discourse.charmhub.io/t/deployment-blueprint-ca-trust-best-practices/18386). Integrate its certificate-transfer endpoint with `controller:loki-push-api-ca-cert` to give the controller charm that CA certificate.
 
@@ -132,7 +132,7 @@ If the provider is in the controller model, integrate the two endpoints there. F
 juju integrate -m controller controller:loki-push-api loki-k8s:logging
 ```
 
-If Loki is in a separate model, {ref}`offer the provider's logging endpoint <create-an-offer>` from that model, then {ref}`integrate with the offer <integrate-with-an-offer>` from the controller model using `controller:loki-push-api` as the local endpoint. The offer supplies the endpoint to the controller; it doesn't make the advertised push URL reachable from each logging agent.
+If Loki is in a separate model, {ref}`offer the provider's logging endpoint <create-an-offer>` from that model, then {ref}`integrate with the offer <integrate-with-an-offer>` from the controller model using `controller:loki-push-api` as the local endpoint.
 
 In Loki, check for a new Juju log record from a model you manage before relying on forwarding. The relation alone doesn't verify delivery.
 

@@ -40,13 +40,14 @@ import (
 const defaultLineCount = 10
 
 var usageDebugLogSummary = `
-Displays log messages for a model.`[1:]
+Displays log records for a model.`[1:]
 
 var usageDebugLogDetails = `
 
-With no options, this command shows up to ten recent messages for the current model.
-It follows new messages if standard output is a terminal and exits after the
-initial output otherwise. Use ` + "`--tail`" + ` or ` + "`--no-tail`" + ` to choose explicitly.
+With no options, this command shows up to ten recent log records for the current model.
+If standard output is connected to a terminal (TTY), it then follows new records.
+Otherwise, for example when you pipe the output, it exits after the initial output.
+Use ` + "`--tail`" + ` or ` + "`--no-tail`" + ` to choose explicitly.
 
 If a new stream prints a notice that logs are being forwarded to Loki, read
 the records in Loki. Without ` + "`--retry`" + `, the command exits after the notice.
@@ -59,17 +60,20 @@ Use machine IDs such as ` + "`1`" + ` or unit names such as ` + "`mysql/0`" + ` 
 To use ` + "`*`" + ` in a source tag, quote the pattern, for example
 ` + "`--include 'unit-mysql-*'`" + `.
 
-The module options match the given module and its dotted descendants. Repeat an
-include option to match alternatives of the same kind. A record must satisfy each
-kind of include filter and must not match an entity or module exclusion.
+A logging module is a name Juju gives a logger to identify the part of Juju
+that produced a record. Dots separate levels in the name: for example,
+` + "`--include-module juju.worker`" + ` matches ` + "`juju.worker`" + ` and
+` + "`juju.worker.uniter`" + `. Repeat an include option to match alternatives of the
+same kind. A record must satisfy each kind of include filter and must not match
+an entity or module exclusion.
 Supply label pairs as ` + "`key=value`" + ` with ` + "`--include-labels`" + `.
 If you repeat a key, the last given value wins. To discard records by label,
 omit ` + "`--exclude-labels`" + ` and filter the ` + "`--format json`" + ` output.
 
-` + "`--lines N`" + ` starts with up to N recent matching messages and then follows.
-` + "`--limit N`" + ` prints up to N recent matching messages and then exits. Use at most
-10,000 for a recent count. An explicit zero starts from the beginning of the
-available log, keeping the chosen follow or exit behavior.
+` + "`--lines N`" + ` starts with up to N recent matching records and then follows.
+` + "`--limit N`" + ` prints up to N recent matching records and then exits. Use at most
+10,000 for a recent count. An explicit zero reads from the beginning of the
+active log file, keeping the chosen follow or exit behavior.
 
 ` + "`--replay`" + ` starts from the beginning of the active log file. Pair it with
 ` + "`--limit N`" + ` to read up to N matches from the beginning, or with
@@ -93,7 +97,7 @@ Further reading:
 
 const usageDebugLogExamples = `
 
-Replay the available log, then follow new messages:
+Read from the beginning of the active log file, then follow new records:
 
     juju debug-log --replay --tail
 
@@ -247,7 +251,7 @@ func (c *debugLogCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.limitFlag = newIntValue(&c.params.Limit)
 	f.Var(c.limitFlag, "limit", "Show this many of the most recent logs and then exit")
 
-	f.BoolVar(&c.params.Replay, "replay", false, "Start at the beginning of the available log")
+	f.BoolVar(&c.params.Replay, "replay", false, "Start at the beginning of the active log file")
 
 	f.BoolVar(&c.noTail, "no-tail", false, "Show existing log messages and then exit")
 	f.BoolVar(&c.tail, "tail", false, "Show existing log messages and continue to append new ones")
