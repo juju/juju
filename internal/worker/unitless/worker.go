@@ -29,6 +29,9 @@ type Config struct {
 	// StatusService sets the status of unitless applications.
 	StatusService ApplicationStatusService
 
+	// ApplicationInfoService provides information about deployed applications.
+	ApplicationInfoService ApplicationInfoService
+
 	// NewExecutor is a factory for creating scriptlet execution environments.
 	NewExecutor ExecutorFactory
 
@@ -58,6 +61,9 @@ func (cfg Config) Validate() error {
 	}
 	if cfg.StatusService == nil {
 		return internalerrors.New("nil StatusService not valid").Add(coreerrors.NotValid)
+	}
+	if cfg.ApplicationInfoService == nil {
+		return internalerrors.New("nil ApplicationInfoService not valid").Add(coreerrors.NotValid)
 	}
 	if cfg.NewExecutor == nil {
 		return internalerrors.New("nil NewExecutor not valid").Add(coreerrors.NotValid)
@@ -157,15 +163,16 @@ func (w *scriptletWorker) handleApplicationChanges(ctx context.Context, applicat
 
 		err := w.runner.StartWorker(ctx, applicationUUID, func(context.Context) (worker.Worker, error) {
 			return newApplicationRunner(applicationRunnerConfig{
-				ApplicationUUID:  coreapplication.UUID(applicationUUID),
-				ScriptletService: w.config.ScriptletService,
-				StatusService:    w.config.StatusService,
-				NewExecutor:      w.config.NewExecutor,
-				MaxAllocs:        w.config.MaxAllocs,
-				MaxSteps:         w.config.MaxSteps,
-				MaxDuration:      w.config.MaxDuration,
-				Clock:            w.config.Clock,
-				Logger:           w.config.Logger,
+				ApplicationUUID:        coreapplication.UUID(applicationUUID),
+				ScriptletService:       w.config.ScriptletService,
+				ApplicationInfoService: w.config.ApplicationInfoService,
+				StatusService:          w.config.StatusService,
+				NewExecutor:            w.config.NewExecutor,
+				MaxAllocs:              w.config.MaxAllocs,
+				MaxSteps:               w.config.MaxSteps,
+				MaxDuration:            w.config.MaxDuration,
+				Clock:                  w.config.Clock,
+				Logger:                 w.config.Logger,
 			})
 		})
 		if internalerrors.Is(err, coreerrors.AlreadyExists) {

@@ -17,6 +17,7 @@ import (
 	corecharm "github.com/juju/juju/core/charm"
 	"github.com/juju/juju/core/life"
 	"github.com/juju/juju/core/watcher/watchertest"
+	domainapplication "github.com/juju/juju/domain/application"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
 	domainunitless "github.com/juju/juju/domain/unitless"
 	"github.com/juju/juju/internal/errors"
@@ -30,6 +31,7 @@ type refreshSuite struct {
 	coretesting.BaseSuite
 
 	scriptletService   *MockScriptletService
+	infoService        *fakeApplicationInfoService
 	statusService      *MockApplicationStatusService
 	application        domainunitless.ScriptletApplication
 	appChanges         chan []string
@@ -52,6 +54,11 @@ func (s *refreshSuite) SetUpTest(c *tc.C) {
 
 	ctrl := gomock.NewController(c)
 	s.scriptletService = NewMockScriptletService(ctrl)
+	s.infoService = &fakeApplicationInfoService{
+		getApplicationInfo: func(context.Context, coreapplication.UUID) (domainapplication.ApplicationInfo, error) {
+			return domainapplication.ApplicationInfo{Name: s.application.Name}, nil
+		},
+	}
 	s.statusService = NewMockApplicationStatusService(ctrl)
 	s.application = domainunitless.ScriptletApplication{
 		UUID:      tc.Must(c, coreapplication.NewUUID),
@@ -154,15 +161,16 @@ func (s *refreshSuite) TestScriptletCharmToNormal(c *tc.C) {
 func (s *refreshSuite) startWorker(c *tc.C) *scriptletWorker {
 	log := loggertesting.WrapCheckLog(c)
 	w, err := NewWorker(Config{
-		ScriptletService: s.scriptletService,
-		StatusService:    s.statusService,
+		ScriptletService:       s.scriptletService,
+		StatusService:          s.statusService,
+		ApplicationInfoService: s.infoService,
 		NewExecutor: func(ctx context.Context, config ExecutorConfig) (Executor, error) {
 			select {
 			case s.executorConfigs <- config:
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
-			return applicationExecutorFunc(func(ctx context.Context, event domainunitless.Event) ([]scriptlet.Intent, error) {
+			return applicationExecutorFunc(func(ctx context.Context, event domainunitless.Event, _ scriptlet.ApplicationInfo) ([]scriptlet.Intent, error) {
 				select {
 				case s.handled <- refreshedEvent{charmUUID: config.Scriptlet.CharmUUID, event: event}:
 					return nil, nil
