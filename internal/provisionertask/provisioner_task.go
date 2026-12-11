@@ -491,6 +491,14 @@ func (task *provisionerTask) pendingOrDead(
 		}
 		switch classification {
 		case Pending:
+			// Starts clear this flag under the write lock only after
+			// registering the instance, so it is consistent with the
+			// instance ID read above. Checking it later would allow a
+			// start to finish after classification and be repeated.
+			if task.machinesStarting[id] {
+				task.logger.Tracef(ctx, "pendingOrDead: ignoring machine %q; machine is currently being started", id)
+				continue
+			}
 			pending = append(pending, machine)
 		case Dead:
 			dead = append(dead, machine)

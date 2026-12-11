@@ -221,6 +221,7 @@ type MockModelServiceMockRecorder struct {
 	listModelUUIDsForUserExpects             []*gomock.Call2_2[context.Context, user.UUID, []model.UUID, error]
 	listModelsForUserExpects                 []*gomock.Call2_2[context.Context, user.UUID, []model.Model, error]
 	modelExpects                             []*gomock.Call2_2[context.Context, model.UUID, model.Model, error]
+	modelRedirectionExpects                  []*gomock.Call2_2[context.Context, model.UUID, model0.ModelRedirection, error]
 	updateCredentialExpects                  []*gomock.Call3_1[context.Context, model.UUID, credential.Key, error]
 }
 
@@ -415,6 +416,24 @@ func (mr *MockModelServiceMockRecorder) Model(ctx, uuid any) *MockModelServiceMo
 
 // MockModelServiceModelCall is the typed call wrapper for Model.
 type MockModelServiceModelCall = gomock.Call2_2[context.Context, model.UUID, model.Model, error]
+
+// ModelRedirection mocks base method.
+func (m *MockModelService) ModelRedirection(ctx context.Context, modelUUID model.UUID) (model0.ModelRedirection, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_2(&m.recorder.modelRedirectionExpects, m.ctrl, m, "ModelRedirection", ctx, modelUUID)
+}
+
+// ModelRedirection indicates an expected call of ModelRedirection.
+func (mr *MockModelServiceMockRecorder) ModelRedirection(ctx, modelUUID any) *MockModelServiceModelRedirectionCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_2[context.Context, model.UUID, model0.ModelRedirection, error](mr.mock.ctrl.T, mr.mock, "ModelRedirection", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(modelUUID))
+	mr.modelRedirectionExpects = append(mr.modelRedirectionExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockModelServiceModelRedirectionCall is the typed call wrapper for ModelRedirection.
+type MockModelServiceModelRedirectionCall = gomock.Call2_2[context.Context, model.UUID, model0.ModelRedirection, error]
 
 // UpdateCredential mocks base method.
 func (m *MockModelService) UpdateCredential(ctx context.Context, uuid model.UUID, key credential.Key) error {
