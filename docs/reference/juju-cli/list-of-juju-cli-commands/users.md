@@ -40,12 +40,10 @@ Print the users relevant to the model "mymodel":
 When used without a model name argument, users on the selected controller
 are printed.
 
-When used with a model name, enabled users who hold direct grants on the
-specified model are printed; callers without model `admin` or controller
-`superuser` access who can read the model only through `everyone@external`
-have no direct grant and receive `user not found on model`. With a model
-name, `--all` and `--exact-time` have no effect (model listings omit
-disabled users and use relative connection times).
+With a model name, the command lists enabled users with direct access to
+that model, subject to your own access.
+`--all` and `--exact-time` have no effect for model listings:
+disabled users are omitted and connection times are relative.
 
 Further reading:
 

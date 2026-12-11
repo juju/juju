@@ -22,7 +22,7 @@ See more:  {ref}`configure-a-controller`, {ref}`list-of-controller-configuration
 (model-configuration)=
 ## Model configuration
 
-Model configuration affects behavior of a model, including the `controller` model.
+Model configuration affects the behavior of a model, including the controller model. {ref}`Model configuration precedence <model-configuration-precedence>` determines the initial settings; {ref}`changing model configuration <changing-model-configuration>` affects an existing model.
 
 ```{ibnote}
 See more: {ref}`configure-a-model`, {ref}`list-of-model-configuration-keys`
