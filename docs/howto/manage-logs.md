@@ -32,7 +32,9 @@ To print recent records and then follow new ones in that model, use `juju debug-
 See more: {ref}`command-juju-debug-log`
 ```
 
-````{dropdown} Troubleshoot Kubernetes workloads
+(view-kubernetes-workload-logs)=
+### View Kubernetes workload logs
+
 To view the `prometheus` workload container's log, select that container in the workload pod:
 
 ```text
@@ -54,10 +56,12 @@ juju ssh --container prometheus prometheus/0 \
 See more: [Pebble | `pebble logs`](https://documentation.ubuntu.com/pebble/reference/cli-commands/#reference-pebble-logs-command)
 ```
 
-View logs for a Pebble service that failed to start with `pebble services` and `pebble tasks`:
+````{dropdown} Example: Read logs from a Pebble service that failed to start
+
+Find the failed change with `pebble changes`, then read its task output with `pebble tasks`:
 
 ```text
-# get the ID of the failed change with pebble services:
+# get the ID of the failed change:
 $ juju ssh --container prometheus prometheus/0 /charm/bin/pebble changes
 ID   Status  Spawn                   Ready                   Summary
 30   Error   yesterday at 21:31 UTC  yesterday at 21:31 UTC  Replan service "prometheus"
@@ -80,7 +84,7 @@ Start service "prometheus"
 ```
 
 ```{ibnote}
-See more: [Pebble | `pebble services`](https://documentation.ubuntu.com/pebble/reference/cli-commands/#reference-pebble-services-command), [Pebble | `pebble tasks`](https://documentation.ubuntu.com/pebble/reference/cli-commands/#reference-pebble-tasks-command)
+See more: [Pebble | `pebble changes`](https://documentation.ubuntu.com/pebble/reference/cli-commands/#reference-pebble-changes-command), [Pebble | `pebble tasks`](https://documentation.ubuntu.com/pebble/reference/cli-commands/#reference-pebble-tasks-command)
 
 ```
 ````
