@@ -1,0 +1,324 @@
+# Static analysis for the operator rock's generated build-info record.
+# The .juju-build-info parser lives in scripts/build-jujud-operator-rock.sh,
+# the jujud part's build script, which the root rockcraft.yaml's
+# override-build invokes. QA only ever supplies valid metadata, so without
+# this gate a regression in one of the parser's fail-closed guards would
+# pass every PR check and only surface as a Jenkins packaging failure. This
+# check executes the script against fixture metadata files with go, make and
+# craftctl stubbed, so no Rockcraft or LXD dependency is needed.
+
+# run_operator_rock_build_info_fixtures executes the build script against
+# one valid fixture, one fixture per validation guard, and the no-file
+# local case, asserting the outcome and the specific message of each
+# guard so the routing between them stays pinned.
+run_operator_rock_build_info_fixtures() {
+  local work key
+  work=$(mktemp -d)
+  fixture_dir=${work}
+  fixture_stubs=${work}/stubs
+  fixture_project_dir=${work}/project
+  fixture_part_src=${work}/part-src
+  fixture_install_dir=${work}/install
+  fixture_stub_log=${work}/stub.log
+  fixture_craftctl_log=${work}/craftctl.log
+  fixture_files=${work}/fixtures
+  mkdir -p "${fixture_stubs}" "${fixture_files}"
+
+  build_script=${PWD}/scripts/build-jujud-operator-rock.sh
+  [ -f "${build_script}" ] || {
+    echo "scripts/build-jujud-operator-rock.sh is missing" >&2
+    exit 1
+  }
+  # The canonical rock project lives at the repository root: a moved-back
+  # nested project or an out-of-root source reference would break the
+  # self-contained layout the local, QA and remote builders share.
+  [ -f "${PWD}/rockcraft.yaml" ] || {
+    echo "rockcraft.yaml is missing at the repository root" >&2
+    exit 1
+  }
+  grep -qF 'source: .' rockcraft.yaml || {
+    echo "rockcraft.yaml does not take its source from the repository root" >&2
+    exit 1
+  }
+  # The rock must invoke this script: a renamed script or a broken
+  # override-build shim would otherwise only fail inside a real
+  # Rockcraft build.
+  grep -qF 'bash "${CRAFT_PART_SRC}/scripts/build-jujud-operator-rock.sh"' \
+    rockcraft.yaml || {
+    echo "rockcraft.yaml does not invoke scripts/build-jujud-operator-rock.sh" >&2
+    exit 1
+  }
+
+  # go and make record their arguments together; craftctl records its
+  # unprefixed arguments separately so successful version checks are exact.
+  # go answers the two queries the build script makes.
+  {
+    echo '#!/bin/sh'
+    echo 'printf "%s\n" "$*" >> "$CI_STUB_LOG"'
+  } >"${fixture_stubs}/make"
+  {
+    echo '#!/bin/sh'
+    echo 'printf "%s\n" "go $*" >> "$CI_STUB_LOG"'
+    echo 'case "$1 $2" in'
+    echo '  "run ./scripts/version") echo "4.2-beta1" ;;'
+    echo '  "env GOARCH") echo "amd64" ;;'
+    echo '  *) echo "unexpected go invocation: $*" >&2; exit 1 ;;'
+    echo 'esac'
+  } >"${fixture_stubs}/go"
+  {
+    echo '#!/bin/sh'
+    echo 'printf "%s\n" "$*" >> "$CI_CRAFTCTL_LOG"'
+  } >"${fixture_stubs}/craftctl"
+  chmod +x "${fixture_stubs}/make" "${fixture_stubs}/go" "${fixture_stubs}/craftctl"
+
+  _valid_build_fixture >"${fixture_files}/valid"
+  {
+    _valid_build_fixture
+    echo 'GIT_COMMIT=fedcba9876543210fedcba9876543210fedcba98'
+  } >"${fixture_files}/duplicate-key"
+  {
+    _valid_build_fixture
+    echo 'EXTRA=surprise'
+  } >"${fixture_files}/unexpected-key"
+  {
+    _valid_build_fixture
+    echo '=oops'
+  } >"${fixture_files}/empty-key"
+  {
+    _valid_build_fixture
+    echo 'GIT_COMMIT'
+  } >"${fixture_files}/missing-equals"
+  _valid_build_fixture |
+    sed -e 's/^GIT_COMMIT=0123456789abcdef0123456789abcdef01234567$/GIT_COMMIT=0123456789abcdef0123456789abcdef0123456/' \
+      >"${fixture_files}/short-commit"
+  _valid_build_fixture |
+    sed -e 's/^SHORT_GIT_COMMIT=0123456$/SHORT_GIT_COMMIT=01234567/' \
+      >"${fixture_files}/long-short-commit"
+  _valid_build_fixture |
+    sed -e 's/^SHORT_GIT_COMMIT=0123456$/SHORT_GIT_COMMIT=7654321/' \
+      >"${fixture_files}/unrelated-short-commit"
+  _valid_build_fixture |
+    sed -e 's/^JUJU_BUILD_NUMBER=42$/JUJU_BUILD_NUMBER=x/' \
+      >"${fixture_files}/alpha-build-number"
+  # Build number 0 is the release identity: JUJU_VERSION must be the
+  # unqualified base version, not a build-qualified one.
+  _valid_build_fixture |
+    sed -e 's/^JUJU_BUILD_NUMBER=42$/JUJU_BUILD_NUMBER=0/' \
+      -e 's/^JUJU_VERSION=4.2-beta1.42$/JUJU_VERSION=4.2-beta1/' \
+      >"${fixture_files}/release-build-number"
+  _valid_build_fixture |
+    sed -e 's/^JUJU_BUILD_NUMBER=42$/JUJU_BUILD_NUMBER=0/' \
+      >"${fixture_files}/zero-build-number-version-mismatch"
+  _valid_build_fixture |
+    sed -e 's/^JUJU_VERSION=4.2-beta1.42$/JUJU_VERSION=4.2-beta1.43/' \
+      >"${fixture_files}/version-mismatch"
+  _valid_build_fixture |
+    sed -e 's/^FORMAT_VERSION=1$/FORMAT_VERSION=2/' \
+      >"${fixture_files}/unknown-format-version"
+  _valid_build_fixture |
+    sed -e 's/^SOURCE_PAYLOAD_SHA256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef$/SOURCE_PAYLOAD_SHA256=0123456789abcdef/' \
+      >"${fixture_files}/short-source-payload-sha256"
+  _valid_build_fixture |
+    sed -e 's/^JUJU_GOMOD_MODE=vendor$/JUJU_GOMOD_MODE=mod/' \
+      >"${fixture_files}/unknown-gomod-mode"
+  _valid_build_fixture |
+    sed -e 's|^PULL_OCI_REGISTRY=.*|PULL_OCI_REGISTRY=registry.example|' \
+      >"${fixture_files}/unnamespaced-registry"
+  _valid_build_fixture |
+    sed -e 's|^PULL_OCI_REGISTRY=.*|PULL_OCI_REGISTRY=/absolute/path|' \
+      >"${fixture_files}/absolute-registry"
+  _valid_build_fixture |
+    sed -e 's/^GIT_TREE_STATE=archive$/GIT_TREE_STATE=clean/' \
+      >"${fixture_files}/dirty-tree-state"
+
+  # The happy path: the CI identity must reach make as command-line
+  # variables, the version must be stamped build-qualified, and the
+  # install step must have run end to end.
+  _run_build_fixture valid ok \
+    "GIT_COMMIT=0123456789abcdef0123456789abcdef01234567" \
+    "JUJU_BUILD_NUMBER=42" \
+    "JUJU_GOMOD_MODE=vendor" \
+    "PULL_OCI_REGISTRY=public.ecr.aws/jujuqabot/build-0123456" \
+    "GIT_TREE_STATE=archive" \
+    "CGO_RPATH="
+  _assert_craftctl_version "4.2-beta1.42"
+  for bin in jujud jujuagentd jujuc containeragent juju-introspect; do
+    if [ ! -e "${fixture_install_dir}/usr/bin/${bin}" ]; then
+      echo "fixture 'valid': ${bin} was not installed" >&2
+      exit 1
+    fi
+  done
+  # The exact validated record must be installed unchanged as the rock's
+  # portable provenance attestation.
+  _assert_portable_record
+
+  # The release identity is the unqualified version with build number 0:
+  # the record must validate and install the same way.
+  _run_build_fixture release-build-number ok \
+    "JUJU_BUILD_NUMBER=0" \
+    "JUJU_GOMOD_MODE=vendor" \
+    "PULL_OCI_REGISTRY=public.ecr.aws/jujuqabot/build-0123456" \
+    "GIT_TREE_STATE=archive" \
+    "CGO_RPATH="
+  _assert_craftctl_version "4.2-beta1"
+  _assert_portable_record
+
+  # Each guard must fail the build with its own message.
+  _run_build_fixture duplicate-key fail "duplicate key 'GIT_COMMIT'"
+  _run_build_fixture unexpected-key fail "unexpected key 'EXTRA'"
+
+  # Malformed lines must be blamed on the line shape, not misrouted to
+  # the duplicate-key or value guards: an empty key and a line without
+  # an equals sign both fail before any key interpretation.
+  _run_build_fixture empty-key fail "malformed line '=oops'"
+  _run_build_fixture missing-equals fail "malformed line 'GIT_COMMIT'"
+
+  # Every allow-listed key must be required: one fixture per key with
+  # that line removed.
+  for key in FORMAT_VERSION GIT_COMMIT SHORT_GIT_COMMIT JUJU_BUILD_NUMBER \
+    JUJU_VERSION JUJU_GOMOD_MODE PULL_OCI_REGISTRY GIT_TREE_STATE \
+    SOURCE_PAYLOAD_SHA256; do
+    _valid_build_fixture | grep -v "^${key}=" >"${fixture_files}/missing-${key}"
+    _run_build_fixture "missing-${key}" fail "missing key '${key}'"
+  done
+
+  _run_build_fixture short-commit fail "is not a full 40-character SHA"
+  _run_build_fixture long-short-commit fail "is not a 7-character SHA prefix"
+  _run_build_fixture unrelated-short-commit fail "does not prefix GIT_COMMIT"
+  _run_build_fixture short-source-payload-sha256 fail \
+    "SOURCE_PAYLOAD_SHA256 '0123456789abcdef' is not a 64-character SHA-256 digest"
+  _run_build_fixture alpha-build-number fail "is not a decimal number"
+  _run_build_fixture zero-build-number-version-mismatch fail "is not 4.2-beta1"
+  _run_build_fixture version-mismatch fail "is not 4.2-beta1.42"
+  _run_build_fixture unknown-format-version fail \
+    "FORMAT_VERSION '2' is not supported (expected 1)"
+  _run_build_fixture unknown-gomod-mode fail "is not a known module mode"
+  _run_build_fixture unnamespaced-registry fail "is not a namespaced image path"
+  _run_build_fixture absolute-registry fail "is not a valid image namespace"
+  _run_build_fixture dirty-tree-state fail "GIT_TREE_STATE 'clean' is not 'archive'"
+
+  # Without the metadata file the rock keeps the local behaviour: no
+  # CI variables reach make, the version stays unqualified, and no
+  # provenance record is installed.
+  _run_build_fixture none ok
+  _assert_craftctl_version "4.2-beta1"
+  if grep -q "GIT_COMMIT=" "${fixture_stub_log}"; then
+    echo "fixture 'none': the local build must not receive CI variables" >&2
+    exit 1
+  fi
+  if [ -e "${fixture_install_dir}/usr/share/juju/operator-rock-build-info" ]; then
+    echo "fixture 'none': the local build must not install a provenance record" >&2
+    exit 1
+  fi
+
+  rm -rf "${work}"
+}
+
+# _run_build_fixture executes the build script in a sandbox against the
+# named fixture under the fixture directory ("none" removes the metadata
+# file). The second argument is the expected outcome, ok or fail; the
+# remaining arguments are fixed strings that must appear in stderr or the
+# non-craftctl stub log of the run.
+_run_build_fixture() {
+  local name outcome pattern result
+  name=${1:?fixture name required}
+  outcome=${2:?expected outcome required}
+  shift 2
+
+  # Reset the sandbox for the fixture: a fresh part source with the dummy agent
+  # binaries the install step copies, a fresh project directory, and empty stub
+  # logs.
+  rm -rf "${fixture_part_src}" "${fixture_install_dir}" "${fixture_project_dir}"
+  mkdir -p "${fixture_part_src}/_build/linux_amd64/bin" \
+    "${fixture_install_dir}" "${fixture_project_dir}"
+  local bin
+  for bin in jujud jujuagentd jujuc containeragent pebble; do
+    : >"${fixture_part_src}/_build/linux_amd64/bin/${bin}"
+  done
+  : >"${fixture_stub_log}"
+  : >"${fixture_craftctl_log}"
+  if [ "${name}" != "none" ]; then
+    cp "${fixture_files}/${name}" "${fixture_project_dir}/.juju-build-info"
+  fi
+
+  if (
+    cd "${fixture_part_src}" &&
+      CI_STUB_LOG="${fixture_stub_log}" \
+        CI_CRAFTCTL_LOG="${fixture_craftctl_log}" \
+        PATH="${fixture_stubs}:${PATH}" \
+        CRAFT_STAGE="${fixture_dir}/stage" \
+        CRAFT_ARCH_TRIPLET_BUILD_FOR="x86_64-linux-gnu" \
+        CRAFT_PROJECT_DIR="${fixture_project_dir}" \
+        CRAFT_PART_INSTALL="${fixture_install_dir}" \
+        bash "${build_script}"
+  ) >"${fixture_dir}/stdout" 2>"${fixture_dir}/stderr"; then
+    result=ok
+  else
+    result=fail
+  fi
+  if [ "${result}" != "${outcome}" ]; then
+    echo "fixture '${name}': expected ${outcome}, got ${result}" >&2
+    tail -n 15 "${fixture_dir}/stderr" | sed -e 's/^/    | /' >&2
+    exit 1
+  fi
+  for pattern in "$@"; do
+    if ! grep -qF -e "${pattern}" "${fixture_dir}/stderr" "${fixture_stub_log}"; then
+      echo "fixture '${name}': expected output matching '${pattern}'" >&2
+      tail -n 15 "${fixture_dir}/stderr" | sed -e 's/^/    | /' >&2
+      exit 1
+    fi
+  done
+}
+
+# _assert_portable_record requires the last successful build to have
+# installed the exact validated record bytes at the portable attestation
+# path inside the rock filesystem.
+_assert_portable_record() {
+  if ! cmp -s "${fixture_project_dir}/.juju-build-info" \
+    "${fixture_install_dir}/usr/share/juju/operator-rock-build-info"; then
+    echo "the validated build-info record was not installed unchanged at /usr/share/juju/operator-rock-build-info" >&2
+    exit 1
+  fi
+}
+
+# _assert_craftctl_version requires the successful build to make exactly one
+# craftctl call with the complete expected version argument.
+_assert_craftctl_version() {
+  local expected actual
+  expected="set version=$1"
+  actual=$(cat "${fixture_craftctl_log}")
+  if [ "${actual}" != "${expected}" ]; then
+    echo "expected craftctl argument '${expected}', got '${actual:-<none>}'" >&2
+    exit 1
+  fi
+}
+
+# _valid_build_fixture echoes a metadata file that passes every guard.
+_valid_build_fixture() {
+  cat <<'EOF'
+FORMAT_VERSION=1
+GIT_COMMIT=0123456789abcdef0123456789abcdef01234567
+SHORT_GIT_COMMIT=0123456
+JUJU_BUILD_NUMBER=42
+JUJU_VERSION=4.2-beta1.42
+JUJU_GOMOD_MODE=vendor
+PULL_OCI_REGISTRY=public.ecr.aws/jujuqabot/build-0123456
+GIT_TREE_STATE=archive
+SOURCE_PAYLOAD_SHA256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+EOF
+}
+
+test_static_analysis_operator_rock_build_info() {
+  if [ "$(skip 'test_static_analysis_operator_rock_build_info')" ]; then
+    echo "==> TEST SKIPPED: static analysis of the operator rock build info"
+    return
+  fi
+
+  set_verbosity
+
+  (
+    cd .. || exit
+
+    run_linter "run_operator_rock_build_info_fixtures"
+  )
+}
