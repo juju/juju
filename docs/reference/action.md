@@ -13,7 +13,7 @@ See also: {ref}`Juju CLI | Manage actions <manage-actions>`, {ref}`Terraform Pro
 
 ```{ggarch}
 :file: ../juju.ggarch
-:view: e25-action
+:view: action-definition
 :caption: A deployed application's charm supplies its action definitions. Here the charm defines a backup action, and a user discovers it by looking up the application.
 :alt: An application uses a charm, and that charm defines the highlighted action named backup.
 ```
@@ -28,8 +28,6 @@ A charm declares its actions in `actions.yaml`. An action name can contain only 
 An action's `description` is what callers see when they look up the definition. If omitted, callers see `No description`. `params` maps parameter names to [JSON Schema](https://json-schema.org/) property definitions; `required` lists the names the caller must supply. Juju rejects invalid definitions when it reads the charm, including `$ref` and `$schema` keys inside `params`.
 
 The action schema sets `additionalProperties` to `false` unless the definition overrides it. To accept undeclared parameters, the definition can set `additionalProperties: true`.
-
-Juju accepts `parallel` and `execution-group` in the definition, but does not use either field from the definition to schedule tasks.
 
 (finding-action-definitions)=
 ## Finding action definitions
@@ -51,14 +49,14 @@ See also: {ref}`Juju CLI | Run an action <run-an-action>`, [Terraform Provider f
 
 ```{ggarch}
 :file: ../juju.ggarch
-:view: e25-action-enqueue
+:view: action-enqueue
 :caption: Queuing and validating an action happen at different boundaries. In this example the controller accepts the action name and records the task. The unit agent checks the parameters when it prepares to run the task.
 :alt: The client requests an action. The controller checks the name against the application's charm and queues a task. The unit agent fetches the queued task and validates its parameters against the installed charm.
 ```
 
 Queuing an action requests work on selected units of one application. A recorded operation stores one action name and one set of supplied parameter values for all its targets. Supplying different values to different units requires separate operations. The controller refuses the request if the application's current charm does not define the action.
 
-A user can name a unit directly or ask Juju to select the application's leader. Juju resolves leadership before it creates the task; the leader can change before execution. If Juju cannot resolve the leader, it reports a failure for that target. If no target can be resolved, Juju rejects the request without creating an operation.
+A user can name a unit directly or ask Juju to select the application's leader. If Juju cannot resolve the leader, it reports a failure for that target. If the unresolved leader is the only target, Juju does not create an operation.
 
 The controller does not apply the model's change block to action requests. It applies the block when {ref}`queuing shell commands <queuing-shell-commands>`.
 
@@ -69,7 +67,7 @@ The controller returns the {ref}`operation ID <operation>` if it creates the ope
 (action-execution)=
 ## Action execution
 
-Before running an action, the unit agent validates the supplied parameters against the action schema in its installed charm. Only after validation does it insert declared defaults for omitted values, so a default does not satisfy `required`. If validation fails, the task reports `error` and the agent does not run the action. Juju does not preserve object or array parameter types through the queue: the unit receives them as strings, so a schema requiring an object or array rejects the value at this stage.
+Before running a charm-defined action, the unit agent validates the supplied parameters against the action schema in its installed charm. Only after validation does it insert declared defaults for omitted values, so a default does not satisfy `required`. If validation fails, the task reports `error` and the agent does not run the action.
 
 The unit agent normally runs the installed charm's executable `dispatch` script with `JUJU_DISPATCH_PATH` set to `actions/<action-name>`. Only if `dispatch` is missing does the agent look for an executable at that path in the charm. A non-executable `dispatch` is an error, not a reason to fall back. If neither handler exists, the normal launch path fails even if Juju queued the task.
 

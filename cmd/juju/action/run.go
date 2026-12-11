@@ -68,8 +68,6 @@ Valid unit identifiers are:
 The valid params can be seen using ` + "`juju actions <application> --schema`" + `.
 Params may be in a ` + "`YAML`" + ` file which is passed with the ` + "`--params`" + ` option, or they
 may be specified by a ` + "`key.key.key...=value`" + ` format.
-The queue passes object and array values as strings. If the schema requires
-an object or array, the task fails parameter validation on the unit.
 
 Params given in the CLI invocation will be parsed as ` + "`YAML`" + ` unless the
 ` + "`--string-args`" + ` option is set.  This can be helpful for values such as ` + "`y`" + `, which
@@ -80,7 +78,7 @@ explicit arguments will override the parameter file.
 
 Further reading:
 
-- https://canonical.com/juju/docs/juju-cli/4.1/reference/action/
+- https://canonical.com/juju/docs/juju-cli/latest/reference/action/
 `
 
 const runExamples = `

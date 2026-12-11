@@ -40,16 +40,27 @@ const cancelDoc = `
 Pass one or more exact task IDs. Use full UUIDs, not prefixes, for legacy
 tasks.
 
-This command does not cancel an existing task. Check its current state with
-` + "`juju show-task <task-id>`" + `.
+Use ` + "`juju show-task <task-id>`" + ` to check whether the task has stopped.
+Submitting a cancellation request does not confirm that the task stopped.
+`
+
+const cancelExamples = `
+To request cancellation for one task:
+
+    juju cancel-task 1
+
+To request cancellation for multiple tasks:
+
+    juju cancel-task 1 2 3
 `
 
 func (c *cancelCommand) Info() *cmd.Info {
 	info := &cmd.Info{
-		Name:    "cancel-task",
-		Args:    "<task-id> [<task-id> ...]",
-		Purpose: "Request cancellation by exact task ID.",
-		Doc:     cancelDoc,
+		Name:     "cancel-task",
+		Args:     "<task-id> [<task-id> ...]",
+		Purpose:  "Request cancellation by exact task ID.",
+		Doc:      cancelDoc,
+		Examples: cancelExamples,
 		SeeAlso: []string{
 			"show-task",
 		},

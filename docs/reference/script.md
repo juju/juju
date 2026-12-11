@@ -1,7 +1,7 @@
 ---
 myst:
   html_meta:
-    description: "Juju script operations and per-target tasks: how to queue shell commands, find results, and understand retention and cancellation."
+    description: "Juju script operations and per-target tasks, including shell command targets, results, retention and cancellation."
 ---
 
 (script)=
@@ -13,7 +13,7 @@ See also: {ref}`Juju CLI | Manage actions <manage-actions>`
 
 ```{ggarch}
 :file: ../juju.ggarch
-:view: e25-script
+:view: script-operation-tasks
 :caption: Juju tracks one script request as an operation. Each execution has a separate task ID. This request produces two tasks.
 :alt: The highlighted script leads to one operation, ID 21. The operation has two tasks, IDs 22 and 23.
 ```
@@ -35,7 +35,9 @@ Operation and task IDs for new requests come from the same model counter. Use th
 (queuing-shell-commands)=
 ## Queuing shell commands
 
-A shell command request can target named units, all units of selected applications, or machines. For an application target, Juju selects the application's units at enqueue time. Units added later are not part of that operation. If the sole application target has no units to select, Juju refuses the request rather than returning an empty group of tasks.
+A shell command request can target individual units, an application's leader, all units of selected applications, or machines. For an application target, Juju selects the application's units at enqueue time. Units added later are not part of that operation.
+
+If you target one or more applications and none has any units, Juju rejects the entire request, even if it also names valid unit or machine targets.
 
 The all-machines target is available on machine models. Machine tasks run under the machine agent, which requests the `ubuntu` user by default. Unit tasks run in the target unit's hook context.
 
@@ -56,7 +58,7 @@ See also: {ref}`Juju CLI | List operations <list-operations>`
 
 ```{ggarch}
 :file: ../juju.ggarch
-:view: e25-operation-filter
+:view: operation-status-filter
 :caption: A status filter selects the whole operation when a task matches. In this example, the completed task matches, but the operation's displayed status is running because of the other task.
 :alt: A completed-task filter selects a running operation with two tasks. One task is completed and the other is running; both are returned.
 ```
@@ -118,7 +120,11 @@ Keep a copy of any output you need to retain. Once Juju removes a record, its ID
 (cancelling-tasks)=
 ## Cancelling tasks
 
-A cancellation request does not stop the task. {ref}`Inspect the task <inspecting-tasks>` to check its current state.
+```{ibnote}
+See also: {ref}`Juju CLI | Cancel a task <cancel-a-task>`
+```
+
+Requesting cancellation does not confirm that the task stopped. {ref}`Inspect the task <inspecting-tasks>` to check its current state.
 
 **Who can do this:** A user with at least {ref}`model write access <model-write-access>` can request cancellation.
 
