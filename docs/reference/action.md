@@ -25,7 +25,7 @@ In Juju, an action is a named piece of work that a {ref}`charm <charm>` defines 
 
 A charm declares its actions in `actions.yaml`. An action name can contain only lowercase ASCII letters, digits and hyphens, and must start and end with a letter or digit. The name `juju` and names beginning with `juju-` are reserved, except for charms whose own name begins with `juju-`.
 
-An action's `description` is what callers see when they look up the definition. If omitted, callers see `No description`. `params` maps parameter names to [JSON Schema](https://json-schema.org/) property definitions; `required` lists the names the caller must supply. Juju rejects invalid definitions when it reads the charm, including `$ref` and `$schema` keys inside `params`.
+An action's `description` is what callers see when they look up the definition. If omitted, callers see `No description`. `params` maps parameter names to [JSON Schema](https://json-schema.org/) property definitions; `required` lists the names the caller must supply. Juju rejects invalid definitions when it reads the charm. For example, `params` cannot contain `$ref` or `$schema` keys.
 
 The action schema sets `additionalProperties` to `false` unless the definition overrides it. To accept undeclared parameters, the definition can set `additionalProperties: true`.
 

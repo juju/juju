@@ -39,7 +39,7 @@ A shell command request can target individual units, an application's leader, al
 
 If you target one or more applications and none has any units, Juju rejects the entire request, even if it also names valid unit or machine targets.
 
-The all-machines target is available on machine models. Machine tasks run under the machine agent, which requests the `ubuntu` user by default. Unit tasks run in the target unit's hook context.
+The all-machines target is available on machine models. On Linux, the machine agent runs machine-targeted commands as `ubuntu` by default. Unit tasks run in the target unit's hook context.
 
 The controller rejects a command string that contains `juju-exec` or `juju-run`, even when the name is part of a longer string.
 
