@@ -480,7 +480,9 @@ func (s *recoveryMachineSuite) TestRecoverMachineReplaysArchivedDatabases(c *tc.
 	completed, err := internalrecovery.HasMarker(fixture.dataDir, internalrecovery.InitialisedFile, fixture.checksum)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(completed, tc.IsTrue)
-	c.Check(validateRecoveryEngineStart(fixture.dataDir), tc.ErrorMatches, "recovery finalisation is not available in this build")
+	isRecovery, err := validateRecoveryEngineStart(fixture.dataDir)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(isRecovery, tc.IsTrue)
 
 	err = database.WithDqlite(c.Context(), mgr, "127.0.0.1", loggertesting.WrapCheckLog(c),
 		func(ctx context.Context, session *database.DqliteSession) error {

@@ -16,6 +16,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/juju/tc"
 
@@ -25,11 +27,13 @@ import (
 	"github.com/juju/juju/cmd/cmd"
 	"github.com/juju/juju/cmd/cmd/cmdtesting"
 	"github.com/juju/juju/cmd/modelcmd"
+	"github.com/juju/juju/controller"
 	"github.com/juju/juju/core/arch"
 	corebackups "github.com/juju/juju/core/backups"
 	"github.com/juju/juju/core/base"
 	"github.com/juju/juju/core/constraints"
 	coreerrors "github.com/juju/juju/core/errors"
+	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/core/semversion"
 	corestorage "github.com/juju/juju/core/storage"
 	"github.com/juju/juju/core/version"
@@ -123,7 +127,7 @@ func (s *recoverySuite) TestRun(c *tc.C) {
 	)
 	newProvisionedCommand := func() cmd.Command {
 		return newRecoveryCommandWithProvisioner(func(
-			_ *cmd.Context, _ jujuclient.ClientStore, _ string, _ *recovery.ArchiveInfo,
+			_ *recoveryCommand, _ *cmd.Context, _ jujuclient.ClientStore, _ string, _ *recovery.ArchiveInfo,
 		) error {
 			return errors.New(terminalError)
 		})
@@ -313,7 +317,7 @@ func (s *recoverySuite) TestRunPassesArchiveInfoToProvisioner(c *tc.C) {
 	terminalErr := errors.New("recovery stopped after allocation")
 	var got *recovery.ArchiveInfo
 	command := newRecoveryCommandWithProvisioner(func(
-		_ *cmd.Context, _ jujuclient.ClientStore, archivePath string, info *recovery.ArchiveInfo,
+		_ *recoveryCommand, _ *cmd.Context, _ jujuclient.ClientStore, archivePath string, info *recovery.ArchiveInfo,
 	) error {
 		c.Check(archivePath, tc.Equals, filepath.Join(dir, "backup.tar.gz"))
 		got = info
@@ -352,7 +356,7 @@ func (s *recoverySuite) TestRunPassesKubernetesArchiveInfoToProvisioner(c *tc.C)
 	terminalErr := errors.New("recovery stopped after allocation")
 	var got *recovery.ArchiveInfo
 	command := newRecoveryCommandWithProvisioner(func(
-		_ *cmd.Context, _ jujuclient.ClientStore, archivePath string, info *recovery.ArchiveInfo,
+		_ *recoveryCommand, _ *cmd.Context, _ jujuclient.ClientStore, archivePath string, info *recovery.ArchiveInfo,
 	) error {
 		c.Check(archivePath, tc.Equals, filepath.Join(dir, "backup.tar.gz"))
 		got = info
@@ -370,6 +374,37 @@ func (s *recoverySuite) TestRunPassesKubernetesArchiveInfoToProvisioner(c *tc.C)
 	c.Check(got.ControllerServiceType, tc.Equals, "external")
 	c.Check(got.ControllerExternalName, tc.Equals, "controller.example.com")
 	c.Check(got.ControllerExternalIPs, tc.DeepEquals, []string{"1.2.3.4", "5.6.7.8"})
+}
+
+func (s *recoverySuite) TestRunRefusesRegisteredController(c *tc.C) {
+	archive := recoveryArchive(c)
+	sum := sha256.Sum256(archive)
+	assertion := "checksum: " + corebackups.ChecksumSHA256(hex.EncodeToString(sum[:])) +
+		"\nchecksum-format: " + corebackups.ChecksumFormatSHA256 + "\n"
+
+	dir := c.MkDir()
+	c.Assert(os.WriteFile(filepath.Join(dir, "backup.tar.gz"), archive, 0o600), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(filepath.Join(dir, "backup.assert"), []byte(assertion), 0o600), tc.ErrorIsNil)
+
+	store := jujuclient.NewMemStore()
+	c.Assert(store.AddController("source-ctrl", jujuclient.ControllerDetails{
+		ControllerUUID: "c0ffee00-1111-2222-3333-444455556666",
+	}), tc.ErrorIsNil)
+	command := &recoveryCommand{provision: func(
+		*recoveryCommand, *cmd.Context, jujuclient.ClientStore, string, *recovery.ArchiveInfo,
+	) error {
+		c.Fatal("provisioner ran for an already registered controller")
+		return nil
+	}}
+	command.CanClearCurrentModel = true
+	command.SetClientStore(store)
+	wrapped := modelcmd.Wrap(command, modelcmd.WrapSkipModelFlags, modelcmd.WrapSkipDefaultModel)
+
+	_, err := cmdtesting.RunCommandInDir(
+		c, wrapped, []string{"backup.tar.gz", "backup.assert"}, dir,
+	)
+	c.Check(err, tc.ErrorMatches,
+		`controller "source-ctrl" is already registered locally; run 'juju unregister source-ctrl' before recovering`)
 }
 
 // TestRecoveryConfigs checks that the replacement controller and
@@ -407,7 +442,7 @@ func (s *recoverySuite) TestRecoveryConfigs(c *tc.C) {
 // cloud access.
 func (s *recoverySuite) TestProvisionRecoveryRequiresSourceBase(c *tc.C) {
 	for _, sourceBase := range []string{"", "not-a-base"} {
-		err := provisionRecovery(cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
+		err := provisionRecovery(nil, cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
 			CloudType:    "lxd",
 			AgentVersion: version.Current,
 			SourceBase:   sourceBase,
@@ -423,7 +458,7 @@ func (s *recoverySuite) TestProvisionRecoveryRequiresSourceBase(c *tc.C) {
 // provisions from the bootstrap client's host architecture.
 func (s *recoverySuite) TestProvisionRecoveryRequiresSourceArch(c *tc.C) {
 	for _, sourceArch := range []string{"", "not-an-arch"} {
-		err := provisionRecovery(cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
+		err := provisionRecovery(nil, cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
 			CloudType:    "lxd",
 			AgentVersion: version.Current,
 			SourceBase:   "ubuntu@24.04",
@@ -454,7 +489,7 @@ func (s *recoverySuite) TestProvisionRecoveryMachineAcceptsArchivedAgentVersion(
 	}} {
 		c.Logf("%s", test.summary)
 		s.PatchValue(&version.Current, semversion.MustParse(test.current))
-		err := provisionRecovery(cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
+		err := provisionRecovery(nil, cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
 			CloudType:    "lxd",
 			AgentVersion: semversion.MustParse(test.archived),
 			SourceBase:   "ubuntu@24.04",
@@ -493,7 +528,7 @@ func (s *recoverySuite) TestProvisionRecoveryMachineRejectsOtherVersionLine(c *t
 	}} {
 		c.Logf("%s", test.summary)
 		s.PatchValue(&version.Current, semversion.MustParse(test.current))
-		err := provisionRecovery(cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
+		err := provisionRecovery(nil, cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
 			CloudType:    "lxd",
 			CloudName:    "not-a-cloud",
 			AgentVersion: semversion.MustParse(test.archived),
@@ -511,7 +546,7 @@ func (s *recoverySuite) TestProvisionRecoveryMachineRejectsOtherVersionLine(c *t
 // not record a usable controller machine is rejected before any cloud access.
 func (s *recoverySuite) TestProvisionRecoveryRequiresMachineName(c *tc.C) {
 	for _, machineName := range []string{"", "not-a-machine"} {
-		err := provisionRecovery(cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
+		err := provisionRecovery(nil, cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
 			CloudType:    "lxd",
 			AgentVersion: version.Current,
 			SourceBase:   "ubuntu@24.04",
@@ -553,7 +588,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesRequiresExactAgentVersion
 		{"4.1-beta3", "4.1-beta3.1"},
 	} {
 		s.PatchValue(&version.Current, semversion.MustParse(test.current))
-		err := provisionRecovery(cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
+		err := provisionRecovery(nil, cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
 			CloudType:    jujucloud.CloudTypeKubernetes,
 			AgentVersion: semversion.MustParse(test.archived),
 		})
@@ -568,7 +603,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesRequiresExactAgentVersion
 func (s *recoverySuite) TestProvisionRecoveryKubernetesRejectsNonZeroOrdinal(c *tc.C) {
 	info := validKubernetesArchiveInfo(nil)
 	info.ControllerID = "2"
-	err := provisionRecovery(cmdtesting.Context(c), nil, "", info)
+	err := provisionRecovery(nil, cmdtesting.Context(c), nil, "", info)
 	c.Check(err, tc.ErrorMatches, `archive records Kubernetes controller ordinal "2"; recovery only supports controller/0`)
 }
 
@@ -576,7 +611,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesRejectsNonZeroOrdinal(c *
 // archive which does not record the source controller machine is rejected
 // before any cloud access.
 func (s *recoverySuite) TestProvisionRecoveryRequiresIAASMachineName(c *tc.C) {
-	err := provisionRecovery(cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
+	err := provisionRecovery(nil, cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
 		CloudType:    "lxd",
 		AgentVersion: version.Current,
 		SourceBase:   "ubuntu@24.04",
@@ -698,11 +733,11 @@ func (s *recoverySuite) TestRecoveryParamsFromArchiveForwardsProvisioningInputs(
 	c.Check(info.StoragePools["pool-a"]["source"], tc.Equals, "/dev/sda1")
 }
 
-// TestRecoveryCredentialsUsesArchivedRegion checks that the archived cloud
+// TestRecoveryTargetUsesArchivedRegion checks that the archived cloud
 // region selects where the replacement is allocated, and that an archived
 // region the local cloud definition does not know fails rather than silently
 // allocating elsewhere.
-func (s *recoverySuite) TestRecoveryCredentialsUsesArchivedRegion(c *tc.C) {
+func (s *recoverySuite) TestRecoveryTargetUsesArchivedRegion(c *tc.C) {
 	cloudDef := jujucloud.Cloud{
 		Name:      "recovery-cloud",
 		Type:      "dummy",
@@ -726,31 +761,35 @@ func (s *recoverySuite) TestRecoveryCredentialsUsesArchivedRegion(c *tc.C) {
 	}), tc.ErrorIsNil)
 
 	info := &recovery.ArchiveInfo{
-		CloudName:   cloudDef.Name,
-		CloudType:   "dummy",
-		CloudRegion: "archived",
+		CloudName:           cloudDef.Name,
+		CloudType:           "dummy",
+		CloudRegion:         "archived",
+		ControllerUUID:      "c0ffee00-1111-2222-3333-444455556666",
+		ControllerModelUUID: "c0ffee00-aaaa-2222-3333-444455556666",
+		CACert:              coretesting.CACert,
+		AgentVersion:        version.Current,
 	}
-	target, err := recoveryCredentials(cmdtesting.Context(c), store, info)
+	target, err := resolveRecoveryTarget(cmdtesting.Context(c), store, info)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(target.spec.Region, tc.Equals, "archived")
 
 	// Without an archived region the credential's default region is used.
 	info.CloudRegion = ""
-	target, err = recoveryCredentials(cmdtesting.Context(c), store, info)
+	target, err = resolveRecoveryTarget(cmdtesting.Context(c), store, info)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(target.spec.Region, tc.Equals, "first")
 
 	info.CloudRegion = "gone"
-	_, err = recoveryCredentials(cmdtesting.Context(c), store, info)
+	_, err = resolveRecoveryTarget(cmdtesting.Context(c), store, info)
 	c.Assert(err, tc.ErrorMatches,
 		`region "gone" not found \(expected one of .*\)`)
 }
 
-// TestRecoveryCredentialsUsesLocalKubernetesRegion checks that a Kubernetes
+// TestRecoveryTargetUsesLocalKubernetesRegion checks that a Kubernetes
 // recovery allocates in the locally resolved cluster region even when the
 // archive records one: regions name local kubeconfig contexts, so the
 // archived name can be stale once the cloud is re-imported on this client.
-func (s *recoverySuite) TestRecoveryCredentialsUsesLocalKubernetesRegion(c *tc.C) {
+func (s *recoverySuite) TestRecoveryTargetUsesLocalKubernetesRegion(c *tc.C) {
 	store := setupKubernetesRecoveryCloud(c)
 	hostRegion := "microk8s/localhost"
 	replaceKubernetesProviderForTest(c, &fakeK8sRecoveryProvider{
@@ -760,7 +799,7 @@ func (s *recoverySuite) TestRecoveryCredentialsUsesLocalKubernetesRegion(c *tc.C
 	info := validKubernetesArchiveInfo(nil)
 	info.CloudRegion = "archived"
 
-	target, err := recoveryCredentials(cmdtesting.Context(c), store, info)
+	target, err := resolveRecoveryTarget(cmdtesting.Context(c), store, info)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(target.spec.Region, tc.Equals, "localhost")
 }
@@ -769,7 +808,7 @@ func (s *recoverySuite) TestRecoveryCredentialsUsesLocalKubernetesRegion(c *tc.C
 // Kubernetes archive which does not record the source controller name
 // is rejected before any cloud access.
 func (s *recoverySuite) TestProvisionRecoveryRequiresKubernetesControllerName(c *tc.C) {
-	err := provisionRecovery(cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
+	err := provisionRecovery(nil, cmdtesting.Context(c), nil, "", &recovery.ArchiveInfo{
 		CloudType:    "kubernetes",
 		AgentVersion: version.Current,
 	})
@@ -801,11 +840,11 @@ func (s *recoverySuite) TestProvisionRecoveryFinalisesKubernetesCloudHostRegion(
 		CloudType:      jujucloud.CloudTypeKubernetes,
 		AgentVersion:   version.Current,
 	}
-	err := provisionRecovery(cmdtesting.Context(c), jujuclient.NewMemStore(), "", info)
+	err := provisionRecovery(nil, cmdtesting.Context(c), jujuclient.NewMemStore(), "", info)
 	c.Check(err, tc.ErrorMatches, "recovery cloud does not record a host cloud region.*")
 
 	hostRegion = "microk8s/localhost"
-	err = provisionRecovery(cmdtesting.Context(c), jujuclient.NewMemStore(), "", info)
+	err = provisionRecovery(nil, cmdtesting.Context(c), jujuclient.NewMemStore(), "", info)
 	c.Check(err, tc.ErrorMatches, `detecting credentials for "myk8s" cloud provider: credentials not found`)
 }
 
@@ -813,8 +852,8 @@ func (s *recoverySuite) TestProvisionRecoveryFinalisesKubernetesCloudHostRegion(
 // provisioning branch: opening the Kubernetes broker with the archived
 // controller identity, preparing bootstrap with the archived controller name
 // before allocation, forwarding constraints, storage pools and agent version
-// into RecoverK8s, invoking the controller finaliser in recovery mode, and
-// reporting the replacement namespace in the terminal error.
+// into RecoverK8s, invoking the controller finaliser in recovery mode,
+// saving the replacement connection and waiting for the API.
 func (s *recoverySuite) TestProvisionRecoveryKubernetes(c *tc.C) {
 	store := setupKubernetesRecoveryCloud(c)
 	hostRegion := "microk8s/localhost"
@@ -846,9 +885,34 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetes(c *tc.C) {
 	info.Checksum = checksum
 	info.SystemIdentity = "source-system-identity"
 
-	err := provisionRecovery(cmdtesting.Context(c), store, archivePath, info)
-	c.Assert(err, tc.ErrorMatches,
-		`controller recovery finalisation is not available in this build; imported recovery archive in namespace controller-source-ctrl`)
+	command := &recoveryCommand{}
+	command.SetClientStore(store)
+	command.tryAPI = func(ctx context.Context, base *modelcmd.ModelCommandBase) error {
+		c.Check(base, tc.Equals, &command.ModelCommandBase)
+		deadline, ok := ctx.Deadline()
+		c.Check(ok, tc.IsTrue)
+		c.Check(deadline, tc.Equals, broker.discoveryDeadline)
+		broker.steps = append(broker.steps, "api")
+		return nil
+	}
+	cmdCtx := cmdtesting.Context(c)
+	err := provisionRecovery(command, cmdCtx, store, archivePath, info)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(cmdtesting.Stderr(cmdCtx), tc.Contains, `Recovery complete, controller "source-ctrl" is now available`)
+	c.Check(cmdtesting.Stderr(cmdCtx), tc.Not(tc.Contains), "Bootstrap complete")
+	details, err := store.ControllerByName(info.ControllerName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(details.APIEndpoints, tc.DeepEquals, []string{"10.0.0.42:17070"})
+	c.Check(details.ControllerUUID, tc.Equals, info.ControllerUUID)
+	model, err := store.ModelByName(info.ControllerName, jujuclient.QualifyModelName("admin", bootstrap.ControllerModelName))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(model.ModelUUID, tc.Equals, info.ControllerModelUUID)
+	account, err := store.AccountDetails(info.ControllerName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(account.Password, tc.Not(tc.Equals), "")
+	current, err := store.CurrentController()
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(current, tc.Equals, info.ControllerName)
 
 	c.Check(openParams.ControllerUUID, tc.Equals, info.ControllerUUID)
 	c.Assert(openParams.Config, tc.NotNil)
@@ -858,7 +922,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetes(c *tc.C) {
 	c.Assert(openParams.Cloud.Credential, tc.NotNil)
 	c.Check(openParams.Cloud.Credential.Attributes()["Token"], tc.Equals, "test-token")
 
-	c.Check(broker.steps, tc.DeepEquals, []string{"prepare", "bootstrap", "finalize", "wait"})
+	c.Check(broker.steps, tc.DeepEquals, []string{"prepare", "bootstrap", "finalize", "wait", "api"})
 	c.Check(broker.preparedControllerName, tc.Equals, "source-ctrl")
 	c.Check(broker.bootstrapArgs.CloudName, tc.Equals, "myk8s")
 	c.Check(broker.bootstrapArgs.CloudRegion, tc.Equals, "localhost")
@@ -873,6 +937,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetes(c *tc.C) {
 	c.Check(agentVersion, tc.Equals, info.AgentVersion)
 
 	c.Assert(broker.podConfig, tc.NotNil)
+	c.Check(broker.podConfig.APIInfo.Password, tc.Equals, account.Password)
 	c.Check(broker.podConfig.Bootstrap.StateInitializationParams.AgentVersion, tc.Equals, info.AgentVersion)
 	c.Check(broker.podConfig.Bootstrap.StateInitializationParams.RecoveryMode, tc.IsTrue)
 	c.Check(broker.podConfig.Bootstrap.ControllerAgentInfo.SystemIdentity, tc.Equals, "source-system-identity")
@@ -899,8 +964,8 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesReportsNamespaceOnCancell
 	cmdCtx.Context = ctx
 
 	broker := &fakeK8sRecoveryBroker{
-		c:             c,
-		afterFinalize: cancel,
+		c:          c,
+		duringWait: cancel,
 	}
 	replaceKubernetesProviderForTest(c, &fakeK8sRecoveryProvider{
 		hostCloudRegion: &hostRegion,
@@ -916,10 +981,192 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesReportsNamespaceOnCancell
 	c.Assert(os.WriteFile(archivePath, archive, 0o600), tc.ErrorIsNil)
 	info := validKubernetesArchiveInfo(nil)
 	info.Checksum = corebackups.ChecksumSHA256(hex.EncodeToString(sum[:]))
-	err := provisionRecovery(cmdCtx, store, archivePath, info)
+	err := provisionRecovery(nil, cmdCtx, store, archivePath, info)
 	c.Check(err, tc.ErrorIs, bootstrap.Cancelled())
 	c.Check(err, tc.ErrorMatches,
-		`replacement namespace "controller-source-ctrl" may require manual removal: cancelled`)
+		`controller "source-ctrl" registered locally: replacement namespace "controller-source-ctrl" may require manual removal: cancelled`)
+	c.Check(broker.steps, tc.DeepEquals, []string{"prepare", "bootstrap", "finalize", "wait"})
+	account, err := store.AccountDetails(info.ControllerName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(account.Password, tc.Not(tc.Equals), "")
+	c.Check(account.Password, tc.Equals, broker.podConfig.APIInfo.Password)
+}
+
+func (s *recoverySuite) TestProvisionRecoveryKubernetesPreStartupFailureRollsBack(c *tc.C) {
+	store := setupKubernetesRecoveryCloud(c)
+	hostRegion := "microk8s/localhost"
+	broker := &fakeK8sRecoveryBroker{c: c, bootstrapErr: errors.New("allocation failed")}
+	replaceKubernetesProviderForTest(c, &fakeK8sRecoveryProvider{
+		hostCloudRegion: &hostRegion,
+		open: func(_ context.Context, args environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
+			broker.cfg = args.Config
+			return broker, nil
+		},
+	})
+	info := validKubernetesArchiveInfo(nil)
+	info.Checksum = corebackups.ChecksumSHA256(strings.Repeat("0", sha256.Size*2))
+	err := provisionRecovery(nil, cmdtesting.Context(c), store, "backup.tar.gz", info)
+	c.Assert(err, tc.ErrorIs, broker.bootstrapErr)
+	c.Check(store.Controllers, tc.HasLen, 0)
+	c.Check(store.Accounts, tc.HasLen, 0)
+}
+
+func (s *recoverySuite) TestProvisionRecoveryKubernetesLateFailureKeepsRegistration(c *tc.C) {
+	archive := recoveryArchiveForControllerModel(c, "myk8s", "kubernetes", "caas")
+	sum := sha256.Sum256(archive)
+	archivePath := filepath.Join(c.MkDir(), "backup.tar.gz")
+	c.Assert(os.WriteFile(archivePath, archive, 0o600), tc.ErrorIsNil)
+	info := validKubernetesArchiveInfo(nil)
+	info.Checksum = corebackups.ChecksumSHA256(hex.EncodeToString(sum[:]))
+	const registered = `controller "source-ctrl" is registered locally \(replacement namespace "controller-source-ctrl"\): `
+	for _, test := range []struct {
+		svcErr    error
+		waitErr   error
+		selectErr error
+		wantMatch string
+	}{
+		{svcErr: errors.New("service lookup failed"), wantMatch: "service lookup failed"},
+		{waitErr: errors.New("api not ready"), wantMatch: "unable to contact api server.*api not ready"},
+		{selectErr: errors.New("selection failed"), wantMatch: "selection failed"},
+	} {
+		store := setupKubernetesRecoveryCloud(c)
+		hostRegion := "microk8s/localhost"
+		broker := &fakeK8sRecoveryBroker{c: c, serviceErr: test.svcErr}
+		replaceKubernetesProviderForTest(c, &fakeK8sRecoveryProvider{
+			hostCloudRegion: &hostRegion,
+			open: func(_ context.Context, args environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
+				broker.cfg = args.Config
+				return broker, nil
+			},
+		})
+		var clientStore jujuclient.ClientStore = store
+		if test.selectErr != nil {
+			clientStore = &failingSelectStore{MemStore: store, selectErr: test.selectErr}
+		}
+		command := &recoveryCommand{
+			tryAPI: func(context.Context, *modelcmd.ModelCommandBase) error { return test.waitErr },
+		}
+		command.SetClientStore(clientStore)
+		ctx := cmdtesting.Context(c)
+		c.Check(provisionRecovery(command, ctx, clientStore, archivePath, info), tc.ErrorMatches, registered+test.wantMatch)
+		c.Check(cmdtesting.Stderr(ctx), tc.Not(tc.Contains), "Recovery complete")
+		c.Check(cmdtesting.Stderr(ctx), tc.Not(tc.Contains), "Bootstrap complete")
+		account, err := store.AccountDetails(info.ControllerName)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(account.Password, tc.Equals, broker.podConfig.APIInfo.Password)
+	}
+}
+
+func (s *recoverySuite) TestRecoveryConnectGetsFreshDeadline(c *tc.C) {
+	const cloudResolutionTime = time.Minute
+	const allocationTime = recoveryAllocationTimeout - time.Second
+	store := setupKubernetesRecoveryCloud(c)
+	hostRegion := "microk8s/localhost"
+	broker := &fakeK8sRecoveryBroker{c: c, duringWait: func() { time.Sleep(allocationTime) }}
+	var allocationDeadline time.Time
+	replaceKubernetesProviderForTest(c, &fakeK8sRecoveryProvider{
+		hostCloudRegion:     &hostRegion,
+		cloudResolutionTime: cloudResolutionTime,
+		open: func(ctx context.Context, args environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
+			allocationDeadline, _ = ctx.Deadline()
+			broker.cfg = args.Config
+			return broker, nil
+		},
+	})
+	info := validKubernetesArchiveInfo(nil)
+	info.Checksum = corebackups.ChecksumSHA256(strings.Repeat("0", sha256.Size*2))
+	cmdCtx := cmdtesting.Context(c)
+	synctest.Test(c.T, func(t *testing.T) {
+		allocationStart := time.Now().Add(cloudResolutionTime)
+		deadline := allocationStart.Add(allocationTime + recoveryConnectTimeout)
+		command := &recoveryCommand{tryAPI: func(ctx context.Context, _ *modelcmd.ModelCommandBase) error {
+			apiDeadline, ok := ctx.Deadline()
+			tc.Check(t, ok, tc.IsTrue)
+			tc.Check(t, apiDeadline, tc.Equals, deadline)
+			// The API becomes reachable after the allocation deadline.
+			time.Sleep(2 * time.Second)
+			return ctx.Err()
+		}}
+		command.SetClientStore(store)
+		err := provisionK8sRecovery(command, cmdCtx.With(t.Context()), store, "backup.tar.gz", info)
+		tc.Assert(t, err, tc.ErrorIsNil)
+		tc.Check(t, allocationDeadline, tc.Equals, allocationStart.Add(recoveryAllocationTimeout))
+		tc.Check(t, broker.discoveryDeadline, tc.Equals, deadline)
+	})
+	current, err := store.CurrentController()
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(current, tc.Equals, info.ControllerName)
+}
+
+func (s *recoverySuite) TestHandleRecoveryAllocationErrorReportsRollbackFailure(c *tc.C) {
+	removeErr, origErr := errors.New("store locked"), errors.New("allocation failed")
+	err := handleRecoveryAllocationError(&failingRemoveStore{removeErr: removeErr}, "source-ctrl", origErr)
+	c.Check(err, tc.ErrorIs, origErr)
+	c.Check(err, tc.ErrorIs, removeErr)
+}
+
+func (s *recoverySuite) TestRecoveryConnectRetriesEmptyMachineAddresses(c *tc.C) {
+	store := jujuclient.NewMemStore()
+	info := validKubernetesArchiveInfo(nil)
+	c.Assert(store.AddController(info.ControllerName, jujuclient.ControllerDetails{ControllerUUID: info.ControllerUUID}), tc.ErrorIsNil)
+	cmdCtx := cmdtesting.Context(c)
+	synctest.Test(c.T, func(t *testing.T) {
+		start := time.Now()
+		attempts := 0
+		getAddresses := func(ctx context.Context) (network.ProviderAddresses, error) {
+			attempts++
+			deadline, ok := ctx.Deadline()
+			tc.Check(t, ok, tc.IsTrue)
+			tc.Check(t, deadline, tc.Equals, start.Add(recoveryConnectTimeout))
+			if attempts == 1 {
+				return nil, nil
+			}
+			return network.NewMachineAddresses([]string{"10.0.0.42"}).AsProviderAddresses(), nil
+		}
+		command := &recoveryCommand{tryAPI: func(ctx context.Context, _ *modelcmd.ModelCommandBase) error {
+			tc.Check(t, attempts, tc.Equals, 2)
+			tc.Check(t, time.Since(start), tc.Equals, recoveryDialAddressesDelay)
+			return ctx.Err()
+		}}
+		command.SetClientStore(store)
+		allocation := recoveryAllocation{controllerConfig: controller.Config{controller.APIPort: 17070}}
+		tc.Assert(t, allocation.connect(cmdCtx.With(t.Context()), command, store, info, getAddresses), tc.ErrorIsNil)
+	})
+	details, err := store.ControllerByName(info.ControllerName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(details.APIEndpoints, tc.DeepEquals, []string{"10.0.0.42:17070"})
+}
+
+func (s *recoverySuite) TestWaitForRecoveryAddressesErrors(c *tc.C) {
+	lookupErr := errors.New("address lookup failed")
+	for _, test := range []struct {
+		lookupErr error
+		interrupt bool
+		wantErr   error
+		wantDelay time.Duration
+	}{
+		{lookupErr: lookupErr, wantErr: lookupErr},
+		{interrupt: true, wantErr: context.Canceled, wantDelay: time.Second},
+		{wantErr: context.DeadlineExceeded, wantDelay: 2 * time.Second},
+	} {
+		synctest.Test(c.T, func(t *testing.T) {
+			start := time.Now()
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			if test.interrupt {
+				time.AfterFunc(time.Second, cancel)
+			}
+			attempts := 0
+			addresses, err := waitForRecoveryAddresses(ctx, func(context.Context) (network.ProviderAddresses, error) {
+				attempts++
+				return nil, test.lookupErr
+			})
+			tc.Assert(t, err, tc.ErrorIs, test.wantErr)
+			tc.Check(t, addresses, tc.HasLen, 0)
+			tc.Check(t, attempts, tc.Equals, 1)
+			tc.Check(t, time.Since(start), tc.Equals, test.wantDelay)
+		})
+	}
 }
 
 func setupKubernetesRecoveryCloud(c *tc.C) *jujuclient.MemStore {
@@ -986,11 +1233,13 @@ func replaceKubernetesProviderForTest(c *tc.C, p *fakeK8sRecoveryProvider) {
 
 type fakeK8sRecoveryProvider struct {
 	caas.ContainerEnvironProvider
-	hostCloudRegion *string
-	open            func(context.Context, environs.OpenParams, environs.CredentialInvalidator) (caas.Broker, error)
+	hostCloudRegion     *string
+	cloudResolutionTime time.Duration
+	open                func(context.Context, environs.OpenParams, environs.CredentialInvalidator) (caas.Broker, error)
 }
 
 func (p *fakeK8sRecoveryProvider) FinalizeCloud(_ environs.FinalizeCloudContext, cld jujucloud.Cloud) (jujucloud.Cloud, error) {
+	time.Sleep(p.cloudResolutionTime)
 	if p.hostCloudRegion != nil {
 		cld.HostCloudRegion = *p.hostCloudRegion
 	}
@@ -1021,7 +1270,10 @@ type fakeK8sRecoveryBroker struct {
 	steps                  []string
 	bootstrapArgs          environs.BootstrapParams
 	podConfig              *podcfg.ControllerPodConfig
-	afterFinalize          func()
+	duringWait             func()
+	bootstrapErr           error
+	discoveryDeadline      time.Time
+	serviceErr             error
 }
 
 func (b *fakeK8sRecoveryBroker) Config() *config.Config {
@@ -1050,6 +1302,9 @@ func (b *fakeK8sRecoveryBroker) Bootstrap(
 ) (*environs.BootstrapResult, error) {
 	b.steps = append(b.steps, "bootstrap")
 	b.bootstrapArgs = args
+	if b.bootstrapErr != nil {
+		return nil, b.bootstrapErr
+	}
 	return &environs.BootstrapResult{
 		Arch: arch.AMD64,
 		Base: base.MustParseBaseFromString("ubuntu@24.04"),
@@ -1058,12 +1313,22 @@ func (b *fakeK8sRecoveryBroker) Bootstrap(
 		) error {
 			b.steps = append(b.steps, "finalize")
 			b.podConfig = pcfg
-			if b.afterFinalize != nil {
-				b.afterFinalize()
-			}
 			return nil
 		},
 	}, nil
+}
+
+func (b *fakeK8sRecoveryBroker) GetService(ctx context.Context, appName string, includeClusterIP bool) (*caas.Service, error) {
+	b.discoveryDeadline, _ = ctx.Deadline()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	b.c.Check(appName, tc.Equals, bootstrap.ControllerApplicationName)
+	b.c.Check(includeClusterIP, tc.IsTrue)
+	if b.serviceErr != nil {
+		return nil, b.serviceErr
+	}
+	return &caas.Service{Id: "replacement", Addresses: network.NewMachineAddresses([]string{"10.0.0.42"}).AsProviderAddresses()}, nil
 }
 
 func (b *fakeK8sRecoveryBroker) Namespace() string {
@@ -1073,7 +1338,28 @@ func (b *fakeK8sRecoveryBroker) Namespace() string {
 func (b *fakeK8sRecoveryBroker) WaitForRecoveryAgent(_ context.Context, cfg *podcfg.ControllerPodConfig) error {
 	b.c.Check(cfg, tc.Equals, b.podConfig)
 	b.steps = append(b.steps, "wait")
+	if b.duringWait != nil {
+		b.duringWait()
+	}
 	return nil
+}
+
+type failingSelectStore struct {
+	*jujuclient.MemStore
+	selectErr error
+}
+
+func (s *failingSelectStore) SetCurrentController(string) error {
+	return s.selectErr
+}
+
+type failingRemoveStore struct {
+	*jujuclient.MemStore
+	removeErr error
+}
+
+func (s *failingRemoveStore) RemoveController(string) error {
+	return s.removeErr
 }
 
 // hookedOpenFS delegates every filesystem operation, except Open, to

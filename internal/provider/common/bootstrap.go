@@ -576,17 +576,21 @@ func ConfigureMachine(
 	if err != nil {
 		return errors.Trace(err)
 	}
-	stagingCleaned := false
+	var scriptResult sshinit.ConfigureResult
 	defer func() {
-		if stagingCleaned {
-			// Cleanup ran in the remote script's EXIT trap. Reconnecting
-			// here would fail because setup may have rotated the host keys.
-			return
+		if !scriptResult.StagingCleaned {
+			// The remote EXIT trap usually removes staged files, avoiding
+			// another connection after setup rotates the SSH host keys.
+			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			if err := ft.Cleanup(cleanupCtx); err != nil {
+				resultErr = stderrors.Join(resultErr, errors.Annotate(err, "cleaning up staged files"))
+			}
 		}
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-		if err := ft.Cleanup(cleanupCtx); err != nil {
-			resultErr = stderrors.Join(resultErr, errors.Annotate(err, "cleaning up staged files"))
+		// Once SSH attempts the recovery script, a command or cleanup
+		// failure can hide a successful agent start.
+		if resultErr != nil && scriptResult.Attempted && instanceConfig.Bootstrap != nil && instanceConfig.Bootstrap.RecoveryMode {
+			resultErr = internalerrors.Errorf("%w", resultErr).Add(environs.ErrRecoveryAgentMayBeRunning)
 		}
 	}()
 	cloudcfg.SetFileTransporter(ft)
@@ -623,10 +627,10 @@ func ConfigureMachine(
 	) + configScript
 	ctx.Infof("Running machine configuration script...")
 	sshinitConfig.CleanupCommand = ft.CleanupCommand()
-	stagingCleaned, err = sshinit.RunConfigureScriptContext(ctx, script, sshinitConfig)
+	scriptResult, err = sshinit.RunConfigureScriptContext(ctx, script, sshinitConfig)
 	if err != nil {
 		if bootstrap.IsContextDone(ctx) {
-			return errors.Annotate(bootstrap.Cancelled(), "configuring machine")
+			return internalerrors.Errorf("configuring machine: %w", bootstrap.Cancelled()).Add(err)
 		}
 		return err
 	}

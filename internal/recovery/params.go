@@ -35,6 +35,10 @@ const (
 	// archive. Subsequent restarts start the agent directly without replaying
 	// initialisation.
 	InitialisedFile = "recovery/initialisation-complete"
+
+	// CompletedFile records that the recovered controller was finalised
+	// and ordinary workers may start.
+	CompletedFile = "recovery/completed"
 )
 
 // Params holds the recovery inputs delivered with the replacement instance.

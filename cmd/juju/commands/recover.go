@@ -4,11 +4,15 @@
 package commands
 
 import (
+	"context"
+
 	"github.com/juju/juju/api/jujuclient"
 	jujucmd "github.com/juju/juju/cmd"
 	"github.com/juju/juju/cmd/cmd"
 	"github.com/juju/juju/cmd/juju/backups"
+	"github.com/juju/juju/cmd/juju/common"
 	"github.com/juju/juju/cmd/modelcmd"
+	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/domain/recovery"
 	"github.com/juju/juju/internal/errors"
 	internalrecovery "github.com/juju/juju/internal/recovery"
@@ -17,6 +21,7 @@ import (
 // recoveryProvisioner allocates a replacement using validated archive metadata.
 // The client store supplies credentials for the target cloud.
 type recoveryProvisioner func(
+	command *recoveryCommand,
 	ctx *cmd.Context,
 	store jujuclient.ClientStore,
 	archivePath string,
@@ -28,7 +33,7 @@ func newRecoveryCommand() cmd.Command {
 }
 
 func newRecoveryCommandWithProvisioner(provision recoveryProvisioner) cmd.Command {
-	c := &recoveryCommand{provision: provision}
+	c := &recoveryCommand{provision: provision, tryAPI: common.TryAPI}
 	c.CanClearCurrentModel = true
 	return modelcmd.Wrap(c, modelcmd.WrapSkipModelFlags, modelcmd.WrapSkipDefaultModel)
 }
@@ -38,6 +43,7 @@ type recoveryCommand struct {
 	archivePath   string
 	assertionPath string
 	provision     recoveryProvisioner
+	tryAPI        func(context.Context, *modelcmd.ModelCommandBase) error
 }
 
 const usageRecoverDetails = `Use a backup archive and its matching unsigned SHA-256 assertion to recover
@@ -110,7 +116,16 @@ func (c *recoveryCommand) Run(ctx *cmd.Context) error {
 	if err != nil {
 		return errors.Errorf("invalid recovery archive: %w", err)
 	}
-	return c.provision(ctx, c.ClientStore(), archivePath, info)
+	if info.ControllerName != "" {
+		if _, err := c.ClientStore().ControllerByName(info.ControllerName); err == nil {
+			return errors.Errorf(
+				"controller %q is already registered locally; run 'juju unregister %s' before recovering",
+				info.ControllerName, info.ControllerName)
+		} else if !errors.Is(err, coreerrors.NotFound) {
+			return errors.Errorf("checking local controller %q: %w", info.ControllerName, err)
+		}
+	}
+	return c.provision(c, ctx, c.ClientStore(), archivePath, info)
 }
 
 // readAssertion opens and parses the backup assertion file. Every open,

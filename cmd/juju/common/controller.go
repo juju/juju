@@ -54,7 +54,27 @@ func WaitForAgentInitialisation(
 	isCAASController bool,
 	controllerName string,
 	tryAPI func(ctx context.Context, c *modelcmd.ModelCommandBase) error,
-) (err error) {
+) error {
+	if err := WaitForControllerAPI(ctx, c, controllerName, tryAPI); err != nil {
+		return err
+	}
+	msg := fmt.Sprintf("\nBootstrap complete, controller %q is now available", controllerName)
+	if isCAASController {
+		msg += fmt.Sprintf(" in namespace %q", caasprovider.DecideControllerNamespace(controllerName))
+	} else {
+		msg += fmt.Sprintf("\nController machines are in the %q model", bootstrap.ControllerModelName)
+	}
+	ctx.Infof(msg)
+	return nil
+}
+
+// WaitForControllerAPI waits for the controller to accept an API connection.
+func WaitForControllerAPI(
+	ctx environs.BootstrapContext,
+	c *modelcmd.ModelCommandBase,
+	controllerName string,
+	tryAPI func(context.Context, *modelcmd.ModelCommandBase) error,
+) error {
 	if ctx.Err() != nil {
 		return errors.Errorf("unable to contact api server: (%v)", ctx.Err())
 	}
@@ -88,13 +108,6 @@ func WaitForAgentInitialisation(
 		Func: func() error {
 			retryErr := tryAPI(ctx, c)
 			if retryErr == nil {
-				msg := fmt.Sprintf("\nBootstrap complete, controller %q is now available", controllerName)
-				if isCAASController {
-					msg += fmt.Sprintf(" in namespace %q", caasprovider.DecideControllerNamespace(controllerName))
-				} else {
-					msg += fmt.Sprintf("\nController machines are in the %q model", bootstrap.ControllerModelName)
-				}
-				ctx.Infof(msg)
 				return nil
 			}
 

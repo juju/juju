@@ -52,9 +52,10 @@ exec /bin/sh -c "$*"
 func (s *configureSuite) TestMktempFailureCleansStaging(c *tc.C) {
 	// A nonexistent TMPDIR makes mktemp fail before it creates the script.
 	s.PatchEnvironment("TMPDIR", filepath.Join(c.MkDir(), "missing"))
-	cleaned, err := sshinit.RunConfigureScriptContext(c.Context(), "exit 42", s.params)
+	result, err := sshinit.RunConfigureScriptContext(c.Context(), "exit 42", s.params)
 	c.Check(err, tc.ErrorMatches, "subprocess encountered error code 1")
-	c.Check(cleaned, tc.IsTrue)
+	c.Check(result.Attempted, tc.IsTrue)
+	c.Check(result.StagingCleaned, tc.IsTrue)
 	_, err = os.Stat(s.staging)
 	c.Check(err, tc.ErrorIs, os.ErrNotExist)
 }
@@ -62,9 +63,10 @@ func (s *configureSuite) TestMktempFailureCleansStaging(c *tc.C) {
 func (s *configureSuite) TestTempFileRemovalFailureStillCleansStaging(c *tc.C) {
 	s.PatchEnvironment("TMPDIR", c.MkDir())
 	script := `rm -- "$0" && mkdir -- "$0"`
-	cleaned, err := sshinit.RunConfigureScriptContext(c.Context(), script, s.params)
+	result, err := sshinit.RunConfigureScriptContext(c.Context(), script, s.params)
 	c.Check(err, tc.ErrorMatches, "subprocess encountered error code 1")
-	c.Check(cleaned, tc.IsTrue)
+	c.Check(result.Attempted, tc.IsTrue)
+	c.Check(result.StagingCleaned, tc.IsTrue)
 	_, err = os.Stat(s.staging)
 	c.Check(err, tc.ErrorIs, os.ErrNotExist)
 }
@@ -76,9 +78,10 @@ func (s *configureSuite) TestFailedCleanupPreservesSetupError(c *tc.C) {
 	script := `echo 'juju: staged files removed'
 echo 'running setup' >&2
 exit 42`
-	cleaned, err := sshinit.RunConfigureScriptContext(c.Context(), script, s.params)
+	result, err := sshinit.RunConfigureScriptContext(c.Context(), script, s.params)
 	c.Check(err, tc.ErrorMatches, "subprocess encountered error code 42")
-	c.Check(cleaned, tc.IsFalse)
+	c.Check(result.Attempted, tc.IsTrue)
+	c.Check(result.StagingCleaned, tc.IsFalse)
 	c.Check(progress.String(), tc.Equals, "running setup\ncleaning up staged files failed\n")
 }
 
@@ -86,9 +89,10 @@ func (s *configureSuite) TestStreamsEntireConfiguration(c *tc.C) {
 	// Cross shell and SSH buffer boundaries and omit the final newline.
 	copied := filepath.Join(c.MkDir(), "received.sh")
 	script := strings.Repeat("# payload\n", 10000) + `cp -- "$0" ` + utils.ShQuote(copied)
-	cleaned, err := sshinit.RunConfigureScriptContext(c.Context(), script, s.params)
+	result, err := sshinit.RunConfigureScriptContext(c.Context(), script, s.params)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(cleaned, tc.IsTrue)
+	c.Check(result.Attempted, tc.IsTrue)
+	c.Check(result.StagingCleaned, tc.IsTrue)
 	contents, err := os.ReadFile(copied)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(string(contents), tc.Equals, script)
@@ -98,9 +102,10 @@ func (s *configureSuite) TestAcknowledgedCleanupSurvivesCancellation(c *tc.C) {
 	ctx, cancel := context.WithCancel(c.Context())
 	defer cancel()
 	s.params.ProgressWriter = cancelOnProgress{cancel}
-	cleaned, err := sshinit.RunConfigureScriptContext(ctx, "echo configuring >&2", s.params)
+	result, err := sshinit.RunConfigureScriptContext(ctx, "echo configuring >&2", s.params)
 	c.Check(err, tc.ErrorIs, context.Canceled)
-	c.Check(cleaned, tc.IsTrue)
+	c.Check(result.Attempted, tc.IsTrue)
+	c.Check(result.StagingCleaned, tc.IsTrue)
 }
 
 type cancelOnProgress struct {

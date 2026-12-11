@@ -12,8 +12,12 @@ import (
 	jujuerrors "github.com/juju/errors"
 	"github.com/juju/loggo/v3"
 	"github.com/juju/tc"
+	"github.com/juju/worker/v5"
+	"github.com/juju/worker/v5/dependency"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/juju/juju/agent"
+	"github.com/juju/juju/cmd/jujuagentd/agent/machine"
 	"github.com/juju/juju/core/semversion"
 	jujuversion "github.com/juju/juju/core/version"
 	internalerrors "github.com/juju/juju/internal/errors"
@@ -21,6 +25,7 @@ import (
 	internalrecovery "github.com/juju/juju/internal/recovery"
 	"github.com/juju/juju/internal/testhelpers"
 	internalworker "github.com/juju/juju/internal/worker"
+	"github.com/juju/juju/internal/worker/logsender"
 )
 
 type MachineSuite struct {
@@ -51,19 +56,22 @@ func (s *MachineSuite) TestStub(c *tc.C) {
 
 func (s *MachineSuite) TestValidateRecoveryEngineStart(c *tc.C) {
 	dataDir := c.MkDir()
-	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorIsNil)
+	isRecovery, err := validateRecoveryEngineStart(dataDir)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(isRecovery, tc.IsFalse)
 	waiting := filepath.Join(dataDir, agent.RecoveryAgentWaitingFile)
-	_, err := os.Stat(waiting)
+	_, err = os.Stat(waiting)
 	c.Check(err, tc.ErrorIs, os.ErrNotExist)
 
 	paramsFile := filepath.Join(dataDir, agent.RecoveryParamsFile)
 	c.Assert(os.MkdirAll(filepath.Dir(paramsFile), 0755), tc.ErrorIsNil)
 	c.Assert(os.WriteFile(paramsFile, nil, 0600), tc.ErrorIsNil)
 	c.Assert(os.Mkdir(waiting, 0700), tc.ErrorIsNil)
-	err = validateRecoveryEngineStart(dataDir)
+	_, err = validateRecoveryEngineStart(dataDir)
 	c.Check(err, tc.ErrorMatches, "acknowledging waiting for recovery import: .*")
 	c.Assert(os.Remove(waiting), tc.ErrorIsNil)
-	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorIs, errRecoveryImportPending)
+	_, err = validateRecoveryEngineStart(dataDir)
+	c.Check(err, tc.ErrorIs, errRecoveryImportPending)
 }
 
 func (s *MachineSuite) TestRecoveryEngineAcknowledgesCompletedImport(c *tc.C) {
@@ -86,26 +94,45 @@ func (s *MachineSuite) TestRecoveryEngineAcknowledgesCompletedImport(c *tc.C) {
 	logs := loggo.NewContext(loggo.INFO)
 	c.Assert(logs.AddWriter("test", &writer), tc.ErrorIsNil)
 	c.Cleanup(testhelpers.PatchValue(&logger, internallogger.WrapLoggo(logs.GetLogger("agent"))))
-	a := &MachineAgent{AgentConfigWriter: &fakeMachineAgentConfigWriter{config: &fakeMachineConfig{dataDir: dataDir}}}
-	createEngine := a.makeEngineCreator("machine-0", semversion.Number{}, nil, nil, nil)
+	c.Assert(os.MkdirAll(agent.Dir(dataDir, (&fakeMachineConfig{dataDir: dataDir}).Tag()), 0o700), tc.ErrorIsNil)
+	var captured machine.ManifoldsConfig
+	var built bool
+	c.Cleanup(testhelpers.PatchValue(&iaasMachineManifolds, func(cfg machine.ManifoldsConfig) dependency.Manifolds {
+		captured = cfg
+		built = true
+		return dependency.Manifolds{}
+	}))
+	a := &MachineAgent{
+		AgentConfigWriter:  &fakeMachineAgentConfigWriter{config: &fakeMachineConfig{dataDir: dataDir}},
+		prometheusRegistry: prometheus.NewRegistry(),
+	}
+	bufferedLogger := logsender.NewBufferedLogWriter(1024)
+	createEngine := a.makeEngineCreator("machine-0", semversion.Number{}, bufferedLogger, nil, nil)
 	for range 2 {
 		_, err := createEngine(c.Context())
 		c.Assert(err, tc.ErrorIs, errRecoveryImportPending)
 	}
+	c.Check(built, tc.IsFalse)
 	c.Assert(internalrecovery.WriteMarker(dataDir, internalrecovery.InitialisedFile, checksum), tc.ErrorIsNil)
-	for range 2 {
-		_, err := createEngine(c.Context())
-		c.Assert(err, tc.ErrorIs, errRecoveryFinalisationPending)
-	}
+	eng, err := createEngine(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(worker.Stop(eng), tc.ErrorIsNil)
+	c.Check(built, tc.IsTrue)
+	c.Check(captured.IsRecovery, tc.IsTrue)
+	c.Check(captured.DataDir, tc.Equals, dataDir)
 	entries := writer.Log()
-	c.Assert(entries, tc.HasLen, 2)
+	c.Assert(entries, tc.HasLen, 1)
 	c.Check(entries[0].Message, tc.Equals, "recovery import pending; not starting the dependency engine yet")
-	c.Check(entries[1].Message, tc.Equals, "Recovery import complete. The dependency engine will stay stopped because this build does not support recovery finalisation.")
-	c.Check(entries[1].Level, tc.Equals, loggo.INFO)
 	_, err = os.Stat(filepath.Join(dataDir, agent.RecoveryAgentWaitingFile))
 	c.Assert(err, tc.ErrorIsNil)
+
 	c.Assert(internalrecovery.WriteMarker(dataDir, internalrecovery.InitialisedFile, "different"), tc.ErrorIsNil)
-	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorMatches, `recovery state file ".*" records a different archive checksum`)
+	_, err = createEngine(c.Context())
+	c.Check(err, tc.ErrorMatches, `recovery state file ".*" records a different archive checksum`)
+	entries = writer.Log()
+	c.Assert(entries, tc.HasLen, 2)
+	c.Check(entries[1].Level, tc.Equals, loggo.ERROR)
+	c.Check(entries[1].Message, tc.Matches, `.*recovery state file ".*" records a different archive checksum.*`)
 }
 
 func (s *MachineSuite) TestEngineCreatorAcknowledgesAlreadyCompletedImport(c *tc.C) {
@@ -123,18 +150,27 @@ func (s *MachineSuite) TestEngineCreatorAcknowledgesAlreadyCompletedImport(c *tc
 	c.Assert(os.MkdirAll(filepath.Dir(paramsFile), 0700), tc.ErrorIsNil)
 	c.Assert(os.WriteFile(paramsFile, data, 0600), tc.ErrorIsNil)
 	c.Assert(internalrecovery.WriteMarker(dataDir, internalrecovery.InitialisedFile, checksum), tc.ErrorIsNil)
+	c.Assert(os.MkdirAll(agent.Dir(dataDir, (&fakeMachineConfig{dataDir: dataDir}).Tag()), 0o700), tc.ErrorIsNil)
 
 	waiting := filepath.Join(dataDir, agent.RecoveryAgentWaitingFile)
 	_, err = os.Stat(waiting)
 	c.Assert(err, tc.ErrorIs, os.ErrNotExist)
 
-	a := &MachineAgent{AgentConfigWriter: &fakeMachineAgentConfigWriter{
-		config: &fakeMachineConfig{dataDir: dataDir},
-	}}
-	createEngine := a.makeEngineCreator("machine-0", semversion.Number{}, nil, nil, nil)
-	w, err := createEngine(c.Context())
-	c.Check(w, tc.IsNil)
-	c.Assert(err, tc.ErrorIs, errRecoveryFinalisationPending)
+	var captured machine.ManifoldsConfig
+	c.Cleanup(testhelpers.PatchValue(&iaasMachineManifolds, func(cfg machine.ManifoldsConfig) dependency.Manifolds {
+		captured = cfg
+		return dependency.Manifolds{}
+	}))
+	a := &MachineAgent{
+		AgentConfigWriter:  &fakeMachineAgentConfigWriter{config: &fakeMachineConfig{dataDir: dataDir}},
+		prometheusRegistry: prometheus.NewRegistry(),
+	}
+	bufferedLogger := logsender.NewBufferedLogWriter(1024)
+	createEngine := a.makeEngineCreator("machine-0", semversion.Number{}, bufferedLogger, nil, nil)
+	eng, err := createEngine(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(worker.Stop(eng), tc.ErrorIsNil)
+	c.Check(captured.IsRecovery, tc.IsTrue)
 
 	fi, err := os.Stat(waiting)
 	c.Assert(err, tc.ErrorIsNil)
@@ -161,9 +197,11 @@ func (s *MachineSuite) TestEngineCreatorWaitsForRecoveryImport(c *tc.C) {
 	fi, err := os.Stat(waiting)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(fi.Mode(), tc.Equals, os.FileMode(0600))
-	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorIs, errRecoveryImportPending)
+	_, err = validateRecoveryEngineStart(dataDir)
+	c.Check(err, tc.ErrorIs, errRecoveryImportPending)
 	c.Assert(os.Remove(paramsFile), tc.ErrorIsNil)
-	c.Check(validateRecoveryEngineStart(dataDir), tc.ErrorIsNil)
+	_, err = validateRecoveryEngineStart(dataDir)
+	c.Check(err, tc.ErrorIsNil)
 }
 
 func (s *MachineSuite) TestIntegrationStub(c *tc.C) {

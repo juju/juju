@@ -663,38 +663,33 @@ func (a *MachineAgent) Run(ctx *cmd.Context) (err error) {
 // while the allocation is waiting for its external state import.
 var errRecoveryImportPending = internalerrors.New("recovery import has not completed")
 
-// errRecoveryFinalisationPending is returned by validateRecoveryEngineStart
-// once the recovery import is verified complete, because this build does not
-// yet implement recovery finalisation.
-var errRecoveryFinalisationPending = internalerrors.New("recovery finalisation is not available in this build")
-
 // validateRecoveryEngineStart gates creation of the dependency engine on a
 // recovery allocation. Blocking before the engine starts keeps the normal
 // database accessor and controller workers out of Dqlite during early agent
 // starts while the external recovery import owns the state. Once the import
-// completion marker is verified, this build still lacks recovery finalisation,
-// so the engine remains stopped rather than starting normal controller workers.
-func validateRecoveryEngineStart(dataDir string) error {
+// completion marker is verified, recovery startup proceeds with the recovery
+// finalisation worker enabled.
+func validateRecoveryEngineStart(dataDir string) (bool, error) {
 	isRecovery, err := agent.IsRecovery(dataDir)
 	if err != nil {
-		return internalerrors.Capture(err)
+		return false, internalerrors.Capture(err)
 	}
 	if !isRecovery {
-		return nil
+		return false, nil
 	}
 	complete, err := internalrecovery.ImportComplete(dataDir)
 	if err != nil {
-		return internalerrors.Capture(err)
+		return false, internalerrors.Capture(err)
 	}
 	// The provider waits for this acknowledgement even when the import
 	// finished before the agent reached its fence.
 	if err := agent.AcknowledgeRecoveryWait(dataDir); err != nil {
-		return internalerrors.Errorf("acknowledging waiting for recovery import: %w", err)
+		return false, internalerrors.Errorf("acknowledging waiting for recovery import: %w", err)
 	}
-	if complete {
-		return errRecoveryFinalisationPending
+	if !complete {
+		return false, errRecoveryImportPending
 	}
-	return errRecoveryImportPending
+	return true, nil
 }
 
 func (a *MachineAgent) makeEngineCreator(
@@ -707,22 +702,18 @@ func (a *MachineAgent) makeEngineCreator(
 	// the recovery import is pending, so the expected wait is logged
 	// once instead of erroring on every attempt. Genuine marker
 	// check failures are unexpected and stay errors each time.
-	var logRecoveryWait, logFinalisationWait sync.Once
+	logRecoveryWait := new(sync.Once)
 	return func(ctx context.Context) (worker.Worker, error) {
 		agentConfig := a.CurrentConfig()
-		if err := validateRecoveryEngineStart(agentConfig.DataDir()); err != nil {
-			switch {
-			case errors.Is(err, errRecoveryImportPending):
-				logRecoveryWait.Do(func() {
-					logger.Infof(ctx, "recovery import pending; not starting the dependency engine yet")
-				})
-			case errors.Is(err, errRecoveryFinalisationPending):
-				logFinalisationWait.Do(func() {
-					logger.Infof(ctx, "Recovery import complete. The dependency engine will stay stopped because this build does not support recovery finalisation.")
-				})
-			default:
-				logger.Errorf(ctx, "%v", err)
-			}
+		isRecovery, err := validateRecoveryEngineStart(agentConfig.DataDir())
+		if errors.Is(err, errRecoveryImportPending) {
+			logRecoveryWait.Do(func() {
+				logger.Infof(ctx, "recovery import pending; not starting the dependency engine yet")
+			})
+			return nil, internalerrors.Capture(err)
+		}
+		if err != nil {
+			logger.Errorf(ctx, "%v", err)
 			return nil, internalerrors.Capture(err)
 		}
 		engineConfigFunc := agentengine.DependencyEngineConfig
@@ -763,6 +754,7 @@ func (a *MachineAgent) makeEngineCreator(
 			ConfigChangeSocketPath:            path.Join(agentConfig.DataDir(), "configchange.socket"),
 			ControlSocketPath:                 path.Join(agentConfig.DataDir(), "control.socket"),
 			DataDir:                           agentConfig.DataDir(),
+			IsRecovery:                        isRecovery,
 			APIPort:                           bootstrapAPIPort,
 			AgentPassword:                     bootstrapAgentPassword,
 			Agent:                             agent.APIHostPortsSetter{Agent: a},
