@@ -205,7 +205,7 @@ parts:
 
   jujud:
     plugin: nil
-    source: ../..
+    source: .
     source-type: local
     override-pull: |
       set -eux
@@ -218,7 +218,7 @@ parts:
       # directories docs, tests and testcharms.
       rm -rf "${CRAFT_PART_SRC}"
       mkdir -p "${CRAFT_PART_SRC}"
-      tar -C "${CRAFT_PROJECT_DIR}/../.." \
+      tar -C "${CRAFT_PROJECT_DIR}" \
         --exclude=./.git --exclude=./_build --exclude=./_deps \
         --exclude=./.direnv --exclude=./docs --exclude=./tests \
         --exclude=./testcharms \
@@ -235,10 +235,10 @@ parts:
       - libsqlite3-dev
     override-build: |
       set -eux
-      # The whole build lives in build.sh next to this file: keeping it out
-      # of the YAML lets the shell static-analysis gates lint and exercise
-      # the CI metadata parser directly.
-      bash "${CRAFT_PART_SRC}/rocks/jujud-operator/build.sh"
+      # The whole build lives in scripts/build-jujud-operator-rock.sh:
+      # keeping it out of the YAML lets the shell static-analysis gates
+      # lint and exercise the build-info parser directly.
+      bash "${CRAFT_PART_SRC}/scripts/build-jujud-operator-rock.sh"
 
   controller-wrappers:
     plugin: nil
@@ -246,5 +246,5 @@ parts:
       set -eux
       install -d "${CRAFT_PART_INSTALL}/usr/bin"
       install -m0755 \
-        "${CRAFT_PROJECT_DIR}/../../caas/controller-wrappers/"* \
+        "${CRAFT_PROJECT_DIR}/caas/controller-wrappers/"* \
         "${CRAFT_PART_INSTALL}/usr/bin/"
