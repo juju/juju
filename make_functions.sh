@@ -353,10 +353,8 @@ operator_rock_arch() {
     echo "${OPERATOR_ROCK_ARCH:-$(dpkg --print-architecture)}"
 }
 
-operator_rock_dir() {
-    echo "${OPERATOR_ROCK_DIR:-${PROJECT_DIR}/rocks/jujud-operator}"
-}
-
+# The rock project lives at the repository root; its transient pack output
+# and the generated build-info record are ignored by the root .gitignore.
 operator_rock_build_dir() {
     echo "${OPERATOR_ROCK_BUILD_DIR:-${BUILD_DIR}/rocks}"
 }
@@ -366,9 +364,9 @@ operator_rock_build_dir() {
 # version, with the CI build number appended when JUJU_BUILD_NUMBER is set,
 # so the archive filename used by the amd64 QA builder matches the
 # build-numbered rock output. The rock can stamp that build-qualified
-# version only from the generated .ci-build-info payload file, so
-# require_numbered_rock_ci_build_info fails before the pack when a build
-# number is set without the file. 0 counts as unset, matching
+# version only from the generated .juju-build-info record, so
+# require_numbered_rock_build_info fails before the pack when a build
+# number is set without the record. 0 counts as unset, matching
 # operator_image_path.
 operator_rock_version() {
     version=$(juju_version)
@@ -471,37 +469,40 @@ require_native_operator_rock_platform() {
     fi
 }
 
-# require_numbered_rock_ci_build_info fails early when a build number is
-# set without the generated CI metadata file. The managed Rockcraft build
-# does not receive host variables, so without the file the rock stamps the
-# base version while the pack expects the build-qualified archive name.
-# A build number of 0 counts as unset, matching operator_image_path.
-require_numbered_rock_ci_build_info() {
+# require_numbered_rock_build_info fails early when a build number is
+# set without the generated build-info record at the repository root. The
+# managed Rockcraft build does not receive host variables, so without the
+# record the rock stamps the base version while the pack expects the
+# build-qualified archive name. A build number of 0 counts as unset,
+# matching operator_image_path.
+require_numbered_rock_build_info() {
     case "${JUJU_BUILD_NUMBER:-}" in
         "" | 0)
             return 0
             ;;
     esac
-    if [ ! -f "$(operator_rock_dir)/.ci-build-info" ]; then
-        echo "operator rock: JUJU_BUILD_NUMBER '${JUJU_BUILD_NUMBER}' is set but $(operator_rock_dir)/.ci-build-info is missing" >&2
+    if [ ! -f "${PROJECT_DIR}/.juju-build-info" ]; then
+        echo "operator rock: JUJU_BUILD_NUMBER '${JUJU_BUILD_NUMBER}' is set but ${PROJECT_DIR}/.juju-build-info is missing" >&2
         echo "the managed Rockcraft build does not receive host variables, so a" >&2
-        echo "numbered rock needs the CI payload metadata file; unset" >&2
+        echo "numbered rock needs the generated build-info record; unset" >&2
         echo "JUJU_BUILD_NUMBER for local builds" >&2
         exit 1
     fi
 }
 
-# pack_operator_rock packs the native rock and moves the archive to the
-# build output directory. It never builds a controller snap or stages the
-# payload of the Docker image.
+# pack_operator_rock packs the native rock from the repository root, where
+# the canonical rockcraft.yaml lives, and moves the archive to the build
+# output directory. It never builds a controller snap or stages the payload
+# of the Docker image. A failed pack leaves no archive behind, and the
+# transient output is Git-ignored, so the checkout stays clean.
 pack_operator_rock() {
-    require_numbered_rock_ci_build_info
+    require_numbered_rock_build_info
     require_operator_rock_tools
     require_native_operator_rock_platform "${1:-}"
 
     arch=$(operator_rock_arch)
     name="jujud-operator_$(operator_rock_version)_${arch}.rock"
-    archive="$(operator_rock_dir)/${name}"
+    archive="${PROJECT_DIR}/${name}"
     output_archive="$(operator_rock_build_dir)/${name}"
 
     mkdir -p "$(operator_rock_build_dir)"
@@ -509,8 +510,8 @@ pack_operator_rock() {
 
     echo "Packing ${name} with Rockcraft for native architecture ${arch}"
     (
-        cd "$(operator_rock_dir)"
-        ROCKCRAFT_EXPERIMENTAL_MONOREPO=1 "${ROCKCRAFT:-rockcraft}" pack --build-for "${arch}"
+        cd "${PROJECT_DIR}"
+        "${ROCKCRAFT:-rockcraft}" pack --build-for "${arch}"
     )
 
     if [ ! -f "${archive}" ]; then
@@ -549,13 +550,37 @@ import_operator_rock_image() {
     echo "Tagged ${tag} in the local ${OCI_BUILDER} store"
 }
 
+# seed_repository copies the support charm-base images from the public
+# registry into the push registry. Each reference is copied with
+# 'skopeo copy --all', which preserves the complete OCI index and all of
+# its platform descriptors and child digests: a host-architecture docker
+# pull/tag/push cycle would collapse the multi-architecture source image
+# to the seeding host's platform and shadow every other architecture for
+# the destination's consumers. The loop ends at the first LTS tag the
+# source registry does not carry.
 seed_repository() {
   set -x
+  if ! command -v skopeo >/dev/null 2>&1; then
+    echo "seed_repository: skopeo is not available; install it first (for example 'sudo apt install skopeo')" >&2
+    exit 1
+  fi
+  # The edge virtual repository is a read path only: it cannot accept
+  # writes, and a seeded copy there would shadow the proxy for every
+  # architecture. Seeding must target a standard repository, such as the
+  # edge pipeline's GCP 'juju-testing-images' repository.
+  case "${PUSH_OCI_REGISTRY}" in
+    *gothic-list-89514/juju-testing | *gothic-list-89514/juju-testing/*)
+      echo "seed_repository: '${PUSH_OCI_REGISTRY}' is the edge virtual repository, which cannot accept writes" >&2
+      echo "seed the standard GCP repository (juju-testing-images) instead" >&2
+      exit 1
+      ;;
+  esac
   # Copy all the lts that are available
   for (( i = 18; ; i += 2 )); do
-    if "$DOCKER_BIN" pull "ghcr.io/juju/charm-base:ubuntu-$i.04" ; then
-      "$DOCKER_BIN" tag "ghcr.io/juju/charm-base:ubuntu-$i.04" "${PUSH_OCI_REGISTRY}/charm-base:ubuntu-$i.04"
-      "$DOCKER_BIN" push "${PUSH_OCI_REGISTRY}/charm-base:ubuntu-$i.04"
+    if skopeo inspect "docker://ghcr.io/juju/charm-base:ubuntu-$i.04" >/dev/null 2>&1; then
+      skopeo copy --all \
+        "docker://ghcr.io/juju/charm-base:ubuntu-$i.04" \
+        "docker://${PUSH_OCI_REGISTRY}/charm-base:ubuntu-$i.04"
     else
       break
     fi
