@@ -420,6 +420,30 @@ func decodeControllerDump(dump *dump) (*recovery.ControllerDump, error) {
 		case "object_store_placement":
 			// Rebuild placements using the supplied target node.
 			continue
+		case "openfga_assertion":
+			decoded, err := decodeRows[exporttypes.OpenfgaAssertion](rows, "assertions")
+			if err != nil {
+				return nil, errors.Errorf("table %q: %w", table, err)
+			}
+			out.OpenfgaAssertion = decoded
+		case "openfga_authorization_model":
+			decoded, err := decodeRows[exporttypes.OpenfgaAuthorizationModel](rows)
+			if err != nil {
+				return nil, errors.Errorf("table %q: %w", table, err)
+			}
+			out.OpenfgaAuthorizationModel = decoded
+		case "openfga_store":
+			decoded, err := decodeRows[exporttypes.OpenfgaStore](rows)
+			if err != nil {
+				return nil, errors.Errorf("table %q: %w", table, err)
+			}
+			out.OpenfgaStore = decoded
+		case "openfga_tuple":
+			decoded, err := decodeRows[exporttypes.OpenfgaTuple](rows, "condition_context")
+			if err != nil {
+				return nil, errors.Errorf("table %q: %w", table, err)
+			}
+			out.OpenfgaTuple = decoded
 		case "password_hash_algorithm":
 			decoded, err := decodeRows[exporttypes.PasswordHashAlgorithm](rows)
 			if err != nil {

@@ -71,6 +71,38 @@ func (s *controllerSuite) TestRoundTripPreservesBinaryStorage(c *tc.C) {
 	checkString(c, s.DB(), `SELECT typeof(public_key) FROM controller_ssh_host_key`, "blob")
 }
 
+func (s *controllerSuite) TestRoundTripRestoresOpenFGA(c *tc.C) {
+	execSQL(c, s.DB(), `
+INSERT INTO openfga_assertion (store_id, model_id, assertions)
+SELECT store_id, model_id, X'0201' FROM openfga_authorization_model`)
+	execSQL(c, s.DB(), `
+INSERT INTO openfga_tuple (
+    store_id, object_type, object_id, relation, user_object_type, user_object_id, user_relation, user_type,
+    ulid, condition_name, condition_context
+)
+SELECT id, 'offer', 'offer-id', 'read', 'user', '*', '', 'userset', '01J00000000000000000000002', 'active', X'0102'
+FROM openfga_store
+UNION ALL
+SELECT id, 'offer', 'offer-id', 'read', 'user', 'alice@external', '', 'user', '01J00000000000000000000003', '', NULL
+FROM openfga_store
+UNION ALL
+SELECT id, 'offer', 'offer-id', 'read', 'group', 'ops', 'member', 'userset', '01J00000000000000000000004', '', NULL
+FROM openfga_store
+UNION ALL
+SELECT id, 'offer', 'offer-id', 'read', 'group', 'ops', 'owner', 'userset', '01J00000000000000000000005', '', NULL
+FROM openfga_store`)
+	before, after := s.roundTripController(c, "0", func(*recovery.ControllerDump) {
+		execSQL(c, s.DB(), `DELETE FROM openfga_tuple`)
+		execSQL(c, s.DB(), `DELETE FROM openfga_assertion; DELETE FROM openfga_authorization_model; DELETE FROM openfga_store`)
+	})
+
+	c.Check(after.OpenfgaStore, tc.DeepEquals, before.OpenfgaStore)
+	c.Check(after.OpenfgaAuthorizationModel, tc.DeepEquals, before.OpenfgaAuthorizationModel)
+	c.Check(after.OpenfgaAssertion, tc.DeepEquals, before.OpenfgaAssertion)
+	c.Check(before.OpenfgaTuple, tc.HasLen, 4)
+	c.Check(after.OpenfgaTuple, tc.SameContents, before.OpenfgaTuple)
+}
+
 func (s *controllerSuite) TestRoundTripPreservesNullableValues(c *tc.C) {
 	execSQL(c, s.DB(), `INSERT INTO flag (name, value, description) VALUES
 ('roundtrip-null', NULL, ''), ('roundtrip-false', FALSE, ''), ('roundtrip-true', TRUE, '')`)
