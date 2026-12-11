@@ -35,6 +35,9 @@ type nullableLoggingLokiConfig struct {
 type nullableModelMigrationRedirect struct {
 	CompletedAtIsNull bool `db:"completed_at_is_null"`
 }
+type nullableOpenfgaStore struct {
+	DeletedAtIsNull bool `db:"deleted_at_is_null"`
+}
 type nullableUpgradeInfoControllerNode struct {
 	NodeUpgradeCompletedAtIsNull bool `db:"node_upgrade_completed_at_is_null"`
 }
@@ -359,7 +362,9 @@ FROM   "model_migration_redirect" AS t`, v4_1_0.ModelMigrationRedirect{}, nullab
 	if err != nil {
 		return nil, fmt.Errorf("preparing OpenfgaAuthorizationModel statement: %w", err)
 	}
-	stmtOpenfgaStore, err := sqlair.Prepare(`SELECT &OpenfgaStore.* FROM "openfga_store"`, v4_1_0.OpenfgaStore{})
+	stmtOpenfgaStore, err := sqlair.Prepare(`SELECT &OpenfgaStore.*,
+       t."deleted_at" IS NULL AS &nullableOpenfgaStore.deleted_at_is_null
+FROM   "openfga_store" AS t`, v4_1_0.OpenfgaStore{}, nullableOpenfgaStore{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing OpenfgaStore statement: %w", err)
 	}
@@ -737,8 +742,14 @@ FROM   "upgrade_info_controller_node" AS t`, v4_1_0.UpgradeInfoControllerNode{},
 		if err := tx.Query(ctx, stmtOpenfgaAuthorizationModel).GetAll(&controllerExport.OpenfgaAuthorizationModel); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return fmt.Errorf("querying OpenfgaAuthorizationModel (table openfga_authorization_model): %w", err)
 		}
-		if err := tx.Query(ctx, stmtOpenfgaStore).GetAll(&controllerExport.OpenfgaStore); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+		var nullableOpenfgaStoreRows []nullableOpenfgaStore
+		if err := tx.Query(ctx, stmtOpenfgaStore).GetAll(&controllerExport.OpenfgaStore, &nullableOpenfgaStoreRows); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return fmt.Errorf("querying OpenfgaStore (table openfga_store): %w", err)
+		}
+		for i, nulls := range nullableOpenfgaStoreRows {
+			if nulls.DeletedAtIsNull {
+				controllerExport.OpenfgaStore[i].DeletedAt = nil
+			}
 		}
 		if err := tx.Query(ctx, stmtOpenfgaTuple).GetAll(&controllerExport.OpenfgaTuple); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return fmt.Errorf("querying OpenfgaTuple (table openfga_tuple): %w", err)

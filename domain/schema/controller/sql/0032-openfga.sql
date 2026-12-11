@@ -2,14 +2,14 @@
 -- OpenFGA's schema upstream.
 --
 -- There is a lack of foreign-key constraints in this schema because the upstream
--- schema also lacks them and when running the OpenFGA conformance tests, 
+-- schema also lacks them and when running the OpenFGA conformance tests,
 -- foreign-key constraints would cause failures.
 CREATE TABLE openfga_store (
     id TEXT NOT NULL PRIMARY KEY,
     name TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    deleted_at TEXT
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    deleted_at TIMESTAMP
 );
 
 CREATE TABLE openfga_authorization_model (
@@ -38,7 +38,7 @@ CREATE TABLE openfga_tuple (
     condition_name TEXT NOT NULL DEFAULT '',
     condition_context BLOB,
     ulid TEXT NOT NULL,
-    inserted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f000000Z', 'now')),
+    inserted_at TIMESTAMP NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')),
     PRIMARY KEY (store_id, object_type, object_id, relation, user_object_type, user_object_id, user_relation)
 );
 

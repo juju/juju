@@ -512,26 +512,26 @@ type OpenfgaAuthorizationModel struct {
 }
 
 type OpenfgaStore struct {
-	ID        string  `db:"id" json:"id" yaml:"id"`
-	Name      string  `db:"name" json:"name" yaml:"name"`
-	CreatedAt string  `db:"created_at" json:"created_at" yaml:"created_at"`
-	UpdatedAt string  `db:"updated_at" json:"updated_at" yaml:"updated_at"`
-	DeletedAt *string `db:"deleted_at" json:"deleted_at" yaml:"deleted_at"`
+	ID        string     `db:"id" json:"id" yaml:"id"`
+	Name      string     `db:"name" json:"name" yaml:"name"`
+	CreatedAt time.Time  `db:"created_at" json:"created_at" yaml:"created_at"`
+	UpdatedAt time.Time  `db:"updated_at" json:"updated_at" yaml:"updated_at"`
+	DeletedAt *time.Time `db:"deleted_at" json:"deleted_at" yaml:"deleted_at"`
 }
 
 type OpenfgaTuple struct {
-	StoreID          string  `db:"store_id" json:"store_id" yaml:"store_id"`
-	ObjectType       string  `db:"object_type" json:"object_type" yaml:"object_type"`
-	ObjectID         string  `db:"object_id" json:"object_id" yaml:"object_id"`
-	Relation         string  `db:"relation" json:"relation" yaml:"relation"`
-	UserObjectType   string  `db:"user_object_type" json:"user_object_type" yaml:"user_object_type"`
-	UserObjectID     string  `db:"user_object_id" json:"user_object_id" yaml:"user_object_id"`
-	UserRelation     string  `db:"user_relation" json:"user_relation" yaml:"user_relation"`
-	UserType         string  `db:"user_type" json:"user_type" yaml:"user_type"`
-	ConditionName    string  `db:"condition_name" json:"condition_name" yaml:"condition_name"`
-	ConditionContext *[]byte `db:"condition_context" json:"condition_context" yaml:"condition_context"`
-	Ulid             string  `db:"ulid" json:"ulid" yaml:"ulid"`
-	InsertedAt       string  `db:"inserted_at" json:"inserted_at" yaml:"inserted_at"`
+	StoreID          string    `db:"store_id" json:"store_id" yaml:"store_id"`
+	ObjectType       string    `db:"object_type" json:"object_type" yaml:"object_type"`
+	ObjectID         string    `db:"object_id" json:"object_id" yaml:"object_id"`
+	Relation         string    `db:"relation" json:"relation" yaml:"relation"`
+	UserObjectType   string    `db:"user_object_type" json:"user_object_type" yaml:"user_object_type"`
+	UserObjectID     string    `db:"user_object_id" json:"user_object_id" yaml:"user_object_id"`
+	UserRelation     string    `db:"user_relation" json:"user_relation" yaml:"user_relation"`
+	UserType         string    `db:"user_type" json:"user_type" yaml:"user_type"`
+	ConditionName    string    `db:"condition_name" json:"condition_name" yaml:"condition_name"`
+	ConditionContext *[]byte   `db:"condition_context" json:"condition_context" yaml:"condition_context"`
+	Ulid             string    `db:"ulid" json:"ulid" yaml:"ulid"`
+	InsertedAt       time.Time `db:"inserted_at" json:"inserted_at" yaml:"inserted_at"`
 }
 
 type PasswordHashAlgorithm struct {
