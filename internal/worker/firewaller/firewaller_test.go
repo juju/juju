@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-macaroon-bakery/macaroon-bakery/v3/bakery"
@@ -32,6 +33,7 @@ import (
 	"github.com/juju/juju/core/relation"
 	"github.com/juju/juju/core/watcher"
 	"github.com/juju/juju/core/watcher/watchertest"
+	"github.com/juju/juju/environs"
 	"github.com/juju/juju/environs/config"
 	"github.com/juju/juju/environs/context"
 	"github.com/juju/juju/environs/instances"
@@ -80,9 +82,10 @@ type firewallerBaseSuite struct {
 	nextMachineId int
 	nextUnitId    map[string]int
 
-	deadMachines  set.Strings
-	instancePorts map[string]firewall.IngressRules
-	envPorts      firewall.IngressRules
+	deadMachines    set.Strings
+	removedMachines set.Strings
+	instancePorts   map[string]firewall.IngressRules
+	envPorts        firewall.IngressRules
 
 	mu             sync.Mutex
 	unitPortRanges *unitPortRanges
@@ -99,6 +102,7 @@ func (s *firewallerBaseSuite) SetUpTest(c *gc.C) {
 	s.nextMachineId = 0
 	s.nextUnitId = make(map[string]int)
 	s.deadMachines = set.NewStrings()
+	s.removedMachines = set.NewStrings()
 
 	s.unitPortRanges = newUnitPortRanges()
 	s.instancePorts = make(map[string]firewall.IngressRules)
@@ -293,6 +297,40 @@ func (s *firewallerBaseSuite) waitForMachineFlush(c *gc.C) {
 	}
 }
 
+// waitForAttempts waits until attempts reports at least want.
+func (s *firewallerBaseSuite) waitForAttempts(c *gc.C, attempts func() int32, want int32) {
+	start := time.Now()
+	for attempts() < want {
+		if time.Since(start) > coretesting.LongWait {
+			c.Fatalf("timed out waiting for %d attempts, got %d", want, attempts())
+		}
+		time.Sleep(coretesting.ShortWait)
+	}
+}
+
+// advanceClock waits for a timer to be armed and then advances the clock by d.
+func (s *firewallerBaseSuite) advanceClock(c *gc.C, clk *testclock.Clock, d time.Duration) {
+	err := clk.WaitAdvance(d, coretesting.LongWait, 1)
+	c.Assert(err, jc.ErrorIsNil)
+}
+
+// syncLoop sends a subnets change and waits for AllSpaceInfos to be called,
+// ensuring any prior watcher event has finished and the worker loop is back at
+// select.
+func (s *firewallerBaseSuite) syncLoop(c *gc.C) {
+	synced := make(chan struct{})
+	s.firewaller.EXPECT().AllSpaceInfos().DoAndReturn(func() (network.SpaceInfo, error) {
+		close(synced)
+		return network.SpaceInfo{}, nil
+	})
+	s.subnetsCh <- []string{}
+	select {
+	case <-synced:
+	case <-time.After(coretesting.LongWait):
+		c.Fatalf("timed out waiting for firewaller loop to sync")
+	}
+}
+
 func (s *firewallerBaseSuite) waitForModelFlush(c *gc.C) {
 	select {
 	case <-s.modelFlushed:
@@ -328,7 +366,14 @@ func (s *firewallerBaseSuite) addModelMachine(ctrl *gomock.Controller, manual bo
 
 	m := mocks.NewMockMachine(ctrl)
 	tag := names.NewMachineTag(id)
-	s.firewaller.EXPECT().Machine(tag).Return(m, nil).MinTimes(1)
+	s.firewaller.EXPECT().Machine(tag).DoAndReturn(func(names.MachineTag) (firewaller.Machine, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.removedMachines.Contains(id) {
+			return nil, errors.NotFoundf("machine not found")
+		}
+		return m, nil
+	}).MinTimes(1)
 	m.EXPECT().Tag().Return(tag).AnyTimes()
 	m.EXPECT().Life().DoAndReturn(func() life.Value {
 		s.mu.Lock()
@@ -541,6 +586,14 @@ func closePorts(existing, rules firewall.IngressRules) firewall.IngressRules {
 		}
 	}
 	return existing
+}
+
+func (s *firewallerBaseSuite) expectInstanceIngressRules(inst *mocks.MockEnvironInstance, machineId string) *gomock.Call {
+	return inst.EXPECT().IngressRules(gomock.Any(), machineId).DoAndReturn(func(_ context.ProviderCallContext, id string) (firewall.IngressRules, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return append(firewall.IngressRules(nil), s.instancePorts[id]...), nil
+	})
 }
 
 // startInstance starts a new instance for the given machine.
@@ -846,6 +899,1303 @@ func (s *InstanceModeSuite) TestMachineWithoutInstanceId(c *gc.C) {
 	s.assertIngressRules(c, m1.Tag().Id(), firewall.IngressRules{
 		firewall.NewIngressRule(network.MustParsePortRange("8080/tcp"), firewall.AllNetworksIPV4CIDR),
 	})
+}
+
+func (s *InstanceModeSuite) TestMachineWithOpenPortsBeforeProvisioned(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	clk := testclock.NewClock(time.Now())
+	s.clock = clk
+	s.AddCleanup(func(*gc.C) { s.clock = nil })
+	s.ensureMocks(c, ctrl)
+
+	fw := s.newFirewaller(c)
+	defer workertest.CleanKill(c, fw)
+
+	app, _ := s.addApplication(ctrl, "controller", true)
+	u1, m1, _ := s.addUnit(c, ctrl, app)
+
+	instId := instance.Id("inst-" + m1.Tag().Id())
+	inst := mocks.NewMockEnvironInstance(ctrl)
+	var provisioned atomic.Bool
+	var attempts atomic.Int32
+	m1.EXPECT().InstanceId().DoAndReturn(func() (instance.Id, error) {
+		attempts.Add(1)
+		if !provisioned.Load() {
+			return "", errors.NotProvisionedf("machine %s not provisioned", m1.Tag().Id())
+		}
+		return instId, nil
+	}).AnyTimes()
+
+	s.envInstances.EXPECT().Instances(gomock.Any(), []instance.Id{instId}).Return([]instances.Instance{inst}, nil).AnyTimes()
+	s.expectInstanceIngressRules(inst, m1.Tag().Id()).AnyTimes()
+	inst.EXPECT().OpenPorts(gomock.Any(), m1.Tag().Id(), gomock.Any()).DoAndReturn(func(_ context.ProviderCallContext, machineId string, rules firewall.IngressRules) error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.instancePorts[machineId] = openPorts(s.instancePorts[machineId], rules)
+		return nil
+	}).AnyTimes()
+
+	// Machine is discovered before it has an instance ID. Opening a port
+	// triggers the first flush and schedules the retry.
+	s.machinesCh <- []string{m1.Tag().Id()}
+	s.waitForMachineFlush(c)
+	s.mustOpenPortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("17070/tcp"),
+	})
+	s.waitForMachineFlush(c)
+	s.assertIngressRules(c, m1.Tag().Id(), nil)
+
+	// Machine finishes provisioning.
+	// Advancing the clock triggers the retry.
+	provisioned.Store(true)
+	s.advanceClock(c, clk, 5*time.Second)
+	s.waitForMachineFlush(c)
+	s.assertIngressRules(c, m1.Tag().Id(), firewall.IngressRules{
+		firewall.NewIngressRule(network.MustParsePortRange("17070/tcp"), firewall.AllNetworksIPV4CIDR),
+	})
+
+	// The machine is no longer pending. Clear any extra buffered startup flush
+	// notification before verifying that advancing the clock does not retry it.
+	select {
+	case <-s.machineFlushed:
+	default:
+	}
+	before := attempts.Load()
+	clk.Advance(time.Hour)
+	select {
+	case <-s.machineFlushed:
+		c.Fatal("machine was retried after a successful flush")
+	case <-time.After(coretesting.ShortWait):
+	}
+	c.Check(attempts.Load(), gc.Equals, before)
+	workertest.CheckAlive(c, fw)
+}
+
+func (s *InstanceModeSuite) TestMachineTransientInstanceAndSecurityGroupNotReady(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	clk := testclock.NewClock(time.Now())
+	s.clock = clk
+	s.AddCleanup(func(*gc.C) { s.clock = nil })
+	s.ensureMocks(c, ctrl)
+
+	fw := s.newFirewaller(c)
+	defer workertest.CleanKill(c, fw)
+
+	app, _ := s.addApplication(ctrl, "controller", true)
+	u1, m1, _ := s.addUnit(c, ctrl, app)
+
+	instId := instance.Id("inst-" + m1.Tag().Id())
+	m1.EXPECT().InstanceId().Return(instId, nil).AnyTimes()
+
+	inst := mocks.NewMockEnvironInstance(ctrl)
+	var stage atomic.Int32
+	notFoundCalled := make(chan struct{}, 1)
+
+	s.envInstances.EXPECT().Instances(gomock.Any(), []instance.Id{instId}).DoAndReturn(func(_ context.ProviderCallContext, _ []instance.Id) ([]instances.Instance, error) {
+		if stage.Load() == 0 {
+			return nil, environs.ErrNoInstances
+		}
+		return []instances.Instance{inst}, nil
+	}).AnyTimes()
+
+	inst.EXPECT().IngressRules(gomock.Any(), m1.Tag().Id()).DoAndReturn(func(_ context.ProviderCallContext, machineId string) (firewall.IngressRules, error) {
+		if stage.Load() < 2 {
+			select {
+			case notFoundCalled <- struct{}{}:
+			default:
+			}
+			return nil, errors.NotFoundf("security group not ready")
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return append(firewall.IngressRules(nil), s.instancePorts[machineId]...), nil
+	}).AnyTimes()
+
+	inst.EXPECT().OpenPorts(gomock.Any(), m1.Tag().Id(), gomock.Any()).DoAndReturn(func(_ context.ProviderCallContext, machineId string, rules firewall.IngressRules) error {
+		if stage.Load() < 2 {
+			select {
+			case notFoundCalled <- struct{}{}:
+			default:
+			}
+			return errors.NotFoundf("security group not ready")
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.instancePorts[machineId] = openPorts(s.instancePorts[machineId], rules)
+		return nil
+	}).AnyTimes()
+
+	// Discover the machine and unit before opening ports so we see a
+	// single deterministic flush.
+	s.machinesCh <- []string{m1.Tag().Id()}
+	s.waitForMachineFlush(c)
+
+	// Stage 0: Instances() returns ErrNoInstances.
+	s.mustOpenPortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("17070/tcp"),
+	})
+	s.waitForMachineFlush(c)
+	s.assertIngressRules(c, m1.Tag().Id(), nil)
+
+	// Stage 1: Instances() succeeds, OpenPorts() returns NotFound.
+	stage.Store(1)
+	s.advanceClock(c, clk, 5*time.Second)
+	select {
+	case <-notFoundCalled:
+	case <-time.After(coretesting.LongWait):
+		c.Fatalf("timed out waiting for OpenPorts NotFound")
+	}
+	s.waitForMachineFlush(c)
+	s.assertIngressRules(c, m1.Tag().Id(), nil)
+
+	// Stage 2: OpenPorts() succeeds after backoff (5s -> 10s).
+	stage.Store(2)
+	s.advanceClock(c, clk, 10*time.Second)
+	s.waitForMachineFlush(c)
+	s.assertIngressRules(c, m1.Tag().Id(), firewall.IngressRules{
+		firewall.NewIngressRule(network.MustParsePortRange("17070/tcp"), firewall.AllNetworksIPV4CIDR),
+	})
+}
+
+func (s *InstanceModeSuite) TestMachineRemovedWhilePendingRetry(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	clk := testclock.NewClock(time.Now())
+	s.clock = clk
+	s.AddCleanup(func(*gc.C) { s.clock = nil })
+	s.ensureMocks(c, ctrl)
+
+	fw := s.newFirewaller(c)
+	defer workertest.CleanKill(c, fw)
+
+	app1, _ := s.addApplication(ctrl, "controller", true)
+	u1, m1, _ := s.addUnit(c, ctrl, app1)
+
+	var attempts1 atomic.Int32
+	var removed atomic.Bool
+	var calledAfterRemoval atomic.Bool
+	m1.EXPECT().InstanceId().DoAndReturn(func() (instance.Id, error) {
+		attempts1.Add(1)
+		if removed.Load() {
+			calledAfterRemoval.Store(true)
+		}
+		return "", errors.NotProvisionedf("not provisioned")
+	}).AnyTimes()
+
+	// Discover machine 1 and open its port to schedule a retry at +5s.
+	s.machinesCh <- []string{m1.Tag().Id()}
+	s.waitForMachineFlush(c)
+	s.mustOpenPortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("17070/tcp"),
+	})
+	s.waitForMachineFlush(c)
+	c.Check(attempts1.Load(), gc.Equals, int32(1))
+
+	// Move two seconds forward, then discover machine 2 so its retry deadline
+	// is later than machine 1's.
+	s.advanceClock(c, clk, 2*time.Second)
+
+	app2, _ := s.addApplication(ctrl, "other", true)
+	u2, m2, _ := s.addUnit(c, ctrl, app2)
+
+	var attempts2 atomic.Int32
+	m2.EXPECT().InstanceId().DoAndReturn(func() (instance.Id, error) {
+		attempts2.Add(1)
+		return instance.Id(""), errors.NotProvisionedf("not provisioned")
+	}).AnyTimes()
+
+	s.machinesCh <- []string{m2.Tag().Id()}
+	s.waitForMachineFlush(c)
+	s.mustOpenPortRanges(c, u2, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("17070/tcp"),
+	})
+	s.waitForMachineFlush(c)
+	c.Check(attempts2.Load(), gc.Equals, int32(1))
+
+	// At +5s machine 1 retries; machine 2 is due at +7s.
+	s.advanceClock(c, clk, 3*time.Second)
+	s.waitForMachineFlush(c)
+	c.Check(attempts1.Load(), gc.Equals, int32(2))
+	c.Check(attempts2.Load(), gc.Equals, int32(1))
+
+	// Remove machine 1 while it is pending its next retry at +15s.
+	s.mu.Lock()
+	s.deadMachines.Add(m1.Tag().Id())
+	s.mu.Unlock()
+	s.machinesCh <- []string{m1.Tag().Id()}
+	s.waitForMachineFlush(c)
+	removed.Store(true)
+	attemptsAfterRemoval := attempts1.Load()
+
+	// At +7s machine 2 retries and schedules its next retry at +17s.
+	s.advanceClock(c, clk, 2*time.Second)
+	s.waitForMachineFlush(c)
+	c.Check(attempts1.Load(), gc.Equals, attemptsAfterRemoval)
+	c.Check(attempts2.Load(), gc.Equals, int32(2))
+
+	// Advance past machine 1's would-be retry at +15s to machine 2's retry at
+	// +17s. Observing machine 2's retry proves the +15s pass completed, so the
+	// removed machine must not have been retried.
+	s.advanceClock(c, clk, 10*time.Second)
+	s.waitForAttempts(c, attempts2.Load, 3)
+	c.Check(attempts1.Load(), gc.Equals, attemptsAfterRemoval)
+	c.Check(calledAfterRemoval.Load(), jc.IsFalse)
+	workertest.CheckAlive(c, fw)
+}
+
+func (s *InstanceModeSuite) TestMachineRemovedServerSideWhilePendingRetry(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	clk := testclock.NewClock(time.Now())
+	s.clock = clk
+	s.AddCleanup(func(*gc.C) { s.clock = nil })
+	s.ensureMocks(c, ctrl)
+
+	fw := s.newFirewaller(c)
+	defer workertest.CleanKill(c, fw)
+
+	app, _ := s.addApplication(ctrl, "controller", true)
+	u1, m1, _ := s.addUnit(c, ctrl, app)
+
+	m1.EXPECT().InstanceId().Return(instance.Id(""), errors.NotProvisionedf("not provisioned")).AnyTimes()
+
+	// Discover the machine and open a port to schedule a retry.
+	s.machinesCh <- []string{m1.Tag().Id()}
+	s.waitForMachineFlush(c)
+	s.mustOpenPortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("17070/tcp"),
+	})
+	s.waitForMachineFlush(c)
+
+	// Simulate the machine being removed from the model before the machines
+	// watcher delivers the change.
+	s.mu.Lock()
+	s.removedMachines.Add(m1.Tag().Id())
+	s.mu.Unlock()
+
+	// The retry tick sees NotFound and must not fail the worker.
+	s.advanceClock(c, clk, 5*time.Second)
+	s.waitForMachineFlush(c)
+	workertest.CheckAlive(c, fw)
+}
+
+func (s *InstanceModeSuite) TestFlushUnitsIgnoresMachineRemovedServerSide(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	s.ensureMocks(c, ctrl)
+
+	fw := s.newFirewaller(c)
+	defer workertest.CleanKill(c, fw)
+
+	app, _ := s.addApplication(ctrl, "wordpress", true)
+	u1, m1, unitsCh1 := s.addUnit(c, ctrl, app)
+	s.startInstance(c, ctrl, m1)
+	s.mustOpenPortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("80/tcp"),
+	})
+	s.waitForMachineFlush(c)
+	s.assertIngressRules(c, m1.Tag().Id(), firewall.IngressRules{
+		firewall.NewIngressRule(network.MustParsePortRange("80/tcp"), firewall.AllNetworksIPV4CIDR),
+	})
+
+	u2, m2, _ := s.addUnit(c, ctrl, app)
+	s.startInstance(c, ctrl, m2)
+	s.mustOpenPortRanges(c, u2, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("80/tcp"),
+	})
+	s.waitForMachineFlush(c)
+	s.assertIngressRules(c, m2.Tag().Id(), firewall.IngressRules{
+		firewall.NewIngressRule(network.MustParsePortRange("80/tcp"), firewall.AllNetworksIPV4CIDR),
+	})
+
+	// Simulate m1 being removed from the model before the machines watcher
+	// delivers the change.
+	s.mu.Lock()
+	s.removedMachines.Add(m1.Tag().Id())
+	s.mu.Unlock()
+
+	// Removing u1 drives unitsChanged -> flushUnits -> flushMachine(m1),
+	// which returns errMachineGone. flushUnits must swallow it and keep the
+	// worker alive.
+	u1.EXPECT().Life().Return(life.Dead)
+	unitsCh1 <- []string{u1.Tag().Id()}
+	s.waitForMachineFlush(c)
+
+	// Confirm the worker continues handling events for remaining machines.
+	s.mustClosePortRanges(c, u2, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("80/tcp"),
+	})
+	s.assertIngressRules(c, m2.Tag().Id(), nil)
+	workertest.CheckAlive(c, fw)
+}
+
+func (s *InstanceModeSuite) TestRetryTimerStoppedOnWorkerStop(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	clk := testclock.NewClock(time.Now())
+	s.clock = clk
+	s.AddCleanup(func(*gc.C) { s.clock = nil })
+	s.ensureMocks(c, ctrl)
+
+	fw := s.newFirewaller(c)
+	defer workertest.CleanKill(c, fw)
+
+	app, _ := s.addApplication(ctrl, "controller", true)
+	u1, m1, _ := s.addUnit(c, ctrl, app)
+	m1.EXPECT().InstanceId().Return(instance.Id(""), errors.NotProvisionedf("not provisioned")).AnyTimes()
+
+	// Schedule a retry, leaving a timer armed.
+	s.machinesCh <- []string{m1.Tag().Id()}
+	s.waitForMachineFlush(c)
+	s.mustOpenPortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("17070/tcp"),
+	})
+	s.waitForMachineFlush(c)
+
+	// Kill the worker with the machine still pending.
+	err := workertest.CheckKill(c, fw)
+	c.Assert(err, jc.ErrorIsNil)
+
+	// The retry timer must have been stopped on teardown.
+	err = clk.WaitAdvance(30*time.Second, coretesting.ShortWait, 1)
+	c.Assert(err, gc.NotNil)
+}
+
+func (s *InstanceModeSuite) TestMachinePendingRetryBackoff(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	clk := testclock.NewClock(time.Now())
+	s.clock = clk
+	s.AddCleanup(func(*gc.C) { s.clock = nil })
+	s.ensureMocks(c, ctrl)
+
+	fw := s.newFirewaller(c)
+	defer workertest.CleanKill(c, fw)
+
+	app, _ := s.addApplication(ctrl, "controller", true)
+	u1, m1, _ := s.addUnit(c, ctrl, app)
+
+	var attempts atomic.Int32
+	m1.EXPECT().InstanceId().DoAndReturn(func() (instance.Id, error) {
+		attempts.Add(1)
+		return "", errors.NotProvisionedf("machine %s not provisioned", m1.Tag().Id())
+	}).AnyTimes()
+
+	// Machine discovery registers the unit without opening any ports, so
+	// only the subsequent port open triggers a flush and schedules the
+	// first retry.
+	s.machinesCh <- []string{m1.Tag().Id()}
+	s.waitForMachineFlush(c)
+	s.mustOpenPortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("17070/tcp"),
+	})
+	s.waitForMachineFlush(c)
+	c.Check(attempts.Load(), gc.Equals, int32(1))
+
+	// Retry 1 at +5s -> schedules next retry at +10s.
+	s.advanceClock(c, clk, 5*time.Second)
+	s.waitForMachineFlush(c)
+	c.Check(attempts.Load(), gc.Equals, int32(2))
+
+	// Retry 2 at +10s -> schedules next retry at +20s.
+	s.advanceClock(c, clk, 10*time.Second)
+	s.waitForMachineFlush(c)
+	c.Check(attempts.Load(), gc.Equals, int32(3))
+
+	// Retry 3 at +20s -> schedules next retry at +30s (capped).
+	s.advanceClock(c, clk, 20*time.Second)
+	s.waitForMachineFlush(c)
+	c.Check(attempts.Load(), gc.Equals, int32(4))
+
+	// Retry 4 at +30s -> still capped at +30s.
+	s.advanceClock(c, clk, 30*time.Second)
+	s.waitForMachineFlush(c)
+	c.Check(attempts.Load(), gc.Equals, int32(5))
+
+	// Advance 20 minutes; retries continue indefinitely at the 30s max interval.
+	s.advanceClock(c, clk, 20*time.Minute)
+	s.waitForMachineFlush(c)
+	c.Check(attempts.Load(), gc.Equals, int32(6))
+
+	// Another 30s triggers another retry.
+	s.advanceClock(c, clk, 30*time.Second)
+	s.waitForMachineFlush(c)
+	c.Check(attempts.Load(), gc.Equals, int32(7))
+	workertest.CheckAlive(c, fw)
+}
+
+func (s *InstanceModeSuite) TestMachinePendingRetryDebouncesEarlyDeferral(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	clk := testclock.NewClock(time.Now())
+	s.clock = clk
+	s.AddCleanup(func(*gc.C) { s.clock = nil })
+	s.ensureMocks(c, ctrl)
+
+	fw := s.newFirewaller(c)
+	defer workertest.CleanKill(c, fw)
+
+	app, _ := s.addApplication(ctrl, "controller", true)
+	u1, m1, _ := s.addUnit(c, ctrl, app)
+
+	instId := instance.Id("inst-" + m1.Tag().Id())
+	inst := mocks.NewMockEnvironInstance(ctrl)
+	var provisioned atomic.Bool
+	var attempts atomic.Int32
+	m1.EXPECT().InstanceId().DoAndReturn(func() (instance.Id, error) {
+		attempts.Add(1)
+		if !provisioned.Load() {
+			return "", errors.NotProvisionedf("machine %s not provisioned", m1.Tag().Id())
+		}
+		return instId, nil
+	}).AnyTimes()
+	s.envInstances.EXPECT().Instances(gomock.Any(), []instance.Id{instId}).Return([]instances.Instance{inst}, nil).AnyTimes()
+	s.expectInstanceIngressRules(inst, m1.Tag().Id()).AnyTimes()
+	inst.EXPECT().OpenPorts(gomock.Any(), m1.Tag().Id(), gomock.Any()).DoAndReturn(func(_ context.ProviderCallContext, machineId string, rules firewall.IngressRules) error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.instancePorts[machineId] = openPorts(s.instancePorts[machineId], rules)
+		return nil
+	}).AnyTimes()
+
+	// Discover the machine and open a port to schedule the first retry at +5s
+	// with an initial 5s delay.
+	s.machinesCh <- []string{m1.Tag().Id()}
+	s.waitForMachineFlush(c)
+	s.mustOpenPortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("80/tcp"),
+	})
+	s.waitForMachineFlush(c)
+	c.Check(attempts.Load(), gc.Equals, int32(1))
+
+	// Advance 2s (before the +5s deadline) and trigger a second deferral via a
+	// port change. scheduleMachineRetry must debounce this so nextRetry stays
+	// at +5s and delay remains 5s.
+	s.advanceClock(c, clk, 2*time.Second)
+	s.mustOpenPortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("443/tcp"),
+	})
+	s.waitForMachineFlush(c)
+	c.Check(attempts.Load(), gc.Equals, int32(2))
+
+	// Advancing the remaining 3s to +5s triggers the scheduled retry, proving
+	// nextRetry was not pushed out by the early deferral. This retry fails and
+	// doubles the delay from 5s to 10s (next retry at +15s).
+	s.advanceClock(c, clk, 3*time.Second)
+	s.waitForMachineFlush(c)
+	c.Check(attempts.Load(), gc.Equals, int32(3))
+
+	// Provision the machine, then advance 5s to +10s: nothing should fire yet,
+	// confirming the delay doubled to 10s rather than resetting to 5s.
+	provisioned.Store(true)
+	s.advanceClock(c, clk, 5*time.Second)
+	select {
+	case <-s.machineFlushed:
+		c.Fatal("machine was retried before the 10s backoff elapsed")
+	case <-time.After(coretesting.ShortWait):
+	}
+	c.Check(attempts.Load(), gc.Equals, int32(3))
+
+	// Advancing another 5s to +15s fires the retry and applies both ports,
+	// proving the early deferral did not double the delay to 20s.
+	s.advanceClock(c, clk, 5*time.Second)
+	s.waitForMachineFlush(c)
+	c.Check(attempts.Load(), gc.Equals, int32(4))
+	s.assertIngressRules(c, m1.Tag().Id(), firewall.IngressRules{
+		firewall.NewIngressRule(network.MustParsePortRange("80/tcp"), firewall.AllNetworksIPV4CIDR),
+		firewall.NewIngressRule(network.MustParsePortRange("443/tcp"), firewall.AllNetworksIPV4CIDR),
+	})
+	workertest.CheckAlive(c, fw)
+}
+
+func (s *InstanceModeSuite) TestMachineMultiplePendingRetryBackoff(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	clk := testclock.NewClock(time.Now())
+	s.clock = clk
+	s.AddCleanup(func(*gc.C) { s.clock = nil })
+	s.ensureMocks(c, ctrl)
+
+	fw := s.newFirewaller(c)
+	defer workertest.CleanKill(c, fw)
+
+	app1, _ := s.addApplication(ctrl, "controller", true)
+	u1, m1, _ := s.addUnit(c, ctrl, app1)
+
+	instId1 := instance.Id("inst-" + m1.Tag().Id())
+	inst1 := mocks.NewMockEnvironInstance(ctrl)
+	var attempts1 atomic.Int32
+	var provisioned1 atomic.Bool
+	m1.EXPECT().InstanceId().DoAndReturn(func() (instance.Id, error) {
+		attempts1.Add(1)
+		if !provisioned1.Load() {
+			return "", errors.NotProvisionedf("machine %s not provisioned", m1.Tag().Id())
+		}
+		return instId1, nil
+	}).AnyTimes()
+	s.envInstances.EXPECT().Instances(gomock.Any(), []instance.Id{instId1}).DoAndReturn(func(_ context.ProviderCallContext, _ []instance.Id) ([]instances.Instance, error) {
+		if !provisioned1.Load() {
+			return nil, environs.ErrNoInstances
+		}
+		return []instances.Instance{inst1}, nil
+	}).AnyTimes()
+	s.expectInstanceIngressRules(inst1, m1.Tag().Id()).AnyTimes()
+	inst1.EXPECT().OpenPorts(gomock.Any(), m1.Tag().Id(), gomock.Any()).DoAndReturn(func(_ context.ProviderCallContext, machineId string, rules firewall.IngressRules) error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.instancePorts[machineId] = openPorts(s.instancePorts[machineId], rules)
+		return nil
+	}).AnyTimes()
+
+	// Discover machine 1 and open its port; this schedules its first retry.
+	s.machinesCh <- []string{m1.Tag().Id()}
+	s.waitForMachineFlush(c)
+	s.mustOpenPortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("17070/tcp"),
+	})
+	s.waitForMachineFlush(c)
+	c.Check(attempts1.Load(), gc.Equals, int32(1))
+
+	// Discover machine 2 two seconds later so its retry deadline is later
+	// than machine 1's.
+	s.advanceClock(c, clk, 2*time.Second)
+
+	app2, _ := s.addApplication(ctrl, "other", true)
+	u2, m2, _ := s.addUnit(c, ctrl, app2)
+
+	var attempts2 atomic.Int32
+	m2.EXPECT().InstanceId().DoAndReturn(func() (instance.Id, error) {
+		attempts2.Add(1)
+		return "", errors.NotProvisionedf("machine %s not provisioned", m2.Tag().Id())
+	}).AnyTimes()
+
+	s.machinesCh <- []string{m2.Tag().Id()}
+	s.waitForMachineFlush(c)
+	s.mustOpenPortRanges(c, u2, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("17070/tcp"),
+	})
+	s.waitForMachineFlush(c)
+	c.Check(attempts2.Load(), gc.Equals, int32(1))
+
+	// At +5s only machine 1 is due; machine 2 is due at +7s.
+	s.advanceClock(c, clk, 3*time.Second)
+	s.waitForMachineFlush(c)
+	c.Check(attempts1.Load(), gc.Equals, int32(2))
+	c.Check(attempts2.Load(), gc.Equals, int32(1))
+
+	// At +7s machine 2 is due.
+	s.advanceClock(c, clk, 2*time.Second)
+	s.waitForMachineFlush(c)
+	c.Check(attempts1.Load(), gc.Equals, int32(2))
+	c.Check(attempts2.Load(), gc.Equals, int32(2))
+
+	// Machine 1 becomes ready and is flushed successfully at +15s.
+	provisioned1.Store(true)
+	s.advanceClock(c, clk, 8*time.Second)
+	s.waitForMachineFlush(c)
+	c.Check(attempts1.Load(), gc.Equals, int32(3))
+	c.Check(attempts2.Load(), gc.Equals, int32(2))
+	s.assertIngressRules(c, m1.Tag().Id(), firewall.IngressRules{
+		firewall.NewIngressRule(network.MustParsePortRange("17070/tcp"), firewall.AllNetworksIPV4CIDR),
+	})
+
+	// Machine 1 has left the pending set; only machine 2 is retried.
+	s.advanceClock(c, clk, 2*time.Second)
+	s.waitForMachineFlush(c)
+	c.Check(attempts1.Load(), gc.Equals, int32(3))
+	c.Check(attempts2.Load(), gc.Equals, int32(3))
+
+	s.advanceClock(c, clk, 30*time.Second)
+	s.waitForMachineFlush(c)
+	c.Check(attempts1.Load(), gc.Equals, int32(3))
+	c.Check(attempts2.Load(), gc.Equals, int32(4))
+}
+
+func (s *InstanceModeSuite) TestMachinePartialFlushDoesNotReopenOnRetry(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	clk := testclock.NewClock(time.Now())
+	s.clock = clk
+	s.AddCleanup(func(*gc.C) { s.clock = nil })
+	s.ensureMocks(c, ctrl)
+
+	fw := s.newFirewaller(c)
+	defer workertest.CleanKill(c, fw)
+
+	app, _ := s.addApplication(ctrl, "wordpress", true)
+	u1, m1, _ := s.addUnit(c, ctrl, app)
+
+	instId := instance.Id("inst-" + m1.Tag().Id())
+	m1.EXPECT().InstanceId().Return(instId, nil).AnyTimes()
+	inst := mocks.NewMockEnvironInstance(ctrl)
+	s.envInstances.EXPECT().Instances(gomock.Any(), []instance.Id{instId}).Return([]instances.Instance{inst}, nil).AnyTimes()
+	s.expectInstanceIngressRules(inst, m1.Tag().Id()).AnyTimes()
+
+	var openCalls atomic.Int32
+	inst.EXPECT().OpenPorts(gomock.Any(), m1.Tag().Id(), gomock.Any()).DoAndReturn(func(_ context.ProviderCallContext, machineId string, rules firewall.IngressRules) error {
+		openCalls.Add(1)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.instancePorts[machineId] = openPorts(s.instancePorts[machineId], rules)
+		return nil
+	}).AnyTimes()
+
+	var closeCalls atomic.Int32
+	closeDeferred := make(chan struct{}, 1)
+	inst.EXPECT().ClosePorts(gomock.Any(), m1.Tag().Id(), gomock.Any()).DoAndReturn(func(_ context.ProviderCallContext, machineId string, rules firewall.IngressRules) error {
+		if closeCalls.Add(1) == 1 {
+			closeDeferred <- struct{}{}
+			return errors.NotFoundf("security group not ready")
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.instancePorts[machineId] = closePorts(s.instancePorts[machineId], rules)
+		return nil
+	}).AnyTimes()
+
+	// Start machine and open initial port 80/tcp.
+	s.machinesCh <- []string{m1.Tag().Id()}
+	s.waitForMachineFlush(c)
+	s.mustOpenPortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("80/tcp"),
+	})
+	s.waitForMachineFlush(c)
+	s.assertIngressRules(c, m1.Tag().Id(), firewall.IngressRules{
+		firewall.NewIngressRule(network.MustParsePortRange("80/tcp"), firewall.AllNetworksIPV4CIDR),
+	})
+	c.Check(openCalls.Load(), gc.Equals, int32(1))
+
+	// Simultaneously open 443/tcp and close 80/tcp in a single flush.
+	// OpenPorts succeeds, while ClosePorts returns NotFound and defers.
+	s.mu.Lock()
+	s.unitPortRanges.Close(allEndpoints, network.MustParsePortRange("80/tcp"))
+	s.unitPortRanges.Open(allEndpoints, network.MustParsePortRange("443/tcp"))
+	op := newUnitPortRangesCommit(s.unitPortRanges, u1.Tag().Id())
+	modified, err := op.Commit()
+	s.mu.Unlock()
+	c.Assert(err, jc.ErrorIsNil)
+	c.Assert(modified, jc.IsTrue)
+	s.openedPortsCh <- []string{m1.Tag().Id()}
+
+	select {
+	case <-closeDeferred:
+	case <-time.After(coretesting.LongWait):
+		c.Fatalf("timed out waiting for ClosePorts deferral")
+	}
+	s.waitForMachineFlush(c)
+
+	// Advancing the clock retries ClosePorts without re-issuing OpenPorts.
+	s.advanceClock(c, clk, 5*time.Second)
+	s.waitForMachineFlush(c)
+	s.assertIngressRules(c, m1.Tag().Id(), firewall.IngressRules{
+		firewall.NewIngressRule(network.MustParsePortRange("443/tcp"), firewall.AllNetworksIPV4CIDR),
+	})
+	c.Check(openCalls.Load(), gc.Equals, int32(2))
+	c.Check(closeCalls.Load(), gc.Equals, int32(2))
+}
+
+func (s *InstanceModeSuite) TestMachineFlushTransientInstanceResponsesErrPartialInstances(c *gc.C) {
+	s.testMachineFlushTransientInstanceResponse(c, nil, environs.ErrPartialInstances)
+}
+
+func (s *InstanceModeSuite) TestMachineFlushTransientInstanceResponsesNotFound(c *gc.C) {
+	s.testMachineFlushTransientInstanceResponse(c, nil, errors.NotFoundf("instance not found"))
+}
+
+func (s *InstanceModeSuite) TestMachineFlushTransientInstanceResponsesEmptySlice(c *gc.C) {
+	s.testMachineFlushTransientInstanceResponse(c, []instances.Instance{}, nil)
+}
+
+func (s *InstanceModeSuite) TestMachineFlushTransientInstanceResponsesNilElement(c *gc.C) {
+	s.testMachineFlushTransientInstanceResponse(c, []instances.Instance{nil}, nil)
+}
+
+func (s *InstanceModeSuite) testMachineFlushTransientInstanceResponse(c *gc.C, insts []instances.Instance, instErr error) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	clk := testclock.NewClock(time.Now())
+	s.clock = clk
+	s.AddCleanup(func(*gc.C) { s.clock = nil })
+	s.ensureMocks(c, ctrl)
+
+	fw := s.newFirewaller(c)
+	defer workertest.CleanKill(c, fw)
+
+	app, _ := s.addApplication(ctrl, "controller", true)
+	u1, m1, _ := s.addUnit(c, ctrl, app)
+
+	instId := instance.Id("inst-" + m1.Tag().Id())
+	m1.EXPECT().InstanceId().Return(instId, nil).AnyTimes()
+
+	inst := mocks.NewMockEnvironInstance(ctrl)
+	var ready atomic.Bool
+	deferred := make(chan struct{}, 1)
+	s.envInstances.EXPECT().Instances(gomock.Any(), []instance.Id{instId}).DoAndReturn(func(_ context.ProviderCallContext, _ []instance.Id) ([]instances.Instance, error) {
+		if !ready.Load() {
+			select {
+			case deferred <- struct{}{}:
+			default:
+			}
+			return insts, instErr
+		}
+		return []instances.Instance{inst}, nil
+	}).AnyTimes()
+
+	s.expectInstanceIngressRules(inst, m1.Tag().Id()).AnyTimes()
+	inst.EXPECT().OpenPorts(gomock.Any(), m1.Tag().Id(), gomock.Any()).DoAndReturn(func(_ context.ProviderCallContext, machineId string, rules firewall.IngressRules) error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.instancePorts[machineId] = openPorts(s.instancePorts[machineId], rules)
+		return nil
+	}).AnyTimes()
+
+	s.machinesCh <- []string{m1.Tag().Id()}
+	s.waitForMachineFlush(c)
+	s.mustOpenPortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("17070/tcp"),
+	})
+	select {
+	case <-deferred:
+	case <-time.After(coretesting.LongWait):
+		c.Fatalf("timed out waiting for deferred Instances call")
+	}
+	s.waitForMachineFlush(c)
+	s.assertIngressRules(c, m1.Tag().Id(), nil)
+
+	ready.Store(true)
+	s.advanceClock(c, clk, 5*time.Second)
+	s.waitForMachineFlush(c)
+	s.assertIngressRules(c, m1.Tag().Id(), firewall.IngressRules{
+		firewall.NewIngressRule(network.MustParsePortRange("17070/tcp"), firewall.AllNetworksIPV4CIDR),
+	})
+	workertest.CheckAlive(c, fw)
+}
+
+func (s *InstanceModeSuite) TestReconcileInstanceIngressRulesNotFound(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	clk := testclock.NewClock(time.Now())
+	s.clock = clk
+	s.AddCleanup(func(*gc.C) { s.clock = nil })
+	s.ensureMocks(c, ctrl)
+
+	app, _ := s.addApplication(ctrl, "controller", true)
+	u1, m1, unitsCh := s.addUnit(c, ctrl, app)
+	// Drain the initial empty units event so startMachine registers u1 before
+	// reconcileInstances runs, avoiding an asynchronous unit event racing with
+	// ready.Store(true).
+	<-unitsCh
+
+	s.mustOpenPortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("17070/tcp"),
+	})
+
+	// Seed a stale provider-side rule that Juju does not want, to verify that
+	// retrying a reconcile deferral still closes unwanted provider rules.
+	staleRule := firewall.NewIngressRule(network.MustParsePortRange("80/tcp"), firewall.AllNetworksIPV4CIDR)
+	s.mu.Lock()
+	s.instancePorts[m1.Tag().Id()] = firewall.IngressRules{staleRule}
+	s.mu.Unlock()
+
+	instId := instance.Id("inst-" + m1.Tag().Id())
+	m1.EXPECT().InstanceId().Return(instId, nil).AnyTimes()
+
+	inst := mocks.NewMockEnvironInstance(ctrl)
+	s.envInstances.EXPECT().Instances(gomock.Any(), []instance.Id{instId}).Return([]instances.Instance{inst}, nil).AnyTimes()
+
+	var ready atomic.Bool
+	var ingressRulesCalls atomic.Int32
+	ingressRulesCalled := make(chan struct{}, 1)
+	inst.EXPECT().IngressRules(gomock.Any(), m1.Tag().Id()).DoAndReturn(func(_ context.ProviderCallContext, _ string) (firewall.IngressRules, error) {
+		ingressRulesCalls.Add(1)
+		select {
+		case ingressRulesCalled <- struct{}{}:
+		default:
+		}
+		if !ready.Load() {
+			return nil, errors.NotFoundf("security group not ready")
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return append(firewall.IngressRules(nil), s.instancePorts[m1.Tag().Id()]...), nil
+	}).AnyTimes()
+
+	inst.EXPECT().OpenPorts(gomock.Any(), m1.Tag().Id(), gomock.Any()).DoAndReturn(func(_ context.ProviderCallContext, machineId string, rules firewall.IngressRules) error {
+		if !ready.Load() {
+			return errors.NotFoundf("security group not ready")
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.instancePorts[machineId] = openPorts(s.instancePorts[machineId], rules)
+		return nil
+	}).AnyTimes()
+
+	inst.EXPECT().ClosePorts(gomock.Any(), m1.Tag().Id(), gomock.Any()).DoAndReturn(func(_ context.ProviderCallContext, machineId string, rules firewall.IngressRules) error {
+		if !ready.Load() {
+			return errors.NotFoundf("security group not ready")
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.instancePorts[machineId] = closePorts(s.instancePorts[machineId], rules)
+		return nil
+	}).AnyTimes()
+
+	// Replace the initial machines event so both machine-0 and machine-1 are
+	// present when reconcileInstances() runs on startup.
+	<-s.machinesCh
+	s.machinesCh <- []string{"0", m1.Tag().Id()}
+
+	fw := s.newFirewaller(c)
+	defer workertest.CleanKill(c, fw)
+
+	select {
+	case <-ingressRulesCalled:
+	case <-time.After(coretesting.LongWait):
+		c.Fatalf("timed out waiting for reconcileInstances IngressRules call")
+	}
+
+	// Wait for the worker loop to finish reconcileInstances (including
+	// scheduleMachineRetry) before advancing the clock.
+	s.syncLoop(c)
+	s.assertIngressRules(c, m1.Tag().Id(), firewall.IngressRules{staleRule})
+
+	// The scheduled retry re-runs reconciliation once the security group is
+	// ready, opening 17070/tcp and closing the stale 80/tcp rule.
+	ready.Store(true)
+	s.advanceClock(c, clk, 5*time.Second)
+	s.assertIngressRules(c, m1.Tag().Id(), firewall.IngressRules{
+		firewall.NewIngressRule(network.MustParsePortRange("17070/tcp"), firewall.AllNetworksIPV4CIDR),
+	})
+	c.Check(ingressRulesCalls.Load() >= 2, jc.IsTrue)
+	workertest.CheckAlive(c, fw)
+}
+
+func (s *InstanceModeSuite) TestReconcileInstanceNotProvisionedWithEmptyWantClosesStaleRules(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	clk := testclock.NewClock(time.Now())
+	s.clock = clk
+	s.AddCleanup(func(*gc.C) { s.clock = nil })
+	s.ensureMocks(c, ctrl)
+
+	// Machine 1 has no units or wanted ports, but has a stale provider rule.
+	m1, _ := s.addMachine(ctrl)
+	staleRule := firewall.NewIngressRule(network.MustParsePortRange("80/tcp"), firewall.AllNetworksIPV4CIDR)
+	s.mu.Lock()
+	s.instancePorts[m1.Tag().Id()] = firewall.IngressRules{staleRule}
+	s.mu.Unlock()
+
+	instId := instance.Id("inst-" + m1.Tag().Id())
+	var provisioned atomic.Bool
+	deferred := make(chan struct{}, 1)
+	m1.EXPECT().InstanceId().DoAndReturn(func() (instance.Id, error) {
+		if !provisioned.Load() {
+			select {
+			case deferred <- struct{}{}:
+			default:
+			}
+			return "", errors.NotProvisionedf("machine %s not provisioned", m1.Tag().Id())
+		}
+		return instId, nil
+	}).AnyTimes()
+
+	inst := mocks.NewMockEnvironInstance(ctrl)
+	s.envInstances.EXPECT().Instances(gomock.Any(), []instance.Id{instId}).Return([]instances.Instance{inst}, nil).AnyTimes()
+	s.expectInstanceIngressRules(inst, m1.Tag().Id()).Times(1)
+	inst.EXPECT().ClosePorts(gomock.Any(), m1.Tag().Id(), gomock.Any()).DoAndReturn(func(_ context.ProviderCallContext, machineId string, rules firewall.IngressRules) error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.instancePorts[machineId] = closePorts(s.instancePorts[machineId], rules)
+		return nil
+	}).Times(1)
+
+	<-s.machinesCh
+	s.machinesCh <- []string{"0", m1.Tag().Id()}
+
+	fw := s.newFirewaller(c)
+	defer workertest.CleanKill(c, fw)
+
+	select {
+	case <-deferred:
+	case <-time.After(coretesting.LongWait):
+		c.Fatalf("timed out waiting for reconcileInstances InstanceId deferral")
+	}
+	s.syncLoop(c)
+	s.assertIngressRules(c, m1.Tag().Id(), firewall.IngressRules{staleRule})
+
+	// Once provisioned, retry must run reconcileMachine (not skip as empty
+	// diff) and close the stale rule.
+	provisioned.Store(true)
+	s.advanceClock(c, clk, 5*time.Second)
+	s.waitForMachineFlush(c)
+	s.assertIngressRules(c, m1.Tag().Id(), nil)
+	workertest.CheckAlive(c, fw)
+}
+
+func (s *InstanceModeSuite) TestReconcileInstanceDeferredThenEarlyWatcherFlushStillReconciles(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	clk := testclock.NewClock(time.Now())
+	s.clock = clk
+	s.AddCleanup(func(*gc.C) { s.clock = nil })
+	s.ensureMocks(c, ctrl)
+
+	app, _ := s.addApplication(ctrl, "wordpress", true)
+	u1, m1, unitsCh := s.addUnit(c, ctrl, app)
+	<-unitsCh
+
+	staleRule := firewall.NewIngressRule(network.MustParsePortRange("80/tcp"), firewall.AllNetworksIPV4CIDR)
+	s.mu.Lock()
+	s.instancePorts[m1.Tag().Id()] = firewall.IngressRules{staleRule}
+	s.mu.Unlock()
+
+	instId := instance.Id("inst-" + m1.Tag().Id())
+	m1.EXPECT().InstanceId().Return(instId, nil).AnyTimes()
+
+	var ready atomic.Bool
+	deferred := make(chan struct{}, 1)
+	inst := mocks.NewMockEnvironInstance(ctrl)
+	s.envInstances.EXPECT().Instances(gomock.Any(), []instance.Id{instId}).DoAndReturn(func(_ context.ProviderCallContext, _ []instance.Id) ([]instances.Instance, error) {
+		if !ready.Load() {
+			select {
+			case deferred <- struct{}{}:
+			default:
+			}
+			return nil, environs.ErrNoInstances
+		}
+		return []instances.Instance{inst}, nil
+	}).AnyTimes()
+	s.expectInstanceIngressRules(inst, m1.Tag().Id()).Times(1)
+	inst.EXPECT().OpenPorts(gomock.Any(), m1.Tag().Id(), gomock.Any()).DoAndReturn(func(_ context.ProviderCallContext, machineId string, rules firewall.IngressRules) error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.instancePorts[machineId] = openPorts(s.instancePorts[machineId], rules)
+		return nil
+	}).Times(1)
+	inst.EXPECT().ClosePorts(gomock.Any(), m1.Tag().Id(), gomock.Any()).DoAndReturn(func(_ context.ProviderCallContext, machineId string, rules firewall.IngressRules) error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.instancePorts[machineId] = closePorts(s.instancePorts[machineId], rules)
+		return nil
+	}).Times(1)
+
+	<-s.machinesCh
+	s.machinesCh <- []string{"0", m1.Tag().Id()}
+
+	fw := s.newFirewaller(c)
+	defer workertest.CleanKill(c, fw)
+
+	select {
+	case <-deferred:
+	case <-time.After(coretesting.LongWait):
+		c.Fatalf("timed out waiting for reconcileInstances Instances deferral")
+	}
+	s.syncLoop(c)
+
+	// Before the 5s retry timer fires, the instance becomes ready and a watcher
+	// port-open event triggers flushMachine. flushMachine must still run the
+	// reconcile path so the stale rule is closed alongside opening 17070/tcp.
+	ready.Store(true)
+	s.advanceClock(c, clk, time.Second)
+	s.mustOpenPortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("17070/tcp"),
+	})
+	s.waitForMachineFlush(c)
+	s.assertIngressRules(c, m1.Tag().Id(), firewall.IngressRules{
+		firewall.NewIngressRule(network.MustParsePortRange("17070/tcp"), firewall.AllNetworksIPV4CIDR),
+	})
+	workertest.CheckAlive(c, fw)
+}
+
+func (s *InstanceModeSuite) TestReconcileInstanceClearsPendingRetryForNonFirewallerInstance(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	clk := testclock.NewClock(time.Now())
+	s.clock = clk
+	s.AddCleanup(func(*gc.C) { s.clock = nil })
+	s.ensureMocks(c, ctrl)
+
+	m1, _ := s.addMachine(ctrl)
+
+	instId := instance.Id("inst-" + m1.Tag().Id())
+	var provisioned atomic.Bool
+	var attempts atomic.Int32
+	deferred := make(chan struct{}, 1)
+	m1.EXPECT().InstanceId().DoAndReturn(func() (instance.Id, error) {
+		attempts.Add(1)
+		if !provisioned.Load() {
+			select {
+			case deferred <- struct{}{}:
+			default:
+			}
+			return "", errors.NotProvisionedf("machine %s not provisioned", m1.Tag().Id())
+		}
+		return instId, nil
+	}).AnyTimes()
+	s.envInstances.EXPECT().Instances(gomock.Any(), []instance.Id{instId}).Return([]instances.Instance{nonFirewallerInstance{}}, nil).AnyTimes()
+
+	<-s.machinesCh
+	s.machinesCh <- []string{"0", m1.Tag().Id()}
+
+	fw := s.newFirewaller(c)
+	defer workertest.CleanKill(c, fw)
+
+	select {
+	case <-deferred:
+	case <-time.After(coretesting.LongWait):
+		c.Fatalf("timed out waiting for reconcileInstances InstanceId deferral")
+	}
+	s.syncLoop(c)
+
+	// Provision as a non-firewaller instance and trigger the retry; pending
+	// state must be cleared and no further retries scheduled.
+	provisioned.Store(true)
+	s.advanceClock(c, clk, 5*time.Second)
+	s.waitForMachineFlush(c)
+
+	before := attempts.Load()
+	clk.Advance(time.Hour)
+	select {
+	case <-s.machineFlushed:
+		c.Fatal("non-firewaller machine was retried after reconciliation")
+	case <-time.After(coretesting.ShortWait):
+	}
+	c.Check(attempts.Load(), gc.Equals, before)
+	workertest.CheckAlive(c, fw)
+}
+
+func (s *InstanceModeSuite) TestReconcileInstanceMachineRemovedServerSideDuringReconcile(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	s.ensureMocks(c, ctrl)
+
+	m1, _ := s.addMachine(ctrl)
+	instanceIdCalled := make(chan struct{})
+	m1.EXPECT().InstanceId().DoAndReturn(func() (instance.Id, error) {
+		close(instanceIdCalled)
+		return instance.Id(""), &params.Error{
+			Code:    params.CodeNotFound,
+			Message: "machine not found",
+		}
+	}).Times(1)
+
+	<-s.machinesCh
+	s.machinesCh <- []string{"0", m1.Tag().Id()}
+
+	fw := s.newFirewaller(c)
+	defer workertest.CleanKill(c, fw)
+
+	select {
+	case <-instanceIdCalled:
+	case <-time.After(coretesting.LongWait):
+		c.Fatalf("timed out waiting for reconcileInstances InstanceId call")
+	}
+	s.syncLoop(c)
+	workertest.CheckAlive(c, fw)
+}
+
+func (s *InstanceModeSuite) TestMachineRetryNonRetryableOpenPortsErrorFailsWorker(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	clk := testclock.NewClock(time.Now())
+	s.clock = clk
+	s.AddCleanup(func(*gc.C) { s.clock = nil })
+	s.ensureMocks(c, ctrl)
+
+	fw := s.newFirewaller(c)
+	defer workertest.DirtyKill(c, fw)
+
+	app, _ := s.addApplication(ctrl, "controller", true)
+	u1, m1, _ := s.addUnit(c, ctrl, app)
+
+	instId := instance.Id("inst-" + m1.Tag().Id())
+	inst := mocks.NewMockEnvironInstance(ctrl)
+	var provisioned atomic.Bool
+	m1.EXPECT().InstanceId().DoAndReturn(func() (instance.Id, error) {
+		if !provisioned.Load() {
+			return "", errors.NotProvisionedf("machine %s not provisioned", m1.Tag().Id())
+		}
+		return instId, nil
+	}).AnyTimes()
+
+	s.envInstances.EXPECT().Instances(gomock.Any(), []instance.Id{instId}).Return([]instances.Instance{inst}, nil).AnyTimes()
+	s.expectInstanceIngressRules(inst, m1.Tag().Id()).AnyTimes()
+	inst.EXPECT().OpenPorts(gomock.Any(), m1.Tag().Id(), gomock.Any()).Return(errors.New("open ports boom"))
+
+	// Discover the machine, then open a port to schedule a retry.
+	s.machinesCh <- []string{m1.Tag().Id()}
+	s.waitForMachineFlush(c)
+	s.mustOpenPortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("17070/tcp"),
+	})
+	s.waitForMachineFlush(c)
+
+	// Provision the machine and trigger the retry; the non-retryable OpenPorts
+	// error must fail the worker rather than being swallowed.
+	provisioned.Store(true)
+	s.advanceClock(c, clk, 5*time.Second)
+	err := workertest.CheckKilled(c, fw)
+	c.Assert(err, gc.ErrorMatches, ".*open ports boom")
+}
+
+func (s *InstanceModeSuite) TestMachineRetryNonRetryableClosePortsErrorFailsWorker(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	s.ensureMocks(c, ctrl)
+
+	fw := s.newFirewaller(c)
+	defer workertest.DirtyKill(c, fw)
+
+	app, _ := s.addApplication(ctrl, "controller", true)
+	u1, m1, _ := s.addUnit(c, ctrl, app)
+
+	instId := instance.Id("inst-" + m1.Tag().Id())
+	m1.EXPECT().InstanceId().Return(instId, nil).AnyTimes()
+
+	inst := mocks.NewMockEnvironInstance(ctrl)
+	s.envInstances.EXPECT().Instances(gomock.Any(), []instance.Id{instId}).Return([]instances.Instance{inst}, nil).AnyTimes()
+	inst.EXPECT().OpenPorts(gomock.Any(), m1.Tag().Id(), gomock.Any()).DoAndReturn(func(_ context.ProviderCallContext, machineId string, rules firewall.IngressRules) error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.instancePorts[machineId] = openPorts(s.instancePorts[machineId], rules)
+		return nil
+	}).AnyTimes()
+	inst.EXPECT().ClosePorts(gomock.Any(), m1.Tag().Id(), gomock.Any()).Return(errors.New("close ports boom"))
+
+	// Discover the machine and open a port.
+	s.machinesCh <- []string{m1.Tag().Id()}
+	s.waitForMachineFlush(c)
+	s.mustOpenPortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("80/tcp"),
+	})
+	s.assertIngressRules(c, m1.Tag().Id(), firewall.IngressRules{
+		firewall.NewIngressRule(network.MustParsePortRange("80/tcp"), firewall.AllNetworksIPV4CIDR),
+	})
+
+	// Closing the port fails with a non-retryable error and stops the worker.
+	s.mustClosePortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("80/tcp"),
+	})
+	err := workertest.CheckKilled(c, fw)
+	c.Assert(err, gc.ErrorMatches, "close ports boom")
+}
+
+func (s *InstanceModeSuite) TestMachineInstanceIdErrorFailsWorker(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	s.ensureMocks(c, ctrl)
+
+	fw := s.newFirewaller(c)
+	defer workertest.DirtyKill(c, fw)
+
+	app, _ := s.addApplication(ctrl, "controller", true)
+	u1, m1, _ := s.addUnit(c, ctrl, app)
+
+	m1.EXPECT().InstanceId().Return(instance.Id(""), errors.New("instance id boom")).AnyTimes()
+
+	// Discover the machine, then open a port to trigger the failing lookup.
+	s.machinesCh <- []string{m1.Tag().Id()}
+	s.waitForMachineFlush(c)
+	s.mustOpenPortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("17070/tcp"),
+	})
+	err := workertest.CheckKilled(c, fw)
+	c.Assert(err, gc.ErrorMatches, "instance id boom")
+}
+
+func (s *InstanceModeSuite) TestMachineInstancesErrorFailsWorker(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	s.ensureMocks(c, ctrl)
+
+	fw := s.newFirewaller(c)
+	defer workertest.DirtyKill(c, fw)
+
+	app, _ := s.addApplication(ctrl, "controller", true)
+	u1, m1, _ := s.addUnit(c, ctrl, app)
+
+	instId := instance.Id("inst-" + m1.Tag().Id())
+	m1.EXPECT().InstanceId().Return(instId, nil).AnyTimes()
+	s.envInstances.EXPECT().Instances(gomock.Any(), []instance.Id{instId}).Return(nil, errors.New("instances boom")).AnyTimes()
+
+	// Discover the machine, then open a port to trigger the failing lookup.
+	s.machinesCh <- []string{m1.Tag().Id()}
+	s.waitForMachineFlush(c)
+	s.mustOpenPortRanges(c, u1, allEndpoints, []network.PortRange{
+		network.MustParsePortRange("17070/tcp"),
+	})
+	err := workertest.CheckKilled(c, fw)
+	c.Assert(err, gc.ErrorMatches, "instances boom")
+}
+
+// nonFirewallerInstance implements instances.Instance without implementing
+// instances.InstanceFirewaller.
+type nonFirewallerInstance struct {
+	instances.Instance
+}
+
+func (s *InstanceModeSuite) TestReconcileInstancesSkipsNonFirewallerInstance(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	s.withModelFirewaller = false
+	s.ensureMocksWithoutMachine(ctrl)
+
+	m2, _ := s.addMachine(ctrl)
+	instId2 := instance.Id("inst-" + m2.Tag().Id())
+	m2.EXPECT().InstanceId().Return(instId2, nil).AnyTimes()
+	inst2 := mocks.NewMockEnvironInstance(ctrl)
+	s.envInstances.EXPECT().Instances(gomock.Any(), []instance.Id{instId2}).Return([]instances.Instance{inst2}, nil).AnyTimes()
+
+	reconciledM2 := make(chan struct{}, 1)
+	inst2.EXPECT().IngressRules(gomock.Any(), m2.Tag().Id()).DoAndReturn(func(_ context.ProviderCallContext, _ string) (firewall.IngressRules, error) {
+		reconciledM2 <- struct{}{}
+		return nil, nil
+	}).Times(1)
+
+	// Add several non-firewaller machines so that the pre-PR early return is
+	// likely to be exercised regardless of map iteration order.
+	machineIDs := []string{m2.Tag().Id()}
+	for i := 0; i < 8; i++ {
+		m, _ := s.addMachine(ctrl)
+		instId := instance.Id("inst-" + m.Tag().Id())
+		m.EXPECT().InstanceId().Return(instId, nil).AnyTimes()
+		s.envInstances.EXPECT().Instances(gomock.Any(), []instance.Id{instId}).Return([]instances.Instance{nonFirewallerInstance{}}, nil).AnyTimes()
+		machineIDs = append(machineIDs, m.Tag().Id())
+	}
+
+	fw := s.newFirewaller(c)
+	defer workertest.CleanKill(c, fw)
+
+	s.machinesCh <- machineIDs
+	select {
+	case <-reconciledM2:
+	case <-time.After(coretesting.LongWait):
+		c.Fatal("timed out waiting for reconcileInstances to reconcile machine-0 after skipping non-firewaller instance")
+	}
+	workertest.CheckAlive(c, fw)
 }
 
 func (s *InstanceModeSuite) TestMultipleUnits(c *gc.C) {
@@ -2687,16 +4037,25 @@ func (s *NoneModeSuite) TestStopImmediately(c *gc.C) {
 	c.Assert(err, gc.ErrorMatches, `invalid firewall-mode "none"`)
 }
 
-func (s *firewallerBaseSuite) mustOpenPortRanges(c *gc.C, u *mocks.MockUnit, endpointName string, portRanges []network.PortRange) {
+// commitPortRanges applies mutate to the unit port ranges and commits the
+// result, returning whether the ranges changed.
+func (s *firewallerBaseSuite) commitPortRanges(c *gc.C, u *mocks.MockUnit, mutate func()) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for _, pr := range portRanges {
-		s.unitPortRanges.Open(endpointName, pr)
-	}
+	mutate()
 	op := newUnitPortRangesCommit(s.unitPortRanges, u.Tag().Id())
 	modified, err := op.Commit()
 	c.Assert(err, jc.ErrorIsNil)
+	return modified
+}
+
+func (s *firewallerBaseSuite) mustOpenPortRanges(c *gc.C, u *mocks.MockUnit, endpointName string, portRanges []network.PortRange) {
+	modified := s.commitPortRanges(c, u, func() {
+		for _, pr := range portRanges {
+			s.unitPortRanges.Open(endpointName, pr)
+		}
+	})
 	if !modified {
 		return
 	}
@@ -2710,15 +4069,11 @@ func (s *firewallerBaseSuite) mustOpenPortRanges(c *gc.C, u *mocks.MockUnit, end
 }
 
 func (s *firewallerBaseSuite) mustClosePortRanges(c *gc.C, u *mocks.MockUnit, endpointName string, portRanges []network.PortRange) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	for _, pr := range portRanges {
-		s.unitPortRanges.Close(endpointName, pr)
-	}
-	op := newUnitPortRangesCommit(s.unitPortRanges, u.Tag().Id())
-	modified, err := op.Commit()
-	c.Assert(err, jc.ErrorIsNil)
+	modified := s.commitPortRanges(c, u, func() {
+		for _, pr := range portRanges {
+			s.unitPortRanges.Close(endpointName, pr)
+		}
+	})
 	if !modified {
 		return
 	}
