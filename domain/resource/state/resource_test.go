@@ -3771,3 +3771,382 @@ type preparer struct{}
 func (p preparer) Prepare(query string, typeSamples ...any) (*sqlair.Statement, error) {
 	return sqlair.Prepare(query, typeSamples...)
 }
+
+// countRows returns the number of rows matching the query.
+func (s *resourceSuite) countRows(c *tc.C, query string, args ...any) int {
+	var count int
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRow(query, args...).Scan(&count)
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	return count
+}
+
+// insertPendingResource inserts a resource and its pending link for the given
+// application name.
+func (s *resourceSuite) insertPendingResource(c *tc.C, data resourceData, applicationName string) {
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		if err := data.insert(c.Context(), tx); err != nil {
+			return errors.Capture(err)
+		}
+		_, err := tx.Exec(`
+INSERT INTO pending_application_resource (resource_uuid, application_name)
+VALUES (?, ?)`, data.UUID, applicationName)
+		return errors.Capture(err)
+	})
+	c.Assert(err, tc.ErrorIsNil, tc.Commentf("(Arrange) failed to populate DB: %v", errors.ErrorStack(err)))
+}
+
+// insertObjectStorePathAndPlacement inserts the object store path and
+// placement rows that StoreResource writes for a metadata uuid, with the
+// object store path set to the resource uuid.
+func (s *resourceSuite) insertObjectStorePathAndPlacement(c *tc.C, metadataUUID, resourceUUID string) {
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.Exec(`
+INSERT INTO object_store_metadata_path (path, metadata_uuid)
+VALUES (?, ?)`, resourceUUID, metadataUUID); err != nil {
+			return errors.Capture(err)
+		}
+		_, err := tx.Exec(`
+INSERT INTO object_store_placement (uuid, node_id)
+VALUES (?, ?)`, metadataUUID, "0")
+		return errors.Capture(err)
+	})
+	c.Assert(err, tc.ErrorIsNil, tc.Commentf("(Arrange) failed to populate DB: %v", errors.ErrorStack(err)))
+}
+
+// TestDeleteUnattachedPendingResources tests that a staged resource that was
+// never attached is removed together with its file store link and the object
+// store metadata nothing else references.
+func (s *resourceSuite) TestDeleteUnattachedPendingResources(c *tc.C) {
+	// Arrange: a pending file resource for controller with a stored file.
+	resourceUUID := coreresourcetesting.GenResourceUUID(c)
+	storeUUID := "object-store-uuid"
+	s.insertPendingResource(c, resourceData{
+		UUID:            resourceUUID.String(),
+		Name:            "jujud-snap",
+		Type:            charmresource.TypeFile,
+		State:           "available",
+		OriginType:      "upload",
+		ObjectStoreUUID: storeUUID,
+		Size:            42,
+		SHA384:          "sha384",
+	}, "controller")
+	s.insertObjectStorePathAndPlacement(c, storeUUID, resourceUUID.String())
+
+	// Act:
+	err := s.state.DeleteUnattachedPendingResources(c.Context(), "controller", []string{"jujud-snap"})
+
+	// Assert:
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM pending_application_resource WHERE resource_uuid = ?`, resourceUUID.String()), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource WHERE uuid = ?`, resourceUUID.String()), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource_file_store WHERE resource_uuid = ?`, resourceUUID.String()), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_metadata WHERE uuid = ?`, storeUUID), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_metadata_path WHERE metadata_uuid = ?`, storeUUID), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_placement WHERE uuid = ?`, storeUUID), tc.Equals, 0)
+}
+
+// TestDeleteUnattachedPendingResourcesRetainsSharedObjectStoreMetadata tests
+// that a store uuid shared with another resource is retained: only the target
+// resource, its links and its own rows are removed.
+func (s *resourceSuite) TestDeleteUnattachedPendingResourcesRetainsSharedObjectStoreMetadata(c *tc.C) {
+	// Arrange: two pending controller resources share one store uuid, which
+	// the unique resource_file_store resource uuid allows, so the metadata
+	// and links are inserted explicitly.
+	targetUUID := coreresourcetesting.GenResourceUUID(c)
+	otherUUID := coreresourcetesting.GenResourceUUID(c)
+	storeUUID := "shared-object-store-uuid"
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.Exec(`
+INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size)
+VALUES (?, ?, ?, 0)`, storeUUID, "sha256-shared", "sha384-shared"); err != nil {
+			return errors.Capture(err)
+		}
+		if _, err := tx.Exec(`
+INSERT INTO object_store_metadata_path (path, metadata_uuid)
+VALUES (?, ?)`, targetUUID.String(), storeUUID); err != nil {
+			return errors.Capture(err)
+		}
+		if _, err := tx.Exec(`
+INSERT INTO object_store_placement (uuid, node_id)
+VALUES (?, ?)`, storeUUID, "0"); err != nil {
+			return errors.Capture(err)
+		}
+		for _, data := range []resourceData{
+			{UUID: targetUUID.String(), Name: "jujud-snap", Type: charmresource.TypeFile, State: "available", OriginType: "upload"},
+			{UUID: otherUUID.String(), Name: "other", Type: charmresource.TypeFile, State: "available", OriginType: "upload"},
+		} {
+			if err := data.insert(c.Context(), tx); err != nil {
+				return errors.Capture(err)
+			}
+			if _, err := tx.Exec(`
+INSERT INTO pending_application_resource (resource_uuid, application_name)
+VALUES (?, ?)`, data.UUID, "controller"); err != nil {
+				return errors.Capture(err)
+			}
+			if _, err := tx.Exec(`
+INSERT INTO resource_file_store (resource_uuid, store_uuid, size, sha384)
+VALUES (?, ?, 0, '')`, data.UUID, storeUUID); err != nil {
+				return errors.Capture(err)
+			}
+		}
+		return nil
+	})
+	c.Assert(err, tc.ErrorIsNil, tc.Commentf("(Arrange) failed to populate DB: %v", errors.ErrorStack(err)))
+
+	// Act:
+	err = s.state.DeleteUnattachedPendingResources(c.Context(), "controller", []string{"jujud-snap"})
+
+	// Assert: the target resource and its rows are gone, the shared
+	// metadata and the other resource and its link are retained.
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource WHERE uuid = ?`, targetUUID.String()), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource_file_store WHERE resource_uuid = ?`, targetUUID.String()), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_metadata WHERE uuid = ?`, storeUUID), tc.Equals, 1)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_metadata_path WHERE metadata_uuid = ?`, storeUUID), tc.Equals, 1)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_placement WHERE uuid = ?`, storeUUID), tc.Equals, 1)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource WHERE uuid = ?`, otherUUID.String()), tc.Equals, 1)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource_file_store WHERE resource_uuid = ?`, otherUUID.String()), tc.Equals, 1)
+}
+
+// TestDeleteUnattachedPendingResourcesRetainsAttached tests that a resource
+// with an application_resource link is never removed, even when it also has a
+// pending link: the attachment wins (D2).
+func (s *resourceSuite) TestDeleteUnattachedPendingResourcesRetainsAttached(c *tc.C) {
+	// Arrange: a resource with both a pending and an application link.
+	resourceUUID := coreresourcetesting.GenResourceUUID(c)
+	storeUUID := "attached-object-store-uuid"
+	data := resourceData{
+		UUID:            resourceUUID.String(),
+		ApplicationUUID: s.constants.fakeApplicationUUID1,
+		Name:            "jujud-snap",
+		Type:            charmresource.TypeFile,
+		State:           "available",
+		OriginType:      "upload",
+		ObjectStoreUUID: storeUUID,
+		Size:            42,
+		SHA384:          "sha384",
+	}
+	s.insertPendingResource(c, data, "controller")
+
+	// Act:
+	err := s.state.DeleteUnattachedPendingResources(c.Context(), "controller", []string{"jujud-snap"})
+
+	// Assert: nothing is deleted.
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource WHERE uuid = ?`, resourceUUID.String()), tc.Equals, 1)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM pending_application_resource WHERE resource_uuid = ?`, resourceUUID.String()), tc.Equals, 1)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM application_resource WHERE resource_uuid = ?`, resourceUUID.String()), tc.Equals, 1)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource_file_store WHERE resource_uuid = ?`, resourceUUID.String()), tc.Equals, 1)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_metadata WHERE uuid = ?`, storeUUID), tc.Equals, 1)
+}
+
+// TestDeleteUnattachedPendingResourcesRetainsCharmObjectStoreMetadata tests
+// that store metadata referenced by a charm is retained while the resource
+// rows are removed (D4).
+func (s *resourceSuite) TestDeleteUnattachedPendingResourcesRetainsCharmObjectStoreMetadata(c *tc.C) {
+	// Arrange: a charm references the same store metadata.
+	resourceUUID := coreresourcetesting.GenResourceUUID(c)
+	storeUUID := "charm-object-store-uuid"
+	charmUUID := "charm-with-object-store-uuid"
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		data := resourceData{
+			UUID:            resourceUUID.String(),
+			Name:            "jujud-snap",
+			Type:            charmresource.TypeFile,
+			State:           "available",
+			OriginType:      "upload",
+			ObjectStoreUUID: storeUUID,
+			Size:            42,
+			SHA384:          "sha384",
+		}
+		if err := data.insert(c.Context(), tx); err != nil {
+			return errors.Capture(err)
+		}
+		_, err := tx.Exec(`
+INSERT INTO pending_application_resource (resource_uuid, application_name)
+VALUES (?, ?)`, resourceUUID.String(), "controller")
+		if err != nil {
+			return errors.Capture(err)
+		}
+		if err := insertCharmStateWithRevision(ctx, tx, charmUUID, 1); err != nil {
+			return errors.Capture(err)
+		}
+		_, err = tx.Exec(`
+UPDATE charm SET object_store_uuid = ? WHERE uuid = ?`, storeUUID, charmUUID)
+		return errors.Capture(err)
+	})
+	c.Assert(err, tc.ErrorIsNil, tc.Commentf("(Arrange) failed to populate DB: %v", errors.ErrorStack(err)))
+
+	// Act:
+	err = s.state.DeleteUnattachedPendingResources(c.Context(), "controller", []string{"jujud-snap"})
+
+	// Assert:
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource WHERE uuid = ?`, resourceUUID.String()), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource_file_store WHERE resource_uuid = ?`, resourceUUID.String()), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_metadata WHERE uuid = ?`, storeUUID), tc.Equals, 1)
+}
+
+// TestDeleteUnattachedPendingResourcesNameFilter tests that only resources
+// with the given charm resource names are removed.
+func (s *resourceSuite) TestDeleteUnattachedPendingResourcesNameFilter(c *tc.C) {
+	// Arrange: two pending resources for controller.
+	snapUUID := coreresourcetesting.GenResourceUUID(c)
+	otherUUID := coreresourcetesting.GenResourceUUID(c)
+	s.insertPendingResource(c, resourceData{
+		UUID: snapUUID.String(), Name: "jujud-snap", Type: charmresource.TypeFile, State: "available", OriginType: "upload",
+	}, "controller")
+	s.insertPendingResource(c, resourceData{
+		UUID: otherUUID.String(), Name: "other", Type: charmresource.TypeFile, State: "available", OriginType: "upload",
+	}, "controller")
+
+	// Act:
+	err := s.state.DeleteUnattachedPendingResources(c.Context(), "controller", []string{"jujud-snap"})
+
+	// Assert:
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource WHERE uuid = ?`, snapUUID.String()), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource WHERE uuid = ?`, otherUUID.String()), tc.Equals, 1)
+}
+
+// TestDeleteUnattachedPendingResourcesOtherApplication tests that resources
+// staged for another application are untouched.
+func (s *resourceSuite) TestDeleteUnattachedPendingResourcesOtherApplication(c *tc.C) {
+	// Arrange:
+	resourceUUID := coreresourcetesting.GenResourceUUID(c)
+	s.insertPendingResource(c, resourceData{
+		UUID: resourceUUID.String(), Name: "jujud-snap", Type: charmresource.TypeFile, State: "available", OriginType: "upload",
+	}, "other-app")
+
+	// Act:
+	err := s.state.DeleteUnattachedPendingResources(c.Context(), "controller", []string{"jujud-snap"})
+
+	// Assert:
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource WHERE uuid = ?`, resourceUUID.String()), tc.Equals, 1)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM pending_application_resource WHERE resource_uuid = ?`, resourceUUID.String()), tc.Equals, 1)
+}
+
+// TestDeleteUnattachedPendingResourcesNoCandidates tests that a call with no
+// candidates is a no-op and is safe to repeat.
+func (s *resourceSuite) TestDeleteUnattachedPendingResourcesNoCandidates(c *tc.C) {
+	// Act and assert: both calls are no-ops (idempotent replay).
+	err := s.state.DeleteUnattachedPendingResources(c.Context(), "controller", []string{"jujud-snap"})
+	c.Assert(err, tc.ErrorIsNil)
+	err = s.state.DeleteUnattachedPendingResources(c.Context(), "controller", nil)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+// TestDeleteUnattachedPendingResourcesPathOnlyMetadata tests that metadata
+// whose only trace is the object store path, because the record step never
+// ran, is still collected and removed (D5).
+func (s *resourceSuite) TestDeleteUnattachedPendingResourcesPathOnlyMetadata(c *tc.C) {
+	// Arrange: a pending resource with object store metadata under the
+	// resource uuid path and no resource_file_store row.
+	resourceUUID := coreresourcetesting.GenResourceUUID(c)
+	storeUUID := "path-only-object-store-uuid"
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		data := resourceData{
+			UUID: resourceUUID.String(), Name: "jujud-snap", Type: charmresource.TypeFile, State: "available", OriginType: "upload",
+		}
+		if err := data.insert(c.Context(), tx); err != nil {
+			return errors.Capture(err)
+		}
+		if _, err := tx.Exec(`
+INSERT INTO pending_application_resource (resource_uuid, application_name)
+VALUES (?, ?)`, resourceUUID.String(), "controller"); err != nil {
+			return errors.Capture(err)
+		}
+		if _, err := tx.Exec(`
+INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size)
+VALUES (?, ?, ?, 0)`, storeUUID, "sha256-path-only", "sha384-path-only"); err != nil {
+			return errors.Capture(err)
+		}
+		if _, err := tx.Exec(`
+INSERT INTO object_store_metadata_path (path, metadata_uuid)
+VALUES (?, ?)`, resourceUUID.String(), storeUUID); err != nil {
+			return errors.Capture(err)
+		}
+		_, err := tx.Exec(`
+INSERT INTO object_store_placement (uuid, node_id)
+VALUES (?, ?)`, storeUUID, "0")
+		return errors.Capture(err)
+	})
+	c.Assert(err, tc.ErrorIsNil, tc.Commentf("(Arrange) failed to populate DB: %v", errors.ErrorStack(err)))
+
+	// Act:
+	err = s.state.DeleteUnattachedPendingResources(c.Context(), "controller", []string{"jujud-snap"})
+
+	// Assert:
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource WHERE uuid = ?`, resourceUUID.String()), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_metadata WHERE uuid = ?`, storeUUID), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_metadata_path WHERE metadata_uuid = ?`, storeUUID), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_placement WHERE uuid = ?`, storeUUID), tc.Equals, 0)
+}
+
+// TestDeleteUnattachedPendingResourcesAllNames tests that an empty resource
+// name list removes every pending resource for the application (D3).
+func (s *resourceSuite) TestDeleteUnattachedPendingResourcesAllNames(c *tc.C) {
+	// Arrange: two pending resources for controller.
+	firstUUID := coreresourcetesting.GenResourceUUID(c)
+	secondUUID := coreresourcetesting.GenResourceUUID(c)
+	s.insertPendingResource(c, resourceData{
+		UUID: firstUUID.String(), Name: "jujud-snap", Type: charmresource.TypeFile, State: "available", OriginType: "upload",
+	}, "controller")
+	s.insertPendingResource(c, resourceData{
+		UUID: secondUUID.String(), Name: "other", Type: charmresource.TypeFile, State: "available", OriginType: "upload",
+	}, "controller")
+
+	// Act:
+	err := s.state.DeleteUnattachedPendingResources(c.Context(), "controller", nil)
+
+	// Assert:
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource WHERE uuid = ?`, firstUUID.String()), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource WHERE uuid = ?`, secondUUID.String()), tc.Equals, 0)
+}
+
+// TestDeleteUnattachedPendingResourcesContainerImage tests that a pending
+// image resource removes the image link and the unreferenced container image
+// metadata.
+func (s *resourceSuite) TestDeleteUnattachedPendingResourcesContainerImage(c *tc.C) {
+	// Arrange:
+	resourceUUID := coreresourcetesting.GenResourceUUID(c)
+	storageKey := "image-storage-key"
+	s.insertPendingResource(c, resourceData{
+		UUID: resourceUUID.String(), Name: "jujud-snap", Type: charmresource.TypeContainerImage,
+		State: "available", OriginType: "upload",
+		ContainerImageStorageKey: storageKey, Size: 42, SHA384: "sha384",
+	}, "controller")
+
+	// Act:
+	err := s.state.DeleteUnattachedPendingResources(c.Context(), "controller", []string{"jujud-snap"})
+
+	// Assert:
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource WHERE uuid = ?`, resourceUUID.String()), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource_image_store WHERE resource_uuid = ?`, resourceUUID.String()), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource_container_image_metadata_store WHERE storage_key = ?`, storageKey), tc.Equals, 0)
+}
+
+// TestDeleteUnattachedPendingResourcesRetrievedBy tests that a
+// resource_retrieved_by row is deleted with the resource without an FK error.
+func (s *resourceSuite) TestDeleteUnattachedPendingResourcesRetrievedBy(c *tc.C) {
+	// Arrange:
+	resourceUUID := coreresourcetesting.GenResourceUUID(c)
+	s.insertPendingResource(c, resourceData{
+		UUID: resourceUUID.String(), Name: "jujud-snap", Type: charmresource.TypeFile,
+		State: "available", OriginType: "upload", RetrievedByName: "controller/0", RetrievedByType: "unit",
+	}, "controller")
+
+	// Act:
+	err := s.state.DeleteUnattachedPendingResources(c.Context(), "controller", []string{"jujud-snap"})
+
+	// Assert:
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource WHERE uuid = ?`, resourceUUID.String()), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource_retrieved_by WHERE resource_uuid = ?`, resourceUUID.String()), tc.Equals, 0)
+}
