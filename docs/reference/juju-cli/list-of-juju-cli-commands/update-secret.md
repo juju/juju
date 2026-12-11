@@ -38,8 +38,11 @@ Update a secret's content or metadata. When supplying content, include every key
 that should be present in the new revision.
 
 Use the `#base64` suffix on a key whose value is already base64 encoded.
-Use `--auto-prune` to enable automatic pruning for this secret, or
-`--auto-prune=false` to disable it.
+Use the `#file` suffix to read a key's value from a file.
+
+Automatic pruning is off for new secrets. Use `--auto-prune` to enable it
+or `--auto-prune=false` to disable it. Leaving out the flag keeps the
+current setting.
 
 Further reading:
 

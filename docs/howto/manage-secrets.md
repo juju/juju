@@ -149,10 +149,14 @@ See also: {ref}`removing-a-secret`
 
 Before removing secret content, confirm with the application or charm operator that none of its units still need it. Revision metadata from `juju show-secret --revisions` does not show what each unit reads.
 
-To keep other revisions, specify a positive revision number. Omitting `--revision` or giving zero or a negative number requests removal of the entire secret. For example, to remove revision 1:
+To keep other revisions, specify a positive revision number. For example, to remove revision 1:
 
 ```text
 juju remove-secret secret:copp9vfmp25c77di8nm0 --revision 1
+```
+
+```{warning}
+Do not pass zero or a negative number to `--revision`. Juju treats either as if you left out the flag and requests removal of the entire secret.
 ```
 
 To remove the entire user secret, omit the revision option:

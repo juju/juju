@@ -15,7 +15,7 @@ secret-set [options] <ID> [key[#base64|#file]=value...]
 | `--expire` |  | Specifies either a duration or time when the secret should expire. |
 | `--file` |  | Specifies a YAML file containing secret key values. |
 | `--label` |  | Specifies a label used to identify the secret in hooks. |
-| `--owner` | application | Accepts application or unit but does not change the secret owner. |
+| `--owner` | application | Ignored. Accepts application or unit but has no effect. |
 | `--rotate` |  | Specifies the secret rotation policy. |
 
 ## Examples
@@ -28,7 +28,7 @@ secret-set [options] <ID> [key[#base64|#file]=value...]
     secret-set secret:9m4e2mr0ui3e8a215n4g --expire 2025-01-01T06:06:06 token=s3cret
     secret-set secret:9m4e2mr0ui3e8a215n4g --label db-password \
         --description "my database password" \
-        data#base64=s3cret==
+        data#base64=ZGVtbw==
     secret-set secret:9m4e2mr0ui3e8a215n4g --label db-password \
         --description "my database password"
     secret-set secret:9m4e2mr0ui3e8a215n4g --label db-password \
@@ -43,8 +43,8 @@ secret-set [options] <ID> [key[#base64|#file]=value...]
 ## Details
 
 Supply the full set of keys for a content update. Use the `#base64` suffix
-on a key whose value is already base64 encoded. To update metadata alone, omit
-the content.
+on a key whose value is already base64 encoded, or the `#file` suffix to
+read a key's value from a file. To update metadata alone, omit the content.
 
 Further reading:
 

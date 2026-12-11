@@ -50,8 +50,10 @@ func (c *removeSecretCommand) secretsAPI(ctx context.Context) (RemoveSecretsAPI,
 const (
 	removeSecretDoc = `
 To remove one revision, pass a positive revision number with ` + "`--revision`" + `.
-Omitting the option or giving a nonpositive revision requests removal of the
-entire secret.
+To remove the entire secret, leave out ` + "`--revision`" + `.
+
+Warning: Do not pass zero or a negative number. Juju treats either as if you
+left out ` + "`--revision`" + ` and requests removal of the entire secret.
 
 Further reading:
 

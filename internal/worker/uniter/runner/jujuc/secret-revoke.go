@@ -42,7 +42,11 @@ func (c *secretRevokeCommand) Info() *cmd.Info {
 Revoke a secret grant from a related application or unit. To identify the
 application, use the current relation hook or pass ` + "`--relation`" + `. A relation
 identifies the application; it does not limit revocation to that relation.
-Outside a relation hook, use ` + "`--app`" + ` or ` + "`--unit`" + ` to name the target directly.
+
+Use ` + "`--app`" + ` to name an application directly only outside a relation hook
+and without ` + "`--relation`" + `. Use ` + "`--unit`" + ` to name a unit inside or outside
+a relation hook. With ` + "`--unit`" + `, the named unit takes precedence over
+the application identified by a relation.
 
 Further reading:
 
