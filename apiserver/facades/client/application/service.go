@@ -259,10 +259,6 @@ type ApplicationService interface {
 	// source and revision.
 	GetCharmMetadata(ctx context.Context, locator applicationcharm.CharmLocator) (internalcharm.Meta, error)
 
-	// GetCharmMetadataName returns the name for the charm using the
-	// charm name, source and revision.
-	GetCharmMetadataName(ctx context.Context, locator applicationcharm.CharmLocator) (string, error)
-
 	// GetCharmDownloadInfo returns the download info for the charm using the
 	// charm name, source and revision.
 	GetCharmDownloadInfo(ctx context.Context, locator applicationcharm.CharmLocator) (*applicationcharm.DownloadInfo, error)
@@ -279,6 +275,16 @@ type ApplicationService interface {
 	// valid, and [applicationerrors.ApplicationNotFound] if the application is
 	// not found.
 	GetApplicationUUIDByName(ctx context.Context, name string) (coreapplication.UUID, error)
+
+	// IsControllerApplication returns true when the application with the
+	// given name is the controller application.
+	//
+	// Only the application named "controller" is a plausible candidate;
+	// the durable controller-application marker arbitrates.
+	//
+	// Returns [applicationerrors.ApplicationNotFound] if the application
+	// does not exist.
+	IsControllerApplication(ctx context.Context, appName string) (bool, error)
 
 	// GetApplicationDetailsByName returns the application details for the given
 	// application name. This includes the UUID, life status, name, and whether

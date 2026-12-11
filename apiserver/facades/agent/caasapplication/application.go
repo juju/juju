@@ -57,8 +57,12 @@ type AgentPasswordService interface {
 
 // ApplicationService instances implement an application service.
 type ApplicationService interface {
-	GetApplicationUUIDByName(ctx context.Context, name string) (coreapplication.UUID, error)
-	IsControllerApplication(ctx context.Context, appUUID coreapplication.UUID) (bool, error)
+	// IsControllerApplication returns true when the application with the
+	// given name is the controller application.
+	//
+	// Returns [applicationerrors.ApplicationNotFound] if the application
+	// does not exist.
+	IsControllerApplication(ctx context.Context, appName string) (bool, error)
 	RegisterCAASUnit(ctx context.Context, params application.RegisterCAASUnitParams) (unit.Name, string, error)
 	CAASUnitTerminating(ctx context.Context, unitName string) (bool, error)
 }
@@ -200,11 +204,7 @@ func (f *Facade) UnitIntroduction(ctx context.Context, args params.CAASUnitIntro
 		if !f.isControllerModelScope {
 			return params.CAASUnitIntroductionResult{}, apiservererrors.ErrPerm
 		}
-		appUUID, err := f.applicationService.GetApplicationUUIDByName(ctx, tag.Name)
-		if err != nil {
-			return errResp(err)
-		}
-		isController, err := f.applicationService.IsControllerApplication(ctx, appUUID)
+		isController, err := f.applicationService.IsControllerApplication(ctx, tag.Name)
 		if err != nil {
 			return errResp(err)
 		}
