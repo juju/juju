@@ -22,7 +22,7 @@ CREATE TRIGGER trg_log_model_database_deletion_insert
 AFTER INSERT ON model_database_deletion FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now', 'utc'));
+    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now'));
 END;
 
 -- update trigger for ModelDatabaseDeletion
@@ -33,14 +33,14 @@ WHEN
 	NEW.created_at != OLD.created_at
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;
 -- delete trigger for ModelDatabaseDeletion
 CREATE TRIGGER trg_log_model_database_deletion_delete
 AFTER DELETE ON model_database_deletion FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;`, columnName, namespaceID))
 	}
 }
