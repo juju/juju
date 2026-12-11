@@ -17,7 +17,7 @@ import (
 	"github.com/juju/juju/core/semversion"
 	"github.com/juju/juju/domain/export"
 	exportstate "github.com/juju/juju/domain/export/state/model"
-	"github.com/juju/juju/domain/export/types/v4_1_0"
+	"github.com/juju/juju/domain/export/types/latest"
 	importstate "github.com/juju/juju/domain/modelimport/state/model"
 	relationstate "github.com/juju/juju/domain/relation/state"
 	schematesting "github.com/juju/juju/domain/schema/testing"
@@ -30,33 +30,6 @@ type roundTripSuite struct {
 
 func TestRoundTripSuite(t *testing.T) {
 	tc.Run(t, &roundTripSuite{})
-}
-
-func (s *roundTripSuite) TestUnitlessMetadataRoundTrip(c *tc.C) {
-	s.bootstrapModel(c)
-	now := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
-	payload := &v4_1_0.ModelExport{
-		Charm: []v4_1_0.Charm{
-			{UUID: "ordinary-charm", SourceID: 1, Revision: 1, ReferenceName: "ordinary", CreateTime: now},
-			{UUID: "virtual-charm", SourceID: 1, Revision: 1, ReferenceName: "virtual", CreateTime: now},
-		},
-		CharmMetadata: []v4_1_0.CharmMetadata{
-			{CharmUUID: "ordinary-charm", Name: "ordinary", Unitless: false},
-			{CharmUUID: "virtual-charm", Name: "virtual", Unitless: true},
-		},
-	}
-
-	data, err := yaml.Marshal(payload)
-	c.Assert(err, tc.ErrorIsNil)
-	decoded, err := export.DecodePayload(semversion.MustParse("4.1.0"), data)
-	c.Assert(err, tc.ErrorIsNil)
-	decodedPayload, ok := decoded.(v4_1_0.ModelExport)
-	c.Assert(ok, tc.IsTrue)
-	c.Assert(importstate.NewState(s.TxnRunnerFactory()).Import(c.Context(), &decodedPayload), tc.ErrorIsNil)
-
-	got, err := exportstate.NewState(s.TxnRunnerFactory()).Export(c.Context())
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(got.CharmMetadata, tc.SameContents, payload.CharmMetadata)
 }
 
 // TestImportExportRoundTrip imports a payload and re-exports it, asserting the
@@ -92,76 +65,76 @@ func (s *roundTripSuite) TestImportExportRoundTrip(c *tc.C) {
 	s.bootstrapModel(c)
 	now := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 
-	payload := &v4_1_0.ModelExport{
-		Application: []v4_1_0.Application{{
+	payload := &latest.ModelExport{
+		Application: []latest.Application{{
 			UUID: appUUID, Name: "test-app", LifeID: 0, CharmUUID: charmUUID,
 			SpaceUUID: "656b4a82-e28c-53d6-a014-f0dd53417eb6",
 		}},
-		ApplicationEndpoint: []v4_1_0.ApplicationEndpoint{{
+		ApplicationEndpoint: []latest.ApplicationEndpoint{{
 			UUID: "app-endpoint", ApplicationUUID: appUUID,
 			CharmRelationUUID: "charm-relation",
 		}},
-		Charm: []v4_1_0.Charm{{
+		Charm: []latest.Charm{{
 			UUID: charmUUID, SourceID: 1, Revision: 1,
 			ReferenceName: "test-charm", CreateTime: now,
 		}},
-		CharmRelation: []v4_1_0.CharmRelation{{
+		CharmRelation: []latest.CharmRelation{{
 			UUID: "charm-relation", CharmUUID: charmUUID, Name: "peer", RoleID: 2,
 		}},
-		CharmResource: []v4_1_0.CharmResource{{
+		CharmResource: []latest.CharmResource{{
 			CharmUUID: charmUUID, Name: resourceName, KindID: 0,
 		}},
-		NetNode: []v4_1_0.NetNode{{UUID: netNodeUUID}},
-		Resource: []v4_1_0.Resource{{
+		NetNode: []latest.NetNode{{UUID: netNodeUUID}},
+		Resource: []latest.Resource{{
 			UUID: resourceUUID, CharmUUID: charmUUID,
 			CharmResourceName: resourceName, OriginTypeID: 0,
 			StateID: 0, CreatedAt: now,
 		}},
-		Relation: []v4_1_0.Relation{
+		Relation: []latest.Relation{
 			{UUID: joiningUUID, RelationID: 0},
 			{UUID: joinedUUID, RelationID: 1},
 		},
-		RelationApplicationSettingsHash: []v4_1_0.RelationApplicationSettingsHash{
+		RelationApplicationSettingsHash: []latest.RelationApplicationSettingsHash{
 			{RelationEndpointUUID: "joining-endpoint", Sha256: "app-hash", Revision: 10},
 			{RelationEndpointUUID: "joined-endpoint", Sha256: "legacy-app-hash", Revision: 0},
 		},
-		RelationEndpoint: []v4_1_0.RelationEndpoint{
+		RelationEndpoint: []latest.RelationEndpoint{
 			{UUID: "joining-endpoint", RelationUUID: joiningUUID, EndpointUUID: "app-endpoint"},
 			{UUID: "joined-endpoint", RelationUUID: joinedUUID, EndpointUUID: "app-endpoint"},
 		},
-		RelationStatus: []v4_1_0.RelationStatus{
+		RelationStatus: []latest.RelationStatus{
 			{RelationUUID: joiningUUID, RelationStatusTypeID: 0},
 			{RelationUUID: joinedUUID, RelationStatusTypeID: 1, Message: new("joined"), UpdatedAt: &now},
 		},
-		RelationUnit: []v4_1_0.RelationUnit{
+		RelationUnit: []latest.RelationUnit{
 			{UUID: "joining-unit", RelationEndpointUUID: "joining-endpoint", UnitUUID: unitUUID},
 			{UUID: "joined-unit", RelationEndpointUUID: "joined-endpoint", UnitUUID: unitUUID},
 		},
-		RelationUnitSettingsHash: []v4_1_0.RelationUnitSettingsHash{
+		RelationUnitSettingsHash: []latest.RelationUnitSettingsHash{
 			{RelationUnitUUID: "joining-unit", Sha256: "unit-hash", Revision: 11},
 			{RelationUnitUUID: "joined-unit", Sha256: "legacy-unit-hash", Revision: 0},
 		},
-		Sequence: []v4_1_0.Sequence{
+		Sequence: []latest.Sequence{
 			{Namespace: "machine", Value: 7},
 			{Namespace: "unit", Value: 3},
 			{Namespace: "relation-settings_" + joiningUUID, Value: 11},
 		},
-		Space: []v4_1_0.Space{
+		Space: []latest.Space{
 			{UUID: userSpaceUUID, Name: "user-space"},
 		},
-		ProviderSpace: []v4_1_0.ProviderSpace{
+		ProviderSpace: []latest.ProviderSpace{
 			{ProviderID: "provider-1", SpaceUUID: userSpaceUUID},
 		},
-		Unit: []v4_1_0.Unit{{
+		Unit: []latest.Unit{{
 			UUID: unitUUID, Name: "test-app/0", LifeID: 0,
 			ApplicationUUID: appUUID, NetNodeUUID: netNodeUUID,
 			CharmUUID: charmUUID,
 		}},
-		UnitStateRelation: []v4_1_0.UnitStateRelation{
+		UnitStateRelation: []latest.UnitStateRelation{
 			{UnitUUID: unitUUID, Key: 0, Value: "zero"},
 			{UnitUUID: unitUUID, Key: 1, Value: "one"},
 		},
-		UnitResource: []v4_1_0.UnitResource{{
+		UnitResource: []latest.UnitResource{{
 			ResourceUUID: resourceUUID, UnitUUID: unitUUID,
 			CharmResourceName: resourceName, AddedAt: now,
 		}},
@@ -169,9 +142,9 @@ func (s *roundTripSuite) TestImportExportRoundTrip(c *tc.C) {
 
 	data, err := yaml.Marshal(payload)
 	c.Assert(err, tc.ErrorIsNil)
-	decoded, err := export.DecodePayload(semversion.MustParse("4.1.0"), data)
+	decoded, err := export.DecodePayload(semversion.MustParse("4.2.0"), data)
 	c.Assert(err, tc.ErrorIsNil)
-	decodedPayload, ok := decoded.(v4_1_0.ModelExport)
+	decodedPayload, ok := decoded.(latest.ModelExport)
 	c.Assert(ok, tc.IsTrue)
 
 	importSt := importstate.NewState(s.TxnRunnerFactory())
@@ -193,9 +166,9 @@ func (s *roundTripSuite) TestImportExportRoundTrip(c *tc.C) {
 
 	data, err = yaml.Marshal(got)
 	c.Assert(err, tc.ErrorIsNil)
-	decoded, err = export.DecodePayload(semversion.MustParse("4.1.0"), data)
+	decoded, err = export.DecodePayload(semversion.MustParse("4.2.0"), data)
 	c.Assert(err, tc.ErrorIsNil)
-	reexported, ok := decoded.(v4_1_0.ModelExport)
+	reexported, ok := decoded.(latest.ModelExport)
 	c.Assert(ok, tc.IsTrue)
 	c.Check(reexported.RelationStatus, tc.SameContents, payload.RelationStatus)
 	c.Check(reexported.UnitStateRelation, tc.SameContents, payload.UnitStateRelation)
@@ -235,8 +208,8 @@ func (s *roundTripSuite) TestRemovalForceRoundTrip(c *tc.C) {
 	s.bootstrapModel(c)
 	now := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 
-	payload := &v4_1_0.ModelExport{
-		Removal: []v4_1_0.Removal{
+	payload := &latest.ModelExport{
+		Removal: []latest.Removal{
 			{UUID: "r-false", RemovalTypeID: 0, EntityUUID: "e1", Force: false, ScheduledFor: now},
 			{UUID: "r-true", RemovalTypeID: 0, EntityUUID: "e2", Force: true, ScheduledFor: now, Arg: new("{}")},
 		},

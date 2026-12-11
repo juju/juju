@@ -5,7 +5,7 @@ package export
 
 import (
 	"github.com/juju/juju/core/database"
-	ctrlv4_1_0 "github.com/juju/juju/domain/export/types/controller/v4_1_0"
+	"github.com/juju/juju/domain/export/types/controller/v4_2_0"
 	"github.com/juju/juju/domain/export/types/latest"
 	"github.com/juju/juju/internal/errors"
 )
@@ -37,7 +37,7 @@ type ObjectInventoryEntry struct {
 // a controller export, namespaced to [database.ControllerNS].
 // One entry is produced per distinct SHA-384.
 func ControllerObjectInventory(export ControllerExport) ([]ObjectInventoryEntry, error) {
-	payload, ok := export.Payload.(*ctrlv4_1_0.ControllerExport)
+	payload, ok := export.Payload.(*v4_2_0.ControllerExport)
 	if !ok {
 		return nil, errors.Errorf(
 			"unexpected controller export payload type %T", export.Payload)

@@ -10,9 +10,8 @@ import (
 
 	"github.com/juju/juju/core/database"
 	domainexport "github.com/juju/juju/domain/export"
-	ctrlv4_1_0 "github.com/juju/juju/domain/export/types/controller/v4_1_0"
+	"github.com/juju/juju/domain/export/types/controller/v4_2_0"
 	"github.com/juju/juju/domain/export/types/latest"
-	v4_1_0 "github.com/juju/juju/domain/export/types/v4_1_0"
 	"github.com/juju/juju/internal/testing"
 )
 
@@ -25,8 +24,8 @@ func TestObjectInventorySuite(t *stdtesting.T) {
 }
 
 func (s *objectInventorySuite) TestControllerObjectInventory(c *tc.C) {
-	payload := &ctrlv4_1_0.ControllerExport{
-		ObjectStoreMetadata: []ctrlv4_1_0.ObjectStoreMetadata{
+	payload := &v4_2_0.ControllerExport{
+		ObjectStoreMetadata: []v4_2_0.ObjectStoreMetadata{
 			{UUID: "uuid-1", Sha256: "sha256-a", Sha384: "sha384-a", Size: 10},
 			// Multiple logical paths referring to one object share the
 			// object's metadata row shape; the inventory holds one entry
@@ -49,7 +48,7 @@ func (s *objectInventorySuite) TestControllerObjectInventory(c *tc.C) {
 func (s *objectInventorySuite) TestModelObjectInventory(c *tc.C) {
 	modelUUID := "deadbeef-0bad-400d-8000-4b1d0d06f00d"
 	payload := &latest.ModelExport{
-		ObjectStoreMetadata: []v4_1_0.ObjectStoreMetadata{
+		ObjectStoreMetadata: []latest.ObjectStoreMetadata{
 			{UUID: "uuid-1", Sha256: "sha256-a", Sha384: "sha384-a", Size: 10},
 		},
 	}
@@ -65,7 +64,7 @@ func (s *objectInventorySuite) TestModelObjectInventory(c *tc.C) {
 
 func (s *objectInventorySuite) TestControllerObjectInventoryEmpty(c *tc.C) {
 	entries, err := domainexport.ControllerObjectInventory(domainexport.ControllerExport{
-		Payload: &ctrlv4_1_0.ControllerExport{},
+		Payload: &v4_2_0.ControllerExport{},
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(entries, tc.HasLen, 0)

@@ -6,7 +6,7 @@
 package service
 
 import (
-	exporttypes "github.com/juju/juju/domain/export/types/v4_1_0"
+	exporttypes "github.com/juju/juju/domain/export/types/v4_2_0"
 	"github.com/juju/juju/domain/recovery"
 	"github.com/juju/juju/internal/errors"
 )
@@ -610,17 +610,11 @@ func decodeModelDump(dump *dump) (*recovery.ModelDump, error) {
 			}
 			out.K8sPod = decoded
 		case "k8s_pod_port":
-			decoded, err := decodeRows[exporttypes.K8sPodPort](rows)
-			if err != nil {
-				return nil, errors.Errorf("table %q: %w", table, err)
-			}
-			out.K8sPodPort = decoded
+			// The replacement observes pod ports.
+			continue
 		case "k8s_pod_status":
-			decoded, err := decodeRows[exporttypes.K8sPodStatus](rows, "data")
-			if err != nil {
-				return nil, errors.Errorf("table %q: %w", table, err)
-			}
-			out.K8sPodStatus = decoded
+			// The replacement observes pod status.
+			continue
 		case "k8s_pod_status_value":
 			decoded, err := decodeRows[exporttypes.K8sPodStatusValue](rows)
 			if err != nil {
@@ -685,11 +679,8 @@ func decodeModelDump(dump *dump) (*recovery.ModelDump, error) {
 			}
 			out.Machine = decoded
 		case "machine_agent_presence":
-			decoded, err := decodeRows[exporttypes.MachineAgentPresence](rows)
-			if err != nil {
-				return nil, errors.Errorf("table %q: %w", table, err)
-			}
-			out.MachineAgentPresence = decoded
+			// Machine agents establish presence when they reconnect.
+			continue
 		case "machine_agent_version":
 			decoded, err := decodeRows[exporttypes.MachineAgentVersion](rows)
 			if err != nil {
@@ -889,7 +880,7 @@ func decodeModelDump(dump *dump) (*recovery.ModelDump, error) {
 			}
 			out.ObjectStoreMetadataPath = decoded
 		case "object_store_placement":
-			// Rebuild placements using the supplied target node.
+			// Record target placements after the blobs are restored.
 			continue
 		case "offer":
 			decoded, err := decodeRows[exporttypes.Offer](rows)
@@ -1483,11 +1474,8 @@ func decodeModelDump(dump *dump) (*recovery.ModelDump, error) {
 			}
 			out.Unit = decoded
 		case "unit_agent_presence":
-			decoded, err := decodeRows[exporttypes.UnitAgentPresence](rows)
-			if err != nil {
-				return nil, errors.Errorf("table %q: %w", table, err)
-			}
-			out.UnitAgentPresence = decoded
+			// Unit agents establish presence when they reconnect.
+			continue
 		case "unit_agent_status":
 			decoded, err := decodeRows[exporttypes.UnitAgentStatus](rows, "data")
 			if err != nil {

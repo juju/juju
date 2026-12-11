@@ -7,31 +7,43 @@ Add a new secret backend to the controller.
 
 ## Usage
 ```text
-juju add-secret-backend [options] <backend-name> <backend-type>
+juju add-secret-backend [options] <backend-name> <backend-type> [--config <file>] [<key>=<value> ...]
 ```
 
 ### Options
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-c`, `--controller` |  | Controller to operate in |
-| `--config` |  | Path to yaml-formatted configuration file |
-| `--import-id` |  | Add the backend with the specified ID |
+| `--config` |  | Path to yaml-formatted configuration file, or - for stdin |
+| `--import-id` |  | Add the backend with the specified ID; an existing ID updates that backend instead of adding a new one |
 
 ## Examples
 
+Add a Vault secret backend named `myvault` from a configuration file:
+
     juju add-secret-backend myvault vault --config /path/to/cfg.yaml
-    juju add-secret-backend myvault vault token-rotate=10m --config /path/to/cfg.yaml
-    juju add-secret-backend myvault vault endpoint=https://vault.io:8200 token=s.1wshwhw
+
+Add a Vault secret backend named `myvault` with a one-hour token rotation interval:
+
+    juju add-secret-backend myvault vault token-rotate=1h --config /path/to/cfg.yaml
 
 
 ## Details
 
-Adds a new secret backend for storing secret content.
+Adds a new secret backend for storing secret content; it does not select the
+backend for a model.
 
-You must specify a name for the backend and its type,
-followed by any necessary backend specific config values.
-Config may be specified as key values ot read from a file.
-Any key values override file content if both are specified.
+Specify the backend name and type. You must also provide `--config <file>`
+or at least one `key=value` argument. You can use both; `key=value` arguments
+override values from the file. Use `--config -` to read from stdin.
 
-To rotate the backend access credential/token (if specified), use
-the `token-rotate` config and supply a duration.
+A `token=` or `password=` argument is recorded in shell history and
+visible in the process list while the command runs; pass credentials with
+`--config` instead.
+
+To rotate the backend access credential/token (if supported by the provider),
+use `token-rotate` and supply a duration of at least `1h`.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret-backend/

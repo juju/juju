@@ -10,14 +10,14 @@ import (
 
 	"github.com/juju/juju/core/trace"
 	domainexport "github.com/juju/juju/domain/export"
-	"github.com/juju/juju/domain/export/types/controller/v4_1_0"
+	"github.com/juju/juju/domain/export/types/controller/v4_2_0"
 	"github.com/juju/juju/internal/errors"
 )
 
 // ControllerState describes retrieval methods for controller exports.
 type ControllerState interface {
-	// Export exports all controller data for version 4.1.0.
-	Export(ctx context.Context) (*v4_1_0.ControllerExport, error)
+	// Export exports all controller data for version 4.2.0.
+	Export(ctx context.Context) (*v4_2_0.ControllerExport, error)
 }
 
 // ControllerService provides controller export functionality.
@@ -31,14 +31,14 @@ func NewControllerService(st ControllerState) *ControllerService {
 	return &ControllerService{st: st}
 }
 
-// Export exports all controller data for version 4.1.0.
+// Export exports all controller data for version 4.2.0.
 func (s *ControllerService) Export(ctx context.Context) (*domainexport.ControllerExport, error) {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
 	payload, err := s.st.Export(ctx)
 	if err != nil {
-		return nil, errors.Errorf("exporting controller data for version 4.1.0: %w", err)
+		return nil, errors.Errorf("exporting controller data for version 4.2.0: %w", err)
 	}
 
 	return &domainexport.ControllerExport{

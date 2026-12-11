@@ -5,9 +5,9 @@
 
 package recovery
 
-import exporttypes "github.com/juju/juju/domain/export/types/v4_1_0"
+import exporttypes "github.com/juju/juju/domain/export/types/v4_2_0"
 
-// ModelDump contains the native 4.1.0 export payload for replay.
+// ModelDump contains the native 4.2.0 export payload for replay.
 // Present distinguishes absent tables from explicitly empty tables.
 type ModelDump struct {
 	exporttypes.ModelExport

@@ -9,7 +9,7 @@ import (
 	"github.com/juju/tc"
 )
 
-func (s *exportControllerStateSuiteV4_1_0) TestExportNullableBooleans(c *tc.C) {
+func (s *exportControllerStateSuiteV4_2_0) TestExportNullableBooleans(c *tc.C) {
 	_, err := s.DB().ExecContext(c.Context(), `
 INSERT INTO flag (name, value, description) VALUES
     ('nullable-null', NULL, ''),
@@ -61,7 +61,7 @@ VALUES ('loki-uuid', 'https://loki.example.com')`)
 	}
 }
 
-func (s *exportControllerStateSuiteV4_1_0) TestExportNullableTimestamps(c *tc.C) {
+func (s *exportControllerStateSuiteV4_2_0) TestExportNullableTimestamps(c *tc.C) {
 	_, err := s.DB().ExecContext(c.Context(), `
 INSERT INTO lease (uuid, lease_type_id, start, expiry) VALUES
     ('lease-null', 0, NULL, NULL),
@@ -88,7 +88,7 @@ INSERT INTO lease (uuid, lease_type_id, start, expiry) VALUES
 	}
 }
 
-func (s *exportControllerStateSuiteV4_1_0) TestExportOtherNullableColumns(c *tc.C) {
+func (s *exportControllerStateSuiteV4_2_0) TestExportOtherNullableColumns(c *tc.C) {
 	for _, query := range []string{
 		`INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
 VALUES ('cloud', 'cloud', 1, '', FALSE)`,

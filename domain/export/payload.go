@@ -11,9 +11,11 @@ import (
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/semversion"
 	ctrlv4_1_0 "github.com/juju/juju/domain/export/types/controller/v4_1_0"
+	ctrlv4_2_0 "github.com/juju/juju/domain/export/types/controller/v4_2_0"
 	"github.com/juju/juju/domain/export/types/latest"
-	v4_0_17 "github.com/juju/juju/domain/export/types/v4_0_17"
+	v4_0_18 "github.com/juju/juju/domain/export/types/v4_0_18"
 	v4_1_0 "github.com/juju/juju/domain/export/types/v4_1_0"
+	"github.com/juju/juju/domain/export/types/v4_2_0"
 	"github.com/juju/juju/internal/errors"
 )
 
@@ -30,8 +32,9 @@ type PayloadDecodeFunc func(data []byte) (any, error)
 // new export version forces this registry to be updated. [ProjectionViewForPayload]
 // does not need a per-version entry: it runs on the transformed latest payload.
 var payloadDecoders = map[semversion.Number]PayloadDecodeFunc{
-	semversion.MustParse("4.0.17"): decodePayload[v4_0_17.ModelExport],
+	semversion.MustParse("4.0.18"): decodePayload[v4_0_18.ModelExport],
 	semversion.MustParse("4.1.0"):  decodePayload[v4_1_0.ModelExport],
+	semversion.MustParse("4.2.0"):  decodePayload[v4_2_0.ModelExport],
 }
 
 func decodePayload[T any](data []byte) (any, error) {
@@ -88,6 +91,7 @@ func DecodePayload(version semversion.Number, data []byte) (any, error) {
 // asserted by tests.
 var controllerPayloadDecoders = map[semversion.Number]PayloadDecodeFunc{
 	semversion.MustParse("4.1.0"): decodePayload[ctrlv4_1_0.ControllerExport],
+	semversion.MustParse("4.2.0"): decodePayload[ctrlv4_2_0.ControllerExport],
 }
 
 // DecodeControllerPayload decodes YAML into the concrete controller payload

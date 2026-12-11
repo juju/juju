@@ -22,6 +22,16 @@ func (s *removalSchemaSuite) SetUpTest(c *tc.C) {
 	s.applyDDL(c, ModelDDL())
 }
 
+// TestUndeployedUnitType verifies that the removal type for
+// storage attachments of undeployed units is registered with the expected ID.
+func (s *removalSchemaSuite) TestUndeployedUnitType(c *tc.C) {
+	var name string
+	err := s.DB().QueryRowContext(c.Context(),
+		"SELECT name FROM removal_type WHERE id = 21").Scan(&name)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(name, tc.Equals, "undeployed unit")
+}
+
 // TestRemovalForceIsBoolean verifies that removal.force is declared as a
 // non-null BOOLEAN defaulting to false, matching the Go bool that every writer
 // binds and the reader scans.
