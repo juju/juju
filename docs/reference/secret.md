@@ -23,6 +23,7 @@ In Juju, a secret is a set of named values, such as a username and password, tha
 A {ref}`model <model>` owns a {ref}`user secret <user-secret>` that an operator creates. A {ref}`charm <charm>` creates an {ref}`application secret <application-secret>` when its {ref}`application <application>` needs a secret that stays with it as leaders change, or a {ref}`unit secret <unit-secret>` when a particular {ref}`unit <unit>` needs its own secret.
 
 (secret-taxonomy)=
+(secret-ownership)=
 ## Secret ownership
 
 (user-secret)=
@@ -46,6 +47,7 @@ An application secret remains with the application when leadership changes. The 
 A unit secret belongs to one unit, which can manage it without being the leader. Other units need a grant. Juju {ref}`removes the unit's secrets <removing-unit-owned-secrets>` when it deletes the owning unit. Removing the owning application removes its application secrets.
 
 (secret-identification)=
+(secret-identifiers)=
 ## Secret identifiers
 
 (secret-uri)=
@@ -67,6 +69,7 @@ When a unit reads a secret granted to it by another owner, it can supply the URI
 
 (where-a-secret-s-value-is-stored)=
 (secret-size)=
+(secret-content-and-storage)=
 ## Secret content and storage
 
 A secret revision holds the complete set of values at one point in time. Juju stores a revision's values through the model's {ref}`secret backend <secret-backend>`. The store holding the revision determines whether its values are {ref}`encrypted at rest <secret-backend-encryption-at-rest>`.
@@ -87,8 +90,8 @@ A charm can read back a secret it creates in a hook before Juju commits the new 
 
 **Who can do this:** A user with at least {ref}`model write access <model-write-access>` can create a user secret. A unit can create its own secret; the leader can create a secret for its application.
 
-(listing-secrets)=
 (listing-secrets-by-owner)=
+(listing-secrets)=
 ## Listing secrets
 
 ```{ibnote}
@@ -112,8 +115,8 @@ An operator who requests the contents gets the latest revision by default and ca
 
 **Who can do this:** A user with at least {ref}`model read access <model-read-access>` can inspect metadata. A {ref}`model admin <model-admin-access>` or {ref}`controller superuser <controller-superuser-access>` can also request content. A unit can inspect the metadata of secrets it owns; the leader can also inspect application-owned secrets.
 
-(secret-revision-backend)=
 (revision-backend)=
+(secret-revision-backend)=
 ### Secret revision backend
 
 ```{ibnote}

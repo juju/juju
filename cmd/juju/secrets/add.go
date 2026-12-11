@@ -69,7 +69,7 @@ Further reading:
     juju add-secret my-secret key#file=/path/to/file another-key=s3cret
     juju add-secret db-password \
         --info "my database password" \
-        data#base64=s3cret==
+        data#base64=ZGVtbw==
     juju add-secret db-password \
         --info "my database password" \
         --file=/path/to/file

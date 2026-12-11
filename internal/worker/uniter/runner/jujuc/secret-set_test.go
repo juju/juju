@@ -26,6 +26,25 @@ func TestSecretUpdateSuite(t *testing.T) {
 	tc.Run(t, &SecretUpdateSuite{})
 }
 
+func (s *SecretUpdateSuite) TestOwnerFlagHelp(c *tc.C) {
+	hctx, _ := s.ContextSuite.NewHookContext()
+	for _, test := range []struct {
+		command string
+		want    string
+	}{
+		{command: "secret-add", want: "Selects the secret owner"},
+		{command: "secret-set", want: "Ignored"},
+	} {
+		c.Logf("checking %s", test.command)
+		com, err := jujuc.NewCommand(hctx, test.command)
+		c.Assert(err, tc.ErrorIsNil)
+		ctx := cmdtesting.Context(c)
+		code := cmd.Main(jujuc.NewJujucCommandWrappedForTest(com), ctx, []string{"--help"})
+		c.Assert(code, tc.Equals, 0)
+		c.Check(bufferString(ctx.Stdout), tc.Matches, `(?s).*\n[ \t]*--owner[^\n]*\n[ \t]+`+test.want+`.*`)
+	}
+}
+
 func (s *SecretUpdateSuite) TestUpdateSecretInvalidArgs(c *tc.C) {
 	hctx, _ := s.ContextSuite.NewHookContext()
 

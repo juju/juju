@@ -29,8 +29,8 @@ func NewSecretSetCommand(ctx Context) (cmd.Command, error) {
 func (c *secretUpdateCommand) Info() *cmd.Info {
 	doc := `
 Supply the full set of keys for a content update. Use the ` + "`#base64`" + ` suffix
-on a key whose value is already base64 encoded. To update metadata alone, omit
-the content.
+on a key whose value is already base64 encoded, or the ` + "`#file`" + ` suffix to
+read a key's value from a file. To update metadata alone, omit the content.
 
 Further reading:
 
@@ -45,7 +45,7 @@ Further reading:
     secret-set secret:9m4e2mr0ui3e8a215n4g --expire 2025-01-01T06:06:06 token=s3cret
     secret-set secret:9m4e2mr0ui3e8a215n4g --label db-password \
         --description "my database password" \
-        data#base64=s3cret==
+        data#base64=ZGVtbw==
     secret-set secret:9m4e2mr0ui3e8a215n4g --label db-password \
         --description "my database password"
     secret-set secret:9m4e2mr0ui3e8a215n4g --label db-password \
@@ -67,7 +67,7 @@ Further reading:
 
 // SetFlags implements cmd.Command.
 func (c *secretUpdateCommand) SetFlags(f *gnuflag.FlagSet) {
-	c.setFlags(f, "Accepts application or unit but does not change the secret owner.")
+	c.setFlags(f, "Ignored. Accepts application or unit but has no effect.")
 }
 
 // Init implements cmd.Command.

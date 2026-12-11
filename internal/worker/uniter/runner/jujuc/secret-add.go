@@ -55,7 +55,8 @@ prior to being stored.
 
 If a key has the ` + "`#file`" + ` suffix, the value is read from the corresponding file.
 
-Omit ` + "`--owner`" + ` for an application secret, or use ` + "`--owner unit`" + ` for a unit secret.
+By default, the application owns the secret. Use ` + "`--owner unit`" + ` to make
+the current unit the owner instead.
 The command prints the new secret's URI.
 
 Further reading:
@@ -72,7 +73,7 @@ Further reading:
     secret-add --expire 2025-01-01T06:06:06 token=s3cret 
     secret-add --label db-password \
         --description "my database password" \
-        data#base64=s3cret== 
+        data#base64=ZGVtbw==
     secret-add --label db-password \
         --description "my database password" \
         --file=/path/to/file
