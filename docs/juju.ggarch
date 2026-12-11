@@ -638,7 +638,7 @@ model "Juju" {
       controller -> client:     return "application and unit status"
     }
 
-    behaviour "e25 queue an action" {
+    behaviour "queue an action" {
       client -> controller: call "queue backup for a unit"
       controller -> controller: self "check action name and queue task"
       unit_agent -> controller: call "fetch pending task"
@@ -1269,7 +1269,7 @@ state "Charmhub archive availability" from "Juju" {
   select { behaviour: "make a Charmhub archive available" }
 }
 
-diagram "e25-action" from "Juju" {
+diagram "action-definition" from "Juju" {
   select {
     nodes: application e25_deployed_charm e25_action
     edges: type control
@@ -1284,11 +1284,11 @@ diagram "e25-action" from "Juju" {
   emphasize { focus [e25_action] }
 }
 
-sequence "e25-action-enqueue" from "Juju" {
-  select { behaviour: "e25 queue an action" }
+sequence "action-enqueue" from "Juju" {
+  select { behaviour: "queue an action" }
 }
 
-diagram "e25-script" from "Juju" {
+diagram "script-operation-tasks" from "Juju" {
   select {
     nodes: e25_script e25_operation e25_first_task e25_second_task
     edges: type control
@@ -1302,7 +1302,7 @@ diagram "e25-script" from "Juju" {
   emphasize { focus [e25_script] }
 }
 
-diagram "e25-operation-filter" from "Juju" {
+diagram "operation-status-filter" from "Juju" {
   select {
     nodes: e25_filter e25_filtered_operation e25_matching_task e25_other_task
     edges: type control

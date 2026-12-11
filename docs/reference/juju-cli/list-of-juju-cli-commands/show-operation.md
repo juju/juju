@@ -34,7 +34,7 @@ Show the status and tasks of the operation with the given ID.
 To read stored task output, use `juju show-task` with the task ID.
 To poll while the operation is pending or running, use
 the `--wait` option with a positive duration, as in `--wait 5s` or `--wait 1h`.
-Use `--watch` to wait indefinitely.
+Use `--watch`, `--wait 0` or `--wait 0s` to wait indefinitely.
 
 The default behavior without `--wait` or `--watch` is to immediately check and return;
 if the results are `pending`, then only the available information will be

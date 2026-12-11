@@ -33,7 +33,7 @@ juju show-task [options] <task ID>
 Show the results returned by a task with the given ID.
 To poll while the task is pending or running, use
 the `--wait` option with a positive duration, as in `--wait 5s` or `--wait 1h`.
-Use `--watch` to wait indefinitely.
+Use `--watch`, `--wait 0` or `--wait 0s` to wait indefinitely.
 
 The default behavior without `--wait` or `--watch` is to immediately check and return;
 if the results are `pending`, then only the available information will be

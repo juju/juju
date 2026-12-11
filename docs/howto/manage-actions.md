@@ -32,7 +32,7 @@ juju actions git --schema --format yaml
 
 If the deployed charm defines `add-repo` with a required `repo` string, its schema includes:
 
-```yaml
+```text
 add-repo:
   additionalProperties: false
   description: Create a git repository.
@@ -57,7 +57,7 @@ See more: {ref}`command-juju-actions`
 See also: {ref}`finding-action-definitions`
 ```
 
-Pass the deployed application's name and the action name to check the description and top-level arguments. For an application named `postgresql` that defines a `backup` action:
+To check an action's description and top-level arguments, pass the deployed application's name and the action name. For an application named `postgresql` that defines a `backup` action:
 
 ```text
 juju show-action postgresql backup
@@ -84,7 +84,7 @@ juju run mysql/3 backup --background
 
 Keep the operation ID to {ref}`inspect the request <show-details-about-an-operation>`. Check that the output includes a task ID for the unit you intended, then use that ID to {ref}`read the unit's result <show-details-about-a-task>`.
 
-If the action takes parameters, {ref}`check its schema <list-all-actions>`, then pass `key=value` arguments or a YAML parameter map with `--params`. A task fails validation after queueing if the schema {ref}`requires an object or array <action-execution>`.
+If the action takes parameters, {ref}`check its schema <list-all-actions>`, then pass `key=value` arguments or a YAML parameter map with `--params`.
 
 ```{ibnote}
 See more: {ref}`command-juju-run`
@@ -116,13 +116,24 @@ To {ref}`follow progress messages <watching-task-progress>` for a pending or run
 See more: {ref}`command-juju-show-task`
 ```
 
+(cancel-a-task)=
 ### Cancel a task
 
 ```{ibnote}
 See also: {ref}`cancelling-tasks`
 ```
 
-Do not rely on a cancellation request to stop a task. {ref}`Inspect the task by ID <show-details-about-a-task>` to check its current state.
+To request cancellation, pass the exact task ID returned by `juju run` or `juju show-operation`. Replace `22` with that ID:
+
+```text
+juju cancel-task 22
+```
+
+{ref}`Inspect the task by ID <show-details-about-a-task>` to check whether it stopped.
+
+```{ibnote}
+See more: {ref}`command-juju-cancel-task`
+```
 
 (manage-action-operations)=
 ## Manage action operations

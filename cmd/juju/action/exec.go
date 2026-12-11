@@ -67,7 +67,7 @@ names.  At least one target specifier is needed.
 Multiple values can be set for ` + "`--machine`" + `, ` + "`--application`" + `, and ` + "`--unit`" + ` by using
 comma separated values.
 
-Some options are shortened for usabilty purpose in CLI
+These options also have shorter names:
 
 - ` + "`--application`" + ` can also be specified as ` + "`--app`" + ` and ` + "`-a`" + `
 - ` + "`--unit`" + ` can also be specified as ` + "`-u`" + `
@@ -81,8 +81,6 @@ If the target is an application, the command is run on all units for that
 application. For example, if there was an application ` + "`mysql`" + ` and that application
 had two units, ` + "`mysql/0`" + ` and ` + "`mysql/1`" + `, then ` + "`--application mysql`" + `
 is equivalent to ` + "`--unit mysql/0,mysql/1`" + `.
-
-The ` + "`--parallel`" + ` and ` + "`--execution-group`" + ` options do not change scheduling.
 
 On a machine model, ` + "`--all`" + ` targets all machines.
 If you specify ` + "`--all`" + ` you cannot provide additional targets.
@@ -98,7 +96,7 @@ those arguments. For example:
 
 Further reading:
 
-- https://canonical.com/juju/docs/juju-cli/4.1/reference/script/
+- https://canonical.com/juju/docs/juju-cli/latest/reference/script/
 `
 
 const example = `
@@ -135,8 +133,8 @@ func (c *execCommand) SetFlags(f *gnuflag.FlagSet) {
 	})
 
 	f.BoolVar(&c.all, "all", false, "Run the commands on all the machines")
-	f.BoolVar(&c.parallel, "parallel", true, "Accepted but has no effect")
-	f.StringVar(&c.executionGroup, "execution-group", "", "Accepted but has no effect")
+	f.BoolVar(&c.parallel, "parallel", true, "Request parallel execution (not currently honoured by this client)")
+	f.StringVar(&c.executionGroup, "execution-group", "", "Request a shared lock for an execution group (not currently honoured by this client)")
 	f.Var(cmd.NewStringsValue(nil, &c.machines), "machine", "One or more machine ids")
 	f.Var(cmd.NewStringsValue(nil, &c.applications), "a", "One or more application names")
 	f.Var(cmd.NewStringsValue(nil, &c.applications), "app", "")
