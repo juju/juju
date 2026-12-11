@@ -733,11 +733,11 @@ func (s *recoverySuite) TestRecoveryParamsFromArchiveForwardsProvisioningInputs(
 	c.Check(info.StoragePools["pool-a"]["source"], tc.Equals, "/dev/sda1")
 }
 
-// TestRecoveryCredentialsUsesArchivedRegion checks that the archived cloud
+// TestRecoveryTargetUsesArchivedRegion checks that the archived cloud
 // region selects where the replacement is allocated, and that an archived
 // region the local cloud definition does not know fails rather than silently
 // allocating elsewhere.
-func (s *recoverySuite) TestRecoveryCredentialsUsesArchivedRegion(c *tc.C) {
+func (s *recoverySuite) TestRecoveryTargetUsesArchivedRegion(c *tc.C) {
 	cloudDef := jujucloud.Cloud{
 		Name:      "recovery-cloud",
 		Type:      "dummy",
@@ -761,31 +761,35 @@ func (s *recoverySuite) TestRecoveryCredentialsUsesArchivedRegion(c *tc.C) {
 	}), tc.ErrorIsNil)
 
 	info := &recovery.ArchiveInfo{
-		CloudName:   cloudDef.Name,
-		CloudType:   "dummy",
-		CloudRegion: "archived",
+		CloudName:           cloudDef.Name,
+		CloudType:           "dummy",
+		CloudRegion:         "archived",
+		ControllerUUID:      "c0ffee00-1111-2222-3333-444455556666",
+		ControllerModelUUID: "c0ffee00-aaaa-2222-3333-444455556666",
+		CACert:              coretesting.CACert,
+		AgentVersion:        version.Current,
 	}
-	target, err := recoveryCredentials(cmdtesting.Context(c), store, info)
+	target, err := resolveRecoveryTarget(cmdtesting.Context(c), store, info)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(target.spec.Region, tc.Equals, "archived")
 
 	// Without an archived region the credential's default region is used.
 	info.CloudRegion = ""
-	target, err = recoveryCredentials(cmdtesting.Context(c), store, info)
+	target, err = resolveRecoveryTarget(cmdtesting.Context(c), store, info)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(target.spec.Region, tc.Equals, "first")
 
 	info.CloudRegion = "gone"
-	_, err = recoveryCredentials(cmdtesting.Context(c), store, info)
+	_, err = resolveRecoveryTarget(cmdtesting.Context(c), store, info)
 	c.Assert(err, tc.ErrorMatches,
 		`region "gone" not found \(expected one of .*\)`)
 }
 
-// TestRecoveryCredentialsUsesLocalKubernetesRegion checks that a Kubernetes
+// TestRecoveryTargetUsesLocalKubernetesRegion checks that a Kubernetes
 // recovery allocates in the locally resolved cluster region even when the
 // archive records one: regions name local kubeconfig contexts, so the
 // archived name can be stale once the cloud is re-imported on this client.
-func (s *recoverySuite) TestRecoveryCredentialsUsesLocalKubernetesRegion(c *tc.C) {
+func (s *recoverySuite) TestRecoveryTargetUsesLocalKubernetesRegion(c *tc.C) {
 	store := setupKubernetesRecoveryCloud(c)
 	hostRegion := "microk8s/localhost"
 	replaceKubernetesProviderForTest(c, &fakeK8sRecoveryProvider{
@@ -795,7 +799,7 @@ func (s *recoverySuite) TestRecoveryCredentialsUsesLocalKubernetesRegion(c *tc.C
 	info := validKubernetesArchiveInfo(nil)
 	info.CloudRegion = "archived"
 
-	target, err := recoveryCredentials(cmdtesting.Context(c), store, info)
+	target, err := resolveRecoveryTarget(cmdtesting.Context(c), store, info)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(target.spec.Region, tc.Equals, "localhost")
 }
@@ -1014,7 +1018,7 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesLateFailureKeepsRegistrat
 	c.Assert(os.WriteFile(archivePath, archive, 0o600), tc.ErrorIsNil)
 	info := validKubernetesArchiveInfo(nil)
 	info.Checksum = corebackups.ChecksumSHA256(hex.EncodeToString(sum[:]))
-	const registered = `replacement namespace "controller-source-ctrl" \(controller "source-ctrl" registered locally\): `
+	const registered = `controller "source-ctrl" is registered locally \(replacement namespace "controller-source-ctrl"\): `
 	for _, test := range []struct {
 		svcErr    error
 		waitErr   error
@@ -1053,44 +1057,50 @@ func (s *recoverySuite) TestProvisionRecoveryKubernetesLateFailureKeepsRegistrat
 	}
 }
 
-func (s *recoverySuite) TestRecoveryAllocationConnectAndFinish(c *tc.C) {
+func (s *recoverySuite) TestRecoveryConnectGetsFreshDeadline(c *tc.C) {
+	const cloudResolutionTime = time.Minute
+	const allocationTime = recoveryAllocationTimeout - time.Second
 	store := setupKubernetesRecoveryCloud(c)
 	hostRegion := "microk8s/localhost"
-	broker := &fakeK8sRecoveryBroker{c: c}
+	broker := &fakeK8sRecoveryBroker{c: c, duringWait: func() { time.Sleep(allocationTime) }}
+	var allocationDeadline time.Time
 	replaceKubernetesProviderForTest(c, &fakeK8sRecoveryProvider{
-		hostCloudRegion: &hostRegion,
-		open: func(_ context.Context, args environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
+		hostCloudRegion:     &hostRegion,
+		cloudResolutionTime: cloudResolutionTime,
+		open: func(ctx context.Context, args environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
+			allocationDeadline, _ = ctx.Deadline()
 			broker.cfg = args.Config
 			return broker, nil
 		},
 	})
 	info := validKubernetesArchiveInfo(nil)
+	info.Checksum = corebackups.ChecksumSHA256(strings.Repeat("0", sha256.Size*2))
 	cmdCtx := cmdtesting.Context(c)
 	synctest.Test(c.T, func(t *testing.T) {
-		ctx := cmdCtx.With(t.Context())
-		allocation, allocationCtx, cancel, err := openRecoveryAllocation(ctx, store, info)
-		tc.Assert(t, err, tc.ErrorIsNil)
-		defer cancel()
-		<-allocationCtx.Done()
-		tc.Assert(t, allocationCtx.Err(), tc.ErrorIs, context.DeadlineExceeded)
-
-		deadline := time.Now().Add(recoveryConnectTimeout)
+		allocationStart := time.Now().Add(cloudResolutionTime)
+		deadline := allocationStart.Add(allocationTime + recoveryConnectTimeout)
 		command := &recoveryCommand{tryAPI: func(ctx context.Context, _ *modelcmd.ModelCommandBase) error {
 			apiDeadline, ok := ctx.Deadline()
 			tc.Check(t, ok, tc.IsTrue)
 			tc.Check(t, apiDeadline, tc.Equals, deadline)
+			// The API becomes reachable after the allocation deadline.
+			time.Sleep(2 * time.Second)
 			return ctx.Err()
 		}}
 		command.SetClientStore(store)
-		tc.Assert(t, allocation.connect(ctx, command, store, info, allocation.k8sControllerAddresses), tc.ErrorIsNil)
+		err := provisionK8sRecovery(command, cmdCtx.With(t.Context()), store, "backup.tar.gz", info)
+		tc.Assert(t, err, tc.ErrorIsNil)
+		tc.Check(t, allocationDeadline, tc.Equals, allocationStart.Add(recoveryAllocationTimeout))
 		tc.Check(t, broker.discoveryDeadline, tc.Equals, deadline)
 	})
 	current, err := store.CurrentController()
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(current, tc.Equals, info.ControllerName)
+}
 
+func (s *recoverySuite) TestHandleRecoveryAllocationErrorReportsRollbackFailure(c *tc.C) {
 	removeErr, origErr := errors.New("store locked"), errors.New("allocation failed")
-	err = finishRecoveryAllocation(&failingRemoveStore{MemStore: store, removeErr: removeErr}, info.ControllerName, origErr)
+	err := handleRecoveryAllocationError(&failingRemoveStore{removeErr: removeErr}, "source-ctrl", origErr)
 	c.Check(err, tc.ErrorIs, origErr)
 	c.Check(err, tc.ErrorIs, removeErr)
 }
@@ -1125,6 +1135,38 @@ func (s *recoverySuite) TestRecoveryConnectRetriesEmptyMachineAddresses(c *tc.C)
 	details, err := store.ControllerByName(info.ControllerName)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(details.APIEndpoints, tc.DeepEquals, []string{"10.0.0.42:17070"})
+}
+
+func (s *recoverySuite) TestWaitForRecoveryAddressesErrors(c *tc.C) {
+	lookupErr := errors.New("address lookup failed")
+	for _, test := range []struct {
+		lookupErr error
+		interrupt bool
+		wantErr   error
+		wantDelay time.Duration
+	}{
+		{lookupErr: lookupErr, wantErr: lookupErr},
+		{interrupt: true, wantErr: context.Canceled, wantDelay: time.Second},
+		{wantErr: context.DeadlineExceeded, wantDelay: 2 * time.Second},
+	} {
+		synctest.Test(c.T, func(t *testing.T) {
+			start := time.Now()
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			if test.interrupt {
+				time.AfterFunc(time.Second, cancel)
+			}
+			attempts := 0
+			addresses, err := waitForRecoveryAddresses(ctx, func(context.Context) (network.ProviderAddresses, error) {
+				attempts++
+				return nil, test.lookupErr
+			})
+			tc.Assert(t, err, tc.ErrorIs, test.wantErr)
+			tc.Check(t, addresses, tc.HasLen, 0)
+			tc.Check(t, attempts, tc.Equals, 1)
+			tc.Check(t, time.Since(start), tc.Equals, test.wantDelay)
+		})
+	}
 }
 
 func setupKubernetesRecoveryCloud(c *tc.C) *jujuclient.MemStore {
@@ -1191,11 +1233,13 @@ func replaceKubernetesProviderForTest(c *tc.C, p *fakeK8sRecoveryProvider) {
 
 type fakeK8sRecoveryProvider struct {
 	caas.ContainerEnvironProvider
-	hostCloudRegion *string
-	open            func(context.Context, environs.OpenParams, environs.CredentialInvalidator) (caas.Broker, error)
+	hostCloudRegion     *string
+	cloudResolutionTime time.Duration
+	open                func(context.Context, environs.OpenParams, environs.CredentialInvalidator) (caas.Broker, error)
 }
 
 func (p *fakeK8sRecoveryProvider) FinalizeCloud(_ environs.FinalizeCloudContext, cld jujucloud.Cloud) (jujucloud.Cloud, error) {
+	time.Sleep(p.cloudResolutionTime)
 	if p.hostCloudRegion != nil {
 		cld.HostCloudRegion = *p.hostCloudRegion
 	}
