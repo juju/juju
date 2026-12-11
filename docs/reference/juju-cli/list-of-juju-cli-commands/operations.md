@@ -5,7 +5,7 @@
 **Aliases:** list-operations
 
 ## Summary
-Lists pending, running, or completed operations for specified application, units, machines, or all.
+Lists operations for specified application, units, machines, or all.
 
 ## Usage
 ```text
@@ -16,7 +16,7 @@ juju operations [options]
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
-| `--actions` |  | Comma separated list of actions names to filter on |
+| `--actions` |  | Comma separated list of charm action names to filter on |
 | `--apps`, `--applications` |  | Comma separated list of applications to filter on |
 | `--format` | plain | Specify output format (json&#x7c;plain&#x7c;yaml) |
 | `--limit` | 0 | The maximum number of operations to return |
@@ -24,7 +24,7 @@ juju operations [options]
 | `--machines` |  | Comma separated list of machines to filter on |
 | `-o`, `--output` |  | Specify an output file |
 | `--offset` | 0 | Return operations from offset onwards |
-| `--status` |  | Comma separated list of operation status values to filter on |
+| `--status` |  | Comma separated list of task status values to filter on |
 | `--units` |  | Comma separated list of units to filter on |
 | `--utc` | false | Show times in UTC |
 
@@ -32,7 +32,6 @@ juju operations [options]
 
     juju operations
     juju operations --format yaml
-    juju operations --actions juju-exec
     juju operations --actions backup,restore
     juju operations --apps mysql,mediawiki
     juju operations --units mysql/0,mediawiki/1
@@ -47,7 +46,6 @@ juju operations [options]
 List the operations with the specified query criteria.
 When an application is specified, all units from that application are relevant.
 
-When run without any arguments, operations corresponding to actions for all
-application units are returned.
-To see operations corresponding to `juju run` tasks, specify an action name,
-`juju-exec`, and/or one or more machines.
+Without filters, the list includes operations for charm actions and shell
+commands. The `--actions` filter matches charm action names, not shell
+commands.

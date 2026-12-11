@@ -59,8 +59,7 @@ type execCommand struct {
 }
 
 const execDoc = `
-Run a shell command on the specified targets. Only admin users of a model
-are able to use this command.
+Run a shell command on the specified targets.
 
 Targets are specified using either machine ids, application names or unit
 names.  At least one target specifier is needed.
@@ -68,16 +67,7 @@ names.  At least one target specifier is needed.
 Multiple values can be set for ` + "`--machine`" + `, ` + "`--application`" + `, and ` + "`--unit`" + ` by using
 comma separated values.
 
-Depending on the type of target, the user which the command runs as will be:
-
-  unit -> ` + "`root`" + `
-  machine -> ` + "`ubuntu`" + `
-
-The target and user are independent of whether ` + "`--all`" + ` or ` + "`--application`" + ` are used.
-For example, ` + "`--all`" + ` will run as ` + "`ubuntu`" + ` on machines and ` + "`root`" + ` on units.
-And ` + "`--application`" + ` will run as ` + "`root`" + ` on all units of that application.
-
-Some options are shortened for usabilty purpose in CLI
+These options also have shorter names:
 
 - ` + "`--application`" + ` can also be specified as ` + "`--app`" + ` and ` + "`-a`" + `
 - ` + "`--unit`" + ` can also be specified as ` + "`-u`" + `
@@ -92,25 +82,11 @@ application. For example, if there was an application ` + "`mysql`" + ` and that
 had two units, ` + "`mysql/0`" + ` and ` + "`mysql/1`" + `, then ` + "`--application mysql`" + `
 is equivalent to ` + "`--unit mysql/0,mysql/1`" + `.
 
-Commands run for applications or units are executed in a 'hook context' for
-the unit.
-
-Commands run on machines via the -` + "`-machine`" + ` argument are run in parallel
-by default.
-If you want commands to be run sequentially in order of submission,
-use ` + "`--parallel=false`" + `.
-Such commands will first acquire a global execution lock on the host machine
-before running, and release the lock when done.
-It's also possible to group commands so that those in the same group run
-sequentially, but in parallel with other groups. This is done using
-` + "`--execution-group=somegroup`" + `.
-
-` + "`--all`" + ` is provided as a simple way to run the command on all the machines
-in the model.  If you specify ` + "`--all`" + ` you cannot provide additional
-targets.
+On a machine model, ` + "`--all`" + ` targets all machines.
+If you specify ` + "`--all`" + ` you cannot provide additional targets.
 
 Since ` + "`juju exec`" + ` creates tasks, you can query for the status of commands
-started with ` + "`juju run`" + ` by calling ` + "`juju operations --machines <id>,... --actions juju-exec`" + `.
+started on machines by calling ` + "`juju operations --machines <id>,...`" + `.
 
 If you need to pass options to the command being run, you must precede the
 command and its arguments with ` + "`--`" + `, to tell ` + "`juju exec`" + ` to stop processing
@@ -118,15 +94,13 @@ those arguments. For example:
 
     juju exec --all -- hostname -f
 
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/script/
 `
 
 const example = `
-
-    juju exec --all -- hostname -f
-
     juju exec --unit hello/0 env
-
-    juju exec --unit controller/0 juju-engine-report
 `
 
 // Info implements Command.Info.
@@ -159,8 +133,8 @@ func (c *execCommand) SetFlags(f *gnuflag.FlagSet) {
 	})
 
 	f.BoolVar(&c.all, "all", false, "Run the commands on all the machines")
-	f.BoolVar(&c.parallel, "parallel", true, "Run the commands in parallel without first acquiring a lock")
-	f.StringVar(&c.executionGroup, "execution-group", "", "Commands in the same execution group are run sequentially")
+	f.BoolVar(&c.parallel, "parallel", true, "Request parallel execution (not currently honoured by this client)")
+	f.StringVar(&c.executionGroup, "execution-group", "", "Request a shared lock for an execution group (not currently honoured by this client)")
 	f.Var(cmd.NewStringsValue(nil, &c.machines), "machine", "One or more machine ids")
 	f.Var(cmd.NewStringsValue(nil, &c.applications), "a", "One or more application names")
 	f.Var(cmd.NewStringsValue(nil, &c.applications), "app", "")
