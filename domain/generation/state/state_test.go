@@ -5,6 +5,7 @@ package state
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -15,26 +16,33 @@ import (
 	coreuser "github.com/juju/juju/core/user"
 	generationerrors "github.com/juju/juju/domain/generation/errors"
 	"github.com/juju/juju/domain/generation/internal"
+	schematesting "github.com/juju/juju/domain/schema/testing"
 	"github.com/juju/juju/internal/errors"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	"github.com/juju/juju/internal/uuid"
 )
 
-// generationSuite is a set of tests for the generation persistence in this
-// state package.
-type generationSuite struct {
-	baseSuite
+type stateSuite struct {
+	schematesting.ModelSuite
 }
 
-// TestGenerationSuite runs all of the tests contained in [generationSuite].
-func TestGenerationSuite(t *testing.T) {
-	tc.Run(t, &generationSuite{})
+func TestStateSuite(t *testing.T) {
+	tc.Run(t, &stateSuite{})
+}
+
+// generationRow is a row of the generation table, as persisted.
+type generationRow struct {
+	UUID          string
+	GenerationID  uint64
+	Name          string
+	CreatedByUUID string
+	CreatedAt     time.Time
 }
 
 // TestAddGeneration tests that adding two generations with different uuids and
 // names succeeds, allocates consecutive generation ids and persists every
 // column.
-func (s *generationSuite) TestAddGeneration(c *tc.C) {
+func (s *stateSuite) TestAddGeneration(c *tc.C) {
 	st := s.newState(c)
 
 	createdAt := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
@@ -76,7 +84,7 @@ func (s *generationSuite) TestAddGeneration(c *tc.C) {
 // of an in-flight generation fails with
 // [generationerrors.GenerationAlreadyExists], leaves the original generation
 // untouched and does not consume a generation id.
-func (s *generationSuite) TestAddGenerationDuplicateName(c *tc.C) {
+func (s *stateSuite) TestAddGenerationDuplicateName(c *tc.C) {
 	st := s.newState(c)
 
 	first := s.newParams(c, "test")
@@ -99,7 +107,7 @@ func (s *generationSuite) TestAddGenerationDuplicateName(c *tc.C) {
 // of an existing generation fails with
 // [generationerrors.GenerationAlreadyExists], leaves the original generation
 // untouched and does not consume a generation id.
-func (s *generationSuite) TestAddGenerationDuplicateUUID(c *tc.C) {
+func (s *stateSuite) TestAddGenerationDuplicateUUID(c *tc.C) {
 	st := s.newState(c)
 
 	first := s.newParams(c, "first")
@@ -125,7 +133,7 @@ func (s *generationSuite) TestAddGenerationDuplicateUUID(c *tc.C) {
 
 // TestAddGenerationNameCaseSensitive tests that generation names are case
 // sensitive, so names differing only by case are distinct generations.
-func (s *generationSuite) TestAddGenerationNameCaseSensitive(c *tc.C) {
+func (s *stateSuite) TestAddGenerationNameCaseSensitive(c *tc.C) {
 	st := s.newState(c)
 
 	lower := s.newParams(c, "test")
@@ -143,7 +151,7 @@ func (s *generationSuite) TestAddGenerationNameCaseSensitive(c *tc.C) {
 
 // TestAddGenerationDBError tests that an error obtaining the database is
 // returned to the caller.
-func (s *generationSuite) TestAddGenerationDBError(c *tc.C) {
+func (s *stateSuite) TestAddGenerationDBError(c *tc.C) {
 	boom := errors.New("boom")
 	st := NewState(
 		func(context.Context) (coredatabase.TxnRunner, error) {
@@ -156,4 +164,47 @@ func (s *generationSuite) TestAddGenerationDBError(c *tc.C) {
 	id, err := st.AddGeneration(c.Context(), s.newParams(c, "test"))
 	c.Assert(err, tc.ErrorIs, boom)
 	c.Check(id, tc.Equals, uint64(0))
+}
+
+func (s *stateSuite) newState(c *tc.C) *State {
+	return NewState(
+		s.TxnRunnerFactory(), clock.WallClock, loggertesting.WrapCheckLog(c),
+	)
+}
+
+// newParams returns generation params with the supplied name and a fresh uuid
+// and creator.
+func (s *stateSuite) newParams(c *tc.C, name string) internal.AddGenerationParams {
+	return internal.AddGenerationParams{
+		UUID:          uuid.MustNewUUID().String(),
+		Name:          name,
+		CreatedByUUID: tc.Must(c, coreuser.NewUUID).String(),
+		CreatedAt:     time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC),
+	}
+}
+
+// getGeneration returns the generation row with the supplied uuid.
+func (s *stateSuite) getGeneration(c *tc.C, id string) generationRow {
+	var row generationRow
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `
+SELECT uuid, generation_id, name, created_by_uuid, created_at
+FROM   generation
+WHERE  uuid = ?`, id).Scan(
+			&row.UUID, &row.GenerationID, &row.Name, &row.CreatedByUUID,
+			&row.CreatedAt,
+		)
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	return row
+}
+
+// countGenerations returns the number of rows in the generation table.
+func (s *stateSuite) countGenerations(c *tc.C) int {
+	var count int
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM generation`).Scan(&count)
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	return count
 }

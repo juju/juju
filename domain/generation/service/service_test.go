@@ -5,6 +5,7 @@ package service
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -108,6 +109,9 @@ func (s *serviceSuite) TestAddGenerationInvalidName(c *tc.C) {
 	}, {
 		desc: "double hyphen",
 		name: "test--1",
+	}, {
+		desc: "exceeds max length",
+		name: strings.Repeat("a", generation.MaxNameLength+1),
 	}}
 
 	for _, tcCase := range cases {

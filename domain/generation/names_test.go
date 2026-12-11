@@ -4,6 +4,7 @@
 package generation_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/juju/tc"
@@ -29,6 +30,7 @@ func (s *namesSuite) TestValidateNameValid(c *tc.C) {
 		"test-1",
 		"my-canary-2",
 		"rollout-2026-q1",
+		strings.Repeat("a", generation.MaxNameLength),
 	}
 
 	for _, name := range validNames {
@@ -40,6 +42,12 @@ func (s *namesSuite) TestValidateNameReserved(c *tc.C) {
 	err := generation.ValidateName(generation.MainName)
 	c.Assert(err, tc.ErrorIs, generationerrors.GenerationNameNotValid)
 	c.Check(err, tc.ErrorMatches, `generation name "main" is reserved`)
+}
+
+func (s *namesSuite) TestValidateNameTooLong(c *tc.C) {
+	err := generation.ValidateName(strings.Repeat("a", generation.MaxNameLength+1))
+	c.Assert(err, tc.ErrorIs, generationerrors.GenerationNameNotValid)
+	c.Check(err, tc.ErrorMatches, `generation name cannot exceed 50 characters`)
 }
 
 func (s *namesSuite) TestValidateNameInvalid(c *tc.C) {
