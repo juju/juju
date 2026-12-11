@@ -1,7 +1,7 @@
 (hook-command-credential-get)=
 # `credential-get`
 ## Summary
-Accesses cloud credentials.
+Returns cloud connection details for a trusted application.
 
 ## Usage
 ```text
@@ -16,4 +16,12 @@ credential-get [options]
 
 ## Details
 
-`credential-get` returns the cloud specification used by the unit's model.
+Returns cloud connection details to a unit of a trusted application.
+In a machine model, the result includes the model's credential when one
+is configured. In a Kubernetes model, it includes the in-cluster API
+endpoint and CA certificate, plus the unit's service-account token as
+an OAuth2 credential.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/credential/

@@ -20,10 +20,26 @@ juju show-secret-backend [options] <backend-name>
 
 ## Examples
 
+Display the `myvault` secret backend:
+
     juju show-secret-backend myvault
-    juju secret-backends myvault --reveal
+
+Display the `myvault` secret backend with sensitive config content:
+
+    juju show-secret-backend myvault --reveal
 
 
 ## Details
 
-Displays the specified secret backend.
+Displays the specified secret backend, in YAML by default or JSON. The `id`
+field is omitted whenever the backend's ID is a UUID (built-in or user-added)
+and is shown only for a non-UUID `--import-id`. `--reveal` includes sensitive
+backend config settings (not stored secret values, and not an omitted `id`).
+
+If no backend matches the given name, the command prints
+`no secret backends have been added to this controller` and exits without
+formatted output, even when other backends exist on the controller.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret-backend/
