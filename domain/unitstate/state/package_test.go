@@ -137,6 +137,16 @@ func (s *baseSuite) query(c *tc.C, query string, args ...any) {
 		errors.ErrorStack(err)))
 }
 
+func (s *baseSuite) execSQLair(c *tc.C, query string, args ...any) {
+	stmt, err := sqlair.Prepare(query, args...)
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = s.TxnRunner().Txn(c.Context(), func(ctx context.Context, tx *sqlair.TX) error {
+		return tx.Query(ctx, stmt, args...).Run()
+	})
+	c.Assert(err, tc.ErrorIsNil, tc.Commentf("failed to execute query: %s", query))
+}
+
 type commitHookBaseSuite struct {
 	baseSuite
 

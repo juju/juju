@@ -1051,10 +1051,17 @@ func (s *commitHookSuite) addSecretPermission(
 	c *tc.C, secretID, subjectUUID string, subjectTypeID int,
 	scopeUUID string, scopeTypeID, roleID int,
 ) {
-	s.query(c, `
+	s.execSQLair(c, `
 INSERT INTO secret_permission (secret_id, subject_uuid, subject_type_id, scope_uuid, scope_type_id, role_id)
-VALUES (?, ?, ?, ?, ?, ?)`,
-		secretID, subjectUUID, subjectTypeID, scopeUUID, scopeTypeID, roleID)
+VALUES ($M.secret_id, $M.subject_uuid, $M.subject_type_id, $M.scope_uuid, $M.scope_type_id, $M.role_id)
+`, sqlair.M{
+		"secret_id":       secretID,
+		"subject_uuid":    subjectUUID,
+		"subject_type_id": subjectTypeID,
+		"scope_uuid":      scopeUUID,
+		"scope_type_id":   scopeTypeID,
+		"role_id":         roleID,
+	})
 }
 
 func (s *commitHookSuite) addStoragePool(
@@ -1107,34 +1114,45 @@ func (s *commitHookSuite) countRows(c *tc.C, query string, args ...any) int {
 // returns the revision UUID used.
 func (s *commitHookSuite) addSecretRevision(c *tc.C, secretID string, revision int) string {
 	revUUID := tc.Must(c, uuid.NewUUID).String()
-	s.query(c, `
+	s.execSQLair(c, `
 INSERT INTO secret_revision (uuid, secret_id, revision, create_time)
-VALUES (?, ?, ?, DATETIME('now'))
-`, revUUID, secretID, revision)
+VALUES ($M.uuid, $M.secret_id, $M.revision, DATETIME('now'))
+`, sqlair.M{
+		"uuid":      revUUID,
+		"secret_id": secretID,
+		"revision":  revision,
+	})
 	return revUUID
 }
 
 // secretConsumerRow holds the fields we care about from secret_unit_consumer.
 type secretConsumerRow struct {
-	CurrentRevision int
-	SourceModelUUID string
+	CurrentRevision int    `db:"current_revision"`
+	SourceModelUUID string `db:"source_model_uuid"`
 }
 
 // getSecretConsumer reads the secret_unit_consumer row for the given secret and
 // unit, returning the current_revision and source_model_uuid.
 func (s *commitHookSuite) getSecretConsumer(c *tc.C, secretID, unitUUID string) (secretConsumerRow, bool) {
+	stmt, err := sqlair.Prepare(`
+SELECT suc.current_revision AS &secretConsumerRow.current_revision,
+       suc.source_model_uuid AS &secretConsumerRow.source_model_uuid
+FROM secret_unit_consumer AS suc
+WHERE suc.secret_id = $M.secret_id AND suc.unit_uuid = $M.unit_uuid
+`, secretConsumerRow{}, sqlair.M{})
+	c.Assert(err, tc.ErrorIsNil)
+
 	var row secretConsumerRow
 	var found bool
-	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, `
-SELECT current_revision, source_model_uuid
-FROM   secret_unit_consumer
-WHERE  secret_id = ? AND unit_uuid = ?
-`, secretID, unitUUID).Scan(&row.CurrentRevision, &row.SourceModelUUID)
+	err = s.TxnRunner().Txn(c.Context(), func(ctx context.Context, tx *sqlair.TX) error {
+		return tx.Query(ctx, stmt, sqlair.M{
+			"secret_id": secretID,
+			"unit_uuid": unitUUID,
+		}).Get(&row)
 	})
 	if err == nil {
 		found = true
-	} else if errors.Is(err, sql.ErrNoRows) {
+	} else if errors.Is(err, sqlair.ErrNoRows) {
 		found = false
 		err = nil
 	}
@@ -1196,6 +1214,9 @@ func (s *commitHookSuite) TestTrackSecretsCreatesConsumerRow(c *tc.C) {
 	s.addSecretRevision(c, secretID, 1)
 	s.addSecretRevision(c, secretID, 2)
 
+	_, found := s.getSecretConsumer(c, secretID, s.unitUUID)
+	c.Check(found, tc.IsFalse)
+
 	err := s.state.CommitHookChanges(c.Context(), internal.CommitHookChangesArg{
 		UnitUUID:           s.unitUUID,
 		TrackLatestSecrets: []string{secretID},
@@ -1209,6 +1230,10 @@ func (s *commitHookSuite) TestTrackSecretsCreatesConsumerRow(c *tc.C) {
 	// Local secrets store the model UUID as source_model_uuid, matching the
 	// invariant set by SaveSecretConsumer.
 	c.Check(row.SourceModelUUID, tc.Equals, s.modelUUID.String())
+	_, found = s.getSecretConsumer(c, "other-secret", s.unitUUID)
+	c.Check(found, tc.IsFalse)
+	_, found = s.getSecretConsumer(c, secretID, "other-unit")
+	c.Check(found, tc.IsFalse)
 }
 
 // TestTrackSecretsUpdatesConsumerRow verifies that calling trackSecrets when a
