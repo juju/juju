@@ -858,7 +858,7 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump) er
 		tables = append(tables, replayTable{
 			name:      "committed_generation",
 			deleteSQL: `DELETE FROM "committed_generation" AS t`,
-			insertSQL: `INSERT INTO "committed_generation" ("generation_uuid", "generation_id", "name", "created_by_uuid", "created_at", "committed_by_uuid", "committed_at") SELECT $CommittedGeneration.generation_uuid AS "generation_uuid", $CommittedGeneration.generation_id AS "generation_id", $CommittedGeneration.name AS "name", $CommittedGeneration.created_by_uuid AS "created_by_uuid", $CommittedGeneration.created_at AS "created_at", $CommittedGeneration.committed_by_uuid AS "committed_by_uuid", $CommittedGeneration.committed_at AS "committed_at"`,
+			insertSQL: `INSERT INTO "committed_generation" ("generation_uuid", "generation_id", "name", "created_by_uuid", "created_by_name", "created_at", "committed_by_uuid", "committed_by_name", "committed_at") SELECT $CommittedGeneration.generation_uuid AS "generation_uuid", $CommittedGeneration.generation_id AS "generation_id", $CommittedGeneration.name AS "name", $CommittedGeneration.created_by_uuid AS "created_by_uuid", $CommittedGeneration.created_by_name AS "created_by_name", $CommittedGeneration.created_at AS "created_at", $CommittedGeneration.committed_by_uuid AS "committed_by_uuid", $CommittedGeneration.committed_by_name AS "committed_by_name", $CommittedGeneration.committed_at AS "committed_at"`,
 			sample:    exporttypes.CommittedGeneration{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.CommittedGeneration, nil)
@@ -1001,7 +1001,7 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump) er
 		tables = append(tables, replayTable{
 			name:      "generation",
 			deleteSQL: `DELETE FROM "generation" AS t`,
-			insertSQL: `INSERT INTO "generation" ("uuid", "generation_id", "name", "created_by_uuid", "created_at") SELECT $Generation.uuid AS "uuid", $Generation.generation_id AS "generation_id", $Generation.name AS "name", $Generation.created_by_uuid AS "created_by_uuid", $Generation.created_at AS "created_at"`,
+			insertSQL: `INSERT INTO "generation" ("uuid", "generation_id", "name", "created_by_uuid", "created_by_name", "created_at") SELECT $Generation.uuid AS "uuid", $Generation.generation_id AS "generation_id", $Generation.name AS "name", $Generation.created_by_uuid AS "created_by_uuid", $Generation.created_by_name AS "created_by_name", $Generation.created_at AS "created_at"`,
 			sample:    exporttypes.Generation{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.Generation, nil)
