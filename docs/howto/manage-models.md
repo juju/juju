@@ -14,17 +14,21 @@ See also: {ref}`model`
 (add-a-model)=
 ## Add a model
 
-To add a model to the current controller using the default credential and switch to this model, run the `add-model` command followed by the name of the model. For example:
-
-```text
-juju add-model mymodel
+```{ibnote}
+See also: {ref}`Choosing a credential for a new model <choosing-a-credential-for-a-new-model>`
 ```
 
-You can also pass various options to choose a different controller or credential, specify a configuration, designate a different model `owner`, *not* switch to the newly created model, add it to a particular cloud (for multi-cloud controllers), etc.
+To create a model on AWS and switch to it, use an account {ref}`with access to add a model on that cloud <choosing-a-credential-for-a-new-model>` and choose a {ref}`usable credential for AWS <add-a-credential>`. When you name a credential, Juju uploads any matching local copy and can replace shared material on the controller. Check which copy contains the material you intend to use before running the command.
+
+```text
+juju add-model payments aws --credential production-deploy
+```
 
 ```{ibnote}
 See more: {ref}`command-juju-add-model`
 ```
+
+You can also select a different controller or model configuration, or leave the current model selected. The `--owner` flag sets the model-name qualifier, not a grant. To give that user access, {ref}`grant it separately <manage-user-access>`.
 
 ## View all the models available on a controller
 
@@ -89,6 +93,7 @@ The command also allows you to specify the target controller in an abbreviated f
 See more: {ref}`command-juju-switch`
 ```
 
+(view-the-status-of-a-model)=
 ## View the status of a model
 
 To see the status of a model and everything inside of it, run the `status` command:
@@ -122,50 +127,32 @@ To view detailed information about a specific model, use the `show-model`  comma
 juju show-model test
 ```
 
-````{dropdown} Example output for an empty model called 'test'
+````{dropdown} Example output: model name and credential owner
 
 ```text
 test:
   name: admin/test
   short-name: test
-  model-uuid: 3850c8cc-0cd0-4d53-8a6d-591b63024141
-  model-type: iaas
-  controller-uuid: f06afa86-3461-42bb-86ed-6c2f5d7b0ac7
-  controller-name: localhost-localhost
-  is-controller: false
-  owner: admin
-  cloud: localhost
-  region: localhost
-  type: lxd
-  life: alive
-  status:
-    current: available
-    since: 5 hours ago
-  users:
-    admin:
-      display-name: admin
-      access: admin
-      last-connection: 2 minutes ago
-  sla: unsupported
-  agent-version: 4.0.15
   credential:
     name: localhost
-    owner: admin
+    owner: alice
     cloud: localhost
     validity-check: valid
-  supported-features:
-  - name: juju
-    description: the version of Juju used by the model
-    version: 4.0.15
 ```
 
 ````
+
+In `admin/test`, `admin` qualifies the model name. Under `credential`, `owner: alice` identifies the user who owns the credential on this controller.
+
+Use the {ref}`model's backend summary <model-secret-backend-summary>` for model details, or {ref}`check the selected backend <check-model-secret-backend>` to find where new revisions will go.
 
 By passing options you can also specify a format, an output file, etc.
 
 ```{ibnote}
 See more: {ref}`command-juju-show-model`
 ```
+
+To replace the credential used by an existing model, {ref}`change the model's credential <change-the-credential-a-model-uses>`.
 
 (configure-a-model)=
 ## Configure a model
@@ -230,24 +217,24 @@ See more: {ref}`command-juju-model-config`
 
 ### Configure all the models on a controller
 
-**Set values.** You can set the default configuration values for all the models on a controller either during controller creation or after.
+**Set values.** You can set model defaults during controller creation or on an existing controller.
 
-- To set model configuration defaults during controller creation, use the `bootstrap` command with the `--model-defaults` flag followed by the desired configuration(s), for example, as below. This will affect the `controller` model and any subsequent (workload) model during controller creation.
+- To set defaults for the controller model and future workload models that use the controller's cloud, pass `--model-default` to `bootstrap`. Repeat the flag for each setting, as in the example below.
 
 ```{important}
-For the `controller` model you can override `--model-defaults` through `--config`. See more: {ref}`configure-a-controller`.
+For the `controller` model you can override `--model-default` through `--config`. See more: {ref}`configure-a-controller`.
 ```
 
 ```text
 juju bootstrap microk8s uk8s \
-  --model-defaults logging-config="<root>=WARNING; unit=DEBUG" \
-  --model-defaults update-status-hook-interval="60m"
+  --model-default logging-config="<root>=WARNING; unit=DEBUG" \
+  --model-default update-status-hook-interval="60m"
 ```
 
 By passing various flags you can also target a specific cloud or cloud region, pass the configuration(s) in the form of a yaml file, reset keys, etc.
 
 ```{ibnote}
-See more: {ref}`command-juju-bootstrap` > `model-defaults`
+See more: {ref}`command-juju-bootstrap` > `--model-default`
 ```
 
 - To set model configuration defaults *after* controller creation, use the `model-defaults` command followed by the desired configuration. This willl affect any models created from that point onwards.
@@ -454,13 +441,17 @@ sudo systemctl restart jujuagentd-machine-2
 (migrate-a-model)=
 ## Migrate a model
 
+```{ibnote}
+See also: {ref}`checking-relations-during-model-migration`
+```
+
 ```{important}
 Migrating Juju<4 models to a Juju 4 controller will not work in Juju 4.0.0 but should be possible in future Juju 4 versions.
 ```
 
 Model migration is the movement of a model from one controller to another.
 
-The same configuration of machines, units, and their relations will be replicated on the destination controller, while your applications continue uninterrupted.
+Check the units and their relations before migration. After transfer, check cross-model connections and the workloads that use them from both models; migration prechecks do not test the workload route.
 
 Migration is used to upgrade models across minor or major versions. Migration is also useful for load balancing: If a controller hosting multiple models reaches capacity, you can move the busiest models to a new controller, reducing load without affecting your applications.
 
@@ -472,6 +463,7 @@ A controller model cannot be migrated.
 - Verify that the source and destination controllers are both known to the Juju client (i.e., they show up in the `juju controllers` output) and located in the same cloud environment.
 - Verify that the version of Juju running on the destination controller is the same or newer than the version on the source controller.
 - Verify that the destination controller does not have any model with the same name as the name of the model you want to migrate to it.
+- **If the model uses a credential:** Note its {ref}`cloud, owner and name <credential-names-and-owners>` on the source. Ask its owner to {ref}`inspect the destination copy <view-details-about-a-credential>` if one exists, and check that its authentication type and attributes match and that it is not revoked. If the source binding is wrong, {ref}`change the model's credential <change-the-credential-a-model-uses>` before migrating.
 - Back up the source controller.
 - **If the destination controller is on a different region or VPC:** Ensure that the destination controller has direct connectivity to the source controller.
 - **If the model is large:** Configure the destination controller to throttle the reconnection rate for the agents running for each machine and unit in the model and increase the migration agent timeout time.  For example:
@@ -486,24 +478,22 @@ juju controller-config migration-agent-wait-time=30m
 See more: {ref}`controller-config-agent-ratelimit-rate`, {ref}`controller-config-agent-ratelimit-max`, {ref}`controller-config-migration-agent-wait-time`
 ```
 
-- **If the model has multiple users:** Ensure that all the users have been set up on the destination controller. The operation will be aborted, and an advisory message displayed, if this is not the case.
-- **If the model contains secrets:** Set up the target controller to use the same secret bank end as the source controller. For example, for a backend called `myvault`, as below. This will ensure that any secrets are correctly migrated with the model.
+- Check the destination accounts before migrating. The CLI checks that the source model's local usernames exist on the destination. If the source model reports external users, the CLI requires matching identity-provider URLs. The destination rejects imported users with disabled accounts. Arrange access for the intended users. Migration does not copy their local passwords.
+- **Check secret backends, even for a model with no secrets yet.** On the source, {ref}`check the model's selection <check-model-secret-backend>` and {ref}`inspect existing revision locations <check-secret-backend-movement>`. The target controller must have the selected backend by name and be able to resolve every named backend still referenced by a revision. During a backend change these names can differ.
 
+  For each named external backend, check the registration on the target. For example:
 
-```text
-$ juju switch sourcecontroller
-$ juju show-secret-backend myvault
-myvault:
-  backend: vault
-  config:
-    endpoint: http://10.0.0.77:8200
-  secrets: 0
-  status: active
-  id: 63c8ad37c906eb278540e942
+  ```text
+  juju show-secret-backend -c targetcontroller myvault
+  ```
 
-$ juju switch targetcontroller
-$ juju add-secret-backend --config /path/to/backendcfg.yaml --import-id 63c8ad37c906eb278540e942
-```
+  If it is missing, have a target controller superuser {ref}`register the same store <add-a-secret-backend>`. For a Vault registration called `myvault`, use a configuration file that connects the target to the existing values:
+
+  ```text
+  juju add-secret-backend -c targetcontroller myvault vault --config vault_config.yaml
+  ```
+
+  Migration from Juju 4.1 matches backend names and rewrites revision references to the target's IDs. It does not copy external values. Matching IDs were a requirement of the legacy importer, not a reason to pass `--import-id` here. A successful `migrate --dry-run` does not perform the migration worker's target backend checks.
 
 **Migrate the model.** To migrate a model on the current controller to a destination controller, use the `migrate` command followed by the name of the model and the name of the destination controller, as below:
 
@@ -553,17 +543,20 @@ See more: {ref}`command-juju-migrate`
 
 ````{dropdown} Troubleshooting
 
-```{dropdown} Error: migration: 'aborted, removing model from target controller: model data transfer failed, failed to import model into target controller: granting admin permission to the owner: user "<user>" is permanently deleted'
+```{dropdown} Error: model users are disabled on the target controller
 
-This error occurs when the model owner does not exist on the target controller. The solution is to create a user with that name on the target controller.
-
-**Note:** The underlying cause is because a model is tightly coupled with the user who has created it. Starting with Juju 4, it will be possible to identify models independently of the user.
+If the error ends with `are disabled on the target controller`, check the usernames in the message. Have an administrator {ref}`re-enable the intended accounts <command-juju-enable-user>` on the destination or {ref}`withdraw their model access <command-juju-revoke>` on the source before retrying. Creating a user with the model's name qualifier does not resolve a disabled account.
 
 ```
 
-```{dropdown} Error:migration: 'aborted, removing model from target controller: model data transfer failed, failed to import model into target controller: credential "<credential>" not found (not found)'
+```{dropdown} Troubleshooting: Credential errors during model migration
 
-This error occurs when the model owner does not own the credential associated with the model. The solution is to change the credential to a credential the user owns (via `juju set-credential`).
+Read the migrating model's binding on the source with {ref}`juju show-model <command-juju-show-model>`, for example `juju show-model source:payments`. Under `credential`, record the cloud, owner and name. Ask **that owner** to {ref}`inspect the controller credential <view-details-about-a-credential>` on the destination. For example, for the AWS credential `production-deploy` owned by Alice, Alice runs `juju show-credential aws production-deploy -c destination`. A controller superuser running the same command under a different account cannot verify Alice's record.
+
+- `is revoked on the target controller` or `is revoked` during import: the destination credential with that identity is revoked.
+- `auth type mismatch` or `attribute mismatch` during import: the destination credential with that identity has different material.
+
+If only this model needs different material, choose a separately named credential that can access its existing resources. Verify its name and contents on the source controller before {ref}`switching only the source model <change-the-credential-a-model-uses>`. Verify the model's new binding before retrying migration. A credential imported on the destination before a later failure can remain there; a failed transfer alone is not a reason to remove it.
 
 ```
 
@@ -574,11 +567,14 @@ This error occurs when the machines known by Juju differ from the ones the under
 ```
 ````
 
+(destroy-a-model)=
 ## Destroy a model
 
 ```{ibnote}
 See also: {ref}`removing-things`
 ```
+
+{ref}`Check storage before destroying the model <removing-a-unit-with-storage>`. Even unprovisioned or unattached model-scoped backing can require a decision: `--release-storage` releases it from Juju, whereas `--destroy-storage` requests destruction. `--force` makes neither choice.
 
 To remove a model, along with any associated machines and applications, use the `destroy-model` command followed by the name of the model:
 

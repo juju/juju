@@ -89,6 +89,19 @@ type relationUnit struct {
 	RelationEndpointUUID string `db:"relation_endpoint_uuid"`
 	RelationUUID         string `db:"relation_uuid"`
 	UnitUUID             string `db:"unit_uuid"`
+
+	// PrincipalUUID is the UUID of the unit's principal unit. It is only
+	// populated for subordinate units and remains empty otherwise.
+	PrincipalUUID string `db:"principal_uuid"`
+}
+
+// colocationKey returns the key identifying the container the unit belongs
+// to: its principal unit if it is a subordinate, otherwise the unit itself.
+func (u relationUnit) colocationKey() string {
+	if u.PrincipalUUID != "" {
+		return u.PrincipalUUID
+	}
+	return u.UnitUUID
 }
 
 // relationUnitWithUnit maps a unit to a relation unit and
@@ -141,9 +154,12 @@ type relationAndApplicationUUID struct {
 	ApplicationID string `db:"application_uuid"`
 }
 
+// relationSetting holds a relation setting. Its JSON tags fix the field names
+// used by hashSettings so renaming Go fields does not change persisted hashes.
+// Keep the tags in sync with relationSetting in domain/unitstate/state.
 type relationSetting struct {
-	SettingKey   string `db:"key"`
-	SettingValue string `db:"value"`
+	SettingKey   string `db:"key" json:"SettingKey"`
+	SettingValue string `db:"value" json:"SettingValue"`
 }
 
 // Key returns the setting key.
@@ -177,16 +193,24 @@ type relationUnitSettingName struct {
 type applicationSettingsHash struct {
 	RelationEndpointUUID string `db:"relation_endpoint_uuid"`
 	Hash                 string `db:"sha256"`
+	Revision             int64  `db:"revision"`
 }
 
-type nameAndHash struct {
-	Hash string `db:"sha256"`
-	Name string `db:"name"`
+type relationSettingsHash struct {
+	RelationUUID string `db:"relation_uuid"`
+	Hash         string `db:"sha256"`
+	Revision     int64  `db:"revision"`
+}
+
+type nameAndRevision struct {
+	Revision int64  `db:"revision"`
+	Name     string `db:"name"`
 }
 
 type unitSettingsHash struct {
 	RelationUnitUUID string `db:"relation_unit_uuid"`
 	Hash             string `db:"sha256"`
+	Revision         int64  `db:"revision"`
 }
 
 type keys []string
@@ -285,15 +309,6 @@ func (e Endpoint) toRelationEndpoint() domainrelation.Endpoint {
 			Limit:     e.Capacity,
 			Scope:     e.Scope,
 		},
-	}
-}
-
-// roEndpointIdentifier returns an EndpointIdentifier type for given
-// CandidateEndpointIdentifier.
-func (e Endpoint) toEndpointIdentifier() corerelation.EndpointIdentifier {
-	return corerelation.EndpointIdentifier{
-		ApplicationName: e.ApplicationName,
-		EndpointName:    e.EndpointName,
 	}
 }
 

@@ -44,7 +44,7 @@ type RelationUnitChange struct {
 	DeprecatedDepartedUnits []int
 
 	// ApplicationSettings represent the updated application-level settings in
-	// this relation.
+	// this relation. A nil map means no update; an empty non-nil map clears it.
 	ApplicationSettings map[string]string
 
 	// Life is the current life state of the relation.
@@ -248,7 +248,10 @@ func (w *remoteWorker) loop() error {
 
 			w.logger.Debugf(ctx, "remote relation units changed for %v: %v", w.consumerRelationUUID, change)
 
-			appSettings := make(map[string]string)
+			var appSettings map[string]string
+			if change.ApplicationSettings != nil {
+				appSettings = make(map[string]string, len(change.ApplicationSettings))
+			}
 			for k, v := range change.ApplicationSettings {
 				switch val := v.(type) {
 				case string:

@@ -24,6 +24,11 @@ juju remove-user [options] <user name>
 
 
 ## Details
-This removes a user permanently.
+This removes a user permanently, clearing the user's grants and registered
+SSH keys without transferring cloud credentials used by existing models.
 
 By default, the controller is the current controller.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/user/

@@ -4,8 +4,6 @@
 package service
 
 import (
-	"bytes"
-	"maps"
 	"reflect"
 	"slices"
 
@@ -14,61 +12,90 @@ import (
 	"github.com/juju/juju/internal/errors"
 )
 
-// decodeRows converts complete native archive rows to the shared export types.
-// Validate presence and nullability before decoding: YAML otherwise silently
-// turns missing or null values into zero values for non-pointer fields.
-// KnownFields rejects columns that are not part of the compiled schema.
+// decodeRows binds native YAML values directly into the export row types.
+// Every exported column is required, including nullable columns.
 func decodeRows[T any](rows []row, binaryColumns ...string) ([]T, error) {
 	if len(rows) == 0 {
 		return nil, nil
 	}
-	rowType := reflect.TypeFor[T]()
-	converted := make([]row, len(rows))
+	type column struct {
+		index  int
+		binary bool
+	}
+	t := reflect.TypeFor[T]()
+	columns := make(map[string]column, t.NumField())
+	for i := range t.NumField() {
+		name := t.Field(i).Tag.Get("yaml")
+		columns[name] = column{index: i, binary: slices.Contains(binaryColumns, name)}
+	}
+
+	result := make([]T, len(rows))
 	for i, source := range rows {
-		converted[i] = maps.Clone(source)
-		for field := range rowType.Fields() {
-			column := field.Tag.Get("yaml")
-			value, present := source[column]
-			if !present {
-				return nil, errors.Errorf("row %d is missing column %q", i, column)
+		target := reflect.ValueOf(&result[i]).Elem()
+		for name, value := range source {
+			field, ok := columns[name]
+			if !ok {
+				return nil, errors.Errorf("row %d: field %s not found in %s", i, name, t)
 			}
-			kind := field.Type.Kind()
+			dest := target.Field(field.index)
 			if value == nil {
-				if kind != reflect.Pointer && kind != reflect.Slice && kind != reflect.Interface {
-					return nil, errors.Errorf("row %d column %q cannot be null", i, column)
+				switch dest.Kind() {
+				case reflect.Pointer, reflect.Slice, reflect.Interface:
+					continue
 				}
-				continue
+				return nil, errors.Errorf("row %d column %q cannot be null", i, name)
 			}
-			if !slices.Contains(binaryColumns, column) {
-				continue
+			if err := decodeColumn(dest, value, field.binary); err != nil {
+				return nil, errors.Errorf("row %d column %q: %w", i, name, err)
 			}
-			decoded, err := decodeBinaryValue(value)
-			if err != nil {
-				return nil, errors.Errorf("row %d column %q: %w", i, column, err)
-			}
-			if kind == reflect.Pointer {
-				kind = field.Type.Elem().Kind()
-			}
-			if kind == reflect.String {
-				// Legacy TEXT columns use export strings. Replay converts them
-				// to byte bindings before they reach the database driver.
-				converted[i][column] = string(decoded)
-			} else {
-				converted[i][column] = decoded
+		}
+		if len(source) != len(columns) {
+			for field := range t.Fields() {
+				name := field.Tag.Get("yaml")
+				if _, ok := source[name]; !ok {
+					return nil, errors.Errorf("row %d is missing column %q", i, name)
+				}
 			}
 		}
 	}
-	data, err := yaml.Marshal(converted)
-	if err != nil {
-		return nil, errors.Capture(err)
-	}
-	decoder := yaml.NewDecoder(bytes.NewReader(data))
-	decoder.KnownFields(true)
-	var result []T
-	if err := decoder.Decode(&result); err != nil {
-		return nil, errors.Capture(err)
-	}
 	return result, nil
+}
+
+func decodeColumn(target reflect.Value, value any, binary bool) error {
+	if target.Kind() == reflect.Pointer {
+		target.Set(reflect.New(target.Type().Elem()))
+		target = target.Elem()
+	}
+	resolved := reflect.ValueOf(value)
+	if resolved.Type().AssignableTo(target.Type()) {
+		target.Set(resolved)
+		return nil
+	}
+	if binary {
+		data, err := decodeBinaryValue(value)
+		if err != nil {
+			return err
+		}
+		if target.Kind() == reflect.String {
+			// Legacy TEXT columns bind their binary contents in the state layer.
+			target.SetString(string(data))
+		} else {
+			target.SetBytes(data)
+		}
+		return nil
+	}
+	// The YAML decoder resolves most SQLite integers to Go ints.
+	if n, ok := value.(int); ok && target.Kind() == reflect.Int64 {
+		target.SetInt(int64(n))
+		return nil
+	}
+	// Keep YAML's scalar conversions for other accepted representations,
+	// such as a quoted timestamp. Only the individual value is re-encoded.
+	var node yaml.Node
+	if err := node.Encode(value); err != nil {
+		return errors.Capture(err)
+	}
+	return errors.Capture(node.Decode(target.Addr().Interface()))
 }
 
 // decodeBinaryValue accepts the byte representations emitted by native

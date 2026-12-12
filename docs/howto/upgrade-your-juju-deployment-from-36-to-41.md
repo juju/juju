@@ -225,7 +225,7 @@ Since `4.0`, after creating a new model, add SSH keys manually if you want `juju
 **Juju 4.1**
 ```bash
 juju add-model mymodel
-juju add-ssh-key "ssh-ed25519 AAAA... yourkeycomment"
+juju add-ssh-key "$(cat ~/.ssh/id_ed25519.pub)"
 ```
 
 ### 4. Status filtering is limited to exact names
@@ -453,24 +453,61 @@ Juju `4.0` and `4.1` allow a maximum of one SAAS per remote offer in a consuming
 
 If importing multiple SAAS entities for the same offer, Juju will unify them into a single SAAS.
 
-### 18. Backups are not available
+If automation checks the consuming model after removing an offer, do not wait
+for the `terminated` status reported by Juju 3.6 when it detected the missing
+offer. {ref}`Check the consuming model <remove-an-offer>` until the consumed
+application disappears from `juju status`.
 
-Dqlite-based backups are not delivered yet. In `4.0` and `4.1`, `juju create-backup` fails with a not-implemented error.
+### 18. `add-k8s --storage` removed; `workload-storage` cloud keys ignored
 
-**Juju 3.6**
-```bash
-juju create-backup
+Juju `3.6` recorded the storage class for Kubernetes workload storage with `juju add-k8s --storage`, or with the
+`workload-storage` (and `operator-storage`) keys in a cloud definition. Juju `4.0` and `4.1` remove this mechanism: storage
+provisioning is always driven by the storage pools in the model and their configuration.
+
+- `juju add-k8s` no longer accepts `--storage`. A cluster where no storage class can be detected is still added, with
+  a warning; the storage class is nominated at bootstrap time instead.
+- Cloud definitions may still contain `workload-storage` / `operator-storage`; both keys are ignored with a warning
+  and no longer affect storage provisioning.
+- Since both keys are bootstrap-only attributes, `juju bootstrap --model-default workload-storage=<class>` now fails
+  with `is a bootstrap only attribute, and cannot be set as a model-default`.
+- A `storage-default-filesystem-source` naming a pool that is neither scheduled with `--storage-pool` nor one of the
+  pools seeded in every model (`kubernetes`, `rootfs`, `tmpfs`) now fails bootstrap fast, instead of silently falling
+  back to storage class discovery. This applies whether the source is set with `--config`, `--model-default`, or in
+  a cloud definition's `config:`; bootstrap with the flags above to make the pool exist first.
+
+To nominate the storage class for a Kubernetes controller's persistent volume claim and the controller model's charm
+storage, bootstrap with a Kubernetes storage pool and make it the model's default filesystem source:
+
+```text
+juju bootstrap <k8s cloud> \
+    --storage-pool name=<pool> --storage-pool type=kubernetes --storage-pool storage-class=<class> \
+    --config storage-default-filesystem-source=<pool>
 ```
 
-**Juju 4.1**
-```
-# The command fails ("Dqlite-based backups not implemented").
-# Plan for controller recovery without `juju create-backup`.
-```
+Models migrated from `3.6` that carry the `workload-storage` model configuration key are translated on import: Juju
+creates a Kubernetes storage pool named after the recorded class (with the class as its `storage-class` attribute)
+and makes it the model's `storage-default-filesystem-source`. The `kubernetes` value that `3.6` recorded on every
+model counts as unset here, since `3.6` itself ignored it in favour of `workload-storage` when provisioning. A model
+that nominates a different default filesystem source, or that already defines a pool of the derived name, keeps what
+it has: nothing is synthesized and the default source is left alone — new charm storage then provisions from the
+model's default (the seeded `kubernetes` pool, bound to the cluster's default storage class).
 
-### 19. `juju ssh` and `juju scp` go through the controller by default
+### 19. Controller backups and recovery
 
-New in `4.1`: `juju ssh` and `juju scp` proxy the connection through the controller's SSH server (`ssh-server-port`, default `17022`, which must be open on the controller machine). Connecting to nested containers running on machines is not supported this way. Use `--direct` to connect directly, as in `3.6`; this is required for Juju 3 controllers.
+In Juju `4.1`, use `juju create-backup` to {ref}`back up a controller <back-up-a-controller>`
+on a machine or Kubernetes cloud.
+
+The `juju recover` command can {ref}`recover a controller from a compatible backup <recovering-a-controller>` onto
+replacement infrastructure. Juju `4.1` cannot recover a `3.6` controller backup.
+For the upgrade, follow the {ref}`model migration procedure for a new controller <upgrade-a-controllers-minor-or-major-version>`
+instead of recovering a backup.
+
+(juju-ssh-and-juju-scp-go-through-the-controller-by-default)=
+### 20. `juju ssh` and `juju scp` go through the controller by default
+
+New in `4.1`: `juju ssh` and `juju scp` use the {ref}`controller's SSH server <ssh-server-connections>` by default. The client must be able to reach the {ref}`current SSH listener port <ssh-server-listener>` on a controller node. This route refuses {ref}`nested machine IDs <ssh-server-targets>`. Use `--direct` to connect directly, as in `3.6`; this is required for Juju 3 controllers.
+
+The following examples target machine `0` in a machine model. For the default route in a Kubernetes model, use a unit name instead, for example `juju ssh mysql/0`.
 
 **Juju 3.6**
 ```bash
@@ -486,7 +523,7 @@ juju ssh 0
 juju ssh --direct 0
 ```
 
-### 20. Bootstrap no longer adds your SSH keys
+### 21. Bootstrap no longer adds your SSH keys
 
 New in `4.1`: `juju bootstrap` no longer reads the public keys in `~/.ssh` (or creates a key in the Juju home directory) to authorize them on the controller. Provide keys explicitly with `--config authorized-keys` or `--config authorized-keys-path`, or add them afterwards with `juju add-ssh-key`.
 

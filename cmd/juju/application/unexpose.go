@@ -16,27 +16,18 @@ import (
 	"github.com/juju/juju/cmd/modelcmd"
 )
 
-var usageUnexposeSummary = `
-Removes public availability over the network for an application.`[1:]
+const usageUnexposeSummary = "Removes exposure rules for an application."
 
-var usageUnexposeDetails = `
-Adjusts the firewall rules and any relevant security mechanisms of the
-cloud to deny public access to the application.
+const usageUnexposeDetails = `
+With no options, this clears the application's saved exposure rules.
+On machine clouds, Juju uses these rules to manage access to open ports.
 
-Applications are unexposed by default when they get created. If exposed via
-the ` + "`juju expose`" + ` command, they can be unexposed by running the ` + "`juju unexpose`" + `
-command.
+Use ` + "`--endpoints`" + ` to remove rules for a comma-delimited list of endpoints.
+This keeps any separate default rule, which may then cover those endpoints.
+Clear all rules and re-add the ones you want if you need to narrow the
+default rule. Juju does not unexpose the controller application.
 
-If no additional options are specified, the command will unexpose the
-application (if exposed).
-
-The ` + "`--endpoints`" + ` option may be used to restrict the effect of this command to
-the list of ports opened for a comma-delimited list of endpoints.
-
-Note that when the ` + "`--endpoints`" + ` option is provided, the application will still
-remain exposed if any other of its endpoints are still exposed. However, if
-none of its endpoints remain exposed, the application will become unexposed.
-`[1:]
+` + applicationReference
 
 // NewUnexposeCommand returns a command to unexpose applications.
 func NewUnexposeCommand() modelcmd.ModelCommand {
@@ -55,7 +46,7 @@ type unexposeCommand struct {
 const unexposeCommandExample = `
     juju unexpose apache2
 
-To unexpose only the ports that charms have opened for the "www", or "www" and "logs" endpoints:
+To remove named rules while keeping any default rule:
 
     juju unexpose apache2 --endpoints www
 
@@ -77,7 +68,7 @@ func (c *unexposeCommand) Info() *cmd.Info {
 
 func (c *unexposeCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.ModelCommandBase.SetFlags(f)
-	f.StringVar(&c.ExposedEndpointsList, "endpoints", "", "Unexpose only the ports that charms have opened for this comma-delimited list of endpoints")
+	f.StringVar(&c.ExposedEndpointsList, "endpoints", "", "Remove rules for this comma-delimited list of endpoints")
 }
 
 func (c *unexposeCommand) Init(args []string) error {

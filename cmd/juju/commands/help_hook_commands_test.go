@@ -54,7 +54,7 @@ The currently available charm hook commands include:
     application-version-set  Specifies which version of the application is deployed.
     close-port               Registers a request to close a port or port range.
     config-get               Prints application configuration.
-    credential-get           Accesses cloud credentials.
+    credential-get           Returns cloud connection details for a trusted application.
     goal-state               Prints the status of the charm's peers and related units.
     is-leader                Prints application leadership status.
     juju-log                 Writes a message to Juju logs.
@@ -147,15 +147,9 @@ func (suite *HelpHookCommandsSuite) TestHelpHookCommands(c *tc.C) {
 
 func (suite *HelpHookCommandsSuite) TestHelpHookCommandsName(c *tc.C) {
 	output := badrun(c, 0, "help-hook-commands", "relation-get")
-	expectedHelp := `Usage: relation-get \[options\] <key> <unit id>
-
-Summary:
-Get relation settings.
-
-Options:
-(.|\n)*
-
-Details:
-` + "`relation-get`" + ` prints the value(.|\n)*`
-	c.Assert(output, tc.Matches, expectedHelp)
+	// Outside a hook, neither a remote unit nor a remote application supplies a default target.
+	usage, _, _ := strings.Cut(output, "\n")
+	c.Assert(usage, tc.Equals, "Usage: relation-get [options] <key> <unit-or-application>")
+	c.Check(output, tc.Contains, "Summary:\nGet relation settings.")
+	c.Check(output, tc.Matches, `(?s).*Options:.*--app\b.*Details:.*Read one key from the named unit's or application's\s+relation settings\..*`)
 }

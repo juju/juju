@@ -56,12 +56,7 @@ func NewProviderService(
 	logger logger.Logger,
 ) *ProviderService {
 	return &ProviderService{
-		Service: Service{
-			st:            st,
-			statusHistory: statusHistory,
-			clock:         clock,
-			logger:        logger,
-		},
+		Service:        *NewService(st, statusHistory, clock, logger),
 		providerGetter: providerGetter,
 	}
 }

@@ -422,3 +422,21 @@ CREATE TABLE secret_reservation (
 
 CREATE INDEX idx_secret_reservation_unit_uuid
 ON secret_reservation (unit_uuid);
+
+-- secret_backend_issued_token records the short-lived credentials Juju
+-- issues on behalf of a workload so it can access an external secret
+-- backend (Vault or Kubernetes).
+CREATE TABLE secret_backend_issued_token (
+    token_uuid TEXT NOT NULL PRIMARY KEY,
+    backend_uuid TEXT NOT NULL,
+    consumer_kind TEXT NOT NULL,
+    consumer_id TEXT NOT NULL,
+    expire_time TIMESTAMP NOT NULL,
+    scope_hash TEXT NOT NULL
+);
+
+CREATE INDEX idx_secret_backend_issued_token_expire_time
+ON secret_backend_issued_token (expire_time);
+
+CREATE INDEX idx_secret_backend_issued_token_consumer
+ON secret_backend_issued_token (consumer_kind, consumer_id);

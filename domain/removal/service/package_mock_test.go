@@ -37,7 +37,7 @@ type MockControllerDBStateMockRecorder struct {
 	deleteModelExpects                        []*gomock.Call2_1[context.Context, string, error]
 	deleteOfferAccessExpects                  []*gomock.Call2_1[context.Context, string, error]
 	ensureModelNotAliveUnlessMigratingExpects []*gomock.Call3_1[context.Context, string, bool, error]
-	getActiveModelSecretBackendExpects        []*gomock.Call2_3[context.Context, string, string, *provider.ModelBackendConfig, error]
+	getActiveModelSecretBackendExpects        []*gomock.Call2_2[context.Context, string, *provider.ModelBackendConfig, error]
 	getModelLifeExpects                       []*gomock.Call2_2[context.Context, string, life.Life, error]
 	getModelUUIDsExpects                      []*gomock.Call1_2[context.Context, []string, error]
 	isMigratingModelExpects                   []*gomock.Call2_2[context.Context, string, bool, error]
@@ -132,22 +132,22 @@ func (mr *MockControllerDBStateMockRecorder) EnsureModelNotAliveUnlessMigrating(
 type MockControllerDBStateEnsureModelNotAliveUnlessMigratingCall = gomock.Call3_1[context.Context, string, bool, error]
 
 // GetActiveModelSecretBackend mocks base method.
-func (m *MockControllerDBState) GetActiveModelSecretBackend(ctx context.Context, modelUUID string) (string, *provider.ModelBackendConfig, error) {
+func (m *MockControllerDBState) GetActiveModelSecretBackend(ctx context.Context, modelUUID string) (*provider.ModelBackendConfig, error) {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch2_3(&m.recorder.getActiveModelSecretBackendExpects, m.ctrl, m, "GetActiveModelSecretBackend", ctx, modelUUID)
+	return gomock.Dispatch2_2(&m.recorder.getActiveModelSecretBackendExpects, m.ctrl, m, "GetActiveModelSecretBackend", ctx, modelUUID)
 }
 
 // GetActiveModelSecretBackend indicates an expected call of GetActiveModelSecretBackend.
 func (mr *MockControllerDBStateMockRecorder) GetActiveModelSecretBackend(ctx, modelUUID any) *MockControllerDBStateGetActiveModelSecretBackendCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_3[context.Context, string, string, *provider.ModelBackendConfig, error](mr.mock.ctrl.T, mr.mock, "GetActiveModelSecretBackend", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(modelUUID))
+	call := gomock.NewCall2_2[context.Context, string, *provider.ModelBackendConfig, error](mr.mock.ctrl.T, mr.mock, "GetActiveModelSecretBackend", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(modelUUID))
 	mr.getActiveModelSecretBackendExpects = append(mr.getActiveModelSecretBackendExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockControllerDBStateGetActiveModelSecretBackendCall is the typed call wrapper for GetActiveModelSecretBackend.
-type MockControllerDBStateGetActiveModelSecretBackendCall = gomock.Call2_3[context.Context, string, string, *provider.ModelBackendConfig, error]
+type MockControllerDBStateGetActiveModelSecretBackendCall = gomock.Call2_2[context.Context, string, *provider.ModelBackendConfig, error]
 
 // GetModelLife mocks base method.
 func (m *MockControllerDBState) GetModelLife(ctx context.Context, modelUUID string) (life.Life, error) {
@@ -292,6 +292,7 @@ type MockModelDBStateMockRecorder struct {
 	charmHasApplicationReferencesExpects                    []*gomock.Call2_2[context.Context, string, bool, error]
 	charmHasReferencedResourcesExpects                      []*gomock.Call2_2[context.Context, string, bool, error]
 	charmScheduleRemovalExpects                             []*gomock.Call4_1[context.Context, string, string, time.Time, error]
+	checkStorageAttachmentHasNoDyingChildrenExpects         []*gomock.Call2_2[context.Context, string, bool, error]
 	checkStorageInstanceHasNoChildrenExpects                []*gomock.Call2_2[context.Context, string, bool, error]
 	checkVolumeBackedFilesystemCrossProvisionedExpects      []*gomock.Call2_2[context.Context, string, bool, error]
 	controllerModelScheduleRemovalExpects                   []*gomock.Call5_1[context.Context, string, string, bool, time.Time, error]
@@ -358,6 +359,7 @@ type MockModelDBStateMockRecorder struct {
 	getRemoteApplicationOffererLifeExpects                  []*gomock.Call2_2[context.Context, string, life.Life, error]
 	getRemoteApplicationOffererUUIDByApplicationUUIDExpects []*gomock.Call2_2[context.Context, string, string, error]
 	getStorageAttachmentLifeExpects                         []*gomock.Call2_2[context.Context, string, life.Life, error]
+	getStorageAttachmentUUIDsForUnitExpects                 []*gomock.Call2_2[context.Context, string, []string, error]
 	getStorageInstanceLifeExpects                           []*gomock.Call2_2[context.Context, string, life.Life, error]
 	getUnitLifeExpects                                      []*gomock.Call2_2[context.Context, string, life.Life, error]
 	getUnitOwnedSecretRevisionRefsExpects                   []*gomock.Call2_2[context.Context, string, []string, error]
@@ -400,6 +402,7 @@ type MockModelDBStateMockRecorder struct {
 	storageAttachmentExistsExpects                          []*gomock.Call2_2[context.Context, string, bool, error]
 	storageAttachmentScheduleRemovalExpects                 []*gomock.Call5_1[context.Context, string, string, bool, time.Time, error]
 	storageInstanceScheduleRemovalExpects                   []*gomock.Call5_1[context.Context, string, string, bool, time.Time, error]
+	undeployedUnitScheduleRemovalExpects                    []*gomock.Call5_1[context.Context, string, string, bool, time.Time, error]
 	unitExistsExpects                                       []*gomock.Call2_2[context.Context, string, bool, error]
 	unitNamesInScopeExpects                                 []*gomock.Call2_2[context.Context, string, []string, error]
 	unitScheduleRemovalExpects                              []*gomock.Call5_1[context.Context, string, string, bool, time.Time, error]
@@ -527,6 +530,24 @@ func (mr *MockModelDBStateMockRecorder) CharmScheduleRemoval(ctx, removalUUID, c
 
 // MockModelDBStateCharmScheduleRemovalCall is the typed call wrapper for CharmScheduleRemoval.
 type MockModelDBStateCharmScheduleRemovalCall = gomock.Call4_1[context.Context, string, string, time.Time, error]
+
+// CheckStorageAttachmentHasNoDyingChildren mocks base method.
+func (m *MockModelDBState) CheckStorageAttachmentHasNoDyingChildren(ctx context.Context, saUUID string) (bool, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_2(&m.recorder.checkStorageAttachmentHasNoDyingChildrenExpects, m.ctrl, m, "CheckStorageAttachmentHasNoDyingChildren", ctx, saUUID)
+}
+
+// CheckStorageAttachmentHasNoDyingChildren indicates an expected call of CheckStorageAttachmentHasNoDyingChildren.
+func (mr *MockModelDBStateMockRecorder) CheckStorageAttachmentHasNoDyingChildren(ctx, saUUID any) *MockModelDBStateCheckStorageAttachmentHasNoDyingChildrenCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_2[context.Context, string, bool, error](mr.mock.ctrl.T, mr.mock, "CheckStorageAttachmentHasNoDyingChildren", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(saUUID))
+	mr.checkStorageAttachmentHasNoDyingChildrenExpects = append(mr.checkStorageAttachmentHasNoDyingChildrenExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockModelDBStateCheckStorageAttachmentHasNoDyingChildrenCall is the typed call wrapper for CheckStorageAttachmentHasNoDyingChildren.
+type MockModelDBStateCheckStorageAttachmentHasNoDyingChildrenCall = gomock.Call2_2[context.Context, string, bool, error]
 
 // CheckStorageInstanceHasNoChildren mocks base method.
 func (m *MockModelDBState) CheckStorageInstanceHasNoChildren(ctx context.Context, siUUID string) (bool, error) {
@@ -1716,6 +1737,24 @@ func (mr *MockModelDBStateMockRecorder) GetStorageAttachmentLife(ctx, rUUID any)
 // MockModelDBStateGetStorageAttachmentLifeCall is the typed call wrapper for GetStorageAttachmentLife.
 type MockModelDBStateGetStorageAttachmentLifeCall = gomock.Call2_2[context.Context, string, life.Life, error]
 
+// GetStorageAttachmentUUIDsForUnit mocks base method.
+func (m *MockModelDBState) GetStorageAttachmentUUIDsForUnit(ctx context.Context, uUUID string) ([]string, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_2(&m.recorder.getStorageAttachmentUUIDsForUnitExpects, m.ctrl, m, "GetStorageAttachmentUUIDsForUnit", ctx, uUUID)
+}
+
+// GetStorageAttachmentUUIDsForUnit indicates an expected call of GetStorageAttachmentUUIDsForUnit.
+func (mr *MockModelDBStateMockRecorder) GetStorageAttachmentUUIDsForUnit(ctx, uUUID any) *MockModelDBStateGetStorageAttachmentUUIDsForUnitCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_2[context.Context, string, []string, error](mr.mock.ctrl.T, mr.mock, "GetStorageAttachmentUUIDsForUnit", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(uUUID))
+	mr.getStorageAttachmentUUIDsForUnitExpects = append(mr.getStorageAttachmentUUIDsForUnitExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockModelDBStateGetStorageAttachmentUUIDsForUnitCall is the typed call wrapper for GetStorageAttachmentUUIDsForUnit.
+type MockModelDBStateGetStorageAttachmentUUIDsForUnitCall = gomock.Call2_2[context.Context, string, []string, error]
+
 // GetStorageInstanceLife mocks base method.
 func (m *MockModelDBState) GetStorageInstanceLife(ctx context.Context, siUUID string) (life.Life, error) {
 	m.ctrl.T.Helper()
@@ -2471,6 +2510,24 @@ func (mr *MockModelDBStateMockRecorder) StorageInstanceScheduleRemoval(ctx, remo
 
 // MockModelDBStateStorageInstanceScheduleRemovalCall is the typed call wrapper for StorageInstanceScheduleRemoval.
 type MockModelDBStateStorageInstanceScheduleRemovalCall = gomock.Call5_1[context.Context, string, string, bool, time.Time, error]
+
+// UndeployedUnitScheduleRemoval mocks base method.
+func (m *MockModelDBState) UndeployedUnitScheduleRemoval(ctx context.Context, removalUUID, saUUID string, force bool, when time.Time) error {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch5_1(&m.recorder.undeployedUnitScheduleRemovalExpects, m.ctrl, m, "UndeployedUnitScheduleRemoval", ctx, removalUUID, saUUID, force, when)
+}
+
+// UndeployedUnitScheduleRemoval indicates an expected call of UndeployedUnitScheduleRemoval.
+func (mr *MockModelDBStateMockRecorder) UndeployedUnitScheduleRemoval(ctx, removalUUID, saUUID, force, when any) *MockModelDBStateUndeployedUnitScheduleRemovalCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall5_1[context.Context, string, string, bool, time.Time, error](mr.mock.ctrl.T, mr.mock, "UndeployedUnitScheduleRemoval", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(removalUUID), gomock.EnsureMatcher(saUUID), gomock.EnsureMatcher(force), gomock.EnsureMatcher(when))
+	mr.undeployedUnitScheduleRemovalExpects = append(mr.undeployedUnitScheduleRemovalExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockModelDBStateUndeployedUnitScheduleRemovalCall is the typed call wrapper for UndeployedUnitScheduleRemoval.
+type MockModelDBStateUndeployedUnitScheduleRemovalCall = gomock.Call5_1[context.Context, string, string, bool, time.Time, error]
 
 // UnitExists mocks base method.
 func (m *MockModelDBState) UnitExists(ctx context.Context, unitUUID string) (bool, error) {

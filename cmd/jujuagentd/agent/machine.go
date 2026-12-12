@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/juju/clock"
@@ -58,10 +59,12 @@ import (
 	"github.com/juju/juju/environs"
 	"github.com/juju/juju/internal/container/broker"
 	internaldependency "github.com/juju/juju/internal/dependency"
+	internalerrors "github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/flightrecorder"
 	internallogger "github.com/juju/juju/internal/logger"
 	"github.com/juju/juju/internal/pki"
 	k8sconstants "github.com/juju/juju/internal/provider/kubernetes/constants"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 	"github.com/juju/juju/internal/service"
 	"github.com/juju/juju/internal/storage/looputil"
 	internalupgrade "github.com/juju/juju/internal/upgrade"
@@ -656,14 +659,63 @@ func (a *MachineAgent) Run(ctx *cmd.Context) (err error) {
 	return cmdutil.AgentDone(logger, err)
 }
 
+// errRecoveryImportPending is returned by validateRecoveryEngineStart
+// while the allocation is waiting for its external state import.
+var errRecoveryImportPending = internalerrors.New("recovery import has not completed")
+
+// validateRecoveryEngineStart gates creation of the dependency engine on a
+// recovery allocation. Blocking before the engine starts keeps the normal
+// database accessor and controller workers out of Dqlite during early agent
+// starts while the external recovery import owns the state. Once the import
+// completion marker is verified, recovery startup proceeds with the recovery
+// finalisation worker enabled.
+func validateRecoveryEngineStart(dataDir string) (bool, error) {
+	isRecovery, err := agent.IsRecovery(dataDir)
+	if err != nil {
+		return false, internalerrors.Capture(err)
+	}
+	if !isRecovery {
+		return false, nil
+	}
+	complete, err := internalrecovery.ImportComplete(dataDir)
+	if err != nil {
+		return false, internalerrors.Capture(err)
+	}
+	// The provider waits for this acknowledgement even when the import
+	// finished before the agent reached its fence.
+	if err := agent.AcknowledgeRecoveryWait(dataDir); err != nil {
+		return false, internalerrors.Errorf("acknowledging waiting for recovery import: %w", err)
+	}
+	if !complete {
+		return false, errRecoveryImportPending
+	}
+	return true, nil
+}
+
 func (a *MachineAgent) makeEngineCreator(
 	agentName string, previousAgentVersion semversion.Number,
 	bufferedLogger *logsender.BufferedLogWriter,
 	legacyLogSinkWriter loggo.Writer,
 	localLogSink corelogger.LogSink,
 ) func(context.Context) (worker.Worker, error) {
+	// The runner restarts the engine worker every RestartDelay while
+	// the recovery import is pending, so the expected wait is logged
+	// once instead of erroring on every attempt. Genuine marker
+	// check failures are unexpected and stay errors each time.
+	logRecoveryWait := new(sync.Once)
 	return func(ctx context.Context) (worker.Worker, error) {
 		agentConfig := a.CurrentConfig()
+		isRecovery, err := validateRecoveryEngineStart(agentConfig.DataDir())
+		if errors.Is(err, errRecoveryImportPending) {
+			logRecoveryWait.Do(func() {
+				logger.Infof(ctx, "recovery import pending; not starting the dependency engine yet")
+			})
+			return nil, internalerrors.Capture(err)
+		}
+		if err != nil {
+			logger.Errorf(ctx, "%v", err)
+			return nil, internalerrors.Capture(err)
+		}
 		engineConfigFunc := agentengine.DependencyEngineConfig
 		metrics := agentengine.NewMetrics()
 		controllerMetricsSink := metrics.ForModel(agentConfig.Model())
@@ -702,6 +754,7 @@ func (a *MachineAgent) makeEngineCreator(
 			ConfigChangeSocketPath:            path.Join(agentConfig.DataDir(), "configchange.socket"),
 			ControlSocketPath:                 path.Join(agentConfig.DataDir(), "control.socket"),
 			DataDir:                           agentConfig.DataDir(),
+			IsRecovery:                        isRecovery,
 			APIPort:                           bootstrapAPIPort,
 			AgentPassword:                     bootstrapAgentPassword,
 			Agent:                             agent.APIHostPortsSetter{Agent: a},

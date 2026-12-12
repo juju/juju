@@ -38,7 +38,7 @@ func NewLocalOfferBakery(
 	clock clock.Clock,
 	logger logger.Logger,
 ) (*LocalOfferBakery, error) {
-	store := apimacaroon.NewRootKeyStore(backingStore, apimacaroon.DefaultPolicy, clock)
+	store := apimacaroon.NewRootKeyStore(backingStore.GetCMRRootKeyBacking(), apimacaroon.DefaultPolicy, clock)
 
 	locator := bakeryutil.BakeryThirdPartyLocator{PublicKey: keyPair.Public}
 

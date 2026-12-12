@@ -17,10 +17,10 @@ import (
 // LoadModelDump replaces the selected tables in one transaction.
 // The target must have its schema applied but no normal bootstrap data:
 // immutable tables must be empty so their row-level delete guards do not fire.
-// Runtime tables are excluded by the generated recovery policy. The caller
-// supplies the target node ID where the archived blobs have been restored.
+// Runtime tables are excluded by the generated recovery policy. Blob metadata
+// is restored here. Placements are recorded when the blobs are restored.
 // Replay must complete before starting watchers and workers.
-func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, nodeID string) error {
+func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump) error {
 	var tables []replayTable
 	if dump.Present["agent_binary_store"] {
 		tables = append(tables, replayTable{
@@ -1023,36 +1023,6 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			},
 		})
 	}
-	if dump.Present["k8s_pod_port"] {
-		tables = append(tables, replayTable{
-			name:      "k8s_pod_port",
-			deleteSQL: `DELETE FROM "k8s_pod_port" AS t`,
-			insertSQL: `INSERT INTO "k8s_pod_port" ("unit_uuid", "port") SELECT $K8sPodPort.unit_uuid AS "unit_uuid", $K8sPodPort.port AS "port"`,
-			sample:    exporttypes.K8sPodPort{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.K8sPodPort, nil)
-			},
-		})
-	}
-	if dump.Present["k8s_pod_status"] {
-		tables = append(tables, replayTable{
-			name:      "k8s_pod_status",
-			deleteSQL: `DELETE FROM "k8s_pod_status" AS t`,
-			insertSQL: `INSERT INTO "k8s_pod_status" ("unit_uuid", "status_id", "message", "data", "updated_at") SELECT $M.unit_uuid AS "unit_uuid", $M.status_id AS "status_id", $M.message AS "message", $M.data AS "data", $M.updated_at AS "updated_at"`,
-			sample:    sqlair.M{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.K8sPodStatus, func(row exporttypes.K8sPodStatus) any {
-					return sqlair.M{
-						"unit_uuid":  row.UnitUUID,
-						"status_id":  row.StatusID,
-						"message":    row.Message,
-						"data":       nullableBinaryValue(row.Data),
-						"updated_at": row.UpdatedAt,
-					}
-				})
-			},
-		})
-	}
 	if dump.Present["k8s_pod_status_value"] {
 		tables = append(tables, replayTable{
 			name:      "k8s_pod_status_value",
@@ -1160,17 +1130,6 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			sample:    exporttypes.Machine{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.Machine, nil)
-			},
-		})
-	}
-	if dump.Present["machine_agent_presence"] {
-		tables = append(tables, replayTable{
-			name:      "machine_agent_presence",
-			deleteSQL: `DELETE FROM "machine_agent_presence" AS t`,
-			insertSQL: `INSERT INTO "machine_agent_presence" ("machine_uuid", "last_seen") SELECT $MachineAgentPresence.machine_uuid AS "machine_uuid", $MachineAgentPresence.last_seen AS "last_seen"`,
-			sample:    exporttypes.MachineAgentPresence{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.MachineAgentPresence, nil)
 			},
 		})
 	}
@@ -1862,7 +1821,7 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 		tables = append(tables, replayTable{
 			name:      "relation_application_settings_hash",
 			deleteSQL: `DELETE FROM "relation_application_settings_hash" AS t`,
-			insertSQL: `INSERT INTO "relation_application_settings_hash" ("relation_endpoint_uuid", "sha256") SELECT $RelationApplicationSettingsHash.relation_endpoint_uuid AS "relation_endpoint_uuid", $RelationApplicationSettingsHash.sha256 AS "sha256"`,
+			insertSQL: `INSERT INTO "relation_application_settings_hash" ("relation_endpoint_uuid", "sha256", "revision") SELECT $RelationApplicationSettingsHash.relation_endpoint_uuid AS "relation_endpoint_uuid", $RelationApplicationSettingsHash.sha256 AS "sha256", $RelationApplicationSettingsHash.revision AS "revision"`,
 			sample:    exporttypes.RelationApplicationSettingsHash{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.RelationApplicationSettingsHash, nil)
@@ -1972,7 +1931,7 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 		tables = append(tables, replayTable{
 			name:      "relation_unit_settings_hash",
 			deleteSQL: `DELETE FROM "relation_unit_settings_hash" AS t`,
-			insertSQL: `INSERT INTO "relation_unit_settings_hash" ("relation_unit_uuid", "sha256") SELECT $RelationUnitSettingsHash.relation_unit_uuid AS "relation_unit_uuid", $RelationUnitSettingsHash.sha256 AS "sha256"`,
+			insertSQL: `INSERT INTO "relation_unit_settings_hash" ("relation_unit_uuid", "sha256", "revision") SELECT $RelationUnitSettingsHash.relation_unit_uuid AS "relation_unit_uuid", $RelationUnitSettingsHash.sha256 AS "sha256", $RelationUnitSettingsHash.revision AS "revision"`,
 			sample:    exporttypes.RelationUnitSettingsHash{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.RelationUnitSettingsHash, nil)
@@ -2119,6 +2078,17 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			sample:    exporttypes.SecretApplicationOwner{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.SecretApplicationOwner, nil)
+			},
+		})
+	}
+	if dump.Present["secret_backend_issued_token"] {
+		tables = append(tables, replayTable{
+			name:      "secret_backend_issued_token",
+			deleteSQL: `DELETE FROM "secret_backend_issued_token" AS t`,
+			insertSQL: `INSERT INTO "secret_backend_issued_token" ("token_uuid", "backend_uuid", "consumer_kind", "consumer_id", "expire_time", "scope_hash") SELECT $SecretBackendIssuedToken.token_uuid AS "token_uuid", $SecretBackendIssuedToken.backend_uuid AS "backend_uuid", $SecretBackendIssuedToken.consumer_kind AS "consumer_kind", $SecretBackendIssuedToken.consumer_id AS "consumer_id", $SecretBackendIssuedToken.expire_time AS "expire_time", $SecretBackendIssuedToken.scope_hash AS "scope_hash"`,
+			sample:    exporttypes.SecretBackendIssuedToken{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.SecretBackendIssuedToken, nil)
 			},
 		})
 	}
@@ -2637,17 +2607,6 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			},
 		})
 	}
-	if dump.Present["unit_agent_presence"] {
-		tables = append(tables, replayTable{
-			name:      "unit_agent_presence",
-			deleteSQL: `DELETE FROM "unit_agent_presence" AS t`,
-			insertSQL: `INSERT INTO "unit_agent_presence" ("unit_uuid", "last_seen") SELECT $UnitAgentPresence.unit_uuid AS "unit_uuid", $UnitAgentPresence.last_seen AS "last_seen"`,
-			sample:    exporttypes.UnitAgentPresence{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.UnitAgentPresence, nil)
-			},
-		})
-	}
 	if dump.Present["unit_agent_status"] {
 		tables = append(tables, replayTable{
 			name:      "unit_agent_status",
@@ -2829,5 +2788,5 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			},
 		})
 	}
-	return st.loadTables(ctx, tables, nodeID)
+	return st.loadTables(ctx, tables)
 }

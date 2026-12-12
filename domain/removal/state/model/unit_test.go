@@ -20,9 +20,11 @@ import (
 	internalcharm "github.com/juju/juju/domain/deployment/charm"
 	"github.com/juju/juju/domain/life"
 	domainrelation "github.com/juju/juju/domain/relation"
+	"github.com/juju/juju/domain/removal"
 	removalerrors "github.com/juju/juju/domain/removal/errors"
 	domainstorage "github.com/juju/juju/domain/storage"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
+	internalstorage "github.com/juju/juju/internal/storage"
 )
 
 type unitSuite struct {
@@ -50,6 +52,67 @@ func (s *unitSuite) TestUnitExists(c *tc.C) {
 	exists, err = st.UnitExists(c.Context(), "not-today-henry")
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(exists, tc.Equals, false)
+}
+
+func (s *unitSuite) TestUndeployedUnitScheduleRemoval(c *tc.C) {
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+	when := time.Now().UTC()
+	err := st.UndeployedUnitScheduleRemoval(
+		c.Context(), "removal-uuid", "attachment-uuid", true, when,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+
+	row := s.DB().QueryRowContext(c.Context(), `
+SELECT removal_type_id, entity_uuid, force, scheduled_for, arg
+FROM   removal
+WHERE  uuid = ?`, "removal-uuid")
+	var (
+		removalTypeID int
+		entityUUID    string
+		force         bool
+		scheduledFor  time.Time
+		arg           sql.NullString
+	)
+	err = row.Scan(&removalTypeID, &entityUUID, &force, &scheduledFor, &arg)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(removalTypeID, tc.Equals, 21)
+	c.Check(entityUUID, tc.Equals, "attachment-uuid")
+	c.Check(force, tc.IsTrue)
+	c.Check(scheduledFor, tc.Equals, when)
+	c.Check(arg.Valid, tc.IsFalse)
+}
+
+func (s *unitSuite) TestUndeployedUnitScheduleRemovalRoundTrip(c *tc.C) {
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+	when := time.Now().UTC()
+	err := st.UndeployedUnitScheduleRemoval(
+		c.Context(), "removal-uuid", "attachment-uuid", false, when,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+
+	jobs, err := st.GetAllJobs(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(jobs, tc.HasLen, 1)
+	c.Check(jobs[0].UUID.String(), tc.Equals, "removal-uuid")
+	c.Check(jobs[0].RemovalType, tc.Equals, removal.UndeployedUnitJob)
+	c.Check(jobs[0].EntityUUID, tc.Equals, "attachment-uuid")
+	c.Check(jobs[0].Force, tc.IsFalse)
+	c.Check(jobs[0].ScheduledFor, tc.Equals, when)
+	c.Check(jobs[0].Arg, tc.IsNil)
+}
+
+func (s *unitSuite) TestUndeployedUnitScheduleRemovalDuplicate(c *tc.C) {
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+	when := time.Now().UTC()
+	err := st.UndeployedUnitScheduleRemoval(
+		c.Context(), "removal-uuid", "attachment-uuid", false, when,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = st.UndeployedUnitScheduleRemoval(
+		c.Context(), "removal-uuid", "attachment-uuid", false, when,
+	)
+	c.Assert(err, tc.NotNil)
 }
 
 func (s *unitSuite) TestEnsureUnitNotAliveCascadeNormalSuccessLastUnit(c *tc.C) {
@@ -508,7 +571,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?)`,
 	aes := []string{"some-app-ep1", "some-app-ep2", "some-app-ep3"}
 	for i, ae := range aes {
 		_, err = s.DB().ExecContext(ctx, `
-INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) 
+INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid)
 VALUES (?, ?, ?, ?)`,
 			ae, app, network.AlphaSpaceId, crs[i],
 		)
@@ -833,7 +896,7 @@ func (s *unitSuite) TestDeleteIAASUnitConsumingSecret(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	q := `
-INSERT INTO secret_unit_consumer(secret_id, source_model_uuid, unit_uuid, current_revision) 
+INSERT INTO secret_unit_consumer(secret_id, source_model_uuid, unit_uuid, current_revision)
 VALUES (?, 'some-model', ?, 0)`
 	_, err = s.DB().ExecContext(ctx, q, sID, unitUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
@@ -1418,6 +1481,178 @@ func (s *unitSuite) TestDeleteUnitWithRelationUnitReturnsIncomplete(c *tc.C) {
 	exists, err = st.UnitExists(c.Context(), unitUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(exists, tc.Equals, false)
+}
+
+// TestDeleteK8sUnitWithStorageAttachmentReturnsIncomplete verifies that a
+// Kubernetes unit is not deleted while it still has storage attachments. The
+// storage provisioner finds the unit's filesystem attachments through the
+// unit, so it must remain until its storage attachments have been removed.
+func (s *unitSuite) TestDeleteK8sUnitWithStorageAttachmentReturnsIncomplete(c *tc.C) {
+	svc := s.setupApplicationService(c)
+	appUUID := s.createCAASApplication(c, svc, "some-app", applicationservice.AddUnitArg{})
+
+	unitUUIDs := s.getAllUnitUUIDs(c, appUUID)
+	c.Assert(len(unitUUIDs), tc.Equals, 1)
+
+	s.checkDeleteUnitWaitsForStorageAttachment(c, unitUUIDs[0], true)
+}
+
+// TestDeleteUnitOnMachineWithStorageAttachmentReturnsIncomplete verifies that
+// a unit on a machine is not deleted while it still has storage attachments.
+func (s *unitSuite) TestDeleteUnitOnMachineWithStorageAttachmentReturnsIncomplete(c *tc.C) {
+	svc := s.setupApplicationService(c)
+	appUUID := s.createIAASApplication(c, svc, "some-app", applicationservice.AddIAASUnitArg{})
+
+	unitUUIDs := s.getAllUnitUUIDs(c, appUUID)
+	c.Assert(len(unitUUIDs), tc.Equals, 1)
+
+	s.checkDeleteUnitWaitsForStorageAttachment(c, unitUUIDs[0], true)
+}
+
+// TestDeleteUnitWithNonOwnedStorageAttachmentReturnsIncomplete verifies that
+// a unit is not deleted while it is attached to storage it does not own. The
+// storage provisioner finds all of the unit's attachments through the unit,
+// regardless of ownership.
+func (s *unitSuite) TestDeleteUnitWithNonOwnedStorageAttachmentReturnsIncomplete(c *tc.C) {
+	svc := s.setupApplicationService(c)
+	appUUID := s.createIAASApplication(c, svc, "some-app", applicationservice.AddIAASUnitArg{})
+
+	unitUUIDs := s.getAllUnitUUIDs(c, appUUID)
+	c.Assert(len(unitUUIDs), tc.Equals, 1)
+
+	s.checkDeleteUnitWaitsForStorageAttachment(c, unitUUIDs[0], false)
+}
+
+// TestDeleteUnitWithStorageAttachmentForce verifies that a forced unit
+// deletion does not wait for its storage attachments, and deletes them along
+// with its ownership of the attached storage.
+func (s *unitSuite) TestDeleteUnitWithStorageAttachmentForce(c *tc.C) {
+	svc := s.setupApplicationService(c)
+	appUUID := s.createIAASApplication(c, svc, "some-app", applicationservice.AddIAASUnitArg{})
+
+	unitUUIDs := s.getAllUnitUUIDs(c, appUUID)
+	c.Assert(len(unitUUIDs), tc.Equals, 1)
+	unitUUID := unitUUIDs[0]
+
+	siUUID, saUUID := s.addUnitStorageAttachment(c, unitUUID, true)
+	s.advanceUnitLife(c, unitUUID, life.Dead)
+
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+
+	err := st.DeleteUnit(c.Context(), unitUUID.String(), true)
+	c.Assert(err, tc.ErrorIsNil)
+
+	exists, err := st.UnitExists(c.Context(), unitUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(exists, tc.IsFalse)
+
+	var n int
+	err = s.DB().QueryRow("SELECT count(*) FROM storage_attachment WHERE uuid = ?", saUUID).Scan(&n)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(n, tc.Equals, 0)
+
+	err = s.DB().QueryRow("SELECT count(*) FROM storage_unit_owner WHERE storage_instance_uuid = ?", siUUID).Scan(&n)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(n, tc.Equals, 0)
+
+	// The storage instance itself is left for its own removal job.
+	err = s.DB().QueryRow("SELECT count(*) FROM storage_instance WHERE uuid = ?", siUUID).Scan(&n)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(n, tc.Equals, 1)
+}
+
+// TestDeleteUnitForceMarksFilesystemAttachmentDying verifies that a forced unit
+// deletion leaves the unit's filesystem attachment dying. The filesystem
+// attachment removal job does not remove alive attachments, even when forced.
+func (s *unitSuite) TestDeleteUnitForceMarksFilesystemAttachmentDying(c *tc.C) {
+	svc := s.setupStorageApplicationService(c)
+	poolUUID := s.createStoragePool(c, "fs", internalstorage.ProviderType("modelscoped"))
+	appUUID := s.deployIAASUnitWithStorage(
+		c, svc, "fs-app", "data", internalcharm.StorageFilesystem, poolUUID)
+	unitUUID := s.getAllUnitUUIDs(c, appUUID)[0]
+	netNodeUUID := s.getUnitNetNode(c, unitUUID)
+
+	var fsaUUID string
+	err := s.DB().QueryRow(
+		"SELECT uuid FROM storage_filesystem_attachment WHERE net_node_uuid = ?", netNodeUUID,
+	).Scan(&fsaUUID)
+	c.Assert(err, tc.ErrorIsNil)
+
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+	_, err = st.EnsureUnitNotAliveCascade(c.Context(), unitUUID.String(), false)
+	c.Assert(err, tc.ErrorIsNil)
+	s.checkFileSystemAttachmentLife(c, fsaUUID, life.Alive)
+
+	err = st.DeleteUnit(c.Context(), unitUUID.String(), true)
+	c.Assert(err, tc.ErrorIsNil)
+
+	s.checkFileSystemAttachmentLife(c, fsaUUID, life.Dying)
+}
+
+// TestDeleteUnitForceMarksVolumeAttachmentsDying verifies that a forced unit
+// deletion leaves the unit's volume attachment and volume attachment plan
+// dying, for their removal jobs to remove.
+func (s *unitSuite) TestDeleteUnitForceMarksVolumeAttachmentsDying(c *tc.C) {
+	svc := s.setupStorageApplicationService(c)
+	poolUUID := s.createStoragePool(c, "blk", internalstorage.ProviderType("modelscoped-block"))
+	appUUID := s.deployIAASUnitWithStorage(
+		c, svc, "block-app", "data", internalcharm.StorageBlock, poolUUID)
+	unitUUID := s.getAllUnitUUIDs(c, appUUID)[0]
+	netNodeUUID := s.getUnitNetNode(c, unitUUID)
+
+	s.createVolumeAttachmentPlan(c, netNodeUUID)
+	vaUUID := s.volumeAttachmentUUIDForNetNode(c, netNodeUUID)
+	var vapUUID string
+	err := s.DB().QueryRow(
+		"SELECT uuid FROM storage_volume_attachment_plan WHERE net_node_uuid = ?", netNodeUUID,
+	).Scan(&vapUUID)
+	c.Assert(err, tc.ErrorIsNil)
+
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+	_, err = st.EnsureUnitNotAliveCascade(c.Context(), unitUUID.String(), false)
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = st.DeleteUnit(c.Context(), unitUUID.String(), true)
+	c.Assert(err, tc.ErrorIsNil)
+
+	s.checkVolumeAttachmentLife(c, vaUUID, life.Dying)
+	s.checkVolumeAttachmentPlanLife(c, vapUUID, life.Dying)
+}
+
+func (s *unitSuite) getUnitNetNode(c *tc.C, unitUUID unit.UUID) string {
+	var netNodeUUID string
+	err := s.DB().QueryRow(
+		"SELECT net_node_uuid FROM unit WHERE uuid = ?", unitUUID.String(),
+	).Scan(&netNodeUUID)
+	c.Assert(err, tc.ErrorIsNil)
+	return netNodeUUID
+}
+
+func (s *unitSuite) checkDeleteUnitWaitsForStorageAttachment(
+	c *tc.C, unitUUID unit.UUID, unitOwned bool,
+) {
+	_, saUUID := s.addUnitStorageAttachment(c, unitUUID, unitOwned)
+	s.advanceUnitLife(c, unitUUID, life.Dead)
+
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+
+	err := st.DeleteUnit(c.Context(), unitUUID.String(), false)
+	c.Check(err, tc.ErrorIs, removalerrors.RemovalJobIncomplete)
+
+	exists, err := st.UnitExists(c.Context(), unitUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(exists, tc.IsTrue)
+
+	// Simulate the storage attachment removal job completing.
+	err = st.DeleteStorageAttachment(c.Context(), saUUID)
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = st.DeleteUnit(c.Context(), unitUUID.String(), false)
+	c.Assert(err, tc.ErrorIsNil)
+
+	exists, err = st.UnitExists(c.Context(), unitUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(exists, tc.IsFalse)
 }
 
 func (s *unitSuite) getCharmUUIDForUnit(c *tc.C, unitUUID string) string {

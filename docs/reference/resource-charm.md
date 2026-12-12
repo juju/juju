@@ -57,3 +57,12 @@ password: supersecretpassword
 
 ```
 ````
+
+(charm-resources-in-use-by-a-unit)=
+## Charm resources in use by a unit
+
+```{ibnote}
+See also: {ref}`Juju CLI | List a unit's resources <list-a-units-resources>`
+```
+
+An application's resource report distinguishes resources in use by each unit from revisions available to the application. Two units of the application need not have the same resource revision in use. The report lists the application's resources and overlays the revisions recorded for the unit. A row without a unit revision does not prove that this unit used the resource; check the unit name in status.

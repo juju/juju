@@ -29,17 +29,22 @@ type PoolCreateAPI interface {
 var disallowedAttrKeys = []string{"name", "type"}
 
 const poolCreateCommandDoc = `
+On a machine model, give the pool name followed by the storage provider.
+On a Kubernetes model, omit the provider to use ` + "`kubernetes`" + `.
+
 Further reading:
 
-- https://canonical.com/juju/docs/juju-cli/latest/reference/storage/#storage-pool
-- https://canonical.com/juju/docs/juju-cli/latest/reference/storage/#storage-provider
-
+- https://canonical.com/juju/docs/juju-cli/latest/reference/storage-pool/
 `
 
 const poolCreateCommandExamples = `
-    juju create-storage-pool ebsrotary ebs volume-type=standard
-    juju create-storage-pool gcepd storage-provisioner=kubernetes.io/gce-pd [storage-mode=RWX|RWO|ROX] parameters.type=pd-standard
+Create an EBS pool named ` + "`ebsrotary`" + `:
 
+    juju create-storage-pool ebsrotary ebs volume-type=standard
+
+Create a pool named ` + "`gcepd`" + ` using a GCE persistent-disk storage class on a Kubernetes model:
+
+    juju create-storage-pool gcepd storage-class=standard storage-provisioner=kubernetes.io/gce-pd storage-mode=RWO
 `
 
 // NewPoolCreateCommand returns a command that creates or defines a storage pool
@@ -118,7 +123,7 @@ func (c *poolCreateCommand) Init(args []string) (err error) {
 func (c *poolCreateCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "create-storage-pool",
-		Args:     "<name> <storage provider> [<key>=<value> [<key>=<value>...]]",
+		Args:     "<name> [<provider>] [<key>=<value> ...]",
 		Purpose:  "Create or define a storage pool.",
 		Doc:      poolCreateCommandDoc,
 		Examples: poolCreateCommandExamples,

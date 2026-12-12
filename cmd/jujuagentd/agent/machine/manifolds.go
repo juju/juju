@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/juju/clock"
-	"github.com/juju/errors"
 	"github.com/juju/loggo/v3"
 	"github.com/juju/names/v6"
 	"github.com/juju/proxy"
@@ -41,6 +40,7 @@ import (
 	"github.com/juju/juju/internal/charmhub"
 	containerbroker "github.com/juju/juju/internal/container/broker"
 	"github.com/juju/juju/internal/container/lxd"
+	"github.com/juju/juju/internal/errors"
 	internalhttp "github.com/juju/juju/internal/http"
 	internallease "github.com/juju/juju/internal/lease"
 	internallogger "github.com/juju/juju/internal/logger"
@@ -111,6 +111,7 @@ import (
 	"github.com/juju/juju/internal/worker/proxyupdater"
 	"github.com/juju/juju/internal/worker/querylogger"
 	"github.com/juju/juju/internal/worker/reboot"
+	"github.com/juju/juju/internal/worker/recovery"
 	"github.com/juju/juju/internal/worker/secretbackendrotate"
 	"github.com/juju/juju/internal/worker/singular"
 	"github.com/juju/juju/internal/worker/sshkeyupdater"
@@ -182,6 +183,12 @@ type ManifoldsConfig struct {
 
 	// DataDir is the agent data directory used by bootstrap.
 	DataDir string
+
+	// IsRecovery reports that this agent runs a recovered controller. It is
+	// provisioned provenance read from the data directory, not a mutable
+	// database flag: bootstrap and recovery manifolds are mutually
+	// exclusive.
+	IsRecovery bool
 
 	// APIPort is the controller API port advertised during bootstrap.
 	APIPort int
@@ -358,10 +365,9 @@ func commonManifolds(config ManifoldsConfig) dependency.Manifolds {
 	//  2) to decide how to deal with fatal, non-recoverable errors
 	//     e.g. apicaller.ErrConnectImpossible.
 	connectFilter := func(err error) error {
-		cause := errors.Cause(err)
-		if cause == apicaller.ErrConnectImpossible {
+		if errors.Is(err, apicaller.ErrConnectImpossible) {
 			return jworker.ErrTerminateAgent
-		} else if cause == apicaller.ErrChangedPassword {
+		} else if errors.Is(err, apicaller.ErrChangedPassword) {
 			return dependency.ErrBounce
 		}
 		return err
@@ -372,7 +378,7 @@ func commonManifolds(config ManifoldsConfig) dependency.Manifolds {
 	) {
 		conn, err := apicaller.NewExternalControllerConnection(ctx, apiInfo)
 		if err != nil {
-			return nil, "", errors.Trace(err)
+			return nil, "", errors.Capture(err)
 		}
 		return crosscontroller.NewClient(conn), conn.IPAddr(), nil
 	}
@@ -393,6 +399,10 @@ func commonManifolds(config ManifoldsConfig) dependency.Manifolds {
 		// The agent manifold references the enclosing agent, and is the
 		// foundation stone on which most other manifolds ultimately depend.
 		agentName: agent.Manifold(config.Agent),
+
+		// Recovery is provisioned provenance, not a mutable database flag.
+		isRecoveryFlagName:    staticFlagManifold(config.IsRecovery),
+		isNotRecoveryFlagName: staticFlagManifold(!config.IsRecovery),
 
 		// The upgrade database gate is used to coordinate workers that should
 		// not do anything until the upgrade-database worker has finished
@@ -770,20 +780,6 @@ func commonManifolds(config ManifoldsConfig) dependency.Manifolds {
 			NonControllerLogSinkName: nonControllerLogSinkName,
 		}),
 
-		backupCreatorName: ifController(backup.Manifold(backup.ManifoldConfig{
-			LeaseManagerName:    leaseManagerName,
-			DomainServicesName:  domainServicesName,
-			ObjectStoreName:     objectStoreFacadeName,
-			ControllerUUID:      config.ControllerUUID,
-			ControllerModelUUID: config.ControllerModelUUID,
-			ControllerNodeID:    config.ControllerID,
-			ControllerTag:       config.ControllerAgentTag,
-			LocalConfigReader:   config.StartupValueProvider,
-			Clock:               config.Clock,
-			Logger:              internallogger.GetLogger("juju.worker.backup"),
-			NewWorker:           backup.NewWorker,
-		})),
-
 		apiServerName: apiserver.Manifold(apiserver.ManifoldConfig{
 			AuthenticatorName:      httpServerArgsName,
 			Clock:                  clock.WallClock,
@@ -803,7 +799,7 @@ func commonManifolds(config ManifoldsConfig) dependency.Manifolds {
 			WatcherRegistryName:    watcherRegistryName,
 			FlightRecorderName:     flightRecorderName,
 			ProviderTrackerName:    providerTrackerName,
-			BackupCreator:          backupCreatorName,
+			BackupCreator:          backupName,
 
 			// Note that although there is a transient dependency on dbaccessor
 			// via changestream, the direct dependency supplies the capability
@@ -1224,7 +1220,7 @@ func commonManifolds(config ManifoldsConfig) dependency.Manifolds {
 func IAASManifolds(config ManifoldsConfig) dependency.Manifolds {
 	manifolds := dependency.Manifolds{
 		// Bootstrap worker is responsible for setting up the initial machine.
-		bootstrapName: ifControllerProxyReady(ifDatabaseUpgradeComplete(bootstrap.Manifold(bootstrap.ManifoldConfig{
+		bootstrapName: ifNotRecovery(ifControllerProxyReady(ifDatabaseUpgradeComplete(bootstrap.Manifold(bootstrap.ManifoldConfig{
 			DomainServicesName:      domainServicesName,
 			HTTPClientName:          httpClientName,
 			BootstrapGateName:       isBootstrapGateName,
@@ -1245,7 +1241,24 @@ func IAASManifolds(config ManifoldsConfig) dependency.Manifolds {
 			BootstrapAddressFinderGetter:  bootstrap.IAASAddressFinder,
 			AgentFinalizer:                bootstrap.IAASAgentFinalizer,
 			RemoveBootstrapSSHKeys:        bootstrap.DeleteBootstrapSSHKeys,
-		}))),
+		})))),
+
+		// Recovery worker finalises a recovered machine controller before
+		// ordinary controller workers start.
+		recoveryName: ifRecovery(ifControllerProxyReady(ifDatabaseUpgradeComplete(recovery.MachineManifold(recovery.MachineManifoldConfig{
+			ManifoldConfig: recovery.ManifoldConfig{
+				BootstrapGateName:   isBootstrapGateName,
+				DomainServicesName:  domainServicesName,
+				ProviderFactoryName: providerTrackerName,
+				DataDir:             config.DataDir,
+				APIPort:             config.APIPort,
+				ControllerID:        config.ControllerID,
+				NewWorker:           recovery.NewWorker,
+				Logger:              internallogger.GetLogger("juju.worker.recovery"),
+			},
+			AgentPassword:          config.AgentPassword,
+			RemoveBootstrapSSHKeys: bootstrap.DeleteBootstrapSSHKeys,
+		})))),
 
 		// The controller proxy config updater uses local domain services
 		// instead of calling back through the controller API server.
@@ -1454,6 +1467,24 @@ func IAASManifolds(config ManifoldsConfig) dependency.Manifolds {
 			MachineStartup: config.MachineStartup,
 			Logger:         internallogger.GetLogger("juju.worker.machinesetup"),
 		})),
+
+		// The backup creator resolves the controller machine's cloud instance ID
+		// and base from the controller model: this agent runs on a provider machine.
+		backupName: ifController(backup.Manifold(backup.ManifoldConfig{
+			LeaseManagerName:        leaseManagerName,
+			DomainServicesName:      domainServicesName,
+			ObjectStoreName:         objectStoreFacadeName,
+			ControllerUUID:          config.ControllerUUID,
+			ControllerModelUUID:     config.ControllerModelUUID,
+			ControllerNodeID:        config.ControllerID,
+			ControllerTag:           config.ControllerAgentTag,
+			LocalConfigReader:       config.StartupValueProvider,
+			MachineInstanceIDGetter: backup.MachineInstanceID,
+			MachineBaseGetter:       backup.MachineBase,
+			Clock:                   config.Clock,
+			Logger:                  internallogger.GetLogger("juju.worker.backup"),
+			NewWorker:               backup.NewWorker,
+		})),
 	}
 
 	return mergeManifolds(config, manifolds)
@@ -1464,7 +1495,7 @@ func IAASManifolds(config ManifoldsConfig) dependency.Manifolds {
 func K8sManifolds(config ManifoldsConfig) dependency.Manifolds {
 	return mergeManifolds(config, dependency.Manifolds{
 		// Bootstrap worker is responsible for setting up the initial machine.
-		bootstrapName: ifControllerProxyReady(ifDatabaseUpgradeComplete(bootstrap.Manifold(bootstrap.ManifoldConfig{
+		bootstrapName: ifNotRecovery(ifControllerProxyReady(ifDatabaseUpgradeComplete(bootstrap.Manifold(bootstrap.ManifoldConfig{
 			DomainServicesName:      domainServicesName,
 			HTTPClientName:          httpClientName,
 			BootstrapGateName:       isBootstrapGateName,
@@ -1485,7 +1516,20 @@ func K8sManifolds(config ManifoldsConfig) dependency.Manifolds {
 			BootstrapAddressFinderGetter:  bootstrap.K8sAddressFinder,
 			AgentFinalizer:                bootstrap.K8sAgentFinalizer,
 			RemoveBootstrapSSHKeys:        func([]string) error { return nil },
-		}))),
+		})))),
+
+		// Recovery worker finalises a recovered Kubernetes controller before
+		// ordinary controller workers start.
+		recoveryName: ifRecovery(ifControllerProxyReady(ifDatabaseUpgradeComplete(recovery.K8sManifold(recovery.ManifoldConfig{
+			BootstrapGateName:   isBootstrapGateName,
+			DomainServicesName:  domainServicesName,
+			ProviderFactoryName: providerTrackerName,
+			DataDir:             config.DataDir,
+			APIPort:             config.APIPort,
+			ControllerID:        config.ControllerID,
+			NewWorker:           recovery.NewWorker,
+			Logger:              internallogger.GetLogger("juju.worker.recovery"),
+		})))),
 
 		// The controller proxy config updater uses local domain services
 		// instead of calling back through the controller API server.
@@ -1562,6 +1606,24 @@ func K8sManifolds(config ManifoldsConfig) dependency.Manifolds {
 			NewAgentWorker:       upgradestepsagent.NewAgentWorker,
 			Logger:               internallogger.GetLogger("juju.worker.upgradestepsagent"),
 			Clock:                config.Clock,
+		})),
+
+		// The backup creator records no machine instance ID or base: this agent
+		// runs on Kubernetes, where the controller has no provider machine.
+		backupName: ifController(backup.Manifold(backup.ManifoldConfig{
+			LeaseManagerName:        leaseManagerName,
+			DomainServicesName:      domainServicesName,
+			ObjectStoreName:         objectStoreFacadeName,
+			ControllerUUID:          config.ControllerUUID,
+			ControllerModelUUID:     config.ControllerModelUUID,
+			ControllerNodeID:        config.ControllerID,
+			ControllerTag:           config.ControllerAgentTag,
+			LocalConfigReader:       config.StartupValueProvider,
+			MachineInstanceIDGetter: backup.NoMachineInstanceID,
+			MachineBaseGetter:       backup.NoMachineBase,
+			Clock:                   config.Clock,
+			Logger:                  internallogger.GetLogger("juju.worker.backup"),
+			NewWorker:               backup.NewWorker,
 		})),
 	})
 }
@@ -1649,6 +1711,19 @@ var ifDatabaseUpgradeComplete = engine.Housing{
 	},
 }.Decorate
 
+// Keep selection outermost so a disabled operation acquires no dependencies.
+var ifRecovery = engine.Housing{Flags: []string{isRecoveryFlagName}}.Decorate
+var ifNotRecovery = engine.Housing{Flags: []string{isNotRecoveryFlagName}}.Decorate
+
+func staticFlagManifold(value bool) dependency.Manifold {
+	return dependency.Manifold{
+		Start: func(context.Context, dependency.Getter) (worker.Worker, error) {
+			return engine.NewStaticFlagWorker(value), nil
+		},
+		Output: engine.FlagOutput,
+	}
+}
+
 var ifControllerProxyReady = engine.Housing{
 	Flags: []string{
 		controllerProxyReadyFlagName,
@@ -1699,6 +1774,10 @@ const (
 	isBootstrapGateName = "is-bootstrap-gate"
 	isBootstrapFlagName = "is-bootstrap-flag"
 
+	recoveryName          = "recovery"
+	isRecoveryFlagName    = "is-recovery-flag"
+	isNotRecoveryFlagName = "is-not-recovery-flag"
+
 	upgradeDatabaseName     = "upgrade-database-runner"
 	upgradeDatabaseGateName = "upgrade-database-gate"
 	upgradeDatabaseFlagName = "upgrade-database-flag"
@@ -1726,7 +1805,7 @@ const (
 	apiRemoteRelationCallerName        = "api-remote-relation-caller"
 	apiServerName                      = "api-server"
 	auditConfigUpdaterName             = "audit-config-updater"
-	backupCreatorName                  = "backup-creator"
+	backupName                         = "backup"
 	brokerTrackerName                  = "broker-tracker"
 	certificateUpdaterName             = "certificate-updater"
 	certificateWatcherName             = "certificate-watcher"

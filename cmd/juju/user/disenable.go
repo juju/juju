@@ -18,10 +18,15 @@ var usageDisableUserSummary = `
 Disables a Juju user.`[1:]
 
 var usageDisableUserDetails = `
-A disabled Juju user is one that cannot log in to any controller.
-This command has no affect on models that the disabled user may have
-created and/or shared nor any applications associated with that user.
+Disabling a user prevents new logins to the selected controller, including
+with an unexpired 24-hour login token, without closing connections the user
+already has open. This command has no effect on models that the disabled
+user may have created or shared, applications associated with that user, or
+the user's stored access grants.
 
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/user/
 `[1:]
 
 const usageDisableUserExamples = `
@@ -32,7 +37,14 @@ var usageEnableUserSummary = `
 Re-enables a previously disabled Juju user.`[1:]
 
 var usageEnableUserDetails = `
-An enabled Juju user is one that can log in to a controller.
+Re-enabling a disabled user restores login to the selected controller along
+with any access grants preserved when the user was disabled (those grants
+are hidden from user, model, cloud, and offer listings while the user is
+disabled). A removed user cannot be re-enabled.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/user/
 `[1:]
 
 const usageEnableUserExamples = `

@@ -866,55 +866,6 @@ func (s *unitStateSuite) TestAddIAASUnitWithSpaceConstraint(c *tc.C) {
 		u.WorkloadStatus.Since, u.WorkloadStatus.Data)
 }
 
-func (s *unitStateSuite) TestAddCAASUnits(c *tc.C) {
-	appID := s.createIAASApplication(c, "foo", life.Alive)
-
-	now := new(time.Now())
-	u := application.AddCAASUnitArg{
-		AddUnitArg: application.AddUnitArg{
-			NetNodeUUID: tc.Must(c, domainnetwork.NewNetNodeUUID),
-			UnitStatusArg: application.UnitStatusArg{
-				AgentStatus: &status.StatusInfo[status.UnitAgentStatusType]{
-					Status:  status.UnitAgentStatusExecuting,
-					Message: "test",
-					Data:    []byte(`{"foo": "bar"}`),
-					Since:   now,
-				},
-				WorkloadStatus: &status.StatusInfo[status.WorkloadStatusType]{
-					Status:  status.WorkloadStatusActive,
-					Message: "test",
-					Data:    []byte(`{"foo": "bar"}`),
-					Since:   now,
-				},
-			},
-		},
-	}
-
-	unitNames, err := s.state.AddCAASUnits(c.Context(), appID, u)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(unitNames, tc.HasLen, 1)
-	unitName := unitNames[0]
-	c.Check(unitName, tc.Equals, coreunit.Name("foo/0"))
-
-	var unitUUID string
-	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=?", unitName).Scan(&unitUUID)
-		if err != nil {
-			return err
-		}
-		return nil
-	})
-	c.Assert(err, tc.ErrorIsNil)
-	s.assertUnitStatus(
-		c, "unit_agent", coreunit.UUID(unitUUID),
-		int(u.AgentStatus.Status), u.AgentStatus.Message,
-		u.AgentStatus.Since, u.AgentStatus.Data)
-	s.assertUnitStatus(
-		c, "unit_workload", coreunit.UUID(unitUUID),
-		int(u.WorkloadStatus.Status), u.WorkloadStatus.Message,
-		u.WorkloadStatus.Since, u.WorkloadStatus.Data)
-}
-
 func (s *unitStateSuite) TestAddIAASUnitsToSyntheticCMRApplication(c *tc.C) {
 	appID := s.createIAASApplication(c, "foo", life.Alive)
 
@@ -953,44 +904,6 @@ SELECT charm_uuid FROM application WHERE uuid = ?
 	}
 
 	_, _, err = s.state.AddIAASUnits(c.Context(), appID, u)
-	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
-}
-
-func (s *unitStateSuite) TestAddCAASUnitsToSyntheticCMRApplication(c *tc.C) {
-	appID := s.createIAASApplication(c, "foo", life.Alive)
-
-	// Switch the source_id of a charm to a synthetic CMR charm.
-	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `
-UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = (
-SELECT charm_uuid FROM application WHERE uuid = ?
-)`, appID)
-		return err
-	})
-	c.Assert(err, tc.ErrorIsNil)
-
-	now := new(time.Now())
-	u := application.AddCAASUnitArg{
-		AddUnitArg: application.AddUnitArg{
-			NetNodeUUID: tc.Must(c, domainnetwork.NewNetNodeUUID),
-			UnitStatusArg: application.UnitStatusArg{
-				AgentStatus: &status.StatusInfo[status.UnitAgentStatusType]{
-					Status:  status.UnitAgentStatusExecuting,
-					Message: "test",
-					Data:    []byte(`{"foo": "bar"}`),
-					Since:   now,
-				},
-				WorkloadStatus: &status.StatusInfo[status.WorkloadStatusType]{
-					Status:  status.WorkloadStatusActive,
-					Message: "test",
-					Data:    []byte(`{"foo": "bar"}`),
-					Since:   now,
-				},
-			},
-		},
-	}
-
-	_, err = s.state.AddCAASUnits(c.Context(), appID, u)
 	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
 }
 

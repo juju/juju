@@ -35,7 +35,7 @@ jobs:
         run: ./.github/squid.sh
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: "go.mod"
           cache: true
@@ -65,7 +65,16 @@ jobs:
         if: ${{ matrix.channel != 'local' }}
         run: |
           mkdir -p ~/.local/share/juju
-          sudo snap install juju --channel ${{ matrix.channel }}
+          for attempt in 1 2 3; do
+            if sudo snap install juju --channel "${{ matrix.channel }}"; then
+              break
+            fi
+            echo "snap install failed (attempt ${attempt}/3)"
+            if [[ "$attempt" -eq 3 ]]; then
+              exit 1
+            fi
+            sleep "$((attempt * 10))"
+          done
 
       - name: Bootstrap a ${{ matrix.channel }} source controller and model
         if: ${{ matrix.channel != 'local' }}

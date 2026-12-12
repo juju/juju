@@ -51,6 +51,12 @@ type StorageState interface {
 		fulfilment int,
 	) (internal.CascadedStorageAttachmentLifeChildren, error)
 
+	// GetStorageAttachmentUUIDsForUnit returns the UUIDs of all storage
+	// attachments for the unit with the input UUID, irrespective of their
+	// life. A unit with no attachments, including a missing unit, returns an
+	// empty slice.
+	GetStorageAttachmentUUIDsForUnit(ctx context.Context, uUUID string) ([]string, error)
+
 	// StorageAttachmentScheduleRemoval schedules a removal job for the storage
 	// attachment with the input UUID, qualified with the input force boolean.
 	StorageAttachmentScheduleRemoval(ctx context.Context, removalUUID, saUUID string, force bool, when time.Time) error
@@ -72,6 +78,13 @@ type StorageState interface {
 	// GetStorageAttachmentLife returns the life of the unit storage attachment
 	// with the input UUID.
 	GetStorageAttachmentLife(ctx context.Context, rUUID string) (life.Life, error)
+
+	// CheckStorageAttachmentHasNoDyingChildren returns true if none of the
+	// filesystem or volume attachments for the storage attachment's storage
+	// instance, on the attached unit's net node, are dying.
+	CheckStorageAttachmentHasNoDyingChildren(
+		ctx context.Context, saUUID string,
+	) (bool, error)
 
 	// EnsureStorageAttachmentDeadCascade ensures that the storage attachment is
 	// dead and that all filesystem attachments, volume attachments and volume
@@ -465,6 +478,28 @@ func (s *Service) processStorageAttachmentRemovalJob(ctx context.Context, job re
 					uuid, err,
 				)
 			}
+		}
+	}
+
+	// The storage provisioner finds a unit's filesystem and volume attachments
+	// through the unit, which cannot be deleted while it has storage
+	// attachments. Keep the storage attachment until the provisioner has
+	// detached them, otherwise they can be left dying forever.
+	if !job.Force {
+		detached, err := s.modelState.CheckStorageAttachmentHasNoDyingChildren(
+			ctx, job.EntityUUID,
+		)
+		if err != nil {
+			return errors.Errorf(
+				"checking storage attachment %q has no dying children: %w",
+				job.EntityUUID, err,
+			)
+		}
+		if !detached {
+			return errors.Errorf(
+				"storage attachment %q has dying filesystem or volume attachments",
+				job.EntityUUID,
+			).Add(removalerrors.RemovalJobIncomplete)
 		}
 	}
 

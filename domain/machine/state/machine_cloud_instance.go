@@ -12,6 +12,7 @@ import (
 
 	"github.com/juju/juju/core/instance"
 	"github.com/juju/juju/core/machine"
+	"github.com/juju/juju/domain/life"
 	domainmachine "github.com/juju/juju/domain/machine"
 	machineerrors "github.com/juju/juju/domain/machine/errors"
 	networkerrors "github.com/juju/juju/domain/network/errors"
@@ -319,6 +320,338 @@ WHERE  availability_zone.name = $availabilityZoneName.name
 		}
 		return nil
 	})
+}
+
+// RebindMachineCloudInstance atomically rebinds a live machine's cloud
+// instance to a replacement physical instance without changing its logical
+// identity. DisplayName always takes the replacement value (empty becomes
+// NULL). Hardware observations belong to the replacement. Missing values
+// become NULL and explicit zero limits are retained. The same transaction
+// clears stale runtime identity, host keys, reprovision markers and network
+// observations while preserving shared subnets, spaces and DNS names.
+//
+// The following errors may be returned:
+// - [machineerrors.MachineNotFound] if the machine does not exist.
+// - [machineerrors.MachineNotAlive] if the machine is not alive.
+// - [machineerrors.NotProvisioned] if the machine has no cloud instance row.
+func (st *State) RebindMachineCloudInstance(
+	ctx context.Context,
+	mName machine.Name,
+	instanceID instance.Id,
+	displayName, nonce string,
+	hardwareCharacteristics *instance.HardwareCharacteristics,
+	newZoneUUID string,
+) error {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	type machineTarget struct {
+		Name        string    `db:"name"`
+		UUID        string    `db:"uuid"`
+		NetNodeUUID string    `db:"net_node_uuid"`
+		LifeID      life.Life `db:"life_id"`
+	}
+	getMachineStmt, err := st.Prepare(`
+SELECT m.uuid AS &machineTarget.uuid,
+       m.net_node_uuid AS &machineTarget.net_node_uuid,
+       m.life_id AS &machineTarget.life_id
+FROM   machine AS m
+WHERE  m.name = $machineTarget.name
+`, machineTarget{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	type rebindInstanceData struct {
+		MachineUUID          string           `db:"machine_uuid"`
+		InstanceID           sql.Null[string] `db:"instance_id"`
+		DisplayName          sql.Null[string] `db:"display_name"`
+		Arch                 *string          `db:"arch"`
+		Mem                  *uint64          `db:"mem"`
+		RootDisk             *uint64          `db:"root_disk"`
+		RootDiskSource       *string          `db:"root_disk_source"`
+		CPUCores             *uint64          `db:"cpu_cores"`
+		CPUPower             *uint64          `db:"cpu_power"`
+		AvailabilityZoneUUID *string          `db:"availability_zone_uuid"`
+		VirtType             *string          `db:"virt_type"`
+	}
+	updateInstanceStmt, err := st.Prepare(`
+UPDATE machine_cloud_instance AS mci
+SET    instance_id = $rebindInstanceData.instance_id,
+       display_name = $rebindInstanceData.display_name,
+       arch = $rebindInstanceData.arch,
+       mem = $rebindInstanceData.mem,
+       root_disk = $rebindInstanceData.root_disk,
+       root_disk_source = $rebindInstanceData.root_disk_source,
+       cpu_cores = $rebindInstanceData.cpu_cores,
+       cpu_power = $rebindInstanceData.cpu_power,
+       virt_type = $rebindInstanceData.virt_type,
+       availability_zone_uuid = $rebindInstanceData.availability_zone_uuid
+WHERE  mci.machine_uuid = $rebindInstanceData.machine_uuid
+`, rebindInstanceData{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	type rebindMachineIdentity struct {
+		MachineUUID string           `db:"machine_uuid"`
+		Nonce       sql.Null[string] `db:"nonce"`
+	}
+	updateMachineStmt, err := st.Prepare(`
+UPDATE machine AS m
+SET    nonce = COALESCE($rebindMachineIdentity.nonce, m.nonce),
+       hostname = NULL,
+       agent_started_at = NULL
+WHERE  m.uuid = $rebindMachineIdentity.machine_uuid
+`, rebindMachineIdentity{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	retrieveAZUUIDStmt, err := st.Prepare(`
+SELECT az.uuid AS &availabilityZoneName.uuid
+FROM   availability_zone AS az
+WHERE  az.name = $availabilityZoneName.name
+`, availabilityZoneName{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	insertAZStmt, err := st.Prepare(`
+INSERT INTO availability_zone (*) VALUES ($availabilityZoneName.*)
+`, availabilityZoneName{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	deleteInstanceTagsStmt, err := st.Prepare(`
+DELETE FROM instance_tag AS it
+WHERE  it.machine_uuid = $entityUUID.uuid
+`, entityUUID{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	insertInstanceTagStmt, err := st.Prepare(`
+INSERT INTO instance_tag (*)
+VALUES ($instanceTag.*)
+`, instanceTag{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	clearReprovisionStmt, err := st.Prepare(`
+DELETE FROM machine_reprovision AS mr
+WHERE  mr.machine_name = $machineName.name
+`, machineName{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	clearHostKeysStmt, err := st.Prepare(`
+DELETE FROM machine_ssh_host_key AS mshk
+WHERE  mshk.machine_uuid = $entityUUID.uuid
+`, entityUUID{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	clearVirtualHostKeysStmt, err := st.Prepare(`
+DELETE FROM machine_virtual_ssh_host_key AS mvshk
+WHERE  mvshk.machine_uuid = $entityUUID.uuid
+`, entityUUID{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	selectNodeFQDNsStmt, err := st.Prepare(`
+SELECT nnfa.address_uuid AS &entityUUID.uuid
+FROM   net_node_fqdn_address AS nnfa
+WHERE  nnfa.net_node_uuid = $netNode.net_node_uuid
+`, entityUUID{}, netNode{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	selectNodeHostnamesStmt, err := st.Prepare(`
+SELECT nnha.address_uuid AS &entityUUID.uuid
+FROM   net_node_hostname_address AS nnha
+WHERE  nnha.net_node_uuid = $netNode.net_node_uuid
+`, entityUUID{}, netNode{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	networkCleanupStmts, err := st.prepareDeleteMachineNetworkStatements()
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	var instID sql.Null[string]
+	if v := instanceID.String(); v != "" {
+		instID = sql.Null[string]{V: v, Valid: true}
+	}
+	var dispName sql.Null[string]
+	if displayName != "" {
+		dispName = sql.Null[string]{V: displayName, Valid: true}
+	}
+	var nonceParam sql.Null[string]
+	if nonce != "" {
+		nonceParam = sql.Null[string]{V: nonce, Valid: true}
+	}
+
+	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		target := machineTarget{Name: mName.String()}
+		if err := tx.Query(ctx, getMachineStmt, target).Get(&target); errors.Is(err, sqlair.ErrNoRows) {
+			return errors.Errorf("machine %q does not exist", mName).Add(machineerrors.MachineNotFound)
+		} else if err != nil {
+			return errors.Errorf("querying machine %q: %w", mName, err)
+		}
+		if target.LifeID != life.Alive {
+			return errors.Errorf("machine %q is not alive", mName).Add(machineerrors.MachineNotAlive)
+		}
+
+		updateData := rebindInstanceData{
+			MachineUUID: target.UUID,
+			InstanceID:  instID,
+			DisplayName: dispName,
+		}
+		if hardwareCharacteristics != nil {
+			updateData.Arch = hardwareCharacteristics.Arch
+			updateData.Mem = hardwareCharacteristics.Mem
+			updateData.RootDisk = hardwareCharacteristics.RootDisk
+			updateData.RootDiskSource = hardwareCharacteristics.RootDiskSource
+			updateData.CPUCores = hardwareCharacteristics.CpuCores
+			updateData.CPUPower = hardwareCharacteristics.CpuPower
+			updateData.VirtType = hardwareCharacteristics.VirtType
+			if hardwareCharacteristics.AvailabilityZone != nil && *hardwareCharacteristics.AvailabilityZone != "" {
+				az := availabilityZoneName{Name: *hardwareCharacteristics.AvailabilityZone}
+				err := tx.Query(ctx, retrieveAZUUIDStmt, az).Get(&az)
+				if errors.Is(err, sqlair.ErrNoRows) {
+					// The provider observed this zone on the replacement. Its
+					// subnet associations are discovered independently.
+					az.UUID = newZoneUUID
+					if err := tx.Query(ctx, insertAZStmt, az).Run(); err != nil {
+						return errors.Errorf("recording replacement availability zone: %w", err)
+					}
+				} else if err != nil {
+					return errors.Errorf("retrieving replacement availability zone: %w", err)
+				}
+				updateData.AvailabilityZoneUUID = &az.UUID
+			}
+		}
+
+		var outcome sqlair.Outcome
+		if err := tx.Query(ctx, updateInstanceStmt, updateData).Get(&outcome); err != nil {
+			return errors.Errorf("updating cloud instance for machine %q: %w", mName, err)
+		}
+		affected, err := outcome.Result().RowsAffected()
+		if err != nil {
+			return errors.Capture(err)
+		}
+		if affected == 0 {
+			return errors.Errorf("machine %q has no cloud instance record", mName).Add(machineerrors.NotProvisioned)
+		}
+
+		machineID := entityUUID{UUID: target.UUID}
+		if err := tx.Query(ctx, deleteInstanceTagsStmt, machineID).Run(); err != nil {
+			return errors.Errorf("deleting stale instance tags for machine %q: %w", mName, err)
+		}
+		if instanceTags := tagsFromHardwareCharacteristics(target.UUID, hardwareCharacteristics); len(instanceTags) > 0 {
+			if err := tx.Query(ctx, insertInstanceTagStmt, instanceTags).Run(); err != nil {
+				return errors.Errorf("inserting instance tags for machine %q: %w", mName, err)
+			}
+		}
+
+		if err := tx.Query(ctx, updateMachineStmt, rebindMachineIdentity{
+			MachineUUID: target.UUID,
+			Nonce:       nonceParam,
+		}).Run(); err != nil {
+			return errors.Errorf("updating runtime identity for machine %q: %w", mName, err)
+		}
+
+		if err := tx.Query(ctx, clearReprovisionStmt, machineName{Name: mName.String()}).Run(); err != nil {
+			return errors.Errorf("clearing reprovision marker for machine %q: %w", mName, err)
+		}
+
+		if err := tx.Query(ctx, clearHostKeysStmt, machineID).Run(); err != nil {
+			return errors.Errorf("clearing SSH host keys for machine %q: %w", mName, err)
+		}
+
+		if err := tx.Query(ctx, clearVirtualHostKeysStmt, machineID).Run(); err != nil {
+			return errors.Errorf("clearing virtual SSH host keys for machine %q: %w", mName, err)
+		}
+
+		node := netNode{UUID: target.NetNodeUUID}
+		var oldFQDNs []entityUUID
+		if err := tx.Query(ctx, selectNodeFQDNsStmt, node).GetAll(&oldFQDNs); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+			return errors.Errorf("querying FQDNs for machine %q: %w", mName, err)
+		}
+		var oldHostnames []entityUUID
+		if err := tx.Query(ctx, selectNodeHostnamesStmt, node).GetAll(&oldHostnames); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+			return errors.Errorf("querying hostnames for machine %q: %w", mName, err)
+		}
+
+		if err := runStatements(ctx, tx, networkCleanupStmts, node); err != nil {
+			return errors.Errorf("clearing network observations for machine %q: %w", mName, err)
+		}
+
+		if err := st.deleteOrphanedFQDNAddresses(ctx, tx, oldFQDNs); err != nil {
+			return errors.Errorf("clearing orphaned FQDNs for machine %q: %w", mName, err)
+		}
+		if err := st.deleteOrphanedHostnameAddresses(ctx, tx, oldHostnames); err != nil {
+			return errors.Errorf("clearing orphaned hostnames for machine %q: %w", mName, err)
+		}
+		return nil
+	})
+}
+
+func (st *State) deleteOrphanedFQDNAddresses(ctx context.Context, tx *sqlair.TX, oldFQDNs []entityUUID) error {
+	if len(oldFQDNs) == 0 {
+		return nil
+	}
+	ids := make(reprovisionUUIDs, len(oldFQDNs))
+	for i, row := range oldFQDNs {
+		ids[i] = row.UUID
+	}
+	deleteOrphanStmt, err := st.Prepare(`
+WITH referenced AS (
+    SELECT nnfa.address_uuid AS uuid
+    FROM   net_node_fqdn_address AS nnfa
+)
+DELETE FROM fqdn_address AS fa
+WHERE  fa.uuid IN ($reprovisionUUIDs[:])
+AND    fa.uuid NOT IN (SELECT r.uuid FROM referenced AS r)
+`, reprovisionUUIDs{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+	return errors.Capture(tx.Query(ctx, deleteOrphanStmt, ids).Run())
+}
+
+func (st *State) deleteOrphanedHostnameAddresses(ctx context.Context, tx *sqlair.TX, oldHostnames []entityUUID) error {
+	if len(oldHostnames) == 0 {
+		return nil
+	}
+	ids := make(reprovisionUUIDs, len(oldHostnames))
+	for i, row := range oldHostnames {
+		ids[i] = row.UUID
+	}
+	deleteOrphanStmt, err := st.Prepare(`
+WITH referenced AS (
+    SELECT nnha.address_uuid AS uuid
+    FROM   net_node_hostname_address AS nnha
+)
+DELETE FROM hostname_address AS ha
+WHERE  ha.uuid IN ($reprovisionUUIDs[:])
+AND    ha.uuid NOT IN (SELECT r.uuid FROM referenced AS r)
+`, reprovisionUUIDs{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+	return errors.Capture(tx.Query(ctx, deleteOrphanStmt, ids).Run())
 }
 
 func (st *State) insertManualMachine(

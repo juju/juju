@@ -22,4 +22,11 @@ juju enable-user [options] <user name>
 
 
 ## Details
-An enabled Juju user is one that can log in to a controller.
+Re-enabling a disabled user restores login to the selected controller along
+with any access grants preserved when the user was disabled (those grants
+are hidden from user, model, cloud, and offer listings while the user is
+disabled). A removed user cannot be re-enabled.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/user/

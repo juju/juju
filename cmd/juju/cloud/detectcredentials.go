@@ -53,13 +53,15 @@ const detectCredentialsSummary = `Attempts to automatically detect and add crede
 var detectCredentialsDoc = `
 The command searches well known, cloud-specific locations on this client.
 If credential information is found, it is presented to the user
-in a series of prompts to facilitated interactive addition and upload.
-An alternative to this command is ` + "`juju add-credential`" + `.
+in a series of prompts to facilitate interactive addition and upload.
+An alternative to this command is `[1:] + "`juju add-credential`" + `.
+To restrict the search to one provider, pass its type (such as ` + "`ec2`" + `),
+not a cloud name.
 
 After validating the contents, credentials are added to
 this Juju client if ` + "`--client`" + ` is specified.
 
-To upload credentials to a controller, use ` + "`--controller`" + ` option.
+To upload credentials to a controller, use ` + "`--controller`" + `.
 
 Below are the cloud types for which credentials may be autoloaded,
 including the locations searched.
@@ -73,29 +75,27 @@ including the locations searched.
   - Credentials:
     - A JSON file whose path is specified by the
        ` + "`GOOGLE_APPLICATION_CREDENTIALS`" + ` environment variable.
-    - On Linux, ` + "`$HOME/.config/gcloud/application_default_credentials.json`" + `.
+    - ` + "`$HOME/.config/gcloud/application_default_credentials.json`" + `.
        Default region is specified by the ` + "`CLOUDSDK_COMPUTE_REGION`" + ` environment
        variable.
-    - On Windows, ` + "`%APPDATA%gcloud\application_default_credentials.json`" + `.
 
 - OpenStack
   - Credentials:
     - On Linux, ` + "`$HOME/.novarc`" + `.
     - Environment variables: ` + "`OS_USERNAME`" + `, ` + "`OS_PASSWORD`" + `, ` + "`OS_TENANT_NAME`" + `,
-	   ` + "`OS_DOMAIN_NAME`" + `, ` + "`OS_TRUST_ID`" + `.
+      ` + "`OS_DOMAIN_NAME`" + `, ` + "`OS_TRUST_ID`" + `.
 
 - LXD
   - Credentials:
     - On Linux, ` + "`$HOME/.config/lxc/config.yml`" + `.
-
-`[1:]
+`
 
 const detectCredentialsExamples = `
     juju autoload-credentials
     juju autoload-credentials --client
     juju autoload-credentials --controller mycontroller
     juju autoload-credentials --client --controller mycontroller
-    juju autoload-credentials aws
+    juju autoload-credentials ec2
 `
 
 // NewDetectCredentialsCommand returns a command to add credential information to credentials.yaml.

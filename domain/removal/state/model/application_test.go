@@ -6,8 +6,6 @@ package model
 import (
 	"context"
 	"database/sql"
-	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -1046,7 +1044,10 @@ func (s *applicationSuite) TestDeleteApplicationNotWipingDeviceConstraints(c *tc
 	devices, err := svc.GetDeviceConstraints(c.Context(), "app2")
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(devices, tc.HasLen, 1)
-	c.Assert(devices["bitcoinminer"].Count, tc.Equals, 20)
+	c.Check(devices["bitcoinminer"].Count, tc.Equals, 20)
+	c.Check(devices["bitcoinminer"].Attributes, tc.DeepEquals, map[string]string{
+		"model": "tesla",
+	})
 }
 
 func (s *applicationSuite) TestDeleteApplicationWithObjectstoreResource(c *tc.C) {
@@ -1486,18 +1487,13 @@ func (s *applicationSuite) checkUnitDyingState(c *tc.C, unitUUIDs []unit.UUID) {
 	c.Check(count, tc.Equals, 0)
 
 	// Ensure that all units are now "dying".
-	placeholders := strings.Repeat("?,", len(unitUUIDs)-1) + "?"
-	uuids := transform.Slice(unitUUIDs, func(u unit.UUID) any {
-		return u.String()
-	})
-
-	row = s.DB().QueryRow(fmt.Sprintf(`
-SELECT COUNT(*) FROM unit WHERE life_id = 1 AND uuid IN (%s)
-`, placeholders), uuids...)
-	var dyingCount int
-	err = row.Scan(&dyingCount)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(dyingCount, tc.Equals, len(unitUUIDs))
+	c.Assert(unitUUIDs, tc.Not(tc.HasLen), 0)
+	seen := make(map[unit.UUID]bool, len(unitUUIDs))
+	for _, unitUUID := range unitUUIDs {
+		c.Assert(seen[unitUUID], tc.IsFalse)
+		seen[unitUUID] = true
+		s.checkUnitLife(c, unitUUID.String(), life.Dying)
+	}
 }
 
 func (s *applicationSuite) checkMachineDyingState(c *tc.C, machineUUIDs []machine.UUID) {
@@ -1509,18 +1505,13 @@ func (s *applicationSuite) checkMachineDyingState(c *tc.C, machineUUIDs []machin
 	c.Check(count, tc.Equals, 0)
 
 	// Ensure that all machines are now "dying".
-	placeholders := strings.Repeat("?,", len(machineUUIDs)-1) + "?"
-	uuids := transform.Slice(machineUUIDs, func(u machine.UUID) any {
-		return u.String()
-	})
-
-	row = s.DB().QueryRow(fmt.Sprintf(`
-SELECT COUNT(*) FROM machine WHERE life_id = 1 AND uuid IN (%s)
-`, placeholders), uuids...)
-	var dyingCount int
-	err = row.Scan(&dyingCount)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(dyingCount, tc.Equals, len(machineUUIDs))
+	c.Assert(machineUUIDs, tc.Not(tc.HasLen), 0)
+	seen := make(map[machine.UUID]bool, len(machineUUIDs))
+	for _, machineUUID := range machineUUIDs {
+		c.Assert(seen[machineUUID], tc.IsFalse)
+		seen[machineUUID] = true
+		s.checkMachineLife(c, machineUUID.String(), life.Dying)
+	}
 }
 
 func (s *applicationSuite) getCharmUUIDForApplication(c *tc.C, appUUID string) string {

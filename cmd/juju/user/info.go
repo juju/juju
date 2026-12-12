@@ -51,7 +51,7 @@ type infoCommandBase struct {
 }
 
 func (c *infoCommandBase) SetFlags(f *gnuflag.FlagSet) {
-	f.BoolVar(&c.exactTime, "exact-time", false, "Use full timestamp for connection times")
+	f.BoolVar(&c.exactTime, "exact-time", false, "Use full timestamps for local user records on the controller")
 }
 
 func NewShowUserCommand() cmd.Command {

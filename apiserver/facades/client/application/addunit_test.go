@@ -99,35 +99,6 @@ func (s *addUnitSuite) TestMakeIAASAddUnitArgsWithPlacementAndStorage(c *tc.C) {
 	}})
 }
 
-func (s *addUnitSuite) TestMakeCAASAddUnitArgsWithoutPlacementOrStorage(c *tc.C) {
-	result := makeCAASAddUnitArgs(2, nil, nil)
-	c.Assert(result, tc.DeepEquals, []domainapplicationservice.AddUnitArg{
-		{}, {},
-	})
-}
-
-func (s *addUnitSuite) TestMakeCAASAddUnitArgsWithPlacementAndStorage(c *tc.C) {
-	placements := []*instance.Placement{
-		{Scope: "zone", Directive: "az1"},
-	}
-	storageInstances := [][]domainstorage.StorageInstanceUUID{
-		{"storage-uuid-1"},
-	}
-
-	result := makeCAASAddUnitArgs(2, placements, storageInstances)
-	c.Assert(result, tc.DeepEquals, []domainapplicationservice.AddUnitArg{{
-		Placement: &instance.Placement{
-			Scope: "zone", Directive: "az1",
-		},
-		StorageInstancesToAttach: []domainstorage.StorageInstanceUUID{
-			"storage-uuid-1",
-		},
-	}, {
-		Placement:                nil,
-		StorageInstancesToAttach: nil,
-	}})
-}
-
 // TestAddUnitsCAASNotSupported verifies that AddUnits rejects CAAS models.
 func (s *addUnitSuite) TestAddUnitsCAASNotSupported(c *tc.C) {
 	defer s.setupMocks(c).Finish()

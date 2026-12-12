@@ -29,8 +29,11 @@ type RenameCommand struct {
 }
 
 const renameCommandDoc = `
-Renames an existing space from ` + "`old-name`" + ` to ` + "`new-name`" + `. Does not change the
-associated subnets and ` + "`new-name`" + ` must not match another existing space.
+Renames an existing space from ` + "`old-name`" + ` to ` + "`new-name`" + `.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/space/
 `
 
 const renameCommandExamples = `
@@ -41,7 +44,7 @@ Rename a space from ` + "`db`" + ` to ` + "`fe`" + `:
 
 func (c *RenameCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.SpaceCommandBase.SetFlags(f)
-	f.StringVar(&c.NewName, "rename", "", "The new name for the network space")
+	f.StringVar(&c.NewName, "rename", "", "Ignored; give the new name as the second positional argument")
 }
 
 // Info is defined on the cmd.Command interface.

@@ -56,19 +56,15 @@ Credential names, and optionally the corresponding authentication
 material, can be listed with `[1:] + "`juju credentials`" + `.
 
 Use the ` + "`--controller`" + ` option to remove credentials from a controller.
-
-When removing cloud credential from a controller, Juju performs additional
-checks to ensure that there are no models using this credential.
-Occasionally, these check may not be desired by the user and can be by-passed using ` + "`--force`" + `.
-If force remove was performed and some models were still using the credential, these models
-will be left with unreachable machines.
-Consequently, it is not recommended as a default remove action.
-Models with unreachable machines are most commonly fixed by using another cloud credential,
-see ` + "`juju set-credential`" + ` for more information.
-
+Before removing a controller credential that models use, switch the
+models to a replacement with ` + "`juju set-credential`" + `. Do not use
+` + "`--force`" + ` as a substitute for switching them.
 
 Use the ` + "`--client`" + ` option to remove credentials from the current client.
 
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/credential/
 `
 
 const usageRemoveCredentialExamples = `
@@ -132,7 +128,7 @@ func (c *removeCredentialCommand) Init(args []string) (err error) {
 
 func (c *removeCredentialCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.OptionalControllerCommand.SetFlags(f)
-	f.BoolVar(&c.Force, "force", false, "Force remove controller-side credential, ignore validation errors")
+	f.BoolVar(&c.Force, "force", false, "Remove the controller credential even if models use it, clearing their credential bindings")
 }
 
 func (c *removeCredentialCommand) Run(ctxt *cmd.Context) error {

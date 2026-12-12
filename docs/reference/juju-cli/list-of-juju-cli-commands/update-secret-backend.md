@@ -7,38 +7,61 @@ Update an existing secret backend on the controller.
 
 ## Usage
 ```text
-juju update-secret-backend [options] <backend-name>
+juju update-secret-backend [options] <backend-name> (--config <file> | <key>=<value> | --reset <key>) ...
 ```
 
 ### Options
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-c`, `--controller` |  | Controller to operate in |
-| `--config` |  | Path to yaml-formatted configuration file |
+| `--config` |  | Path to yaml-formatted configuration file, or - for stdin |
 | `--force` | false | Force update even if the backend is unreachable |
-| `--reset` |  | Reset the provided comma delimited config keys |
+| `--reset` |  | Reset the provided config key; repeat for each key |
 
 ## Examples
 
+Update the `myvault` backend from a configuration file:
+
     juju update-secret-backend myvault --config /path/to/cfg.yaml
+
+Rename the `myvault` backend to `myvault2`:
+
     juju update-secret-backend myvault name=myvault2
-    juju update-secret-backend myvault token-rotate=10m --config /path/to/cfg.yaml
-    juju update-secret-backend myvault endpoint=https://vault.io:8200 token=s.1wshwhw
+
+Update the `myvault` backend from a configuration file and set a one-hour token rotation interval:
+
+    juju update-secret-backend myvault token-rotate=1h --config /path/to/cfg.yaml
+
+Disable automatic token rotation on `myvault`:
+
     juju update-secret-backend myvault token-rotate=0
-    juju update-secret-backend myvault --reset namespace,ca-cert
+
+Reset the `ca-cert` and `tls-server-name` config keys on `myvault`:
+
+    juju update-secret-backend myvault --reset ca-cert --reset tls-server-name
 
 
 ## Details
 
-Updates a new secret backend for storing secret content.
+Updates an existing secret backend for storing secret content.
 
-You must specify a name for the backend to update,
-followed by any necessary backend specific config values.
-Config may be specified as key values ot read from a file.
-Any key values override file content if both are specified.
+You must specify the current name of the backend to update, followed by a
+config file, `key=value` arguments, or `--reset` flags. Pass `name=<new-name>`
+to rename the backend. Config may be specified as `key=value` arguments or
+read from a file with `--config` (use `--config -` for stdin). Any `key=value`
+arguments override file content if both are specified. A `token=` or
+`password=` argument is recorded in shell history and visible in the process
+list while the command runs; pass credentials with `--config` instead.
 
-Config attributes may be reset back to the default value using `--reset`.
+Config attributes may be reset to their default values using `--reset`,
+applied after file and `key=value` updates. Repeat `--reset` once per key;
+commas do not separate keys.
 
-To rotate the backend access credential/token (if specified), use
-the `token-rotate` config and supply a duration. To reset any existing
-token rotation period, supply a value of `0`.
+To rotate the backend access credential/token (if supported by the provider),
+use `token-rotate` and supply a duration of at least `1h`. To disable an
+existing token rotation interval, supply `token-rotate=0` (`--reset token-rotate`
+has no effect).
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret-backend/

@@ -67,8 +67,11 @@ func (s *macaroonAuthSuite) SetUpTest(c *tc.C) {
 	}
 	s.clock = testclock.NewClock(time.Now())
 	s.ControllerSuite.SetUpTest(c)
+	st := macaroonstate.NewState(s.TxnRunnerFactory())
 	s.macaroonService = macaroonservice.NewService(
-		macaroonstate.NewState(s.TxnRunnerFactory()),
+		st,
+		st.GetCMRRootKeyState(),
+		st.GetUserRootKeyState(),
 		s.clock,
 	)
 	err := s.macaroonService.InitialiseBakeryConfig(c.Context())

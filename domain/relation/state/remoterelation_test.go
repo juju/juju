@@ -53,6 +53,66 @@ func (s *remoteRelationSuite) SetUpTest(c *tc.C) {
 	s.fakeApplicationUUID2 = s.addApplication(c, s.fakeCharmUUID2, s.fakeApplicationName2)
 }
 
+func (s *settingsRevisionSuite) TestRemoteApplicationSettingsReplacement(c *tc.C) {
+	initial := map[string]string{"keep": "old", "remove": "old"}
+	err := s.state.SetRelationRemoteApplicationAndUnitSettings(
+		c.Context(), s.applicationUUID.String(), s.relationUUID.String(), initial, nil,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	previousHash := s.getRelationApplicationSettingsHash(c, s.endpointUUID)
+	previousRevision := int64(1)
+	for _, test := range []struct {
+		input    map[string]string
+		expected map[string]string
+		revision int64
+	}{
+		{input: nil, expected: initial, revision: 1},
+		{input: map[string]string{"keep": "new"}, expected: map[string]string{"keep": "new"}, revision: 2},
+		{input: map[string]string{}, expected: map[string]string{}, revision: 3},
+		{input: map[string]string{}, expected: map[string]string{}, revision: 3},
+		{input: nil, expected: map[string]string{}, revision: 3},
+	} {
+		err = s.state.SetRelationRemoteApplicationAndUnitSettings(
+			c.Context(), s.applicationUUID.String(), s.relationUUID.String(), test.input, nil,
+		)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(s.getRelationApplicationSettings(c, s.endpointUUID), tc.DeepEquals, test.expected)
+		c.Check(s.changes(c).AppChanged["app"], tc.Equals, test.revision)
+		consumer, err := s.state.GetConsumerRelationUnitsChange(c.Context(), s.relationUUID.String(), s.applicationUUID.String())
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(consumer.AppSettingsVersion["app"], tc.Equals, test.revision)
+		hash := s.getRelationApplicationSettingsHash(c, s.endpointUUID)
+		if test.revision == previousRevision {
+			c.Check(hash, tc.Equals, previousHash)
+		} else {
+			c.Check(hash, tc.Not(tc.Equals), previousHash)
+		}
+		previousHash, previousRevision = hash, test.revision
+	}
+}
+
+func (s *settingsRevisionSuite) TestRemoteApplicationSettingsClearRollsBack(c *tc.C) {
+	initial := map[string]string{"key": "value"}
+	err := s.state.SetRelationRemoteApplicationAndUnitSettings(
+		c.Context(), s.applicationUUID.String(), s.relationUUID.String(), initial, nil,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	initialHash := s.getRelationApplicationSettingsHash(c, s.endpointUUID)
+	initialChanges := s.changes(c)
+	s.query(c, `
+CREATE TRIGGER reject_application_settings_hash
+BEFORE UPDATE ON relation_application_settings_hash
+BEGIN SELECT RAISE(ABORT, 'clear rejected'); END;
+`)
+	err = s.state.SetRelationRemoteApplicationAndUnitSettings(
+		c.Context(), s.applicationUUID.String(), s.relationUUID.String(), map[string]string{}, nil,
+	)
+	c.Assert(err, tc.ErrorMatches, `(?s).*clear rejected.*`)
+	c.Check(s.getRelationApplicationSettings(c, s.endpointUUID), tc.DeepEquals, initial)
+	c.Check(s.getRelationApplicationSettingsHash(c, s.endpointUUID), tc.Equals, initialHash)
+	c.Check(s.changes(c), tc.DeepEquals, initialChanges)
+}
+
 func (s *remoteRelationSuite) TestSetRelationRemoteApplicationAndUnitSettings(c *tc.C) {
 	s.addCharmMetadata(c, s.fakeCharmUUID1, false)
 	s.addCharmMetadata(c, s.fakeCharmUUID2, false)

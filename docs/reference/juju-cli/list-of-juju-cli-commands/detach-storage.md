@@ -19,20 +19,31 @@ juju detach-storage [options] <storage> [<storage> ...]
 
 ## Examples
 
-    juju detach-storage pgdata/0
-    juju detach-storage --force pgdata/0
+Detach osd-devices/2 from all its units after stopping workload use and
+checking each unit can spare the device:
 
+    juju detach-storage osd-devices/2
+
+Force-detach osd-devices/2, removing the attachment even if its unit has not
+finished the storage-detaching hook:
+
+    juju detach-storage --force osd-devices/2
 
 
 ## Details
 
-Detaches storage from units. Specify one or more storage IDs (storage_name/id),
-as output by `juju storage`. The storage will remain in the model
-until it is removed by an operator. The storage being detached will be removed
-from all units that are using it.
+Detach each specified storage from all units using it. This command
+supports machine models only; it refuses to run on a Kubernetes model.
+Supply Juju storage IDs from juju storage. Stop workload use first. The
+storage stays in the model after detaching, keeping its storage ID;
+reattach, remove or release it separately. If the request fails, inspect
+each instance with show-storage to find which units still have attachments
+before retrying.
 
-Detaching storage may fail but under some circumstances, Juju user may need
-to force storage detachment despite operational errors. Storage detachments are
-not performed as a single operation, so when detaching multiple storage IDs it
-may be that some detachments succeed while others fail. In this case the command
-can be executed again to retry the failed detachments.
+Use `--force` to remove the attachment resource even if the unit's
+storage-detaching hook has not finished within the wait period; it does not
+bypass the charm's minimum-storage-count check.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/storage/

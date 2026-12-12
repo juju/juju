@@ -24,6 +24,13 @@ Grant user `joe` `add-model` access to cloud `fluffy`:
 
 
 ## Details
+When multiple clouds are given, each cloud is updated independently; a
+failure on one cloud does not roll back changes on the others.
+
 Valid access levels are:
     admin
     add-model
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/

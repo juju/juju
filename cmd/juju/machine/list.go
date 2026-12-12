@@ -14,10 +14,13 @@ Lists machines in a model.`[1:]
 
 var usageListMachinesDetails = `
 By default, the tabular format is used.
-The following sections are included: ` + "`ID`" + `, ` + "`STATE`" + `, ` +
-	"`DNS`" + `, ` + "`INS-ID`" + `, ` + "`SERIES`" + `, ` + "`AZ`" + `
-Note: Above, ` + "`AZ`" + ` is the cloud region's availability zone.
+The columns are Machine, State, Address, Inst id, Base, AZ, and Message.
+State is the machine agent's status; Message comes from instance status.
+AZ is the backing instance's availability zone, when known.
 
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/machine/
 `
 
 const usageListMachinesExamples = `

@@ -29,7 +29,6 @@ sphinx-last-updated-by-git
 sphinx-sitemap
 
 # Vale dependencies
-rst2html
 vale
 
 # Custom dependencies
@@ -38,6 +37,5 @@ sphinx-new-tab-link
 sphinxcontrib.lightbox2
 sphinx-structured-toc
 
-# Architecture diagrams (docs/*.ggarch), pinned to a known-good revision.
-# Bump the revision when a diagram needs a newer renderer.
-ggarch @ git+https://github.com/tmihoc/ggarch@85546a97f1a572ff7469fc84bf2973e9ee4f9b44
+# Architecture diagrams (docs/*.ggarch): 0.26.16 plus the container reveal fix.
+ggarch[sphinx] @ git+https://github.com/tmihoc/ggarch@aa08725d609aa92abe287b3c526f0de8900e82d8#subdirectory=tool

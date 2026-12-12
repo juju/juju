@@ -1660,13 +1660,6 @@ WHERE  uuid = $entityUUID.uuid
 			return errors.Errorf("inserting unit storage directives: %w", err)
 		}
 
-		bindings := transform.Map(params.EndpointBindings, func(k string, v network.SpaceName) (string, string) {
-			return k, v.String()
-		})
-		if err := st.mergeApplicationEndpointBindings(ctx, tx, appID.String(), bindings, false); err != nil {
-			return errors.Capture(err)
-		}
-
 		if err := st.reconcileApplicationResourcesForCharm(
 			ctx, tx, appID.String(), chID.String(), params,
 		); err != nil {
@@ -1698,6 +1691,15 @@ WHERE  uuid = $entityUUID.uuid
 
 		if err := st.refreshApplicationEndpointBindings(ctx, tx, appIdent, charmIdent); err != nil {
 			return errors.Errorf("refreshing application endpoint bindings: %w", err)
+		}
+
+		// Merge bindings after refreshing endpoints so they are validated
+		// against the new charm.
+		bindings := transform.Map(params.EndpointBindings, func(k string, v network.SpaceName) (string, string) {
+			return k, v.String()
+		})
+		if err := st.mergeApplicationEndpointBindings(ctx, tx, appID.String(), bindings, false); err != nil {
+			return errors.Capture(err)
 		}
 		if params.Channel != nil {
 			if err := st.upsertApplicationChannel(ctx, tx, *params.Channel, appID.String()); err != nil {
@@ -2488,17 +2490,20 @@ ON CONFLICT(application_uuid) DO UPDATE SET
 			return errors.Errorf("deleting config: %w", err)
 		}
 
-		if !removeTrust {
-			return nil
+		if removeTrust {
+			if err := tx.Query(ctx, settingsStmt, setApplicationSettings{
+				ApplicationUUID: ident.UUID,
+				Trust:           false,
+			}).Run(); err != nil {
+				return errors.Errorf("deleting setting: %w", err)
+			}
 		}
 
-		if err := tx.Query(ctx, settingsStmt, setApplicationSettings{
-			ApplicationUUID: ident.UUID,
-			Trust:           false,
-		}).Run(); err != nil {
-			return errors.Errorf("deleting setting: %w", err)
+		// The config hash is what the uniter watches to run config-changed,
+		// so it must follow the removal.
+		if err := st.updateConfigHash(ctx, tx, ident); err != nil {
+			return errors.Errorf("refreshing config hash: %w", err)
 		}
-
 		return nil
 	})
 	if err != nil {
