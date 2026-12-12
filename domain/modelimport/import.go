@@ -9,7 +9,7 @@ import (
 
 	"github.com/juju/juju/core/database"
 	"github.com/juju/juju/domain/export/types/latest"
-	"github.com/juju/juju/domain/export/types/v4_1_0"
+	"github.com/juju/juju/domain/export/types/v4_2_0"
 	importstate "github.com/juju/juju/domain/modelimport/state/model"
 	"github.com/juju/juju/environs/config"
 	"github.com/juju/juju/internal/errors"
@@ -65,7 +65,7 @@ func sanitizeCharmBlobResidency(payload latest.ModelExport) latest.ModelExport {
 		return payload
 	}
 	notAvailable := false
-	charms := make([]v4_1_0.Charm, len(payload.Charm))
+	charms := make([]v4_2_0.Charm, len(payload.Charm))
 	copy(charms, payload.Charm)
 	for i := range charms {
 		charms[i].Available = &notAvailable
@@ -79,7 +79,7 @@ func sanitizeCharmBlobResidency(payload latest.ModelExport) latest.ModelExport {
 // sanitizeModelConfig excludes agent keys before the generated bulk insert.
 // Bootstrap owns these values in agent_version, not model_config.
 func sanitizeModelConfig(payload latest.ModelExport) latest.ModelExport {
-	payload.ModelConfig = slices.DeleteFunc(slices.Clone(payload.ModelConfig), func(row v4_1_0.ModelConfig) bool {
+	payload.ModelConfig = slices.DeleteFunc(slices.Clone(payload.ModelConfig), func(row v4_2_0.ModelConfig) bool {
 		return row.Key == config.AgentStreamKey || row.Key == config.AgentVersionKey
 	})
 	return payload

@@ -52,6 +52,43 @@ WHERE  uuid = $entityUUID.uuid`, attachmentUUID)
 	return attachmentExists, errors.Capture(err)
 }
 
+// GetStorageAttachmentUUIDsForUnit returns the UUIDs of all storage
+// attachments for the unit with the input UUID, irrespective of their life.
+// A unit with no attachments, including a missing unit, returns an empty
+// slice.
+func (st *State) GetStorageAttachmentUUIDsForUnit(
+	ctx context.Context, uUUID string,
+) ([]string, error) {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
+
+	unitUUID := entityUUID{UUID: uUUID}
+	var attachmentUUIDs entityUUIDs
+
+	attachmentsStmt, err := st.Prepare(`
+SELECT sa.uuid AS &entityUUID.uuid
+FROM   storage_attachment AS sa
+WHERE  sa.unit_uuid = $entityUUID.uuid`, unitUUID)
+	if err != nil {
+		return nil, errors.Errorf("preparing unit storage attachments query: %w", err)
+	}
+
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		err := tx.Query(ctx, attachmentsStmt, unitUUID).GetAll(&attachmentUUIDs)
+		if errors.Is(err, sqlair.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
+
+	return attachmentUUIDs.uuids(), nil
+}
+
 // EnsureStorageAttachmentNotAlive ensures that there is no storage attachment
 // identified by the input UUID, that is still alive.
 //

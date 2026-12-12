@@ -13,19 +13,19 @@ import (
 	schematesting "github.com/juju/juju/domain/schema/testing"
 )
 
-type exportControllerStateSuiteV4_1_0 struct {
+type exportControllerStateSuiteV4_2_0 struct {
 	schematesting.ControllerSuite
 }
 
-func TestExportControllerStateSuiteV4_1_0(t *testing.T) {
-	tc.Run(t, &exportControllerStateSuiteV4_1_0{})
+func TestExportControllerStateSuiteV4_2_0(t *testing.T) {
+	tc.Run(t, &exportControllerStateSuiteV4_2_0{})
 }
 
 // TestExportRuns asserts that every generated query runs against a real
 // controller schema and that seeded rows reach the payload. The row assertions
 // are what make this more than a compile check: a stray WHERE clause, a struct
 // mapped to the wrong table, or a nil-ed slice all still return no error.
-func (s *exportControllerStateSuiteV4_1_0) TestExportRuns(c *tc.C) {
+func (s *exportControllerStateSuiteV4_2_0) TestExportRuns(c *tc.C) {
 	controllerUUID := s.SeedControllerUUID(c)
 
 	st := NewState(s.TxnRunnerFactory())

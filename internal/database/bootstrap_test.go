@@ -19,6 +19,7 @@ import (
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/internal/database/app"
 	"github.com/juju/juju/internal/database/client"
+	"github.com/juju/juju/internal/database/txn"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	"github.com/juju/juju/internal/testhelpers"
 	jujutesting "github.com/juju/juju/internal/testing"
@@ -252,5 +253,24 @@ func (s *bootstrapSuite) TestInsertControllerNodeIDUnsignedRange(c *tc.C) {
 		c.Check(stored, tc.Equals, strconv.FormatUint(nodeID, 10))
 		c.Check(storedType, tc.Equals, "text")
 		c.Assert(db.Close(), tc.ErrorIsNil)
+	}
+}
+
+func (s *bootstrapSuite) TestRecoveryModelDatabaseScope(c *tc.C) {
+	ctx := c.Context()
+	app := &testInitialisationApp{c: c}
+	session := &DqliteSession{app: app, logger: loggertesting.WrapCheckLog(c)}
+	defer session.close(ctx)
+
+	for i, replayErr := range []error{nil, errors.New("replay failed")} {
+		modelUUID := tc.Must0(c, coremodel.NewUUID).String()
+		err := session.WithRecoveryModelDatabase(ctx, modelUUID, func(runner *txn.RecoveryRunner) error {
+			return runner.StdTxn(ctx, func(context.Context, *sql.Tx) error {
+				return replayErr
+			})
+		})
+		c.Check(err, tc.ErrorIs, replayErr)
+		c.Assert(app.databases, tc.HasLen, i+1)
+		c.Check(app.databases[i].PingContext(ctx), tc.ErrorMatches, "sql: database is closed")
 	}
 }

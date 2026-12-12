@@ -33,14 +33,14 @@ type RemoveCommand struct {
 }
 
 const removeCommandDoc = `
-Removes an existing Juju network space with the given name. Any subnets
-associated with the space will be transferred to the default space.
-The command will fail if existing constraints, bindings or controller settings
-are bound to the given space.
+Removes an existing Juju network space with the given name.
 
-If the ` + "`--force`" + ` option is specified, the space will be deleted even
-if there are existing bindings, constraints or settings.
+A space whose name matches the controller's ` + "`juju-mgmt-space`" + ` setting
+cannot be removed, even with ` + "`--force`" + `.
 
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/space/
 `
 
 const removeCommandExamples = `
@@ -85,7 +85,7 @@ func (c *RemoveCommand) Info() *cmd.Info {
 // SetFlags implements Command.SetFlags.
 func (c *RemoveCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.SpaceCommandBase.SetFlags(f)
-	f.BoolVar(&c.force, "force", false, "remove the offer as well as any relations to the offer")
+	f.BoolVar(&c.force, "force", false, "Allow removal despite space constraints, bindings or exposure; cannot remove the management space")
 	f.BoolVar(&c.assumeYes, "y", false, "Do not prompt for confirmation")
 	f.BoolVar(&c.assumeYes, "yes", false, "")
 }

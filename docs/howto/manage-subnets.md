@@ -48,10 +48,14 @@ subnets:
 See more: {ref}`command-juju-subnets`
 ```
 
+(move-a-subnet-to-another-space)=
 ## Move a subnet to another space
 
-For all providers other than MAAS, all subnets are initially in a default `alpha` space.
-To move a subnet `172.31.16.0/20` to a different space, `db-space`, execute:
+```{ibnote}
+See also: {ref}`Moving subnets between spaces <moving-subnets-between-spaces>`
+```
+
+To move a subnet in a machine model where Juju manages spaces, pass an existing destination space and the subnet CIDR to `juju move-to-space`. Choose a CIDR that identifies exactly one subnet in the model. For example, to move `172.31.16.0/20` to `db-space`:
 
 ```text
 juju move-to-space db-space 172.31.16.0/20

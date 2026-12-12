@@ -12,46 +12,46 @@ import (
 	"github.com/juju/tc"
 
 	"github.com/juju/juju/core/semversion"
-	"github.com/juju/juju/domain/export/types/controller/v4_1_0"
+	"github.com/juju/juju/domain/export/types/controller/v4_2_0"
 	"github.com/juju/juju/internal/errors"
 )
 
-type exportControllerServiceSuiteV4_1_0 struct{}
+type exportControllerServiceSuiteV4_2_0 struct{}
 
-func TestExportControllerServiceSuiteV4_1_0(t *testing.T) {
-	tc.Run(t, &exportControllerServiceSuiteV4_1_0{})
+func TestExportControllerServiceSuiteV4_2_0(t *testing.T) {
+	tc.Run(t, &exportControllerServiceSuiteV4_2_0{})
 }
 
-func (s *exportControllerServiceSuiteV4_1_0) TestExport(c *tc.C) {
-	expectedPayload := &v4_1_0.ControllerExport{}
+func (s *exportControllerServiceSuiteV4_2_0) TestExport(c *tc.C) {
+	expectedPayload := &v4_2_0.ControllerExport{}
 
-	svc := NewControllerService(&stubControllerStateV4_1_0{
-		export: func(context.Context) (*v4_1_0.ControllerExport, error) {
+	svc := NewControllerService(&stubControllerStateV4_2_0{
+		export: func(context.Context) (*v4_2_0.ControllerExport, error) {
 			return expectedPayload, nil
 		},
 	})
 
 	controllerExport, err := svc.Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(controllerExport.Version, tc.Equals, semversion.MustParse("4.1.0"))
+	c.Check(controllerExport.Version, tc.Equals, semversion.MustParse("4.2.0"))
 	c.Check(controllerExport.Payload, tc.Equals, expectedPayload)
 }
 
-func (s *exportControllerServiceSuiteV4_1_0) TestExportError(c *tc.C) {
-	svc := NewControllerService(&stubControllerStateV4_1_0{
-		export: func(context.Context) (*v4_1_0.ControllerExport, error) {
+func (s *exportControllerServiceSuiteV4_2_0) TestExportError(c *tc.C) {
+	svc := NewControllerService(&stubControllerStateV4_2_0{
+		export: func(context.Context) (*v4_2_0.ControllerExport, error) {
 			return nil, errors.New("boom")
 		},
 	})
 
 	_, err := svc.Export(c.Context())
-	c.Check(err, tc.ErrorMatches, "exporting controller data for version 4.1.0: boom")
+	c.Check(err, tc.ErrorMatches, "exporting controller data for version 4.2.0: boom")
 }
 
-type stubControllerStateV4_1_0 struct {
-	export func(context.Context) (*v4_1_0.ControllerExport, error)
+type stubControllerStateV4_2_0 struct {
+	export func(context.Context) (*v4_2_0.ControllerExport, error)
 }
 
-func (s *stubControllerStateV4_1_0) Export(ctx context.Context) (*v4_1_0.ControllerExport, error) {
+func (s *stubControllerStateV4_2_0) Export(ctx context.Context) (*v4_2_0.ControllerExport, error) {
 	return s.export(ctx)
 }

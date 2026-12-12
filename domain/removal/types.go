@@ -65,6 +65,9 @@ const (
 	// CharmJob indicates a job to remove a charm once it is no longer
 	// referenced by an application or unit.
 	CharmJob
+	// UndeployedUnitJob indicates a job to mark a storage
+	// attachment dead for a unit whose unit agent was never deployed.
+	UndeployedUnitJob
 )
 
 // String is used in logging output make job type identifiers readable.
@@ -113,6 +116,8 @@ func (t JobType) String() string {
 		return "resource"
 	case CharmJob:
 		return "charm"
+	case UndeployedUnitJob:
+		return "undeployed unit"
 	default:
 		return strconv.FormatInt(int64(t), 10)
 	}

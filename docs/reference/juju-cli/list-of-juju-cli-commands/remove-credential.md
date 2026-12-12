@@ -16,7 +16,7 @@ juju remove-credential [options] <cloud name> <credential name>
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
 | `-c`, `--controller` |  | Controller to operate in |
 | `--client` | false | Client operation |
-| `--force` | false | Force remove controller-side credential, ignore validation errors |
+| `--force` | false | Remove the controller credential even if models use it, clearing their credential bindings |
 
 ## Examples
 
@@ -33,15 +33,12 @@ Credential names, and optionally the corresponding authentication
 material, can be listed with `juju credentials`.
 
 Use the `--controller` option to remove credentials from a controller.
-
-When removing cloud credential from a controller, Juju performs additional
-checks to ensure that there are no models using this credential.
-Occasionally, these check may not be desired by the user and can be by-passed using `--force`.
-If force remove was performed and some models were still using the credential, these models
-will be left with unreachable machines.
-Consequently, it is not recommended as a default remove action.
-Models with unreachable machines are most commonly fixed by using another cloud credential,
-see `juju set-credential` for more information.
-
+Before removing a controller credential that models use, switch the
+models to a replacement with `juju set-credential`. Do not use
+`--force` as a substitute for switching them.
 
 Use the `--client` option to remove credentials from the current client.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/credential/

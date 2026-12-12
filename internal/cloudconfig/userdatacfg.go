@@ -400,14 +400,6 @@ func (w *userdataConfig) ConfigureJuju() error {
 	}
 
 	if w.icfg.Bootstrap != nil {
-		if w.icfg.Bootstrap.RecoveryMode && w.icfg.Bootstrap.RecoveryArchivePath != "" {
-			// A recovery allocation stages the verified archive with the
-			// other cloud-init files so it reaches the machine before
-			// setup runs.
-			if err := w.addRecoveryArchive(); err != nil {
-				return errors.Trace(err)
-			}
-		}
 		if err = w.addLocalControllerCharmsUpload(); err != nil {
 			return errors.Trace(err)
 		}
@@ -588,6 +580,14 @@ func (w *userdataConfig) configureSnapBootstrap() error {
 	// snap-private files are in place.
 	w.conf.AddRunCmd(fmt.Sprintf("snap stop %s --disable", bootstrap.ControllerSnapPackageName))
 
+	if w.icfg.Bootstrap.RecoveryMode && w.icfg.Bootstrap.RecoveryArchivePath != "" {
+		// The snap owns the destination. Stage the archive only after snapd
+		// has created its common directory and before jujud.init consumes it.
+		if err := w.addRecoveryArchive(); err != nil {
+			return errors.Trace(err)
+		}
+	}
+
 	// Stage host-written agent tools into snap-private storage so the confined
 	// controller can seed the agent-binary store. Host cloud-init writes tools
 	// under /var/lib/juju/tools (ubuntu series); the snap base is core26 and
@@ -650,21 +650,37 @@ ls -la "$snap_data/charms"
 	stagedBootstrapParamsPath := path.Join(snapInitStagingDir, controllerruntimeconfig.FileNameBootstrapParams)
 	stagedRecoveryParamsPath := path.Join(snapInitStagingDir, agent.RecoveryParamsFile)
 
-	// Recovery allocations stage an empty recovery/params marker alongside
-	// the bootstrap params so jujud init delivers it into $SNAP_COMMON:
-	// its presence makes the data directory a recovery target, and from
-	// the next recovery stage its contents become the populated recovery
-	// parameters. The state command is recover-state instead of
-	// bootstrap-state, and carries no timeout.
+	// Recovery allocations stage recovery/params alongside the bootstrap
+	// params so jujud init delivers it into $SNAP_COMMON. Its presence makes
+	// the data directory a recovery target. The state command is recover-state
+	// instead of bootstrap-state, and carries no timeout.
 	stateCmd := "bootstrap-state"
 	timeoutArg := fmt.Sprintf(" --timeout %s", shquote(w.icfg.Bootstrap.Timeout.String()))
 	recoveryStaging := ""
 	if w.icfg.Bootstrap.StateInitializationParams.RecoveryMode {
 		stateCmd = "recover-state"
 		timeoutArg = ""
-		recoveryStaging = fmt.Sprintf(`
+		if w.icfg.Bootstrap.RecoveryArchivePath == "" {
+			recoveryStaging = fmt.Sprintf(`
 install -D -m 600 /dev/null %[1]s
 echo '' > %[1]s`, shquote(stagedRecoveryParamsPath))
+		} else {
+			paramsData, err := (internalrecovery.Params{
+				ArchivePath: path.Join(
+					"/var/snap", bootstrap.ControllerSnapPackageName, "common", internalrecovery.ArchiveFile,
+				),
+				SHA256:       w.icfg.Bootstrap.RecoveryArchiveSHA256,
+				AgentVersion: w.icfg.Bootstrap.AgentVersion,
+				MachineName:  w.icfg.MachineId,
+				Node:         w.icfg.Bootstrap.StateInitializationParams,
+			}).Marshal()
+			if err != nil {
+				return errors.Annotate(err, "marshalling recovery params")
+			}
+			recoveryStaging = fmt.Sprintf(`
+install -D -m 600 /dev/null %[1]s
+echo %[2]s > %[1]s`, shquote(stagedRecoveryParamsPath), shquote(string(paramsData)))
+		}
 	}
 
 	w.conf.AddRunCmd(cloudinit.LogProgressCmd("Configuring snap controller"))
@@ -846,8 +862,10 @@ func (w *userdataConfig) addSnapVersionCheck(packageName, expected string) {
 
 // addLocalBinaryFile uses the ordinary binary-file API for small files and
 // the same transporter with a file-backed source for larger ones.
-// addRecoveryArchive schedules the archive with the other cloud-init files.
-// The destination is published only after its expected digest is verified.
+// addRecoveryArchive stages the archive for jujud.init to copy into snap
+// confinement. The destination is published only after its expected digest is
+// verified. This handoff is distinct from recover-state's temporary dump
+// staging while it replays the archive.
 func (w *userdataConfig) addRecoveryArchive() error {
 	checksum := strings.TrimPrefix(w.icfg.Bootstrap.RecoveryArchiveSHA256, "sha256-")
 	if len(checksum) != sha256.Size*2 {
@@ -857,7 +875,7 @@ func (w *userdataConfig) addRecoveryArchive() error {
 		return errors.Annotate(err, "invalid recovery archive checksum")
 	}
 	checksum = strings.ToLower(checksum)
-	destination := path.Join(w.icfg.DataDir, internalrecovery.ArchiveFile)
+	destination := path.Join(snapInitStagingDir, internalrecovery.ArchiveFile)
 	partial := destination + ".partial"
 	if err := w.addLocalBinaryFile(partial, w.icfg.Bootstrap.RecoveryArchivePath, 0600); err != nil {
 		return errors.Annotate(err, "staging recovery archive")

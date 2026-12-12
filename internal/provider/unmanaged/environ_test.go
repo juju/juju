@@ -29,6 +29,7 @@ import (
 	"github.com/juju/juju/environs"
 	"github.com/juju/juju/environs/manual/sshprovisioner"
 	envtesting "github.com/juju/juju/environs/testing"
+	"github.com/juju/juju/internal/cloudconfig"
 	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	internalrecovery "github.com/juju/juju/internal/recovery"
 	"github.com/juju/juju/internal/testhelpers"
@@ -319,21 +320,37 @@ if [[ "${args[0]}" == sudo ]]; then
 			recovery_sha256=*) echo checksum >> "$log" ;;
 			*"recovery archive checksum mismatch"*) ;;
 			"mv -f "*archive.tar.gz.partial*) echo publish >> "$log" ;;
-			"install -D -m 600 /dev/null "*"/recovery/params'"*) eval "$line"; continue ;;
+			"install -D -m 600 /dev/null "*"/recovery/params'"*)
+				line="${line//\/var\/snap\/jujud\/common/$root\/var\/snap\/jujud\/common}"
+				eval "$line"
+				continue
+				;;
 			"echo 'archive-path:"*)
 				paramsCommand="$line"
 				while [[ "$line" != *"/recovery/params'" ]]; do
 					IFS= read -r line
 					paramsCommand+=$'\n'"$line"
 				done
-				eval "$paramsCommand"
+				paramsContents="${paramsCommand%% > *}"
+				paramsDestination="${paramsCommand##* > }"
+				paramsDestination="${paramsDestination//\/var\/snap\/jujud\/common/$root\/var\/snap\/jujud\/common}"
+				eval "$paramsContents > $paramsDestination"
 				echo params >> "$log"
 				continue
 				;;
-			*"jujuagentd recover-state"*) echo recover >> "$log"; continue ;;
+			*"snap run jujud.init "*)
+				stagedDir="$root/var/snap/jujud/common/.snap-init"
+				commonDir="${stagedDir%%/.snap-init}"
+				command mkdir -p "$stagedDir" "$commonDir"
+				command cp -a "$stagedDir/." "$commonDir/"
+				echo init >> "$log"
+				continue
+				;;
+			*"snap run jujud.recover-state"*) echo recover >> "$log"; continue ;;
 			*) continue ;;
 			esac
 			line="${line//\/tmp\/juju-/$root\/juju-}"
+			line="${line//\/var\/snap\/jujud\/common/$root\/var\/snap\/jujud\/common}"
 			eval "$line"
 		done < "$setupScript"
 	}
@@ -396,9 +413,20 @@ func readInvocationLog(c *tc.C, path string) []string {
 
 // TestBootstrapFinaliserStagesRecoveryArchive exercises the real unmanaged
 // finaliser through cloud-init staging and verifies the published archive.
+func (s *environSuite) TestBootstrapFinaliserStagesRecoveryArchive(c *tc.C) {
+	s.assertBootstrapRecoveryArchive(c, "")
+}
 
 func (s *environSuite) TestBootstrapFinaliserRejectsCorruptedRecoveryArchive(c *tc.C) {
 	s.assertBootstrapRecoveryArchive(c, "corrupt")
+}
+
+func (s *environSuite) TestBootstrapFinaliserReportsStagingCleanupFailure(c *tc.C) {
+	s.assertBootstrapRecoveryArchive(c, "fail-cleanup")
+}
+
+func (s *environSuite) TestBootstrapFinaliserFreshBootstrapDoesNotStageArchive(c *tc.C) {
+	s.assertBootstrapRecoveryArchive(c, "fresh")
 }
 
 func (s *environSuite) assertBootstrapRecoveryArchive(c *tc.C, mode string) {
@@ -466,15 +494,17 @@ func (s *environSuite) assertBootstrapRecoveryArchive(c *tc.C, mode string) {
 	if err != nil {
 		c.Logf("configuration error output:\n%s", ctx.GetStderr())
 	}
-	destination := filepath.Join(icfg.DataDir, "recovery", "archive.tar.gz")
+	snapCommon := filepath.Join(remoteRoot, filepath.Dir(cloudconfig.SnapInitStagingDir))
+	destination := filepath.Join(snapCommon,
+		internalrecovery.ArchiveFile)
 	if mode == "fresh" {
 		c.Assert(err, tc.ErrorIsNil)
-		c.Check(readInvocationLog(c, logPath), tc.DeepEquals, []string{"setup", "setup-end"})
+		c.Check(readInvocationLog(c, logPath), tc.DeepEquals, []string{"setup", "init", "setup-end"})
 		script, err := os.ReadFile(setupScript)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(strings.Contains(string(script), "Regenerating SSH host keys"), tc.IsTrue)
-		c.Check(strings.Contains(string(script), "jujuagentd bootstrap-state"), tc.IsTrue)
-		c.Check(strings.Contains(string(script), "jujuagentd recover-state"), tc.IsFalse)
+		c.Check(strings.Contains(string(script), "snap run jujud.bootstrap-state"), tc.IsTrue)
+		c.Check(strings.Contains(string(script), "snap run jujud.recover-state"), tc.IsFalse)
 		return
 	}
 	if mode == "corrupt" {
@@ -488,7 +518,7 @@ func (s *environSuite) assertBootstrapRecoveryArchive(c *tc.C, mode string) {
 		c.Check(os.IsNotExist(statErr), tc.IsTrue)
 		return
 	}
-	wantLog := []string{"mkdir", "stream", "setup", "install", "copy", "checksum", "publish", "params", "recover", "cleanup", "setup-end"}
+	wantLog := []string{"mkdir", "stream", "setup", "install", "copy", "checksum", "publish", "params", "init", "recover", "cleanup", "setup-end"}
 	if mode == "fail-cleanup" {
 		c.Assert(err, tc.NotNil)
 		c.Check(err.Error(), tc.Contains, "subprocess encountered error code 1")
@@ -507,14 +537,16 @@ func (s *environSuite) assertBootstrapRecoveryArchive(c *tc.C, mode string) {
 	info, err := os.Stat(destination)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(info.Mode().Perm(), tc.Equals, os.FileMode(0600))
-	params, err := internalrecovery.ReadParams(icfg.DataDir)
+	params, err := internalrecovery.ReadParams(snapCommon)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(params.ArchivePath, tc.Equals, destination)
 	c.Check(params.SHA256, tc.Equals, icfg.Bootstrap.RecoveryArchiveSHA256)
 	script, err := os.ReadFile(setupScript)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(strings.Contains(string(script), "Regenerating SSH host keys"), tc.IsTrue)
-	c.Check(strings.Contains(string(script), "archive-path: "+destination), tc.IsTrue)
-	c.Check(strings.Index(string(script), "archive-path: "+destination) <
-		strings.Index(string(script), "jujuagentd recover-state"), tc.IsTrue)
+	archivePath := filepath.Join(filepath.Dir(cloudconfig.SnapInitStagingDir),
+		internalrecovery.ArchiveFile)
+	c.Check(params.ArchivePath, tc.Equals, archivePath)
+	c.Check(strings.Contains(string(script), "archive-path: "+archivePath), tc.IsTrue)
+	c.Check(strings.Index(string(script), "archive-path: "+archivePath) <
+		strings.Index(string(script), "snap run jujud.recover-state"), tc.IsTrue)
 }

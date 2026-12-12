@@ -51,6 +51,12 @@ type StorageState interface {
 		fulfilment int,
 	) (internal.CascadedStorageAttachmentLifeChildren, error)
 
+	// GetStorageAttachmentUUIDsForUnit returns the UUIDs of all storage
+	// attachments for the unit with the input UUID, irrespective of their
+	// life. A unit with no attachments, including a missing unit, returns an
+	// empty slice.
+	GetStorageAttachmentUUIDsForUnit(ctx context.Context, uUUID string) ([]string, error)
+
 	// StorageAttachmentScheduleRemoval schedules a removal job for the storage
 	// attachment with the input UUID, qualified with the input force boolean.
 	StorageAttachmentScheduleRemoval(ctx context.Context, removalUUID, saUUID string, force bool, when time.Time) error

@@ -9,12 +9,14 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/gofrs/flock"
 	"github.com/juju/errors"
 	"github.com/juju/gnuflag"
 	"github.com/juju/names/v6"
 
 	"github.com/juju/juju/agent"
 	"github.com/juju/juju/agent/agentbootstrap"
+	"github.com/juju/juju/agent/agentrecovery"
 	"github.com/juju/juju/cloud"
 	jujucmd "github.com/juju/juju/cmd"
 	"github.com/juju/juju/cmd/cmd"
@@ -27,8 +29,6 @@ import (
 	controllernodestate "github.com/juju/juju/domain/controllernode/state"
 	"github.com/juju/juju/environs"
 	environscloudspec "github.com/juju/juju/environs/cloudspec"
-	"github.com/juju/juju/internal/bootstrap"
-	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	"github.com/juju/juju/internal/controllerruntimeconfig"
 	"github.com/juju/juju/internal/database"
 	internalerrors "github.com/juju/juju/internal/errors"
@@ -37,66 +37,27 @@ import (
 
 // RecoverDqliteFunc initialises the replacement controller's Dqlite database.
 // It is injectable for tests.
-type RecoverDqliteFunc func(
-	ctx context.Context,
-	mgr database.BootstrapNodeManager,
-	bindAddress string,
-	machineName string,
-	logger corelogger.Logger,
-) error
+type RecoverDqliteFunc = agentrecovery.DqliteInitialiserFunc
 
 // RecoverCommand prepares the identity and local configuration of a
-// replacement controller allocated from a recovery archive, and initialises
-// the replacement Dqlite database. It deliberately stops before importing
-// any state: database import is not available in this build, and the
-// controller application's dependency engine does not start while the
-// recovery marker exists.
-//
-// The command mirrors the 4.1 recover-state flow, keeping the marker
-// guards, the exclusive initialisation claim, the provider address
-// resolution and the Dqlite node row, but the controller architecture
-// around it changed between the 4.1 branch and main, and the command
-// adapts to the differences:
+// replacement controller allocated from a recovery archive, initialises the
+// replacement Dqlite database, and replays the archived databases.
 //
 // On 4.1, jujuagentd is a single binary that runs both the controller role
-// and the machine agent, and the replacement reuses the archived identity
-// material directly: recover-state reads the archived agent.conf written
-// next to the recovery parameters and takes the Dqlite certificates from
-// it, seeding it from the template-agent.conf configmap on Kubernetes. On
-// main the controller is the jujud binary, delivered as a snap, while
-// jujuagentd is a machine agent only. The replacement's material lives in
-// the snap-delivered runtime.conf rather than an agent.conf, and this
-// command never writes agents/controller-<id>/agent.conf: it reads the
-// archived certificate material from runtime.conf, generates a fresh
-// system identity for the replacement instead of reusing the archived
-// one, persists that identity back into runtime.conf so the controller
-// application picks it up at engine start, and writes only the
-// system-identity file into the data directory. The Kubernetes controller
-// follows the same path: main delivers runtime.conf to it through the
-// controller-config-seed init container, so both cloud types share one
-// configuration source.
+// and the machine agent. On main, the controller is the jujud binary,
+// delivered as a snap, while jujuagentd is a machine agent only. The
+// replacement's controller material lives in runtime.conf rather than an
+// agent.conf. This command generates a fresh system identity for the
+// replacement, persists it to runtime.conf, and writes only the
+// system-identity file into the data directory.
 //
-// Snap confinement shapes where those files live. The snap controller
-// cannot read host-writable paths such as /var/lib/juju, so cloud-init
-// stages the material in a temporary directory and hands it over by
-// running jujud init inside the snap's context. jujud init writes
-// runtime.conf into $SNAP_DATA, which is specific to the installed snap
-// revision, and copies bootstrap-params and the empty recovery/params
-// marker into $SNAP_COMMON, which survives snap refreshes. recover-state
-// follows that layout: runtime.conf is read from $SNAP_DATA when it is
-// set, and the recovery markers are looked for in $SNAP_COMMON when it is
-// set (snap controllers) and in the data directory otherwise.
-//
-// The parameter source differs too. On 4.1 the command reads populated
-// recovery parameters, carrying the archive path, its checksum, the agent
-// version, the machine name and the archived node configuration. On main
-// the staged recovery/params file is an empty marker until a later
-// recovery stage populates it, so the node material comes from the
-// bootstrap-params file that cloud-init staged alongside it. For the same
-// reason the staged archive is not validated here and the markers are not
-// yet bound to a checksum: the checksum is transient and never serialised
-// into the bootstrap params. Binding the markers and validating the
-// archive return once the recovery stage populates the parameters file.
+// A snap controller cannot read host-writable paths such as /var/lib/juju.
+// Cloud-init therefore stages the recovery archive and parameters for
+// jujud.init, which copies them into $SNAP_COMMON. That handoff is separate
+// from the per-attempt dump staging below: recover-state extracts the archive
+// into $SNAP_DATA/recovery/staging, serialises access with a lock, removes
+// abandoned files before a retry, and cleans them up before marking replay
+// complete.
 type RecoverCommand struct {
 	cmd.CommandBase
 	agentconf.AgentConf
@@ -139,11 +100,10 @@ func (c *RecoverCommand) Init(args []string) error {
 
 // Run initialises state for a recovered controller.
 func (c *RecoverCommand) Run(ctx *cmd.Context) error {
+	recoveryDir := c.recoveryDir()
 	// The recovery marker is staged immediately before recover-state runs;
-	// its absence means the controller is not a recovery allocation. The
-	// snap controller receives the marker in $SNAP_COMMON, the Kubernetes
-	// controller in its data directory.
-	isRecovery, err := agent.IsRecovery(c.recoveryDir())
+	// its absence means the controller is not a recovery allocation.
+	isRecovery, err := agent.IsRecovery(recoveryDir)
 	if err != nil {
 		return internalerrors.Errorf("checking recovery marker: %w", err)
 	}
@@ -151,21 +111,14 @@ func (c *RecoverCommand) Run(ctx *cmd.Context) error {
 		return internalerrors.New("controller data directories hold no recovery marker")
 	}
 
-	// Unlike the 4.1 flow, main's recovery allocation parameters arrive
-	// through the bootstrap params file: the staged recovery/params file is
-	// an empty marker until a later recovery stage populates it.
-	bootstrapParamsData, err := os.ReadFile(bootstrap.BootstrapParamsPath(c.DataDir()))
+	params, err := internalrecovery.ReadParams(recoveryDir)
 	if err != nil {
-		return internalerrors.Errorf("reading bootstrap params file: %w", err)
-	}
-	var args instancecfg.StateInitializationParams
-	if err := args.Unmarshal(bootstrapParamsData); err != nil {
 		return internalerrors.Capture(err)
 	}
-	if !args.RecoveryMode {
-		return internalerrors.New("bootstrap params are not for a recovery allocation")
+	if !params.Node.RecoveryMode {
+		return internalerrors.New("recovery params are not for a recovery allocation")
 	}
-	return internalerrors.Capture(c.initialiseRecoveryController(ctx, args))
+	return internalerrors.Capture(c.initialiseRecoveryController(ctx, params))
 }
 
 // recoveryDir returns the directory the recovery markers are delivered to:
@@ -178,21 +131,62 @@ func (c *RecoverCommand) recoveryDir() string {
 	return c.DataDir()
 }
 
+// recoveryArchivePath returns the path that recover-state can read. The snap
+// init command copies the host-staged archive into $SNAP_COMMON, while a
+// Kubernetes controller receives it directly in its data directory.
+func (c *RecoverCommand) recoveryArchivePath(params internalrecovery.Params) string {
+	if snapCommon := os.Getenv("SNAP_COMMON"); snapCommon != "" {
+		return filepath.Join(snapCommon, internalrecovery.ArchiveFile)
+	}
+	return params.ArchivePath
+}
+
 // initialiseRecoveryController prepares the replacement controller for its
-// recovery allocation and initialises its Dqlite database with its
-// controller node row. It never imports archived state. The runtime config
+// recovery allocation and replays the archived databases. The runtime config
 // is never written as an agent.conf under agents/controller-<id>.
 func (c *RecoverCommand) initialiseRecoveryController(
-	ctx *cmd.Context, args instancecfg.StateInitializationParams,
-) error {
+	ctx *cmd.Context, params internalrecovery.Params,
+) (resultErr error) {
+	// Resolve the runtime.conf path. For IAAS snap controllers, SNAP_DATA
+	// overrides the --data-dir flag (see runFromRuntimeConf).
+	runtimeCfgDir := c.DataDir()
+	if snapData := os.Getenv("SNAP_DATA"); snapData != "" {
+		runtimeCfgDir = snapData
+	}
+	runtimeCfgPath := filepath.Join(runtimeCfgDir, controllerruntimeconfig.Filename)
+	runtimeCfg, err := controllerruntimeconfig.ReadControllerRuntimeConfig(runtimeCfgPath)
+	if err != nil {
+		return errors.Annotate(err, "reading controller runtime config")
+	}
+
+	stagingDir := filepath.Join(runtimeCfg.DataDir, "recovery", "staging")
+	if err := os.MkdirAll(filepath.Dir(stagingDir), 0o700); err != nil {
+		return internalerrors.Errorf("creating recovery staging parent directory: %w", err)
+	}
+	// Keep the lock outside stagingDir so clearing an interrupted attempt
+	// cannot unlink the lock held by a live one. Process exit releases it.
+	lock := flock.New(stagingDir + ".lock")
+	locked, err := lock.TryLock()
+	if err != nil {
+		return internalerrors.Errorf("locking recovery staging directory: %w", err)
+	}
+	if !locked {
+		return internalerrors.New("another recovery attempt is using the staging directory")
+	}
+	defer func() {
+		if err := lock.Unlock(); err != nil {
+			resultErr = internalerrors.Join(resultErr,
+				internalerrors.Errorf("unlocking recovery staging directory: %w", err))
+		}
+	}()
+	if err := os.RemoveAll(stagingDir); err != nil {
+		return internalerrors.Errorf("clearing staged recovery dumps: %w", err)
+	}
+
 	// Markers make re-running recover-state safe: a completed initialisation
 	// is a no-op, and a claimed-but-unfinished one must never be replayed.
-	// The markers record the archive checksum so that they are invalidated
-	// when the parameters name a different archive; main's bootstrap params
-	// carry no checksum yet, so the markers are currently unbound.
-	checksum := ""
 	initialised, err := internalrecovery.HasMarker(
-		c.recoveryDir(), internalrecovery.InitialisedFile, checksum,
+		c.recoveryDir(), internalrecovery.InitialisedFile, params.SHA256,
 	)
 	if err != nil {
 		return internalerrors.Capture(err)
@@ -201,7 +195,7 @@ func (c *RecoverCommand) initialiseRecoveryController(
 		return nil
 	}
 	started, err := internalrecovery.HasMarker(
-		c.recoveryDir(), internalrecovery.StartedFile, checksum,
+		c.recoveryDir(), internalrecovery.StartedFile, params.SHA256,
 	)
 	if err != nil {
 		return internalerrors.Capture(err)
@@ -217,23 +211,57 @@ func (c *RecoverCommand) initialiseRecoveryController(
 		defer cancel()
 	}
 
-	// Resolve the runtime.conf path. For IAAS snap controllers, SNAP_DATA
-	// overrides the --data-dir flag (see runFromRuntimeConf).
-	runtimeCfgDir := c.DataDir()
-	if snapData := os.Getenv("SNAP_DATA"); snapData != "" {
-		runtimeCfgDir = snapData
+	if err := c.replayRecoveryArchive(stdCtx, params, runtimeCfg, runtimeCfgPath, stagingDir); err != nil {
+		return internalerrors.Capture(err)
 	}
-	runtimeCfgPath := filepath.Join(runtimeCfgDir, controllerruntimeconfig.Filename)
+	// All dumps have committed and their staged copies are gone. Record
+	// completion even if cancellation has since arrived.
+	if err := internalrecovery.WriteMarker(
+		c.recoveryDir(), internalrecovery.InitialisedFile, params.SHA256,
+	); err != nil {
+		return internalerrors.Capture(err)
+	}
+	logger.Infof(stdCtx, "replayed archived controller and model databases")
+	return nil
+}
 
-	runtimeCfg, err := controllerruntimeconfig.ReadControllerRuntimeConfig(runtimeCfgPath)
+func (c *RecoverCommand) replayRecoveryArchive(
+	ctx context.Context,
+	params internalrecovery.Params,
+	runtimeCfg controllerruntimeconfig.ControllerRuntimeConfig,
+	runtimeCfgPath, stagingDir string,
+) (resultErr error) {
+	if err := os.Mkdir(stagingDir, 0o700); err != nil {
+		return internalerrors.Errorf("creating recovery staging directory: %w", err)
+	}
+	defer func() {
+		if err := os.RemoveAll(stagingDir); err != nil {
+			resultErr = internalerrors.Join(resultErr,
+				internalerrors.Errorf("cleaning up staged recovery dumps: %w", err))
+		}
+	}()
+
+	contents, archiveInfo, err := internalrecovery.ReadArchiveInto(
+		ctx, logger, c.recoveryArchivePath(params), params.SHA256, stagingDir,
+	)
 	if err != nil {
-		return errors.Annotate(err, "reading controller runtime config")
+		return internalerrors.Capture(err)
+	}
+	if err := archiveInfo.CheckAgentVersion(jujuversion.Current); err != nil {
+		return internalerrors.Capture(err)
+	}
+	if archiveInfo.ControllerModelUUID != runtimeCfg.ControllerModelUUID {
+		return internalerrors.Errorf(
+			"archive controller model %q does not match the bootstrap controller model %q",
+			archiveInfo.ControllerModelUUID, runtimeCfg.ControllerModelUUID,
+		)
 	}
 
 	// Generate a fresh system identity for the replacement controller. The
 	// archived controller config carries no system identity, so the
 	// replacement gets its own key pair; the public half is not propagated
 	// into the archived controller config.
+	args := params.Node
 	info := controllerInfoFromRuntimeConfig(runtimeCfg)
 	if err := ensureKeys(false, &args, &info); err != nil {
 		return errors.Trace(err)
@@ -291,19 +319,19 @@ func (c *RecoverCommand) initialiseRecoveryController(
 	}
 	var env environs.BootstrapEnviron
 	if args.ControllerCloud.Type == cloud.CloudTypeKubernetes {
-		env, err = environsNewCAAS(stdCtx, openParams, environs.NoopCredentialInvalidator())
+		env, err = environsNewCAAS(ctx, openParams, environs.NoopCredentialInvalidator())
 	} else {
-		env, err = environsNewIAAS(stdCtx, openParams, environs.NoopCredentialInvalidator())
+		env, err = environsNewIAAS(ctx, openParams, environs.NoopCredentialInvalidator())
 	}
 	if err != nil {
 		return internalerrors.Capture(err)
 	}
 
-	addresses, err := bootstrapControllerAddresses(stdCtx, env, args.BootstrapMachineInstanceId)
+	addresses, err := bootstrapControllerAddresses(ctx, env, args.BootstrapMachineInstanceId)
 	if err != nil {
 		return internalerrors.Errorf("getting replacement controller addresses: %w", err)
 	}
-	bindAddress, err := c.DqliteBindAddressResolver(stdCtx, addresses)
+	bindAddress, err := c.DqliteBindAddressResolver(ctx, addresses)
 	if err != nil {
 		return internalerrors.Capture(err)
 	}
@@ -311,27 +339,12 @@ func (c *RecoverCommand) initialiseRecoveryController(
 	// Claim exclusive ownership before the Dqlite work: a concurrent or
 	// repeated initialisation must never replay a partially initialised
 	// database. The marker is retained on failure.
-	if err := internalrecovery.BeginInitialisation(c.recoveryDir(), checksum); err != nil {
+	if err := internalrecovery.BeginInitialisation(c.recoveryDir(), params.SHA256); err != nil {
 		return internalerrors.Capture(err)
 	}
-
-	mgr := database.NewNodeManager(database.NodeManagerConfig{
-		DataDir:              runtimeCfg.DataDir,
-		CACert:               runtimeCfg.CACert,
-		ControllerCert:       info.Cert,
-		ControllerPrivateKey: info.PrivateKey,
-	}, logger, coredatabase.NoopSlowQueryLogger{})
-	if err := c.RecoverDqlite(stdCtx, mgr, bindAddress, runtimeCfg.ControllerID, logger); err != nil {
-		return internalerrors.Capture(err)
-	}
-	if err := internalrecovery.WriteMarker(
-		c.recoveryDir(), internalrecovery.InitialisedFile, checksum,
-	); err != nil {
-		return internalerrors.Capture(err)
-	}
-
-	logger.Infof(ctx, "recovery database import is not available in this build; stopped after Dqlite initialisation")
-	return nil
+	return internalerrors.Capture(agentrecovery.Initialise(
+		ctx, agentCfgWriter, contents, runtimeCfg.ControllerID, bindAddress, c.RecoverDqlite, logger,
+	))
 }
 
 // controllerInfoFromRuntimeConfig builds the controller agent info from the
@@ -355,6 +368,7 @@ func recoverDqlite(
 	bindAddress string,
 	machineName string,
 	logger corelogger.Logger,
+	replay database.ReplayFunc,
 ) error {
 	newControllerNodeService := func(runner coredatabase.TxnRunner) database.ControllerNodeService {
 		state := controllernodestate.NewState(func(context.Context) (coredatabase.TxnRunner, error) {
@@ -362,5 +376,5 @@ func recoverDqlite(
 		})
 		return controllernodeservice.NewService(state, logger)
 	}
-	return database.RecoverDqlite(ctx, mgr, newControllerNodeService, bindAddress, machineName, logger)
+	return database.RecoverDqlite(ctx, mgr, newControllerNodeService, bindAddress, machineName, logger, replay)
 }

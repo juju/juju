@@ -48,14 +48,15 @@ import (
 // vendor domain/export/types/v<prev>/ from the previous-minor branch and
 // delete the superseded types directory when a non-own entry moves.
 var exportVersionStrings = []string{
-	"4.0.17",
+	"4.0.18",
 	"4.1.0", // mutable, not released
+	"4.2.0", // mutable, not released
 }
 
 // ExportVersions lists each semantic version for which there is a new export
 // format, in ascending order. It is derived from [exportVersionStrings]; the
 // wire format is unchanged because [semversion.Number] marshals to the
-// canonical "4.0.17"-style string in both JSON and YAML.
+// canonical "4.0.18"-style string in both JSON and YAML.
 var ExportVersions = parseExportVersions(exportVersionStrings)
 
 // controllerExportVersionStrings lists, in ascending order, each semantic
@@ -63,7 +64,7 @@ var ExportVersions = parseExportVersions(exportVersionStrings)
 // of truth for the controller-export generator pass; the controller schema
 // evolves independently of the model schema.
 var controllerExportVersionStrings = []string{
-	"4.1.0",
+	"4.2.0",
 }
 
 // ControllerExportVersions lists each semantic version for which there is a

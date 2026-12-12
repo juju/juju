@@ -11,9 +11,9 @@ import (
 
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/semversion"
-	ctrlv4_1_0 "github.com/juju/juju/domain/export/types/controller/v4_1_0"
-	v4_0_17 "github.com/juju/juju/domain/export/types/v4_0_17"
-	v4_1_0 "github.com/juju/juju/domain/export/types/v4_1_0"
+	"github.com/juju/juju/domain/export/types/controller/v4_2_0"
+	"github.com/juju/juju/domain/export/types/latest"
+	"github.com/juju/juju/domain/export/types/v4_0_18"
 )
 
 type payloadSuite struct{}
@@ -22,11 +22,11 @@ func TestPayloadSuite(t *testing.T) {
 	tc.Run(t, &payloadSuite{})
 }
 
-// TestDecodePayloadRoundTripV406 verifies that a marshalled v4_0_17 payload
+// TestDecodePayloadRoundTripV406 verifies that a marshalled v4_0_18 payload
 // decodes back into the concrete generated type.
 func (s *payloadSuite) TestDecodePayloadRoundTripV406(c *tc.C) {
-	in := v4_0_17.ModelExport{
-		Application: []v4_0_17.Application{{
+	in := v4_0_18.ModelExport{
+		Application: []v4_0_18.Application{{
 			UUID:      "app-uuid",
 			Name:      "ubuntu",
 			CharmUUID: "charm-uuid",
@@ -35,9 +35,9 @@ func (s *payloadSuite) TestDecodePayloadRoundTripV406(c *tc.C) {
 	data, err := yaml.Marshal(in)
 	c.Assert(err, tc.ErrorIsNil)
 
-	decoded, err := DecodePayload(semversion.MustParse("4.0.17"), data)
+	decoded, err := DecodePayload(semversion.MustParse("4.0.18"), data)
 	c.Assert(err, tc.ErrorIsNil)
-	out, ok := decoded.(v4_0_17.ModelExport)
+	out, ok := decoded.(v4_0_18.ModelExport)
 	c.Assert(ok, tc.IsTrue)
 	c.Check(out, tc.DeepEquals, in)
 }
@@ -45,8 +45,8 @@ func (s *payloadSuite) TestDecodePayloadRoundTripV406(c *tc.C) {
 // TestDecodePayloadRoundTripV410 verifies that a marshalled v4_1_0 payload
 // decodes back into the concrete generated type.
 func (s *payloadSuite) TestDecodePayloadRoundTripV410(c *tc.C) {
-	in := v4_1_0.ModelExport{
-		Application: []v4_1_0.Application{{
+	in := latest.ModelExport{
+		Application: []latest.Application{{
 			UUID:      "app-uuid",
 			Name:      "ubuntu",
 			CharmUUID: "charm-uuid",
@@ -55,9 +55,9 @@ func (s *payloadSuite) TestDecodePayloadRoundTripV410(c *tc.C) {
 	data, err := yaml.Marshal(in)
 	c.Assert(err, tc.ErrorIsNil)
 
-	decoded, err := DecodePayload(semversion.MustParse("4.1.0"), data)
+	decoded, err := DecodePayload(semversion.MustParse("4.2.0"), data)
 	c.Assert(err, tc.ErrorIsNil)
-	out, ok := decoded.(v4_1_0.ModelExport)
+	out, ok := decoded.(latest.ModelExport)
 	c.Assert(ok, tc.IsTrue)
 	c.Check(out, tc.DeepEquals, in)
 }
@@ -69,7 +69,7 @@ func (s *payloadSuite) TestDecodePayloadUnknownVersion(c *tc.C) {
 	_, err := DecodePayload(semversion.MustParse("4.0.5"), []byte("{}"))
 	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
 	c.Check(err, tc.ErrorMatches,
-		`source payload version "4.0.5" predates the 4.0 export format this controller imports \("4.0.17"\); upgrade the source controller in place to the latest 4.0 release, then retry the migration.*`)
+		`source payload version "4.0.5" predates the 4.0 export format this controller imports \("4.0.18"\); upgrade the source controller in place to the latest 4.0 release, then retry the migration.*`)
 }
 
 // TestDecodePayloadMissingDecoder verifies the fallback error when a supported
@@ -81,16 +81,16 @@ func (s *payloadSuite) TestDecodePayloadMissingDecoder(c *tc.C) {
 		payloadDecoders = originalDecoders
 	})
 
-	_, err := DecodePayload(semversion.MustParse("4.0.17"), []byte("{}"))
+	_, err := DecodePayload(semversion.MustParse("4.0.18"), []byte("{}"))
 	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
 	c.Check(err, tc.ErrorMatches,
-		`model export payload version "4.0.17" has no decoder.*`)
+		`model export payload version "4.0.18" has no decoder.*`)
 }
 
 // TestDecodePayloadMalformedYAML verifies that undecodable bytes yield a
 // NotValid error.
 func (s *payloadSuite) TestDecodePayloadMalformedYAML(c *tc.C) {
-	_, err := DecodePayload(semversion.MustParse("4.0.17"), []byte("\t: not yaml"))
+	_, err := DecodePayload(semversion.MustParse("4.0.18"), []byte("\t: not yaml"))
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 }
 
@@ -109,19 +109,19 @@ func (s *payloadSuite) TestDecoderRegistryCompleteness(c *tc.C) {
 // TestDecodeControllerPayloadRoundTrip verifies that a marshalled
 // v4_1_0 controller payload decodes back into the concrete generated type.
 func (s *payloadSuite) TestDecodeControllerPayloadRoundTrip(c *tc.C) {
-	in := ctrlv4_1_0.ControllerExport{
-		Controller: []ctrlv4_1_0.Controller{{
+	in := v4_2_0.ControllerExport{
+		Controller: []v4_2_0.Controller{{
 			UUID:          "controller-uuid",
 			ModelUUID:     "model-uuid",
-			TargetVersion: "4.1.0",
+			TargetVersion: "4.2.0",
 		}},
 	}
 	data, err := yaml.Marshal(in)
 	c.Assert(err, tc.ErrorIsNil)
 
-	decoded, err := DecodeControllerPayload(semversion.MustParse("4.1.0"), data)
+	decoded, err := DecodeControllerPayload(semversion.MustParse("4.2.0"), data)
 	c.Assert(err, tc.ErrorIsNil)
-	out, ok := decoded.(ctrlv4_1_0.ControllerExport)
+	out, ok := decoded.(v4_2_0.ControllerExport)
 	c.Assert(ok, tc.IsTrue)
 	c.Check(out, tc.DeepEquals, in)
 }
@@ -149,16 +149,16 @@ func (s *payloadSuite) TestControllerDecoderRegistryCompleteness(c *tc.C) {
 // competing model config in the transformed payload.
 func (s *payloadSuite) TestProjectionViewExtraction(c *tc.C) {
 	streamID := int64(1)
-	payload := v4_1_0.ModelExport{
-		AgentVersion: []v4_1_0.AgentVersion{{
+	payload := latest.ModelExport{
+		AgentVersion: []latest.AgentVersion{{
 			StreamID:      streamID,
-			TargetVersion: "4.1.0",
+			TargetVersion: "4.2.0",
 		}},
-		AgentStream: []v4_1_0.AgentStream{
+		AgentStream: []latest.AgentStream{
 			{ID: new(int64(0)), Name: "released"},
 			{ID: &streamID, Name: "proposed"},
 		},
-		ModelConfig: []v4_1_0.ModelConfig{
+		ModelConfig: []latest.ModelConfig{
 			{Key: "agent-stream", Value: "devel"},
 			{Key: "agent-version", Value: "99.0.0"},
 		},
@@ -166,37 +166,37 @@ func (s *payloadSuite) TestProjectionViewExtraction(c *tc.C) {
 
 	view, err := ProjectionViewForPayload(payload)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(view.AgentTargetVersion, tc.Equals, semversion.MustParse("4.1.0"))
+	c.Check(view.AgentTargetVersion, tc.Equals, semversion.MustParse("4.2.0"))
 	c.Check(view.AgentStream, tc.Equals, "proposed")
 }
 
 func (s *payloadSuite) TestProjectionViewStreamWithoutModelConfig(c *tc.C) {
 	streamID := int64(2)
-	view, err := ProjectionViewForPayload(v4_1_0.ModelExport{
-		AgentVersion: []v4_1_0.AgentVersion{{
+	view, err := ProjectionViewForPayload(latest.ModelExport{
+		AgentVersion: []latest.AgentVersion{{
 			StreamID:      streamID,
-			TargetVersion: "4.1.0",
+			TargetVersion: "4.2.0",
 		}},
-		AgentStream: []v4_1_0.AgentStream{{ID: &streamID, Name: "testing"}},
+		AgentStream: []latest.AgentStream{{ID: &streamID, Name: "testing"}},
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(view.AgentStream, tc.Equals, "testing")
 }
 
 func (s *payloadSuite) TestProjectionViewInvalidAgentStream(c *tc.C) {
-	for _, streams := range [][]v4_1_0.AgentStream{
+	for _, streams := range [][]latest.AgentStream{
 		nil,
 		{{Name: "proposed"}},
 		{{ID: new(int64(0)), Name: "released"}},
 		{{ID: new(int64(1))}},
 	} {
-		_, err := ProjectionViewForPayload(v4_1_0.ModelExport{
-			AgentVersion: []v4_1_0.AgentVersion{{
+		_, err := ProjectionViewForPayload(latest.ModelExport{
+			AgentVersion: []latest.AgentVersion{{
 				StreamID:      1,
-				TargetVersion: "4.1.0",
+				TargetVersion: "4.2.0",
 			}},
 			AgentStream: streams,
-			ModelConfig: []v4_1_0.ModelConfig{{Key: "agent-stream", Value: "released"}},
+			ModelConfig: []latest.ModelConfig{{Key: "agent-stream", Value: "released"}},
 		})
 		c.Check(err, tc.ErrorIs, coreerrors.NotValid, tc.Commentf("streams: %#v", streams))
 	}
@@ -205,8 +205,8 @@ func (s *payloadSuite) TestProjectionViewInvalidAgentStream(c *tc.C) {
 // TestProjectionViewNoAgentVersion verifies that a payload without an
 // agent_version row leaves the view's agent target version zero.
 func (s *payloadSuite) TestProjectionViewNoAgentVersion(c *tc.C) {
-	view, err := ProjectionViewForPayload(v4_1_0.ModelExport{
-		ModelConfig: []v4_1_0.ModelConfig{{Key: "agent-stream", Value: "devel"}},
+	view, err := ProjectionViewForPayload(latest.ModelExport{
+		ModelConfig: []latest.ModelConfig{{Key: "agent-stream", Value: "devel"}},
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(view.AgentTargetVersion, tc.Equals, semversion.Number{})
@@ -216,9 +216,9 @@ func (s *payloadSuite) TestProjectionViewNoAgentVersion(c *tc.C) {
 // TestProjectionViewMultipleAgentVersionRows verifies that a payload with
 // more than one agent_version row is rejected as malformed.
 func (s *payloadSuite) TestProjectionViewMultipleAgentVersionRows(c *tc.C) {
-	_, err := ProjectionViewForPayload(v4_1_0.ModelExport{
-		AgentVersion: []v4_1_0.AgentVersion{
-			{TargetVersion: "4.1.0"},
+	_, err := ProjectionViewForPayload(latest.ModelExport{
+		AgentVersion: []latest.AgentVersion{
+			{TargetVersion: "4.2.0"},
 			{TargetVersion: "4.0.7"},
 		},
 	})

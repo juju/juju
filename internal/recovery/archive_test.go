@@ -18,32 +18,63 @@ import (
 	"github.com/juju/juju/internal/recovery"
 )
 
-func (s *validateSuite) TestReadArchiveStagesModelDumps(c *tc.C) {
+func (s *validateSuite) TestReadArchiveStagesDatabaseDumps(c *tc.C) {
 	files := validFiles()
+	for _, id := range []string{testControllerModelUUID, testModelAUUID, testModelBUUID} {
+		files["juju-backup/dump/models/"+id+".yaml"] = []byte("# " + id + "\npayload: {}\n")
+	}
 	archivePath, sum := writeArchive(c, withManifest(c, files))
 	stagingDir := c.MkDir()
 	c.Setenv("TMPDIR", stagingDir)
 
-	contents, info, err := recovery.ReadArchive(c.Context(), loggertesting.WrapCheckLog(c), archivePath, sum)
+	log := loggertesting.WrapCheckLog(c)
+	contents, info, err := recovery.ReadArchive(c.Context(), log, archivePath, sum)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Cleanup(func() { c.Check(contents.Close(), tc.ErrorIsNil) })
 	c.Check(info.Checksum, tc.Equals, sum)
-	c.Check(contents.ControllerDump, tc.DeepEquals, files["juju-backup/dump/controller.yaml"])
 	c.Check(contents.ModelDumps, tc.HasLen, 3)
-	for modelUUID, filename := range contents.ModelDumps {
+	checkStaged := func(filename, archiveName string) {
 		c.Check(filepath.Dir(filepath.Dir(filename)), tc.Equals, stagingDir)
 		data, err := os.ReadFile(filename)
 		c.Assert(err, tc.ErrorIsNil)
-		c.Check(data, tc.DeepEquals, files["juju-backup/dump/models/"+modelUUID+".yaml"])
+		c.Check(data, tc.DeepEquals, files[archiveName])
 		stat, err := os.Stat(filename)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(stat.Mode().Perm(), tc.Equals, os.FileMode(0600))
 	}
+	checkStaged(contents.ControllerDumpPath, "juju-backup/dump/controller.yaml")
+	c.Check(filepath.Base(contents.ControllerDumpPath), tc.Equals, "controller.yaml")
+	var modelFilenames []string
+	for modelUUID, filename := range contents.ModelDumps {
+		checkStaged(filename, "juju-backup/dump/models/"+modelUUID+".yaml")
+		modelFilenames = append(modelFilenames, filepath.Base(filename))
+	}
+	c.Check(modelFilenames, tc.SameContents, []string{"model-0.yaml", "model-1.yaml", "model-2.yaml"})
 
+	// Overlapping offline reads of the same archive have separate lifetimes.
+	other, _, err := recovery.ReadArchive(c.Context(), log, archivePath, sum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Cleanup(func() { c.Check(other.Close(), tc.ErrorIsNil) })
+	c.Check(filepath.Dir(other.ControllerDumpPath), tc.Not(tc.Equals), filepath.Dir(contents.ControllerDumpPath))
 	c.Assert(contents.Close(), tc.ErrorIsNil)
+	checkStaged(other.ControllerDumpPath, "juju-backup/dump/controller.yaml")
+	c.Assert(other.Close(), tc.ErrorIsNil)
 	entries, err := os.ReadDir(stagingDir)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(entries, tc.HasLen, 0)
+}
+
+func (s *validateSuite) TestReadArchiveIntoPreservesExistingDump(c *tc.C) {
+	archivePath, sum := writeArchive(c, validFiles())
+	dir := c.MkDir()
+	controller := filepath.Join(dir, "controller.yaml")
+	c.Assert(os.WriteFile(controller, []byte("existing"), 0600), tc.ErrorIsNil)
+
+	_, _, err := recovery.ReadArchiveInto(c.Context(), loggertesting.WrapCheckLog(c), archivePath, sum, dir)
+	c.Check(err, tc.ErrorIs, os.ErrExist)
+	data, err := os.ReadFile(controller)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(string(data), tc.Equals, "existing")
 }
 
 func (s *validateSuite) TestValidateArchiveCleansUpStaging(c *tc.C) {
@@ -65,7 +96,7 @@ func (s *validateSuite) TestValidateArchiveCleansUpStaging(c *tc.C) {
 		{name: "checksum", files: validFiles(), checksum: "deadbeef", error: "archive checksum mismatch:.*"},
 		{name: "metadata", files: invalidMetadata, error: "parsing juju-backup/metadata.json:.*"},
 		{name: "model inventory", files: missingModel, error: "archive is missing the database dump.*"},
-		{name: "model decode", files: invalidModel, error: "model .*: decoding dump:.*"},
+		{name: "model decode", files: invalidModel, error: `model "workload-a" \(` + testModelAUUID + `\): decoding dump:.*`},
 		{name: "manifest", files: invalidManifest, error: "juju-backup/manifest.json records.*"},
 		{name: "cancelled", files: validFiles(), cancel: true},
 	} {
@@ -95,27 +126,28 @@ func (s *validateSuite) TestValidateArchiveCleansUpStaging(c *tc.C) {
 	}
 }
 
-func (s *validateSuite) TestReadArchiveRejectsOversizedModelDump(c *tc.C) {
-	// Write only the header: rejection must precede reading the contents,
-	// so this test needs neither a large allocation nor a large file.
-	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(gz)
-	c.Assert(tw.WriteHeader(&tar.Header{
-		Name:     "juju-backup/dump/models/" + testModelAUUID + ".yaml",
-		Mode:     0600,
-		Size:     recovery.MaxDumpSize + 1,
-		Typeflag: tar.TypeReg,
-	}), tc.ErrorIsNil)
-	c.Assert(gz.Close(), tc.ErrorIsNil)
-	archivePath := filepath.Join(c.MkDir(), "oversized.tar.gz")
-	c.Assert(os.WriteFile(archivePath, buf.Bytes(), 0600), tc.ErrorIsNil)
+func (s *validateSuite) TestReadArchiveRejectsOversizedDatabaseDumps(c *tc.C) {
 	stagingDir := c.MkDir()
 	c.Setenv("TMPDIR", stagingDir)
+	for _, name := range []string{"juju-backup/dump/controller.yaml", "juju-backup/dump/models/" + testModelAUUID + ".yaml"} {
+		// Header validation must fail before reading or staging the contents.
+		var buf bytes.Buffer
+		gz := gzip.NewWriter(&buf)
+		tw := tar.NewWriter(gz)
+		c.Assert(tw.WriteHeader(&tar.Header{
+			Name:     name,
+			Mode:     0600,
+			Size:     recovery.MaxDumpSize + 1,
+			Typeflag: tar.TypeReg,
+		}), tc.ErrorIsNil)
+		c.Assert(gz.Close(), tc.ErrorIsNil)
+		archivePath := filepath.Join(c.MkDir(), "oversized.tar.gz")
+		c.Assert(os.WriteFile(archivePath, buf.Bytes(), 0600), tc.ErrorIsNil)
 
-	_, _, err := recovery.ReadArchive(c.Context(), loggertesting.WrapCheckLog(c), archivePath, "")
-	c.Check(err, tc.ErrorMatches, fmt.Sprintf("reading .*: file exceeds %d bytes", recovery.MaxDumpSize))
-	entries, err := os.ReadDir(stagingDir)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(entries, tc.HasLen, 0)
+		_, _, err := recovery.ReadArchive(c.Context(), loggertesting.WrapCheckLog(c), archivePath, "")
+		c.Check(err, tc.ErrorMatches, fmt.Sprintf("reading %q: file exceeds %d bytes", name, recovery.MaxDumpSize))
+		entries, err := os.ReadDir(stagingDir)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(entries, tc.HasLen, 0)
+	}
 }

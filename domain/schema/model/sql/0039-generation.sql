@@ -8,6 +8,7 @@ CREATE TABLE generation (
     generation_id INT NOT NULL,
     name TEXT NOT NULL,
     created_by_uuid TEXT NOT NULL,
+    created_by_name TEXT NOT NULL,
     created_at DATETIME NOT NULL
 );
 
@@ -80,8 +81,10 @@ CREATE TABLE committed_generation (
     generation_id INT NOT NULL,
     name TEXT NOT NULL,
     created_by_uuid TEXT NOT NULL,
+    created_by_name TEXT NOT NULL,
     created_at DATETIME NOT NULL,
     committed_by_uuid TEXT NOT NULL,
+    committed_by_name TEXT NOT NULL,
     committed_at DATETIME NOT NULL
 );
 

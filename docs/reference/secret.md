@@ -49,7 +49,7 @@ In short, the same secret may end up being associated with multiple identifiers.
 (secret-uri)=
 ### Secret URI
 
-In both {ref}`user secrets <user-secret>` and {ref}`charm secrets <charm-secret>`, a secret URI is automatically assigned by Juju when the secret is added, either by a user through `juju add-secret` (or its equivalent in other Juju clients) or by a charm via `secret-add`. The URI is returned to the caller so they can then use it in subsequent actions (for example, a charm might grant permission to that secret using the URI and then put the URI in relation data).
+In both {ref}`user secrets <user-secret>` and {ref}`charm secrets <charm-secret>`, a secret URI is automatically assigned by Juju when the secret is added, either by a user through a Juju client or by a charm via `secret-add`. The URI is returned to the caller so they can then use it in subsequent actions (for example, a charm might grant permission to that secret using the URI and then put the URI in relation data).
 
 (secret-name)=
 ### Secret name
@@ -69,120 +69,19 @@ Unlike secret names, labels have no format constraints and can be any string. Th
 
 The maximum size for a base64-encoded secret value is `1MB` (1,000,000 bytes) per key. This limit ensures compatibility across all secret backends, including Vault and Kubernetes.
 
-(secret-backend)=
-## Secret backend
+## Where a secret's value is stored
+
+The {ref}`secret backend <secret-backend>` stores a revision's value. The controller registration identifies the store; its {ref}`provider settings <secret-backend-configuration-options>` describe how Juju connects to it.
+To find out whether the value is encrypted where it is stored, see {ref}`secret-backend-encryption-at-rest`.
+
+(secret-revision-backend)=
+### Revision backend
 
 ```{ibnote}
-See also: {ref}`manage-secret-backends`
+See also: {ref}`Juju CLI | Check which backend holds a revision <check-secret-backend-movement>`
 ```
 
-A **secret backend** is a service that is used to store sensitive content which Juju manages as {ref}`secrets <secret>`.
-
-Secret backends are per model.
-
-A secret backend is identified by a name and a type, and admits various configuration options, some of them generic and some backend-type-specific.
-
-### Name
-
-The name of a secret backend can be:
-
-- `auto` (i.e., `internal` for machine models and `local` for Kubernetes models)
-- `internal`
-- `<some custom name>`
-
-The name is set via the `secret-backend` model configuration key.
-
-```{ibnote}
-See more: {ref}`list-of-model-configuration-keys`
-```
-
-### Type
-
-The type of a secret backend can be `controller`, `kubernetes`, and `vault`.
-
-```{tip}
-For production use, we recommend `vault`.
-```
-
-#### `controller`
-
-The `controller` backend is the Juju model database.
-
-It is the default secret backend for machine (VM) models.
-
-#### `kubernetes`
-
-The `kubernetes` backend is the model's Kubernetes namespace.
-
-It is the default secret backend for container (Kubernetes) models.
-
-#### `vault`
-
-The `vault` backend refers to the Hashicorp Vault.
-
-It is available as an opt-in to both machine  and Kubernetes models.
-
-(secret-backend-configuration-options)=
-### Configuration options
-
-#### Generic
-
-The generic configuration keys currently include just the following:
-
-|||
-|-|-|
-|`token-rotate` | The maximum period for which an access token is valid for. Some time prior to the token expiring Juju will generate a new one. Possible values: standard Go duration (e.g., 2h, 7d). The minimum is 1h.|
-
-The `vault` backend is the only one that supports it for now.
-
-#### Backend-specific
-
-The `vault` backend supports the following configuration keys:
-
-|                   |                                                                                                                                                 |
-|-------------------|-------------------------------------------------------------------------------------------------------------------------------------------------|
-| `ca-cert`         | The path to a PEM-encoded CA certificate file on the local disk. This file is used to verify the Vault server's SSL certificate.                |
-| `client-cert`     | The path to a PEM-encoded client certificate on the local disk. This file is used for TLS communication with the Vault server.                  |
-| `client-key`      | The path to an unencrypted, PEM-encoded private key on disk which corresponds to the matching client certificate.                               |
-| `endpoint`        |                                                                                                                                                 |
-| `namespace`       | The namespace to use for the secret store. Setting this is not necessary but allows using relative paths.                                       |
-| `mount-point`     | The mount point to use as a prefix for the secret store. If specified, secrets are stored under `<mount-point>/<model-name>-<model-shortuuid>`. |
-| `tls-server-name` | The name to use as the SNI host when connecting via TLS.                                                                                        |
-| `token`           | The vault authentication token.                                                                                                                 |
-
-```{ibnote}
-See more: [Vault | `vault server`](https://fig.io/manual/vault/server), [Hashicorp | Vault CLI](https://developer.hashicorp.com/vault/docs/commands). <br> (You will see more options there as we currently support only a subset.)
-```
-
-A minimum configuration must include the `endpoint` and `token`. However, just that would not be insecure, as it wouldn't establish an encrypted TLS connection to Vault. For production you should configure your Vault securely, following recommendations in the upstream Vault documentation.
-
-The `kubernetes` backend supports the following configuration keys:
-
-|||
-|---|---|
-| `ca-cert`| A PEM-encoded CA certificate. This comes from base64 decoding the `certificate-authority-data` value in the kubeconfig file.|
-| `ca-certs`| A list of PEM-encoded CA certificates (if a cert chain is used).|
-| `client-cert`| A PEM-encoded client certificate. This comes from base64 decoding the user's `client-certificate-data` value in the kubeconfig file.|
-| `client-key`| An unencrypted, PEM-encoded client private key. This comes from base64 decoding the user's `client-key-data` value in the kubeconfig file.|
-| `endpoint`||
-| `namespace`| The namespace to use store the secrets. The namespace must already exist (it is not created).|
-| `service-account`| The service account for the access token refresh.|
-| `skip-tls-verify`| Do not verify the TLS certificate. For testing only.|
-| `token`| The Kuberneres authentication token (can be generated using `kubectl create token ${service-account} --namespace ${namespace}`.|
-| `username`| The Kuberneres authentication username.|
-| `password`| The Kuberneres authentication password.|
-
-A minimum configuration must include the `endpoint`, `namespace`, and `ca-cert`.
-In most cases, `token` would also be specified for authentication.
-If the token is to expire and needs to be rotated, the token's service account must be specified so a new token can be created.
-
-The service account used to generate the access token must have been configured with a cluster role binding to allow the necessary access privileges.
-The following is an example of how this might be done:
-
-```
-kubectl create clusterrole juju-secrets --verb='*' --resource=namespaces,clusterroles,clusterrolebindings,secrets,serviceaccounts,serviceaccounts/token
-kubectl create clusterrolebinding juju-secrets --clusterrole=juju-secrets --serviceaccount=${namespace}:${serviceaccount}
-```
+The `backend` field of a revision identifies its recorded location, not the model's current selection. `internal` means Juju holds the value; `<model>-local` identifies the model's built-in Kubernetes store. A named external backend appears under its registration name. If Juju can no longer resolve the registration, the field is `<unknown>`. A model reader can inspect revision locations without revealing any values. This metadata does not test whether a remote copy still exists.
 
 ## Permissions around secrets
 
@@ -228,12 +127,12 @@ Charms that create secrets should _always_ handle the `secret-remove` event. Tha
 
 A user secret's lifecycle consists of:
 
-1. **Create**: A model admin creates the secret: `juju add-secret <name> <key>=<value>`.
-2. **Grant**: The admin grants access to an application: `juju grant-secret <name> <app-name>` — this does **not** fire a hook on the observing charm.
-3. **Configure**: The admin sets the application's configuration option to the secret URI: `juju config <app-name> <option>=<secret-uri>` — this triggers a `config-changed` hook on the observing charm.
-4. **Update**: The admin updates the secret content: `juju update-secret <name> <key>=<new-value>` — this triggers `secret-changed` on all observing units.
+1. **Create**: A model admin creates the secret.
+2. **Grant**: The admin grants access to an application — this does **not** fire a hook on the observing charm.
+3. **Configure**: The admin sets the application's configuration option to the secret URI — this triggers a `config-changed` hook on the observing charm.
+4. **Update**: The admin updates the secret content — this triggers `secret-changed` on all observing units.
 
 The **only hook** a user-secret observer receives is `secret-changed`. There is no `secret-rotate`, `secret-expired`, or `secret-remove` lifecycle for user secrets.
 
-> See also: {ref}`hook-secret-changed`, {ref}`manage-secrets`
+> See also: {ref}`hook-secret-changed`, {ref}`manage-secrets`, {ref}`Juju CLI | add-secret <command-juju-add-secret>`, {ref}`Juju CLI | grant-secret <command-juju-grant-secret>`, {ref}`Juju CLI | config <command-juju-config>`, {ref}`Juju CLI | update-secret <command-juju-update-secret>`
 

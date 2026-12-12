@@ -621,6 +621,13 @@ type UserAuthentication struct {
 	Disabled bool   `db:"disabled" json:"disabled" yaml:"disabled"`
 }
 
+type UserMacaroonRootKey struct {
+	ID        string    `db:"id" json:"id" yaml:"id"`
+	CreatedAt time.Time `db:"created_at" json:"created_at" yaml:"created_at"`
+	ExpiresAt time.Time `db:"expires_at" json:"expires_at" yaml:"expires_at"`
+	RootKey   string    `db:"root_key" json:"root_key" yaml:"root_key"`
+}
+
 type UserPassword struct {
 	UserUUID     string `db:"user_uuid" json:"user_uuid" yaml:"user_uuid"`
 	PasswordHash string `db:"password_hash" json:"password_hash" yaml:"password_hash"`
@@ -736,6 +743,7 @@ type ControllerExport struct {
 	User                                        []User                                        `json:"user" yaml:"user"`
 	UserActivationKey                           []UserActivationKey                           `json:"user_activation_key" yaml:"user_activation_key"`
 	UserAuthentication                          []UserAuthentication                          `json:"user_authentication" yaml:"user_authentication"`
+	UserMacaroonRootKey                         []UserMacaroonRootKey                         `json:"user_macaroon_root_key" yaml:"user_macaroon_root_key"`
 	UserPassword                                []UserPassword                                `json:"user_password" yaml:"user_password"`
 	UserPublicSshKey                            []UserPublicSshKey                            `json:"user_public_ssh_key" yaml:"user_public_ssh_key"`
 	WorkloadTracingConfig                       []WorkloadTracingConfig                       `json:"workload_tracing_config" yaml:"workload_tracing_config"`

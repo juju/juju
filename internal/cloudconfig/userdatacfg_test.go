@@ -39,6 +39,7 @@ import (
 	"github.com/juju/juju/internal/cloudconfig/cloudinit"
 	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	"github.com/juju/juju/internal/controllerruntimeconfig"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 	"github.com/juju/juju/internal/testing"
 	"github.com/juju/juju/internal/tools"
 	jujutesting "github.com/juju/juju/juju/testing"
@@ -835,6 +836,37 @@ func (s *cloudinitSuite) TestCloudInitWithRecoveryStateHandoff(c *tc.C) {
 	// recovery import completes there is nothing for it to connect to.
 	c.Check(allScripts, tc.Contains, "Installing Juju machine agent (service jujuagentd-machine-0) without starting it (recovery)")
 	c.Check(allScripts, tc.Not(tc.Contains), "Starting Juju machine agent")
+}
+
+func (s *cloudinitSuite) TestCloudInitStagesRecoveryArchiveForSnapInit(c *tc.C) {
+	archivePath := filepath.Join(c.MkDir(), "recovery.tar.gz")
+	c.Assert(os.WriteFile(archivePath, []byte("recovery archive"), 0o600), tc.ErrorIsNil)
+
+	cfg := makeBootstrapConfig(jammy, 0)
+	cfg.Bootstrap.StateInitializationParams.RecoveryMode = true
+	cfg.Bootstrap.StateInitializationParams.AgentVersion = semversion.MustParse("1.2.3")
+	cfg.Bootstrap.RecoveryArchivePath = archivePath
+	cfg.Bootstrap.RecoveryArchiveSHA256 = strings.Repeat("a", 64)
+	allScripts := s.renderedScripts(c, cfg)
+
+	stagedArchive := filepath.Join(cloudconfig.SnapInitStagingDir, internalrecovery.ArchiveFile)
+	stagedParams := filepath.Join(cloudconfig.SnapInitStagingDir, agent.RecoveryParamsFile)
+	stopIdx := strings.Index(allScripts, "snap stop jujud --disable")
+	archiveIdx := strings.Index(allScripts, stagedArchive)
+	paramsIdx := strings.Index(allScripts, stagedParams)
+	initIdx := strings.Index(allScripts, "snap run jujud.init")
+	c.Check(stopIdx, tc.GreaterThan, -1)
+	c.Check(archiveIdx, tc.GreaterThan, -1)
+	c.Check(paramsIdx, tc.GreaterThan, -1)
+	c.Check(initIdx, tc.GreaterThan, -1)
+	c.Check(stopIdx < archiveIdx, tc.IsTrue)
+	c.Check(archiveIdx < initIdx, tc.IsTrue)
+	c.Check(paramsIdx < initIdx, tc.IsTrue)
+
+	// The recovery params are populated for recover-state and name the archive
+	// after jujud.init has copied it into snap confinement.
+	c.Check(allScripts, tc.Contains, "archive-path: /var/snap/jujud/common/recovery/archive.tar.gz")
+	c.Check(allScripts, tc.Contains, "sha256: "+cfg.Bootstrap.RecoveryArchiveSHA256)
 }
 
 // TestCloudInitWithLocalControllerSnapAndExpectedVersion verifies that the

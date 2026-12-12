@@ -9,6 +9,7 @@ import (
 	"time"
 
 	coreapplication "github.com/juju/juju/core/application"
+	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/leadership"
 	"github.com/juju/juju/core/trace"
 	"github.com/juju/juju/core/unit"
@@ -18,6 +19,8 @@ import (
 	"github.com/juju/juju/domain/removal"
 	removalerrors "github.com/juju/juju/domain/removal/errors"
 	"github.com/juju/juju/domain/removal/internal"
+	"github.com/juju/juju/domain/storage"
+	storageerrors "github.com/juju/juju/domain/storage/errors"
 	"github.com/juju/juju/internal/errors"
 )
 
@@ -49,6 +52,14 @@ type UnitState interface {
 
 	// GetUnitLife returns the life of the unit with the input UUID.
 	GetUnitLife(ctx context.Context, unitUUID string) (life.Life, error)
+
+	// UndeployedUnitScheduleRemoval schedules a removal job that marks the
+	// storage attachments of an undeployed unit dead.
+	UndeployedUnitScheduleRemoval(
+		ctx context.Context,
+		removalUUID, saUUID string,
+		force bool,
+		when time.Time) error
 
 	// DeleteUnit removes a unit from the database completely.
 	DeleteUnit(ctx context.Context, unitUUID string, force bool) error
@@ -159,6 +170,119 @@ func (s *Service) RemoveUnit(
 	}
 
 	return unitJobUUID, nil
+}
+
+// processUndeployedUnitRemovalJob marks a storage attachment
+// dead for a unit whose unit agent was never deployed. The unit's other
+// removal jobs handle the subsequent attachment and unit deletion.
+func (s *Service) processUndeployedUnitRemovalJob(
+	ctx context.Context, job removal.Job,
+) error {
+	if job.RemovalType != removal.UndeployedUnitJob {
+		return errors.Errorf(
+			"job type: %q not valid for undeployed unit removal",
+			job.RemovalType,
+		).Add(removalerrors.RemovalJobTypeNotValid)
+	}
+
+	l, err := s.modelState.GetStorageAttachmentLife(ctx, job.EntityUUID)
+	if errors.Is(err, storageerrors.StorageAttachmentNotFound) {
+		// The storage attachment has already been removed.
+		return nil
+	} else if err != nil {
+		return errors.Errorf(
+			"getting storage attachment %q life: %w", job.EntityUUID, err,
+		)
+	}
+	if l == life.Alive {
+		// The unit-removal cascade has already marked the attachment Dying.
+		// Alive therefore indicates an unexpected caller or inconsistent
+		// lifecycle state, not an attachment this job should advance itself.
+		return errors.Errorf(
+			"storage attachment %q is alive", job.EntityUUID,
+		).Add(removalerrors.EntityStillAlive)
+	}
+
+	_, err = s.modelState.EnsureStorageAttachmentDeadCascade(ctx, job.EntityUUID)
+	if errors.Is(err, storageerrors.StorageAttachmentNotFound) {
+		// The storage attachment has already been removed.
+		return nil
+	} else if err != nil {
+		return errors.Errorf(
+			"ensuring storage attachment %q is dead: %w", job.EntityUUID, err,
+		)
+	}
+
+	return nil
+}
+
+// UndeployedUnitScheduleRemovals schedules a job for every storage attachment
+// belonging to a unit whose unit agent was never deployed. Each job marks its
+// attachment dead; the existing removal jobs handle the subsequent attachment
+// and unit deletion. A missing or dead unit is a no-op.
+func (s *Service) UndeployedUnitScheduleRemovals(
+	ctx context.Context, unitUUID unit.UUID,
+) error {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	if err := unitUUID.Validate(); err != nil {
+		return errors.Errorf("validating unit uuid: %w", err).Add(coreerrors.NotValid)
+	}
+
+	l, err := s.modelState.GetUnitLife(ctx, unitUUID.String())
+	if errors.Is(err, applicationerrors.UnitNotFound) {
+		return nil
+	} else if err != nil {
+		return errors.Errorf("getting unit %q life: %w", unitUUID, err)
+	}
+
+	if l == life.Dead {
+		return nil
+	}
+	// This should not be possible.
+	if l == life.Alive {
+		return errors.Errorf(
+			"unit %q is alive", unitUUID,
+		).Add(removalerrors.EntityStillAlive)
+	}
+
+	saUUIDs, err := s.modelState.GetStorageAttachmentUUIDsForUnit(ctx, unitUUID.String())
+	if err != nil {
+		return errors.Errorf(
+			"getting storage attachments for unit %q: %w", unitUUID, err,
+		)
+	}
+
+	s.logger.Infof(ctx, "scheduling removals for undeployed unit %q", unitUUID)
+	if err := s.scheduleCascaded(
+		ctx, saUUIDs, false, 0, s.undeployedUnitScheduleRemoval,
+	); err != nil {
+		return errors.Errorf(
+			"scheduling storage attachment removals for undeployed unit %q: %w",
+			unitUUID, err,
+		)
+	}
+
+	return nil
+}
+
+func (s *Service) undeployedUnitScheduleRemoval(
+	ctx context.Context, saUUID storage.StorageAttachmentUUID, force bool, wait time.Duration,
+) (removal.UUID, error) {
+	jobUUID, err := removal.NewUUID()
+	if err != nil {
+		return "", errors.Capture(err)
+	}
+
+	if err := s.modelState.UndeployedUnitScheduleRemoval(
+		ctx, jobUUID.String(), saUUID.String(), force, s.clock.Now().UTC().Add(wait),
+	); err != nil {
+		return "", errors.Errorf("undeployed unit storage attachment %q: %w", saUUID, err)
+	}
+
+	s.logger.Infof(ctx, "scheduled removal job %q for undeployed unit storage attachment %q", jobUUID, saUUID)
+	return jobUUID, nil
 }
 
 // MarkUnitAsDead marks the unit as dead. It will not remove the unit as

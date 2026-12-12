@@ -49,7 +49,14 @@ func (c *modelSecretBackendCommand) secretBackendAPI(ctx context.Context) (Model
 
 const (
 	modelSecretBackendDoc = `
-Sets or displays the secret backend for the current model.
+Sets or displays the secret backend for the current model. With no argument,
+prints the selected backend name or ` + "`auto`" + `. To change it, pass the name of a
+registered backend, or ` + "`auto`" + ` to restore the model default (` + "`internal`" + ` and
+` + "`kubernetes`" + ` cannot be passed directly).
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret-backend/
 `
 	modelSecretBackendExamples = `
 Display the secret backend for the current model:
@@ -59,6 +66,10 @@ Display the secret backend for the current model:
 Set the secret backend to myVault for the current model:
 
     juju model-secret-backend myVault
+
+Restore the default secret backend for the current model:
+
+    juju model-secret-backend auto
 `
 )
 

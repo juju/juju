@@ -30,7 +30,7 @@ import (
 	coremodelmigration "github.com/juju/juju/core/modelmigration"
 	"github.com/juju/juju/core/semversion"
 	"github.com/juju/juju/domain/export"
-	v4_0_17 "github.com/juju/juju/domain/export/types/v4_0_17"
+	modeltypes "github.com/juju/juju/domain/export/types/v4_0_18"
 	"github.com/juju/juju/domain/modelmigration"
 	"github.com/juju/juju/internal/errors"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
@@ -132,41 +132,41 @@ func (s *v8Suite) mustNewAPIV8WithMinter(c *tc.C, minter facade.LocalMacaroonMin
 	return apiV8
 }
 
-// validPayload returns a v4_0_17 payload with an agent version below the target
+// validPayload returns a v4_0_x payload with an agent version below the target
 // controller version used in tests.
-func (s *v8Suite) validPayload() v4_0_17.ModelExport {
+func (s *v8Suite) validPayload() modeltypes.ModelExport {
 	passwordHash := "hash"
 	passwordHashAlgorithmID := int64(0)
-	return v4_0_17.ModelExport{
-		AgentStream: []v4_0_17.AgentStream{{
+	return modeltypes.ModelExport{
+		AgentStream: []modeltypes.AgentStream{{
 			ID: new(int64(0)), Name: "released",
 		}},
-		AgentVersion: []v4_0_17.AgentVersion{{
-			TargetVersion: "4.0.17",
+		AgentVersion: []modeltypes.AgentVersion{{
+			TargetVersion: "4.0.18",
 		}},
-		ModelAgent: []v4_0_17.ModelAgent{{
+		ModelAgent: []modeltypes.ModelAgent{{
 			ModelUUID:               s.modelUUID,
 			PasswordHashAlgorithmID: &passwordHashAlgorithmID,
 			PasswordHash:            &passwordHash,
 		}},
-		Application: []v4_0_17.Application{{
+		Application: []modeltypes.Application{{
 			UUID:      "app-uuid",
 			Name:      "ubuntu",
 			CharmUUID: "charm-uuid",
 		}},
-		CharmManifestBase: []v4_0_17.CharmManifestBase{{
+		CharmManifestBase: []modeltypes.CharmManifestBase{{
 			CharmUUID: "charm-uuid",
 			Risk:      "stable",
 		}},
 	}
 }
 
-func (s *v8Suite) makeEnvelope(c *tc.C, payload v4_0_17.ModelExport) params.SerializedModelV2 {
+func (s *v8Suite) makeEnvelope(c *tc.C, payload modeltypes.ModelExport) params.SerializedModelV2 {
 	data, err := yaml.Marshal(payload)
 	c.Assert(err, tc.ErrorIsNil)
 
 	return params.SerializedModelV2{
-		PayloadVersion: semversion.MustParse("4.0.17"),
+		PayloadVersion: semversion.MustParse("4.0.18"),
 		Payload:        data,
 		ModelInfo: params.SerializedModelInfo{
 			UUID:                s.modelUUID,
@@ -294,7 +294,7 @@ func (s *v8Suite) TestPrechecksPayloadDecodeError(c *tc.C) {
 	envelope.Payload = []byte("\t: garbage")
 	err := api.Prechecks(c.Context(), envelope)
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
-	c.Check(err, tc.ErrorMatches, `decoding model export payload at version "4.0.17".*`)
+	c.Check(err, tc.ErrorMatches, `decoding model export payload at version "4.0.18".*`)
 }
 
 func (s *v8Suite) TestPrechecksRejectsMissingModelAgent(c *tc.C) {
@@ -336,7 +336,7 @@ func (s *v8Suite) TestPrechecksPayloadVersionUnknown(c *tc.C) {
 	err := s.mustNewAPIV8(c).Prechecks(c.Context(), envelope)
 	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
 	c.Check(err, tc.ErrorMatches,
-		`source payload version "4.0.5" predates the 4.0 export format this controller imports \("4.0.17"\); upgrade the source controller in place to the latest 4.0 release, then retry the migration.*`)
+		`source payload version "4.0.5" predates the 4.0 export format this controller imports \("4.0.18"\); upgrade the source controller in place to the latest 4.0 release, then retry the migration.*`)
 }
 
 // TestPrechecksPayloadVersionNewerPatchOnKnownLine verifies that a payload
@@ -345,12 +345,12 @@ func (s *v8Suite) TestPrechecksPayloadVersionNewerPatchOnKnownLine(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	envelope := s.makeEnvelope(c, s.validPayload())
-	envelope.PayloadVersion = semversion.MustParse("4.0.18")
+	envelope.PayloadVersion = semversion.MustParse("4.0.99")
 
 	err := s.mustNewAPIV8(c).Prechecks(c.Context(), envelope)
 	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
 	c.Check(err, tc.ErrorMatches,
-		`source payload version "4.0.18" is newer than the 4.0 export format this controller imports \("4.0.17"\); upgrade the target controller first.*`)
+		`source payload version "4.0.99" is newer than the 4.0 export format this controller imports \("4.0.18"\); upgrade the target controller first.*`)
 }
 
 // TestPrechecksPayloadVersionBelowFloor verifies that a payload below the
@@ -364,7 +364,7 @@ func (s *v8Suite) TestPrechecksPayloadVersionBelowFloor(c *tc.C) {
 	err := s.mustNewAPIV8(c).Prechecks(c.Context(), envelope)
 	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
 	c.Check(err, tc.ErrorMatches,
-		`source payload version "3.6.1" is older than the oldest export format this controller imports \("4.0.17"\); upgrade the source controller through the intervening releases first.*`)
+		`source payload version "3.6.1" is older than the oldest export format this controller imports \("4.0.18"\); upgrade the source controller through the intervening releases first.*`)
 }
 
 // TestPrechecksModelVersionNewerThanController verifies that the model's
@@ -374,11 +374,11 @@ func (s *v8Suite) TestPrechecksModelVersionNewerThanController(c *tc.C) {
 	s.expectControllerReady()
 
 	payload := s.validPayload()
-	payload.AgentVersion = []v4_0_17.AgentVersion{{TargetVersion: "4.2.0"}}
+	payload.AgentVersion = []modeltypes.AgentVersion{{TargetVersion: "4.99.0"}}
 
 	err := s.mustNewAPIV8(c).Prechecks(c.Context(), s.makeEnvelope(c, payload))
 	c.Check(err, tc.ErrorMatches,
-		`migration target prechecks failed: model has higher version than target controller \(4.2.0 > 4.1.0\)`)
+		`migration target prechecks failed: model has higher version than target controller \(4.99.0 > 4.1.0\)`)
 }
 
 // TestPrechecksUpgradeInProgress verifies the target-controller readiness
@@ -461,10 +461,10 @@ func (s *v8Suite) TestImportRunsGuardsThenDelegatesToImportModel(c *tc.C) {
 
 	payload := s.validPayload()
 	payload.AgentVersion[0].StreamID = 1
-	payload.AgentStream = append(payload.AgentStream, v4_0_17.AgentStream{
+	payload.AgentStream = append(payload.AgentStream, modeltypes.AgentStream{
 		ID: new(int64(1)), Name: "proposed",
 	})
-	payload.ModelConfig = []v4_0_17.ModelConfig{{Key: "agent-stream", Value: "devel"}}
+	payload.ModelConfig = []modeltypes.ModelConfig{{Key: "agent-stream", Value: "devel"}}
 	envelope := s.makeEnvelope(c, payload)
 	createdAt := time.Now().UTC().Truncate(time.Second)
 	lastLogin := createdAt.Add(time.Minute)
@@ -585,7 +585,7 @@ func (s *v8Suite) TestImportRunsGuardsThenDelegatesToImportModel(c *tc.C) {
 	s.modelImporter.EXPECT().ImportModel(gomock.Any(), gomock.Any(), gomock.Any()).
 		DoAndReturn(func(_ context.Context, args migration.ImportModelArgs, view export.ProjectionView) error {
 			got = args
-			c.Check(view.AgentTargetVersion, tc.Equals, semversion.MustParse("4.0.17"))
+			c.Check(view.AgentTargetVersion, tc.Equals, semversion.MustParse("4.0.18"))
 			c.Check(view.AgentStream, tc.Equals, "proposed")
 			return nil
 		})
@@ -738,7 +738,7 @@ func (s *v8Suite) TestAdoptResourcesCommitsActivation(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	modelUUID := tc.Must0(c, model.NewUUID)
-	sourceVersion := semversion.MustParse("4.0.17")
+	sourceVersion := semversion.MustParse("4.0.18")
 
 	s.modelImporter.EXPECT().CommitActivation(gomock.Any(), modelUUID, sourceVersion).Return(nil)
 
@@ -756,7 +756,7 @@ func (s *v8Suite) TestAdoptResourcesPropagatesCommitError(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	modelUUID := tc.Must0(c, model.NewUUID)
-	sourceVersion := semversion.MustParse("4.0.17")
+	sourceVersion := semversion.MustParse("4.0.18")
 
 	s.modelImporter.EXPECT().CommitActivation(gomock.Any(), modelUUID, sourceVersion).
 		Return(errors.New("boom"))

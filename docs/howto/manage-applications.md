@@ -57,27 +57,31 @@ juju deploy ubuntu --base ubuntu@20.04
 (trust-an-application-with-a-credential)=
 ## Trust an application with a credential
 
-Some applications may require access to the backing cloud in order to fulfil their purpose (e.g., storage-related tasks). In such cases, the remote credential associated with the current model would need to be shared with the application. When the Juju administrator allows this to occur the application is said to be *trusted*.
+Before granting trust, check what cloud access the charm needs. A trusted charm can request cloud connection details with the {ref}`credential-get hook command <hook-command-credential-get>`.
 
-An application can be trusted during deployment or after deployment.
-
-**Trust an application during deployment.** To trust an application during deployment, run the `deploy` command with the `--trust` flag. E.g., below we trust
+**Trust an application during deployment.** Run `deploy` with the charm name and the `--trust` flag:
 
 ```text
-juju deploy --trust ...
+juju deploy <charm> --trust
 ```
 
 ```{ibnote}
 See more: {ref}`command-juju-deploy`
 ```
 
-**Trust an application after deployment.** To trust an application after deployment, use the `trust` command:
+**Trust an application after deployment.** On a machine model, run:
 
 ```text
 juju trust <application>
 ```
 
-By specifying various flags, you can also use this command to remove trust from an application, or to give an application deployed on a Kubernetes model access to the full Kubernetes cluster, etc.
+On a Kubernetes model, grant trust only if the charm needs cluster-wide access. Add `--scope=cluster`:
+
+```text
+juju trust <application> --scope=cluster
+```
+
+To revoke trust on either model type, use `juju trust <application> --remove`. You do not need `--scope=cluster` to revoke trust.
 
 ```{ibnote}
 See more: {ref}`command-juju-trust`

@@ -15,6 +15,7 @@ import (
 
 	"github.com/juju/juju/cmd/cmd"
 	"github.com/juju/juju/internal/controllerruntimeconfig"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 	"github.com/juju/juju/internal/testhelpers"
 )
 
@@ -215,6 +216,45 @@ func (s *InitCommandSuite) TestSuccessfulInit(c *tc.C) {
 
 	// Verify bootstrap-params file permissions.
 	info, err = os.Stat(bootstrapDst)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.Mode().Perm(), tc.Equals, os.FileMode(0o600))
+}
+
+func (s *InitCommandSuite) TestSuccessfulInitCopiesRecoveryArchive(c *tc.C) {
+	stagedDir := c.MkDir()
+	snapData := c.MkDir()
+	snapCommon := c.MkDir()
+
+	c.Assert(os.WriteFile(
+		filepath.Join(stagedDir, controllerruntimeconfig.Filename), validStagedRuntimeConf(c), 0o644,
+	), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(
+		filepath.Join(stagedDir, controllerruntimeconfig.FileNameBootstrapParams), []byte(`{}`), 0o644,
+	), tc.ErrorIsNil)
+	archive := bytes.Repeat([]byte("recovery archive"), 8*1024)
+	archiveSrc := filepath.Join(stagedDir, internalrecovery.ArchiveFile)
+	c.Assert(os.MkdirAll(filepath.Dir(archiveSrc), 0o700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(archiveSrc, archive, 0o600), tc.ErrorIsNil)
+
+	s.PatchValue(&osGetenv, func(key string) string {
+		switch key {
+		case "SNAP_DATA":
+			return snapData
+		case "SNAP_COMMON":
+			return snapCommon
+		}
+		return ""
+	})
+
+	ic := &initCommand{}
+	c.Assert(ic.Init([]string{stagedDir}), tc.ErrorIsNil)
+	c.Assert(ic.Run(newTestContext()), tc.ErrorIsNil)
+
+	archiveDst := filepath.Join(snapCommon, internalrecovery.ArchiveFile)
+	got, err := os.ReadFile(archiveDst)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, archive)
+	info, err := os.Stat(archiveDst)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(info.Mode().Perm(), tc.Equals, os.FileMode(0o600))
 }

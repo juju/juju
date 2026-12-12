@@ -5,33 +5,36 @@ package agent
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
 	"github.com/juju/errors"
-	"github.com/juju/utils/v4"
 	"gopkg.in/yaml.v2"
 
 	"github.com/juju/juju/agent"
 	jujucmd "github.com/juju/juju/cmd"
 	"github.com/juju/juju/cmd/cmd"
 	runtimeconf "github.com/juju/juju/internal/controllerruntimeconfig"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 )
 
 // initCommand delivers snap-private files into the controller snap's
 // $SNAP_DATA and $SNAP_COMMON directories. When the controller runs under
 // strict confinement, cloud-init must not write directly into the snap
-// directory tree. Instead, cloud-init stages runtime.conf and bootstrap-params
-// in a temporary directory, then invokes this command via "snap run jujud.init
-// <staged-dir>". The command runs inside the snap's context, so
-// $SNAP_DATA and $SNAP_COMMON are resolved by snapd to the correct
-// revision-specific directories.
+// directory tree. Instead, cloud-init stages runtime.conf, bootstrap-params,
+// and optional recovery inputs in a temporary directory, then invokes this
+// command via "snap run jujud.init <staged-dir>". The command runs inside the
+// snap's context, so $SNAP_DATA and $SNAP_COMMON are resolved by snapd to the
+// correct revision-specific directories.
 //
 // For runtime.conf the command parses the staged file, resolves the four
 // documented snap-path tokens (@SNAP_DATA@ and @SNAP_COMMON@) using the
 // process's SNAP_DATA and SNAP_COMMON environment values, validates the
 // result, and atomically writes the final file with 0600 permissions. For
 // bootstrap-params the file is copied byte-for-byte with 0600 permissions.
+// Recovery allocations additionally copy the archive and populated recovery
+// parameters into $SNAP_COMMON for recover-state to consume.
 type initCommand struct {
 	cmd.CommandBase
 	stagedDir string
@@ -128,14 +131,30 @@ func (c *initCommand) Run(ctx *cmd.Context) error {
 	}
 	_, _ = fmt.Fprintf(ctx.Stdout, "Wrote %s\n", bootstrapDst)
 
-	// Stage the recovery params marker when the staged dir carries one.
-	// Recovery allocations stage an empty recovery/params file alongside
-	// the bootstrap params; fresh bootstraps do not, and its absence is
-	// normal. While the marker exists the controller application refuses
-	// to start its dependency engine.
+	// Copy the recovery archive when the staged dir carries one. This is the
+	// cloud-init-to-snap handoff: it is distinct from recover-state staging
+	// database dumps for replay, and it must complete before the recovery
+	// parameters make the allocation visible to recover-state.
+	archiveSrc := filepath.Join(c.stagedDir, internalrecovery.ArchiveFile)
+	archiveDst := filepath.Join(snapCommon, internalrecovery.ArchiveFile)
+	_, statErr := os.Stat(archiveSrc)
+	if statErr == nil {
+		if err := copyStagedFile(archiveSrc, archiveDst, 0o600, 0o755); err != nil {
+			return errors.Annotate(err, "copying recovery archive")
+		}
+		_, _ = fmt.Fprintf(ctx.Stdout, "Wrote %s\n", archiveDst)
+	} else if !os.IsNotExist(statErr) {
+		return errors.Annotatef(statErr, "accessing staged recovery archive")
+	}
+
+	// Stage recovery parameters when the staged dir carries them. Recovery
+	// allocations carry populated recovery/params alongside the bootstrap
+	// params; fresh bootstraps do not, and its absence is normal. While the
+	// marker exists the controller application refuses to start its dependency
+	// engine.
 	recoverySrc := filepath.Join(c.stagedDir, agent.RecoveryParamsFile)
 	recoveryDst := filepath.Join(snapCommon, agent.RecoveryParamsFile)
-	_, statErr := os.Stat(recoverySrc)
+	_, statErr = os.Stat(recoverySrc)
 	if statErr == nil {
 		if err := copyStagedFile(recoverySrc, recoveryDst, 0o600, 0o755); err != nil {
 			return errors.Annotate(err, "copying recovery params")
@@ -149,12 +168,21 @@ func (c *initCommand) Run(ctx *cmd.Context) error {
 }
 
 func copyStagedFile(src, dst string, fileMode, dirMode os.FileMode) error {
-	data, err := os.ReadFile(src)
+	source, err := os.Open(src)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return errors.Errorf("staged file %q does not exist", src)
 		}
-		return errors.Annotatef(err, "reading staged file %q", src)
+		return errors.Annotatef(err, "opening staged file %q", src)
+	}
+	defer source.Close()
+
+	info, err := source.Stat()
+	if err != nil {
+		return errors.Annotatef(err, "stating staged file %q", src)
+	}
+	if !info.Mode().IsRegular() {
+		return errors.Errorf("staged file %q is not a regular file", src)
 	}
 
 	parentDir := filepath.Dir(dst)
@@ -162,9 +190,43 @@ func copyStagedFile(src, dst string, fileMode, dirMode os.FileMode) error {
 		return errors.Annotatef(err, "creating directory %q", parentDir)
 	}
 
-	if err := utils.AtomicWriteFile(dst, data, fileMode); err != nil {
-		return errors.Annotatef(err, "writing %q", dst)
+	tmp, err := os.CreateTemp(parentDir, ".staged-*")
+	if err != nil {
+		return errors.Annotatef(err, "creating temporary staged file for %q", dst)
 	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		_ = tmp.Close()
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
 
+	if err := tmp.Chmod(fileMode); err != nil {
+		return errors.Annotatef(err, "setting permissions on staged file %q", dst)
+	}
+	if _, err := io.Copy(tmp, source); err != nil {
+		return errors.Annotatef(err, "copying staged file to %q", dst)
+	}
+	if err := tmp.Sync(); err != nil {
+		return errors.Annotatef(err, "syncing staged file %q", dst)
+	}
+	if err := tmp.Close(); err != nil {
+		return errors.Annotatef(err, "closing staged file %q", dst)
+	}
+	if err := os.Rename(tmpName, dst); err != nil {
+		return errors.Annotatef(err, "publishing staged file %q", dst)
+	}
+	cleanup = false
+
+	dir, err := os.Open(parentDir)
+	if err != nil {
+		return errors.Annotatef(err, "opening directory %q", parentDir)
+	}
+	defer dir.Close()
+	if err := dir.Sync(); err != nil {
+		return errors.Annotatef(err, "syncing directory %q", parentDir)
+	}
 	return nil
 }
