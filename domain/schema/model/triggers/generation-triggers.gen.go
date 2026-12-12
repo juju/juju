@@ -33,6 +33,7 @@ WHEN
 	NEW.generation_id != OLD.generation_id OR
 	NEW.name != OLD.name OR
 	NEW.created_by_uuid != OLD.created_by_uuid OR
+	NEW.created_by_name != OLD.created_by_name OR
 	NEW.created_at != OLD.created_at
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
