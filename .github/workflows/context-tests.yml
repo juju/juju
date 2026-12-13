@@ -283,7 +283,6 @@ jobs:
       - client
       - migrate
       - ddl
-      - export-version
       - terraform
       - upgrade
       - smoke
