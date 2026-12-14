@@ -1913,6 +1913,129 @@ func (s *ProvisionerTaskSuite) TestStuckDyingMachineIsForgottenOnceGone(c *tc.C)
 	c.Check(m0.GetMarkForRemoval(), tc.IsFalse)
 }
 
+// TestStuckDyingMachineIsDroppedAtMaxAttempts ensures that a stuck machine is
+// tried again until it has used all its attempts, and is then dropped.
+func (s *ProvisionerTaskSuite) TestStuckDyingMachineIsDroppedAtMaxAttempts(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	m0 := &testMachine{
+		c:             c,
+		id:            "0",
+		life:          life.Dying,
+		ensureDeadErr: errors.New("machine has units"),
+	}
+	s.expectMachines(m0)
+	s.expectNoTransientErrors()
+
+	broker := environmocks.NewMockEnviron(ctrl)
+	broker.EXPECT().AllRunningInstances(gomock.Any()).Return(s.instances, nil).MinTimes(1)
+
+	task := s.newProvisionerTaskWithBroker(c, broker, nil, numProvisionWorkersForTesting)
+	defer workertest.CleanKill(c, task)
+
+	// The change of the machine is the first attempt.
+	s.sendModelMachinesChange(c, "0")
+	s.waitForEnsureDeadCalls(c, m0, 1)
+
+	// Each retry signal is another attempt, until all the attempts are used.
+	for range provisionertask.StuckMachineMaxAttempts - 1 {
+		s.sendMachineErrorRetryChange(c)
+	}
+	// These have nothing left to do, and the first also makes sure that the
+	// last attempt has finished.
+	s.sendMachineErrorRetryChange(c)
+	s.sendMachineErrorRetryChange(c)
+
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, provisionertask.StuckMachineMaxAttempts)
+}
+
+// TestStuckDyingMachineIsNotTriedAgainByOtherMachineChanges ensures that a
+// change to another machine does not try a stuck machine again, as they can
+// come at any time and in any number. Only the retry signal does.
+func (s *ProvisionerTaskSuite) TestStuckDyingMachineIsNotTriedAgainByOtherMachineChanges(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	m0 := &testMachine{
+		c:             c,
+		id:            "0",
+		life:          life.Dying,
+		ensureDeadErr: errors.New("machine has units"),
+	}
+	m1 := &testMachine{
+		c:        c,
+		id:       "1",
+		life:     life.Alive,
+		instance: &testInstance{id: "1"},
+	}
+	s.expectMachines(m0)
+	s.expectMachines(m1)
+	s.expectNoTransientErrors()
+
+	broker := environmocks.NewMockEnviron(ctrl)
+	broker.EXPECT().AllRunningInstances(gomock.Any()).Return(s.instances, nil).MinTimes(1)
+
+	task := s.newProvisionerTaskWithBroker(c, broker, nil, numProvisionWorkersForTesting)
+	defer workertest.CleanKill(c, task)
+
+	s.sendModelMachinesChange(c, "0")
+	s.waitForEnsureDeadCalls(c, m0, 1)
+
+	// More changes to the other machine than there are attempts. The last one
+	// makes sure that the one before it has finished.
+	for range provisionertask.StuckMachineMaxAttempts + 1 {
+		s.sendModelMachinesChange(c, "1")
+	}
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, 1)
+
+	// The retry signal still tries it again.
+	s.sendMachineErrorRetryChange(c)
+	s.waitForEnsureDeadCalls(c, m0, 2)
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, 2)
+}
+
+// TestDroppedStuckDyingMachineIsTriedAgainWhenReported ensures that a machine
+// which has been dropped is given fresh attempts when its ID is reported again,
+// as it is when the provisioner is restarted.
+func (s *ProvisionerTaskSuite) TestDroppedStuckDyingMachineIsTriedAgainWhenReported(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	m0 := &testMachine{
+		c:             c,
+		id:            "0",
+		life:          life.Dying,
+		ensureDeadErr: errors.New("machine has units"),
+	}
+	s.expectMachines(m0)
+	s.expectNoTransientErrors()
+
+	broker := environmocks.NewMockEnviron(ctrl)
+	broker.EXPECT().AllRunningInstances(gomock.Any()).Return(s.instances, nil).MinTimes(1)
+
+	task := s.newProvisionerTaskWithBroker(c, broker, nil, numProvisionWorkersForTesting)
+	defer workertest.CleanKill(c, task)
+
+	// Use all the attempts, so that the machine is dropped. The last two
+	// signals have nothing left to do, and the first also makes sure that the
+	// last attempt has finished.
+	s.sendModelMachinesChange(c, "0")
+	s.waitForEnsureDeadCalls(c, m0, 1)
+	for range provisionertask.StuckMachineMaxAttempts + 1 {
+		s.sendMachineErrorRetryChange(c)
+	}
+	c.Assert(m0.EnsureDeadCalls(), tc.Equals, provisionertask.StuckMachineMaxAttempts)
+
+	// Reporting it again is a new first attempt, and it is retried again.
+	s.sendModelMachinesChange(c, "0")
+	s.waitForEnsureDeadCalls(c, m0, provisionertask.StuckMachineMaxAttempts+1)
+	s.sendMachineErrorRetryChange(c)
+	s.waitForEnsureDeadCalls(c, m0, provisionertask.StuckMachineMaxAttempts+2)
+
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, provisionertask.StuckMachineMaxAttempts+2)
+}
+
 // TestUnexpectedClassificationErrorStopsTask ensures that an error classifying
 // a machine that is not dying still stops the task, so that it is tried again
 // when the task is restarted.

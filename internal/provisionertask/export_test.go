@@ -16,8 +16,6 @@ import (
 
 var ClassifyMachine = classifyMachine
 
-const ErrMachineStuck = errMachineStuck
-
 // GetCopyAvailabilityZoneMachines returns a copy of p.(*provisionerTask).availabilityZoneMachines
 func GetCopyAvailabilityZoneMachines(p ProvisionerTask) []AvailabilityZoneMachine {
 	task := p.(*provisionerTask)
