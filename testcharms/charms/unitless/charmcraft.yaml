@@ -1,4 +1,11 @@
 type: charm
+name: unitless
+summary: Unitless charm
+description: Example of a unitless charm used for integration tests
+unitless: true
+assumes:
+  - unitless >= 1.0
+  - unitless < 2.0
 base: ubuntu@24.04
 platforms:
   amd64:
@@ -8,8 +15,6 @@ parts:
     plugin: dump
     source: .
     prime:
-      - metadata.yaml
-      - manifest.yaml
       - scriptlets
 config:
   options:
