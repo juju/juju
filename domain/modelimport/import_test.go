@@ -454,6 +454,7 @@ func (s *importSuite) TestImportLegacyRemovalForce(c *tc.C) {
 	scheduled := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
 
 	legacy := v4_0_18.ModelExport{
+		Model:      []v4_0_18.Model{{UUID: s.ModelUUID(), Type: coremodel.IAAS.String()}},
 		ModelAgent: []v4_0_18.ModelAgent{{ModelUUID: s.ModelUUID()}},
 		Removal: []v4_0_18.Removal{
 			{UUID: "r-false", RemovalTypeID: 0, EntityUUID: "e1", Force: 0, ScheduledFor: scheduled},
