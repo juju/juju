@@ -3,5 +3,5 @@ summary: Unitless charm
 description: Example of a unitless charm used for integration tests
 unitless: true
 assumes:
-  - virtual-charm >= 1.0
-  - virtual-charm < 2.0
+  - unitless >= 1.0
+  - unitless < 2.0

@@ -16,18 +16,18 @@ var (
 	// feature that is not included in the feature set supported by the
 	// current model.
 	UserFriendlyFeatureDescriptions = map[string]string{
-		"juju":          "the version of Juju used by the model",
-		"k8s-api":       "the Kubernetes API lets charms query and manipulate the state of API objects in a Kubernetes cluster",
-		"virtual-charm": "virtual charms allow controller-side charm execution",
+		"juju":     "the version of Juju used by the model",
+		"k8s-api":  "the Kubernetes API lets charms query and manipulate the state of API objects in a Kubernetes cluster",
+		"unitless": "unitless charms allow controller-side charm execution",
 	}
 )
 
 // featureMissingErrs is a list of user-friendly error messages to return when
 // a given feature is expected by a charm, but not present in the model.
 var featureMissingErrs = map[string]string{
-	"juju":          "charm requires Juju", // this should never happen
-	"k8s-api":       "charm must be deployed on a Kubernetes cloud",
-	"virtual-charm": "charm requires support for virtual charms",
+	"juju":     "charm requires Juju", // this should never happen
+	"k8s-api":  "charm must be deployed on a Kubernetes cloud",
+	"unitless": "charm requires support for unitless charms",
 }
 
 // featureMissingErr returns a user-friendly error message to return when a
@@ -84,12 +84,12 @@ func K8sAPIFeature(ver semversion.Number) Feature {
 	}
 }
 
-// VirtualCharmFeature returns a new Feature representing support for virtual
+// UnitlessFeature returns a new Feature representing support for unitless
 // charms at version 1.0.
-func VirtualCharmFeature() Feature {
+func UnitlessFeature() Feature {
 	return Feature{
-		Name:        "virtual-charm",
-		Description: UserFriendlyFeatureDescriptions["virtual-charm"],
+		Name:        "unitless",
+		Description: UserFriendlyFeatureDescriptions["unitless"],
 		Version:     &semversion.Number{Major: 1},
 	}
 }

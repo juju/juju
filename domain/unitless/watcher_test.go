@@ -26,7 +26,7 @@ type charmKind int
 
 const (
 	regularCharm charmKind = iota
-	virtualCharm
+	unitlessCharm
 )
 
 type watcherSuite struct {
@@ -38,7 +38,7 @@ func TestWatcherSuite(t *testing.T) {
 }
 
 func (s *watcherSuite) TestWatchScriptletApplications(c *tc.C) {
-	scriptletCharmID := s.insertCharm(c, virtualCharm)
+	scriptletCharmID := s.insertCharm(c, unitlessCharm)
 	regularCharmID := s.insertCharm(c, regularCharm)
 
 	st := unitlessstate.NewState(s.TxnRunnerFactory())
@@ -78,7 +78,7 @@ func (s *watcherSuite) TestWatchScriptletApplications(c *tc.C) {
 }
 
 func (s *watcherSuite) TestWatchScriptletApplication(c *tc.C) {
-	charmID := s.insertCharm(c, virtualCharm)
+	charmID := s.insertCharm(c, unitlessCharm)
 	applicationID := tc.Must(c, coreapplication.NewUUID)
 	s.insertApplication(c, applicationID, charmID)
 	s.AssertChangeStreamIdle(c, "before watching application")
@@ -100,7 +100,7 @@ func (s *watcherSuite) TestWatchScriptletApplication(c *tc.C) {
 		w.AssertNoChange()
 	})
 	harness.AddTest(c, func(c *tc.C) {
-		s.setApplicationCharm(c, applicationID, s.insertCharm(c, virtualCharm))
+		s.setApplicationCharm(c, applicationID, s.insertCharm(c, unitlessCharm))
 	}, func(w watchertest.WatcherC[struct{}]) {
 		w.AssertChange()
 	})
@@ -119,12 +119,12 @@ func (s *watcherSuite) TestWatchScriptletApplication(c *tc.C) {
 }
 
 func (s *watcherSuite) TestWatchApplicationEvents(c *tc.C) {
-	charmID := s.insertCharm(c, virtualCharm)
+	charmID := s.insertCharm(c, unitlessCharm)
 	applicationID := tc.Must(c, coreapplication.NewUUID)
 	s.insertApplication(c, applicationID, charmID)
 	s.setApplicationConfigHash(c, applicationID, "hash-1")
 
-	otherCharmID := s.insertCharm(c, virtualCharm)
+	otherCharmID := s.insertCharm(c, unitlessCharm)
 	otherID := tc.Must(c, coreapplication.NewUUID)
 	s.insertApplication(c, otherID, otherCharmID)
 	s.setApplicationConfigHash(c, otherID, "other-hash-1")
