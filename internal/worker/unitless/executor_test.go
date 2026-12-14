@@ -125,7 +125,7 @@ def on_config_changed(event):
 				"refresh-token": "abc123",
 			},
 		},
-	})
+	}, scriptlet.ApplicationInfo{})
 	c.Assert(err, tc.ErrorIsNil)
 	statusCollector := collectors.Get[scriptlet.StatusCollector]()
 	c.Check(statusCollector.Set, tc.IsTrue)
@@ -161,9 +161,11 @@ def on_update_status(event):
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
-	first, err := executor.Handle(c.Context(), domainunitless.Event{Name: "config_changed"})
+	first, err := executor.Handle(
+		c.Context(), domainunitless.Event{Name: "config_changed"}, scriptlet.ApplicationInfo{})
 	c.Assert(err, tc.ErrorIsNil)
-	second, err := executor.Handle(c.Context(), domainunitless.Event{Name: "update_status"})
+	second, err := executor.Handle(
+		c.Context(), domainunitless.Event{Name: "update_status"}, scriptlet.ApplicationInfo{})
 	c.Assert(err, tc.ErrorIsNil)
 
 	// The status set while handling the first event reaches its own
@@ -182,7 +184,47 @@ def on_update_status(event):
 	c.Check(firstCollector.Message, tc.Equals, "updated")
 }
 
-func (s *starformSuite) TestHandleScriptErrorDiscardsCollectors(c *tc.C) {
+func (s *starformSuite) TestHandleExposesApplicationInfo(c *tc.C) {
+	executor, err := NewStarformExecutor(c.Context(), ExecutorConfig{
+		Scriptlet: domainunitless.ScriptletApplication{
+			Sources: []domainunitless.ScriptSource{{
+				LoadPath: "hooks.star",
+				Source: `
+def init():
+    juju.observe("config_changed", on_config_changed)
+
+def on_config_changed(event):
+    app = juju.app()
+    juju.set_status(
+        "%s|%s|%s" % (app.name, app.revision, app.channel),
+        kind="active",
+    )
+`,
+			}},
+		},
+		MaxAllocs:   defaultMaxAllocs,
+		MaxSteps:    defaultMaxSteps,
+		MaxDuration: defaultMaxDuration,
+		Logger:      NewStarformLogAdapter(newRecordingLogger()),
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	revision := 42
+	collectors, err := executor.Handle(c.Context(), domainunitless.Event{
+		Name: "config_changed",
+	}, scriptlet.ApplicationInfo{
+		Name:     "app",
+		Revision: &revision,
+		Channel:  "/stable",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	statusCollector := collectors.Get[scriptlet.StatusCollector]()
+	c.Check(statusCollector.Set, tc.IsTrue)
+	c.Check(statusCollector.Status, tc.Equals, corestatus.Active)
+	c.Check(statusCollector.Message, tc.Equals, "app|42|/stable")
+}
+
+func (s *starformSuite) TestHandleScriptErrorDiscardsIntents(c *tc.C) {
 	executor, err := NewStarformExecutor(c.Context(), ExecutorConfig{
 		Scriptlet: domainunitless.ScriptletApplication{
 			Sources: []domainunitless.ScriptSource{{
@@ -204,7 +246,8 @@ def on_config_changed(event):
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
-	collectors, err := executor.Handle(c.Context(), domainunitless.Event{Name: "config_changed"})
+	collectors, err := executor.Handle(
+		c.Context(), domainunitless.Event{Name: "config_changed"}, scriptlet.ApplicationInfo{})
 	c.Assert(err, tc.ErrorMatches, `.*division by zero.*`)
 	c.Check(collectors, tc.IsNil)
 }
@@ -231,7 +274,8 @@ def on_config_changed(event):
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
-	intents, err := executor.Handle(c.Context(), domainunitless.Event{Name: "config_changed"})
+	intents, err := executor.Handle(
+		c.Context(), domainunitless.Event{Name: "config_changed"}, scriptlet.ApplicationInfo{})
 	c.Assert(err, tc.ErrorMatches, `.*Starlark computation cancelled: context deadline exceeded.*`)
 	c.Check(intents, tc.IsNil)
 }
