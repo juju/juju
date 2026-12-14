@@ -22,6 +22,7 @@ import (
 	corelogger "github.com/juju/juju/core/logger"
 	"github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/watcher"
+	"github.com/juju/juju/core/watcher/eventsource"
 	"github.com/juju/juju/internal/pki"
 	"github.com/juju/juju/internal/services"
 	internalworker "github.com/juju/juju/internal/worker"
@@ -38,6 +39,11 @@ type ModelService interface {
 	// WatchActivatedModels returns a watcher that emits an event containing the model UUID
 	// when a model becomes activated or an activated model receives an update.
 	WatchActivatedModels(ctx context.Context) (watcher.StringsWatcher, error)
+
+	// WatchModelRemovals returns a watcher that emits the UUIDs of models
+	// removed from the controller. Its empty initial event signals that the
+	// subscription is established.
+	WatchModelRemovals(ctx context.Context) (watcher.StringsWatcher, error)
 
 	// Model returns the model associated with the provided uuid.
 	Model(ctx context.Context, uuid model.UUID) (model.Model, error)
@@ -194,25 +200,62 @@ func (m *modelWorkerManager) Wait() error {
 func (m *modelWorkerManager) loop() error {
 	ctx, cancel := m.scopedContext()
 	defer cancel()
-	watcher, err := m.config.ModelService.WatchActivatedModels(ctx)
+
+	removalWatcher, err := m.config.ModelService.WatchModelRemovals(ctx)
+	if err != nil {
+		return errors.Annotate(err, "watching model removals")
+	}
+	if err := m.catacomb.Add(removalWatcher); err != nil {
+		return errors.Trace(err)
+	}
+
+	// Establish the removal subscription before taking the activated-model
+	// snapshot, so a model started from that snapshot cannot miss its removal.
+	if _, err := eventsource.ConsumeInitialEvent(ctx, removalWatcher); err != nil {
+		select {
+		case <-m.catacomb.Dying():
+			return m.catacomb.ErrDying()
+		default:
+			return errors.Annotate(err, "waiting for model removals watcher")
+		}
+	}
+
+	activationWatcher, err := m.config.ModelService.WatchActivatedModels(ctx)
 	if err != nil {
 		return errors.Trace(err)
 	}
 
-	if err := m.catacomb.Add(watcher); err != nil {
+	if err := m.catacomb.Add(activationWatcher); err != nil {
 		return errors.Trace(err)
 	}
 
+	// Let the catacomb propagate watcher failures and clean shutdowns rather
+	// than racing it with a synthetic error when a changes channel closes.
+	activationChanges := activationWatcher.Changes()
+	removalChanges := removalWatcher.Changes()
 	for {
 		select {
 		case <-m.catacomb.Dying():
 			return m.catacomb.ErrDying()
-		case uuids, ok := <-watcher.Changes():
+
+		case uuids, ok := <-activationChanges:
 			if !ok {
-				return errors.New("changes stopped")
+				activationChanges = nil
+				continue
 			}
 			for _, modelUUID := range uuids {
-				if err := m.modelChanged(ctx, modelUUID); err != nil {
+				if err := m.reconcileModel(ctx, modelUUID); err != nil {
+					return errors.Trace(err)
+				}
+			}
+
+		case uuids, ok := <-removalChanges:
+			if !ok {
+				removalChanges = nil
+				continue
+			}
+			for _, modelUUID := range uuids {
+				if err := m.reconcileModel(ctx, modelUUID); err != nil {
 					return errors.Trace(err)
 				}
 			}
@@ -220,21 +263,14 @@ func (m *modelWorkerManager) loop() error {
 	}
 }
 
-func (m *modelWorkerManager) modelChanged(ctx context.Context, modelUUID string) error {
+func (m *modelWorkerManager) reconcileModel(ctx context.Context, modelUUID string) error {
 	model, err := m.config.ModelService.Model(ctx, model.UUID(modelUUID))
 
 	// If the model is not found, it means two things, either it was removed or
 	// more likely it was never activated. In either case, we don't need to
 	// start a worker for it.
 	if !internalworker.ShouldRunnerRestart(err) || model.Life == life.Dead {
-		// Model was removed rip it out from the runners This ensures that we
-		// don't have any dangling references. Since the runner itself has
-		// neverFatal as an error handler, the runner itself doesn't propagate
-		// the error.
-		if err := m.runner.StopAndRemoveWorker(modelUUID, ctx.Done()); err != nil && !errors.Is(err, errors.NotFound) {
-			return errors.Annotatef(err, "removing model worker for %q", modelUUID)
-		}
-		return nil
+		return m.modelRemoved(ctx, modelUUID)
 	} else if err != nil {
 		return errors.Trace(err)
 	}
@@ -262,6 +298,14 @@ func (m *modelWorkerManager) modelChanged(ctx context.Context, modelUUID string)
 		return errors.Trace(err)
 	}
 
+	return nil
+}
+
+func (m *modelWorkerManager) modelRemoved(ctx context.Context, modelUUID string) error {
+	// Stop and remove the worker so the runner cannot restart it.
+	if err := m.runner.StopAndRemoveWorker(modelUUID, ctx.Done()); err != nil && !errors.Is(err, errors.NotFound) {
+		return errors.Annotatef(err, "removing model worker for %q", modelUUID)
+	}
 	return nil
 }
 

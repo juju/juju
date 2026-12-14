@@ -179,11 +179,16 @@ func (w *s3Worker) loop() (err error) {
 	// Report the initial started state.
 	w.reportInternalState(stateStarted)
 
+	changes := watcher.Changes()
 	for {
 		select {
 		case <-w.catacomb.Dying():
 			return w.catacomb.ErrDying()
-		case keys := <-watcher.Changes():
+		case keys, ok := <-changes:
+			if !ok {
+				changes = nil
+				continue
+			}
 			// If any of the keys we care about have changed, then we need to
 			// update the session.
 			if !containsObjectStoreKey(keys) {
@@ -244,12 +249,12 @@ func (w *s3Worker) addWatcher(ctx context.Context, watcher eventsource.Watcher[[
 	// dispatch an initial event when it is created, so we need to consume
 	// that event before we can start watching.
 	if _, err := eventsource.ConsumeInitialEvent[[]string](ctx, watcher); err != nil {
-		// IF we're shutting down, then we don't care about the error. Just
-		// return nil.
-		if errors.Is(err, context.Canceled) {
-			return nil
+		select {
+		case <-w.catacomb.Dying():
+			return w.catacomb.ErrDying()
+		default:
+			return errors.Trace(err)
 		}
-		return errors.Trace(err)
 	}
 
 	return nil
