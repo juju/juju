@@ -8,6 +8,8 @@ import (
 
 	"github.com/canonical/starlark/starlark"
 	"github.com/juju/tc"
+
+	corestatus "github.com/juju/juju/core/status"
 )
 
 func (s *scriptletSuite) TestRegisterEnv(c *tc.C) {
@@ -44,6 +46,46 @@ func (s *scriptletSuite) TestRegistryRejectsSameNameBuiltins(c *tc.C) {
 		registry.AddAppMethod(sameNameBuiltin)
 	}, tc.PanicMatches, expected)
 }
+
+func (s *scriptletSuite) TestRegistryIntentCollectors(c *tc.C) {
+	registry := &EnvRegistry{}
+	registry.AddIntentCollector[StatusCollector]()
+
+	collectors := registry.IntentCollectors()
+	statusCollector := collectors.Get[StatusCollector]()
+	statusCollector.Set = true
+	statusCollector.Status = "active"
+
+	// Each call yields fresh, independent collectors.
+	fresh := registry.IntentCollectors().Get[StatusCollector]()
+	c.Check(fresh.Set, tc.IsFalse)
+	c.Check(fresh.Status, tc.Equals, corestatus.Status(""))
+	c.Check(fresh.Message, tc.Equals, "")
+}
+
+func (s *scriptletSuite) TestIntentCollectorDuplicatePanics(c *tc.C) {
+	registry := &EnvRegistry{}
+	registry.AddIntentCollector[testCollector]()
+
+	// Duplicates are rejected at registration time.
+	c.Check(func() { registry.AddIntentCollector[testCollector]() },
+		tc.PanicMatches, `internal error: intent collector \*scriptlet\.testCollector already registered`)
+}
+
+// TestIntentCollectorsFreezes asserts that the first IntentCollectors
+// call freezes the registry against further collector registration.
+func (s *scriptletSuite) TestIntentCollectorsFreezes(c *tc.C) {
+	registry := &EnvRegistry{}
+	registry.IntentCollectors()
+
+	c.Check(func() {
+		registry.AddIntentCollector[testCollector]()
+	}, tc.PanicMatches, ".*frozen.*")
+}
+
+// testCollector is a second collector type, distinct from StatusCollector,
+// used to exercise registration, duplicate and freezing behaviour.
+type testCollector struct{}
 
 var builtin = starlark.NewBuiltinWithSafety("builtin", starlark.NotSafe, func(_ *starlark.Thread, _ *starlark.Builtin, _ starlark.Tuple, _ []starlark.Tuple) (starlark.Value, error) {
 	return starlark.None, nil
