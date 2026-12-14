@@ -179,6 +179,70 @@ func (s *workerSuite) TestWatchUpgradeCompleted(c *tc.C) {
 	c.Check(err, tc.ErrorIs, dependency.ErrUninstall)
 }
 
+func (s *workerSuite) TestKillBeforeInitialEvent(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.controllerNodeService.EXPECT().SetControllerNodeReportedAgentVersion(gomock.Any(), "0", gomock.Any())
+	s.lock.EXPECT().IsUnlocked().Return(false)
+	cfg := s.getConfig()
+	srv := s.upgradeService.EXPECT()
+	srv.CreateUpgrade(gomock.Any(), cfg.FromVersion, cfg.ToVersion).Return(domainupgrade.UUID(""), upgradeerrors.AlreadyExists)
+	srv.ActiveUpgrade(gomock.Any()).Return(s.upgradeUUID, nil)
+	srv.UpgradeInfo(gomock.Any(), s.upgradeUUID).Return(upgrade.Info{State: upgrade.Created}, nil)
+	srv.SetDBUpgradeFailed(gomock.Any(), s.upgradeUUID).Return(nil)
+
+	completedWatcher := watchertest.NewMockNotifyWatcher(make(chan struct{}))
+	watching := make(chan struct{})
+	srv.WatchForUpgradeState(gomock.Any(), s.upgradeUUID, upgrade.DBCompleted).
+		DoAndReturn(func(context.Context, domainupgrade.UUID, upgrade.State) (watcher.NotifyWatcher, error) {
+			close(watching)
+			return completedWatcher, nil
+		})
+
+	w, err := NewUpgradeDatabaseWorker(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	defer workertest.DirtyKill(c, w)
+	select {
+	case <-watching:
+	case <-c.Context().Done():
+		c.Fatal("timed out waiting for upgrade watcher")
+	}
+	workertest.CleanKill(c, w)
+	c.Assert(workertest.CheckKilled(c, completedWatcher), tc.ErrorIsNil)
+}
+
+func (s *workerSuite) TestClosedUpgradeChangesPreservesWatcherError(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.controllerNodeService.EXPECT().SetControllerNodeReportedAgentVersion(gomock.Any(), "0", gomock.Any())
+	s.lock.EXPECT().IsUnlocked().Return(false)
+	cfg := s.getConfig()
+	srv := s.upgradeService.EXPECT()
+	srv.CreateUpgrade(gomock.Any(), cfg.FromVersion, cfg.ToVersion).Return(domainupgrade.UUID(""), upgradeerrors.AlreadyExists)
+	srv.ActiveUpgrade(gomock.Any()).Return(s.upgradeUUID, nil)
+	srv.UpgradeInfo(gomock.Any(), s.upgradeUUID).Return(upgrade.Info{State: upgrade.Created}, nil)
+	srv.SetControllerReady(gomock.Any(), s.upgradeUUID, "0").Return(nil)
+
+	completedChanges := make(chan struct{})
+	completedWatcher := watchertest.NewMockNotifyWatcher(completedChanges)
+	failedChanges := make(chan struct{})
+	failedWatcher := watchertest.NewMockNotifyWatcher(failedChanges)
+	srv.WatchForUpgradeState(gomock.Any(), s.upgradeUUID, upgrade.DBCompleted).Return(completedWatcher, nil)
+	srv.WatchForUpgradeState(gomock.Any(), s.upgradeUUID, upgrade.Error).Return(failedWatcher, nil)
+
+	w, err := NewUpgradeDatabaseWorker(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	defer workertest.DirtyKill(c, w)
+	s.dispatchChange(c, completedChanges)
+	s.dispatchChange(c, failedChanges)
+	close(completedChanges)
+	close(failedChanges)
+	watcherErr := errors.New("upgrade watcher failed")
+	completedWatcher.KillErr(watcherErr)
+	c.Assert(workertest.CheckKilled(c, w), tc.ErrorIs, watcherErr)
+	c.Assert(workertest.CheckKilled(c, failedWatcher), tc.ErrorIsNil)
+}
+
 func (s *workerSuite) TestWatchUpgradeCompletedErrorSetControllerReady(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
@@ -469,7 +533,11 @@ func (s *workerSuite) TestWatchUpgradeFailed(c *tc.C) {
 	s.dispatchChange(c, chFailed)
 
 	// Wait for the events to be consumed.
-	<-time.After(time.Second)
+	select {
+	case <-time.After(time.Second):
+	case <-c.Context().Done():
+		c.Fatal("timed out waiting for events to be consumed")
+	}
 
 	err = workertest.CheckKill(c, w)
 	c.Check(err, tc.ErrorIs, dependency.ErrBounce)

@@ -73,7 +73,7 @@ func (s *removalIntegrationSuite) TestStopsWorkerWhenDeadAndDeletedInOneTerm(c *
 		ModelMetrics: dummyModelMetrics{},
 		ErrorDelay:   time.Millisecond,
 		NewModelWorker: func(cfg modelworkermanager.NewModelConfig) (worker.Worker, error) {
-			mw := newMockWorker(cfg)
+			mw := newMockWorker(c.Context(), cfg)
 			workerC <- mw
 			return mw, nil
 		},
@@ -91,7 +91,7 @@ func (s *removalIntegrationSuite) TestStopsWorkerWhenDeadAndDeletedInOneTerm(c *
 	c.Assert(err, tc.ErrorIsNil)
 	defer workertest.CleanKill(c, w)
 
-	modelWorker := <-workerC
+	modelWorker := waitForEvent(c, workerC)
 	c.Check(modelWorker.config.ModelUUID, tc.Equals, modelUUID.String())
 
 	// Commit all lifecycle changes together so the changestream can only see

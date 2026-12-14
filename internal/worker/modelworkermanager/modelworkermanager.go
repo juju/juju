@@ -212,7 +212,12 @@ func (m *modelWorkerManager) loop() error {
 	// Establish the removal subscription before taking the activated-model
 	// snapshot, so a model started from that snapshot cannot miss its removal.
 	if _, err := eventsource.ConsumeInitialEvent(ctx, removalWatcher); err != nil {
-		return errors.Annotate(err, "waiting for model removals watcher")
+		select {
+		case <-m.catacomb.Dying():
+			return m.catacomb.ErrDying()
+		default:
+			return errors.Annotate(err, "waiting for model removals watcher")
+		}
 	}
 
 	activationWatcher, err := m.config.ModelService.WatchActivatedModels(ctx)
@@ -224,14 +229,19 @@ func (m *modelWorkerManager) loop() error {
 		return errors.Trace(err)
 	}
 
+	// Let the catacomb propagate watcher failures and clean shutdowns rather
+	// than racing it with a synthetic error when a changes channel closes.
+	activationChanges := activationWatcher.Changes()
+	removalChanges := removalWatcher.Changes()
 	for {
 		select {
 		case <-m.catacomb.Dying():
 			return m.catacomb.ErrDying()
 
-		case uuids, ok := <-activationWatcher.Changes():
+		case uuids, ok := <-activationChanges:
 			if !ok {
-				return errors.New("changes stopped")
+				activationChanges = nil
+				continue
 			}
 			for _, modelUUID := range uuids {
 				if err := m.reconcileModel(ctx, modelUUID); err != nil {
@@ -239,9 +249,10 @@ func (m *modelWorkerManager) loop() error {
 				}
 			}
 
-		case uuids, ok := <-removalWatcher.Changes():
+		case uuids, ok := <-removalChanges:
 			if !ok {
-				return errors.New("model removal changes stopped")
+				removalChanges = nil
+				continue
 			}
 			for _, modelUUID := range uuids {
 				if err := m.reconcileModel(ctx, modelUUID); err != nil {
