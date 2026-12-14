@@ -9,11 +9,13 @@ import (
 	"time"
 
 	"github.com/canonical/gomock/gomock"
+	"github.com/juju/collections/set"
 	"github.com/juju/tc"
 
 	corecharmtesting "github.com/juju/juju/core/charm/testing"
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/leadership"
+	coresecrets "github.com/juju/juju/core/secrets"
 	unit "github.com/juju/juju/core/unit"
 	unittesting "github.com/juju/juju/core/unit/testing"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
@@ -528,7 +530,8 @@ func (s *unitSuite) TestExecuteJobForUnitDeadExternalSecretsDeleteUnit(c *tc.C) 
 
 	j := newUnitJob(c)
 
-	secretExternalRefs := []string{"wun", "too", "free"}
+	uri := coresecrets.NewURI()
+	secretExternalRefs := []string{uri.Name(1), uri.Name(2), uri.Name(3)}
 
 	exp := s.modelState.EXPECT()
 	exp.GetUnitLife(gomock.Any(), j.EntityUUID).Return(life.Dead, nil)
@@ -556,6 +559,11 @@ func (s *unitSuite) TestExecuteJobForUnitDeadExternalSecretsDeleteUnit(c *tc.C) 
 		}
 		s.secretBackend.EXPECT().DeleteContent(c.Context(), id).Return(err)
 	}
+	s.secretBackendProvider.EXPECT().CleanupSecrets(
+		gomock.Any(), sbCfg,
+		coresecrets.Accessor{Kind: coresecrets.ModelAccessor, ID: s.modelUUID.String()},
+		provider.SecretRevisions{uri.ID: set.NewStrings()},
+	).Return(nil)
 
 	err := s.newService(c).ExecuteJob(c.Context(), j)
 	c.Assert(err, tc.ErrorIsNil)

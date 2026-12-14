@@ -7,7 +7,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -4090,7 +4089,7 @@ func (st State) ScheduleUserSecretRemoval(
 	ctx context.Context,
 	jobID string,
 	uri *coresecrets.URI,
-	revisions []int,
+	revisions []byte,
 	when time.Time,
 ) error {
 	db, err := st.DB(ctx)
@@ -4105,15 +4104,8 @@ func (st State) ScheduleUserSecretRemoval(
 		ScheduledFor:  when,
 	}
 
-	// If revisions are specified, encode them into the Arg field
 	if len(revisions) > 0 {
-		// Build JSON manually to avoid importing encoding/json
-		var revStrs []string
-		for _, rev := range revisions {
-			revStrs = append(revStrs, strconv.Itoa(rev))
-		}
-		argJSON := fmt.Sprintf(`{"revisions":[%s]}`, strings.Join(revStrs, ","))
-		removalRec.Arg = sql.NullString{String: argJSON, Valid: true}
+		removalRec.Arg = sql.NullString{String: string(revisions), Valid: true}
 	}
 
 	stmt, err := st.Prepare("INSERT INTO removal (*) VALUES ($removalJob.*)", removalRec)

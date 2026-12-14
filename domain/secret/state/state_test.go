@@ -47,6 +47,39 @@ func (s *stateSuite) SetUpTest(c *tc.C) {
 	s.modelUUID = s.setupModel(c)
 }
 
+func (s *stateSuite) TestScheduleUserSecretRemovalStoresEncodedRevisions(c *tc.C) {
+	jobID := uuid.MustNewUUID().String()
+	uri := coresecrets.NewURI()
+	revisions := []byte(`{"revisions":[1,2]}`)
+
+	err := s.state.ScheduleUserSecretRemoval(
+		c.Context(), jobID, uri, revisions, time.Now().UTC(),
+	)
+	c.Assert(err, tc.ErrorIsNil)
+
+	rows := s.queryRows(c, `
+SELECT entity_uuid, arg
+FROM removal
+WHERE uuid = ?`, jobID)
+	c.Assert(rows, tc.HasLen, 1)
+	c.Check(rows[0]["entity_uuid"], tc.Equals, uri.String())
+	c.Check(rows[0]["arg"], tc.Equals, string(revisions))
+}
+
+func (s *stateSuite) TestScheduleUserSecretRemovalWithoutRevisions(c *tc.C) {
+	jobID := uuid.MustNewUUID().String()
+	uri := coresecrets.NewURI()
+
+	err := s.state.ScheduleUserSecretRemoval(
+		c.Context(), jobID, uri, nil, time.Now().UTC(),
+	)
+	c.Assert(err, tc.ErrorIsNil)
+
+	rows := s.queryRows(c, `SELECT arg FROM removal WHERE uuid = ?`, jobID)
+	c.Assert(rows, tc.HasLen, 1)
+	c.Check(rows[0]["arg"], tc.IsNil)
+}
+
 func (s *stateSuite) setupModel(c *tc.C) string {
 	modelUUID := uuid.MustNewUUID()
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {

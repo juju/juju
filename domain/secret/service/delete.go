@@ -5,13 +5,19 @@ package service
 
 import (
 	"context"
+	"encoding/json/v2"
 
 	"github.com/juju/juju/core/secrets"
 	"github.com/juju/juju/core/trace"
 	"github.com/juju/juju/domain/secret"
+	secreterrors "github.com/juju/juju/domain/secret/errors"
 	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/uuid"
 )
+
+type userSecretRemovalArgs struct {
+	Revisions []int `json:"revisions"`
+}
 
 // DeleteObsoleteUserSecretRevisions schedules pruning of obsolete user secret
 // revisions that are marked as auto-prune.
@@ -45,7 +51,8 @@ func (s *SecretService) DeleteSecret(ctx context.Context, uri *secrets.URI, para
 		// validate if provided revisions exist before scheduling job
 		if len(params.Revisions) > 0 {
 			for _, revision := range params.Revisions {
-				if _, err := s.secretState.GetSecretRevisionUUID(ctx, uri, revision); err != nil {
+				if _, err := s.secretState.GetSecretRevisionUUID(innerCtx, uri, revision); err != nil &&
+					!errors.Is(err, secreterrors.SecretRevisionNotFound) {
 					return errors.Capture(err)
 				}
 			}
@@ -56,7 +63,19 @@ func (s *SecretService) DeleteSecret(ctx context.Context, uri *secrets.URI, para
 			return errors.Capture(err)
 		}
 
-		err = s.secretState.ScheduleUserSecretRemoval(ctx, jobID.String(), uri, params.Revisions, s.clock.Now().UTC())
+		var arg []byte
+		if len(params.Revisions) > 0 {
+			arg, err = json.Marshal(userSecretRemovalArgs{
+				Revisions: params.Revisions,
+			})
+			if err != nil {
+				return errors.Errorf("encoding removal job arguments: %w", err)
+			}
+		}
+
+		err = s.secretState.ScheduleUserSecretRemoval(
+			innerCtx, jobID.String(), uri, arg, s.clock.Now().UTC(),
+		)
 		if err != nil {
 			return errors.Errorf("scheduling job for removal of user secret %q: %w", uri.String(), err)
 		}

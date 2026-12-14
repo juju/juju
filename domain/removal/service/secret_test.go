@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/canonical/gomock/gomock"
+	"github.com/juju/collections/set"
 	"github.com/juju/tc"
 
 	"github.com/juju/juju/core/secrets"
@@ -136,17 +137,22 @@ func (s *secretSuite) TestExecuteJobForUserSecretWithSpecificRevisions(c *tc.C) 
 	uri, _ := secrets.ParseURI(j.EntityUUID)
 
 	revs := []string{"rev-uuid-1", "rev-uuid-2"}
+	ref1, ref2 := uri.Name(1), uri.Name(2)
 
 	exp := s.modelState.EXPECT()
 	exp.DeleteSecretRevisions(gomock.Any(), uri, []int{1, 2}).Return(revs, nil)
-	exp.GetUserSecretRevisionRefs(gomock.Any(), revs).Return([]string{"ref-1", "ref-2"}, nil)
-	exp.DeleteUserSecretRevisionRef(gomock.Any(), "ref-1").Return(nil)
-	exp.DeleteUserSecretRevisionRef(gomock.Any(), "ref-2").Return(nil)
+	exp.GetUserSecretRevisionRefs(gomock.Any(), revs).Return([]string{ref1, ref2}, nil)
+	exp.DeleteUserSecretRevisionRef(gomock.Any(), ref1).Return(nil)
+	exp.DeleteUserSecretRevisionRef(gomock.Any(), ref2).Return(nil)
 	exp.DeleteJob(gomock.Any(), j.UUID.String()).Return(nil)
 
-	s.prepareSecretBackendProvider()
-	s.secretBackend.EXPECT().DeleteContent(c.Context(), "ref-1").Return(nil)
-	s.secretBackend.EXPECT().DeleteContent(c.Context(), "ref-2").Return(nil)
+	sbCfg := s.prepareSecretBackendProvider()
+	s.secretBackend.EXPECT().DeleteContent(c.Context(), ref1).Return(nil)
+	s.secretBackend.EXPECT().DeleteContent(c.Context(), ref2).Return(nil)
+	s.secretBackendProvider.EXPECT().CleanupSecrets(
+		gomock.Any(), sbCfg, s.modelAccessor(),
+		provider.SecretRevisions{uri.ID: set.NewStrings(ref1, ref2)},
+	).Return(nil)
 
 	s.controllerState.EXPECT().RemoveSecretBackendReference(gomock.Any(), "rev-uuid-1", "rev-uuid-2").Return(nil)
 
@@ -160,7 +166,7 @@ func (s *secretSuite) TestExecuteJobForUserSecretExternalSecretsDelete(c *tc.C) 
 	j := newSecretJob(c)
 	uri, _ := secrets.ParseURI(j.EntityUUID)
 
-	secretExternalRefs := []string{"ref-1", "ref-2", "ref-3"}
+	secretExternalRefs := []string{uri.Name(1), uri.Name(2), uri.Name(3)}
 	deletedRevisionUUIDs := []string{"rev-uuid-1", "rev-uuid-2", "rev-uuid-3"}
 
 	exp := s.modelState.EXPECT()
@@ -171,10 +177,14 @@ func (s *secretSuite) TestExecuteJobForUserSecretExternalSecretsDelete(c *tc.C) 
 	exp.DeleteUserSecretRevisionRef(gomock.Any(), secretExternalRefs[2]).Return(nil)
 	exp.DeleteJob(gomock.Any(), j.UUID.String()).Return(nil)
 
-	s.prepareSecretBackendProvider()
+	sbCfg := s.prepareSecretBackendProvider()
 	for _, id := range secretExternalRefs {
 		s.secretBackend.EXPECT().DeleteContent(c.Context(), id).Return(nil)
 	}
+	s.secretBackendProvider.EXPECT().CleanupSecrets(
+		gomock.Any(), sbCfg, s.modelAccessor(),
+		provider.SecretRevisions{uri.ID: set.NewStrings()},
+	).Return(nil)
 
 	s.controllerState.EXPECT().
 		RemoveSecretBackendReference(gomock.Any(), "rev-uuid-1", "rev-uuid-2", "rev-uuid-3").
@@ -190,7 +200,7 @@ func (s *secretSuite) TestExecuteJobForUserSecretExternalSecretsDeleteWithFailur
 	j := newSecretJob(c)
 	uri, _ := secrets.ParseURI(j.EntityUUID)
 
-	secretExternalRefs := []string{"ref-1", "ref-2"}
+	secretExternalRefs := []string{uri.Name(1), uri.Name(2)}
 	deletedRevisionUUIDs := []string{"rev-uuid-1", "rev-uuid-2"}
 
 	exp := s.modelState.EXPECT()
@@ -199,9 +209,13 @@ func (s *secretSuite) TestExecuteJobForUserSecretExternalSecretsDeleteWithFailur
 	exp.DeleteUserSecretRevisionRef(gomock.Any(), secretExternalRefs[0]).Return(nil)
 	exp.DeleteJob(gomock.Any(), j.UUID.String()).Return(nil)
 
-	s.prepareSecretBackendProvider()
+	sbCfg := s.prepareSecretBackendProvider()
 	s.secretBackend.EXPECT().DeleteContent(c.Context(), secretExternalRefs[0]).Return(nil)
 	s.secretBackend.EXPECT().DeleteContent(c.Context(), secretExternalRefs[1]).Return(errors.Errorf("backend error"))
+	s.secretBackendProvider.EXPECT().CleanupSecrets(
+		gomock.Any(), sbCfg, s.modelAccessor(),
+		provider.SecretRevisions{uri.ID: set.NewStrings()},
+	).Return(nil)
 
 	s.controllerState.EXPECT().RemoveSecretBackendReference(gomock.Any(), "rev-uuid-1", "rev-uuid-2").Return(nil)
 
@@ -245,7 +259,11 @@ func newCharmSecretJob(c *tc.C) removal.Job {
 	}
 }
 
-func (s *secretSuite) prepareSecretBackendProvider() {
+func (s *secretSuite) modelAccessor() secrets.Accessor {
+	return secrets.Accessor{Kind: secrets.ModelAccessor, ID: s.modelUUID.String()}
+}
+
+func (s *secretSuite) prepareSecretBackendProvider() *provider.ModelBackendConfig {
 	sbCfg := &provider.ModelBackendConfig{
 		BackendConfig: provider.BackendConfig{
 			BackendType: vault.BackendType,
@@ -257,4 +275,5 @@ func (s *secretSuite) prepareSecretBackendProvider() {
 
 	s.secretBackendProvider.EXPECT().Initialise(sbCfg).Return(nil)
 	s.secretBackendProvider.EXPECT().NewBackend(sbCfg).Return(s.secretBackend, nil)
+	return sbCfg
 }

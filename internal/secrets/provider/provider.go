@@ -84,7 +84,9 @@ type SecretBackendProvider interface {
 	Initialise(cfg *ModelBackendConfig) error
 
 	// CleanupSecrets removes any ACLs / resources associated
-	// with the removed secrets.
+	// with the removed secrets. A secret with no revisions specified is
+	// being removed entirely, so anything held for any of its revisions is
+	// removed, including revisions the backend created ahead of use.
 	CleanupSecrets(ctx context.Context, cfg *ModelBackendConfig, accessor secrets.Accessor, removed SecretRevisions) error
 
 	// CleanupModel removes any secrets / ACLs / resources

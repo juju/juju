@@ -177,7 +177,9 @@ func configToK8sRestConfig(cfg *backendConfig) (*rest.Config, error) {
 	return rcfg, nil
 }
 
-// CleanupSecrets removes rules of the role associated with the removed secrets.
+// CleanupSecrets removes rules of the role associated with the removed secrets,
+// along with any remaining Kubernetes secrets for the removed revisions. If no
+// revisions are specified for a secret, all of its revisions are removed.
 func (p k8sProvider) CleanupSecrets(ctx context.Context, cfg *provider.ModelBackendConfig, accessor coresecrets.Accessor, removed provider.SecretRevisions) error {
 	if len(removed) == 0 {
 		return nil
@@ -188,12 +190,30 @@ func (p k8sProvider) CleanupSecrets(ctx context.Context, cfg *provider.ModelBack
 		return errors.Trace(err)
 	}
 
-	err = broker.dropSecretAccess(ctx, removed.RevisionIDs())
-	if err != nil {
+	isRemoved := removedRevisionMatcher(removed)
+	if err := broker.dropSecretAccess(ctx, isRemoved); err != nil {
 		return errors.Trace(err)
 	}
+	return errors.Trace(broker.deleteSecretRevisions(ctx, isRemoved))
+}
 
-	return nil
+// removedRevisionMatcher returns a func reporting whether the named secret
+// revision is removed. Secrets being removed entirely are matched on ID, as
+// the next revision is pre-created by RestrictedConfig and so is not known to
+// the caller.
+func removedRevisionMatcher(removed provider.SecretRevisions) func(string) bool {
+	revisions := set.NewStrings(removed.RevisionIDs()...)
+	return func(name string) bool {
+		if revisions.Contains(name) {
+			return true
+		}
+		id, _, err := coresecrets.ParseRevisionName(name)
+		if err != nil {
+			return false
+		}
+		revs, ok := removed[id]
+		return ok && revs.IsEmpty()
+	}
 }
 
 func cloudSpecToBackendConfig(spec cloudspec.CloudSpec) (*provider.BackendConfig, error) {
@@ -1206,13 +1226,12 @@ func (k *kubernetesClient) revokeSecretAccessToken(
 // specified secret revisions. When the second return value is false, the policy
 // is already up to date.
 func filterRemovedSecretsPolicyRules(
-	rules []rbacv1.PolicyRule, removed []string,
+	rules []rbacv1.PolicyRule, isRemoved func(string) bool,
 ) ([]rbacv1.PolicyRule, bool) {
-	toRemove := set.NewStrings(removed...)
 	needChange := false
 	for _, rule := range rules {
 		if slices.Contains(rule.Resources, "secrets") &&
-			slices.ContainsFunc(rule.ResourceNames, toRemove.Contains) {
+			slices.ContainsFunc(rule.ResourceNames, isRemoved) {
 			needChange = true
 			break
 		}
@@ -1224,7 +1243,7 @@ func filterRemovedSecretsPolicyRules(
 	for _, rule := range rules {
 		if slices.Contains(rule.Resources, "secrets") {
 			rule.ResourceNames = slices.DeleteFunc(
-				rule.ResourceNames, toRemove.Contains)
+				rule.ResourceNames, isRemoved)
 			if len(rule.ResourceNames) == 0 {
 				continue
 			}
@@ -1235,7 +1254,7 @@ func filterRemovedSecretsPolicyRules(
 }
 
 func (k *kubernetesClient) dropSecretAccess(
-	ctx context.Context, removed []string,
+	ctx context.Context, isRemoved func(string) bool,
 ) error {
 	labels := labelsForServiceAccount(k.modelName, k.modelUUID, nil)
 
@@ -1250,7 +1269,7 @@ func (k *kubernetesClient) dropSecretAccess(
 	for _, clusterRole := range clusterRoles.Items {
 		var changed bool
 		clusterRole.Rules, changed = filterRemovedSecretsPolicyRules(
-			clusterRole.Rules, removed)
+			clusterRole.Rules, isRemoved)
 		if !changed {
 			continue
 		}
@@ -1268,7 +1287,7 @@ func (k *kubernetesClient) dropSecretAccess(
 	}
 	for _, role := range roles.Items {
 		var changed bool
-		role.Rules, changed = filterRemovedSecretsPolicyRules(role.Rules, removed)
+		role.Rules, changed = filterRemovedSecretsPolicyRules(role.Rules, isRemoved)
 		if !changed {
 			continue
 		}
@@ -1276,6 +1295,33 @@ func (k *kubernetesClient) dropSecretAccess(
 		if errors.Is(err, errors.NotFound) {
 			continue
 		} else if err != nil {
+			return errors.Trace(err)
+		}
+	}
+	return nil
+}
+
+// deleteSecretRevisions deletes the Kubernetes secrets for removed revisions.
+func (k *kubernetesClient) deleteSecretRevisions(
+	ctx context.Context, isRemoved func(string) bool,
+) error {
+	if k.namespace == "" {
+		return errNoNamespace
+	}
+	labels := labelsForSecretRevision(k.modelName, k.modelUUID)
+	api := k.client.CoreV1().Secrets(k.namespace)
+	existing, err := api.List(ctx, v1.ListOptions{
+		LabelSelector: labels.AsSelector().String(),
+	})
+	if err != nil {
+		return errors.Trace(err)
+	}
+	for _, secret := range existing.Items {
+		if !isRemoved(secret.Name) {
+			continue
+		}
+		err := api.Delete(ctx, secret.Name, v1.DeleteOptions{})
+		if err != nil && !k8serrors.IsNotFound(err) {
 			return errors.Trace(err)
 		}
 	}

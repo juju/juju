@@ -92,7 +92,7 @@ type MockStateMockRecorder struct {
 	revokeAccessExpects                                         []*gomock.Call3_1[context.Context, *secrets.URI, secret.RevokeParams, error]
 	saveSecretConsumerExpects                                   []*gomock.Call4_1[context.Context, *secrets.URI, unit.Name, secrets.SecretConsumerMetadata, error]
 	scheduleObsoleteUserSecretRevisionsPruningExpects           []*gomock.Call3_1[context.Context, string, time.Time, error]
-	scheduleUserSecretRemovalExpects                            []*gomock.Call5_1[context.Context, string, *secrets.URI, []int, time.Time, error]
+	scheduleUserSecretRemovalExpects                            []*gomock.Call5_1[context.Context, string, *secrets.URI, []byte, time.Time, error]
 	secretRotatedExpects                                        []*gomock.Call3_1[context.Context, *secrets.URI, time.Time, error]
 	updateSecretExpects                                         []*gomock.Call3_1[context.Context, *secrets.URI, secret.UpsertSecretParams, error]
 }
@@ -1104,7 +1104,7 @@ func (mr *MockStateMockRecorder) ScheduleObsoleteUserSecretRevisionsPruning(ctx,
 type MockStateScheduleObsoleteUserSecretRevisionsPruningCall = gomock.Call3_1[context.Context, string, time.Time, error]
 
 // ScheduleUserSecretRemoval mocks base method.
-func (m *MockState) ScheduleUserSecretRemoval(ctx context.Context, removalUUID string, uri *secrets.URI, revisions []int, when time.Time) error {
+func (m *MockState) ScheduleUserSecretRemoval(ctx context.Context, removalUUID string, uri *secrets.URI, revisions []byte, when time.Time) error {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch5_1(&m.recorder.scheduleUserSecretRemovalExpects, m.ctrl, m, "ScheduleUserSecretRemoval", ctx, removalUUID, uri, revisions, when)
 }
@@ -1112,14 +1112,14 @@ func (m *MockState) ScheduleUserSecretRemoval(ctx context.Context, removalUUID s
 // ScheduleUserSecretRemoval indicates an expected call of ScheduleUserSecretRemoval.
 func (mr *MockStateMockRecorder) ScheduleUserSecretRemoval(ctx, removalUUID, uri, revisions, when any) *MockStateScheduleUserSecretRemovalCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall5_1[context.Context, string, *secrets.URI, []int, time.Time, error](mr.mock.ctrl.T, mr.mock, "ScheduleUserSecretRemoval", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(removalUUID), gomock.EnsureMatcher(uri), gomock.EnsureMatcher(revisions), gomock.EnsureMatcher(when))
+	call := gomock.NewCall5_1[context.Context, string, *secrets.URI, []byte, time.Time, error](mr.mock.ctrl.T, mr.mock, "ScheduleUserSecretRemoval", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(removalUUID), gomock.EnsureMatcher(uri), gomock.EnsureMatcher(revisions), gomock.EnsureMatcher(when))
 	mr.scheduleUserSecretRemovalExpects = append(mr.scheduleUserSecretRemovalExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockStateScheduleUserSecretRemovalCall is the typed call wrapper for ScheduleUserSecretRemoval.
-type MockStateScheduleUserSecretRemovalCall = gomock.Call5_1[context.Context, string, *secrets.URI, []int, time.Time, error]
+type MockStateScheduleUserSecretRemovalCall = gomock.Call5_1[context.Context, string, *secrets.URI, []byte, time.Time, error]
 
 // SecretRotated mocks base method.
 func (m *MockState) SecretRotated(ctx context.Context, uri *secrets.URI, next time.Time) error {

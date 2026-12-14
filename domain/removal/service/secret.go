@@ -133,7 +133,7 @@ func (s *Service) processObsoleteUserSecretRevisionsJob(ctx context.Context, job
 		return errors.Errorf("deleting obsolete user secret revisions: %w", err)
 	}
 
-	err = s.deleteSecretRevisionContent(ctx, deletedRevisionUUIDs)
+	err = s.deleteSecretRevisionContent(ctx, deletedRevisionUUIDs, false)
 	if err != nil {
 		return errors.Errorf("deleting secret revision content: %w", err)
 	}
@@ -168,6 +168,7 @@ func (s *Service) deleteApplicationOwnedSecrets(ctx context.Context, aUUID corea
 				s.logger.Warningf(ctx, "failed to delete secret content for external reference %q: %v", id, err)
 			}
 		}
+		s.cleanupSecretBackendAccess(ctx, sb, ids, true)
 	}
 
 	if err := s.modelState.DeleteApplicationOwnedSecrets(ctx, aUUID.String()); err != nil {
@@ -199,6 +200,7 @@ func (s *Service) deleteUnitOwnedSecrets(ctx context.Context, uUUID coreunit.UUI
 				s.logger.Warningf(ctx, "failed to delete secret content for external reference %q: %v", id, err)
 			}
 		}
+		s.cleanupSecretBackendAccess(ctx, sb, ids, true)
 	}
 
 	if err := s.modelState.DeleteUnitOwnedSecrets(ctx, uUUID.String()); err != nil {
@@ -208,7 +210,20 @@ func (s *Service) deleteUnitOwnedSecrets(ctx context.Context, uUUID coreunit.UUI
 	return nil
 }
 
-func (s *Service) getSecretBackend(ctx context.Context) (provider.SecretsBackend, error) {
+// modelSecretBackend is the active secret back-end for the model, along with
+// the provider and config that created it. The provider and config are needed
+// to clean up access rules for removed secret revisions.
+type modelSecretBackend struct {
+	provider.SecretsBackend
+
+	backendProvider provider.SecretBackendProvider
+	cfg             *provider.ModelBackendConfig
+}
+
+// getSecretBackend returns the model's active secret backend. It returns nil
+// when the model uses the internal Juju backend, whose content is stored with
+// the secret revisions in the model database.
+func (s *Service) getSecretBackend(ctx context.Context) (*modelSecretBackend, error) {
 	modelBackendCfg, err := s.controllerState.GetActiveModelSecretBackend(ctx, s.modelUUID.String())
 	if err != nil {
 		return nil, errors.Errorf("getting model secret backend: %w", err)
@@ -232,7 +247,15 @@ func (s *Service) getSecretBackend(ctx context.Context) (provider.SecretsBackend
 	}
 
 	sb, err := p.NewBackend(modelBackendCfg)
-	return sb, errors.Capture(err)
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
+
+	return &modelSecretBackend{
+		SecretsBackend:  sb,
+		backendProvider: p,
+		cfg:             modelBackendCfg,
+	}, nil
 }
 
 func (s *Service) deleteSecretRevisions(ctx context.Context, uri *coresecrets.URI, revisions []int) error {
@@ -243,7 +266,8 @@ func (s *Service) deleteSecretRevisions(ctx context.Context, uri *coresecrets.UR
 	}
 	s.logger.Infof(ctx, "deleted secret %s revisions %v", uri.String(), deletedRevisionUUIDs)
 
-	err = s.deleteSecretRevisionContent(ctx, deletedRevisionUUIDs)
+	entireSecret := len(revisions) == 0
+	err = s.deleteSecretRevisionContent(ctx, deletedRevisionUUIDs, entireSecret)
 	if err != nil {
 		return errors.Errorf("deleting secret revision content: %w", err)
 	}
@@ -257,7 +281,10 @@ func (s *Service) deleteSecretRevisions(ctx context.Context, uri *coresecrets.UR
 }
 
 // deleteSecretRevisionContent deletes the secret content from the backend.
-func (s *Service) deleteSecretRevisionContent(ctx context.Context, deletedRevisionUUIDs []string) error {
+// If entireSecret is true, the revisions are all those of a removed secret.
+func (s *Service) deleteSecretRevisionContent(
+	ctx context.Context, deletedRevisionUUIDs []string, entireSecret bool,
+) error {
 	// If using external backend, clean up the content
 	sb, err := s.getSecretBackend(ctx)
 	if err != nil {
@@ -286,5 +313,48 @@ func (s *Service) deleteSecretRevisionContent(ctx context.Context, deletedRevisi
 			s.logger.Warningf(ctx, "failed to delete secret backend reference for revision %q: %v", ref, err)
 		}
 	}
+	s.cleanupSecretBackendAccess(ctx, sb, refs, entireSecret)
+
 	return nil
+}
+
+// cleanupSecretBackendAccess removes any access rules that the backend holds
+// for the input secret revision refs targeted for deletion. If entireSecrets is
+// true, access is removed for every revision of the secrets the refs belong to,
+// including those that the backend created ahead of use.
+// This is a best-effort operation; errors are logged but not returned.
+func (s *Service) cleanupSecretBackendAccess(
+	ctx context.Context, sb *modelSecretBackend, refs []string, entireSecrets bool,
+) {
+	removed := provider.SecretRevisions{}
+	for _, ref := range refs {
+		id, _, err := coresecrets.ParseRevisionName(ref)
+		if err != nil {
+			s.logger.Warningf(ctx,
+				"cannot clean up access for secret backend reference %q: %v",
+				ref, err)
+			continue
+		}
+		uri := &coresecrets.URI{ID: id}
+		if entireSecrets {
+			// No revisions means that the whole secret is removed.
+			removed.Add(uri)
+		} else {
+			removed.Add(uri, ref)
+		}
+	}
+	if len(removed) == 0 {
+		return
+	}
+
+	accessor := coresecrets.Accessor{
+		Kind: coresecrets.ModelAccessor,
+		ID:   s.modelUUID.String(),
+	}
+	err := sb.backendProvider.CleanupSecrets(ctx, sb.cfg, accessor, removed)
+	if err != nil {
+		s.logger.Warningf(ctx,
+			"failed to clean up secret backend access for references %v: %v",
+			refs, err)
+	}
 }

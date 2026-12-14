@@ -218,9 +218,12 @@ run_user_secrets() {
 	juju --show-log revoke-secret $secret_uri snappass-test
 	check_contains "$(juju_exec_output --unit snappass-test/0 -- secret-get "$secret_uri" 2>&1)" 'is not allowed to read this secret'
 
+	check_contains "$(secret_revisions_in_roles "$model_name" "$secret_short_uri")" "${secret_short_uri}-3"
+
 	juju --show-log remove-secret $secret_uri
 	check_num_secrets 0
-	until [[ -z $(kubectl -n "$model_name" get secrets -o json | yq -r '.items[].metadata.name | select(. == "'"${secret_short_uri}"'-1")') ]]; do
+	attempt=0
+	until [[ -z $(kubectl -n "$model_name" get secrets -o json | yq -r '.items[].metadata.name | select(. == "'"${secret_short_uri}"'-3")') ]]; do
 		if [[ ${attempt} -ge 30 ]]; then
 			echo "Failed: user secret was not deleted."
 			exit 1
@@ -229,7 +232,29 @@ run_user_secrets() {
 		attempt=$((attempt + 1))
 	done
 
+	# Removing the secret must also drop its revisions from the consumer
+	# Roles' resourceNames, not just delete the k8s Secret objects.
+	attempt=0
+	until [[ -z $(secret_revisions_in_roles "$model_name" "$secret_short_uri") ]]; do
+		if [[ ${attempt} -ge 30 ]]; then
+			echo "Failed: removed user secret revisions are still referenced by consumer Roles:"
+			secret_revisions_in_roles "$model_name" "$secret_short_uri"
+			exit 1
+		fi
+		sleep 2
+		attempt=$((attempt + 1))
+	done
+
 	destroy_model "$model_name"
+}
+
+secret_revisions_in_roles() {
+	local namespace secret_id
+	namespace=${1}
+	secret_id=${2}
+
+	kubectl -n "$namespace" get roles -o json |
+		yq -r '.items[].rules[].resourceNames[]? | select(test("^'"${secret_id}"'-[0-9]+$"))'
 }
 
 run_secret_drain() {

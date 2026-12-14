@@ -194,7 +194,7 @@ type State interface {
 
 	// ScheduleUserSecretRemoval schedules a user secret for removal at
 	// the specified time.
-	ScheduleUserSecretRemoval(ctx context.Context, removalUUID string, uri *secrets.URI, revisions []int, when time.Time) error
+	ScheduleUserSecretRemoval(ctx context.Context, removalUUID string, uri *secrets.URI, revisions []byte, when time.Time) error
 
 	// ScheduleObsoleteUserSecretRevisionsPruning schedules pruning of
 	// obsolete user secret revisions at the specified time.

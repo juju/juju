@@ -606,6 +606,77 @@ func (s *providerSuite) TestCleanupSecretsOnlyUpdatesAffectedClusterRoles(c *tc.
 		"rev-4",
 	})
 }
+func (s *providerSuite) TestCleanupSecretsPrecreatedRevision(c *tc.C) {
+	defer s.setupK8s(c)()
+	ctx := c.Context()
+
+	p, err := provider.Provider(kubernetes.BackendType)
+	c.Assert(err, tc.ErrorIsNil)
+	adminCfg := &provider.ModelBackendConfig{
+		ControllerUUID: coretesting.ControllerTag.Id(),
+		ModelUUID:      coretesting.ModelTag.Id(),
+		ModelName:      "controller",
+		BackendConfig:  s.backendConfig(),
+	}
+	accessor := secrets.Accessor{Kind: secrets.UnitAccessor, ID: "gitlab/0"}
+
+	removed, kept := secrets.NewURI(), secrets.NewURI()
+	backend, err := p.NewBackend(adminCfg)
+	c.Assert(err, tc.ErrorIsNil)
+	owned := provider.SecretRevisions{}
+	for _, uri := range []*secrets.URI{removed, kept} {
+		name, err := backend.SaveContent(
+			ctx, uri, 1, secrets.NewSecretValue(map[string]string{"foo": "YmFy"}))
+		c.Assert(err, tc.ErrorIsNil)
+		owned.Add(uri, name)
+	}
+	_, err = p.RestrictedConfig(ctx, adminCfg, true, false, "token-uuid",
+		accessor, []string{removed.ID, kept.ID}, owned, nil)
+	c.Assert(err, tc.ErrorIsNil)
+
+	check := func(expected ...string) {
+		api := s.k8sClient.RbacV1()
+		role, err := api.Roles(s.namespace).Get(
+			ctx, "juju-secret-consumer-token-uuid", metav1.GetOptions{})
+		c.Assert(err, tc.ErrorIsNil)
+		clusterRole, err := api.ClusterRoles().Get(
+			ctx, "juju-secret-consumer-token-uuid", metav1.GetOptions{})
+		c.Assert(err, tc.ErrorIsNil)
+		for _, rules := range [][]rbacv1.PolicyRule{role.Rules, clusterRole.Rules} {
+			var names []string
+			for _, rule := range rules {
+				if rule.Resources[0] == "secrets" {
+					names = append(names, rule.ResourceNames...)
+				}
+			}
+			c.Check(names, tc.SameContents, expected)
+		}
+
+		list, err := s.k8sClient.CoreV1().Secrets(s.namespace).List(
+			ctx, metav1.ListOptions{})
+		c.Assert(err, tc.ErrorIsNil)
+		var objects []string
+		for _, secret := range list.Items {
+			objects = append(objects, secret.Name)
+		}
+		c.Check(objects, tc.SameContents, expected)
+	}
+	check(removed.Name(1), removed.Name(2), kept.Name(1), kept.Name(2))
+
+	// Removing a specific revision retains the pre-created one.
+	err = p.CleanupSecrets(ctx, adminCfg, accessor, provider.SecretRevisions{
+		removed.ID: set.NewStrings(removed.Name(1)),
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	check(removed.Name(2), kept.Name(1), kept.Name(2))
+
+	// Removing the whole secret does not.
+	err = p.CleanupSecrets(ctx, adminCfg, accessor, provider.SecretRevisions{
+		removed.ID: set.NewStrings(),
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	check(kept.Name(1), kept.Name(2))
+}
 
 func (s *providerSuite) TestNewBackend(c *tc.C) {
 	defer s.setupK8s(c)()
