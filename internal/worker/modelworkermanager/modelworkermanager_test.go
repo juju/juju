@@ -297,8 +297,17 @@ func (s *suite) TestRemovesDeletedModel(c *tc.C) {
 	barrierModelUUID := tc.Must(c, coremodel.NewUUID)
 	s.expectServicesForModel(modelUUID)
 	s.expectServicesForModel(otherModelUUID)
-	s.expectGetModel(modelUUID)
+	gomock.InOrder(
+		s.modelService.EXPECT().Model(gomock.Any(), modelUUID).Return(coremodel.Model{
+			UUID:      modelUUID,
+			ModelType: coremodel.IAAS,
+		}, nil),
+		s.modelService.EXPECT().Model(gomock.Any(), modelUUID).
+			Return(coremodel.Model{}, modelerrors.NotFound).Times(2),
+	)
 	s.expectGetModel(otherModelUUID)
+	s.modelService.EXPECT().Model(gomock.Any(), unknownModelUUID).
+		Return(coremodel.Model{}, modelerrors.NotFound)
 	processed := make(chan struct{})
 	s.modelService.EXPECT().Model(gomock.Any(), barrierModelUUID).DoAndReturn(func(context.Context, coremodel.UUID) (coremodel.Model, error) {
 		close(processed)
@@ -329,6 +338,51 @@ func (s *suite) TestRemovesDeletedModel(c *tc.C) {
 	})
 }
 
+func (s *suite) TestStaleRemovalKeepsActivatedModelWorker(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	changes := make(chan []string)
+	activatedWatcher := watchertest.NewMockStringsWatcher(changes)
+	s.modelService.EXPECT().WatchActivatedModels(gomock.Any()).Return(activatedWatcher, nil)
+
+	modelUUID := tc.Must(c, coremodel.NewUUID)
+	s.expectGetModelTimes(modelUUID, 2)
+	removalProcessed := make(chan struct{})
+	gomock.InOrder(
+		s.domainServicesGetter.EXPECT().ServicesForModel(gomock.Any(), modelUUID).
+			Return(s.domainServices, nil),
+		s.domainServicesGetter.EXPECT().ServicesForModel(gomock.Any(), modelUUID).
+			DoAndReturn(func(context.Context, coremodel.UUID) (services.DomainServices, error) {
+				close(removalProcessed)
+				return s.domainServices, nil
+			}),
+	)
+	barrierModelUUID := tc.Must(c, coremodel.NewUUID)
+	processed := make(chan struct{})
+	s.modelService.EXPECT().Model(gomock.Any(), barrierModelUUID).DoAndReturn(func(context.Context, coremodel.UUID) (coremodel.Model, error) {
+		close(processed)
+		return coremodel.Model{}, modelerrors.NotFound
+	})
+
+	s.runTest(c, func(w worker.Worker) {
+		changes <- []string{modelUUID.String()}
+		modelWorker := <-s.workerC
+
+		// A delayed removal can refer to a UUID that has since been imported
+		// and activated again. Reconcile its current state before stopping it.
+		s.removalChanges <- []string{modelUUID.String()}
+		<-removalProcessed
+		// The barrier is processed after removal reconciliation completes.
+		changes <- []string{barrierModelUUID.String()}
+		<-processed
+
+		workertest.CheckAlive(c, modelWorker)
+		workertest.CheckAlive(c, w)
+		c.Check(w.(worker.Reporter).Report(c.Context())["workers"].(map[string]any), tc.HasLen, 1)
+		c.Check(s.workerC, tc.HasLen, 0)
+	})
+}
+
 func (s *suite) TestRemovalDuringActivatedWatcherConstruction(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
@@ -344,16 +398,17 @@ func (s *suite) TestRemovalDuringActivatedWatcherConstruction(c *tc.C) {
 		return activatedWatcher, nil
 	})
 
-	processed := make(chan struct{})
+	processed := make(chan struct{}, 2)
 	s.modelService.EXPECT().Model(gomock.Any(), modelUUID).DoAndReturn(func(context.Context, coremodel.UUID) (coremodel.Model, error) {
-		close(processed)
+		processed <- struct{}{}
 		return coremodel.Model{}, modelerrors.NotFound
-	})
+	}).Times(2)
 
 	s.runDirtyTest(c, func(w worker.Worker) {
 		<-processed
-		// Closing the channel drains the queued removal before shutdown,
-		// ensuring it is handled without another model lookup.
+		<-processed
+		// Either watcher can notify first. Wait for both lookups before
+		// closing the removal channel and stopping the manager.
 		close(s.removalChanges)
 		c.Assert(workertest.CheckKilled(c, w), tc.ErrorMatches, "model removal changes stopped")
 		c.Check(w.(worker.Reporter).Report(c.Context())["workers"].(map[string]any), tc.HasLen, 0)
@@ -366,6 +421,8 @@ func (s *suite) TestRemovalDoesNotStartWorker(c *tc.C) {
 	activatedWatcher := watchertest.NewMockStringsWatcher(make(chan []string))
 	s.modelService.EXPECT().WatchActivatedModels(gomock.Any()).Return(activatedWatcher, nil)
 	modelUUID := tc.Must(c, coremodel.NewUUID)
+	s.modelService.EXPECT().Model(gomock.Any(), modelUUID).
+		Return(coremodel.Model{}, modelerrors.NotFound)
 
 	s.runDirtyTest(c, func(w worker.Worker) {
 		s.removalChanges <- []string{modelUUID.String()}

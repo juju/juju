@@ -234,7 +234,7 @@ func (m *modelWorkerManager) loop() error {
 				return errors.New("changes stopped")
 			}
 			for _, modelUUID := range uuids {
-				if err := m.modelChanged(ctx, modelUUID); err != nil {
+				if err := m.reconcileModel(ctx, modelUUID); err != nil {
 					return errors.Trace(err)
 				}
 			}
@@ -244,7 +244,7 @@ func (m *modelWorkerManager) loop() error {
 				return errors.New("model removal changes stopped")
 			}
 			for _, modelUUID := range uuids {
-				if err := m.modelRemoved(ctx, modelUUID); err != nil {
+				if err := m.reconcileModel(ctx, modelUUID); err != nil {
 					return errors.Trace(err)
 				}
 			}
@@ -252,7 +252,7 @@ func (m *modelWorkerManager) loop() error {
 	}
 }
 
-func (m *modelWorkerManager) modelChanged(ctx context.Context, modelUUID string) error {
+func (m *modelWorkerManager) reconcileModel(ctx context.Context, modelUUID string) error {
 	model, err := m.config.ModelService.Model(ctx, model.UUID(modelUUID))
 
 	// If the model is not found, it means two things, either it was removed or
