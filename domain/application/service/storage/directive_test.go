@@ -11,6 +11,7 @@ import (
 
 	coreapplication "github.com/juju/juju/core/application"
 	coreerrors "github.com/juju/juju/core/errors"
+	corestorage "github.com/juju/juju/core/storage"
 	domainapplication "github.com/juju/juju/domain/application"
 	domainapplicationcharm "github.com/juju/juju/domain/application/charm"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
@@ -223,26 +224,128 @@ func (s *directiveSuite) TestGetApplicationStorageDirectivesInfo(c *tc.C) {
 	ctx := c.Context()
 	svc := NewService(s.state, s.poolProvider, loggertesting.WrapCheckLog(c))
 
-	// Test it rejects a bad UUID. test
+	// Rejects an invalid UUID without hitting state.
 	_, err := svc.GetApplicationStorageDirectivesInfo(ctx, "invalid-uuid")
-	tc.Check(c, err, tc.ErrorIs, coreerrors.NotValid)
+	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
 
-	// Test happy path.
-	appUUID, err := coreapplication.NewUUID()
-	tc.Check(c, err, tc.ErrorIsNil)
+	appUUID := tc.Must(c, coreapplication.NewUUID)
+	poolUUID := tc.Must(c, domainstorage.NewStoragePoolUUID)
 
-	expectedDirectivesInfo := make(map[string]domainapplication.ApplicationStorageInfo)
-	expectedDirectivesInfo["data"] = domainapplication.ApplicationStorageInfo{
-		Count:           2,
-		SizeMiB:         10240,
-		StoragePoolName: "my-storage-pool",
+	// Missing application propagates ApplicationNotFound.
+	s.state.EXPECT().GetApplicationStorageDirectivesInfo(
+		gomock.Any(), appUUID.String(),
+	).Return(nil, applicationerrors.ApplicationNotFound)
+	_, err = svc.GetApplicationStorageDirectivesInfo(ctx, appUUID)
+	c.Check(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
+
+	// Application with no storage returns an empty result.
+	s.state.EXPECT().GetApplicationStorageDirectivesInfo(
+		gomock.Any(), appUUID.String(),
+	).Return([]internal.ApplicationStorageDirective{}, nil)
+	empty, err := svc.GetApplicationStorageDirectivesInfo(ctx, appUUID)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(empty, tc.HasLen, 0)
+
+	// Happy path including zero count preserved.
+	s.state.EXPECT().GetApplicationStorageDirectivesInfo(
+		gomock.Any(), appUUID.String(),
+	).Return([]internal.ApplicationStorageDirective{{
+		Name:     "data",
+		PoolUUID: poolUUID.String(),
+		PoolName: "my-storage-pool",
+		SizeMiB:  10240,
+		Count:    2,
+	}, {
+		Name:     "logs",
+		PoolUUID: poolUUID.String(),
+		PoolName: "my-storage-pool",
+		SizeMiB:  512,
+		Count:    0,
+	}}, nil)
+
+	directives, err := svc.GetApplicationStorageDirectivesInfo(ctx, appUUID)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(directives, tc.DeepEquals, []domainapplication.ApplicationStorageDirective{{
+		Name:     "data",
+		PoolUUID: poolUUID,
+		PoolName: "my-storage-pool",
+		SizeMiB:  10240,
+		Count:    2,
+	}, {
+		Name:     "logs",
+		PoolUUID: poolUUID,
+		PoolName: "my-storage-pool",
+		SizeMiB:  512,
+		Count:    0,
+	}})
+}
+
+func (s *directiveSuite) TestGetApplicationStorageDirectiveInfoByName(c *tc.C) {
+	defer s.setupMocks(c.T).Finish()
+
+	ctx := c.Context()
+	svc := NewService(s.state, s.poolProvider, loggertesting.WrapCheckLog(c))
+
+	appUUID := tc.Must(c, coreapplication.NewUUID)
+	poolUUID := tc.Must(c, domainstorage.NewStoragePoolUUID)
+
+	// Rejects an invalid UUID.
+	_, err := svc.GetApplicationStorageDirectiveInfoByName(ctx, "invalid-uuid", "data")
+	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+
+	// Rejects invalid storage names without hitting state.
+	for _, badName := range []corestorage.Name{"", "data/0", "-data", "BAD_name"} {
+		_, err = svc.GetApplicationStorageDirectiveInfoByName(ctx, appUUID, badName)
+		c.Check(err, tc.ErrorIs, corestorage.InvalidStorageName, tc.Commentf("%q", badName))
 	}
-	s.state.EXPECT().GetApplicationStorageDirectivesInfo(ctx, appUUID).Return(expectedDirectivesInfo, nil)
 
-	directivesInfo, err := svc.GetApplicationStorageDirectivesInfo(ctx, appUUID)
-	tc.Check(c, err, tc.ErrorIsNil)
+	// Propagates missing application.
+	s.state.EXPECT().GetApplicationStorageDirectiveInfoByName(
+		gomock.Any(), appUUID.String(), "data",
+	).Return(internal.ApplicationStorageDirective{}, applicationerrors.ApplicationNotFound)
+	_, err = svc.GetApplicationStorageDirectiveInfoByName(ctx, appUUID, "data")
+	c.Check(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
 
-	c.Check(directivesInfo, tc.DeepEquals, expectedDirectivesInfo)
+	// Wraps state errors with the storage name and application UUID once.
+	s.state.EXPECT().GetApplicationStorageDirectiveInfoByName(
+		gomock.Any(), appUUID.String(), "data",
+	).Return(internal.ApplicationStorageDirective{}, errors.New("boom"))
+	_, err = svc.GetApplicationStorageDirectiveInfoByName(ctx, appUUID, "data")
+	c.Check(
+		err,
+		tc.ErrorMatches,
+		`getting storage directive "data" for application "`+appUUID.String()+`": boom`,
+	)
+
+	// Propagates unknown storage name on an existing application.
+	s.state.EXPECT().GetApplicationStorageDirectiveInfoByName(
+		gomock.Any(), appUUID.String(), "unknown",
+	).Return(
+		internal.ApplicationStorageDirective{},
+		applicationerrors.StorageNameNotSupported,
+	)
+	_, err = svc.GetApplicationStorageDirectiveInfoByName(ctx, appUUID, "unknown")
+	c.Check(err, tc.ErrorIs, applicationerrors.StorageNameNotSupported)
+
+	// Returns persisted directive, preserving zero count.
+	s.state.EXPECT().GetApplicationStorageDirectiveInfoByName(
+		gomock.Any(), appUUID.String(), "logs",
+	).Return(internal.ApplicationStorageDirective{
+		Name:     "logs",
+		PoolUUID: poolUUID.String(),
+		PoolName: "my-storage-pool",
+		SizeMiB:  512,
+		Count:    0,
+	}, nil)
+	got, err := svc.GetApplicationStorageDirectiveInfoByName(ctx, appUUID, "logs")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, domainapplication.ApplicationStorageDirective{
+		Name:     "logs",
+		PoolUUID: poolUUID,
+		PoolName: "my-storage-pool",
+		SizeMiB:  512,
+		Count:    0,
+	})
 }
 
 // TestValidateApplicationStorageDirectiveOverridesExceedMax tests that when a
