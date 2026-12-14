@@ -145,7 +145,6 @@ func (s *providerServiceSuite) TestCreateCAASApplication(c *tc.C) {
 				Arch: new("arm64"),
 			},
 		},
-		Scale: 1,
 	}
 
 	s.state.EXPECT().GetModelConstraints(gomock.Any()).Return(constraints.Constraints{
@@ -2611,6 +2610,48 @@ func (s *providerServiceSuite) TestSetConstraints(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 }
 
+func (s *providerServiceSuite) TestReserveCAASUnitsRejectsMissingIdentity(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	appUUID := tc.Must(c, coreapplication.NewUUID)
+	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "ubuntu").Return(appUUID, nil)
+	s.storageService.EXPECT().GetApplicationStorageDirectives(gomock.Any(), appUUID).Return(nil, nil)
+	s.state.EXPECT().GetCAASUnitRegistered(gomock.Any(), coreunit.Name("ubuntu/2")).Return(false, coreunit.UUID(""), domainnetwork.NetNodeUUID(""), nil)
+	s.expectEmptyUnitConstraints(c, appUUID)
+
+	err := s.service.ReserveCAASUnits(c.Context(), "ubuntu", 2, 2)
+	c.Assert(err, tc.ErrorIs, applicationerrors.UnitNotAssigned)
+}
+
+func (s *providerServiceSuite) TestReserveCAASUnitsKeepsImportedIdentity(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	appUUID := tc.Must(c, coreapplication.NewUUID)
+	unitUUID := tc.Must(c, coreunit.NewUUID)
+	netNodeUUID := tc.Must(c, domainnetwork.NewNetNodeUUID)
+	s.storageService.EXPECT().GetApplicationStorageDirectives(gomock.Any(), appUUID).Return(nil, nil)
+	s.state.EXPECT().GetStorageAttachInfoForStorageInstances(gomock.Any(), gomock.Any()).Return(nil, nil)
+	s.storageService.EXPECT().MakeUnitStorageArgs(gomock.Any(), netNodeUUID, gomock.Any(), gomock.Any(), gomock.Any()).Return(domainstorage.CreateUnitStorageArg{}, nil)
+	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "ubuntu").Return(appUUID, nil)
+	s.state.EXPECT().GetCAASUnitRegistered(gomock.Any(), coreunit.Name("ubuntu/2")).Return(true, unitUUID, netNodeUUID, nil)
+	s.state.EXPECT().GetApplicationCharmOrigin(gomock.Any(), appUUID).Return(application.CharmOrigin{}, nil)
+	s.expectEmptyUnitConstraints(c, appUUID)
+	s.provider.EXPECT().PrecheckInstance(gomock.Any(), gomock.Any()).Return(nil)
+	s.state.EXPECT().CompleteCAASUnitStorage(gomock.Any(), appUUID.String(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ string, args ...internal.CompleteCAASUnitStorageArg) error {
+			c.Assert(args, tc.HasLen, 1)
+			c.Check(args[0].ExistingUnitUUID, tc.Equals, unitUUID.String())
+			c.Check(args[0].NetNodeUUID, tc.Equals, netNodeUUID.String())
+			return nil
+		},
+	)
+
+	err := s.service.ReserveCAASUnits(c.Context(), "ubuntu", 2, 1)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
 func (s *providerServiceSuite) TestAddIAASUnitsInvalidName(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
@@ -2793,6 +2834,20 @@ func (s *providerServiceSuite) TestResolveApplicationConstraintsWithArch(c *tc.C
 	merged, err := s.service.ResolveApplicationConstraints(c.Context(), coreconstraints.MustParse("arch=amd64"))
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(*merged.Arch, tc.Equals, arch.AMD64)
+}
+
+func (s *providerServiceSuite) expectEmptyUnitConstraints(c *tc.C, appUUID coreapplication.UUID) {
+	c.Helper()
+
+	appConstraints := constraints.Constraints{}
+	modelConstraints := constraints.Constraints{}
+
+	s.provider.EXPECT().ConstraintsValidator(gomock.Any()).Return(s.validator, nil)
+
+	s.state.EXPECT().GetApplicationConstraints(gomock.Any(), appUUID).Return(appConstraints, nil)
+	s.state.EXPECT().GetModelConstraints(gomock.Any()).Return(modelConstraints, nil)
+
+	s.validator.EXPECT().Merge(constraints.EncodeConstraints(appConstraints), constraints.EncodeConstraints(modelConstraints)).Return(coreconstraints.Value{}, nil)
 }
 
 func (s *providerServiceSuite) expectFullConstraints(c *tc.C, unitUUID coreunit.UUID, appUUID coreapplication.UUID) {
