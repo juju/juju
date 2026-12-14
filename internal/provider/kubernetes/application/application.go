@@ -2582,8 +2582,8 @@ func (a *app) pvcNameGetter(pvcNames map[string]string, storageUniqueID string) 
 func (a *app) EnsureStorage(
 	config caas.ApplicationConfig,
 	saveReplicaCount func(
-	appName string,
-	replicaCount int) error,
+		appName string,
+		replicaCount int) error,
 ) error {
 	logger.Debugf("ensuring storage app %q", a.name)
 	currentStatefulset, err := a.getStatefulSetWithOrphanDelete()
