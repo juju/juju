@@ -26,6 +26,7 @@ import (
 	coreremoteapplication "github.com/juju/juju/core/remoteapplication"
 	coreresource "github.com/juju/juju/core/resource"
 	"github.com/juju/juju/core/status"
+	corestorage "github.com/juju/juju/core/storage"
 	"github.com/juju/juju/core/unit"
 	"github.com/juju/juju/core/watcher"
 	"github.com/juju/juju/domain/application"
@@ -205,6 +206,23 @@ type ApplicationService interface {
 		ctx context.Context,
 		appUUID coreapplication.UUID,
 	) ([]application.ApplicationStorageDirective, error)
+
+	// GetApplicationStorageDirectiveByName returns the persisted storage
+	// directive for a single named storage on an application's current charm.
+	//
+	// The following errors may be returned:
+	// - [coreerrors.NotValid] when the supplied application UUID is not valid.
+	// - [corestorage.InvalidStorageName] when the supplied storage name is not
+	// valid.
+	// - [applicationerrors.ApplicationNotFound] when the application does not
+	// exist.
+	// - [applicationerrors.StorageNameNotSupported] when no storage directive
+	// exists for the named storage on the application.
+	GetApplicationStorageDirectiveByName(
+		ctx context.Context,
+		appUUID coreapplication.UUID,
+		storageName corestorage.Name,
+	) (application.ApplicationStorageDirective, error)
 
 	// GetUnitLife looks up the life of the specified unit.
 	GetUnitLife(context.Context, unit.Name) (life.Value, error)

@@ -5,6 +5,7 @@ package application_test
 
 import (
 	"context"
+	"encoding/json/v2"
 	stderrors "errors"
 	"reflect"
 	"testing"
@@ -27,6 +28,7 @@ import (
 	"github.com/juju/juju/domain/deployment/charm"
 	coretesting "github.com/juju/juju/internal/testing"
 	jujutesting "github.com/juju/juju/juju/testing"
+	"github.com/juju/juju/rpc/jsoncodec"
 	"github.com/juju/juju/rpc/params"
 )
 
@@ -1926,4 +1928,287 @@ func (s *applicationSuite) TestUpdateApplicationStorageServerError(c *tc.C) {
 
 	c.Assert(err, tc.NotNil)
 	c.Assert(err.Error(), tc.DeepEquals, "test error1")
+}
+
+func (s *applicationSuite) TestGetApplicationStorageDirectivesSuccess(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	expectedArgs := params.ApplicationStorageDirectivesArgs{
+		Args: []params.ApplicationStorageDirectivesQuery{
+			{ApplicationName: "kafka"},
+		},
+	}
+	wireResults := params.ApplicationStorageDirectivesResults{
+		Results: []params.ApplicationStorageDirectivesResult{
+			{
+				Directives: []params.ApplicationStorageDirective{
+					{
+						Name:    "archive",
+						Pool:    "my-loop",
+						SizeMiB: 1024,
+						Count:   0,
+					},
+					{
+						Name:    "logs",
+						Pool:    "legacy_pool",
+						SizeMiB: 2048,
+						Count:   2,
+					},
+				},
+			},
+		},
+	}
+
+	mockFacadeCaller := mocks.NewMockFacadeCaller(ctrl)
+	mockClientFacade := mocks.NewMockClientFacade(ctrl)
+	mockClientFacade.EXPECT().BestAPIVersion().Return(23)
+
+	mockFacadeCaller.EXPECT().FacadeCall(
+		gomock.Any(),
+		"GetApplicationStorageDirectives",
+		expectedArgs,
+		new(params.ApplicationStorageDirectivesResults),
+	).DoAndReturn(func(_ context.Context, _ string, reqParams, resp any) error {
+		// Round-trip both request and response through the RPC JSON codec.
+		reqData, err := json.Marshal(reqParams, jsoncodec.Options())
+		c.Assert(err, tc.ErrorIsNil)
+		var decodedReq params.ApplicationStorageDirectivesArgs
+		c.Assert(json.Unmarshal(reqData, &decodedReq, jsoncodec.Options()), tc.ErrorIsNil)
+		c.Check(decodedReq, tc.DeepEquals, expectedArgs)
+
+		respData, err := json.Marshal(wireResults, jsoncodec.Options())
+		c.Assert(err, tc.ErrorIsNil)
+		return json.Unmarshal(respData, resp, jsoncodec.Options())
+	})
+
+	client := application.NewClientFromCaller(mockFacadeCaller)
+	client.ClientFacade = mockClientFacade
+
+	directives, err := client.GetApplicationStorageDirectives(c.Context(), "kafka")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(directives, tc.DeepEquals, []application.ApplicationStorageDirective{
+		{
+			Name:    "archive",
+			Pool:    "my-loop",
+			SizeMiB: 1024,
+			Count:   0,
+		},
+		{
+			Name:    "logs",
+			Pool:    "legacy_pool",
+			SizeMiB: 2048,
+			Count:   2,
+		},
+	})
+}
+
+func (s *applicationSuite) TestGetApplicationStorageDirectivesEmpty(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	mockFacadeCaller := mocks.NewMockFacadeCaller(ctrl)
+	mockClientFacade := mocks.NewMockClientFacade(ctrl)
+	mockClientFacade.EXPECT().BestAPIVersion().Return(23)
+	mockFacadeCaller.EXPECT().FacadeCall(
+		gomock.Any(),
+		"GetApplicationStorageDirectives",
+		params.ApplicationStorageDirectivesArgs{
+			Args: []params.ApplicationStorageDirectivesQuery{
+				{ApplicationName: "ubuntu"},
+			},
+		},
+		new(params.ApplicationStorageDirectivesResults),
+	).DoAndReturn(func(_ context.Context, _ string, _, resp any) error {
+		respData, err := json.Marshal(params.ApplicationStorageDirectivesResults{
+			Results: []params.ApplicationStorageDirectivesResult{{}},
+		}, jsoncodec.Options())
+		c.Assert(err, tc.ErrorIsNil)
+		return json.Unmarshal(respData, resp, jsoncodec.Options())
+	})
+
+	client := application.NewClientFromCaller(mockFacadeCaller)
+	client.ClientFacade = mockClientFacade
+	directives, err := client.GetApplicationStorageDirectives(c.Context(), "ubuntu")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(directives, tc.DeepEquals, []application.ApplicationStorageDirective{})
+}
+
+func (s *applicationSuite) TestGetApplicationStorageDirectiveByNameSuccess(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	expectedArgs := params.ApplicationStorageDirectivesArgs{
+		Args: []params.ApplicationStorageDirectivesQuery{
+			{
+				ApplicationName: "kafka",
+				StorageName:     "archive",
+			},
+		},
+	}
+
+	mockFacadeCaller := mocks.NewMockFacadeCaller(ctrl)
+	mockClientFacade := mocks.NewMockClientFacade(ctrl)
+	mockClientFacade.EXPECT().BestAPIVersion().Return(23)
+	mockFacadeCaller.EXPECT().FacadeCall(
+		gomock.Any(),
+		"GetApplicationStorageDirectives",
+		expectedArgs,
+		new(params.ApplicationStorageDirectivesResults),
+	).DoAndReturn(func(_ context.Context, _ string, _, resp any) error {
+		respData, err := json.Marshal(params.ApplicationStorageDirectivesResults{
+			Results: []params.ApplicationStorageDirectivesResult{
+				{
+					Directives: []params.ApplicationStorageDirective{
+						{
+							Name:    "archive",
+							Pool:    "my-loop",
+							SizeMiB: 512,
+							Count:   0,
+						},
+					},
+				},
+			},
+		}, jsoncodec.Options())
+		c.Assert(err, tc.ErrorIsNil)
+		return json.Unmarshal(respData, resp, jsoncodec.Options())
+	})
+
+	client := application.NewClientFromCaller(mockFacadeCaller)
+	client.ClientFacade = mockClientFacade
+	directive, err := client.GetApplicationStorageDirectiveByName(
+		c.Context(), "kafka", "archive",
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(directive, tc.DeepEquals, application.ApplicationStorageDirective{
+		Name:    "archive",
+		Pool:    "my-loop",
+		SizeMiB: 512,
+		Count:   0,
+	})
+}
+
+func (s *applicationSuite) TestGetApplicationStorageDirectivesUnsupportedController(c *tc.C) {
+	for _, version := range []int{0, 21, 22} {
+		ctrl := gomock.NewController(c)
+
+		mockFacadeCaller := mocks.NewMockFacadeCaller(ctrl)
+		mockClientFacade := mocks.NewMockClientFacade(ctrl)
+		mockClientFacade.EXPECT().BestAPIVersion().Return(version).Times(2)
+
+		client := application.NewClientFromCaller(mockFacadeCaller)
+		client.ClientFacade = mockClientFacade
+
+		_, err := client.GetApplicationStorageDirectives(c.Context(), "kafka")
+		c.Check(err, tc.ErrorIs, errors.NotSupported)
+
+		_, err = client.GetApplicationStorageDirectiveByName(
+			c.Context(), "kafka", "logs",
+		)
+		c.Check(err, tc.ErrorIs, errors.NotSupported)
+
+		ctrl.Finish()
+	}
+}
+
+func (s *applicationSuite) TestGetApplicationStorageDirectivesValidation(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	mockFacadeCaller := mocks.NewMockFacadeCaller(ctrl)
+	mockClientFacade := mocks.NewMockClientFacade(ctrl)
+	mockClientFacade.EXPECT().BestAPIVersion().Return(23).AnyTimes()
+
+	client := application.NewClientFromCaller(mockFacadeCaller)
+	client.ClientFacade = mockClientFacade
+
+	_, err := client.GetApplicationStorageDirectives(c.Context(), "INVALID_APP!")
+	c.Check(err, tc.ErrorIs, errors.NotValid)
+
+	_, err = client.GetApplicationStorageDirectiveByName(
+		c.Context(), "INVALID_APP!", "logs",
+	)
+	c.Check(err, tc.ErrorIs, errors.NotValid)
+
+	_, err = client.GetApplicationStorageDirectiveByName(
+		c.Context(), "kafka", "INVALID/STORAGE",
+	)
+	c.Check(err, tc.ErrorIs, errors.NotValid)
+}
+
+func (s *applicationSuite) TestGetApplicationStorageDirectivesErrors(c *tc.C) {
+	tcs := []struct {
+		name       string
+		callErr    error
+		itemErr    *params.Error
+		directives []params.ApplicationStorageDirective
+		expectErr  error
+	}{
+		{
+			name: "unauthorized rpc error",
+			callErr: &params.Error{
+				Code:    params.CodeUnauthorized,
+				Message: "permission denied",
+			},
+			expectErr: errors.Unauthorized,
+		},
+		{
+			name: "application or directive not found",
+			itemErr: &params.Error{
+				Code:    params.CodeNotFound,
+				Message: `application "kafka" not found`,
+			},
+			expectErr: errors.NotFound,
+		},
+		{
+			name: "invalid wire directive name",
+			directives: []params.ApplicationStorageDirective{
+				{Name: "BAD/NAME", Pool: "loop", SizeMiB: 10, Count: 1},
+			},
+			expectErr: errors.NotValid,
+		},
+		{
+			name: "empty wire pool name",
+			directives: []params.ApplicationStorageDirective{
+				{Name: "logs", Pool: "", SizeMiB: 10, Count: 1},
+			},
+			expectErr: errors.NotValid,
+		},
+	}
+
+	for _, test := range tcs {
+		c.Logf("case: %s", test.name)
+		ctrl := gomock.NewController(c)
+
+		mockFacadeCaller := mocks.NewMockFacadeCaller(ctrl)
+		mockClientFacade := mocks.NewMockClientFacade(ctrl)
+		mockClientFacade.EXPECT().BestAPIVersion().Return(23)
+		mockFacadeCaller.EXPECT().FacadeCall(
+			gomock.Any(),
+			"GetApplicationStorageDirectives",
+			gomock.Any(),
+			new(params.ApplicationStorageDirectivesResults),
+		).DoAndReturn(func(_ context.Context, _ string, _, resp any) error {
+			if test.callErr != nil {
+				return test.callErr
+			}
+			out := params.ApplicationStorageDirectivesResults{
+				Results: []params.ApplicationStorageDirectivesResult{
+					{
+						Directives: test.directives,
+						Error:      test.itemErr,
+					},
+				},
+			}
+			reflect.ValueOf(resp).Elem().Set(reflect.ValueOf(out))
+			return nil
+		})
+
+		client := application.NewClientFromCaller(mockFacadeCaller)
+		client.ClientFacade = mockClientFacade
+		_, err := client.GetApplicationStorageDirectives(c.Context(), "kafka")
+		c.Check(err, tc.ErrorIs, test.expectErr)
+
+		ctrl.Finish()
+	}
 }
