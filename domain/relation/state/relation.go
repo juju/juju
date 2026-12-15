@@ -8,10 +8,10 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json/v2"
 	"fmt"
 	"strings"
 
+	"encoding/json/v2"
 	"github.com/canonical/sqlair"
 	"github.com/juju/clock"
 	"github.com/juju/collections/set"
@@ -582,8 +582,8 @@ func (st *State) getOtherApplicationInRelations(
 ) (string, error) {
 	findOtherEndsStmt, err := st.Prepare(`
 SELECT other.application_uuid AS &relationAndApplicationUUID.application_uuid
-FROM   v_application_subordinate AS app
-JOIN   v_application_subordinate AS other ON app.relation_uuid = other.relation_uuid
+FROM   v_relation_endpoint AS app
+JOIN   v_relation_endpoint AS other ON app.relation_uuid = other.relation_uuid
 WHERE  app.application_uuid = $relationAndApplicationUUID.application_uuid
 AND    other.application_uuid != $relationAndApplicationUUID.application_uuid
 AND    app.relation_uuid = $relationAndApplicationUUID.relation_uuid

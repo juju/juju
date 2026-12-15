@@ -2994,6 +2994,82 @@ func (s *relationSuite) TestGetOtherRelatedEndpointApplicationData(c *tc.C) {
 	})
 }
 
+func (s *relationSuite) TestGetOtherRelatedEndpointApplicationDataSameCharm(c *tc.C) {
+	s.addCharmMetadata(c, s.fakeCharmUUID1, true)
+	s.addCharmMetadata(c, s.fakeCharmUUID2, false)
+	principalB := s.addApplication(c, s.fakeCharmUUID2, "principal-b")
+	unrelatedPrincipal := s.addApplication(c, s.fakeCharmUUID2, "unrelated-principal")
+	principalCharmRelation := s.addCharmRelation(c, s.fakeCharmUUID2, charm.Relation{
+		Name: "requires", Role: charm.RoleRequirer, Scope: charm.ScopeContainer,
+	})
+	subordinateEndpoint := s.addApplicationEndpoint(c, s.fakeApplicationUUID1, s.fakeCharmRelationProvidesUUID)
+	principalAEndpoint := s.addApplicationEndpoint(c, s.fakeApplicationUUID2, principalCharmRelation)
+	principalBEndpoint := s.addApplicationEndpoint(c, principalB, principalCharmRelation)
+	s.addApplicationEndpoint(c, unrelatedPrincipal, principalCharmRelation)
+
+	for _, test := range []struct {
+		app      coreapplication.UUID
+		endpoint string
+	}{
+		{s.fakeApplicationUUID2, principalAEndpoint},
+		{principalB, principalBEndpoint},
+	} {
+		relationUUID := s.addRelation(c)
+		s.addRelationEndpoint(c, relationUUID, subordinateEndpoint)
+		s.addRelationEndpoint(c, relationUUID, test.endpoint)
+
+		result, err := s.state.GetOtherRelatedEndpointApplicationData(c.Context(), relationUUID, s.fakeApplicationUUID1)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(result, tc.DeepEquals, domainrelation.OtherApplicationForWatcher{
+			ApplicationID: test.app,
+			Subordinate:   false,
+		})
+
+		result, err = s.state.GetOtherRelatedEndpointApplicationData(c.Context(), relationUUID, test.app)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(result, tc.DeepEquals, domainrelation.OtherApplicationForWatcher{
+			ApplicationID: s.fakeApplicationUUID1,
+			Subordinate:   true,
+		})
+
+		// Sharing a charm and endpoint does not make an application a member.
+		err = s.Txn(c, func(ctx context.Context, tx *sqlair.TX) error {
+			_, err := s.state.getOtherApplicationInRelations(ctx, tx, relationUUID.String(), unrelatedPrincipal.String())
+			c.Assert(err, tc.ErrorIs, sqlair.ErrNoRows)
+			return nil
+		})
+		c.Assert(err, tc.ErrorIsNil)
+	}
+}
+
+func (s *relationSuite) TestGetOtherApplicationInRelationsMissingEndpoints(c *tc.C) {
+	s.addCharmMetadata(c, s.fakeCharmUUID1, true)
+	s.addCharmMetadata(c, s.fakeCharmUUID2, false)
+	endpoint := s.addApplicationEndpoint(c, s.fakeApplicationUUID1, s.fakeCharmRelationProvidesUUID)
+	relUUID := s.addRelation(c)
+	s.addRelationEndpoint(c, relUUID, endpoint)
+
+	for _, test := range []struct {
+		relationUUID corerelation.UUID
+		appUUID      coreapplication.UUID
+	}{
+		// A surviving local endpoint cannot fabricate a remote application.
+		{relUUID, s.fakeApplicationUUID1},
+		// An application with no local endpoint is not part of the relation.
+		{relUUID, s.fakeApplicationUUID2},
+		{corerelationtesting.GenRelationUUID(c), s.fakeApplicationUUID1},
+	} {
+		err := s.Txn(c, func(ctx context.Context, tx *sqlair.TX) error {
+			app, err := s.state.getOtherApplicationInRelations(ctx, tx, test.relationUUID.String(), test.appUUID.String())
+			// Assert before the domain boundary masks database sentinels.
+			c.Assert(err, tc.ErrorIs, sqlair.ErrNoRows)
+			c.Check(app, tc.Equals, "")
+			return nil
+		})
+		c.Assert(err, tc.ErrorIsNil)
+	}
+}
+
 func (s *relationSuite) TestGetRelationEndpointScope(c *tc.C) {
 	// Arrange:
 	endpoint1 := domainrelation.Endpoint{
