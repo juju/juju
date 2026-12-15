@@ -16,7 +16,7 @@ var globalEnv = sync.OnceValue(func() *scriptlet.EnvRegistry {
 
 	// The environment gates its declarations on the unitless
 	// feature version.
-	env.SetFeatureVersion(*assumes.UnitlessFeature().Version)
+	env.SetFeatureVersion(assumes.UnitlessFeatureVersion())
 
 	// Events are declared here by the packages that emit them.
 	env.AddEvent("config_changed").SetMinVersion("1.0.0")

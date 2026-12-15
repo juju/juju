@@ -88,12 +88,18 @@ func K8sAPIFeature(ver semversion.Number) Feature {
 // provides; bump the minor version as scriptlet API surface grows.
 var unitlessFeatureVersion = semversion.MustParse("1.0.0")
 
+// UnitlessFeatureVersion returns the unitless feature version
+// provided by this controller build.
+func UnitlessFeatureVersion() semversion.Number {
+	return unitlessFeatureVersion
+}
+
 // UnitlessFeature returns a new Feature representing support for unitless
 // charms, at the version provided by this controller build.
 func UnitlessFeature() Feature {
 	return Feature{
 		Name:        "unitless",
 		Description: UserFriendlyFeatureDescriptions["unitless"],
-		Version:     &unitlessFeatureVersion,
+		Version:     new(unitlessFeatureVersion),
 	}
 }

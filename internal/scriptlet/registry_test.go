@@ -15,15 +15,9 @@ import (
 	corestatus "github.com/juju/juju/core/status"
 )
 
-// featureVersion returns the current unitless feature version,
-// the ladder the environment gates its declarations on.
-func featureVersion() semversion.Number {
-	return *assumes.UnitlessFeature().Version
-}
-
 func (s *scriptletSuite) TestRegisterEnv(c *tc.C) {
 	registry := &EnvRegistry{}
-	registry.SetFeatureVersion(featureVersion())
+	registry.SetFeatureVersion(assumes.UnitlessFeatureVersion())
 	RegisterEnv(registry)
 
 	snapshot := []string{"app", "config", "set_status"}
@@ -43,6 +37,7 @@ func (s *scriptletSuite) TestRegisterEnv(c *tc.C) {
 func (s *scriptletSuite) TestRegistryFreezesAfterApp(c *tc.C) {
 	registry := &EnvRegistry{}
 	registry.AddAppMethod(builtin)
+	registry.SetFeatureVersion(assumes.UnitlessFeatureVersion())
 
 	app := registry.App()
 	c.Check(app.Name, tc.Equals, "juju")
@@ -56,7 +51,7 @@ func (s *scriptletSuite) TestRegistryFreezesAfterApp(c *tc.C) {
 		registry.AddEvent("config_changed")
 	}, tc.PanicMatches, ".*frozen.*")
 	c.Check(func() {
-		registry.SetFeatureVersion(featureVersion())
+		registry.SetFeatureVersion(assumes.UnitlessFeatureVersion())
 	}, tc.PanicMatches, ".*frozen.*")
 }
 
@@ -120,16 +115,48 @@ var sameNameBuiltin = starlark.NewBuiltinWithSafety("builtin", starlark.NotSafe,
 
 func (s *scriptletSuite) TestAddEventRegistersObservableEvent(c *tc.C) {
 	registry := &EnvRegistry{}
-	registry.SetFeatureVersion(featureVersion())
-	event := registry.AddEvent("config_changed")
+	registry.SetFeatureVersion(assumes.UnitlessFeatureVersion())
+	registry.AddEvent("config_changed").
+		SetMinVersion("1.0.0").
+		SetMaxVersion("2.0.0")
 
-	// Setters return the registration's bounds, so they may be chained.
-	c.Check(event.SetMinVersion("1.0.0"), tc.Equals, &event.versionBounds)
+	// The chained setters bound the declaration; it validates and is
+	// available at the current feature version.
 	registry.Validate()
-
-	// Registered events pass the observed-events check.
 	err := registry.CheckObservedEvents([]string{"config_changed"})
 	c.Assert(err, tc.ErrorIsNil)
+
+	// The event is unavailable at versions at or past its maximum.
+	registry.SetFeatureVersion(semversion.MustParse("2.0.0"))
+	err = registry.CheckObservedEvents([]string{"config_changed"})
+	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
+}
+
+func (s *scriptletSuite) TestVersionSettersPanicOnInvalidVersion(c *tc.C) {
+	registry := &EnvRegistry{}
+	registry.SetFeatureVersion(assumes.UnitlessFeatureVersion())
+	event := registry.AddEvent("config_changed")
+
+	c.Check(func() { event.SetMinVersion("not-a-version") },
+		tc.PanicMatches, `invalid version "not-a-version"`)
+	c.Check(func() { event.SetMaxVersion("not-a-version") },
+		tc.PanicMatches, `invalid version "not-a-version"`)
+}
+
+func (s *scriptletSuite) TestAppPanicsWithoutFeatureVersion(c *tc.C) {
+	registry := &EnvRegistry{}
+	registry.AddAppMethod(builtin)
+
+	c.Check(func() { registry.App() }, tc.PanicMatches,
+		"internal error: missing FeatureVersion")
+}
+
+func (s *scriptletSuite) TestCheckObservedEventsWithoutFeatureVersion(c *tc.C) {
+	registry := &EnvRegistry{}
+	registry.AddEvent("config_changed").SetMinVersion("1.0.0")
+
+	err := registry.CheckObservedEvents([]string{"config_changed"})
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 }
 
 func (s *scriptletSuite) TestRegistryRejectsDuplicateEventNames(c *tc.C) {
@@ -148,30 +175,39 @@ func (s *scriptletSuite) TestValidate(c *tc.C) {
 
 	// Events missing their minimum version fail validation.
 	registry = &EnvRegistry{}
-	registry.SetFeatureVersion(featureVersion())
+	registry.SetFeatureVersion(assumes.UnitlessFeatureVersion())
 	registry.AddEvent("config_changed")
 	c.Check(func() { registry.Validate() }, tc.PanicMatches,
 		"internal error: event 'config_changed' missing MinVersion")
 
 	// A maximum version before the minimum version fails validation.
 	registry = &EnvRegistry{}
-	registry.SetFeatureVersion(featureVersion())
+	registry.SetFeatureVersion(assumes.UnitlessFeatureVersion())
 	registry.AddEvent("config_changed").
 		SetMinVersion("1.0.0").
 		SetMaxVersion("0.9.0")
 	c.Check(func() { registry.Validate() }, tc.PanicMatches,
-		"internal error: event 'config_changed' MaxVersion before MinVersion")
+		"internal error: event 'config_changed' MaxVersion must be after MinVersion")
+
+	// A maximum version equal to the minimum version is an empty range.
+	registry = &EnvRegistry{}
+	registry.SetFeatureVersion(assumes.UnitlessFeatureVersion())
+	registry.AddEvent("config_changed").
+		SetMinVersion("1.0.0").
+		SetMaxVersion("1.0.0")
+	c.Check(func() { registry.Validate() }, tc.PanicMatches,
+		"internal error: event 'config_changed' MaxVersion must be after MinVersion")
 
 	// Methods are validated the same way as events.
 	registry = &EnvRegistry{}
-	registry.SetFeatureVersion(featureVersion())
+	registry.SetFeatureVersion(assumes.UnitlessFeatureVersion())
 	registry.AddAppMethod(builtin)
 	c.Check(func() { registry.Validate() }, tc.PanicMatches,
 		"internal error: method 'builtin' missing MinVersion")
 
 	// Valid declarations validate without panic.
 	registry = &EnvRegistry{}
-	registry.SetFeatureVersion(featureVersion())
+	registry.SetFeatureVersion(assumes.UnitlessFeatureVersion())
 	registry.AddEvent("config_changed").SetMinVersion("1.0.0")
 	registry.AddAppMethod(builtin).SetMinVersion("1.0.0")
 	registry.Validate()
@@ -217,7 +253,7 @@ func (s *scriptletSuite) TestAppFiltersUnavailableMethods(c *tc.C) {
 
 func (s *scriptletSuite) TestCheckObservedEvents(c *tc.C) {
 	registry := &EnvRegistry{}
-	registry.SetFeatureVersion(featureVersion())
+	registry.SetFeatureVersion(assumes.UnitlessFeatureVersion())
 	registry.AddEvent("config_changed").
 		SetMinVersion("1.0.0").
 		SetMaxVersion("2.0.0")
@@ -257,7 +293,7 @@ func (s *scriptletSuite) TestCheckObservedEvents(c *tc.C) {
 	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
 
 	// Observed events are checked individually.
-	registry.SetFeatureVersion(featureVersion())
+	registry.SetFeatureVersion(assumes.UnitlessFeatureVersion())
 	err = registry.CheckObservedEvents([]string{
 		"config_changed", "non_existent_event",
 	})

@@ -84,14 +84,12 @@ func (b versionBounds) available(version semversion.Number) bool {
 	return !b.hasMax || b.maxVersion.Compare(version) > 0
 }
 
-// validate panics if the bounds are missing a minimum version or are
-// inconsistent.
 func (b versionBounds) validate(kind, name string) {
 	if b.minVersion.IsZero() {
 		panic(fmt.Sprintf("internal error: %s '%s' missing MinVersion", kind, name))
 	}
-	if b.hasMax && b.maxVersion.Compare(b.minVersion) < 0 {
-		panic(fmt.Sprintf("internal error: %s '%s' MaxVersion before MinVersion", kind, name))
+	if b.hasMax && b.maxVersion.Compare(b.minVersion) <= 0 {
+		panic(fmt.Sprintf("internal error: %s '%s' MaxVersion must be after MinVersion", kind, name))
 	}
 }
 
@@ -182,6 +180,9 @@ func (er *EnvRegistry) Validate() {
 // CheckObservedEvents checks that the observed events are all declared
 // in the registry and available at the feature version.
 func (er *EnvRegistry) CheckObservedEvents(events []string) error {
+	if er.featureVersion.IsZero() {
+		return errors.New("registry feature version not set").Add(coreerrors.NotValid)
+	}
 	for _, name := range events {
 		event, ok := er.events[name]
 		if !ok {
@@ -202,6 +203,9 @@ func (er *EnvRegistry) CheckObservedEvents(events []string) error {
 // App constructs an app object exposing the builtins available at the
 // feature version, and freezes this registry.
 func (er *EnvRegistry) App() *starform.AppObject {
+	if er.featureVersion.IsZero() {
+		panic("internal error: missing FeatureVersion")
+	}
 	er.frozen.Store(true)
 
 	methods := make([]*starlark.Builtin, 0, len(er.jujuMethods))
