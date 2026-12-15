@@ -64,9 +64,6 @@ func featureVersionMismatchErr(featureName, constraint, requiredVersion, actualV
 		featureName, constraint, requiredVersion, actualVersion)
 }
 
-// Parameterised constructors take a version discovered from the
-// model's substrate; parameterless ones are intrinsic to this build.
-
 // JujuFeature returns a new Feature representing the Juju API for the given
 // version.
 func JujuFeature(ver semversion.Number) Feature {
