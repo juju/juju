@@ -49,12 +49,13 @@ func newSecretsAPI(stdCtx context.Context, ctx facade.ModelContext) (*SecretsAPI
 	secretService := domainServices.Secret()
 
 	return &SecretsAPI{
-		authorizer:           ctx.Auth(),
-		authTag:              ctx.Auth().GetAuthTag(),
-		controllerUUID:       ctx.ControllerUUID(),
-		modelUUID:            ctx.ModelUUID().String(),
-		modelName:            modelInfo.Name,
-		secretService:        secretService,
-		secretBackendService: backendService,
+		authorizer:               ctx.Auth(),
+		authTag:                  ctx.Auth().GetAuthTag(),
+		controllerUUID:           ctx.ControllerUUID(),
+		modelUUID:                ctx.ModelUUID().String(),
+		modelName:                modelInfo.Name,
+		secretService:            secretService,
+		secretBackendService:     backendService,
+		userSecretBackendService: domainServices.SecretBackendAccess(),
 	}, nil
 }

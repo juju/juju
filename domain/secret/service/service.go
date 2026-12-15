@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/juju/clock"
+	"github.com/juju/collections/set"
+	"github.com/juju/retry"
 
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/leadership"
@@ -119,6 +121,9 @@ func (s *SecretService) CreateUserSecret(ctx context.Context, uri *secrets.URI, 
 	if len(params.Data) == 0 {
 		return errors.Errorf("empty secret value %w", coreerrors.NotValid)
 	}
+	if params.BackendGetter == nil {
+		return errors.Errorf("missing user secret backend getter %w", coreerrors.NotValid)
+	}
 
 	// TODO(secrets): Generate and reserve a secret URI, instead of accepting
 	// one via an argument.
@@ -137,9 +142,6 @@ func (s *SecretService) CreateUserSecret(ctx context.Context, uri *secrets.URI, 
 	p.Data = make(map[string]string)
 	maps.Copy(p.Data, params.Data)
 
-	if params.BackendGetter == nil {
-		return errors.Errorf("missing user secret backend getter %w", coreerrors.NotValid)
-	}
 	backend, backendID, err := params.BackendGetter(ctx)
 	if err != nil {
 		return errors.Capture(err)
@@ -204,6 +206,10 @@ func (s *SecretService) UpdateUserSecret(ctx context.Context, uri *secrets.URI, 
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
+	if len(params.Data) > 0 && params.BackendGetter == nil {
+		return errors.Errorf("missing user secret backend getter %w", coreerrors.NotValid)
+	}
+
 	withCaveat, err := s.getManagementCaveat(ctx, uri, params.Accessor)
 	if err != nil {
 		return errors.Capture(err)
@@ -224,9 +230,6 @@ func (s *SecretService) UpdateUserSecret(ctx context.Context, uri *secrets.URI, 
 			p.Data = make(map[string]string)
 			maps.Copy(p.Data, params.Data)
 
-			if params.BackendGetter == nil {
-				return errors.Errorf("missing user secret backend getter %w", coreerrors.NotValid)
-			}
 			backend, backendID, err := params.BackendGetter(innerCtx)
 			if err != nil {
 				return errors.Capture(err)
@@ -440,11 +443,21 @@ func (s *SecretService) GetSecretValue(ctx context.Context, uri *secrets.URI, re
 	return secrets.NewSecretValue(data), ref, errors.Capture(err)
 }
 
+const (
+	secretContentReadAttempts = 5
+	secretContentReadDelay    = 10 * time.Millisecond
+	secretContentReadMaxDelay = 100 * time.Millisecond
+)
+
+// errSecretContentMoved is returned by readSecretContent when the revision
+// may have moved to another backend, so the read should be retried.
+var errSecretContentMoved = errors.New("secret content moved to another backend")
+
 // GetSecretContentFromBackend retrieves the content for the specified secret
 // revision. Backend clients are obtained from getBackends only when the
-// content is held in an external backend. If the content is missing from the
-// active backend, getBackends is called again with refresh set, since the
-// secret may have been drained to a new active backend.
+// content is held in an external backend. If the content is missing from its
+// backend, the revision may have been drained to another backend, so the read
+// is retried with backoff.
 func (s *SecretService) GetSecretContentFromBackend(
 	ctx context.Context, uri *secrets.URI, rev int, getBackends ModelBackendsGetter,
 ) (secrets.SecretValue, error) {
@@ -454,59 +467,124 @@ func (s *SecretService) GetSecretContentFromBackend(
 	if getBackends == nil {
 		return nil, errors.Errorf("missing model backends getter %w", coreerrors.NotValid)
 	}
-	var (
-		activeBackendID string
-		backends        map[string]provider.SecretsBackend
-		lastBackendID   string
-	)
-	for {
-		data, ref, err := s.secretState.GetSecretValue(ctx, uri, rev)
-		val := secrets.NewSecretValue(data)
-		if err != nil {
-			notFound := errors.Is(err, secreterrors.SecretNotFound) || errors.Is(err, secreterrors.SecretRevisionNotFound)
-			if notFound {
-				return nil, errors.Errorf("secret %s revision %d not found", uri.ID, rev).Add(secreterrors.SecretRevisionNotFound)
-			}
+
+	backends := &modelBackends{getBackends: getBackends}
+	tried := set.NewStrings()
+	var val secrets.SecretValue
+	err := retry.Call(retry.CallArgs{
+		Func: func() error {
+			var err error
+			val, err = s.readSecretContent(ctx, uri, rev, backends, tried)
+			return err
+		},
+		IsFatalError: func(err error) bool {
+			return !errors.Is(err, errSecretContentMoved)
+		},
+		Attempts:    secretContentReadAttempts,
+		Delay:       secretContentReadDelay,
+		MaxDelay:    secretContentReadMaxDelay,
+		BackoffFunc: retry.DoubleDelay,
+		Clock:       s.clock,
+		Stop:        ctx.Done(),
+	})
+	switch {
+	case retry.IsRetryStopped(err):
+		return nil, errors.Capture(ctx.Err())
+	case retry.IsAttemptsExceeded(err):
+		return nil, secretRevisionNotFound(uri, rev)
+	}
+	return val, errors.Capture(err)
+}
+
+// readSecretContent makes one attempt to read the revision content. It
+// returns errSecretContentMoved if the revision may have moved to another
+// backend while it was read, so that it should be read again.
+func (s *SecretService) readSecretContent(
+	ctx context.Context, uri *secrets.URI, rev int,
+	backends *modelBackends, tried set.Strings,
+) (secrets.SecretValue, error) {
+	data, ref, err := s.secretState.GetSecretValue(ctx, uri, rev)
+	if errors.IsOneOf(err, secreterrors.SecretNotFound, secreterrors.SecretRevisionNotFound) {
+		return nil, secretRevisionNotFound(uri, rev)
+	}
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
+	if ref == nil {
+		return secrets.NewSecretValue(data), nil
+	}
+	// Read each backend at most once, so a revision that keeps moving
+	// between backends cannot be retried forever.
+	if tried.Contains(ref.BackendID) {
+		return nil, secretRevisionNotFound(uri, rev)
+	}
+	tried.Add(ref.BackendID)
+
+	if backends.clients == nil {
+		if err := backends.load(ctx, false); err != nil {
 			return nil, errors.Capture(err)
 		}
-		if ref == nil {
-			return val, nil
-		}
-		if backends == nil {
-			activeBackendID, backends, err = getBackends(ctx, false)
-			if err != nil {
-				return nil, errors.Errorf("getting model secret backends: %w", err)
-			}
-		}
-
-		backendID := ref.BackendID
-		backend, ok := backends[backendID]
-		if !ok {
-			return nil, errors.Errorf("external secret backend %q not found, have %q", backendID, backends).Add(backenderrors.NotFound)
-		}
-		val, err = backend.GetContent(ctx, ref.RevisionID)
-		notFound := errors.Is(err, secreterrors.SecretNotFound) || errors.Is(err, secreterrors.SecretRevisionNotFound)
-		if err == nil || !notFound || lastBackendID == backendID {
-			if notFound {
-				return nil, errors.Errorf("secret %s revision %d not found", uri.ID, rev).Add(secreterrors.SecretRevisionNotFound)
-			}
-			return val, errors.Capture(err)
-		}
-		lastBackendID = backendID
-		// Secret may have been drained to the active backend.
-		if backendID != activeBackendID {
-			continue
-		}
-		// The active backend may have changed.
-		var getErr error
-		activeBackendID, backends, getErr = getBackends(ctx, true)
-		if getErr != nil {
-			return nil, errors.Errorf("getting model secret backends: %w", getErr)
-		}
-		if activeBackendID == backendID {
-			return nil, errors.Errorf("secret %s revision %d not found", uri.ID, rev).Add(secreterrors.SecretRevisionNotFound)
-		}
 	}
+	backend, ok := backends.clients[ref.BackendID]
+	if !ok {
+		// The backends may have been loaded before this backend was added
+		// to the model, so load them again before treating it as unknown.
+		// This only happens when the backends change during a request.
+		if err := backends.load(ctx, true); err != nil {
+			return nil, errors.Capture(err)
+		}
+		backend, ok = backends.clients[ref.BackendID]
+	}
+	if !ok {
+		return nil, errors.Errorf(
+			"external secret backend %q not found, have %q",
+			ref.BackendID, backends.clients,
+		).Add(backenderrors.NotFound)
+	}
+
+	val, err := backend.GetContent(ctx, ref.RevisionID)
+	if !errors.IsOneOf(err, secreterrors.SecretNotFound, secreterrors.SecretRevisionNotFound) {
+		return val, errors.Capture(err)
+	}
+
+	// Retry: a revision in an inactive backend may have been drained to
+	// the active one.
+	if ref.BackendID != backends.activeID {
+		return nil, errSecretContentMoved
+	}
+	// Retry: the active backend may have changed, moving the revision
+	// with it.
+	if err := backends.load(ctx, true); err != nil {
+		return nil, errors.Capture(err)
+	}
+	if backends.activeID != ref.BackendID {
+		return nil, errSecretContentMoved
+	}
+	return nil, secretRevisionNotFound(uri, rev)
+}
+
+func secretRevisionNotFound(uri *secrets.URI, rev int) error {
+	return errors.Errorf(
+		"secret %s revision %d not found", uri.ID, rev,
+	).Add(secreterrors.SecretRevisionNotFound)
+}
+
+// modelBackends caches the model's secret backend clients across the
+// attempts of one read.
+type modelBackends struct {
+	getBackends ModelBackendsGetter
+	activeID    string
+	clients     map[string]provider.SecretsBackend
+}
+
+// load gets the model's backends, refreshing them if refresh is set.
+func (b *modelBackends) load(ctx context.Context, refresh bool) error {
+	activeID, clients, err := b.getBackends(ctx, refresh)
+	if err != nil {
+		return errors.Errorf("getting model secret backends: %w", err)
+	}
+	b.activeID, b.clients = activeID, clients
+	return nil
 }
 
 // ProcessCharmSecretConsumerLabel takes a secret consumer, a uri and label

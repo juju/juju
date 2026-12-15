@@ -26,7 +26,6 @@ import (
 	secreterrors "github.com/juju/juju/domain/secret/errors"
 	secretservice "github.com/juju/juju/domain/secret/service"
 	secretbackenderrors "github.com/juju/juju/domain/secretbackend/errors"
-	secretbackendservice "github.com/juju/juju/domain/secretbackend/service"
 	"github.com/juju/juju/internal/secrets/provider"
 	"github.com/juju/juju/internal/testhelpers"
 	coretesting "github.com/juju/juju/internal/testing"
@@ -36,11 +35,12 @@ import (
 type SecretsSuite struct {
 	testhelpers.IsolationSuite
 
-	authorizer           *facademocks.MockAuthorizer
-	authTag              names.Tag
-	secretService        *mocks.MockSecretService
-	secretBackendService *mocks.MockSecretBackendService
-	modelName            string
+	authorizer               *facademocks.MockAuthorizer
+	authTag                  names.Tag
+	secretService            *mocks.MockSecretService
+	secretBackendService     *mocks.MockSecretBackendService
+	userSecretBackendService *mocks.MockUserSecretBackendService
+	modelName                string
 }
 
 func TestSecretsSuite(t *testing.T) {
@@ -60,6 +60,7 @@ func (s *SecretsSuite) setup(c *tc.C) *gomock.Controller {
 	s.authorizer = facademocks.NewMockAuthorizer(ctrl)
 	s.secretService = mocks.NewMockSecretService(ctrl)
 	s.secretBackendService = mocks.NewMockSecretBackendService(ctrl)
+	s.userSecretBackendService = mocks.NewMockUserSecretBackendService(ctrl)
 	return ctrl
 }
 
@@ -84,7 +85,7 @@ func (s *SecretsSuite) TestListSecretsBackendNamesError(c *tc.C) {
 	s.secretBackendService.EXPECT().GetSecretBackendNames(gomock.Any()).
 		Return(nil, errors.New("boom"))
 
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = facade.ListSecrets(c.Context(), params.ListSecretsArgs{})
@@ -105,7 +106,7 @@ func (s *SecretsSuite) assertListSecrets(c *tc.C, reveal bool) {
 		s.authorizer.EXPECT().HasPermission(gomock.Any(), permission.ReadAccess, coretesting.ModelTag).Return(nil)
 	}
 
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 
 	now := time.Now()
@@ -313,7 +314,7 @@ func (s *SecretsSuite) TestListSecretsRevealResolvesBackendsOnce(c *tc.C) {
 		},
 	)
 
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 
 	results, err := facade.ListSecrets(c.Context(), params.ListSecretsArgs{ShowSecrets: true})
@@ -330,7 +331,7 @@ func (s *SecretsSuite) TestListSecretsPermissionDenied(c *tc.C) {
 	s.authorizer.EXPECT().HasPermission(gomock.Any(), permission.ReadAccess, coretesting.ModelTag).Return(
 		errors.WithType(apiservererrors.ErrPerm, authentication.ErrorEntityMissingPermission))
 
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = facade.ListSecrets(c.Context(), params.ListSecretsArgs{})
@@ -346,7 +347,7 @@ func (s *SecretsSuite) TestListSecretsPermissionDeniedShow(c *tc.C) {
 	s.authorizer.EXPECT().HasPermission(gomock.Any(), permission.AdminAccess, coretesting.ModelTag).Return(
 		errors.WithType(apiservererrors.ErrPerm, authentication.ErrorEntityMissingPermission))
 
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = facade.ListSecrets(c.Context(), params.ListSecretsArgs{ShowSecrets: true})
@@ -360,7 +361,7 @@ func (s *SecretsSuite) TestCreateSecretsPermissionDenied(c *tc.C) {
 	s.authorizer.EXPECT().HasPermission(gomock.Any(), permission.WriteAccess, coretesting.ModelTag).Return(
 		errors.WithType(apiservererrors.ErrPerm, authentication.ErrorEntityMissingPermission))
 
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = facade.CreateSecrets(c.Context(), params.CreateSecretArgs{})
@@ -376,7 +377,7 @@ func (s *SecretsSuite) TestCreateSecretsEmptyData(c *tc.C) {
 	uri := coresecrets.NewURI()
 	uriStrPtr := new(uri.String())
 
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 
 	result, err := facade.CreateSecrets(c.Context(), params.CreateSecretArgs{
@@ -397,13 +398,15 @@ func (s *SecretsSuite) TestCreateSecrets(c *tc.C) {
 	s.expectAuthClient()
 	s.authorizer.EXPECT().HasPermission(gomock.Any(), permission.WriteAccess, coretesting.ModelTag).Return(nil)
 
-	s.secretBackendService.EXPECT().GetBackendForUserSecrets(
-		gomock.Any(), gomock.Any(),
-	).DoAndReturn(func(_ context.Context, params secretbackendservice.UserSecretBackendParams) (provider.SecretsBackend, string, error) {
-		c.Assert(params.Accessor.Kind, tc.Equals, secret.ModelAccessor)
-		c.Assert(params.Accessor.ID, tc.Equals, coretesting.ModelTag.Id())
-		c.Assert(params.ModelUUID, tc.Equals, coremodel.UUID(coretesting.ModelTag.Id()))
-		c.Assert(params.NewSecretIDs, tc.HasLen, 1)
+	s.userSecretBackendService.EXPECT().GetBackendForUserSecrets(
+		gomock.Any(), secret.SecretAccessor{
+			Kind: secret.ModelAccessor,
+			ID:   coretesting.ModelTag.Id(),
+		}, gomock.Any(),
+	).DoAndReturn(func(
+		_ context.Context, _ secret.SecretAccessor, newSecretIDs ...string,
+	) (provider.SecretsBackend, string, error) {
+		c.Check(newSecretIDs, tc.HasLen, 1)
 		return nil, "backend-id", nil
 	})
 	s.secretService.EXPECT().CreateUserSecret(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(func(ctx context.Context, arg1 *coresecrets.URI, params secretservice.CreateUserSecretParams) error {
@@ -420,7 +423,7 @@ func (s *SecretsSuite) TestCreateSecrets(c *tc.C) {
 		c.Check(backendID, tc.Equals, "backend-id")
 		return nil
 	})
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 
 	result, err := facade.CreateSecrets(c.Context(), params.CreateSecretArgs{
@@ -457,13 +460,12 @@ func (s *SecretsSuite) assertUpdateSecrets(c *tc.C, uri *coresecrets.URI) {
 	} else {
 		uriString = uri.String()
 	}
-	s.secretBackendService.EXPECT().GetBackendForUserSecrets(
-		gomock.Any(), gomock.Any(),
-	).DoAndReturn(func(_ context.Context, params secretbackendservice.UserSecretBackendParams) (provider.SecretsBackend, string, error) {
-		c.Check(params.Accessor.Kind, tc.Equals, secret.ModelAccessor)
-		c.Check(params.NewSecretIDs, tc.HasLen, 0)
-		return nil, "backend-id", nil
-	})
+	s.userSecretBackendService.EXPECT().GetBackendForUserSecrets(
+		gomock.Any(), secret.SecretAccessor{
+			Kind: secret.ModelAccessor,
+			ID:   coretesting.ModelTag.Id(),
+		},
+	).Return(nil, "backend-id", nil)
 	s.secretService.EXPECT().UpdateUserSecret(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(func(ctx context.Context, arg1 *coresecrets.URI, params secretservice.UpdateUserSecretParams) error {
 		c.Assert(arg1, tc.DeepEquals, uri)
 		c.Assert(params.Description, tc.DeepEquals, new("this is a user secret."))
@@ -476,7 +478,7 @@ func (s *SecretsSuite) assertUpdateSecrets(c *tc.C, uri *coresecrets.URI) {
 		c.Check(backendID, tc.Equals, "backend-id")
 		return nil
 	})
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 
 	result, err := facade.UpdateSecrets(c.Context(), params.UpdateUserSecretArgs{
@@ -519,7 +521,7 @@ func (s *SecretsSuite) TestRemoveSecrets(c *tc.C) {
 		Revisions: []int{666},
 	}).Return(nil)
 
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 	results, err := facade.RemoveSecrets(c.Context(), params.DeleteSecretArgs{
 		Args: []params.DeleteSecretArg{{
@@ -541,7 +543,7 @@ func (s *SecretsSuite) TestRemoveSecretsFailedNotModelAdmin(c *tc.C) {
 	expectURI := *uri
 	s.authorizer.EXPECT().HasPermission(gomock.Any(), permission.WriteAccess, coretesting.ModelTag).Return(apiservererrors.ErrPerm)
 
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = facade.RemoveSecrets(c.Context(), params.DeleteSecretArgs{
 		Args: []params.DeleteSecretArg{{
@@ -564,7 +566,7 @@ func (s *SecretsSuite) TestRemoveSecretRevision(c *tc.C) {
 		Revisions: []int{666},
 	}).Return(nil)
 
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 	results, err := facade.RemoveSecrets(c.Context(), params.DeleteSecretArgs{
 		Args: []params.DeleteSecretArg{{
@@ -590,7 +592,7 @@ func (s *SecretsSuite) TestRemoveSecretNotFound(c *tc.C) {
 		Revisions: []int{666},
 	}).Return(secreterrors.SecretNotFound)
 
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 	results, err := facade.RemoveSecrets(c.Context(), params.DeleteSecretArgs{
 		Args: []params.DeleteSecretArg{{
@@ -632,7 +634,7 @@ func (s *SecretsSuite) TestGrantSecret(c *tc.C) {
 		},
 	)
 
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 
 	result, err := facade.GrantSecret(c.Context(), params.GrantRevokeUserSecretArg{
@@ -676,7 +678,7 @@ func (s *SecretsSuite) TestGrantSecretByName(c *tc.C) {
 		},
 	)
 
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 
 	result, err := facade.GrantSecret(c.Context(), params.GrantRevokeUserSecretArg{
@@ -697,7 +699,7 @@ func (s *SecretsSuite) TestGrantSecretPermissionDenied(c *tc.C) {
 		errors.WithType(apiservererrors.ErrPerm, authentication.ErrorEntityMissingPermission),
 	)
 
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = facade.GrantSecret(c.Context(), params.GrantRevokeUserSecretArg{Label: "my-secret"})
@@ -734,7 +736,7 @@ func (s *SecretsSuite) TestRevokeSecret(c *tc.C) {
 		},
 	)
 
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 
 	result, err := facade.RevokeSecret(c.Context(), params.GrantRevokeUserSecretArg{
@@ -755,7 +757,7 @@ func (s *SecretsSuite) TestRevokeSecretPermissionDenied(c *tc.C) {
 		errors.WithType(apiservererrors.ErrPerm, authentication.ErrorEntityMissingPermission),
 	)
 
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = facade.RevokeSecret(c.Context(), params.GrantRevokeUserSecretArg{Label: "my-secret"})
@@ -782,7 +784,7 @@ func (s *SecretsSuite) TestListSecretsGrantsNotFound(c *tc.C) {
 	s.secretService.EXPECT().GetSecretGrants(gomock.Any(), uri, coresecrets.RoleView).
 		Return(nil, fmt.Errorf("boom: %w", secreterrors.SecretNotFound))
 
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Act:
@@ -831,7 +833,7 @@ func (s *SecretsSuite) TestListSecretsRevealErrorCodes(c *tc.C) {
 			s.secretService.EXPECT().GetSecretContentFromBackend(gomock.Any(), uri, 2, gomock.Any()).
 				Return(nil, fmt.Errorf("boom: %w", t.sentinel))
 
-			facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+			facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 			c.Assert(err, tc.ErrorIsNil)
 
 			// Act:
@@ -875,7 +877,7 @@ func (s *SecretsSuite) TestUpdateSecretsErrorCodes(c *tc.C) {
 			s.secretService.EXPECT().UpdateUserSecret(gomock.Any(), gomock.Any(), gomock.Any()).
 				Return(fmt.Errorf("boom: %w", t.sentinel))
 
-			facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+			facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 			c.Assert(err, tc.ErrorIsNil)
 
 			// Act:
@@ -908,7 +910,7 @@ func (s *SecretsSuite) TestUpdateSecretsLabelNotFound(c *tc.C) {
 	s.secretService.EXPECT().GetUserSecretURIByLabel(gomock.Any(), "my-secret").
 		Return(nil, fmt.Errorf("boom: %w", secreterrors.SecretNotFound))
 
-	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+	facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Act:
@@ -955,7 +957,7 @@ func (s *SecretsSuite) TestRemoveSecretsErrorCodes(c *tc.C) {
 			s.secretService.EXPECT().DeleteSecret(gomock.Any(), gomock.Any(), gomock.Any()).
 				Return(fmt.Errorf("boom: %w", t.sentinel))
 
-			facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+			facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 			c.Assert(err, tc.ErrorIsNil)
 
 			// Act:
@@ -999,7 +1001,7 @@ func (s *SecretsSuite) TestGrantSecretErrorCodes(c *tc.C) {
 			s.secretService.EXPECT().GrantSecretAccess(gomock.Any(), gomock.Any(), gomock.Any()).
 				Return(fmt.Errorf("boom: %w", t.sentinel))
 
-			facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.modelName)
+			facade, err := apisecrets.NewTestAPI(s.authTag, s.authorizer, s.secretService, s.secretBackendService, s.userSecretBackendService, s.modelName)
 			c.Assert(err, tc.ErrorIsNil)
 
 			// Act:

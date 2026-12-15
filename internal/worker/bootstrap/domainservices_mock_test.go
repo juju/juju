@@ -128,6 +128,7 @@ type MockDomainServicesMockRecorder struct {
 	sSHExpects                        []*gomock.Call0_1[*model.WatchableService]
 	secretExpects                     []*gomock.Call0_1[*service40.WatchableService]
 	secretBackendExpects              []*gomock.Call0_1[*service41.WatchableService]
+	secretBackendAccessExpects        []*gomock.Call0_1[*service41.SecretBackendAccessService]
 	statusExpects                     []*gomock.Call0_1[*service42.LeadershipService]
 	storageExpects                    []*gomock.Call0_1[*service43.Service]
 	storageProvisioningExpects        []*gomock.Call0_1[*service44.Service]
@@ -1102,6 +1103,24 @@ func (mr *MockDomainServicesMockRecorder) SecretBackend() *MockDomainServicesSec
 
 // MockDomainServicesSecretBackendCall is the typed call wrapper for SecretBackend.
 type MockDomainServicesSecretBackendCall = gomock.Call0_1[*service41.WatchableService]
+
+// SecretBackendAccess mocks base method.
+func (m *MockDomainServices) SecretBackendAccess() *service41.SecretBackendAccessService {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch0_1(&m.recorder.secretBackendAccessExpects, m.ctrl, m, "SecretBackendAccess")
+}
+
+// SecretBackendAccess indicates an expected call of SecretBackendAccess.
+func (mr *MockDomainServicesMockRecorder) SecretBackendAccess() *MockDomainServicesSecretBackendAccessCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall0_1[*service41.SecretBackendAccessService](mr.mock.ctrl.T, mr.mock, "SecretBackendAccess")
+	mr.secretBackendAccessExpects = append(mr.secretBackendAccessExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockDomainServicesSecretBackendAccessCall is the typed call wrapper for SecretBackendAccess.
+type MockDomainServicesSecretBackendAccessCall = gomock.Call0_1[*service41.SecretBackendAccessService]
 
 // Status mocks base method.
 func (m *MockDomainServices) Status() *service42.LeadershipService {

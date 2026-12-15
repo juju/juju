@@ -101,7 +101,7 @@ func (s *ModelManifoldSuite) TestStart(c *tc.C) {
 }
 
 // stubDomainServices is a minimal stub that satisfies services.DomainServices
-// for tests that only need Secret() and SecretBackend() methods.
+// for tests that only need the secret and secret backend services.
 type stubDomainServices struct {
 	services.ControllerDomainServices
 	services.ModelDomainServices
@@ -112,5 +112,9 @@ func (s *stubDomainServices) Secret() *secretservice.WatchableService {
 }
 
 func (s *stubDomainServices) SecretBackend() *secretbackendservice.WatchableService {
+	return nil
+}
+
+func (s *stubDomainServices) SecretBackendAccess() *secretbackendservice.SecretBackendAccessService {
 	return nil
 }

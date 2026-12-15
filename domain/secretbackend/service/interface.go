@@ -11,7 +11,27 @@ import (
 	"github.com/juju/juju/core/secrets"
 	"github.com/juju/juju/core/watcher"
 	"github.com/juju/juju/domain/secretbackend"
+	"github.com/juju/juju/domain/secretbackend/internal"
 )
+
+// ModelState provides the model's secret access information needed to
+// restrict secret backend config to what an accessor may access.
+type ModelState interface {
+	// GetGrantedSecretsForBackend returns revisions held in the specified
+	// backend that are granted to any of the accessors at any of the roles.
+	GetGrantedSecretsForBackend(
+		ctx context.Context, backendID string,
+		accessors []internal.SecretAccessor, roles []internal.SecretRole,
+	) ([]secrets.SecretRevisionRef, error)
+
+	// GetGrantedSecretsForDrain returns revisions granted to any of the
+	// accessors at any of the roles, whichever backend holds them.
+	// Revisions held in the internal backend have an empty revision ID.
+	GetGrantedSecretsForDrain(
+		ctx context.Context,
+		accessors []internal.SecretAccessor, roles []internal.SecretRole,
+	) ([]secrets.SecretRevisionRef, error)
+}
 
 // State provides methods for working with secret backends.
 type State interface {

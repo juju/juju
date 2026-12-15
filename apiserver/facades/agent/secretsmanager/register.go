@@ -49,7 +49,7 @@ func NewSecretManagerAPI(_ context.Context, ctx facade.ModelContext) (*SecretsMa
 		return nil, errors.Trace(err)
 	}
 
-	backendService := domainServices.SecretBackend()
+	backendService := domainServices.SecretBackendAccess()
 	secretService := domainServices.Secret()
 
 	controllerAPI := common.NewControllerConfigAPI(
