@@ -83,7 +83,7 @@ func (s *manifoldSuite) TestStart(c *tc.C) {
 	}
 	config.NewWorker = func(config Config) (worker.Worker, error) {
 		c.Check(config.AccessService, tc.Equals, service)
-		c.Check(config.FlushInterval, tc.Equals, 10*time.Second)
+		c.Check(config.FlushInterval, tc.Equals, 5*time.Second)
 		c.Check(config.Clock, tc.Equals, clock.WallClock)
 		c.Check(config.Logger, tc.NotNil)
 		return expected, nil

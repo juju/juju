@@ -21,7 +21,7 @@ import (
 	"github.com/juju/juju/internal/errors"
 )
 
-const defaultFlushInterval = 10 * time.Second
+const defaultFlushInterval = 5 * time.Second
 
 // Config holds the dependencies for the usertimeupdater worker.
 type Config struct {
