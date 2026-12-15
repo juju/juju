@@ -728,6 +728,8 @@ func commonManifolds(config ManifoldsConfig) dependency.Manifolds {
 			DomainServicesName: domainServicesName,
 			GetAccessService:   usertimeupdater.GetAccessService,
 			NewWorker:          usertimeupdater.NewWorker,
+			Clock:              config.Clock,
+			Logger:             internallogger.GetLogger("juju.worker.usertimeupdater"),
 		})),
 
 		httpServerName: httpserver.Manifold(httpserver.ManifoldConfig{

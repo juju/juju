@@ -13,6 +13,7 @@ import (
 	"github.com/juju/juju/core/permission"
 	"github.com/juju/juju/core/user"
 	"github.com/juju/juju/domain/access"
+	accessinternal "github.com/juju/juju/domain/access/internal"
 	"github.com/juju/juju/internal/auth"
 	"github.com/juju/juju/internal/uuid"
 )
@@ -149,6 +150,12 @@ type UserState interface {
 	// - accesserrors.UserNotFound: When the user cannot be found.
 	// - modelerrors.NotFound: If no model by the given modelUUID exists.
 	UpdateLastModelLogin(context.Context, user.Name, coremodel.UUID, time.Time) error
+
+	// UpdateLastModelLogins persists a batch of login times in one transaction.
+	// Results mark unavailable users or models as dropped. If the transaction
+	// fails, no entries are returned.
+	// The batch is non-empty, with login times in UTC and second precision.
+	UpdateLastModelLogins(context.Context, []accessinternal.ModelLastLogin) ([]accessinternal.ModelLastLoginResult, error)
 
 	// LastModelLogins will return the last login times of the specified user
 	// for each of the given models. Models for which the user has no login

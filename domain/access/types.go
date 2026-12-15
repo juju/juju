@@ -13,6 +13,14 @@ import (
 	"github.com/juju/juju/internal/uuid"
 )
 
+// ModelLastLoginResult identifies a committed or dropped model login update.
+type ModelLastLoginResult struct {
+	ModelUUID model.UUID
+	UserName  user.Name
+	// Dropped indicates that the user or model is unavailable.
+	Dropped bool
+}
+
 // UpdatePermissionArgs are necessary arguments to run
 // UpdatePermissionOnTarget.
 type UpdatePermissionArgs struct {

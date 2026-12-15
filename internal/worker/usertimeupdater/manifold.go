@@ -6,10 +6,12 @@ package usertimeupdater
 import (
 	"context"
 
+	"github.com/juju/clock"
 	"github.com/juju/worker/v5"
 	"github.com/juju/worker/v5/dependency"
 
 	coreerrors "github.com/juju/juju/core/errors"
+	"github.com/juju/juju/core/logger"
 	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/services"
 )
@@ -25,6 +27,12 @@ type ManifoldConfig struct {
 
 	// NewWorker creates the usertimeupdater worker.
 	NewWorker func(Config) (worker.Worker, error)
+
+	// Clock supplies login timestamps and the flush timer.
+	Clock clock.Clock
+
+	// Logger logs batch persistence errors.
+	Logger logger.Logger
 }
 
 // Validate checks that the manifold can start a worker.
@@ -37,6 +45,12 @@ func (config ManifoldConfig) Validate() error {
 	}
 	if config.NewWorker == nil {
 		return errors.New("nil NewWorker not valid").Add(coreerrors.NotValid)
+	}
+	if config.Clock == nil {
+		return errors.New("nil Clock not valid").Add(coreerrors.NotValid)
+	}
+	if config.Logger == nil {
+		return errors.New("nil Logger not valid").Add(coreerrors.NotValid)
 	}
 	return nil
 }
@@ -59,7 +73,12 @@ func (config ManifoldConfig) start(_ context.Context, getter dependency.Getter) 
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
-	w, err := config.NewWorker(Config{AccessService: accessService})
+	w, err := config.NewWorker(Config{
+		AccessService: accessService,
+		FlushInterval: defaultFlushInterval,
+		Clock:         config.Clock,
+		Logger:        config.Logger,
+	})
 	if err != nil {
 		return nil, errors.Errorf("creating usertimeupdater worker: %w", err)
 	}

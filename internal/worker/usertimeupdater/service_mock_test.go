@@ -12,9 +12,11 @@ package usertimeupdater
 import (
 	context "context"
 	reflect "reflect"
+	time "time"
 
 	model "github.com/juju/juju/core/model"
 	user "github.com/juju/juju/core/user"
+	access "github.com/juju/juju/domain/access"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -43,17 +45,18 @@ func (m *MockAccessService) EXPECT() *MockAccessServiceMockRecorder {
 }
 
 // UpdateLastModelLogin mocks base method.
-func (m *MockAccessService) UpdateLastModelLogin(arg0 context.Context, arg1 user.Name, arg2 model.UUID) error {
+func (m *MockAccessService) UpdateLastModelLogin(arg0 context.Context, arg1 map[model.UUID]map[user.Name]time.Time) ([]access.ModelLastLoginResult, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateLastModelLogin", arg0, arg1, arg2)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret := m.ctrl.Call(m, "UpdateLastModelLogin", arg0, arg1)
+	ret0, _ := ret[0].([]access.ModelLastLoginResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // UpdateLastModelLogin indicates an expected call of UpdateLastModelLogin.
-func (mr *MockAccessServiceMockRecorder) UpdateLastModelLogin(arg0, arg1, arg2 any) *MockAccessServiceUpdateLastModelLoginCall {
+func (mr *MockAccessServiceMockRecorder) UpdateLastModelLogin(arg0, arg1 any) *MockAccessServiceUpdateLastModelLoginCall {
 	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateLastModelLogin", reflect.TypeOf((*MockAccessService)(nil).UpdateLastModelLogin), arg0, arg1, arg2)
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateLastModelLogin", reflect.TypeOf((*MockAccessService)(nil).UpdateLastModelLogin), arg0, arg1)
 	return &MockAccessServiceUpdateLastModelLoginCall{Call: call}
 }
 
@@ -63,19 +66,19 @@ type MockAccessServiceUpdateLastModelLoginCall struct {
 }
 
 // Return rewrite *gomock.Call.Return
-func (c *MockAccessServiceUpdateLastModelLoginCall) Return(arg0 error) *MockAccessServiceUpdateLastModelLoginCall {
-	c.Call = c.Call.Return(arg0)
+func (c *MockAccessServiceUpdateLastModelLoginCall) Return(arg0 []access.ModelLastLoginResult, arg1 error) *MockAccessServiceUpdateLastModelLoginCall {
+	c.Call = c.Call.Return(arg0, arg1)
 	return c
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockAccessServiceUpdateLastModelLoginCall) Do(f func(context.Context, user.Name, model.UUID) error) *MockAccessServiceUpdateLastModelLoginCall {
+func (c *MockAccessServiceUpdateLastModelLoginCall) Do(f func(context.Context, map[model.UUID]map[user.Name]time.Time) ([]access.ModelLastLoginResult, error)) *MockAccessServiceUpdateLastModelLoginCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockAccessServiceUpdateLastModelLoginCall) DoAndReturn(f func(context.Context, user.Name, model.UUID) error) *MockAccessServiceUpdateLastModelLoginCall {
+func (c *MockAccessServiceUpdateLastModelLoginCall) DoAndReturn(f func(context.Context, map[model.UUID]map[user.Name]time.Time) ([]access.ModelLastLoginResult, error)) *MockAccessServiceUpdateLastModelLoginCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

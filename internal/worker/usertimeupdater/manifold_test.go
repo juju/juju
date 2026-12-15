@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/juju/clock/testclock"
+	"github.com/juju/clock"
 	"github.com/juju/tc"
 	"github.com/juju/worker/v5"
 	"github.com/juju/worker/v5/dependency"
@@ -16,21 +16,30 @@ import (
 	"go.uber.org/mock/gomock"
 
 	coreerrors "github.com/juju/juju/core/errors"
+	"github.com/juju/juju/core/logger"
 	"github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/user"
 	usertesting "github.com/juju/juju/core/user/testing"
+	"github.com/juju/juju/domain/access"
 	accessservice "github.com/juju/juju/domain/access/service"
 	"github.com/juju/juju/internal/errors"
+	loggertesting "github.com/juju/juju/internal/logger/testing"
 	"github.com/juju/juju/internal/services"
 	coretesting "github.com/juju/juju/internal/testing"
 )
 
 type manifoldSuite struct {
 	coretesting.BaseSuite
+	logger logger.Logger
 }
 
 func TestManifoldSuite(t *testing.T) {
 	tc.Run(t, &manifoldSuite{})
+}
+
+func (s *manifoldSuite) SetUpTest(c *tc.C) {
+	s.BaseSuite.SetUpTest(c)
+	s.logger = loggertesting.WrapCheckLog(c)
 }
 
 func (s *manifoldSuite) TestValidate(c *tc.C) {
@@ -44,6 +53,8 @@ func (s *manifoldSuite) TestValidate(c *tc.C) {
 		{func(config *ManifoldConfig) { config.DomainServicesName = "" }, "empty DomainServicesName not valid"},
 		{func(config *ManifoldConfig) { config.GetAccessService = nil }, "nil GetAccessService not valid"},
 		{func(config *ManifoldConfig) { config.NewWorker = nil }, "nil NewWorker not valid"},
+		{func(config *ManifoldConfig) { config.Clock = nil }, "nil Clock not valid"},
+		{func(config *ManifoldConfig) { config.Logger = nil }, "nil Logger not valid"},
 	} {
 		config := s.validConfig()
 		test.invalidate(&config)
@@ -72,6 +83,9 @@ func (s *manifoldSuite) TestStart(c *tc.C) {
 	}
 	config.NewWorker = func(config Config) (worker.Worker, error) {
 		c.Check(config.AccessService, tc.Equals, service)
+		c.Check(config.FlushInterval, tc.Equals, 10*time.Second)
+		c.Check(config.Clock, tc.Equals, clock.WallClock)
+		c.Check(config.Logger, tc.NotNil)
 		return expected, nil
 	}
 	w, err := Manifold(config).Start(c.Context(), getter)
@@ -109,25 +123,29 @@ func (s *manifoldSuite) TestStartWorkerError(c *tc.C) {
 	c.Check(w, tc.IsNil)
 }
 
-func (s *manifoldSuite) TestOutputUpdatesControllerDomain(c *tc.C) {
+func (s *manifoldSuite) TestOutputQueuesForBatchPersistence(c *tc.C) {
 	name := usertesting.GenNewName(c, "alice")
 	modelUUID := tc.Must(c, model.NewUUID)
-	now := time.Date(2026, time.December, 15, 10, 0, 0, 0, time.FixedZone("offset", 3600))
 	updated := make(chan time.Time, 1)
-	state := &stubAccessState{
-		update: func(ctx context.Context, actualName user.Name, actualModel model.UUID, loginTime time.Time) error {
-			c.Check(actualName, tc.Equals, name)
-			c.Check(actualModel, tc.Equals, modelUUID)
-			updated <- loginTime
-			return nil
+	service := NewMockAccessService(gomock.NewController(c))
+	service.EXPECT().UpdateLastModelLogin(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, logins map[model.UUID]map[user.Name]time.Time) ([]access.ModelLastLoginResult, error) {
+			updated <- logins[modelUUID][name]
+			return []access.ModelLastLoginResult{
+				{ModelUUID: modelUUID, UserName: name},
+			}, nil
 		},
+	)
+	config := s.validConfig()
+	config.GetAccessService = func(dependency.Getter, string) (AccessService, error) {
+		return service, nil
 	}
-	service := accessservice.NewService(state, testclock.NewClock(now))
-	getter := dependencytesting.StubGetter(map[string]any{
-		"domain-services": &stubControllerDomainServices{access: service},
-	})
-	manifold := Manifold(s.validConfig())
-	w, err := manifold.Start(c.Context(), getter)
+	config.NewWorker = func(config Config) (worker.Worker, error) {
+		config.FlushInterval = time.Millisecond
+		return NewWorker(config)
+	}
+	manifold := Manifold(config)
+	w, err := manifold.Start(c.Context(), nil)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Cleanup(func() {
 		w.Kill()
@@ -138,7 +156,7 @@ func (s *manifoldSuite) TestOutputUpdatesControllerDomain(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	err = updater.UpdateLastModelLogin(c.Context(), name, modelUUID)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(<-updated, tc.Equals, now.UTC())
+	c.Check((<-updated).IsZero(), tc.IsFalse)
 }
 
 func (s *manifoldSuite) TestOutputInvalidWorker(c *tc.C) {
@@ -149,7 +167,12 @@ func (s *manifoldSuite) TestOutputInvalidWorker(c *tc.C) {
 }
 
 func (s *manifoldSuite) TestOutputInvalidTarget(c *tc.C) {
-	w, err := NewWorker(Config{AccessService: NewMockAccessService(gomock.NewController(c))})
+	w, err := NewWorker(Config{
+		AccessService: NewMockAccessService(gomock.NewController(c)),
+		Clock:         clock.WallClock,
+		FlushInterval: time.Hour,
+		Logger:        loggertesting.WrapCheckLog(c),
+	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Cleanup(func() {
 		w.Kill()
@@ -177,11 +200,23 @@ func (s *manifoldSuite) TestGetAccessServiceMissingAccessService(c *tc.C) {
 	c.Check(service, tc.IsNil)
 }
 
+func (s *manifoldSuite) TestGetAccessService(c *tc.C) {
+	expected := accessservice.NewService(nil, clock.WallClock)
+	getter := dependencytesting.StubGetter(map[string]any{
+		"domain-services": &stubControllerDomainServices{access: expected},
+	})
+	service, err := GetAccessService(getter, "domain-services")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(service, tc.Equals, expected)
+}
+
 func (s *manifoldSuite) validConfig() ManifoldConfig {
 	return ManifoldConfig{
 		DomainServicesName: "domain-services",
 		GetAccessService:   GetAccessService,
 		NewWorker:          NewWorker,
+		Clock:              clock.WallClock,
+		Logger:             s.logger,
 	}
 }
 
@@ -196,13 +231,4 @@ type stubControllerDomainServices struct {
 
 func (s *stubControllerDomainServices) Access() *accessservice.Service {
 	return s.access
-}
-
-type stubAccessState struct {
-	accessservice.State
-	update func(context.Context, user.Name, model.UUID, time.Time) error
-}
-
-func (s *stubAccessState) UpdateLastModelLogin(ctx context.Context, name user.Name, modelUUID model.UUID, loginTime time.Time) error {
-	return s.update(ctx, name, modelUUID, loginTime)
 }

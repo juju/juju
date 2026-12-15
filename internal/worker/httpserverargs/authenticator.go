@@ -64,7 +64,7 @@ type AccessService interface {
 
 // UserTimeUpdater records users' last model login times.
 type UserTimeUpdater interface {
-	// UpdateLastModelLogin waits for the last model login time to be persisted.
+	// UpdateLastModelLogin queues the current login time for periodic persistence.
 	UpdateLastModelLogin(context.Context, coreuser.Name, coremodel.UUID) error
 }
 
