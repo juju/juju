@@ -113,8 +113,8 @@ func (s *importSuite) TestImport(c *tc.C) {
 		},
 		User: bobName,
 	})
-	s.service.EXPECT().SetLastModelLogin(gomock.Any(), bazzaName, coremodel.UUID(modelUUID), bazzaTime)
-	s.service.EXPECT().SetLastModelLogin(gomock.Any(), bobName, coremodel.UUID(modelUUID), bobTime)
+	s.service.EXPECT().ImportLastModelLogin(gomock.Any(), bazzaName, coremodel.UUID(modelUUID), bazzaTime)
+	s.service.EXPECT().ImportLastModelLogin(gomock.Any(), bobName, coremodel.UUID(modelUUID), bobTime)
 
 	op := s.newImportOperation()
 	err := op.Execute(c.Context(), model)
@@ -243,8 +243,8 @@ func (s *importSuite) TestImportExternalUsers(c *tc.C) {
 		},
 		User: bobExtName,
 	})
-	s.service.EXPECT().SetLastModelLogin(gomock.Any(), user.AdminUserName, coremodel.UUID(modelUUID), adminTime)
-	s.service.EXPECT().SetLastModelLogin(gomock.Any(), bobExtName, coremodel.UUID(modelUUID), extTime)
+	s.service.EXPECT().ImportLastModelLogin(gomock.Any(), user.AdminUserName, coremodel.UUID(modelUUID), adminTime)
+	s.service.EXPECT().ImportLastModelLogin(gomock.Any(), bobExtName, coremodel.UUID(modelUUID), extTime)
 
 	op := s.newImportOperation()
 	err = op.Execute(c.Context(), model)

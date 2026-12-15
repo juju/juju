@@ -144,7 +144,9 @@ type UserState interface {
 	// satisfies accesserrors.UserNotFound.
 	DisableUserAuthentication(context.Context, user.Name) error
 
-	// UpdateLastModelLogin will update the last login time for the user.
+	// UpdateLastModelLogin sets the last login time for the user during model
+	// import, replacing any existing time. It is only used for importing login
+	// timestamps; normal login updates use UpdateLastModelLogins.
 	// The following error types are possible from this function:
 	// - accesserrors.UserNameNotValid: When the username is not valid.
 	// - accesserrors.UserNotFound: When the user cannot be found.

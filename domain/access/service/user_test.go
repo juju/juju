@@ -648,22 +648,23 @@ func (s *userServiceSuite) TestUpdateLastModelLoginTransactionError(c *tc.C) {
 	c.Check(results, tc.HasLen, 0)
 }
 
-// TestSetLastModelLogin tests the happy path for SetLastModelLogin.
-func (s *userServiceSuite) TestSetLastModelLogin(c *tc.C) {
+// TestImportLastModelLogin tests the happy path for ImportLastModelLogin.
+func (s *userServiceSuite) TestImportLastModelLogin(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 	modelUUID := tc.Must0(c, coremodel.NewUUID)
 	lastLogin := time.Now()
 	s.state.EXPECT().UpdateLastModelLogin(gomock.Any(), coreusertesting.GenNewName(c, "name"), modelUUID, lastLogin)
 
-	err := s.service().SetLastModelLogin(c.Context(), coreusertesting.GenNewName(c, "name"), modelUUID, lastLogin)
+	err := s.service().ImportLastModelLogin(c.Context(), coreusertesting.GenNewName(c, "name"), modelUUID, lastLogin)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
-// TestSetLastModelLogin tests a bad username for SetLastModelLogin.
-func (s *userServiceSuite) TestSetLastModelLoginBadUsername(c *tc.C) {
+// TestImportLastModelLoginBadUsername tests a bad username for
+// ImportLastModelLogin.
+func (s *userServiceSuite) TestImportLastModelLoginBadUsername(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 	modelUUID := tc.Must0(c, coremodel.NewUUID)
-	err := s.service().SetLastModelLogin(c.Context(), user.Name{}, modelUUID, time.Time{})
+	err := s.service().ImportLastModelLogin(c.Context(), user.Name{}, modelUUID, time.Time{})
 	c.Assert(err, tc.ErrorIs, usererrors.UserNameNotValid)
 }
 

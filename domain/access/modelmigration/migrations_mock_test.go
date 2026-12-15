@@ -179,9 +179,9 @@ type MockImportService struct {
 
 // MockImportServiceMockRecorder is the mock recorder for MockImportService.
 type MockImportServiceMockRecorder struct {
-	mock                     *MockImportService
-	createPermissionExpects  []*gomock.Call2_2[context.Context, permission.UserAccessSpec, permission.UserAccess, error]
-	setLastModelLoginExpects []*gomock.Call4_1[context.Context, user.Name, model.UUID, time.Time, error]
+	mock                        *MockImportService
+	createPermissionExpects     []*gomock.Call2_2[context.Context, permission.UserAccessSpec, permission.UserAccess, error]
+	importLastModelLoginExpects []*gomock.Call4_1[context.Context, user.Name, model.UUID, time.Time, error]
 }
 
 // NewMockImportService creates a new mock instance.
@@ -214,20 +214,20 @@ func (mr *MockImportServiceMockRecorder) CreatePermission(ctx, spec any) *MockIm
 // MockImportServiceCreatePermissionCall is the typed call wrapper for CreatePermission.
 type MockImportServiceCreatePermissionCall = gomock.Call2_2[context.Context, permission.UserAccessSpec, permission.UserAccess, error]
 
-// SetLastModelLogin mocks base method.
-func (m *MockImportService) SetLastModelLogin(ctx context.Context, name user.Name, modelUUID model.UUID, arg3 time.Time) error {
+// ImportLastModelLogin mocks base method.
+func (m *MockImportService) ImportLastModelLogin(ctx context.Context, name user.Name, modelUUID model.UUID, arg3 time.Time) error {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch4_1(&m.recorder.setLastModelLoginExpects, m.ctrl, m, "SetLastModelLogin", ctx, name, modelUUID, arg3)
+	return gomock.Dispatch4_1(&m.recorder.importLastModelLoginExpects, m.ctrl, m, "ImportLastModelLogin", ctx, name, modelUUID, arg3)
 }
 
-// SetLastModelLogin indicates an expected call of SetLastModelLogin.
-func (mr *MockImportServiceMockRecorder) SetLastModelLogin(ctx, name, modelUUID, arg3 any) *MockImportServiceSetLastModelLoginCall {
+// ImportLastModelLogin indicates an expected call of ImportLastModelLogin.
+func (mr *MockImportServiceMockRecorder) ImportLastModelLogin(ctx, name, modelUUID, arg3 any) *MockImportServiceImportLastModelLoginCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall4_1[context.Context, user.Name, model.UUID, time.Time, error](mr.mock.ctrl.T, mr.mock, "SetLastModelLogin", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(name), gomock.EnsureMatcher(modelUUID), gomock.EnsureMatcher(arg3))
-	mr.setLastModelLoginExpects = append(mr.setLastModelLoginExpects, call)
+	call := gomock.NewCall4_1[context.Context, user.Name, model.UUID, time.Time, error](mr.mock.ctrl.T, mr.mock, "ImportLastModelLogin", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(name), gomock.EnsureMatcher(modelUUID), gomock.EnsureMatcher(arg3))
+	mr.importLastModelLoginExpects = append(mr.importLastModelLoginExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
-// MockImportServiceSetLastModelLoginCall is the typed call wrapper for SetLastModelLogin.
-type MockImportServiceSetLastModelLoginCall = gomock.Call4_1[context.Context, user.Name, model.UUID, time.Time, error]
+// MockImportServiceImportLastModelLoginCall is the typed call wrapper for ImportLastModelLogin.
+type MockImportServiceImportLastModelLoginCall = gomock.Call4_1[context.Context, user.Name, model.UUID, time.Time, error]

@@ -431,12 +431,12 @@ func (s *UserService) UpdateLastModelLogin(ctx context.Context, logins map[corem
 	return processed, nil
 }
 
-// SetLastModelLogin will set the last login time for the user to the given
-// value. The following error types are possible from this function:
+// ImportLastModelLogin imports the user's last login time for a model,
+// replacing any existing time. The following error types are possible:
 // [accesserrors.UserNameNotValid] when the username supplied is not valid.
 // [accesserrors.UserNotFound] when the user cannot be found.
 // [modelerrors.NotFound] if no model by the given modelUUID exists.
-func (s *UserService) SetLastModelLogin(ctx context.Context, name user.Name, modelUUID coremodel.UUID, lastLogin time.Time) error {
+func (s *UserService) ImportLastModelLogin(ctx context.Context, name user.Name, modelUUID coremodel.UUID, lastLogin time.Time) error {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
@@ -445,7 +445,7 @@ func (s *UserService) SetLastModelLogin(ctx context.Context, name user.Name, mod
 	}
 
 	if err := s.st.UpdateLastModelLogin(ctx, name, modelUUID, lastLogin); err != nil {
-		return errors.Errorf("setting last login for user %q: %w", name, err)
+		return errors.Errorf("importing last login for user %q: %w", name, err)
 	}
 	return nil
 }

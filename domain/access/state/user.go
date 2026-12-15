@@ -914,8 +914,9 @@ func AddUserWithPermission(
 	return nil
 }
 
-// UpdateLastModelLogin updates the last login time for the user
-// with the supplied uuid on the model with the supplied model uuid.
+// UpdateLastModelLogin sets the last login time for the user on the model.
+// It is only used when importing login timestamps and replaces any existing
+// time. Normal login updates use UpdateLastModelLogins.
 // The following error types are possible from this function:
 // - [accesserrors.UserNameNotValid] when the username is not valid.
 // - [accesserrors.UserNotFound] when the user cannot be found.
