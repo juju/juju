@@ -187,6 +187,7 @@ func (s *ManifoldsSuite) TestManifoldNamesIAAS(c *tc.C) {
 			"upgrade-controller-steps-runner",
 			"upgrade-agent-steps-runner",
 			"upgrader",
+			"user-time-updater",
 			"valid-credential-flag",
 			"watcher-registry",
 		},
@@ -291,6 +292,7 @@ func (s *ManifoldsSuite) TestManifoldNamesK8s(c *tc.C) {
 			"upgrade-controller-steps-runner",
 			"upgrade-agent-steps-runner",
 			"upgrader",
+			"user-time-updater",
 			"valid-credential-flag",
 			"watcher-registry",
 		},
@@ -405,6 +407,7 @@ func (s *ManifoldsSuite) TestMigrationGuardsUsed(c *tc.C) {
 		"upgrade-controller-steps-runner",
 		"upgrade-agent-steps-runner",
 		"upgrader",
+		"user-time-updater",
 		"valid-credential-flag",
 		"watcher-registry",
 	)
@@ -451,6 +454,7 @@ func (*ManifoldsSuite) TestSingularGuardsUsed(c *tc.C) {
 		"upgrade-database-flag",
 		"upgrade-database-gate",
 		"upgrade-database-runner",
+		"user-time-updater",
 		"watcher-registry",
 	)
 
@@ -675,6 +679,14 @@ func (*ManifoldsSuite) TestControllerOnlyWorkerDirectInputs(c *tc.C) {
 			PreUpgradeSteps: preUpgradeSteps,
 		}),
 	} {
+		userTimeUpdaterManifold, ok := manifolds["user-time-updater"]
+		c.Assert(ok, tc.IsTrue)
+		c.Check(userTimeUpdaterManifold.Inputs, tc.SameContents, []string{
+			"domain-services",
+			"is-controller-flag",
+		})
+		c.Check(userTimeUpdaterManifold.Output, tc.NotNil)
+
 		secretBackendManifold, ok := manifolds["secret-backend-rotate"]
 		c.Assert(ok, tc.IsTrue)
 		checkContains(c, secretBackendManifold.Inputs, "domain-services")
@@ -998,6 +1010,46 @@ func (s *ManifoldsSuite) TestRecoveryAndBootstrapMutualExclusion(c *tc.C) {
 }
 
 var expectedMachineManifoldsWithDependenciesIAAS = map[string][]string{
+	"user-time-updater": {
+		"agent",
+		"api-caller",
+		"api-config-watcher",
+		"api-remote-caller",
+		"change-stream",
+		"controller-agent-config",
+		"controller-log-router",
+		"controller-log-sink",
+		"controller-trace",
+		"db-accessor",
+		"domain-services",
+		"file-notify-watcher",
+		"http-client",
+		"is-controller-flag",
+		"is-not-controller-flag",
+		"lease-manager",
+		"log-router",
+		"log-sink",
+		"migration-fortress",
+		"migration-inactive-flag",
+		"non-controller-log-sink",
+		"object-store",
+		"object-store-facade",
+		"object-store-fortress",
+		"object-store-s3-caller",
+		"object-store-services",
+		"provider-services",
+		"provider-tracker",
+		"query-logger",
+		"state-config-watcher",
+		"storage-registry",
+		"trace-services",
+		"upgrade-check-flag",
+		"upgrade-check-gate",
+		"upgrade-database-flag",
+		"upgrade-database-gate",
+		"upgrade-steps-flag",
+		"upgrade-steps-gate",
+	},
 	"backup": {
 		"agent",
 		"api-caller",
@@ -2740,6 +2792,46 @@ var expectedMachineManifoldsWithDependenciesIAAS = map[string][]string{
 	},
 }
 var expectedMachineManifoldsWithDependenciesK8s = map[string][]string{
+	"user-time-updater": {
+		"agent",
+		"api-caller",
+		"api-config-watcher",
+		"api-remote-caller",
+		"change-stream",
+		"controller-agent-config",
+		"controller-log-router",
+		"controller-log-sink",
+		"controller-trace",
+		"db-accessor",
+		"domain-services",
+		"file-notify-watcher",
+		"http-client",
+		"is-controller-flag",
+		"is-not-controller-flag",
+		"lease-manager",
+		"log-router",
+		"log-sink",
+		"migration-fortress",
+		"migration-inactive-flag",
+		"non-controller-log-sink",
+		"object-store",
+		"object-store-facade",
+		"object-store-fortress",
+		"object-store-s3-caller",
+		"object-store-services",
+		"provider-services",
+		"provider-tracker",
+		"query-logger",
+		"state-config-watcher",
+		"storage-registry",
+		"trace-services",
+		"upgrade-check-flag",
+		"upgrade-check-gate",
+		"upgrade-database-flag",
+		"upgrade-database-gate",
+		"upgrade-steps-flag",
+		"upgrade-steps-gate",
+	},
 	"object-store-guard": {
 		"agent",
 		"api-remote-caller",

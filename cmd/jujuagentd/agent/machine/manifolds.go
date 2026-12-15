@@ -132,6 +132,7 @@ import (
 	"github.com/juju/juju/internal/worker/upgradeservices"
 	"github.com/juju/juju/internal/worker/upgradestepsagent"
 	"github.com/juju/juju/internal/worker/upgradestepscontroller"
+	"github.com/juju/juju/internal/worker/usertimeupdater"
 	"github.com/juju/juju/internal/worker/watcherregistry"
 )
 
@@ -719,6 +720,13 @@ func commonManifolds(config ManifoldsConfig) dependency.Manifolds {
 			Clock:                 clock.WallClock,
 			DomainServicesName:    domainServicesName,
 			NewStateAuthenticator: httpserverargs.NewStateAuthenticator,
+		})),
+
+		// Each controller exposes a lifecycle-managed last model login updater.
+		userTimeUpdaterName: ifController(usertimeupdater.Manifold(usertimeupdater.ManifoldConfig{
+			DomainServicesName: domainServicesName,
+			GetAccessService:   usertimeupdater.GetAccessService,
+			NewWorker:          usertimeupdater.NewWorker,
 		})),
 
 		httpServerName: httpserver.Manifold(httpserver.ManifoldConfig{
@@ -1872,6 +1880,7 @@ const (
 	traceName                          = "trace"
 	traceServicesName                  = "trace-services"
 	undertakerName                     = "undertaker"
+	userTimeUpdaterName                = "user-time-updater"
 	validCredentialFlagName            = "valid-credential-flag"
 	watcherRegistryName                = "watcher-registry"
 )
