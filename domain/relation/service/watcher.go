@@ -466,11 +466,13 @@ func (w *lifeSuspendedStatusWatcher[T]) GetInitialQuery() eventsource.NamespaceQ
 			} else if err != nil {
 				return nil, errors.Capture(err)
 			}
-			w.currentRelations[relUUID] = relationData
 			change, err := w.processInitialChange(ctx, relUUID, relationData)
-			if err != nil {
+			if errors.Is(err, continueError) {
+				continue
+			} else if err != nil {
 				return nil, errors.Capture(err)
 			}
+			w.currentRelations[relUUID] = relationData
 			initialResults = append(initialResults, change.String())
 		}
 
@@ -661,13 +663,24 @@ func newSubordinateLifeSuspendedStatusWatcher(s *WatchableService, subordinateID
 	return w
 }
 
-// processInitialChange returns the relation key for the initial set of
-// relations the application is part of.
+// processInitialChange returns the relation key if the relation is relevant
+// to this subordinate's principal. Otherwise, it returns continueError.
 func (w *subordinateLifeSuspendedStatusWatcher) processInitialChange(
 	ctx context.Context,
 	relUUID corerelation.UUID,
 	data relation.RelationLifeSuspendedData,
 ) (corerelation.Key, error) {
+	// Peer relations belong to every unit of the subordinate application and
+	// have no other application to check, even when container scoped.
+	if len(data.EndpointIdentifiers) == 1 && data.EndpointIdentifiers[0].Role == charm.RolePeer {
+		return corerelation.Key(data.EndpointIdentifiers), nil
+	}
+	send, err := w.watchNewRelation(ctx, relUUID)
+	if err != nil {
+		return nil, errors.Capture(err)
+	} else if !send {
+		return nil, continueError
+	}
 	return corerelation.Key(data.EndpointIdentifiers), nil
 }
 
@@ -713,12 +726,12 @@ func (w *subordinateLifeSuspendedStatusWatcher) processChange(
 	}
 
 	// There is a new relation, check whether to send a notification.
-	send, err := w.watchNewRelation(ctx, relUUID)
-	if err != nil {
-		return nil, errors.Capture(err)
-	} else if !send {
+	key, err = w.processInitialChange(ctx, relUUID, changedRelationData)
+	if errors.Is(err, continueError) {
 		relationsIgnored.Add(relUUID.String())
 		return nil, continueError
+	} else if err != nil {
+		return nil, errors.Capture(err)
 	}
 
 	w.currentRelations[relUUID] = changedRelationData

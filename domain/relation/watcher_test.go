@@ -375,6 +375,327 @@ func (s *watcherSuite) TestWatchRelationUnitApplicationLifeSuspendedStatusSubord
 	harness.Run(c, []string{initialRelationKey})
 }
 
+// These tests reproduce #24040: each subordinate must only see container
+// relations to its own principal, even when principals share a charm revision.
+func (s *watcherSuite) TestSubordinateRelationsDifferentPrincipalCharms(c *tc.C) {
+	s.testSubordinateRelations(c, false, true, false)
+}
+
+func (s *watcherSuite) TestSubordinateRelationsSamePrincipalCharm(c *tc.C) {
+	s.testSubordinateRelations(c, true, true, false)
+}
+
+func (s *watcherSuite) TestSubordinateRelationsNewDifferentPrincipalCharms(c *tc.C) {
+	s.testSubordinateRelations(c, false, false, false)
+}
+
+func (s *watcherSuite) TestSubordinateRelationsNewSamePrincipalCharm(c *tc.C) {
+	s.testSubordinateRelations(c, true, false, false)
+}
+
+func (s *watcherSuite) TestSubordinateRelationsDuringWatcherConstruction(c *tc.C) {
+	s.testSubordinateRelations(c, true, false, true)
+}
+
+func (s *watcherSuite) TestSubordinateRelationsSamePrincipalApplication(c *tc.C) {
+	relUUID, principalApp, principalCharm := s.setupSecondAppAndRelate(c, "principal")
+	s.arrange(c, `
+INSERT INTO charm_metadata (charm_uuid, name, subordinate) VALUES (?, 'principal', false)
+`, principalCharm)
+	s.arrange(c, "UPDATE relation SET scope_id = 1 WHERE uuid = ?", relUUID)
+	s.setCharmSubordinate(c, s.charmUUID, true)
+	peerCharmRelation := uuid.MustNewUUID()
+	peerEndpoint := uuid.MustNewUUID()
+	peerRelation := relationtesting.GenRelationUUID(c)
+	s.addCharmRelation(c, s.charmUUID, peerCharmRelation, 2)
+	s.addApplicationEndpoint(c, peerEndpoint, s.appUUID, peerCharmRelation)
+	s.addRelation(c, peerRelation)
+	s.addRelationEndpoint(c, relationtesting.GenEndpointUUID(c), peerRelation, peerEndpoint)
+	var units [2]coreunit.UUID
+	for i := range units {
+		principalUnit := unittesting.GenUnitUUID(c)
+		units[i] = unittesting.GenUnitUUID(c)
+		s.addUnit(c, principalUnit, coreunit.Name(fmt.Sprintf("principal/%d", i)), principalApp, principalCharm)
+		s.addUnit(c, units[i], coreunit.Name(fmt.Sprintf("my-application/%d", i)), s.appUUID, s.charmUUID)
+		s.setUnitSubordinate(c, units[i], principalUnit)
+	}
+	s.AssertChangeStreamIdle(c, "before watcher start")
+	factory := changestream.NewWatchableDBFactoryForNamespace(s.GetWatchableDB, s.ModelUUID())
+	svc := s.setupService(c, factory)
+	key := relationtesting.GenNewKey(c, "principal:fake-1 my-application:fake-0").String()
+	peerKey := relationtesting.GenNewKey(c, "my-application:fake-2").String()
+	var watchers [2]watchertest.WatcherC[[]string]
+	for i, unitUUID := range units {
+		w, err := svc.WatchRelationUnitApplicationLifeSuspendedStatus(c.Context(), unitUUID)
+		c.Assert(err, tc.ErrorIsNil)
+		defer watchertest.CleanKill(c, w)
+		watchers[i] = watchertest.NewWatcherC(c, w)
+		watchers[i].CheckInitial(watchertest.StringSliceAssert(key, peerKey))
+	}
+	s.AssertChangeStreamIdle(c, "after initial events")
+	s.act(c, "UPDATE relation SET life_id = 1")
+	s.AssertChangeStreamIdle(c, "after life change")
+	for i := range watchers {
+		watchers[i].Check(watchertest.StringSliceAssert(key, peerKey))
+		watchers[i].AssertNoChange()
+	}
+}
+
+func (s *watcherSuite) TestSubordinateRelationsFilteredInitialEvent(c *tc.C) {
+	foreignRelation, _, foreignCharm := s.setupSecondAppAndRelate(c, "foreign")
+	s.arrange(c, "UPDATE relation SET scope_id = 1 WHERE uuid = ?", foreignRelation)
+	s.arrange(c, `
+INSERT INTO charm_metadata (charm_uuid, name, subordinate) VALUES (?, 'foreign', false)
+`, foreignCharm)
+	s.setCharmSubordinate(c, s.charmUUID, true)
+	principalCharm := charmtesting.GenCharmID(c)
+	principalCharmRelation := uuid.MustNewUUID()
+	principalApp := tc.Must(c, coreapplication.NewUUID)
+	principalEndpoint := uuid.MustNewUUID()
+	s.addCharm(c, principalCharm, "principal")
+	s.arrange(c, `
+INSERT INTO charm_metadata (charm_uuid, name, subordinate) VALUES (?, 'principal', false)
+`, principalCharm)
+	s.addCharmRelationWithScope(c, principalCharm, principalCharmRelation, 1, 1)
+	s.addApplication(c, principalCharm, principalApp, "principal")
+	s.addApplicationEndpoint(c, principalEndpoint, principalApp, principalCharmRelation)
+	principalUnit := unittesting.GenUnitUUID(c)
+	subordinateUnit := unittesting.GenUnitUUID(c)
+	s.addUnit(c, principalUnit, "principal/0", principalApp, principalCharm)
+	s.addUnit(c, subordinateUnit, "my-application/0", s.appUUID, s.charmUUID)
+	s.setUnitSubordinate(c, subordinateUnit, principalUnit)
+	s.AssertChangeStreamIdle(c, "before watcher start")
+	factory := changestream.NewWatchableDBFactoryForNamespace(s.GetWatchableDB, s.ModelUUID())
+	svc := s.setupService(c, factory)
+	w, err := svc.WatchRelationUnitApplicationLifeSuspendedStatus(c.Context(), subordinateUnit)
+	c.Assert(err, tc.ErrorIsNil)
+	defer watchertest.CleanKill(c, w)
+	wc := watchertest.NewWatcherC(c, w)
+	wc.CheckInitial(watchertest.StringSliceAssert[string]())
+	s.AssertChangeStreamIdle(c, "after empty initial event")
+	s.act(c, "UPDATE relation SET suspended = true WHERE uuid = ?", foreignRelation)
+	s.AssertChangeStreamIdle(c, "after rejected relation changes")
+	wc.AssertNoChange()
+
+	relUUID := relationtesting.GenRelationUUID(c)
+	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES (?, 0, ?, 1)
+`, relUUID, s.relationCount); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `
+INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
+VALUES (?, ?, ?), (?, ?, ?)
+`, relationtesting.GenEndpointUUID(c), relUUID, s.appEndpointUUID.String(),
+			relationtesting.GenEndpointUUID(c), relUUID, principalEndpoint.String())
+		return err
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	s.relationCount++
+	s.AssertChangeStreamIdle(c, "after eligible relation creation")
+	wc.Check(watchertest.StringSliceAssert(relationtesting.GenNewKey(c, "principal:fake-1 my-application:fake-0").String()))
+	wc.AssertNoChange()
+}
+
+func (s *watcherSuite) testSubordinateRelations(c *tc.C, sameCharm, initialRelations, duringConstruction bool) {
+	s.setCharmSubordinate(c, s.charmUUID, true)
+
+	var principalApps [2]coreapplication.UUID
+	var principalEndpoints [2]uuid.UUID
+	var subordinateUnits [2]coreunit.UUID
+	var principalCharm corecharm.ID
+	var principalCharmRelation uuid.UUID
+	for i, name := range []string{"principal-a", "principal-b"} {
+		if i == 0 || !sameCharm {
+			principalCharm = charmtesting.GenCharmID(c)
+			principalCharmRelation = uuid.MustNewUUID()
+			s.addCharm(c, principalCharm, name)
+			s.arrange(c, `
+INSERT INTO charm_metadata (charm_uuid, name, subordinate) VALUES (?, ?, false)
+`, principalCharm, name)
+			s.addCharmRelationWithScope(c, principalCharm, principalCharmRelation, 1, 1)
+		}
+		principalApps[i] = tc.Must(c, coreapplication.NewUUID)
+		principalEndpoints[i] = uuid.MustNewUUID()
+		s.addApplication(c, principalCharm, principalApps[i], name)
+		s.addApplicationEndpoint(c, principalEndpoints[i], principalApps[i], principalCharmRelation)
+		principalUnit := unittesting.GenUnitUUID(c)
+		subordinateUnits[i] = unittesting.GenUnitUUID(c)
+		s.addUnit(c, principalUnit, coreunit.Name(name+"/0"), principalApps[i], principalCharm)
+		s.addUnit(c, subordinateUnits[i], coreunit.Name(fmt.Sprintf("my-application/%d", i)), s.appUUID, s.charmUUID)
+		s.setUnitSubordinate(c, subordinateUnits[i], principalUnit)
+	}
+
+	// Peers, global relations and relations to another subordinate are visible
+	// to both units, irrespective of their principal application.
+	peerCharmRelation := uuid.MustNewUUID()
+	peerEndpoint := uuid.MustNewUUID()
+	s.addCharmRelationWithScope(c, s.charmUUID, peerCharmRelation, 2, 1)
+	s.addApplicationEndpoint(c, peerEndpoint, s.appUUID, peerCharmRelation)
+	addSharedRelations := func(c *tc.C) {
+		for scope, name := range []string{"global", "other-subordinate"} {
+			charmID := charmtesting.GenCharmID(c)
+			charmRelation := uuid.MustNewUUID()
+			appID := tc.Must(c, coreapplication.NewUUID)
+			endpoint := uuid.MustNewUUID()
+			s.addCharm(c, charmID, name)
+			s.addCharmRelationWithScope(c, charmID, charmRelation, 1, scope)
+			s.addApplication(c, charmID, appID, name)
+			s.addApplicationEndpoint(c, endpoint, appID, charmRelation)
+			if scope == 1 {
+				s.setCharmSubordinate(c, charmID, true)
+			}
+			relUUID := relationtesting.GenRelationUUID(c)
+			err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+				if _, err := tx.ExecContext(ctx, `
+INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES (?, 0, ?, ?)
+`, relUUID, s.relationCount, scope); err != nil {
+					return err
+				}
+				_, err := tx.ExecContext(ctx, `
+INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
+VALUES (?, ?, ?), (?, ?, ?)
+`, relationtesting.GenEndpointUUID(c), relUUID, s.appEndpointUUID.String(),
+					relationtesting.GenEndpointUUID(c), relUUID, endpoint.String())
+				return err
+			})
+			c.Assert(err, tc.ErrorIsNil)
+			s.relationCount++
+		}
+	}
+	if initialRelations || duringConstruction {
+		addSharedRelations(c)
+	}
+
+	var principalRelations [2]relation.UUID
+	var peerRelation relation.UUID
+	addContainerRelations := func(c *tc.C) {
+		principalRelations = [2]relation.UUID{relationtesting.GenRelationUUID(c), relationtesting.GenRelationUUID(c)}
+		peerRelation = relationtesting.GenRelationUUID(c)
+		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+			for i, relUUID := range principalRelations {
+				if _, err := tx.ExecContext(ctx, `
+INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES (?, 0, ?, 1)
+`, relUUID, s.relationCount+i); err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, `
+INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
+VALUES (?, ?, ?), (?, ?, ?)
+`, relationtesting.GenEndpointUUID(c), relUUID, s.appEndpointUUID.String(),
+					relationtesting.GenEndpointUUID(c), relUUID, principalEndpoints[i].String()); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.ExecContext(ctx, `
+INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES (?, 0, ?, 1)
+`, peerRelation, s.relationCount+2); err != nil {
+				return err
+			}
+			_, err := tx.ExecContext(ctx, `
+INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES (?, ?, ?)
+`, relationtesting.GenEndpointUUID(c), peerRelation, peerEndpoint.String())
+			return err
+		})
+		c.Assert(err, tc.ErrorIsNil)
+		s.relationCount += 3
+	}
+	if initialRelations {
+		addContainerRelations(c)
+	}
+	s.AssertChangeStreamIdle(c, "before watcher start")
+
+	factory := changestream.NewWatchableDBFactoryForNamespace(s.GetWatchableDB, s.ModelUUID())
+	svc := s.setupService(c, factory)
+	var watchers [2]watchertest.WatcherC[[]string]
+	keys := [2]string{
+		relationtesting.GenNewKey(c, "principal-a:fake-1 my-application:fake-0").String(),
+		relationtesting.GenNewKey(c, "principal-b:fake-1 my-application:fake-0").String(),
+	}
+	peerKey := relationtesting.GenNewKey(c, "my-application:fake-2").String()
+	globalKey := relationtesting.GenNewKey(c, "global:fake-1 my-application:fake-0").String()
+	subordinateKey := relationtesting.GenNewKey(c, "other-subordinate:fake-1 my-application:fake-0").String()
+	for i, unitUUID := range subordinateUnits {
+		w, err := svc.WatchRelationUnitApplicationLifeSuspendedStatus(c.Context(), unitUUID)
+		c.Assert(err, tc.ErrorIsNil)
+		defer watchertest.CleanKill(c, w)
+		watchers[i] = watchertest.NewWatcherC(c, w)
+		var initial []string
+		if initialRelations {
+			initial = []string{globalKey, subordinateKey, keys[i], peerKey}
+		}
+		if duringConstruction {
+			if i == 0 {
+				// Constructor return is not a readiness barrier. The relations
+				// can appear in the initial event or a subsequent notification.
+				addContainerRelations(c)
+			}
+			watchers[i].Check(watchertest.StringSliceAssert(globalKey, subordinateKey, keys[i], peerKey))
+		} else {
+			watchers[i].CheckInitial(watchertest.StringSliceAssert(initial...))
+		}
+	}
+	s.AssertChangeStreamIdle(c, "after initial events")
+
+	if !initialRelations && !duringConstruction {
+		// An empty initial event is still the readiness barrier. Global and
+		// subordinate-to-subordinate relations must also pass the new filter.
+		addSharedRelations(c)
+		addContainerRelations(c)
+		s.AssertChangeStreamIdle(c, "after new relations")
+		for i := range watchers {
+			watchers[i].Check(watchertest.StringSliceAssert(globalKey, subordinateKey, keys[i], peerKey))
+		}
+	}
+
+	// Changing both principals' relations must not leak the rejected relation
+	// through the watcher's cache populated by its initial query.
+	s.act(c, "UPDATE relation SET suspended = true")
+	s.AssertChangeStreamIdle(c, "after suspension")
+	for i := range watchers {
+		watchers[i].Check(watchertest.StringSliceAssert(globalKey, subordinateKey, keys[i], peerKey))
+		watchers[i].AssertNoChange()
+	}
+	s.act(c, "UPDATE relation SET suspended = true")
+	s.AssertChangeStreamIdle(c, "after unchanged suspension")
+	for i := range watchers {
+		watchers[i].AssertNoChange()
+	}
+	for _, life := range []int{1, 2} {
+		// Life and suspension changes coalesce to one key per eligible relation.
+		s.act(c, "UPDATE relation SET life_id = ?, suspended = false", life)
+		s.AssertChangeStreamIdle(c, "after life change")
+		for i := range watchers {
+			watchers[i].Check(watchertest.StringSliceAssert(globalKey, subordinateKey, keys[i], peerKey))
+			watchers[i].AssertNoChange()
+		}
+	}
+
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM relation_endpoint WHERE relation_uuid IN (?, ?, ?)",
+			principalRelations[0], principalRelations[1], peerRelation); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "DELETE FROM relation WHERE uuid IN (?, ?, ?)",
+			principalRelations[0], principalRelations[1], peerRelation)
+		return err
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	s.AssertChangeStreamIdle(c, "after removal")
+	for i := range watchers {
+		watchers[i].Check(watchertest.StringSliceAssert(keys[i], peerKey))
+		watchers[i].AssertNoChange()
+	}
+
+	addContainerRelations(c)
+	s.AssertChangeStreamIdle(c, "after re-addition")
+	for i := range watchers {
+		watchers[i].Check(watchertest.StringSliceAssert(keys[i], peerKey))
+		watchers[i].AssertNoChange()
+	}
+}
+
 func (s *watcherSuite) TestWatchRelationsLifeSuspendedStatusForApplication(c *tc.C) {
 	// Arrange: create the required state, with one relation and its status.
 	factory := changestream.NewWatchableDBFactoryForNamespace(s.GetWatchableDB, s.ModelUUID())

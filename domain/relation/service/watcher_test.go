@@ -4,6 +4,7 @@
 package service
 
 import (
+	"context"
 	stdtesting "testing"
 
 	"github.com/canonical/gomock/gomock"
@@ -13,6 +14,7 @@ import (
 	coreapplication "github.com/juju/juju/core/application"
 	"github.com/juju/juju/core/changestream"
 	changestreammock "github.com/juju/juju/core/changestream/mocks"
+	"github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/life"
 	corerelation "github.com/juju/juju/core/relation"
 	"github.com/juju/juju/core/relation/testing"
@@ -20,6 +22,7 @@ import (
 	"github.com/juju/juju/domain/deployment/charm"
 	"github.com/juju/juju/domain/relation"
 	relationerrors "github.com/juju/juju/domain/relation/errors"
+	"github.com/juju/juju/internal/errors"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	"github.com/juju/juju/internal/testhelpers"
 )
@@ -154,6 +157,174 @@ func (s *watcherSuite) TestSubordinateSendChangeEventRelationNoChange(c *tc.C) {
 	// Assert
 	c.Assert(err, tc.IsNil)
 	c.Assert(change, tc.IsFalse)
+}
+
+func (s *watcherSuite) TestSubordinateInitialRelationEligibilityErrors(c *tc.C) {
+	s.testSubordinateRelationEligibilityErrors(c, true)
+}
+
+func (s *watcherSuite) TestSubordinateNewRelationEligibilityErrors(c *tc.C) {
+	s.testSubordinateRelationEligibilityErrors(c, false)
+}
+
+func (s *watcherSuite) testSubordinateRelationEligibilityErrors(c *tc.C, initialQuery bool) {
+	scopeErr := errors.New("scope lookup failed")
+	otherErr := errors.New("application lookup failed")
+	for _, test := range []struct {
+		name     string
+		scopeErr error
+		otherErr error
+		wantErr  error
+	}{
+		{
+			name:     "scope lookup fails",
+			scopeErr: scopeErr,
+			wantErr:  scopeErr,
+		},
+		{
+			name:     "other application lookup fails",
+			otherErr: otherErr,
+			wantErr:  otherErr,
+		},
+		{
+			name:     "relation removed during initial query",
+			scopeErr: relationerrors.RelationNotFound,
+		},
+		{
+			name: "relation to another principal",
+		},
+	} {
+		c.Logf("%s", test.name)
+		ctrl := s.setupMocks(c)
+		relUUID := testing.GenRelationUUID(c)
+		principalID := tc.Must(c, coreapplication.NewUUID)
+		subordinateID := tc.Must(c, coreapplication.NewUUID)
+		data := relation.RelationLifeSuspendedData{
+			EndpointIdentifiers: []corerelation.EndpointIdentifier{
+				{ApplicationName: "subordinate", EndpointName: "ep", Role: charm.RoleRequirer},
+				{ApplicationName: "principal", EndpointName: "ep", Role: charm.RoleProvider},
+			},
+		}
+		s.expectGetMapperDataForWatchLifeSuspendedStatus(relUUID, subordinateID, data, nil)
+		s.expectGetRelationEndpointScope(relUUID, subordinateID, charm.ScopeContainer, test.scopeErr)
+		if test.scopeErr == nil {
+			s.expectGetOtherRelatedEndpointApplicationData(relUUID, subordinateID, relation.OtherApplicationForWatcher{
+				ApplicationID: tc.Must(c, coreapplication.NewUUID),
+			}, test.otherErr)
+		}
+		w := s.getSubordinateWatcher(principalID, subordinateID)
+		var changes []string
+		var err error
+		if initialQuery {
+			w.initialQuery = func(context.Context, database.TxnRunner) ([]string, error) {
+				return []string{relUUID.String()}, nil
+			}
+			changes, err = w.GetInitialQuery()(c.Context(), nil)
+		} else {
+			ignored := set.NewStrings()
+			change := s.expectChanged(ctrl, relUUID)
+			changes, err = w.filterChangeEvents(c.Context(), []changestream.ChangeEvent{change}, ignored)
+			c.Check(ignored.Contains(relUUID.String()), tc.Equals, test.wantErr == nil)
+		}
+		if test.wantErr == nil {
+			c.Assert(err, tc.ErrorIsNil)
+		} else {
+			c.Assert(err, tc.ErrorIs, test.wantErr)
+		}
+		c.Check(changes, tc.HasLen, 0)
+		c.Check(w.currentRelations, tc.HasLen, 0)
+		ctrl.Finish()
+	}
+}
+
+func (s *watcherSuite) TestSubordinateSingleNonPeerEndpointStillFiltered(c *tc.C) {
+	// A partially removed relation has one endpoint too, but is not a peer.
+	endpointErr := errors.New("other endpoint not found")
+	for _, role := range []charm.RelationRole{charm.RoleProvider, charm.RoleRequirer} {
+		ctrl := s.setupMocks(c)
+		relUUID := testing.GenRelationUUID(c)
+		principalID := tc.Must(c, coreapplication.NewUUID)
+		subordinateID := tc.Must(c, coreapplication.NewUUID)
+		data := relation.RelationLifeSuspendedData{
+			EndpointIdentifiers: []corerelation.EndpointIdentifier{
+				{ApplicationName: "subordinate", EndpointName: "ep", Role: role},
+			},
+		}
+		s.expectGetMapperDataForWatchLifeSuspendedStatus(relUUID, subordinateID, data, nil)
+		s.expectGetRelationEndpointScope(relUUID, subordinateID, charm.ScopeContainer, nil)
+		s.expectGetOtherRelatedEndpointApplicationData(relUUID, subordinateID, relation.OtherApplicationForWatcher{}, endpointErr)
+		w := s.getSubordinateWatcher(principalID, subordinateID)
+		w.initialQuery = func(context.Context, database.TxnRunner) ([]string, error) {
+			return []string{relUUID.String()}, nil
+		}
+		_, err := w.GetInitialQuery()(c.Context(), nil)
+		c.Assert(err, tc.ErrorIs, endpointErr)
+		c.Check(w.currentRelations, tc.HasLen, 0)
+		ctrl.Finish()
+	}
+}
+
+func (s *watcherSuite) TestSubordinateMapperDuplicateAndUnchangedNotifications(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+	relUUID := testing.GenRelationUUID(c)
+	principalID := tc.Must(c, coreapplication.NewUUID)
+	subordinateID := tc.Must(c, coreapplication.NewUUID)
+	data := relation.RelationLifeSuspendedData{
+		EndpointIdentifiers: []corerelation.EndpointIdentifier{
+			{ApplicationName: "subordinate", EndpointName: "ep", Role: charm.RoleRequirer},
+			{ApplicationName: "principal", EndpointName: "ep", Role: charm.RoleProvider},
+		},
+		Life: life.Alive,
+	}
+	w := s.getSubordinateWatcher(principalID, subordinateID)
+	w.currentRelations[relUUID] = data
+	data.Life = life.Dying
+	data.Suspended = true
+	s.state.EXPECT().GetMapperDataForWatchLifeSuspendedStatus(gomock.Any(), relUUID, subordinateID).Return(data, nil).Times(2)
+	change := changestreammock.NewMockChangeEvent(ctrl)
+	change.EXPECT().Changed().Return(relUUID.String()).Times(3)
+	mapper := w.GetMapper()
+	changes, err := mapper(c.Context(), []changestream.ChangeEvent{change, change})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(changes, tc.DeepEquals, []string{corerelation.Key(data.EndpointIdentifiers).String()})
+	c.Check(w.currentRelations[relUUID], tc.DeepEquals, data)
+
+	changes, err = mapper(c.Context(), []changestream.ChangeEvent{change})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(changes, tc.HasLen, 0)
+	changes, err = mapper(c.Context(), nil)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(changes, tc.HasLen, 0)
+}
+
+func (s *watcherSuite) TestSubordinateMapperRejectedRelationStaysIgnored(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+	relUUID := testing.GenRelationUUID(c)
+	principalID := tc.Must(c, coreapplication.NewUUID)
+	subordinateID := tc.Must(c, coreapplication.NewUUID)
+	data := relation.RelationLifeSuspendedData{
+		EndpointIdentifiers: []corerelation.EndpointIdentifier{
+			{ApplicationName: "subordinate", EndpointName: "ep", Role: charm.RoleRequirer},
+			{ApplicationName: "other", EndpointName: "ep", Role: charm.RoleProvider},
+		},
+	}
+	s.expectGetMapperDataForWatchLifeSuspendedStatus(relUUID, subordinateID, data, nil)
+	s.expectGetRelationEndpointScope(relUUID, subordinateID, charm.ScopeContainer, nil)
+	s.expectGetOtherRelatedEndpointApplicationData(relUUID, subordinateID, relation.OtherApplicationForWatcher{
+		ApplicationID: tc.Must(c, coreapplication.NewUUID),
+	}, nil)
+	change := changestreammock.NewMockChangeEvent(ctrl)
+	change.EXPECT().Changed().Return(relUUID.String()).Times(2)
+	w := s.getSubordinateWatcher(principalID, subordinateID)
+	mapper := w.GetMapper()
+	for range 2 {
+		changes, err := mapper(c.Context(), []changestream.ChangeEvent{change})
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(changes, tc.HasLen, 0)
+		c.Check(w.currentRelations, tc.HasLen, 0)
+	}
 }
 
 func (s *watcherSuite) TestChangeEventsForSubordinateLifeSuspendedStatusMapper(c *tc.C) {
@@ -646,9 +817,11 @@ func (s *watcherSuite) getSubordinateWatcher(principalID, subordinateID coreappl
 		parentAppID: principalID,
 	}
 	w.lifeSuspendedStatusWatcher = lifeSuspendedStatusWatcher[corerelation.Key]{
-		s:             s.service,
-		appUUID:       subordinateID,
-		processChange: w.processChange,
+		s:                    s.service,
+		appUUID:              subordinateID,
+		currentRelations:     make(map[corerelation.UUID]relation.RelationLifeSuspendedData),
+		processChange:        w.processChange,
+		processInitialChange: w.processInitialChange,
 	}
 	return w
 }
