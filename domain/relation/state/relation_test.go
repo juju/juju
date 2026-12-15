@@ -3033,12 +3033,13 @@ func (s *relationSuite) TestGetOtherRelatedEndpointApplicationDataSameCharm(c *t
 		})
 
 		// Sharing a charm and endpoint does not make an application a member.
+		var lookupErr error
 		err = s.Txn(c, func(ctx context.Context, tx *sqlair.TX) error {
-			_, err := s.state.getOtherApplicationInRelations(ctx, tx, relationUUID.String(), unrelatedPrincipal.String())
-			c.Assert(err, tc.ErrorIs, sqlair.ErrNoRows)
+			_, lookupErr = s.state.getOtherApplicationInRelations(ctx, tx, relationUUID.String(), unrelatedPrincipal.String())
 			return nil
 		})
 		c.Assert(err, tc.ErrorIsNil)
+		c.Assert(lookupErr, tc.ErrorIs, sqlair.ErrNoRows)
 	}
 }
 
@@ -3059,14 +3060,16 @@ func (s *relationSuite) TestGetOtherApplicationInRelationsMissingEndpoints(c *tc
 		{relUUID, s.fakeApplicationUUID2},
 		{corerelationtesting.GenRelationUUID(c), s.fakeApplicationUUID1},
 	} {
+		var app string
+		var lookupErr error
 		err := s.Txn(c, func(ctx context.Context, tx *sqlair.TX) error {
-			app, err := s.state.getOtherApplicationInRelations(ctx, tx, test.relationUUID.String(), test.appUUID.String())
-			// Assert before the domain boundary masks database sentinels.
-			c.Assert(err, tc.ErrorIs, sqlair.ErrNoRows)
-			c.Check(app, tc.Equals, "")
+			// Capture the lookup error before the domain boundary masks it.
+			app, lookupErr = s.state.getOtherApplicationInRelations(ctx, tx, test.relationUUID.String(), test.appUUID.String())
 			return nil
 		})
 		c.Assert(err, tc.ErrorIsNil)
+		c.Assert(lookupErr, tc.ErrorIs, sqlair.ErrNoRows)
+		c.Check(app, tc.Equals, "")
 	}
 }
 
