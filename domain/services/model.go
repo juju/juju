@@ -455,6 +455,22 @@ func (s *ModelServices) ModelSecretBackend() *secretbackendservice.ModelSecretBa
 	return secretbackendservice.NewModelSecretBackendService(s.modelUUID, state)
 }
 
+// SecretBackendAccess returns the service providing secret backend config
+// and clients for the model, restricted to what an accessor may access.
+func (s *ModelServices) SecretBackendAccess() *secretbackendservice.SecretBackendAccessService {
+	log := s.logger.Child("secretbackendaccess")
+	return secretbackendservice.NewSecretBackendAccessService(
+		s.modelUUID,
+		secretbackendstate.NewState(
+			changestream.NewTxnRunnerFactory(s.controllerDB), log,
+		),
+		secretbackendstate.NewModelState(
+			changestream.NewTxnRunnerFactory(s.modelDB),
+		),
+		log,
+	)
+}
+
 // Agent returns the model's agent service.
 func (s *ModelServices) Agent() *modelagentservice.WatchableService {
 	return modelagentservice.NewWatchableService(

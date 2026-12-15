@@ -102,30 +102,17 @@ type SecretService interface {
 	// GetSecretGrants returns all access grants for a secret at the
 	// specified role level.
 	GetSecretGrants(ctx context.Context, uri *secrets.URI, role secrets.SecretRole) ([]secretservice.SecretAccess, error)
-
-	// ListGrantedSecretsForBackend returns all secrets granted to the
-	// given consumers at the specified role for the given backend.
-	ListGrantedSecretsForBackend(
-		ctx context.Context, backendID string, role secrets.SecretRole, consumers ...secret.SecretAccessor,
-	) ([]*secrets.SecretRevisionRef, error)
-
-	// ListGrantedSecretsForDrain returns all secrets granted to the
-	// given consumers at the specified role, regardless of which backend
-	// holds them.
-	ListGrantedSecretsForDrain(
-		ctx context.Context, role secrets.SecretRole, consumers ...secret.SecretAccessor,
-	) ([]*secrets.SecretRevisionRef, error)
 }
 
 // SecretBackendService provides access to the secret backend service.
 type SecretBackendService interface {
-	// DrainBackendConfigInfo returns the backend config for draining
+	// GetDrainBackendConfig returns the backend config for draining
 	// secrets from the old backend to the new one.
-	DrainBackendConfigInfo(
+	GetDrainBackendConfig(
 		ctx context.Context, p secretbackendservice.DrainBackendConfigParams,
 	) (*provider.ModelBackendConfigInfo, error)
 
-	// GetLocalBackendConfig returns the local backend config for the given
+	// GetLocalBackendConfig returns the backend config for the given
 	// parameters.
 	GetLocalBackendConfig(
 		ctx context.Context, p secretbackendservice.BackendConfigParams,

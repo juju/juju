@@ -49,8 +49,7 @@ type CrossModelSecretsAPI struct {
 
 	auth facade.CrossModelAuthContext
 
-	secretBackendService            SecretBackendService
-	secretServiceGetter             func(c context.Context, modelUUID model.UUID) (SecretService, error)
+	secretBackendServiceGetter      func(c context.Context, modelUUID model.UUID) (SecretBackendService, error)
 	crossModelRelationServiceGetter func(c context.Context, modelUUID model.UUID) (CrossModelRelationService, error)
 }
 
@@ -59,8 +58,7 @@ func NewCrossModelSecretsAPI(
 	controllerUUID string,
 	modelUUID model.UUID,
 	auth facade.CrossModelAuthContext,
-	secretBackendService SecretBackendService,
-	secretServiceGetter func(c context.Context, modelUUID model.UUID) (SecretService, error),
+	secretBackendServiceGetter func(c context.Context, modelUUID model.UUID) (SecretBackendService, error),
 	crossModelRelationServiceGetter func(c context.Context, modelUUID model.UUID) (CrossModelRelationService, error),
 	logger logger.Logger,
 ) (*CrossModelSecretsAPI, error) {
@@ -68,8 +66,7 @@ func NewCrossModelSecretsAPI(
 		controllerUUID:                  controllerUUID,
 		modelUUID:                       modelUUID,
 		auth:                            auth,
-		secretBackendService:            secretBackendService,
-		secretServiceGetter:             secretServiceGetter,
+		secretBackendServiceGetter:      secretBackendServiceGetter,
 		crossModelRelationServiceGetter: crossModelRelationServiceGetter,
 		logger:                          logger,
 	}, nil
@@ -332,21 +329,21 @@ func (s *CrossModelSecretsAPI) getSecretContent(ctx context.Context, arg params.
 }
 
 func (s *CrossModelSecretsAPI) getBackend(ctx context.Context, modelUUID model.UUID, sameController bool, backendID string, consumer unit.Name) (*params.SecretBackendConfigResult, error) {
-	secretService, err := s.secretServiceGetter(ctx, modelUUID)
+	// The secret is held by the offering model, so its backend config is
+	// restricted using that model's grants.
+	secretBackendService, err := s.secretBackendServiceGetter(ctx, modelUUID)
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
-	getBackendConfig := s.secretBackendService.GetRemoteBackendConfig
+	getBackendConfig := secretBackendService.GetRemoteBackendConfig
 	if sameController {
-		getBackendConfig = s.secretBackendService.GetLocalBackendConfig
+		getBackendConfig = secretBackendService.GetLocalBackendConfig
 	}
 	cfgInfo, err := getBackendConfig(ctx, secretbackendservice.BackendConfigParams{
-		GrantedSecretsGetter: secretService.ListGrantedSecretsForBackend,
 		Accessor: secret.SecretAccessor{
 			Kind: secret.UnitAccessor,
 			ID:   consumer.String(),
 		},
-		ModelUUID:  modelUUID,
 		BackendIDs: []string{backendID},
 	})
 	if err != nil {

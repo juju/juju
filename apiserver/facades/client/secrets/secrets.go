@@ -20,7 +20,6 @@ import (
 	secreterrors "github.com/juju/juju/domain/secret/errors"
 	secretservice "github.com/juju/juju/domain/secret/service"
 	secretbackenderrors "github.com/juju/juju/domain/secretbackend/errors"
-	secretbackendservice "github.com/juju/juju/domain/secretbackend/service"
 	"github.com/juju/juju/internal/secrets"
 	"github.com/juju/juju/internal/secrets/provider"
 	"github.com/juju/juju/internal/secrets/provider/juju"
@@ -36,8 +35,9 @@ type SecretsAPI struct {
 	modelUUID      string
 	modelName      string
 
-	secretBackendService SecretBackendService
-	secretService        SecretService
+	secretBackendService     SecretBackendService
+	userSecretBackendService UserSecretBackendService
+	secretService            SecretService
 }
 
 // SecretsAPIV1 is the backend for the Secrets facade v1.
@@ -377,13 +377,8 @@ func (s *SecretsAPI) userSecretBackendGetter(
 	accessor domainsecret.SecretAccessor, newSecretIDs ...string,
 ) secretservice.UserSecretBackendGetter {
 	return func(ctx context.Context) (provider.SecretsBackend, string, error) {
-		return s.secretBackendService.GetBackendForUserSecrets(
-			ctx, secretbackendservice.UserSecretBackendParams{
-				GrantedSecretsGetter: s.secretService.ListGrantedSecretsForBackend,
-				Accessor:             accessor,
-				ModelUUID:            coremodel.UUID(s.modelUUID),
-				NewSecretIDs:         newSecretIDs,
-			},
+		return s.userSecretBackendService.GetBackendForUserSecrets(
+			ctx, accessor, newSecretIDs...,
 		)
 	}
 }

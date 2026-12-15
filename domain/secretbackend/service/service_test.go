@@ -115,6 +115,7 @@ type serviceSuite struct {
 	testhelpers.IsolationSuite
 
 	mockState                                     *MockState
+	mockModelState                                *MockModelState
 	mockWatcherFactory                            *MockWatcherFactory
 	mockRegistry                                  *MockSecretBackendProvider
 	mockSecretProvider, mockSepicalSecretProvider *MockSecretsBackend
@@ -132,6 +133,7 @@ func (s *serviceSuite) setupMocks(c *tc.C) *gomock.Controller {
 	ctrl := gomock.NewController(c)
 
 	s.mockState = NewMockState(ctrl)
+	s.mockModelState = NewMockModelState(ctrl)
 	s.mockWatcherFactory = NewMockWatcherFactory(ctrl)
 	s.mockRegistry = NewMockSecretBackendProvider(ctrl)
 	s.mockSecretProvider = NewMockSecretsBackend(ctrl)
@@ -194,7 +196,6 @@ func (s *serviceSuite) TestGetSecretBackendConfigForAdmin(c *tc.C) {
 			return s.mockRegistry, nil
 		},
 	)
-
 	modelUUID := coremodel.UUID(jujutesting.ModelTag.Id())
 	s.mockState.EXPECT().ListSecretBackendsForModel(gomock.Any(), modelUUID, true).Return([]*secretbackend.SecretBackend{
 		{
@@ -658,135 +659,6 @@ func (s *serviceSuite) TestGetRemoteBackendConfigDefaultAdmin(c *tc.C) {
 	s.assertGetRemoteBackendConfigLeaderUnit(c, nil)
 }
 
-func (s *serviceSuite) TestGetBackendForUserSecretsIncludesNewSecret(c *tc.C) {
-	ctrl := s.setupMocks(c)
-	defer ctrl.Finish()
-
-	svc := newService(
-		s.mockState, s.logger, s.clock,
-		func(string) (provider.SecretBackendProvider, error) {
-			return s.mockRegistry, nil
-		},
-	)
-	modelUUID := coremodel.UUID(jujutesting.ModelTag.Id())
-	accessor := secret.SecretAccessor{
-		Kind: secret.ModelAccessor,
-		ID:   modelUUID.String(),
-	}
-	adminCfg := &provider.ModelBackendConfig{
-		ControllerUUID: jujutesting.ControllerTag.Id(),
-		ModelUUID:      modelUUID.String(),
-		ModelName:      "fred",
-		BackendConfig: provider.BackendConfig{
-			BackendType: vault.BackendType,
-			Config:      provider.ConfigAttrs{"endpoint": "http://vault"},
-		},
-	}
-	s.expectModelSecretBackends(modelUUID, "myvault",
-		&secretbackend.SecretBackend{
-			ID: jujuBackendID, Name: juju.BackendName, BackendType: juju.BackendType,
-		},
-		&secretbackend.SecretBackend{
-			ID: vaultBackendID, Name: "myvault", BackendType: vault.BackendType,
-			Config: map[string]any{"endpoint": "http://vault"},
-		},
-	)
-	s.mockRegistry.EXPECT().Initialise(adminCfg).Return(nil)
-	s.mockRegistry.EXPECT().IssuesTokens().Return(false)
-	s.mockRegistry.EXPECT().RestrictedConfig(
-		gomock.Any(), adminCfg, true, false, "",
-		coresecrets.Accessor{
-			Kind: coresecrets.ModelAccessor,
-			ID:   modelUUID.String(),
-		},
-		[]string{"new-secret"}, provider.SecretRevisions{}, provider.SecretRevisions{},
-	).Return(&adminCfg.BackendConfig, nil)
-	s.mockRegistry.EXPECT().NewBackend(adminCfg).Return(s.mockSecretProvider, nil)
-
-	grantedSecretsGetter := func(
-		_ context.Context, backendID string, role coresecrets.SecretRole,
-		consumers ...secret.SecretAccessor,
-	) ([]*coresecrets.SecretRevisionRef, error) {
-		c.Check(backendID, tc.Equals, vaultBackendID)
-		c.Check(role, tc.Equals, coresecrets.RoleManage)
-		c.Check(consumers, tc.DeepEquals, []secret.SecretAccessor{accessor})
-		return nil, nil
-	}
-
-	got, backendID, err := svc.GetBackendForUserSecrets(c.Context(), UserSecretBackendParams{
-		GrantedSecretsGetter: grantedSecretsGetter,
-		Accessor:             accessor,
-		ModelUUID:            modelUUID,
-		NewSecretIDs:         []string{"new-secret"},
-	})
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(got, tc.Equals, provider.SecretsBackend(s.mockSecretProvider))
-	c.Check(backendID, tc.Equals, vaultBackendID)
-}
-
-func (s *serviceSuite) TestGetBackendForUserSecretsActiveBackendNotFound(c *tc.C) {
-	ctrl := s.setupMocks(c)
-	defer ctrl.Finish()
-
-	svc := newService(
-		s.mockState, s.logger, s.clock,
-		func(string) (provider.SecretBackendProvider, error) {
-			return s.mockRegistry, nil
-		},
-	)
-	modelUUID := coremodel.UUID(jujutesting.ModelTag.Id())
-	s.expectModelSecretBackends(modelUUID, "missing",
-		&secretbackend.SecretBackend{
-			ID: jujuBackendID, Name: juju.BackendName, BackendType: juju.BackendType,
-		},
-	)
-	grantedSecretsGetter := func(
-		context.Context, string, coresecrets.SecretRole, ...secret.SecretAccessor,
-	) ([]*coresecrets.SecretRevisionRef, error) {
-		c.Fatalf("unexpected call to granted secrets getter")
-		return nil, nil
-	}
-
-	_, _, err := svc.GetBackendForUserSecrets(c.Context(), UserSecretBackendParams{
-		GrantedSecretsGetter: grantedSecretsGetter,
-		Accessor: secret.SecretAccessor{
-			Kind: secret.ModelAccessor,
-			ID:   modelUUID.String(),
-		},
-		ModelUUID: modelUUID,
-	})
-	c.Assert(err, tc.ErrorIs, secretbackenderrors.NotFound)
-}
-
-func (s *serviceSuite) TestGetBackendForUserSecretsInvalidAccessor(c *tc.C) {
-	ctrl := s.setupMocks(c)
-	defer ctrl.Finish()
-
-	svc := newService(
-		s.mockState, s.logger, s.clock,
-		func(string) (provider.SecretBackendProvider, error) {
-			c.Fatalf("unexpected call to backend registry")
-			return nil, nil
-		},
-	)
-	grantedSecretsGetter := func(
-		context.Context, string, coresecrets.SecretRole, ...secret.SecretAccessor,
-	) ([]*coresecrets.SecretRevisionRef, error) {
-		c.Fatalf("unexpected call to granted secrets getter")
-		return nil, nil
-	}
-
-	_, _, err := svc.GetBackendForUserSecrets(c.Context(), UserSecretBackendParams{
-		GrantedSecretsGetter: grantedSecretsGetter,
-		Accessor: secret.SecretAccessor{
-			Kind: secret.ApplicationAccessor,
-			ID:   "someapp",
-		},
-		ModelUUID: coremodel.UUID(jujutesting.ModelTag.Id()),
-	})
-	c.Assert(err, tc.ErrorMatches, `secret accessor kind "application" not supported`)
-}
-
 func (s *serviceSuite) TestGetSecretBackendNames(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
@@ -949,8 +821,10 @@ func (s *serviceSuite) assertGetRemoteBackendConfigLeaderUnit(c *tc.C, wanted []
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
 
-	svc := newService(
-		s.mockState, s.logger, s.clock,
+	grants := &grantedSecretsModelState{}
+	svc := newSecretBackendAccessService(
+		coremodel.UUID(jujutesting.ModelTag.Id()),
+		s.mockState, grants, s.logger, s.clock,
 		func(backendType string) (provider.SecretBackendProvider, error) {
 			if backendType != vault.BackendType {
 				return s.mockRegistry, nil
@@ -967,7 +841,7 @@ func (s *serviceSuite) assertGetRemoteBackendConfigLeaderUnit(c *tc.C, wanted []
 	}
 	token := NewMockToken(ctrl)
 
-	owned := []*coresecrets.SecretRevisionRef{
+	owned := []coresecrets.SecretRevisionRef{
 		{URI: &coresecrets.URI{ID: "owned-1"}, RevisionID: "owned-rev-1"},
 		{URI: &coresecrets.URI{ID: "owned-1"}, RevisionID: "owned-rev-2"},
 	}
@@ -977,7 +851,7 @@ func (s *serviceSuite) assertGetRemoteBackendConfigLeaderUnit(c *tc.C, wanted []
 	ownedRevs := map[string]set.Strings{
 		"owned-1": set.NewStrings("owned-rev-1", "owned-rev-2"),
 	}
-	read := []*coresecrets.SecretRevisionRef{
+	read := []coresecrets.SecretRevisionRef{
 		{URI: &coresecrets.URI{ID: "read-1"}, RevisionID: "read-rev-1"},
 	}
 	readRevs := map[string]set.Strings{
@@ -1023,7 +897,7 @@ func (s *serviceSuite) assertGetRemoteBackendConfigLeaderUnit(c *tc.C, wanted []
 
 	listGranted := func(
 		ctx context.Context, backendID string, role coresecrets.SecretRole, consumers ...secret.SecretAccessor,
-	) ([]*coresecrets.SecretRevisionRef, error) {
+	) ([]coresecrets.SecretRevisionRef, error) {
 		c.Assert(backendID, tc.Equals, "backend-id")
 		if role == coresecrets.RoleManage {
 			c.Assert(consumers, tc.DeepEquals, []secret.SecretAccessor{{
@@ -1044,14 +918,13 @@ func (s *serviceSuite) assertGetRemoteBackendConfigLeaderUnit(c *tc.C, wanted []
 		}})
 		return read, nil
 	}
+	grants.forBackend = listGranted
 	info, err := svc.GetRemoteBackendConfig(c.Context(), BackendConfigParams{
-		GrantedSecretsGetter: listGranted,
-		LeaderToken:          token,
+		LeaderToken: token,
 		Accessor: secret.SecretAccessor{
 			Kind: secret.UnitAccessor,
 			ID:   accessor.ID,
 		},
-		ModelUUID:  coremodel.UUID(jujutesting.ModelTag.Id()),
 		BackendIDs: wanted,
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1080,9 +953,9 @@ func (s *serviceSuite) TestGetRemoteBackendConfigWithNewSecretIDs(c *tc.C) {
 	s.assertGetRemoteBackendConfigWithNewSecretIDs(c, []string{"new-secret-id"}, []string{"new-secret-id", "owned-1"})
 }
 
-// TestGetRemoteBackendConfigWithNewSecretIDsNoExistingSecrets is a regression
-// test for the pathological case where there are no existing secrets at all
-// (the very first charm secret created on a MicroK8s model with RBAC enabled).
+// TestGetRemoteBackendConfigWithNewSecretIDsNoExistingSecrets is a regression test
+// for the pathological case where there are no existing secrets at all (the very
+// first charm secret created on a MicroK8s model with RBAC enabled).
 func (s *serviceSuite) TestGetRemoteBackendConfigWithNewSecretIDsNoExistingSecrets(c *tc.C) {
 	s.assertGetRemoteBackendConfigWithNewSecretIDs(c, []string{"new-secret-id"}, []string{"new-secret-id"})
 }
@@ -1091,8 +964,10 @@ func (s *serviceSuite) assertGetRemoteBackendConfigWithNewSecretIDs(c *tc.C, new
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
 
-	svc := newService(
-		s.mockState, s.logger, s.clock,
+	grants := &grantedSecretsModelState{}
+	svc := newSecretBackendAccessService(
+		coremodel.UUID(jujutesting.ModelTag.Id()),
+		s.mockState, grants, s.logger, s.clock,
 		func(backendType string) (provider.SecretBackendProvider, error) {
 			if backendType != vault.BackendType {
 				return s.mockRegistry, nil
@@ -1111,7 +986,7 @@ func (s *serviceSuite) assertGetRemoteBackendConfigWithNewSecretIDs(c *tc.C, new
 
 	hasExistingSecrets := len(expectedOwnedIDs) > len(newSecretIDs)
 
-	owned := []*coresecrets.SecretRevisionRef{
+	owned := []coresecrets.SecretRevisionRef{
 		{URI: &coresecrets.URI{ID: "owned-1"}, RevisionID: "owned-rev-1"},
 	}
 	ownedRevs := map[string]set.Strings{
@@ -1119,10 +994,10 @@ func (s *serviceSuite) assertGetRemoteBackendConfigWithNewSecretIDs(c *tc.C, new
 	}
 	ownedForListReturned := owned
 	if !hasExistingSecrets {
-		ownedForListReturned = []*coresecrets.SecretRevisionRef{}
+		ownedForListReturned = []coresecrets.SecretRevisionRef{}
 		ownedRevs = map[string]set.Strings{}
 	}
-	read := []*coresecrets.SecretRevisionRef{
+	read := []coresecrets.SecretRevisionRef{
 		{URI: &coresecrets.URI{ID: "read-1"}, RevisionID: "read-rev-1"},
 	}
 	readRevs := map[string]set.Strings{
@@ -1164,7 +1039,7 @@ func (s *serviceSuite) assertGetRemoteBackendConfigWithNewSecretIDs(c *tc.C, new
 
 	listGranted := func(
 		ctx context.Context, backendID string, role coresecrets.SecretRole, consumers ...secret.SecretAccessor,
-	) ([]*coresecrets.SecretRevisionRef, error) {
+	) ([]coresecrets.SecretRevisionRef, error) {
 		c.Assert(backendID, tc.Equals, "backend-id")
 		if role == coresecrets.RoleManage {
 			c.Assert(consumers, tc.DeepEquals, []secret.SecretAccessor{{
@@ -1185,14 +1060,13 @@ func (s *serviceSuite) assertGetRemoteBackendConfigWithNewSecretIDs(c *tc.C, new
 		}})
 		return read, nil
 	}
+	grants.forBackend = listGranted
 	info, err := svc.GetRemoteBackendConfig(c.Context(), BackendConfigParams{
-		GrantedSecretsGetter: listGranted,
-		LeaderToken:          token,
+		LeaderToken: token,
 		Accessor: secret.SecretAccessor{
 			Kind: secret.UnitAccessor,
 			ID:   accessor.ID,
 		},
-		ModelUUID:         coremodel.UUID(jujutesting.ModelTag.Id()),
 		BackendIDs:        []string{"backend-id"},
 		ReservedSecretIDs: newSecretIDs,
 	})
@@ -1216,8 +1090,10 @@ func (s *serviceSuite) TestGetLocalBackendConfigNonLeaderUnit(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
 
-	svc := newService(
-		s.mockState, s.logger, s.clock,
+	grants := &grantedSecretsModelState{}
+	svc := newSecretBackendAccessService(
+		coremodel.UUID(jujutesting.ModelTag.Id()),
+		s.mockState, grants, s.logger, s.clock,
 		func(backendType string) (provider.SecretBackendProvider, error) {
 			if backendType != vault.BackendType {
 				return s.mockRegistry, nil
@@ -1234,11 +1110,11 @@ func (s *serviceSuite) TestGetLocalBackendConfigNonLeaderUnit(c *tc.C) {
 	}
 	token := NewMockToken(ctrl)
 
-	unitOwned := []*coresecrets.SecretRevisionRef{
+	unitOwned := []coresecrets.SecretRevisionRef{
 		{URI: &coresecrets.URI{ID: "owned-1"}, RevisionID: "owned-rev-1"},
 		{URI: &coresecrets.URI{ID: "owned-1"}, RevisionID: "owned-rev-2"},
 	}
-	appOwned := []*coresecrets.SecretRevisionRef{
+	appOwned := []coresecrets.SecretRevisionRef{
 		{URI: &coresecrets.URI{ID: "app-owned-1"}, RevisionID: "app-owned-rev-1"},
 		{URI: &coresecrets.URI{ID: "app-owned-1"}, RevisionID: "app-owned-rev-2"},
 		{URI: &coresecrets.URI{ID: "app-owned-1"}, RevisionID: "app-owned-rev-3"},
@@ -1247,7 +1123,7 @@ func (s *serviceSuite) TestGetLocalBackendConfigNonLeaderUnit(c *tc.C) {
 	ownedRevs := map[string]set.Strings{
 		"owned-1": set.NewStrings("owned-rev-1", "owned-rev-2"),
 	}
-	read := []*coresecrets.SecretRevisionRef{
+	read := []coresecrets.SecretRevisionRef{
 		{URI: &coresecrets.URI{ID: "read-1"}, RevisionID: "read-rev-1"},
 	}
 	readRevs := map[string]set.Strings{
@@ -1294,7 +1170,7 @@ func (s *serviceSuite) TestGetLocalBackendConfigNonLeaderUnit(c *tc.C) {
 
 	listGranted := func(
 		ctx context.Context, backendID string, role coresecrets.SecretRole, consumers ...secret.SecretAccessor,
-	) ([]*coresecrets.SecretRevisionRef, error) {
+	) ([]coresecrets.SecretRevisionRef, error) {
 		c.Assert(backendID, tc.Equals, "backend-id")
 		if role == coresecrets.RoleManage {
 			c.Assert(consumers, tc.DeepEquals, []secret.SecretAccessor{{
@@ -1315,14 +1191,13 @@ func (s *serviceSuite) TestGetLocalBackendConfigNonLeaderUnit(c *tc.C) {
 		}})
 		return read, nil
 	}
+	grants.forBackend = listGranted
 	info, err := svc.GetLocalBackendConfig(c.Context(), BackendConfigParams{
-		GrantedSecretsGetter: listGranted,
-		LeaderToken:          token,
+		LeaderToken: token,
 		Accessor: secret.SecretAccessor{
 			Kind: secret.UnitAccessor,
 			ID:   "gitlab/0",
 		},
-		ModelUUID:  coremodel.UUID(jujutesting.ModelTag.Id()),
 		BackendIDs: []string{"backend-id"},
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1341,12 +1216,14 @@ func (s *serviceSuite) TestGetLocalBackendConfigNonLeaderUnit(c *tc.C) {
 	})
 }
 
-func (s *serviceSuite) TestDrainBackendConfigInfo(c *tc.C) {
+func (s *serviceSuite) TestGetDrainBackendConfig(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
 
-	svc := newService(
-		s.mockState, s.logger, s.clock,
+	grants := &grantedSecretsModelState{}
+	svc := newSecretBackendAccessService(
+		coremodel.UUID(jujutesting.ModelTag.Id()),
+		s.mockState, grants, s.logger, s.clock,
 		func(backendType string) (provider.SecretBackendProvider, error) {
 			if backendType != vault.BackendType {
 				return s.mockRegistry, nil
@@ -1363,11 +1240,11 @@ func (s *serviceSuite) TestDrainBackendConfigInfo(c *tc.C) {
 	}
 	token := NewMockToken(ctrl)
 
-	unitOwned := []*coresecrets.SecretRevisionRef{
+	unitOwned := []coresecrets.SecretRevisionRef{
 		{URI: &coresecrets.URI{ID: "owned-1"}, RevisionID: "owned-rev-1"},
 		{URI: &coresecrets.URI{ID: "owned-1"}, RevisionID: "owned-rev-2"},
 	}
-	appOwned := []*coresecrets.SecretRevisionRef{
+	appOwned := []coresecrets.SecretRevisionRef{
 		{URI: &coresecrets.URI{ID: "app-owned-1"}, RevisionID: "app-owned-rev-1"},
 		{URI: &coresecrets.URI{ID: "app-owned-1"}, RevisionID: "app-owned-rev-2"},
 		{URI: &coresecrets.URI{ID: "app-owned-1"}, RevisionID: "app-owned-rev-3"},
@@ -1378,7 +1255,7 @@ func (s *serviceSuite) TestDrainBackendConfigInfo(c *tc.C) {
 	ownedRevs := map[string]set.Strings{
 		"owned-1": set.NewStrings("owned-rev-1", "owned-rev-2"),
 	}
-	read := []*coresecrets.SecretRevisionRef{
+	read := []coresecrets.SecretRevisionRef{
 		{URI: &coresecrets.URI{ID: "read-1"}, RevisionID: "read-rev-1"},
 	}
 	readRevs := map[string]set.Strings{
@@ -1425,7 +1302,7 @@ func (s *serviceSuite) TestDrainBackendConfigInfo(c *tc.C) {
 
 	listGranted := func(
 		ctx context.Context, role coresecrets.SecretRole, consumers ...secret.SecretAccessor,
-	) ([]*coresecrets.SecretRevisionRef, error) {
+	) ([]coresecrets.SecretRevisionRef, error) {
 		if role == coresecrets.RoleManage {
 			c.Assert(consumers, tc.DeepEquals, []secret.SecretAccessor{{
 				Kind: secret.UnitAccessor,
@@ -1445,14 +1322,13 @@ func (s *serviceSuite) TestDrainBackendConfigInfo(c *tc.C) {
 		}})
 		return read, nil
 	}
-	info, err := svc.DrainBackendConfigInfo(c.Context(), DrainBackendConfigParams{
-		GrantedSecretsForDrainGetter: listGranted,
-		LeaderToken:                  token,
+	grants.forDrain = listGranted
+	info, err := svc.GetDrainBackendConfig(c.Context(), DrainBackendConfigParams{
+		LeaderToken: token,
 		Accessor: secret.SecretAccessor{
 			Kind: secret.UnitAccessor,
 			ID:   "gitlab/0",
 		},
-		ModelUUID: coremodel.UUID(jujutesting.ModelTag.Id()),
 		BackendID: "backend-id",
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1483,8 +1359,10 @@ func (s *serviceSuite) TestGetRemoteBackendConfigOwnedSecretsNotInReadRevisions(
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
 
-	svc := newService(
-		s.mockState, s.logger, s.clock,
+	grants := &grantedSecretsModelState{}
+	svc := newSecretBackendAccessService(
+		coremodel.UUID(jujutesting.ModelTag.Id()),
+		s.mockState, grants, s.logger, s.clock,
 		func(backendType string) (provider.SecretBackendProvider, error) {
 			if backendType != vault.BackendType {
 				return s.mockRegistry, nil
@@ -1501,7 +1379,7 @@ func (s *serviceSuite) TestGetRemoteBackendConfigOwnedSecretsNotInReadRevisions(
 	}
 	token := NewMockToken(ctrl)
 
-	unitOwned := []*coresecrets.SecretRevisionRef{
+	unitOwned := []coresecrets.SecretRevisionRef{
 		{URI: &coresecrets.URI{ID: "owned-1"}, RevisionID: "owned-rev-1"},
 		// An internal backend secret has no backend revision ID.
 		{URI: &coresecrets.URI{ID: "owned-2"}, RevisionID: ""},
@@ -1509,7 +1387,7 @@ func (s *serviceSuite) TestGetRemoteBackendConfigOwnedSecretsNotInReadRevisions(
 	// The RoleView query for the unit and its application returns both the
 	// consumed secret and the unit owned secret, as the drain worker lists
 	// granted secrets across all backends.
-	consumedAndOwned := []*coresecrets.SecretRevisionRef{
+	consumedAndOwned := []coresecrets.SecretRevisionRef{
 		{URI: &coresecrets.URI{ID: "read-1"}, RevisionID: "read-rev-1"},
 		{URI: &coresecrets.URI{ID: "owned-1"}, RevisionID: "owned-rev-1"},
 		{URI: &coresecrets.URI{ID: "owned-2"}, RevisionID: ""},
@@ -1563,7 +1441,7 @@ func (s *serviceSuite) TestGetRemoteBackendConfigOwnedSecretsNotInReadRevisions(
 
 	listGranted := func(
 		ctx context.Context, role coresecrets.SecretRole, consumers ...secret.SecretAccessor,
-	) ([]*coresecrets.SecretRevisionRef, error) {
+	) ([]coresecrets.SecretRevisionRef, error) {
 		if role == coresecrets.RoleManage {
 			c.Assert(consumers, tc.DeepEquals, []secret.SecretAccessor{{
 				Kind: secret.UnitAccessor,
@@ -1583,21 +1461,19 @@ func (s *serviceSuite) TestGetRemoteBackendConfigOwnedSecretsNotInReadRevisions(
 		}})
 		return consumedAndOwned, nil
 	}
-	_, err := svc.DrainBackendConfigInfo(c.Context(), DrainBackendConfigParams{
-		GrantedSecretsForDrainGetter: listGranted,
-		LeaderToken:                  token,
+	grants.forDrain = listGranted
+	_, err := svc.GetDrainBackendConfig(c.Context(), DrainBackendConfigParams{
+		LeaderToken: token,
 		Accessor: secret.SecretAccessor{
 			Kind: secret.UnitAccessor,
 			ID:   accessor.ID,
 		},
-		ModelUUID: coremodel.UUID(jujutesting.ModelTag.Id()),
 		BackendID: "backend-id",
 	})
 	c.Assert(err, tc.ErrorIsNil)
 }
 
-// TestGetRemoteBackendConfigLeaderUnitOwnedSecretsNotInReadRevisions tests that
-// on
+// TestGetRemoteBackendConfigLeaderUnitOwnedSecretsNotInReadRevisions tests that on
 // the non-drain path for a leader unit, secrets owned by the unit or
 // application that are also returned by the RoleView consumer query (because
 // RoleView expands to include RoleManage) are filtered out of readRevisions
@@ -1606,8 +1482,10 @@ func (s *serviceSuite) TestGetRemoteBackendConfigLeaderUnitOwnedSecretsNotInRead
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
 
-	svc := newService(
-		s.mockState, s.logger, s.clock,
+	grants := &grantedSecretsModelState{}
+	svc := newSecretBackendAccessService(
+		coremodel.UUID(jujutesting.ModelTag.Id()),
+		s.mockState, grants, s.logger, s.clock,
 		func(backendType string) (provider.SecretBackendProvider, error) {
 			if backendType != vault.BackendType {
 				return s.mockRegistry, nil
@@ -1624,17 +1502,17 @@ func (s *serviceSuite) TestGetRemoteBackendConfigLeaderUnitOwnedSecretsNotInRead
 	}
 	token := NewMockToken(ctrl)
 
-	unitOwned := []*coresecrets.SecretRevisionRef{
+	unitOwned := []coresecrets.SecretRevisionRef{
 		{URI: &coresecrets.URI{ID: "unit-owned-1"}, RevisionID: "unit-owned-rev-1"},
 	}
-	appOwned := []*coresecrets.SecretRevisionRef{
+	appOwned := []coresecrets.SecretRevisionRef{
 		{URI: &coresecrets.URI{ID: "app-owned-1"}, RevisionID: "app-owned-rev-1"},
 	}
 	owned := append(unitOwned, appOwned...)
 
 	// The RoleView query returns the consumed secret as well as the unit-owned
 	// and app-owned secrets, because RoleView expands to include RoleManage.
-	consumedAndOwned := []*coresecrets.SecretRevisionRef{
+	consumedAndOwned := []coresecrets.SecretRevisionRef{
 		{URI: &coresecrets.URI{ID: "read-1"}, RevisionID: "read-rev-1"},
 		{URI: &coresecrets.URI{ID: "unit-owned-1"}, RevisionID: "unit-owned-rev-1"},
 		{URI: &coresecrets.URI{ID: "app-owned-1"}, RevisionID: "app-owned-rev-1"},
@@ -1694,7 +1572,7 @@ func (s *serviceSuite) TestGetRemoteBackendConfigLeaderUnitOwnedSecretsNotInRead
 		backendID string,
 		role coresecrets.SecretRole,
 		consumers ...secret.SecretAccessor,
-	) ([]*coresecrets.SecretRevisionRef, error) {
+	) ([]coresecrets.SecretRevisionRef, error) {
 		c.Assert(backendID, tc.Equals, "backend-id")
 		if role == coresecrets.RoleManage {
 			c.Assert(consumers, tc.DeepEquals, []secret.SecretAccessor{{
@@ -1716,14 +1594,13 @@ func (s *serviceSuite) TestGetRemoteBackendConfigLeaderUnitOwnedSecretsNotInRead
 		return consumedAndOwned, nil
 	}
 
+	grants.forBackend = listGranted
 	info, err := svc.GetRemoteBackendConfig(c.Context(), BackendConfigParams{
-		GrantedSecretsGetter: listGranted,
-		LeaderToken:          token,
+		LeaderToken: token,
 		Accessor: secret.SecretAccessor{
 			Kind: secret.UnitAccessor,
 			ID:   accessor.ID,
 		},
-		ModelUUID:  coremodel.UUID(jujutesting.ModelTag.Id()),
 		BackendIDs: []string{"backend-id"},
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1746,8 +1623,10 @@ func (s *serviceSuite) TestGetRemoteBackendConfigFailedInvalidAccessor(c *tc.C) 
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
 
-	svc := newService(
-		s.mockState, s.logger, s.clock,
+	grants := &grantedSecretsModelState{}
+	svc := newSecretBackendAccessService(
+		coremodel.UUID(jujutesting.ModelTag.Id()),
+		s.mockState, grants, s.logger, s.clock,
 		func(backendType string) (provider.SecretBackendProvider, error) {
 			if backendType != vault.BackendType {
 				return s.mockRegistry, nil
@@ -1763,7 +1642,6 @@ func (s *serviceSuite) TestGetRemoteBackendConfigFailedInvalidAccessor(c *tc.C) 
 			Kind: secret.ApplicationAccessor,
 			ID:   "someapp",
 		},
-		ModelUUID:  coremodel.UUID(jujutesting.ModelTag.Id()),
 		BackendIDs: []string{"backend-id"},
 	})
 	c.Assert(err, tc.ErrorMatches, `secret accessor kind "application" not supported`)

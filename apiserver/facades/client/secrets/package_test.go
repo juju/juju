@@ -11,13 +11,14 @@ import (
 	coretesting "github.com/juju/juju/internal/testing"
 )
 
-//go:generate go run github.com/canonical/gomock/mockgen -package mocks -destination mocks/secretservice.go github.com/juju/juju/apiserver/facades/client/secrets SecretService,SecretBackendService
+//go:generate go run github.com/canonical/gomock/mockgen -package mocks -destination mocks/secretservice.go github.com/juju/juju/apiserver/facades/client/secrets SecretService,SecretBackendService,UserSecretBackendService
 
 func NewTestAPI(
 	authTag names.Tag,
 	authorizer facade.Authorizer,
 	secretService SecretService,
 	secretBackendService SecretBackendService,
+	userSecretBackendService UserSecretBackendService,
 	modelName string,
 ) (*SecretsAPI, error) {
 	if !authorizer.AuthClient() {
@@ -25,12 +26,13 @@ func NewTestAPI(
 	}
 
 	return &SecretsAPI{
-		authTag:              authTag,
-		authorizer:           authorizer,
-		controllerUUID:       coretesting.ControllerTag.Id(),
-		modelUUID:            coretesting.ModelTag.Id(),
-		modelName:            modelName,
-		secretService:        secretService,
-		secretBackendService: secretBackendService,
+		authTag:                  authTag,
+		authorizer:               authorizer,
+		controllerUUID:           coretesting.ControllerTag.Id(),
+		modelUUID:                coretesting.ModelTag.Id(),
+		modelName:                modelName,
+		secretService:            secretService,
+		secretBackendService:     secretBackendService,
+		userSecretBackendService: userSecretBackendService,
 	}, nil
 }

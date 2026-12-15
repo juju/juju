@@ -283,8 +283,6 @@ type MockSecretServiceMockRecorder struct {
 	getSecretGrantsExpects                 []*gomock.Call3_2[context.Context, *secrets.URI, secrets.SecretRole, []service.SecretAccess, error]
 	getSecretValueExpects                  []*gomock.Call4_3[context.Context, *secrets.URI, int, secret.SecretAccessor, secrets.SecretValue, *secrets.ValueRef, error]
 	listCharmSecretsExpects                []*gomock.Call1V_3[context.Context, secret.CharmSecretOwner, []*secrets.SecretMetadata, [][]*secrets.SecretRevisionMetadata, error]
-	listGrantedSecretsForBackendExpects    []*gomock.Call3V_2[context.Context, string, secrets.SecretRole, secret.SecretAccessor, []*secrets.SecretRevisionRef, error]
-	listGrantedSecretsForDrainExpects      []*gomock.Call2V_2[context.Context, secrets.SecretRole, secret.SecretAccessor, []*secrets.SecretRevisionRef, error]
 	processCharmSecretConsumerLabelExpects []*gomock.Call4_3[context.Context, unit.Name, *secrets.URI, string, *secrets.URI, *string, error]
 }
 
@@ -409,44 +407,6 @@ func (mr *MockSecretServiceMockRecorder) ListCharmSecrets(arg0 any, arg1 ...any)
 // MockSecretServiceListCharmSecretsCall is the typed call wrapper for ListCharmSecrets.
 type MockSecretServiceListCharmSecretsCall = gomock.Call1V_3[context.Context, secret.CharmSecretOwner, []*secrets.SecretMetadata, [][]*secrets.SecretRevisionMetadata, error]
 
-// ListGrantedSecretsForBackend mocks base method.
-func (m *MockSecretService) ListGrantedSecretsForBackend(ctx context.Context, backendID string, role secrets.SecretRole, consumers ...secret.SecretAccessor) ([]*secrets.SecretRevisionRef, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch3V_2(&m.recorder.listGrantedSecretsForBackendExpects, m.ctrl, m, "ListGrantedSecretsForBackend", ctx, backendID, role, consumers...)
-}
-
-// ListGrantedSecretsForBackend indicates an expected call of ListGrantedSecretsForBackend.
-func (mr *MockSecretServiceMockRecorder) ListGrantedSecretsForBackend(ctx, backendID, role any, consumers ...any) *MockSecretServiceListGrantedSecretsForBackendCall {
-	mr.mock.ctrl.T.Helper()
-	varArgs := gomock.EnsureVariadicMatcher(consumers)
-	call := gomock.NewCall3V_2[context.Context, string, secrets.SecretRole, secret.SecretAccessor, []*secrets.SecretRevisionRef, error](mr.mock.ctrl.T, mr.mock, "ListGrantedSecretsForBackend", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(backendID), gomock.EnsureMatcher(role), varArgs)
-	mr.listGrantedSecretsForBackendExpects = append(mr.listGrantedSecretsForBackendExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockSecretServiceListGrantedSecretsForBackendCall is the typed call wrapper for ListGrantedSecretsForBackend.
-type MockSecretServiceListGrantedSecretsForBackendCall = gomock.Call3V_2[context.Context, string, secrets.SecretRole, secret.SecretAccessor, []*secrets.SecretRevisionRef, error]
-
-// ListGrantedSecretsForDrain mocks base method.
-func (m *MockSecretService) ListGrantedSecretsForDrain(ctx context.Context, role secrets.SecretRole, consumers ...secret.SecretAccessor) ([]*secrets.SecretRevisionRef, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch2V_2(&m.recorder.listGrantedSecretsForDrainExpects, m.ctrl, m, "ListGrantedSecretsForDrain", ctx, role, consumers...)
-}
-
-// ListGrantedSecretsForDrain indicates an expected call of ListGrantedSecretsForDrain.
-func (mr *MockSecretServiceMockRecorder) ListGrantedSecretsForDrain(ctx, role any, consumers ...any) *MockSecretServiceListGrantedSecretsForDrainCall {
-	mr.mock.ctrl.T.Helper()
-	varArgs := gomock.EnsureVariadicMatcher(consumers)
-	call := gomock.NewCall2V_2[context.Context, secrets.SecretRole, secret.SecretAccessor, []*secrets.SecretRevisionRef, error](mr.mock.ctrl.T, mr.mock, "ListGrantedSecretsForDrain", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(role), varArgs)
-	mr.listGrantedSecretsForDrainExpects = append(mr.listGrantedSecretsForDrainExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockSecretServiceListGrantedSecretsForDrainCall is the typed call wrapper for ListGrantedSecretsForDrain.
-type MockSecretServiceListGrantedSecretsForDrainCall = gomock.Call2V_2[context.Context, secrets.SecretRole, secret.SecretAccessor, []*secrets.SecretRevisionRef, error]
-
 // ProcessCharmSecretConsumerLabel mocks base method.
 func (m *MockSecretService) ProcessCharmSecretConsumerLabel(ctx context.Context, unitName unit.Name, uri *secrets.URI, label string) (*secrets.URI, *string, error) {
 	m.ctrl.T.Helper()
@@ -474,9 +434,9 @@ type MockSecretBackendService struct {
 
 // MockSecretBackendServiceMockRecorder is the mock recorder for MockSecretBackendService.
 type MockSecretBackendServiceMockRecorder struct {
-	mock                          *MockSecretBackendService
-	drainBackendConfigInfoExpects []*gomock.Call2_2[context.Context, service0.DrainBackendConfigParams, *provider.ModelBackendConfigInfo, error]
-	getLocalBackendConfigExpects  []*gomock.Call2_2[context.Context, service0.BackendConfigParams, *provider.ModelBackendConfigInfo, error]
+	mock                         *MockSecretBackendService
+	getLocalBackendConfigExpects []*gomock.Call2_2[context.Context, service0.BackendConfigParams, *provider.ModelBackendConfigInfo, error]
+	getDrainBackendConfigExpects []*gomock.Call2_2[context.Context, service0.DrainBackendConfigParams, *provider.ModelBackendConfigInfo, error]
 }
 
 // NewMockSecretBackendService creates a new mock instance.
@@ -490,24 +450,6 @@ func NewMockSecretBackendService(ctrl *gomock.Controller) *MockSecretBackendServ
 func (m *MockSecretBackendService) EXPECT() *MockSecretBackendServiceMockRecorder {
 	return m.recorder
 }
-
-// DrainBackendConfigInfo mocks base method.
-func (m *MockSecretBackendService) DrainBackendConfigInfo(ctx context.Context, p service0.DrainBackendConfigParams) (*provider.ModelBackendConfigInfo, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch2_2(&m.recorder.drainBackendConfigInfoExpects, m.ctrl, m, "DrainBackendConfigInfo", ctx, p)
-}
-
-// DrainBackendConfigInfo indicates an expected call of DrainBackendConfigInfo.
-func (mr *MockSecretBackendServiceMockRecorder) DrainBackendConfigInfo(ctx, p any) *MockSecretBackendServiceDrainBackendConfigInfoCall {
-	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, service0.DrainBackendConfigParams, *provider.ModelBackendConfigInfo, error](mr.mock.ctrl.T, mr.mock, "DrainBackendConfigInfo", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(p))
-	mr.drainBackendConfigInfoExpects = append(mr.drainBackendConfigInfoExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockSecretBackendServiceDrainBackendConfigInfoCall is the typed call wrapper for DrainBackendConfigInfo.
-type MockSecretBackendServiceDrainBackendConfigInfoCall = gomock.Call2_2[context.Context, service0.DrainBackendConfigParams, *provider.ModelBackendConfigInfo, error]
 
 // GetLocalBackendConfig mocks base method.
 func (m *MockSecretBackendService) GetLocalBackendConfig(ctx context.Context, p service0.BackendConfigParams) (*provider.ModelBackendConfigInfo, error) {
@@ -526,6 +468,24 @@ func (mr *MockSecretBackendServiceMockRecorder) GetLocalBackendConfig(ctx, p any
 
 // MockSecretBackendServiceGetLocalBackendConfigCall is the typed call wrapper for GetLocalBackendConfig.
 type MockSecretBackendServiceGetLocalBackendConfigCall = gomock.Call2_2[context.Context, service0.BackendConfigParams, *provider.ModelBackendConfigInfo, error]
+
+// GetDrainBackendConfig mocks base method.
+func (m *MockSecretBackendService) GetDrainBackendConfig(ctx context.Context, p service0.DrainBackendConfigParams) (*provider.ModelBackendConfigInfo, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_2(&m.recorder.getDrainBackendConfigExpects, m.ctrl, m, "GetDrainBackendConfig", ctx, p)
+}
+
+// GetDrainBackendConfig indicates an expected call of GetDrainBackendConfig.
+func (mr *MockSecretBackendServiceMockRecorder) GetDrainBackendConfig(ctx, p any) *MockSecretBackendServiceGetDrainBackendConfigCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_2[context.Context, service0.DrainBackendConfigParams, *provider.ModelBackendConfigInfo, error](mr.mock.ctrl.T, mr.mock, "GetDrainBackendConfig", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(p))
+	mr.getDrainBackendConfigExpects = append(mr.getDrainBackendConfigExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockSecretBackendServiceGetDrainBackendConfigCall is the typed call wrapper for GetDrainBackendConfig.
+type MockSecretBackendServiceGetDrainBackendConfigCall = gomock.Call2_2[context.Context, service0.DrainBackendConfigParams, *provider.ModelBackendConfigInfo, error]
 
 // MockApplicationService is a mock of ApplicationService interface.
 type MockApplicationService struct {

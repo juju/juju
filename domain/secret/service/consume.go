@@ -6,11 +6,9 @@ package service
 import (
 	"context"
 
-	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/secrets"
 	"github.com/juju/juju/core/trace"
 	"github.com/juju/juju/core/unit"
-	domainsecret "github.com/juju/juju/domain/secret"
 	secreterrors "github.com/juju/juju/domain/secret/errors"
 	"github.com/juju/juju/internal/errors"
 )
@@ -117,82 +115,4 @@ func (s *SecretService) GetConsumedRevision(ctx context.Context, uri *secrets.UR
 		}
 	}
 	return wantRevision, nil
-}
-
-// ListGrantedSecretsForBackend returns the secret revision info for any
-// secrets from the specified backend for which the specified consumers
-// have been granted the specified access.
-func (s *SecretService) ListGrantedSecretsForBackend(
-	ctx context.Context, backendID string, role secrets.SecretRole, consumers ...domainsecret.SecretAccessor,
-) ([]*secrets.SecretRevisionRef, error) {
-	ctx, span := trace.Start(ctx, trace.NameFromFunc())
-	defer span.End()
-
-	accessors, err := convertConsumersToAccessParams(consumers...)
-	if err != nil {
-		return nil, errors.Capture(err)
-	}
-
-	// Expand the requested role to include all roles that satisfy it.
-	roles := expandRolesToMatch(role)
-
-	return s.secretState.ListGrantedSecretsForBackend(ctx, backendID, accessors, roles)
-}
-
-// ListGrantedSecretsForDrain returns the secret revision info for any
-// secrets for which the specified consumers have been granted the specified
-// access, regardless of which backend holds them. This is used when draining
-// secrets to a new backend.
-func (s *SecretService) ListGrantedSecretsForDrain(
-	ctx context.Context, role secrets.SecretRole, consumers ...domainsecret.SecretAccessor,
-) ([]*secrets.SecretRevisionRef, error) {
-	ctx, span := trace.Start(ctx, trace.NameFromFunc())
-	defer span.End()
-
-	accessors, err := convertConsumersToAccessParams(consumers...)
-	if err != nil {
-		return nil, errors.Capture(err)
-	}
-
-	// Expand the requested role to include all roles that satisfy it.
-	roles := expandRolesToMatch(role)
-
-	return s.secretState.ListGrantedSecretsForDrain(ctx, accessors, roles)
-}
-
-func convertConsumersToAccessParams(consumers ...domainsecret.SecretAccessor) ([]domainsecret.AccessParams, error) {
-	accessors := make([]domainsecret.AccessParams, len(consumers))
-	for i, consumer := range consumers {
-		accessor := domainsecret.AccessParams{
-			SubjectID: consumer.ID,
-		}
-		switch consumer.Kind {
-		case domainsecret.UnitAccessor:
-			accessor.SubjectTypeID = domainsecret.SubjectUnit
-		case domainsecret.ApplicationAccessor:
-			accessor.SubjectTypeID = domainsecret.SubjectApplication
-		case domainsecret.ModelAccessor:
-			accessor.SubjectTypeID = domainsecret.SubjectModel
-		default:
-			return nil, errors.Errorf("consumer kind %q %w", consumer.Kind, coreerrors.NotValid)
-		}
-		accessors[i] = accessor
-	}
-	return accessors, nil
-}
-
-// expandRolesToMatch returns a slice of roles that satisfy the requested role.
-// RoleManage implies RoleView.
-func expandRolesToMatch(role secrets.SecretRole) []domainsecret.Role {
-	switch role {
-	case secrets.RoleView:
-		// Manage implies view, so include both.
-		return []domainsecret.Role{domainsecret.RoleView, domainsecret.RoleManage}
-	case secrets.RoleManage:
-		return []domainsecret.Role{domainsecret.RoleManage}
-	case secrets.RoleNone:
-		return nil
-	default:
-		return nil
-	}
 }

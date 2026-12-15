@@ -45,13 +45,11 @@ func (s *SecretsDrainAPI) GetSecretBackendConfigs(ctx context.Context, arg param
 	results := params.SecretBackendConfigResults{
 		Results: make(map[string]params.SecretBackendConfigResult, 1),
 	}
-	cfgInfo, err := s.secretBackendService.DrainBackendConfigInfo(ctx, secretbackendservice.DrainBackendConfigParams{
-		GrantedSecretsForDrainGetter: s.secretService.ListGrantedSecretsForDrain,
+	cfgInfo, err := s.secretBackendService.GetDrainBackendConfig(ctx, secretbackendservice.DrainBackendConfigParams{
 		Accessor: secret.SecretAccessor{
 			Kind: secret.ModelAccessor,
 			ID:   s.modelUUID.String(),
 		},
-		ModelUUID: s.modelUUID,
 		BackendID: backendID,
 	})
 	if err != nil {
@@ -184,12 +182,10 @@ func (s *SecretsDrainAPI) getSecretContent(ctx context.Context, arg params.GetSe
 
 func (s *SecretsDrainAPI) getBackend(ctx context.Context, backendID string) (*provider.ModelBackendConfig, bool, error) {
 	cfgInfo, err := s.secretBackendService.GetLocalBackendConfig(ctx, secretbackendservice.BackendConfigParams{
-		GrantedSecretsGetter: s.secretService.ListGrantedSecretsForBackend,
 		Accessor: secret.SecretAccessor{
 			Kind: secret.ModelAccessor,
 			ID:   s.modelUUID.String(),
 		},
-		ModelUUID:  s.modelUUID,
 		BackendIDs: []string{backendID},
 	})
 	if err != nil {
