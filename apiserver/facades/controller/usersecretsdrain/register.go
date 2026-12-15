@@ -56,7 +56,7 @@ func newUserSecretsDrainAPI(stdCtx context.Context, ctx facade.ModelContext) (*S
 	return &SecretsDrainAPI{
 		SecretsDrainAPI:      commonDrainAPI,
 		modelUUID:            ctx.ModelUUID(),
-		secretBackendService: backendService,
+		secretBackendService: domainServices.SecretBackendAccess(),
 		secretService:        secretService,
 	}, nil
 }

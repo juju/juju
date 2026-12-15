@@ -1069,10 +1069,6 @@ SELECT uuid, 'my-other-ca-cert' FROM cloud WHERE name = 'my-cloud'`)
 	}
 	c.Assert(k8sBackend, tc.NotNil)
 	c.Check(k8sBackend.Config, tc.DeepEquals, expectedConfig)
-
-	_, config, err := s.state.GetActiveModelSecretBackend(c.Context(), modelUUID)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(map[string]any(config.Config), tc.DeepEquals, expectedConfig)
 }
 
 func (s *stateSuite) TestK8sBackendsWithoutCloudCACertificates(c *tc.C) {
@@ -1122,10 +1118,6 @@ SELECT uuid, '' FROM cloud WHERE name = 'my-cloud'`)
 		}
 		c.Assert(backend, tc.NotNil)
 		c.Check(backend.Config, tc.DeepEquals, expectedConfig)
-
-		_, config, err := s.state.GetActiveModelSecretBackend(c.Context(), modelUUID)
-		c.Assert(err, tc.ErrorIsNil)
-		c.Check(map[string]any(config.Config), tc.DeepEquals, expectedConfig)
 	}
 }
 

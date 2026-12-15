@@ -47,10 +47,6 @@ type secretReservation struct {
 	CreatedAt time.Time `db:"created_at"`
 }
 
-type secretBackendID struct {
-	ID string `db:"id"`
-}
-
 type revisionUUID struct {
 	UUID string `db:"uuid"`
 }
@@ -226,18 +222,6 @@ type secretAccessor struct {
 	RoleID        domainsecret.Role             `db:"role_id"`
 }
 
-type secretAccessorType struct {
-	AppSubjectTypeID   domainsecret.GrantSubjectType `db:"app_type_id"`
-	UnitSubjectTypeID  domainsecret.GrantSubjectType `db:"unit_type_id"`
-	ModelSubjectTypeID domainsecret.GrantSubjectType `db:"model_type_id"`
-}
-
-var secretAccessorTypeParam = secretAccessorType{
-	AppSubjectTypeID:   domainsecret.SubjectApplication,
-	UnitSubjectTypeID:  domainsecret.SubjectUnit,
-	ModelSubjectTypeID: domainsecret.SubjectModel,
-}
-
 type secretAccessScope struct {
 	ScopeUUID   string                      `db:"scope_uuid"`
 	ScopeID     string                      `db:"scope_id"`
@@ -306,26 +290,6 @@ func (rows secretInfos) toSecretMetadata(secretOwners []secretOwner) ([]*coresec
 	return result, nil
 }
 
-func (rows secretInfos) toSecretRevisionRef(refs secretValueRefs) ([]*coresecrets.SecretRevisionRef, error) {
-	if len(rows) != len(refs) {
-		// Should never happen.
-		return nil, errors.New("row length mismatch composing secret results")
-	}
-
-	result := make([]*coresecrets.SecretRevisionRef, len(rows))
-	for i, row := range rows {
-		uri, err := coresecrets.ParseURI(row.ID)
-		if err != nil {
-			return nil, errors.Errorf("secret URI %q %w", row.ID, coreerrors.NotValid)
-		}
-		result[i] = &coresecrets.SecretRevisionRef{
-			URI:        uri,
-			RevisionID: refs[i].RevisionID,
-		}
-	}
-	return result, nil
-}
-
 type (
 	secretIDs               []secretID
 	secretExternalRevisions []secretExternalRevision
@@ -382,11 +346,10 @@ func (rows secretRevisions) toSecretRevisions(
 	result := make([]*coresecrets.SecretRevisionMetadata, len(rows))
 	for i, row := range rows {
 		result[i] = &coresecrets.SecretRevisionMetadata{
-			Revision:    row.Revision,
-			ValueRef:    nil,
-			CreateTime:  row.CreateTime,
-			UpdateTime:  row.UpdateTime,
-			BackendName: nil,
+			Revision:   row.Revision,
+			ValueRef:   nil,
+			CreateTime: row.CreateTime,
+			UpdateTime: row.UpdateTime,
 		}
 		if tm := revExpire[i].ExpireTime; !tm.IsZero() {
 			result[i].ExpireTime = &tm

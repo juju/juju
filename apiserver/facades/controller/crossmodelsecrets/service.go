@@ -11,23 +11,16 @@ import (
 	"github.com/juju/juju/core/secrets"
 	"github.com/juju/juju/core/unit"
 	"github.com/juju/juju/domain/crossmodelrelation"
-	"github.com/juju/juju/domain/secret"
 	secretbackendservice "github.com/juju/juju/domain/secretbackend/service"
 	"github.com/juju/juju/internal/secrets/provider"
 )
 
 // The following interfaces are used to access secret services.
 
-// SecretService provides access to the secret service,
-type SecretService interface {
-	ListGrantedSecretsForBackend(
-		ctx context.Context, backendID string, role secrets.SecretRole, consumers ...secret.SecretAccessor,
-	) ([]*secrets.SecretRevisionRef, error)
-}
-
-// SecretBackendService provides access to the secret backend service,
+// SecretBackendService provides secret backend config for a model,
+// restricted to what an accessor may access.
 type SecretBackendService interface {
-	BackendConfigInfo(
+	GetBackendConfig(
 		ctx context.Context, p secretbackendservice.BackendConfigParams,
 	) (*provider.ModelBackendConfigInfo, error)
 }

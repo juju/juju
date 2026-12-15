@@ -49,18 +49,6 @@ type ChangeSecretBackendParams struct {
 	Data     secrets.SecretData
 }
 
-// GrantedSecretsGetter returns the revisions on the given backend for which
-// consumers have access with the given role.
-type GrantedSecretsGetter func(
-	ctx context.Context, backendID string, role secrets.SecretRole, consumers ...secret.SecretAccessor,
-) ([]*secrets.SecretRevisionRef, error)
-
-// GrantedSecretsForDrainGetter returns the revisions for which consumers have
-// access with the given role, regardless of which backend holds them.
-type GrantedSecretsForDrainGetter func(
-	ctx context.Context, role secrets.SecretRole, consumers ...secret.SecretAccessor,
-) ([]*secrets.SecretRevisionRef, error)
-
 // SecretAccess is used to define access to a secret.
 type SecretAccess struct {
 	Scope   secret.SecretAccessScope
