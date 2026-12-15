@@ -51,6 +51,11 @@ type State interface {
 	// the given model.
 	GetModelSecretBackendDetails(ctx context.Context, modelUUID coremodel.UUID) (secretbackend.ModelSecretBackend, error)
 
+	// GetSecretBackendNamesByUUID returns a map of backend UUID to backend
+	// name for all backends. An empty map is returned if there are no
+	// backends.
+	GetSecretBackendNamesByUUID(ctx context.Context) (map[string]string, error)
+
 	// GetModelType returns the model type for the given model UUID.
 	GetModelType(ctx context.Context, modelUUID coremodel.UUID) (coremodel.ModelType, error)
 

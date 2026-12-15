@@ -15,8 +15,6 @@ import (
 	gomock "github.com/canonical/gomock/gomock"
 	model "github.com/juju/juju/core/model"
 	secrets "github.com/juju/juju/core/secrets"
-	secretbackend "github.com/juju/juju/domain/secretbackend"
-	provider "github.com/juju/juju/internal/secrets/provider"
 )
 
 // MockSecretBackendState is a mock of SecretBackendState interface.
@@ -30,10 +28,6 @@ type MockSecretBackendState struct {
 type MockSecretBackendStateMockRecorder struct {
 	mock                                *MockSecretBackendState
 	addSecretBackendReferenceExpects    []*gomock.Call5_2[context.Context, *secrets.ValueRef, model.UUID, string, string, func() error, error]
-	getActiveModelSecretBackendExpects  []*gomock.Call2_3[context.Context, model.UUID, string, *provider.ModelBackendConfig, error]
-	getModelSecretBackendDetailsExpects []*gomock.Call2_2[context.Context, model.UUID, secretbackend.ModelSecretBackend, error]
-	getSecretBackendNamesByUUIDExpects  []*gomock.Call1_2[context.Context, map[string]string, error]
-	listSecretBackendsForModelExpects   []*gomock.Call3_2[context.Context, model.UUID, bool, []*secretbackend.SecretBackend, error]
 	updateSecretBackendReferenceExpects []*gomock.Call5_2[context.Context, *secrets.ValueRef, model.UUID, string, string, func() error, error]
 }
 
@@ -66,78 +60,6 @@ func (mr *MockSecretBackendStateMockRecorder) AddSecretBackendReference(ctx, val
 
 // MockSecretBackendStateAddSecretBackendReferenceCall is the typed call wrapper for AddSecretBackendReference.
 type MockSecretBackendStateAddSecretBackendReferenceCall = gomock.Call5_2[context.Context, *secrets.ValueRef, model.UUID, string, string, func() error, error]
-
-// GetActiveModelSecretBackend mocks base method.
-func (m *MockSecretBackendState) GetActiveModelSecretBackend(ctx context.Context, modelUUID model.UUID) (string, *provider.ModelBackendConfig, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch2_3(&m.recorder.getActiveModelSecretBackendExpects, m.ctrl, m, "GetActiveModelSecretBackend", ctx, modelUUID)
-}
-
-// GetActiveModelSecretBackend indicates an expected call of GetActiveModelSecretBackend.
-func (mr *MockSecretBackendStateMockRecorder) GetActiveModelSecretBackend(ctx, modelUUID any) *MockSecretBackendStateGetActiveModelSecretBackendCall {
-	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_3[context.Context, model.UUID, string, *provider.ModelBackendConfig, error](mr.mock.ctrl.T, mr.mock, "GetActiveModelSecretBackend", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(modelUUID))
-	mr.getActiveModelSecretBackendExpects = append(mr.getActiveModelSecretBackendExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockSecretBackendStateGetActiveModelSecretBackendCall is the typed call wrapper for GetActiveModelSecretBackend.
-type MockSecretBackendStateGetActiveModelSecretBackendCall = gomock.Call2_3[context.Context, model.UUID, string, *provider.ModelBackendConfig, error]
-
-// GetModelSecretBackendDetails mocks base method.
-func (m *MockSecretBackendState) GetModelSecretBackendDetails(ctx context.Context, modelUUID model.UUID) (secretbackend.ModelSecretBackend, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch2_2(&m.recorder.getModelSecretBackendDetailsExpects, m.ctrl, m, "GetModelSecretBackendDetails", ctx, modelUUID)
-}
-
-// GetModelSecretBackendDetails indicates an expected call of GetModelSecretBackendDetails.
-func (mr *MockSecretBackendStateMockRecorder) GetModelSecretBackendDetails(ctx, modelUUID any) *MockSecretBackendStateGetModelSecretBackendDetailsCall {
-	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, model.UUID, secretbackend.ModelSecretBackend, error](mr.mock.ctrl.T, mr.mock, "GetModelSecretBackendDetails", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(modelUUID))
-	mr.getModelSecretBackendDetailsExpects = append(mr.getModelSecretBackendDetailsExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockSecretBackendStateGetModelSecretBackendDetailsCall is the typed call wrapper for GetModelSecretBackendDetails.
-type MockSecretBackendStateGetModelSecretBackendDetailsCall = gomock.Call2_2[context.Context, model.UUID, secretbackend.ModelSecretBackend, error]
-
-// GetSecretBackendNamesByUUID mocks base method.
-func (m *MockSecretBackendState) GetSecretBackendNamesByUUID(ctx context.Context) (map[string]string, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch1_2(&m.recorder.getSecretBackendNamesByUUIDExpects, m.ctrl, m, "GetSecretBackendNamesByUUID", ctx)
-}
-
-// GetSecretBackendNamesByUUID indicates an expected call of GetSecretBackendNamesByUUID.
-func (mr *MockSecretBackendStateMockRecorder) GetSecretBackendNamesByUUID(ctx any) *MockSecretBackendStateGetSecretBackendNamesByUUIDCall {
-	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall1_2[context.Context, map[string]string, error](mr.mock.ctrl.T, mr.mock, "GetSecretBackendNamesByUUID", gomock.EnsureMatcher(ctx))
-	mr.getSecretBackendNamesByUUIDExpects = append(mr.getSecretBackendNamesByUUIDExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockSecretBackendStateGetSecretBackendNamesByUUIDCall is the typed call wrapper for GetSecretBackendNamesByUUID.
-type MockSecretBackendStateGetSecretBackendNamesByUUIDCall = gomock.Call1_2[context.Context, map[string]string, error]
-
-// ListSecretBackendsForModel mocks base method.
-func (m *MockSecretBackendState) ListSecretBackendsForModel(ctx context.Context, modelUUID model.UUID, includeEmpty bool) ([]*secretbackend.SecretBackend, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch3_2(&m.recorder.listSecretBackendsForModelExpects, m.ctrl, m, "ListSecretBackendsForModel", ctx, modelUUID, includeEmpty)
-}
-
-// ListSecretBackendsForModel indicates an expected call of ListSecretBackendsForModel.
-func (mr *MockSecretBackendStateMockRecorder) ListSecretBackendsForModel(ctx, modelUUID, includeEmpty any) *MockSecretBackendStateListSecretBackendsForModelCall {
-	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall3_2[context.Context, model.UUID, bool, []*secretbackend.SecretBackend, error](mr.mock.ctrl.T, mr.mock, "ListSecretBackendsForModel", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(modelUUID), gomock.EnsureMatcher(includeEmpty))
-	mr.listSecretBackendsForModelExpects = append(mr.listSecretBackendsForModelExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockSecretBackendStateListSecretBackendsForModelCall is the typed call wrapper for ListSecretBackendsForModel.
-type MockSecretBackendStateListSecretBackendsForModelCall = gomock.Call3_2[context.Context, model.UUID, bool, []*secretbackend.SecretBackend, error]
 
 // UpdateSecretBackendReference mocks base method.
 func (m *MockSecretBackendState) UpdateSecretBackendReference(ctx context.Context, valueRef *secrets.ValueRef, modelID model.UUID, revisionID, secretID string) (func() error, error) {
