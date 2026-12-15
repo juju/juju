@@ -110,7 +110,8 @@ such as `x1`, and the `jujuagentd` checksums are all the same.
 ### Test another change
 
 Run `make install`, then bootstrap another controller. Upgrading the existing
-controller with `juju upgrade-controller --build-agent` doesn't work on `main`.
+controller with `juju upgrade-controller --build-agent` doesn't work on `main`
+yet.
 
 ## Use your build on Kubernetes
 
