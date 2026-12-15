@@ -96,6 +96,11 @@ func NewStarformExecutor(ctx context.Context, cfg ExecutorConfig) (Executor, err
 		return nil, errors.Errorf("loading Starform script sources: %w", err)
 	}
 
+	// Events observed by the scriptlet must be declared in the registry.
+	if err := registry.CheckObservedEvents(scriptSet.ObservedEventNames()); err != nil {
+		return nil, errors.Errorf("validating observed events: %w", err)
+	}
+
 	ret := &starformExecutor{
 		scriptSet:   scriptSet,
 		maxDuration: cfg.MaxDuration,
@@ -108,9 +113,9 @@ type starformExecutor struct {
 	maxDuration time.Duration
 }
 
-// Handle handles a single Event, by dispatching it to the Scriptlet associated
-// Handle dispatches an event to its observers and returns the intents.
-// The application info is exposed to scriptlets via juju.app.
+// Handle dispatches an event to its observers and returns the
+// fresh intent collectors. The application info is exposed to
+// scriptlets via juju.app.
 func (e *starformExecutor) Handle(
 	ctx context.Context, event domainunitless.Event, info scriptlet.ApplicationInfo,
 ) (*scriptlet.IntentCollectors, error) {
