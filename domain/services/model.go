@@ -52,6 +52,8 @@ import (
 	crossmodelrelationstatemodel "github.com/juju/juju/domain/crossmodelrelation/state/model"
 	exportservice "github.com/juju/juju/domain/export/service"
 	exportstate "github.com/juju/juju/domain/export/state/model"
+	generationservice "github.com/juju/juju/domain/generation/service"
+	generationstate "github.com/juju/juju/domain/generation/state"
 	keymanagerservice "github.com/juju/juju/domain/keymanager/service"
 	keymanagerstate "github.com/juju/juju/domain/keymanager/state"
 	keyupdaterservice "github.com/juju/juju/domain/keyupdater/service"
@@ -295,6 +297,18 @@ func (s *ModelServices) Application() *applicationservice.WatchableService {
 		charmstore.NewCharmStore(s.modelObjectStoreGetter, logger.Child("charmstore")),
 		domain.NewStatusHistory(logger, s.clock),
 		s.modelUUID,
+		s.clock,
+		logger,
+	)
+}
+
+// Generation returns the model's generation service.
+// Might have to return WatchableService in future.
+func (s *ModelServices) Generation() *generationservice.Service {
+	logger := s.logger.Child("generation")
+
+	return generationservice.NewService(
+		generationstate.NewState(changestream.NewTxnRunnerFactory(s.modelDB), s.clock, logger),
 		s.clock,
 		logger,
 	)
