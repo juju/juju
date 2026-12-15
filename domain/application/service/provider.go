@@ -277,11 +277,8 @@ func (s *ProviderService) GetSupportedFeatures(ctx context.Context) (assumes.Fea
 	}
 
 	var fs assumes.FeatureSet
-	fs.Add(assumes.Feature{
-		Name:        "juju",
-		Description: assumes.UserFriendlyFeatureDescriptions["juju"],
-		Version:     &agentVersion,
-	}, assumes.UnitlessFeature())
+	fs.Add(assumes.JujuFeature(agentVersion))
+	fs.Add(assumes.UnitlessFeature())
 
 	supportedFeatureProvider, err := s.caasApplicationProvider(ctx)
 	if errors.Is(err, coreerrors.NotSupported) {

@@ -137,9 +137,8 @@ func (er *EnvRegistry) AddIntentCollector[T any]() {
 	}
 }
 
-// AddEvent registers an event that scriptlets may observe, and returns
-// its registration. It is not thread-safe and cannot be called on a
-// frozen registry.
+// AddEvent registers an event that scriptlets may observe and returns
+// its registration. It is not thread-safe and panics once frozen.
 func (er *EnvRegistry) AddEvent(name string) *eventRegistration {
 	if er.frozen.Load() {
 		panic("internal error: environment frozen")
@@ -157,8 +156,8 @@ func (er *EnvRegistry) AddEvent(name string) *eventRegistration {
 	return event
 }
 
-// SetFeatureVersion sets the unitless feature version that the
-// registry's declarations are gated on. It panics on a frozen registry.
+// SetFeatureVersion sets the unitless feature version the registry's
+// declarations are gated on. It panics on a frozen registry.
 func (er *EnvRegistry) SetFeatureVersion(version semversion.Number) {
 	if er.frozen.Load() {
 		panic("internal error: environment frozen")

@@ -64,6 +64,9 @@ func featureVersionMismatchErr(featureName, constraint, requiredVersion, actualV
 		featureName, constraint, requiredVersion, actualVersion)
 }
 
+// Parameterised constructors take a version discovered from the
+// model's substrate; parameterless ones are intrinsic to this build.
+
 // JujuFeature returns a new Feature representing the Juju API for the given
 // version.
 func JujuFeature(ver semversion.Number) Feature {
@@ -84,12 +87,16 @@ func K8sAPIFeature(ver semversion.Number) Feature {
 	}
 }
 
+// unitlessFeatureVersion is the unitless feature version this build
+// provides; bump the minor version as scriptlet API surface grows.
+var unitlessFeatureVersion = semversion.MustParse("1.0.0")
+
 // UnitlessFeature returns a new Feature representing support for unitless
-// charms at version 1.0.
+// charms, at the version provided by this controller build.
 func UnitlessFeature() Feature {
 	return Feature{
 		Name:        "unitless",
 		Description: UserFriendlyFeatureDescriptions["unitless"],
-		Version:     &semversion.Number{Major: 1},
+		Version:     &unitlessFeatureVersion,
 	}
 }
