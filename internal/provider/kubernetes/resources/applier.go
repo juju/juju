@@ -11,7 +11,10 @@ import (
 	"github.com/juju/errors"
 	"github.com/juju/loggo"
 	"github.com/juju/retry"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/strategicpatch"
 )
 
 var logger = loggo.GetLogger("juju.kubernetes.provider.resources")
@@ -22,6 +25,27 @@ var (
 
 // preferedPatchStrategy is the default patch strategy used by Juju.
 const preferedPatchStrategy = types.StrategicMergePatchType
+
+// twoWayMergePatch computes a Kubernetes strategic merge patch between orig
+// and modified using dataStruct as the strategic merge schema.
+// We use this to ensure fields cleared in modified are explicitly nulled
+// in the patch rather than retained from the server.
+// This is needed for example when switching a Probe from HTTPGet to Exec.
+func twoWayMergePatch(orig, modified runtime.Object, dataStruct any) ([]byte, error) {
+	origData, err := runtime.Encode(unstructured.UnstructuredJSONScheme, orig)
+	if err != nil {
+		return nil, errors.Trace(err)
+	}
+	modData, err := runtime.Encode(unstructured.UnstructuredJSONScheme, modified)
+	if err != nil {
+		return nil, errors.Trace(err)
+	}
+	patchData, err := strategicpatch.CreateTwoWayMergePatch(origData, modData, dataStruct)
+	if err != nil {
+		return nil, errors.Trace(err)
+	}
+	return patchData, nil
+}
 
 type applier struct {
 	ops []operation

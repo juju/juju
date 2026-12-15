@@ -333,6 +333,25 @@ jobs:
             fi
           done
 
+          if [[ ${{ matrix.cloud }} == 'microk8s' ]]; then
+            attempt=0
+            while true; do
+              sts_version=$(sg snap_microk8s "microk8s kubectl -n m get statefulset/${CHARM_microk8s} -o jsonpath='{.metadata.annotations.juju\.is/version}'" || echo "")
+              if [[ $sts_version == $TARGET_JUJU_VERSION* ]]; then
+                break
+              fi
+              sleep 5
+              attempt=$((attempt+1))
+              if [ "$attempt" -eq 24 ]; then
+                echo "StatefulSet version update timed out (got ${sts_version})"
+                exit 1
+              fi
+            done
+            sg snap_microk8s "microk8s kubectl -n m rollout status statefulset/${CHARM_microk8s} --timeout=300s"
+          fi
+
+          juju wait-for application ${CHARM_${{ matrix.cloud }}}
+
           PANIC=$(juju debug-log --replay --no-tail | grep "panic" || true)
           if [ "$PANIC" != "" ]; then
             echo "Panic found:"

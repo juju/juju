@@ -68,6 +68,10 @@ const (
 	containerProbeTimeout = 1
 	// containerProbePeriod is the number of seconds between each probe.
 	containerProbePeriod = 5
+	// containerExecProbeTimeout is the timeout in seconds for exec probes.
+	containerExecProbeTimeout = 5
+	// containerExecProbePeriod is the period in seconds between exec probes.
+	containerExecProbePeriod = 15
 	// containerProbeSuccess is the number of successful probes to mark the check as healthy.
 	containerProbeSuccess = 1
 	// containerLivenessProbeFailure is the number of failed liveness probes to mark the check as unhealthy.
@@ -91,7 +95,25 @@ var (
 	pebbleIdentitiesVersion       = version.MustParse("3.6-beta2")
 	startupProbeVersion           = version.MustParse("3.6-beta3")
 	charmContainerResourceVersion = version.MustParse("3.6.8")
+	// pebbleExecProbeVersion is the first agent version that uses exec probes
+	// for Pebble health checks instead of an HTTP listener bound to a TCP port.
+	pebbleExecProbeVersion = version.MustParse("3.6.32")
 )
+
+// pebbleBinary is the path to the Pebble binary inside application containers.
+const pebbleBinary = "/charm/bin/pebble"
+
+// pebbleHealthHandler returns an exec probe handler when useExecProbe is set,
+// and otherwise the legacy HTTP probe handler for the given port and level.
+func pebbleHealthHandler(useExecProbe bool, level, port string) corev1.ProbeHandler {
+	if useExecProbe {
+		return pebble.HealthHandler(pebbleBinary, level)
+	}
+	if level == pebble.HealthLevelReady {
+		return pebble.ReadinessHandler(port)
+	}
+	return pebble.LivenessHandler(port)
+}
 
 type app struct {
 	name           string
@@ -1702,48 +1724,45 @@ func (a *app) ApplicationPodSpec(config caas.ApplicationConfig) (*corev1.PodSpec
 			Value: features,
 		})
 	}
-	charmContainerCommand := []string{"/charm/bin/pebble"}
-	charmContainerArgs := []string{
-		"run",
-		"--http", fmt.Sprintf(":%s", containerAgentPebblePort),
-		"--verbose",
+	// useExecProbe switches Pebble health checks from an HTTP listener bound to
+	// a TCP port to exec probes that query the Pebble daemon over its unix
+	// socket.
+	useExecProbe := agentVersionNoBuild.Compare(pebbleExecProbeVersion) >= 0
+
+	probeTimeout := int32(containerProbeTimeout)
+	probePeriod := int32(containerProbePeriod)
+	if useExecProbe {
+		probeTimeout = containerExecProbeTimeout
+		probePeriod = containerExecProbePeriod
 	}
+
+	charmContainerCommand := []string{pebbleBinary}
+	charmContainerArgs := []string{"run"}
+	if !useExecProbe {
+		charmContainerArgs = append(charmContainerArgs, "--http", fmt.Sprintf(":%s", containerAgentPebblePort))
+	}
+	charmContainerArgs = append(charmContainerArgs, "--verbose")
 	charmContainerLivenessProbe := &corev1.Probe{
-		ProbeHandler: corev1.ProbeHandler{
-			HTTPGet: &corev1.HTTPGetAction{
-				Path: "/v1/health?level=alive",
-				Port: intstr.Parse(containerAgentPebblePort),
-			},
-		},
+		ProbeHandler:        pebbleHealthHandler(useExecProbe, pebble.HealthLevelAlive, containerAgentPebblePort),
 		InitialDelaySeconds: containerProbeInitialDelay,
-		TimeoutSeconds:      containerProbeTimeout,
-		PeriodSeconds:       containerProbePeriod,
+		TimeoutSeconds:      probeTimeout,
+		PeriodSeconds:       probePeriod,
 		SuccessThreshold:    containerProbeSuccess,
 		FailureThreshold:    containerLivenessProbeFailure,
 	}
 	charmContainerReadinessProbe := &corev1.Probe{
-		ProbeHandler: corev1.ProbeHandler{
-			HTTPGet: &corev1.HTTPGetAction{
-				Path: "/v1/health?level=ready",
-				Port: intstr.Parse(containerAgentPebblePort),
-			},
-		},
+		ProbeHandler:        pebbleHealthHandler(useExecProbe, pebble.HealthLevelReady, containerAgentPebblePort),
 		InitialDelaySeconds: containerProbeInitialDelay,
-		TimeoutSeconds:      containerProbeTimeout,
-		PeriodSeconds:       containerProbePeriod,
+		TimeoutSeconds:      probeTimeout,
+		PeriodSeconds:       probePeriod,
 		SuccessThreshold:    containerProbeSuccess,
 		FailureThreshold:    containerReadinessProbeFailure,
 	}
 	charmContainerStartupProbe := &corev1.Probe{
-		ProbeHandler: corev1.ProbeHandler{
-			HTTPGet: &corev1.HTTPGetAction{
-				Path: "/v1/health?level=alive",
-				Port: intstr.Parse(containerAgentPebblePort),
-			},
-		},
+		ProbeHandler:        pebbleHealthHandler(useExecProbe, pebble.HealthLevelAlive, containerAgentPebblePort),
 		InitialDelaySeconds: containerProbeInitialDelay,
-		TimeoutSeconds:      containerProbeTimeout,
-		PeriodSeconds:       containerProbePeriod,
+		TimeoutSeconds:      probeTimeout,
+		PeriodSeconds:       probePeriod,
 		SuccessThreshold:    containerProbeSuccess,
 		FailureThreshold:    containerStartupProbeFailure,
 	}
@@ -1929,42 +1948,47 @@ func (a *app) ApplicationPodSpec(config caas.ApplicationConfig) (*corev1.PodSpec
 
 	containerSpecs := []corev1.Container{charmContainer}
 	for i, v := range containers {
+		workloadArgs := []string{
+			"run",
+			"--create-dirs",
+			"--hold",
+		}
+		if !useExecProbe {
+			workloadArgs = append(workloadArgs, "--http", fmt.Sprintf(":%s", pebble.WorkloadHealthCheckPort(i)))
+		}
+		workloadArgs = append(workloadArgs, "--verbose")
+		workloadArgs = append(workloadArgs, containerExtraArgs...)
+
 		container := corev1.Container{
 			Name:            v.Name,
 			ImagePullPolicy: corev1.PullIfNotPresent,
 			Image:           v.Image.RegistryPath,
-			Command:         []string{"/charm/bin/pebble"},
-			Args: append([]string{
-				"run",
-				"--create-dirs",
-				"--hold",
-				"--http", fmt.Sprintf(":%s", pebble.WorkloadHealthCheckPort(i)),
-				"--verbose",
-			}, containerExtraArgs...),
+			Command:         []string{pebbleBinary},
+			Args:            workloadArgs,
 			Env: append([]corev1.EnvVar{{
 				Name:  "JUJU_CONTAINER_NAME",
 				Value: v.Name,
 			}}, containerExtraEnv...),
 			LivenessProbe: &corev1.Probe{
-				ProbeHandler:        pebble.LivenessHandler(pebble.WorkloadHealthCheckPort(i)),
+				ProbeHandler:        pebbleHealthHandler(useExecProbe, pebble.HealthLevelAlive, pebble.WorkloadHealthCheckPort(i)),
 				InitialDelaySeconds: containerProbeInitialDelay,
-				TimeoutSeconds:      containerProbeTimeout,
-				PeriodSeconds:       containerProbePeriod,
+				TimeoutSeconds:      probeTimeout,
+				PeriodSeconds:       probePeriod,
 				SuccessThreshold:    containerProbeSuccess,
 				FailureThreshold:    containerLivenessProbeFailure,
 			},
 			ReadinessProbe: &corev1.Probe{
-				ProbeHandler:        pebble.ReadinessHandler(pebble.WorkloadHealthCheckPort(i)),
+				ProbeHandler:        pebbleHealthHandler(useExecProbe, pebble.HealthLevelReady, pebble.WorkloadHealthCheckPort(i)),
 				InitialDelaySeconds: containerProbeInitialDelay,
-				TimeoutSeconds:      containerProbeTimeout,
-				PeriodSeconds:       containerProbePeriod,
+				TimeoutSeconds:      probeTimeout,
+				PeriodSeconds:       probePeriod,
 				SuccessThreshold:    containerProbeSuccess,
 				FailureThreshold:    containerReadinessProbeFailure,
 			},
 			VolumeMounts: []corev1.VolumeMount{
 				{
 					Name:      constants.CharmVolumeName,
-					MountPath: "/charm/bin/pebble",
+					MountPath: pebbleBinary,
 					SubPath:   "charm/bin/pebble",
 					ReadOnly:  true,
 				},
@@ -1979,8 +2003,8 @@ func (a *app) ApplicationPodSpec(config caas.ApplicationConfig) (*corev1.PodSpec
 			container.LivenessProbe.InitialDelaySeconds = 0
 			container.ReadinessProbe.InitialDelaySeconds = 0
 			container.StartupProbe = &corev1.Probe{
-				ProbeHandler:     pebble.LivenessHandler(pebble.WorkloadHealthCheckPort(i)),
-				TimeoutSeconds:   containerProbeTimeout,
+				ProbeHandler:     pebbleHealthHandler(useExecProbe, pebble.HealthLevelAlive, pebble.WorkloadHealthCheckPort(i)),
+				TimeoutSeconds:   probeTimeout,
 				PeriodSeconds:    containerStartupProbePeriodV36,
 				SuccessThreshold: containerProbeSuccess,
 				FailureThreshold: containerStartupProbeFailureV36,
@@ -2558,8 +2582,8 @@ func (a *app) pvcNameGetter(pvcNames map[string]string, storageUniqueID string) 
 func (a *app) EnsureStorage(
 	config caas.ApplicationConfig,
 	saveReplicaCount func(
-		appName string,
-		replicaCount int) error,
+	appName string,
+	replicaCount int) error,
 ) error {
 	logger.Debugf("ensuring storage app %q", a.name)
 	currentStatefulset, err := a.getStatefulSetWithOrphanDelete()

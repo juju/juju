@@ -11,8 +11,6 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
 	types "k8s.io/apimachinery/pkg/types"
 	v1 "k8s.io/client-go/kubernetes/typed/apps/v1"
 
@@ -49,18 +47,34 @@ func (ds *DaemonSet) ID() ID {
 
 // Apply patches the resource change.
 func (ds *DaemonSet) Apply(ctx context.Context) error {
-	data, err := runtime.Encode(unstructured.UnstructuredJSONScheme, &ds.DaemonSet)
+	existing, err := ds.client.Get(ctx, ds.Name, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		res, createErr := ds.client.Create(ctx, &ds.DaemonSet, metav1.CreateOptions{
+			FieldManager: JujuFieldManager,
+		})
+		if createErr != nil {
+			return errors.Trace(createErr)
+		}
+		ds.DaemonSet = *res
+		return nil
+	}
+	if err != nil {
+		return errors.Trace(err)
+	}
+
+	modified := existing.DeepCopy()
+	modified.SetLabels(ds.GetLabels())
+	modified.SetAnnotations(ds.GetAnnotations())
+	modified.Spec.Selector = ds.Spec.Selector
+	modified.Spec.Template = ds.Spec.Template
+
+	data, err := twoWayMergePatch(existing, modified, appsv1.DaemonSet{})
 	if err != nil {
 		return errors.Trace(err)
 	}
 	res, err := ds.client.Patch(ctx, ds.Name, types.StrategicMergePatchType, data, metav1.PatchOptions{
 		FieldManager: JujuFieldManager,
 	})
-	if k8serrors.IsNotFound(err) {
-		res, err = ds.client.Create(ctx, &ds.DaemonSet, metav1.CreateOptions{
-			FieldManager: JujuFieldManager,
-		})
-	}
 	if k8serrors.IsConflict(err) {
 		return errors.Annotatef(errConflict, "daemon set %q", ds.Name)
 	}

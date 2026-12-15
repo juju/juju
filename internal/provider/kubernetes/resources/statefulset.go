@@ -12,8 +12,6 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
 	types "k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	v1 "k8s.io/client-go/kubernetes/typed/apps/v1"
@@ -85,14 +83,15 @@ func (ss *StatefulSet) Apply(ctx context.Context) (err error) {
 
 	// Statefulset only allows updates to the following fields under ".Spec":
 	// 'replicas', 'template', 'updateStrategy', 'persistentVolumeClaimRetentionPolicy' and 'minReadySeconds'.
-	existing.SetAnnotations(ss.GetAnnotations())
-	existing.Spec.Replicas = ss.Spec.Replicas
-	existing.Spec.UpdateStrategy = ss.Spec.UpdateStrategy
-	existing.Spec.PersistentVolumeClaimRetentionPolicy = ss.Spec.PersistentVolumeClaimRetentionPolicy
-	existing.Spec.MinReadySeconds = ss.Spec.MinReadySeconds
-	existing.Spec.Template = ss.Spec.Template
+	modified := existing.DeepCopy()
+	modified.SetAnnotations(ss.GetAnnotations())
+	modified.Spec.Replicas = ss.Spec.Replicas
+	modified.Spec.UpdateStrategy = ss.Spec.UpdateStrategy
+	modified.Spec.PersistentVolumeClaimRetentionPolicy = ss.Spec.PersistentVolumeClaimRetentionPolicy
+	modified.Spec.MinReadySeconds = ss.Spec.MinReadySeconds
+	modified.Spec.Template = ss.Spec.Template
 
-	data, err := runtime.Encode(unstructured.UnstructuredJSONScheme, existing)
+	data, err := twoWayMergePatch(existing, modified, appsv1.StatefulSet{})
 	if err != nil {
 		return errors.Trace(err)
 	}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"time"
 
 	jujuclock "github.com/juju/clock"
@@ -4097,6 +4098,84 @@ func (s *applicationSuite) TestDeleteAllCreatedResources(c *gc.C) {
 	c.Assert(err, jc.ErrorIsNil)
 	c.Assert(validatingWebhookConfigurations.Items, gc.NotNil)
 	c.Assert(validatingWebhookConfigurations.Items, gc.HasLen, 1)
+}
+
+func (s *applicationSuite) TestEnsureExecProbes(c *gc.C) {
+	app, _ := s.getApp(c, caas.DeploymentStateful, false)
+
+	s.assertEnsure(c, app, false, constraints.Value{}, true, false, "3.6.31", func() {
+		ss, err := s.client.AppsV1().StatefulSets("test").Get(context.TODO(), "gitlab", metav1.GetOptions{})
+		c.Assert(err, jc.ErrorIsNil)
+		c.Assert(ss.Spec.Template.Spec.Containers, gc.HasLen, 3)
+
+		expectedPorts := []string{"38812", "38813", "38814"}
+		for i, ctr := range ss.Spec.Template.Spec.Containers {
+			c.Assert(ctr.LivenessProbe, gc.NotNil)
+			c.Check(ctr.LivenessProbe.Exec, gc.IsNil)
+			c.Assert(ctr.LivenessProbe.HTTPGet, gc.NotNil)
+			c.Check(ctr.LivenessProbe.HTTPGet.Path, gc.Equals, "/v1/health?level=alive")
+			c.Check(ctr.LivenessProbe.HTTPGet.Port.String(), gc.Equals, expectedPorts[i])
+			c.Check(ctr.LivenessProbe.TimeoutSeconds, gc.Equals, int32(1))
+			c.Check(ctr.LivenessProbe.PeriodSeconds, gc.Equals, int32(5))
+
+			c.Assert(ctr.ReadinessProbe, gc.NotNil)
+			c.Check(ctr.ReadinessProbe.Exec, gc.IsNil)
+			c.Assert(ctr.ReadinessProbe.HTTPGet, gc.NotNil)
+			c.Check(ctr.ReadinessProbe.HTTPGet.Path, gc.Equals, "/v1/health?level=ready")
+			c.Check(ctr.ReadinessProbe.HTTPGet.Port.String(), gc.Equals, expectedPorts[i])
+			c.Check(ctr.ReadinessProbe.TimeoutSeconds, gc.Equals, int32(1))
+			c.Check(ctr.ReadinessProbe.PeriodSeconds, gc.Equals, int32(5))
+
+			c.Assert(ctr.StartupProbe, gc.NotNil)
+			c.Check(ctr.StartupProbe.Exec, gc.IsNil)
+			c.Assert(ctr.StartupProbe.HTTPGet, gc.NotNil)
+			c.Check(ctr.StartupProbe.HTTPGet.Path, gc.Equals, "/v1/health?level=alive")
+			c.Check(ctr.StartupProbe.HTTPGet.Port.String(), gc.Equals, expectedPorts[i])
+			c.Check(ctr.StartupProbe.TimeoutSeconds, gc.Equals, int32(1))
+
+			c.Check(slices.Contains(ctr.Args, "--http"), jc.IsTrue)
+			c.Check(slices.Contains(ctr.Args, ":"+expectedPorts[i]), jc.IsTrue)
+		}
+	})
+
+	s.assertEnsure(c, app, false, constraints.Value{}, true, false, "3.6.32", func() {
+		ss, err := s.client.AppsV1().StatefulSets("test").Get(context.TODO(), "gitlab", metav1.GetOptions{})
+		c.Assert(err, jc.ErrorIsNil)
+		c.Assert(ss.Spec.Template.Spec.Containers, gc.HasLen, 3)
+
+		for _, ctr := range ss.Spec.Template.Spec.Containers {
+			c.Assert(ctr.LivenessProbe, gc.NotNil)
+			c.Check(ctr.LivenessProbe.HTTPGet, gc.IsNil)
+			c.Assert(ctr.LivenessProbe.Exec, gc.NotNil)
+			c.Check(ctr.LivenessProbe.Exec.Command, gc.DeepEquals,
+				[]string{"/charm/bin/pebble", "health", "--level", "alive"})
+			c.Check(ctr.LivenessProbe.TimeoutSeconds, gc.Equals, int32(5))
+			c.Check(ctr.LivenessProbe.PeriodSeconds, gc.Equals, int32(15))
+
+			c.Assert(ctr.ReadinessProbe, gc.NotNil)
+			c.Check(ctr.ReadinessProbe.HTTPGet, gc.IsNil)
+			c.Assert(ctr.ReadinessProbe.Exec, gc.NotNil)
+			c.Check(ctr.ReadinessProbe.Exec.Command, gc.DeepEquals,
+				[]string{"/charm/bin/pebble", "health", "--level", "ready"})
+			c.Check(ctr.ReadinessProbe.TimeoutSeconds, gc.Equals, int32(5))
+			c.Check(ctr.ReadinessProbe.PeriodSeconds, gc.Equals, int32(15))
+
+			c.Assert(ctr.StartupProbe, gc.NotNil)
+			c.Check(ctr.StartupProbe.HTTPGet, gc.IsNil)
+			c.Assert(ctr.StartupProbe.Exec, gc.NotNil)
+			c.Check(ctr.StartupProbe.Exec.Command, gc.DeepEquals,
+				[]string{"/charm/bin/pebble", "health", "--level", "alive"})
+			c.Check(ctr.StartupProbe.TimeoutSeconds, gc.Equals, int32(5))
+
+			// The shared TCP health port must no longer be bound.
+			for _, arg := range ctr.Args {
+				c.Check(arg, gc.Not(gc.Equals), "--http")
+				c.Check(arg, gc.Not(gc.Equals), ":38812")
+				c.Check(arg, gc.Not(gc.Equals), ":38813")
+				c.Check(arg, gc.Not(gc.Equals), ":38814")
+			}
+		}
+	})
 }
 
 func int64Ptr(a int64) *int64 {
