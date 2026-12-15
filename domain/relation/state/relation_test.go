@@ -3070,6 +3070,101 @@ func (s *relationSuite) TestGetOtherApplicationInRelationsMissingEndpoints(c *tc
 	}
 }
 
+func (s *relationSuite) TestInitialWatchLifeSuspendedStatusForSubordinate(c *tc.C) {
+	s.addCharmMetadata(c, s.fakeCharmUUID1, true)
+	s.addCharmMetadata(c, s.fakeCharmUUID2, false)
+	principalB := s.addApplication(c, s.fakeCharmUUID2, "principal-b")
+	otherSubordinate := s.addApplication(c, s.fakeCharmUUID1, "other-subordinate")
+	principalCharmRelation := s.addCharmRelation(c, s.fakeCharmUUID2, charm.Relation{
+		Name: "requires", Role: charm.RoleRequirer, Scope: charm.ScopeContainer,
+	})
+	subordinateCharmRelation := s.addCharmRelation(c, s.fakeCharmUUID1, charm.Relation{
+		Name: "requires", Role: charm.RoleRequirer, Scope: charm.ScopeContainer,
+	})
+	// The subordinate charm endpoint is global, but either endpoint declaring
+	// container scope makes the relation container scoped. Juju 3.6 normalises
+	// both endpoint scopes at relation creation; the view uses relation scope.
+	subordinateEndpoint := s.addApplicationEndpoint(c, s.fakeApplicationUUID1, s.fakeCharmRelationProvidesUUID)
+	principalAEndpoint := s.addApplicationEndpoint(c, s.fakeApplicationUUID2, principalCharmRelation)
+	principalBEndpoint := s.addApplicationEndpoint(c, principalB, principalCharmRelation)
+	otherSubordinateEndpoint := s.addApplicationEndpoint(c, otherSubordinate, subordinateCharmRelation)
+
+	// Remote or partially created applications need not have charm metadata.
+	noMetadataCharm := s.addCharm(c)
+	noMetadataApp := s.addApplication(c, noMetadataCharm, "no-metadata")
+	noMetadataCharmRelation := s.addCharmRelation(c, noMetadataCharm, charm.Relation{
+		Name: "requires", Role: charm.RoleRequirer, Scope: charm.ScopeGlobal,
+	})
+	noMetadataEndpoint := s.addApplicationEndpoint(c, noMetadataApp, noMetadataCharmRelation)
+	var peerEndpoints [2]string
+	for i, scope := range []charm.RelationScope{charm.ScopeGlobal, charm.ScopeContainer} {
+		charmRelation := s.addCharmRelation(c, s.fakeCharmUUID1, charm.Relation{
+			Name: fmt.Sprintf("peer-%d", i), Role: charm.RolePeer, Scope: scope,
+		})
+		peerEndpoints[i] = s.addApplicationEndpoint(c, s.fakeApplicationUUID1, charmRelation)
+	}
+	var shared, principalA, principalBRelations []string
+	for _, test := range []struct {
+		name      string
+		scope     charm.RelationScope
+		endpoint  string
+		other     string
+		principal coreapplication.UUID
+		included  bool
+	}{
+		{"own principal", charm.ScopeContainer, subordinateEndpoint, principalAEndpoint, s.fakeApplicationUUID2, true},
+		{"sibling principal sharing a charm", charm.ScopeContainer, subordinateEndpoint, principalBEndpoint, principalB, true},
+		{"other subordinate sharing a charm", charm.ScopeContainer, subordinateEndpoint, otherSubordinateEndpoint, "", true},
+		{"global without other charm metadata", charm.ScopeGlobal, subordinateEndpoint, noMetadataEndpoint, "", true},
+		{"container without other charm metadata", charm.ScopeContainer, subordinateEndpoint, noMetadataEndpoint, "", false},
+		{"global peer", charm.ScopeGlobal, peerEndpoints[0], "", "", true},
+		{"migrated container peer", charm.ScopeContainer, peerEndpoints[1], "", "", true},
+		{"global without other endpoint", charm.ScopeGlobal, subordinateEndpoint, "", "", true},
+		{"container without other endpoint", charm.ScopeContainer, subordinateEndpoint, "", "", false},
+		{"unrelated relation", charm.ScopeContainer, principalAEndpoint, principalBEndpoint, "", false},
+	} {
+		c.Logf("adding %s", test.name)
+		relUUID := s.addRelationWithScope(c, test.scope)
+		s.addRelationEndpoint(c, relUUID, test.endpoint)
+		if test.other != "" {
+			s.addRelationEndpoint(c, relUUID, test.other)
+		}
+		if !test.included {
+			continue
+		}
+		switch test.principal {
+		case s.fakeApplicationUUID2:
+			principalA = append(principalA, relUUID.String())
+		case principalB:
+			principalBRelations = append(principalBRelations, relUUID.String())
+		default:
+			shared = append(shared, relUUID.String())
+		}
+	}
+	for _, lifeID := range []int{0, 1, 2} {
+		// Eligibility is independent of life; consumers need teardown events.
+		s.query(c, "UPDATE relation SET life_id = ?", lifeID)
+		for _, test := range []struct {
+			principal coreapplication.UUID
+			own       []string
+		}{
+			{s.fakeApplicationUUID2, principalA},
+			{principalB, principalBRelations},
+		} {
+			namespace, query := s.state.InitialWatchLifeSuspendedStatusForSubordinate(s.fakeApplicationUUID1.String(), test.principal.String())
+			c.Check(namespace, tc.Equals, "relation")
+			initial, err := query(c.Context(), s.TxnRunner())
+			c.Assert(err, tc.ErrorIsNil)
+			want := append(append([]string(nil), shared...), test.own...)
+			c.Check(initial, tc.SameContents, want)
+		}
+	}
+	_, query := s.state.InitialWatchLifeSuspendedStatusForSubordinate(tc.Must(c, coreapplication.NewUUID).String(), s.fakeApplicationUUID2.String())
+	initial, err := query(c.Context(), s.TxnRunner())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(initial, tc.HasLen, 0)
+}
+
 func (s *relationSuite) TestGetRelationEndpointScope(c *tc.C) {
 	// Arrange:
 	endpoint1 := domainrelation.Endpoint{

@@ -159,15 +159,78 @@ func (s *watcherSuite) TestSubordinateSendChangeEventRelationNoChange(c *tc.C) {
 	c.Assert(change, tc.IsFalse)
 }
 
-func (s *watcherSuite) TestSubordinateInitialRelationEligibilityErrors(c *tc.C) {
-	s.testSubordinateRelationEligibilityErrors(c, true)
+func (s *watcherSuite) TestSubordinateInitialQueryErrors(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	principalID := tc.Must(c, coreapplication.NewUUID)
+	subordinateID := tc.Must(c, coreapplication.NewUUID)
+	queryErr := errors.New("initial query failed")
+	w := s.getSubordinateWatcher(principalID, subordinateID)
+	w.initialQuery = func(context.Context, database.TxnRunner) ([]string, error) {
+		return nil, queryErr
+	}
+	changes, err := w.GetInitialQuery()(c.Context(), nil)
+	c.Assert(err, tc.ErrorIs, queryErr)
+	c.Check(changes, tc.HasLen, 0)
+	c.Check(w.currentRelations, tc.HasLen, 0)
+}
+
+func (s *watcherSuite) TestSubordinateInitialQuerySelectedRelations(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	principalID := tc.Must(c, coreapplication.NewUUID)
+	subordinateID := tc.Must(c, coreapplication.NewUUID)
+	relUUID := testing.GenRelationUUID(c)
+	data := relation.RelationLifeSuspendedData{
+		EndpointIdentifiers: []corerelation.EndpointIdentifier{
+			{ApplicationName: "subordinate", EndpointName: "ep", Role: charm.RoleRequirer},
+			{ApplicationName: "principal", EndpointName: "ep", Role: charm.RoleProvider},
+		},
+		Life: life.Alive,
+	}
+	s.state.EXPECT().InitialWatchLifeSuspendedStatusForSubordinate(subordinateID.String(), principalID.String()).Return(
+		"relation", func(context.Context, database.TxnRunner) ([]string, error) {
+			return []string{relUUID.String()}, nil
+		},
+	)
+	s.expectGetMapperDataForWatchLifeSuspendedStatus(relUUID, subordinateID, data, nil)
+	w := newSubordinateLifeSuspendedStatusWatcher(s.service, subordinateID, principalID).(*subordinateLifeSuspendedStatusWatcher)
+	changes, err := w.GetInitialQuery()(c.Context(), nil)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(changes, tc.DeepEquals, []string{corerelation.Key(data.EndpointIdentifiers).String()})
+	c.Check(w.currentRelations, tc.DeepEquals, map[corerelation.UUID]relation.RelationLifeSuspendedData{relUUID: data})
+}
+
+func (s *watcherSuite) TestSubordinateInitialMapperDataErrors(c *tc.C) {
+	mapperErr := errors.New("mapper data lookup failed")
+	for _, test := range []struct {
+		stateErr error
+		wantErr  error
+	}{
+		{mapperErr, mapperErr},
+		// Endpoints can disappear after the initial UUID query has completed.
+		{relationerrors.ApplicationNotFoundForRelation, nil},
+	} {
+		ctrl := s.setupMocks(c)
+		principalID := tc.Must(c, coreapplication.NewUUID)
+		subordinateID := tc.Must(c, coreapplication.NewUUID)
+		relUUID := testing.GenRelationUUID(c)
+		s.expectGetMapperDataForWatchLifeSuspendedStatus(relUUID, subordinateID, relation.RelationLifeSuspendedData{}, test.stateErr)
+		w := s.getSubordinateWatcher(principalID, subordinateID)
+		w.initialQuery = func(context.Context, database.TxnRunner) ([]string, error) {
+			return []string{relUUID.String()}, nil
+		}
+		changes, err := w.GetInitialQuery()(c.Context(), nil)
+		if test.wantErr == nil {
+			c.Assert(err, tc.ErrorIsNil)
+		} else {
+			c.Assert(err, tc.ErrorIs, test.wantErr)
+		}
+		c.Check(changes, tc.HasLen, 0)
+		c.Check(w.currentRelations, tc.HasLen, 0)
+		ctrl.Finish()
+	}
 }
 
 func (s *watcherSuite) TestSubordinateNewRelationEligibilityErrors(c *tc.C) {
-	s.testSubordinateRelationEligibilityErrors(c, false)
-}
-
-func (s *watcherSuite) testSubordinateRelationEligibilityErrors(c *tc.C, initialQuery bool) {
 	scopeErr := errors.New("scope lookup failed")
 	otherErr := errors.New("application lookup failed")
 	for _, test := range []struct {
@@ -187,7 +250,7 @@ func (s *watcherSuite) testSubordinateRelationEligibilityErrors(c *tc.C, initial
 			wantErr:  otherErr,
 		},
 		{
-			name:     "relation removed during initial query",
+			name:     "relation removed during scope lookup",
 			scopeErr: relationerrors.RelationNotFound,
 		},
 		{
@@ -213,19 +276,10 @@ func (s *watcherSuite) testSubordinateRelationEligibilityErrors(c *tc.C, initial
 			}, test.otherErr)
 		}
 		w := s.getSubordinateWatcher(principalID, subordinateID)
-		var changes []string
-		var err error
-		if initialQuery {
-			w.initialQuery = func(context.Context, database.TxnRunner) ([]string, error) {
-				return []string{relUUID.String()}, nil
-			}
-			changes, err = w.GetInitialQuery()(c.Context(), nil)
-		} else {
-			ignored := set.NewStrings()
-			change := s.expectChanged(ctrl, relUUID)
-			changes, err = w.filterChangeEvents(c.Context(), []changestream.ChangeEvent{change}, ignored)
-			c.Check(ignored.Contains(relUUID.String()), tc.Equals, test.wantErr == nil)
-		}
+		ignored := set.NewStrings()
+		change := s.expectChanged(ctrl, relUUID)
+		changes, err := w.filterChangeEvents(c.Context(), []changestream.ChangeEvent{change}, ignored)
+		c.Check(ignored.Contains(relUUID.String()), tc.Equals, test.wantErr == nil)
 		if test.wantErr == nil {
 			c.Assert(err, tc.ErrorIsNil)
 		} else {
@@ -254,10 +308,8 @@ func (s *watcherSuite) TestSubordinateSingleNonPeerEndpointStillFiltered(c *tc.C
 		s.expectGetRelationEndpointScope(relUUID, subordinateID, charm.ScopeContainer, nil)
 		s.expectGetOtherRelatedEndpointApplicationData(relUUID, subordinateID, relation.OtherApplicationForWatcher{}, endpointErr)
 		w := s.getSubordinateWatcher(principalID, subordinateID)
-		w.initialQuery = func(context.Context, database.TxnRunner) ([]string, error) {
-			return []string{relUUID.String()}, nil
-		}
-		_, err := w.GetInitialQuery()(c.Context(), nil)
+		change := s.expectChanged(ctrl, relUUID)
+		_, err := w.filterChangeEvents(c.Context(), []changestream.ChangeEvent{change}, set.NewStrings())
 		c.Assert(err, tc.ErrorIs, endpointErr)
 		c.Check(w.currentRelations, tc.HasLen, 0)
 		ctrl.Finish()
