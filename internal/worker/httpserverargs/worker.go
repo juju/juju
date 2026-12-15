@@ -30,6 +30,7 @@ type workerConfig struct {
 	domainServicesGetter    DomainServicesGetter
 	controllerConfigService ControllerConfigService
 	accessService           AccessService
+	userTimeUpdater         UserTimeUpdater
 	macaroonService         MacaroonService
 	modelService            ModelService
 	mux                     *apiserverhttp.Mux
@@ -46,6 +47,9 @@ func (w workerConfig) Validate() error {
 	}
 	if w.accessService == nil {
 		return errors.NotValidf("empty accessService")
+	}
+	if w.userTimeUpdater == nil {
+		return errors.NotValidf("empty userTimeUpdater")
 	}
 	if w.mux == nil {
 		return errors.NotValidf("empty mux")
@@ -76,6 +80,7 @@ func newWorker(cfg workerConfig) (worker.Worker, error) {
 			cfg.domainServicesGetter,
 			cfg.controllerConfigService,
 			cfg.accessService,
+			cfg.userTimeUpdater,
 			cfg.macaroonService,
 			cfg.modelService,
 		),
@@ -94,6 +99,7 @@ func newWorker(cfg workerConfig) (worker.Worker, error) {
 
 	authenticator, err := w.cfg.newStateAuthenticatorFn(
 		w.catacomb.Context(context.Background()),
+		w.managedServices,
 		w.managedServices,
 		w.managedServices,
 		w.managedServices,
@@ -135,6 +141,7 @@ type managedServices struct {
 	domainServicesGetter    DomainServicesGetter
 	controllerConfigService ControllerConfigService
 	accessService           AccessService
+	userTimeUpdater         UserTimeUpdater
 	macaroonService         MacaroonService
 	modelService            ModelService
 }
@@ -143,6 +150,7 @@ func newManagedServices(
 	domainServicesGetter DomainServicesGetter,
 	controllerConfigService ControllerConfigService,
 	accessService AccessService,
+	userTimeUpdater UserTimeUpdater,
 	macaroonService MacaroonService,
 	modelService ModelService,
 ) *managedServices {
@@ -150,6 +158,7 @@ func newManagedServices(
 		domainServicesGetter:    domainServicesGetter,
 		controllerConfigService: controllerConfigService,
 		accessService:           accessService,
+		userTimeUpdater:         userTimeUpdater,
 		macaroonService:         macaroonService,
 		modelService:            modelService,
 	}
@@ -189,7 +198,7 @@ func (b *managedServices) ReadUserAccessLevelForTarget(
 // UpdateLastModelLogin updates the last login time for the user with the
 // given name.
 func (b *managedServices) UpdateLastModelLogin(ctx context.Context, name coreuser.Name, modelUUID coremodel.UUID) error {
-	return b.accessService.UpdateLastModelLogin(b.tomb.Context(ctx), name, modelUUID)
+	return b.userTimeUpdater.UpdateLastModelLogin(b.tomb.Context(ctx), name, modelUUID)
 }
 
 // GetLocalUsersKey returns the key pair used with the local users bakery.

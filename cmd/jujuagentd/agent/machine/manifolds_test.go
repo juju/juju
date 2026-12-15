@@ -700,6 +700,7 @@ func (*ManifoldsSuite) TestControllerOnlyWorkerDirectInputs(c *tc.C) {
 
 		httpServerArgsManifold, ok := manifolds["http-server-args"]
 		c.Assert(ok, tc.IsTrue)
+		checkContains(c, httpServerArgsManifold.Inputs, "user-time-updater")
 		checkNotContains(c, httpServerArgsManifold.Inputs, "clock")
 		checkNotContains(c, httpServerArgsManifold.Inputs, "agent")
 
@@ -1295,6 +1296,7 @@ var expectedMachineManifoldsWithDependenciesIAAS = map[string][]string{
 		"upgrade-steps-gate",
 	},
 	"api-server": {
+		"user-time-updater",
 		"agent",
 		"api-caller",
 		"api-config-watcher",
@@ -1768,6 +1770,7 @@ var expectedMachineManifoldsWithDependenciesIAAS = map[string][]string{
 	},
 	"http-client": {},
 	"http-server": {
+		"user-time-updater",
 		"agent",
 		"api-caller",
 		"api-config-watcher",
@@ -1820,6 +1823,7 @@ var expectedMachineManifoldsWithDependenciesIAAS = map[string][]string{
 		"backup",
 	},
 	"http-server-args": {
+		"user-time-updater",
 		"agent",
 		"api-caller",
 		"api-config-watcher",
@@ -3141,6 +3145,7 @@ var expectedMachineManifoldsWithDependenciesK8s = map[string][]string{
 		"upgrade-steps-gate",
 	},
 	"api-server": {
+		"user-time-updater",
 		"agent",
 		"api-caller",
 		"api-config-watcher",
@@ -3528,6 +3533,7 @@ var expectedMachineManifoldsWithDependenciesK8s = map[string][]string{
 	"flight-recorder": {},
 	"http-client":     {},
 	"http-server": {
+		"user-time-updater",
 		"agent",
 		"api-caller",
 		"api-config-watcher",
@@ -3580,6 +3586,7 @@ var expectedMachineManifoldsWithDependenciesK8s = map[string][]string{
 		"backup",
 	},
 	"http-server-args": {
+		"user-time-updater",
 		"agent",
 		"api-caller",
 		"api-config-watcher",

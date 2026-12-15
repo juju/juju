@@ -16,13 +16,15 @@ import (
 	"github.com/juju/juju/apiserver/authentication/macaroon"
 	"github.com/juju/juju/internal/services"
 	"github.com/juju/juju/internal/worker/common"
+	"github.com/juju/juju/internal/worker/usertimeupdater"
 )
 
 // ManifoldConfig holds the resources needed to run an httpserverargs
 // worker.
 type ManifoldConfig struct {
-	Clock              clock.Clock
-	DomainServicesName string
+	Clock               clock.Clock
+	DomainServicesName  string
+	UserTimeUpdaterName string
 
 	NewStateAuthenticator NewStateAuthenticatorFunc
 }
@@ -34,6 +36,9 @@ func (config ManifoldConfig) Validate() error {
 	}
 	if config.DomainServicesName == "" {
 		return errors.NotValidf("empty DomainServicesName")
+	}
+	if config.UserTimeUpdaterName == "" {
+		return errors.NotValidf("empty UserTimeUpdaterName")
 	}
 	if config.NewStateAuthenticator == nil {
 		return errors.NotValidf("nil NewStateAuthenticator")
@@ -56,10 +61,16 @@ func (config ManifoldConfig) start(context context.Context, getter dependency.Ge
 		return nil, errors.Trace(err)
 	}
 
+	var userTimeUpdater usertimeupdater.UserTimeUpdater
+	if err := getter.Get(config.UserTimeUpdaterName, &userTimeUpdater); err != nil {
+		return nil, errors.Trace(err)
+	}
+
 	w, err := newWorker(workerConfig{
 		domainServicesGetter:    domainServicesGetter,
 		controllerConfigService: controllerDomainServices.ControllerConfig(),
 		accessService:           controllerDomainServices.Access(),
+		userTimeUpdater:         userTimeUpdater,
 		macaroonService:         controllerDomainServices.Macaroon(),
 		modelService:            controllerDomainServices.Model(),
 		mux:                     apiserverhttp.NewMux(),
@@ -77,6 +88,7 @@ func Manifold(config ManifoldConfig) dependency.Manifold {
 	return dependency.Manifold{
 		Inputs: []string{
 			config.DomainServicesName,
+			config.UserTimeUpdaterName,
 		},
 		Start:  config.start,
 		Output: manifoldOutput,

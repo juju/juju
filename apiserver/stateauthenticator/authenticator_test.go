@@ -32,6 +32,7 @@ type agentAuthenticatorSuite struct {
 	agentPasswordService       *MockAgentPasswordService
 	controllerConfigService    *MockControllerConfigService
 	accessService              *MockAccessService
+	userTimeUpdater            *MockUserTimeUpdater
 	macaroonService            *MockMacaroonService
 }
 
@@ -47,6 +48,55 @@ func (s *agentAuthenticatorSuite) TestAuthenticateLoginRequestHandleNotSupported
 
 	_, err := s.authenticator.AuthenticateLoginRequest(c.Context(), "", "", authentication.AuthParams{Token: "token"})
 	c.Assert(err, tc.ErrorIs, errors.NotSupported)
+}
+
+func (s *agentAuthenticatorSuite) TestCheckCredsUpdatesUserTime(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	modelUUID := tc.Must(c, model.NewUUID)
+	for _, tag := range []names.UserTag{
+		names.NewUserTag("alice"),
+		names.NewUserTag("alice@external"),
+	} {
+		s.entityAuthenticator.EXPECT().Authenticate(gomock.Any(), authentication.AuthParams{}).Return(tag, nil)
+		s.userTimeUpdater.EXPECT().UpdateLastModelLogin(c.Context(), coreuser.NameFromTag(tag), modelUUID).Return(nil)
+
+		info, err := s.authenticator.checkCreds(c.Context(), modelUUID, authentication.AuthParams{}, s.entityAuthenticator, s.agentPasswordService)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(info.Tag, tc.Equals, tag)
+		c.Check(info.IsExternallyAuthenticated, tc.Equals, !tag.IsLocal())
+	}
+}
+
+func (s *agentAuthenticatorSuite) TestCheckCredsUserTimeErrorDoesNotFailLogin(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	modelUUID := tc.Must(c, model.NewUUID)
+	tag := names.NewUserTag("alice")
+	s.entityAuthenticator.EXPECT().Authenticate(gomock.Any(), authentication.AuthParams{}).Return(tag, nil)
+	s.userTimeUpdater.EXPECT().UpdateLastModelLogin(c.Context(), coreuser.NameFromTag(tag), modelUUID).Return(errors.New("update failed"))
+
+	info, err := s.authenticator.checkCreds(c.Context(), modelUUID, authentication.AuthParams{}, s.entityAuthenticator, s.agentPasswordService)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.Tag, tc.Equals, tag)
+}
+
+func (s *agentAuthenticatorSuite) TestCheckCredsFailedAuthenticationDoesNotUpdateUserTime(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	expected := errors.New("authentication failed")
+	s.entityAuthenticator.EXPECT().Authenticate(gomock.Any(), authentication.AuthParams{}).Return(nil, expected)
+
+	_, err := s.authenticator.checkCreds(c.Context(), tc.Must(c, model.NewUUID), authentication.AuthParams{}, s.entityAuthenticator, s.agentPasswordService)
+	c.Check(err, tc.ErrorIs, expected)
+}
+
+func (s *agentAuthenticatorSuite) TestCheckCredsAgentDoesNotUpdateUserTime(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	tag := names.NewControllerAgentTag("0")
+	s.entityAuthenticator.EXPECT().Authenticate(gomock.Any(), authentication.AuthParams{}).Return(tag, nil)
+
+	info, err := s.authenticator.checkCreds(c.Context(), tc.Must(c, model.NewUUID), authentication.AuthParams{}, s.entityAuthenticator, s.agentPasswordService)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.Tag, tc.Equals, tag)
+	c.Check(info.Controller, tc.IsTrue)
 }
 
 func (s *agentAuthenticatorSuite) TestAuthenticatorForTag(c *tc.C) {
@@ -159,6 +209,7 @@ func (s *agentAuthenticatorSuite) setupMocks(c *tc.C) *gomock.Controller {
 	s.controllerConfigService.EXPECT().ControllerConfig(gomock.Any()).Return(testing.FakeControllerConfig(), nil).AnyTimes()
 
 	s.accessService = NewMockAccessService(ctrl)
+	s.userTimeUpdater = NewMockUserTimeUpdater(ctrl)
 
 	s.macaroonService = NewMockMacaroonService(ctrl)
 	s.macaroonService.EXPECT().GetUserRootKeyBacking().Return(NewMockContextBacking(ctrl)).MinTimes(1)
@@ -171,6 +222,7 @@ func (s *agentAuthenticatorSuite) setupMocks(c *tc.C) *gomock.Controller {
 		s.controllerConfigService,
 		s.agentPasswordServiceGetter,
 		s.accessService,
+		s.userTimeUpdater,
 		s.macaroonService,
 		s.agentAuthenticatorGetter,
 		clock.WallClock,

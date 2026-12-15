@@ -719,6 +719,7 @@ func commonManifolds(config ManifoldsConfig) dependency.Manifolds {
 		httpServerArgsName: ifBootstrapComplete(httpserverargs.Manifold(httpserverargs.ManifoldConfig{
 			Clock:                 clock.WallClock,
 			DomainServicesName:    domainServicesName,
+			UserTimeUpdaterName:   userTimeUpdaterName,
 			NewStateAuthenticator: httpserverargs.NewStateAuthenticator,
 		})),
 

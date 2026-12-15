@@ -70,6 +70,7 @@ import (
 	coretesting "github.com/juju/juju/internal/testing"
 	"github.com/juju/juju/internal/uuid"
 	"github.com/juju/juju/internal/worker/lease"
+	"github.com/juju/juju/internal/worker/usertimeupdater"
 	"github.com/juju/juju/internal/worker/watcherregistry"
 )
 
@@ -290,6 +291,14 @@ func (s *ApiServerSuite) setupAPIServer(c *tc.C, controllerCfg controller.Config
 
 	// Set up auth handler.
 	factory := s.ControllerDomainServices(c)
+	updater, err := usertimeupdater.NewWorker(usertimeupdater.Config{
+		AccessService: factory.Access(),
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	s.AddCleanup(func(c *tc.C) {
+		updater.Kill()
+		c.Check(updater.Wait(), tc.ErrorIsNil)
+	})
 
 	agentAuthGetter := authentication.NewAgentAuthenticatorGetter(factory.AgentPassword(), nil)
 
@@ -301,6 +310,7 @@ func (s *ApiServerSuite) setupAPIServer(c *tc.C, controllerCfg controller.Config
 			DomainServicesGetter: s.ModelDomainServicesGetter(c),
 		},
 		factory.Access(),
+		updater.(usertimeupdater.UserTimeUpdater),
 		factory.Macaroon(),
 		agentAuthGetter,
 		cfg.Clock,
