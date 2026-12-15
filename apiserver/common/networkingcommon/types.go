@@ -269,6 +269,18 @@ func networkAddressesToStateArgs(
 	return res
 }
 
+// CIDRAddressMatchesIP reports whether the IP address in cidrAddress
+// matches address, which must be a bare IP address.
+func CIDRAddressMatchesIP(cidrAddress, address string) bool {
+	incomingIP, _, err := net.ParseCIDR(cidrAddress)
+	if err != nil {
+		return false
+	}
+
+	existingIP := net.ParseIP(address)
+	return existingIP != nil && incomingIP.Equal(existingIP)
+}
+
 func FanConfigToFanConfigResult(config network.FanConfig) params.FanConfigResult {
 	result := params.FanConfigResult{Fans: make([]params.FanConfigEntry, len(config))}
 	for i, entry := range config {

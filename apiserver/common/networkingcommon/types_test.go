@@ -446,3 +446,64 @@ func (s *TypesSuite) TestAddressMatchingFromObservedConfig(c *gc.C) {
 		Origin:           network.OriginMachine,
 	}})
 }
+
+func (s *TypesSuite) TestCIDRAddressMatchesIP(c *gc.C) {
+	tests := []struct {
+		description string
+		cidrAddress string
+		address     string
+		expected    bool
+	}{
+		{
+			description: "matching IPv4 address",
+			cidrAddress: "10.27.3.11/32",
+			address:     "10.27.3.11",
+			expected:    true,
+		},
+		{
+			description: "matching IPv4 address with different prefix",
+			cidrAddress: "10.27.3.11/24",
+			address:     "10.27.3.11",
+			expected:    true,
+		},
+		{
+			description: "IPv4 prefix collision does not match",
+			cidrAddress: "10.27.3.119/32",
+			address:     "10.27.3.11",
+			expected:    false,
+		},
+		{
+			description: "matching IPv6 address",
+			cidrAddress: "2001:db8::1/64",
+			address:     "2001:db8::1",
+			expected:    true,
+		},
+		{
+			description: "different IPv6 address",
+			cidrAddress: "2001:db8::2/64",
+			address:     "2001:db8::1",
+			expected:    false,
+		},
+		{
+			description: "invalid CIDR",
+			cidrAddress: "not-a-cidr",
+			address:     "10.27.3.11",
+			expected:    false,
+		},
+		{
+			description: "invalid existing IP",
+			cidrAddress: "10.27.3.11/32",
+			address:     "not-an-ip",
+			expected:    false,
+		},
+	}
+
+	for _, test := range tests {
+		c.Logf("test: %s", test.description)
+		c.Check(
+			CIDRAddressMatchesIP(test.cidrAddress, test.address),
+			gc.Equals,
+			test.expected,
+		)
+	}
+}

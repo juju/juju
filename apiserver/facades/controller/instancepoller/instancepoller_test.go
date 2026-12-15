@@ -1082,6 +1082,86 @@ func (s *InstancePollerSuite) TestSetProviderNetworkClaimProviderOrigin(c *gc.C)
 	c.Assert(buildCalled, jc.IsTrue)
 }
 
+func (s *InstancePollerSuite) TestSetProviderNetworkConfigDoesNotMatchAddressByPrefix(c *gc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+
+	s.setDefaultSpaceInfo()
+
+	dev := mocks.NewMockLinkLayerDevice(ctrl)
+	dExp := dev.EXPECT()
+	dExp.Name().Return("eth0").MinTimes(1)
+	dExp.ProviderID().Return(network.Id(""))
+	dExp.SetProviderIDOps(network.Id("p-dev")).Return([]txn.Op{{C: "dev-provider-id"}}, nil)
+
+	// The existing address must match 10.27.3.11/32,
+	// not the earlier incoming address 10.27.3.119/32.
+	addr := mocks.NewMockLinkLayerAddress(ctrl)
+	aExp := addr.EXPECT()
+	aExp.DeviceName().Return("eth0")
+	aExp.Value().Return("10.27.3.11")
+	aExp.SetProviderIDOps(network.Id("p-addr-exact")).Return(
+		[]txn.Op{{C: "addr-provider-id-exact"}}, nil,
+	)
+	aExp.SetProviderNetIDsOps(
+		network.Id("p-net-exact"), network.Id("p-sub-exact"),
+	).Return([]txn.Op{{C: "addr-provider-net-ids-exact"}})
+
+	s.st.SetMachineInfo(c, machineInfo{
+		id:               "1",
+		instanceStatus:   statusInfo("foo"),
+		linkLayerDevices: []networkingcommon.LinkLayerDevice{dev},
+		addresses:        []networkingcommon.LinkLayerAddress{addr},
+	})
+
+	result, err := s.api.SetProviderNetworkConfig(params.SetProviderNetworkConfig{
+		Args: []params.ProviderNetworkConfig{
+			{
+				Tag: "machine-1",
+				Configs: []params.NetworkConfig{
+					{
+						InterfaceName:     "eth0",
+						MACAddress:        "00:00:00:00:00:00",
+						ProviderId:        "p-dev",
+						ProviderAddressId: "p-addr-prefix",
+						ProviderNetworkId: "p-net-prefix",
+						ProviderSubnetId:  "p-sub-prefix",
+						CIDR:              "10.27.3.0/24",
+						Addresses:         []params.Address{{Value: "10.27.3.119"}},
+					},
+					{
+						InterfaceName:     "eth0",
+						MACAddress:        "00:00:00:00:00:00",
+						ProviderId:        "p-dev",
+						ProviderAddressId: "p-addr-exact",
+						ProviderNetworkId: "p-net-exact",
+						ProviderSubnetId:  "p-sub-exact",
+						CIDR:              "10.27.3.0/24",
+						Addresses:         []params.Address{{Value: "10.27.3.11"}},
+					},
+				},
+			},
+		},
+	})
+	c.Assert(err, jc.ErrorIsNil)
+	c.Assert(result.Results, gc.HasLen, 1)
+	c.Assert(result.Results[0].Error, gc.IsNil)
+
+	var buildCalled bool
+	for _, call := range s.st.Calls() {
+		if call.FuncName == "ApplyOperation.Build" {
+			buildCalled = true
+			c.Check(call.Args, gc.DeepEquals, []interface{}{[]txn.Op{
+				{C: "machine-alive"},
+				{C: "dev-provider-id"},
+				{C: "addr-provider-id-exact"},
+				{C: "addr-provider-net-ids-exact"},
+			}})
+		}
+	}
+	c.Assert(buildCalled, jc.IsTrue)
+}
+
 func (s *InstancePollerSuite) TestSetProviderNetworkProviderIDGoesToEthernetDev(c *gc.C) {
 	ctrl := gomock.NewController(c)
 	defer ctrl.Finish()

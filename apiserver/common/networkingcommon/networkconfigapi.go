@@ -322,7 +322,7 @@ func (o *updateMachineLinkLayerOp) processExistingDeviceAddress(
 	// If one of the incoming addresses matches the existing one,
 	// update it.
 	for _, incomingAddr := range incomingAddrs {
-		if strings.HasPrefix(incomingAddr.CIDRAddress, addrValue) &&
+		if CIDRAddressMatchesIP(incomingAddr.CIDRAddress, addrValue) &&
 			!o.IsAddrProcessed(dev.Name(), incomingAddr.CIDRAddress) {
 			o.MarkAddrProcessed(dev.Name(), incomingAddr.CIDRAddress)
 
