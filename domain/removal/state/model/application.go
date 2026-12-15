@@ -84,6 +84,10 @@ WHERE  application_uuid = $entityUUID.uuid`, count{}, applicationUUID)
 // the last ones on their machines, it will cascade and the machines are
 // also set to dying. Non-dead cascaded entity UUIDs are returned so retries
 // can re-schedule child removals with updated intent.
+// The application's relations are also set to dying, but peer relations are
+// not returned: they have no removal job of their own, and are deleted
+// with the application by [State.DeleteApplication]. This keeps them
+// available to the application's units for as long as those units exist.
 func (st *State) EnsureApplicationNotAliveCascade(
 	ctx context.Context, aUUID string, destroyStorage bool,
 ) (internal.CascadedApplicationLives, error) {
@@ -110,12 +114,13 @@ AND    life_id = 0`, applicationUUID)
 	// alive, and that no units are alive at the same time. Preventing any
 	// races.
 	selectRelationUUIDsStmt, err := st.Prepare(`
-SELECT &entityUUID.uuid
+SELECT re.relation_uuid AS &cascadedRelation.uuid,
+       'peer' = re.role AS &cascadedRelation.is_peer
 FROM   v_relation_endpoint AS re
 JOIN   relation AS r ON re.relation_uuid = r.uuid
 WHERE  r.life_id < 2
 AND    re.application_uuid = $entityUUID.uuid
-`, applicationUUID)
+`, cascadedRelation{}, applicationUUID)
 	if err != nil {
 		return res, errors.Errorf("preparing relation uuids query: %w", err)
 	}
@@ -145,16 +150,18 @@ AND    life_id < 2`, applicationUUID)
 			return errors.Errorf("advancing application life: %w", err)
 		}
 
-		var relationUUIDs []entityUUID
+		var relations cascadedRelations
 		if err := tx.Query(
 			ctx, selectRelationUUIDsStmt, applicationUUID,
-		).GetAll(&relationUUIDs); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+		).GetAll(&relations); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return errors.Errorf("selecting relation UUIDs: %w", err)
 		}
-		res.RelationUUIDs = transform.Slice(relationUUIDs, func(e entityUUID) string { return e.UUID })
+		// Peer relations are deleted with the application,
+		// so they are not returned for scheduling.
+		res.RelationUUIDs = relations.nonPeerUUIDs()
 
-		if len(res.RelationUUIDs) > 0 {
-			if err := tx.Query(ctx, updateRelationStmt, uuids(res.RelationUUIDs)).Run(); err != nil {
+		if len(relations) > 0 {
+			if err := tx.Query(ctx, updateRelationStmt, relations.uuids()).Run(); err != nil {
 				return errors.Errorf("advancing relation life: %w", err)
 			}
 		}
@@ -268,7 +275,8 @@ func (st *State) GetApplicationLife(ctx context.Context, aUUID string) (life.Lif
 }
 
 // GetApplicationUnitAndRelationCount returns the number of units and relations
-// that still reference the application with the input UUID.
+// that still reference the application with the input UUID. Dying peer
+// relations are not counted, because they are deleted with the application.
 func (st *State) GetApplicationUnitAndRelationCount(ctx context.Context, aUUID string) (int, int, error) {
 	db, err := st.DB(ctx)
 	if err != nil {
@@ -308,8 +316,10 @@ WHERE application_uuid = $entityUUID.uuid
 
 	relationsStmt, err := st.Prepare(`
 SELECT COUNT(*) AS &count.count
-FROM v_relation_endpoint
-WHERE application_uuid = $entityUUID.uuid
+FROM   v_relation_endpoint AS re
+JOIN   relation AS r ON re.relation_uuid = r.uuid
+WHERE  re.application_uuid = $entityUUID.uuid
+AND    NOT (re.role = 'peer' AND r.life_id = 1)
 `, count{}, applicationUUID)
 	if err != nil {
 		return 0, 0, errors.Errorf("preparing application relation count query: %w", err)
@@ -394,7 +404,8 @@ AND    life_id = 1`, applicationUUID)
 	}))
 }
 
-// DeleteApplication removes an application from the database completely.
+// DeleteApplication removes an application from the database completely,
+// along with its dying peer relations.
 func (st *State) DeleteApplication(ctx context.Context, aUUID string, force bool) error {
 	db, err := st.DB(ctx)
 	if err != nil {
@@ -443,6 +454,10 @@ WHERE  uuid = $entityUUID.uuid;`, applicationUUID)
 			return errors.Errorf("cannot delete application as it still has %d relation(s)", numRelations).
 				Add(applicationerrors.ApplicationHasRelations).
 				Add(removalerrors.RemovalJobIncomplete)
+		}
+
+		if err := st.deleteDyingPeerRelations(ctx, tx, aUUID); err != nil {
+			return errors.Errorf("deleting peer relations: %w", err)
 		}
 
 		var offers []entityUUID
@@ -521,6 +536,37 @@ func (st *State) DeleteOrphanedResources(ctx context.Context, charmUUID string) 
 	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
 		return st.deleteOrphanedResources(ctx, tx, charmUUID)
 	}))
+}
+
+// deleteDyingPeerRelations deletes the dying peer relations of the
+// application with the input UUID. Peer relations have no removal job;
+// they live until the application's units are gone, at which point no
+// units remain in their scope.
+func (st *State) deleteDyingPeerRelations(ctx context.Context, tx *sqlair.TX, aUUID string) error {
+	app := entityUUID{UUID: aUUID}
+
+	stmt, err := st.Prepare(`
+SELECT re.relation_uuid AS &entityUUID.uuid
+FROM   v_relation_endpoint AS re
+JOIN   relation AS r ON re.relation_uuid = r.uuid
+WHERE  re.application_uuid = $entityUUID.uuid
+AND    re.role = 'peer'
+AND    r.life_id = 1`, app)
+	if err != nil {
+		return errors.Errorf("preparing dying peer relations query: %w", err)
+	}
+
+	var relations []entityUUID
+	if err := tx.Query(ctx, stmt, app).GetAll(&relations); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+		return errors.Errorf("getting dying peer relations: %w", err)
+	}
+
+	for _, relation := range relations {
+		if err := st.deleteRelation(ctx, tx, relation); err != nil {
+			return errors.Errorf("deleting peer relation %q: %w", relation.UUID, err)
+		}
+	}
+	return nil
 }
 
 func (st *State) deleteSimpleApplicationReferences(ctx context.Context, tx *sqlair.TX, aUUID string) error {

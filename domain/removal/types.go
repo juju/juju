@@ -137,7 +137,8 @@ type ModelArtifacts struct {
 	// UnitUUIDs is a list of unit UUIDs that are associated with the model.
 	UnitUUIDs []string
 	// RelationUUIDs is a list of relation UUIDs that are associated with the
-	// model.
+	// model. Peer relations are excluded: they are deleted with their
+	// application.
 	RelationUUIDs []string
 	// StorageInstanceUUIDs is a list of storage instance UUIDs that are
 	// associated with the model.

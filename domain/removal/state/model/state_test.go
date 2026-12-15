@@ -543,6 +543,20 @@ func (s *baseSuite) createRelation(c *tc.C) relation.UUID {
 	return relUUID
 }
 
+// getPeerRelationUUID returns the UUID of the single peer relation of the
+// input application.
+func (s *baseSuite) getPeerRelationUUID(c *tc.C, appUUID coreapplication.UUID) relation.UUID {
+	row := s.DB().QueryRowContext(c.Context(), `
+SELECT relation_uuid
+FROM   v_relation_endpoint
+WHERE  application_uuid = ?
+AND    role = 'peer'`, appUUID.String())
+	var relUUID string
+	err := row.Scan(&relUUID)
+	c.Assert(err, tc.ErrorIsNil)
+	return relation.UUID(relUUID)
+}
+
 // createRelationWithRemoteOfferer creates a remote relation. This is done by creating
 // a synthetic app & a regular app, and then establishing a relation between
 // them. We also add some units to the each app for good measure. Returns the
@@ -1348,6 +1362,7 @@ func (s *baseSuite) addDeadModelScopedVolume(c *tc.C) string {
 type stubCharm struct {
 	name        string
 	subordinate bool
+	peers       bool
 	storage     map[string]internalcharm.Storage
 }
 
@@ -1356,7 +1371,19 @@ func (s *stubCharm) Meta() *internalcharm.Meta {
 	if name == "" {
 		name = "test"
 	}
+	var peers map[string]internalcharm.Relation
+	if s.peers {
+		peers = map[string]internalcharm.Relation{
+			"ring": {
+				Name:      "ring",
+				Role:      internalcharm.RolePeer,
+				Interface: "ring",
+				Scope:     internalcharm.ScopeGlobal,
+			},
+		}
+	}
 	return &internalcharm.Meta{
+		Peers:       peers,
 		Name:        name,
 		Subordinate: s.subordinate,
 		Resources: map[string]charmresource.Meta{

@@ -326,6 +326,53 @@ func (s *applicationSuite) TestEnsureApplicationNotAliveCascadeNormalSuccessWith
 	c.Check(count, tc.Equals, 0)
 }
 
+// TestEnsureApplicationNotAliveCascadePeerRelation checks that a peer
+// relation becomes dying with its application, but is not returned for
+// scheduling, on the first call or on a retry.
+func (s *applicationSuite) TestEnsureApplicationNotAliveCascadePeerRelation(c *tc.C) {
+	appSvc := s.setupApplicationService(c)
+	appUUID := s.createIAASApplicationWithCharm(c, appSvc, "app1", &stubCharm{name: "test-charm", peers: true})
+	s.createIAASApplication(c, appSvc, "app2")
+
+	relSvc := s.setupRelationService(c)
+	ep1, ep2, err := relSvc.AddRelation(c.Context(), "app1:foo", "app2:bar")
+	c.Assert(err, tc.ErrorIsNil)
+	relUUID, err := relSvc.GetRelationUUIDForRemoval(c.Context(), relation.GetRelationUUIDForRemovalArgs{
+		Endpoints: []string{ep1.String(), ep2.String()},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	peerUUID := s.getPeerRelationUUID(c, appUUID)
+
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+
+	artifacts, err := st.EnsureApplicationNotAliveCascade(c.Context(), appUUID.String(), false)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(artifacts.RelationUUIDs, tc.DeepEquals, []string{relUUID.String()})
+
+	s.checkRelationLife(c, relUUID, life.Dying)
+	s.checkRelationLife(c, peerUUID, life.Dying)
+
+	artifacts, err = st.EnsureApplicationNotAliveCascade(c.Context(), appUUID.String(), false)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(artifacts.RelationUUIDs, tc.DeepEquals, []string{relUUID.String()})
+}
+
+// TestEnsureApplicationNotAliveCascadeOnlyPeerRelation checks that an
+// application whose only relation is a peer relation cascades nothing.
+func (s *applicationSuite) TestEnsureApplicationNotAliveCascadeOnlyPeerRelation(c *tc.C) {
+	appSvc := s.setupApplicationService(c)
+	appUUID := s.createIAASApplicationWithCharm(c, appSvc, "app1", &stubCharm{name: "test-charm", peers: true})
+	peerUUID := s.getPeerRelationUUID(c, appUUID)
+
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+
+	artifacts, err := st.EnsureApplicationNotAliveCascade(c.Context(), appUUID.String(), false)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(artifacts.IsEmpty(), tc.IsTrue)
+
+	s.checkRelationLife(c, peerUUID, life.Dying)
+}
+
 func (s *applicationSuite) TestEnsureApplicationNotAliveCascadeDyingSuccess(c *tc.C) {
 	svc := s.setupApplicationService(c)
 	appUUID := s.createIAASApplication(c, svc, "some-app")
@@ -605,6 +652,130 @@ func (s *applicationSuite) TestGetApplicationUnitAndRelationCountWithRelations(c
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(unitCount, tc.Equals, 0)
 	c.Check(relationCount, tc.Equals, 1)
+}
+
+// TestGetApplicationUnitAndRelationCountPeerRelation checks that a peer
+// relation is counted while it is alive, but not once it is dying.
+func (s *applicationSuite) TestGetApplicationUnitAndRelationCountPeerRelation(c *tc.C) {
+	appSvc := s.setupApplicationService(c)
+	appUUID := s.createIAASApplicationWithCharm(c, appSvc, "app1", &stubCharm{name: "test-charm", peers: true})
+	peerUUID := s.getPeerRelationUUID(c, appUUID)
+
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+
+	_, relationCount, err := st.GetApplicationUnitAndRelationCount(c.Context(), appUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(relationCount, tc.Equals, 1)
+
+	s.advanceRelationLife(c, peerUUID, life.Dying)
+
+	_, relationCount, err = st.GetApplicationUnitAndRelationCount(c.Context(), appUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(relationCount, tc.Equals, 0)
+}
+
+// TestGetApplicationUnitAndRelationCountDyingNonPeerRelation checks that a
+// dying relation that is not a peer relation is still counted.
+func (s *applicationSuite) TestGetApplicationUnitAndRelationCountDyingNonPeerRelation(c *tc.C) {
+	appSvc := s.setupApplicationService(c)
+	appUUID := s.createIAASApplicationWithCharm(c, appSvc, "app1", &stubCharm{name: "test-charm", peers: true})
+	s.createIAASApplication(c, appSvc, "app2")
+
+	relSvc := s.setupRelationService(c)
+	ep1, ep2, err := relSvc.AddRelation(c.Context(), "app1:foo", "app2:bar")
+	c.Assert(err, tc.ErrorIsNil)
+	relUUID, err := relSvc.GetRelationUUIDForRemoval(c.Context(), relation.GetRelationUUIDForRemovalArgs{
+		Endpoints: []string{ep1.String(), ep2.String()},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	s.advanceRelationLife(c, relUUID, life.Dying)
+	s.advanceRelationLife(c, s.getPeerRelationUUID(c, appUUID), life.Dying)
+
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+
+	_, relationCount, err := st.GetApplicationUnitAndRelationCount(c.Context(), appUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(relationCount, tc.Equals, 1)
+}
+
+// TestDeleteApplicationDeletesDyingPeerRelation checks that deleting an
+// application also deletes its dying peer relation.
+func (s *applicationSuite) TestDeleteApplicationDeletesDyingPeerRelation(c *tc.C) {
+	appSvc := s.setupApplicationService(c)
+	appUUID := s.createIAASApplicationWithCharm(c, appSvc, "app1", &stubCharm{name: "test-charm", peers: true})
+	// The peer relation of another application must be left alone.
+	otherAppUUID := s.createIAASApplicationWithCharm(c, appSvc, "app2", &stubCharm{name: "test-charm", peers: true})
+	peerUUID := s.getPeerRelationUUID(c, appUUID)
+	otherPeerUUID := s.getPeerRelationUUID(c, otherAppUUID)
+
+	s.advanceApplicationLife(c, appUUID, life.Dead)
+	s.advanceRelationLife(c, peerUUID, life.Dying)
+	s.advanceRelationLife(c, otherPeerUUID, life.Dying)
+
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+
+	err := st.DeleteApplication(c.Context(), appUUID.String(), false)
+	c.Assert(err, tc.ErrorIsNil)
+
+	exists, err := st.ApplicationExists(c.Context(), appUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(exists, tc.IsFalse)
+
+	exists, err = st.RelationExists(c.Context(), peerUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(exists, tc.IsFalse)
+
+	s.checkRelationLife(c, otherPeerUUID, life.Dying)
+}
+
+// TestDeleteApplicationWithForceDeletesDyingPeerRelation checks that a forced
+// deletion of an application that is still dying also deletes its dying
+// peer relation.
+func (s *applicationSuite) TestDeleteApplicationWithForceDeletesDyingPeerRelation(c *tc.C) {
+	appSvc := s.setupApplicationService(c)
+	appUUID := s.createIAASApplicationWithCharm(c, appSvc, "app1", &stubCharm{name: "test-charm", peers: true})
+	peerUUID := s.getPeerRelationUUID(c, appUUID)
+
+	s.advanceApplicationLife(c, appUUID, life.Dying)
+	s.advanceRelationLife(c, peerUUID, life.Dying)
+
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+
+	// Without force, a dying application is not deleted,
+	// and its peer relation is left in place.
+	err := st.DeleteApplication(c.Context(), appUUID.String(), false)
+	c.Check(err, tc.ErrorIs, removalerrors.EntityNotDead)
+	s.checkRelationLife(c, peerUUID, life.Dying)
+
+	err = st.DeleteApplication(c.Context(), appUUID.String(), true)
+	c.Assert(err, tc.ErrorIsNil)
+
+	exists, err := st.ApplicationExists(c.Context(), appUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(exists, tc.IsFalse)
+
+	exists, err = st.RelationExists(c.Context(), peerUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(exists, tc.IsFalse)
+}
+
+// TestDeleteApplicationAlivePeerRelation checks that an application is not
+// deleted while its peer relation is still alive.
+func (s *applicationSuite) TestDeleteApplicationAlivePeerRelation(c *tc.C) {
+	appSvc := s.setupApplicationService(c)
+	appUUID := s.createIAASApplicationWithCharm(c, appSvc, "app1", &stubCharm{name: "test-charm", peers: true})
+	peerUUID := s.getPeerRelationUUID(c, appUUID)
+
+	s.advanceApplicationLife(c, appUUID, life.Dead)
+
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+
+	err := st.DeleteApplication(c.Context(), appUUID.String(), false)
+	c.Check(err, tc.ErrorIs, removalerrors.RemovalJobIncomplete)
+	c.Check(err, tc.ErrorIs, applicationerrors.ApplicationHasRelations)
+
+	s.checkRelationLife(c, peerUUID, life.Alive)
 }
 
 func (s *applicationSuite) TestDeleteIAASApplication(c *tc.C) {
