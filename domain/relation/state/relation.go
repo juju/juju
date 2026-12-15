@@ -581,12 +581,12 @@ func (st *State) getOtherApplicationInRelations(
 	relUUID, appID string,
 ) (string, error) {
 	findOtherEndsStmt, err := st.Prepare(`
-SELECT other.application_uuid AS &relationAndApplicationUUID.application_uuid
-FROM   v_relation_endpoint AS app
-JOIN   v_relation_endpoint AS other ON app.relation_uuid = other.relation_uuid
-WHERE  app.application_uuid = $relationAndApplicationUUID.application_uuid
-AND    other.application_uuid != $relationAndApplicationUUID.application_uuid
-AND    app.relation_uuid = $relationAndApplicationUUID.relation_uuid
+SELECT other_ep.application_uuid AS &relationAndApplicationUUID.application_uuid
+FROM   v_relation_endpoint AS ep
+JOIN   v_relation_endpoint AS other_ep ON ep.relation_uuid = other_ep.relation_uuid
+WHERE  ep.application_uuid = $relationAndApplicationUUID.application_uuid
+AND    other_ep.application_uuid != $relationAndApplicationUUID.application_uuid
+AND    ep.relation_uuid = $relationAndApplicationUUID.relation_uuid
 `, relationAndApplicationUUID{})
 	if err != nil {
 		return "", errors.Errorf("preparing other endpoint query: %w", err)
