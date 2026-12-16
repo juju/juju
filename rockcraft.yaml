@@ -220,7 +220,8 @@ parts:
       mkdir -p "${CRAFT_PART_SRC}"
       tar -C "${CRAFT_PROJECT_DIR}" \
         --exclude=./.git --exclude=./_build --exclude=./_deps \
-        --exclude=./.direnv --exclude=./docs --exclude=./tests \
+        --exclude=./.direnv --exclude=./parts --exclude=./stage \
+        --exclude=./prime --exclude=./docs --exclude=./tests \
         --exclude=./testcharms \
         -cf - . | tar -C "${CRAFT_PART_SRC}" -xf -
     after:
