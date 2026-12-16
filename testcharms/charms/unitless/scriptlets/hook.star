@@ -14,7 +14,7 @@ def on_config_changed(event):
     app = juju.app()
     config = juju.config()
     token = config['token'] if 'token' in config else 'not set'
-    juju.set_status('active', message='app %s: token is %s' % (app.name, token))
+    juju.set_status('app %s: token is %s' % (app.name, token))
 
 def on_relation_created(event):
     print("relation created")
