@@ -45,7 +45,7 @@ type CrossModelSecretsSuite struct {
 	authenticator *MockMacaroonAuthenticator
 
 	secretBackendService      *MockSecretBackendService
-	secretService             *MockSecretService
+	secretBackendModels       []model.UUID
 	crossModelRelationService *MockCrossModelRelationService
 
 	facade *crossmodelsecrets.CrossModelSecretsAPI
@@ -99,11 +99,12 @@ func (s *CrossModelSecretsSuite) setup(c *tc.C) *gomock.Controller {
 	s.authContext.EXPECT().Authenticator().Return(s.authenticator).AnyTimes()
 
 	s.secretBackendService = NewMockSecretBackendService(ctrl)
-	s.secretService = NewMockSecretService(ctrl)
+	s.secretBackendModels = nil
 	s.crossModelRelationService = NewMockCrossModelRelationService(ctrl)
 
-	secretServiceGetter := func(_ context.Context, modelUUID model.UUID) (crossmodelsecrets.SecretService, error) {
-		return s.secretService, nil
+	secretBackendServiceGetter := func(_ context.Context, modelUUID model.UUID) (crossmodelsecrets.SecretBackendService, error) {
+		s.secretBackendModels = append(s.secretBackendModels, modelUUID)
+		return s.secretBackendService, nil
 	}
 	crossModelServiceGetter := func(_ context.Context, modelUUID model.UUID) (crossmodelsecrets.CrossModelRelationService, error) {
 		return s.crossModelRelationService, nil
@@ -114,8 +115,7 @@ func (s *CrossModelSecretsSuite) setup(c *tc.C) *gomock.Controller {
 		coretesting.ControllerTag.Id(),
 		s.modelUUID,
 		s.authContext,
-		s.secretBackendService,
-		secretServiceGetter,
+		secretBackendServiceGetter,
 		crossModelServiceGetter,
 		loggertesting.WrapCheckLog(c),
 	)
@@ -125,7 +125,7 @@ func (s *CrossModelSecretsSuite) setup(c *tc.C) *gomock.Controller {
 		s.authenticator = nil
 		s.authContext = nil
 		s.secretBackendService = nil
-		s.secretService = nil
+		s.secretBackendModels = nil
 		s.crossModelRelationService = nil
 	})
 
@@ -200,16 +200,13 @@ func (s *CrossModelSecretsSuite) TestGetSecretContentInfo(c *tc.C) {
 	s.authenticator.EXPECT().CheckRelationMacaroons(
 		gomock.Any(), s.modelUUID.String(), offerUUID2.String(), relTag2, macaroon.Slice{mac2.M()}, bakery.LatestVersion)
 
-	s.secretBackendService.EXPECT().BackendConfigInfo(gomock.Any(), gomock.Any()).DoAndReturn(
+	s.secretBackendService.EXPECT().GetBackendConfig(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, params secretbackendservice.BackendConfigParams) (*provider.ModelBackendConfigInfo, error) {
-			c.Assert(params.GrantedSecretsGetter, tc.NotNil)
-			params.GrantedSecretsGetter = nil
 			c.Assert(params, tc.DeepEquals, secretbackendservice.BackendConfigParams{
 				Accessor: domainsecret.SecretAccessor{
 					Kind: domainsecret.UnitAccessor,
 					ID:   "mediawiki/666",
 				},
-				ModelUUID:      model.UUID(uri.SourceUUID),
 				BackendIDs:     []string{"backend-id"},
 				SameController: false,
 			})
@@ -255,6 +252,9 @@ func (s *CrossModelSecretsSuite) TestGetSecretContentInfo(c *tc.C) {
 	}
 	results, err := s.facade.GetSecretContentInfo(c.Context(), args)
 	c.Assert(err, tc.ErrorIsNil)
+	// Backend config is restricted using the grants of the model which
+	// holds the secret.
+	c.Check(s.secretBackendModels, tc.DeepEquals, []model.UUID{model.UUID(uri.SourceUUID)})
 	c.Assert(results, tc.DeepEquals, params.SecretContentResults{
 		Results: []params.SecretContentResult{{
 			Content: params.SecretContentParams{

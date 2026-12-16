@@ -131,19 +131,6 @@ type State interface {
 	// specified role level.
 	GetSecretGrants(ctx context.Context, uri *secrets.URI, role secrets.SecretRole) ([]domainsecret.GrantDetails, error)
 
-	// ListGrantedSecretsForBackend returns all secrets granted to the
-	// specified accessors at the given roles for the given backend.
-	ListGrantedSecretsForBackend(
-		ctx context.Context, backendID string, accessors []domainsecret.AccessParams, roles []domainsecret.Role,
-	) ([]*secrets.SecretRevisionRef, error)
-
-	// ListGrantedSecretsForDrain returns all secrets granted to the
-	// specified accessors at the given roles, regardless of which backend
-	// holds them.
-	ListGrantedSecretsForDrain(
-		ctx context.Context, accessors []domainsecret.AccessParams, roles []domainsecret.Role,
-	) ([]*secrets.SecretRevisionRef, error)
-
 	// ListCharmSecretsToDrain returns charm secrets that are ready to
 	// be drained from the old backend.
 	ListCharmSecretsToDrain(

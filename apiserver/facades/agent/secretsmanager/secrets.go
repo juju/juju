@@ -19,7 +19,6 @@ import (
 	"github.com/juju/juju/core/application"
 	"github.com/juju/juju/core/leadership"
 	"github.com/juju/juju/core/logger"
-	"github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/relation"
 	coresecrets "github.com/juju/juju/core/secrets"
 	"github.com/juju/juju/core/unit"
@@ -105,14 +104,12 @@ func (s *SecretsManagerAPI) getBackendConfigForDrain(ctx context.Context, arg pa
 	}
 	appName, _ := names.UnitApplication(s.authTag.Id())
 	token := s.leadershipChecker.LeadershipCheck(appName, s.authTag.Id())
-	cfgInfo, err := s.secretBackendService.DrainBackendConfigInfo(ctx, secretbackendservice.DrainBackendConfigParams{
-		GrantedSecretsForDrainGetter: s.secretService.ListGrantedSecretsForDrain,
-		LeaderToken:                  token,
+	cfgInfo, err := s.secretBackendService.GetDrainBackendConfig(ctx, secretbackendservice.DrainBackendConfigParams{
+		LeaderToken: token,
 		Accessor: secret.SecretAccessor{
 			Kind: secret.UnitAccessor,
 			ID:   s.authTag.Id(),
 		},
-		ModelUUID: model.UUID(s.modelUUID),
 		BackendID: backendID,
 	})
 	if err != nil {
@@ -155,14 +152,12 @@ func (s *SecretsManagerAPI) getSecretBackendConfig(ctx context.Context, backendI
 	if err != nil {
 		return nil, "", errors.Trace(err)
 	}
-	cfgInfo, err := s.secretBackendService.BackendConfigInfo(ctx, secretbackendservice.BackendConfigParams{
-		GrantedSecretsGetter: s.secretService.ListGrantedSecretsForBackend,
-		LeaderToken:          token,
-		Accessor:             accessor,
-		ModelUUID:            model.UUID(s.modelUUID),
-		BackendIDs:           backendIDs,
-		SameController:       true,
-		ReservedSecretIDs:    reservedSecretIDs,
+	cfgInfo, err := s.secretBackendService.GetBackendConfig(ctx, secretbackendservice.BackendConfigParams{
+		LeaderToken:       token,
+		Accessor:          accessor,
+		BackendIDs:        backendIDs,
+		SameController:    true,
+		ReservedSecretIDs: reservedSecretIDs,
 	})
 	if err != nil {
 		return nil, "", errors.Trace(err)
@@ -192,13 +187,11 @@ func (s *SecretsManagerAPI) getSecretBackendConfig(ctx context.Context, backendI
 }
 
 func (s *SecretsManagerAPI) getBackend(ctx context.Context, backendID string, accessor secret.SecretAccessor, token leadership.Token) (*secretsprovider.ModelBackendConfig, bool, error) {
-	cfgInfo, err := s.secretBackendService.BackendConfigInfo(ctx, secretbackendservice.BackendConfigParams{
-		GrantedSecretsGetter: s.secretService.ListGrantedSecretsForBackend,
-		LeaderToken:          token,
-		Accessor:             accessor,
-		ModelUUID:            model.UUID(s.modelUUID),
-		BackendIDs:           []string{backendID},
-		SameController:       true,
+	cfgInfo, err := s.secretBackendService.GetBackendConfig(ctx, secretbackendservice.BackendConfigParams{
+		LeaderToken:    token,
+		Accessor:       accessor,
+		BackendIDs:     []string{backendID},
+		SameController: true,
 	})
 	if err != nil {
 		return nil, false, errors.Trace(err)

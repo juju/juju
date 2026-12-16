@@ -13,7 +13,6 @@ import (
 	facademocks "github.com/juju/juju/apiserver/facade/mocks"
 	"github.com/juju/juju/apiserver/facades/controller/usersecretsdrain"
 	"github.com/juju/juju/apiserver/facades/controller/usersecretsdrain/mocks"
-	"github.com/juju/juju/core/model"
 	coresecrets "github.com/juju/juju/core/secrets"
 	"github.com/juju/juju/domain/secret"
 	secreterrors "github.com/juju/juju/domain/secret/errors"
@@ -59,20 +58,13 @@ type backendConfigParamsMatcher struct {
 }
 
 func (m backendConfigParamsMatcher) Matches(x any) bool {
-	if obtained, ok := x.(secretbackendservice.BackendConfigParams); ok {
-		m.c.Assert(obtained.GrantedSecretsGetter, tc.NotNil)
-		obtained.GrantedSecretsGetter = nil
-		m.c.Assert(obtained, tc.DeepEquals, m.expected)
+	switch x.(type) {
+	case secretbackendservice.BackendConfigParams,
+		secretbackendservice.DrainBackendConfigParams:
+		m.c.Assert(x, tc.DeepEquals, m.expected)
 		return true
 	}
-	obtained, ok := x.(secretbackendservice.DrainBackendConfigParams)
-	if !ok {
-		return false
-	}
-	m.c.Assert(obtained.GrantedSecretsForDrainGetter, tc.NotNil)
-	obtained.GrantedSecretsForDrainGetter = nil
-	m.c.Assert(obtained, tc.DeepEquals, m.expected)
-	return true
+	return false
 }
 
 func (m backendConfigParamsMatcher) String() string {
@@ -82,13 +74,12 @@ func (m backendConfigParamsMatcher) String() string {
 func (s *drainSuite) TestGetSecretBackendConfigs(c *tc.C) {
 	defer s.setup(c).Finish()
 
-	s.secretBackendService.EXPECT().DrainBackendConfigInfo(gomock.Any(), backendConfigParamsMatcher{c: c,
+	s.secretBackendService.EXPECT().GetDrainBackendConfig(gomock.Any(), backendConfigParamsMatcher{c: c,
 		expected: secretbackendservice.DrainBackendConfigParams{
 			Accessor: secret.SecretAccessor{
 				Kind: secret.ModelAccessor,
 				ID:   coretesting.ModelTag.Id(),
 			},
-			ModelUUID: model.UUID(coretesting.ModelTag.Id()),
 			BackendID: "backend-id",
 		}}).Return(&provider.ModelBackendConfigInfo{
 		ActiveID: "backend-id",
@@ -177,13 +168,12 @@ func (s *drainSuite) TestGetSecretContentExternal(c *tc.C) {
 			RevisionID: "rev-id",
 		}, nil,
 	)
-	s.secretBackendService.EXPECT().BackendConfigInfo(gomock.Any(), backendConfigParamsMatcher{c: c,
+	s.secretBackendService.EXPECT().GetBackendConfig(gomock.Any(), backendConfigParamsMatcher{c: c,
 		expected: secretbackendservice.BackendConfigParams{
 			Accessor: secret.SecretAccessor{
 				Kind: secret.ModelAccessor,
 				ID:   coretesting.ModelTag.Id(),
 			},
-			ModelUUID:      model.UUID(coretesting.ModelTag.Id()),
 			BackendIDs:     []string{"backend-id"},
 			SameController: true,
 		}}).Return(&provider.ModelBackendConfigInfo{
@@ -267,13 +257,12 @@ func (s *drainSuite) TestGetSecretRevisionContentInfoExternal(c *tc.C) {
 			RevisionID: "rev-id",
 		}, nil,
 	)
-	s.secretBackendService.EXPECT().BackendConfigInfo(gomock.Any(), backendConfigParamsMatcher{c: c,
+	s.secretBackendService.EXPECT().GetBackendConfig(gomock.Any(), backendConfigParamsMatcher{c: c,
 		expected: secretbackendservice.BackendConfigParams{
 			Accessor: secret.SecretAccessor{
 				Kind: secret.ModelAccessor,
 				ID:   coretesting.ModelTag.Id(),
 			},
-			ModelUUID:      model.UUID(coretesting.ModelTag.Id()),
 			BackendIDs:     []string{"backend-id"},
 			SameController: true,
 		}}).Return(&provider.ModelBackendConfigInfo{
@@ -322,7 +311,7 @@ func (s *drainSuite) TestGetSecretBackendConfigsNotFound(c *tc.C) {
 	defer s.setup(c).Finish()
 
 	// Arrange:
-	s.secretBackendService.EXPECT().DrainBackendConfigInfo(gomock.Any(), gomock.Any()).
+	s.secretBackendService.EXPECT().GetDrainBackendConfig(gomock.Any(), gomock.Any()).
 		Return(nil, fmt.Errorf("boom: %w", secretbackenderrors.NotFound))
 
 	// Act:
@@ -382,7 +371,7 @@ func (s *drainSuite) TestGetSecretContentInfoErrorCodes(c *tc.C) {
 				Return(&coresecrets.SecretMetadata{URI: uri, LatestRevision: 668}, nil)
 			s.secretService.EXPECT().GetSecretValue(gomock.Any(), uri, 668, accessor).
 				Return(nil, &coresecrets.ValueRef{BackendID: "backend-id", RevisionID: "rev-id"}, nil)
-			s.secretBackendService.EXPECT().BackendConfigInfo(gomock.Any(), gomock.Any()).Return(nil, err)
+			s.secretBackendService.EXPECT().GetBackendConfig(gomock.Any(), gomock.Any()).Return(nil, err)
 		},
 		err:  secretbackenderrors.NotFound,
 		code: params.CodeSecretBackendNotFound,
@@ -447,7 +436,7 @@ func (s *drainSuite) TestGetSecretRevisionContentInfoErrorCodes(c *tc.C) {
 		expect: func(c *tc.C, uri *coresecrets.URI, err error) {
 			s.secretService.EXPECT().GetSecretValue(gomock.Any(), uri, 666, accessor).
 				Return(nil, &coresecrets.ValueRef{BackendID: "backend-id", RevisionID: "rev-id"}, nil)
-			s.secretBackendService.EXPECT().BackendConfigInfo(gomock.Any(), gomock.Any()).Return(nil, err)
+			s.secretBackendService.EXPECT().GetBackendConfig(gomock.Any(), gomock.Any()).Return(nil, err)
 		},
 		err:  secretbackenderrors.NotFound,
 		code: params.CodeSecretBackendNotFound,

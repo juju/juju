@@ -67,6 +67,7 @@ func (cfg ModelManifoldConfig) start(context context.Context, getter dependency.
 
 	secretSvc := domainServices.Secret()
 	backendSvc := domainServices.SecretBackend()
+	backendAccessSvc := domainServices.SecretBackendAccess()
 	modelUUID := model.UUID(cfg.ModelUUID)
 
 	facade := &modelSecretsDrainFacade{
@@ -78,7 +79,7 @@ func (cfg ModelManifoldConfig) start(context context.Context, getter dependency.
 	backendGetter := func() (jujusecrets.BackendsClient, error) {
 		api := &localJujuAPIClient{
 			secretSvc:  secretSvc,
-			backendSvc: backendSvc,
+			backendSvc: backendAccessSvc,
 			modelUUID:  modelUUID,
 		}
 		return jujusecrets.NewClient(api)
@@ -121,8 +122,6 @@ type secretService interface {
 	ListUserSecretsToDrain(context.Context) ([]*coresecrets.SecretMetadataForDrain, error)
 	ChangeSecretBackend(context.Context, *coresecrets.URI, int, secretservice.ChangeSecretBackendParams) error
 	GetSecretValue(context.Context, *coresecrets.URI, int, secret.SecretAccessor) (coresecrets.SecretValue, *coresecrets.ValueRef, error)
-	ListGrantedSecretsForBackend(context.Context, string, coresecrets.SecretRole, ...secret.SecretAccessor) ([]*coresecrets.SecretRevisionRef, error)
-	ListGrantedSecretsForDrain(context.Context, coresecrets.SecretRole, ...secret.SecretAccessor) ([]*coresecrets.SecretRevisionRef, error)
 }
 
 // secretBackendService is the subset of the domain secret backend service
@@ -130,8 +129,13 @@ type secretService interface {
 type secretBackendService interface {
 	GetRevisionsToDrain(context.Context, model.UUID, []coresecrets.SecretExternalRevision) ([]secretbackendservice.RevisionInfo, error)
 	WatchModelSecretBackendChanged(context.Context, model.UUID) (watcher.NotifyWatcher, error)
-	DrainBackendConfigInfo(context.Context, secretbackendservice.DrainBackendConfigParams) (*provider.ModelBackendConfigInfo, error)
-	BackendConfigInfo(context.Context, secretbackendservice.BackendConfigParams) (*provider.ModelBackendConfigInfo, error)
+}
+
+// secretBackendAccessService is the subset of the domain secret backend
+// access service needed by the local Juju API client.
+type secretBackendAccessService interface {
+	GetDrainBackendConfig(context.Context, secretbackendservice.DrainBackendConfigParams) (*provider.ModelBackendConfigInfo, error)
+	GetBackendConfig(context.Context, secretbackendservice.BackendConfigParams) (*provider.ModelBackendConfigInfo, error)
 }
 
 // GetSecretsToDrain is part of the SecretsDrainFacade interface.
@@ -193,7 +197,7 @@ func (f *modelSecretsDrainFacade) WatchSecretBackendChanged(ctx context.Context)
 // interface that reads from domain services directly instead of making API calls.
 type localJujuAPIClient struct {
 	secretSvc  secretService
-	backendSvc secretBackendService
+	backendSvc secretBackendAccessService
 	modelUUID  model.UUID
 }
 
@@ -207,11 +211,9 @@ func (c *localJujuAPIClient) GetBackendConfigForDrain(ctx context.Context, backe
 		Kind: secret.ModelAccessor,
 		ID:   c.modelUUID.String(),
 	}
-	info, err := c.backendSvc.DrainBackendConfigInfo(ctx, secretbackendservice.DrainBackendConfigParams{
-		GrantedSecretsForDrainGetter: c.secretSvc.ListGrantedSecretsForDrain,
-		Accessor:                     accessor,
-		ModelUUID:                    c.modelUUID,
-		BackendID:                    bid,
+	info, err := c.backendSvc.GetDrainBackendConfig(ctx, secretbackendservice.DrainBackendConfigParams{
+		Accessor:  accessor,
+		BackendID: bid,
 	})
 	if err != nil {
 		return nil, "", errors.Trace(err)
@@ -259,12 +261,10 @@ func (c *localJujuAPIClient) GetSecretBackendConfig(ctx context.Context, backend
 		Kind: secret.ModelAccessor,
 		ID:   c.modelUUID.String(),
 	}
-	return c.backendSvc.BackendConfigInfo(ctx, secretbackendservice.BackendConfigParams{
-		GrantedSecretsGetter: c.secretSvc.ListGrantedSecretsForBackend,
-		Accessor:             accessor,
-		ModelUUID:            c.modelUUID,
-		BackendIDs:           bids,
-		SameController:       true,
+	return c.backendSvc.GetBackendConfig(ctx, secretbackendservice.BackendConfigParams{
+		Accessor:       accessor,
+		BackendIDs:     bids,
+		SameController: true,
 	})
 }
 

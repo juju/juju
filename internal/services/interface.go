@@ -172,6 +172,10 @@ type ModelDomainServices interface {
 	ModelMigration() *modelmigrationservice.WatchableService
 	// ModelSecretBackend returns the model secret backend service.
 	ModelSecretBackend() *secretbackendservice.ModelSecretBackendService
+	// SecretBackendAccess returns the service providing secret backend
+	// config and clients for the model, restricted to what an accessor may
+	// access.
+	SecretBackendAccess() *secretbackendservice.SecretBackendAccessService
 	// Operation returns the operation service.
 	Operation() *operationservice.WatchableService
 	// Proxy returns the proxy service.
