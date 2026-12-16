@@ -671,7 +671,7 @@ echo '' > %[1]s`, shquote(stagedRecoveryParamsPath))
 				),
 				SHA256:       w.icfg.Bootstrap.RecoveryArchiveSHA256,
 				AgentVersion: w.icfg.Bootstrap.AgentVersion,
-				MachineName:  w.icfg.MachineId,
+				ControllerID: w.icfg.MachineId,
 				Node:         w.icfg.Bootstrap.StateInitializationParams,
 			}).Marshal()
 			if err != nil {

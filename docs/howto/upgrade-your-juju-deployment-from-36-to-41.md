@@ -492,20 +492,15 @@ that nominates a different default filesystem source, or that already defines a 
 it has: nothing is synthesized and the default source is left alone — new charm storage then provisions from the
 model's default (the seeded `kubernetes` pool, bound to the cluster's default storage class).
 
-### 19. Backups are not available
+### 19. Controller backups and recovery
 
-Dqlite-based backups are not delivered yet. In `4.0` and `4.1`, `juju create-backup` fails with a not-implemented error.
+In Juju `4.1`, use `juju create-backup` to {ref}`back up a controller <back-up-a-controller>`
+on a machine or Kubernetes cloud.
 
-**Juju 3.6**
-```bash
-juju create-backup
-```
-
-**Juju 4.1**
-```
-# The command fails ("Dqlite-based backups not implemented").
-# Plan for controller recovery without `juju create-backup`.
-```
+The `juju recover` command can {ref}`recover a controller from a compatible backup <recovering-a-controller>` onto
+replacement infrastructure. Juju `4.1` cannot recover a `3.6` controller backup.
+For the upgrade, follow the {ref}`model migration procedure for a new controller <upgrade-a-controllers-minor-or-major-version>`
+instead of recovering a backup.
 
 (juju-ssh-and-juju-scp-go-through-the-controller-by-default)=
 ### 20. `juju ssh` and `juju scp` go through the controller by default

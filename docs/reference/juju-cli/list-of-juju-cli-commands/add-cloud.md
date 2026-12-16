@@ -7,7 +7,7 @@ Add a cloud definition to Juju.
 
 ## Usage
 ```text
-juju add-cloud [options] <cloud name> [<cloud definition file>]
+juju add-cloud [options] [<cloud name> [<cloud definition file>]]
 ```
 
 ### Options
@@ -33,70 +33,37 @@ juju add-cloud [options] <cloud name> [<cloud definition file>]
 
 ## Details
 
-Juju needs to know how to connect to clouds. A cloud definition
-describes a cloud's endpoints and authentication requirements. Each
-definition is stored and accessed later as `<cloud name>`.
-
-If you are accessing a public cloud, running `add-cloud`is unlikely to be
-necessary.  Juju already contains definitions for the public cloud
-providers it supports.
-
-`add-cloud` operates in two modes:
-
-    juju add-cloud
-    juju add-cloud <cloud name> <cloud definition file>
-
 When invoked without arguments, `add-cloud` begins an interactive session
-designed for working with private clouds.  The session will enable you
-to instruct Juju how to connect to your private cloud.
+for entering a machine cloud definition. A controller-only invocation can also
+reuse a definition already on this client by name.
 
-A cloud definition can be provided in a file either as an option `-f`or as a
-positional argument:
+A cloud definition can be provided in a YAML file as a positional argument or
+with `--file` (`-f`). The name selects the matching entry.
+With `--file`, you can omit the name if the file contains one definition.
 
-    juju add-cloud mycloud ~/mycloud.yaml
-    juju add-cloud mycloud -f ~/mycloud.yaml
-
-When `<cloud definition file>` is provided with `<cloud name>`,
-Juju will validate the content of the file and add this cloud
-to this client as well as upload it to a controller.
+Use `--client` to add a definition on this client or
+`--controller <controller>` to register one on a controller. You can
+combine the flags to request both operations. With neither flag, the command
+prompts when a destination needs to be selected. Specify the target explicitly
+when the command's input is piped.
 
 A cloud definition file has the following YAML format:
 
     clouds:                           # mandatory
       mycloud:                        # <cloud name> argument
-        type: openstack               # <cloud type>, see below
+        type: openstack
         auth-types: [ userpass ]
         regions:
           london:
             endpoint: https://london.mycloud.com:35574/v3.0/
 
-Cloud types for private clouds:
- - `lxd`
- - `maas`
- - `openstack`
- - `unmanaged`
- - `vsphere`
+When a cloud added to a controller requires a credential, Juju attempts to
+upload one from the client. Use `--credential` to select it explicitly.
+If Juju cannot select or upload the credential, use `add-credential`
+to add it separately.
 
-Cloud types for public clouds:
- - `azure`
- - `ec2`
- - `gce`
- - `oci`
+`--force` bypasses the controller's cloud compatibility check.
 
-When a running controller is updated, the credential for the cloud
-is also uploaded. As with the cloud, the credential needs
-to have been added to the current client; use `add-credential` to
-do that. If there's only one credential for the cloud it will be
-uploaded to the controller automatically by add-cloud command.
-However, if the cloud has multiple credentials on this client
-you can specify which to upload with the `--credential`option.
+Further reading:
 
-When adding clouds to a controller, some clouds are whitelisted and can be easily added:
- - controller cloud type "kubernetes" supports [lxd maas openstack]
- - controller cloud type "lxd" supports [lxd maas openstack]
- - controller cloud type "maas" supports [maas openstack]
- - controller cloud type "openstack" supports [openstack]
-
-Other cloud combinations can only be force added as the user must consider
-network routability, etc -- concerns that are outside of scope of Juju.
-When forced addition is desired, use `--force`.
+- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/

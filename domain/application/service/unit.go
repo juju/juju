@@ -33,6 +33,7 @@ import (
 	storageerrors "github.com/juju/juju/domain/storage/errors"
 	domainstorageprovisioning "github.com/juju/juju/domain/storageprovisioning"
 	"github.com/juju/juju/internal/errors"
+	"github.com/juju/juju/internal/uuid"
 )
 
 // UnitState describes retrieval and persistence methods for
@@ -76,6 +77,10 @@ type UnitState interface {
 	// returning an error satisfying [applicationerrors.UnitNotFoundError]
 	// if the unit doesn't exist.
 	UpdateCAASUnit(context.Context, coreunit.Name, application.UpdateCAASUnitParams) error
+
+	// SetControllerUnitFQDN replaces the live controller unit's archived
+	// network observations and records the supplied pod provider ID.
+	SetControllerUnitFQDN(ctx context.Context, unitName, podProviderID, fqdn, addressUUID string) error
 
 	// UpdateUnitCharm sets the currently running charm marker for the given
 	// unit, removes resources that do not belong to the new charm, adds the
@@ -1051,6 +1056,42 @@ func (s *Service) UpdateCAASUnit(ctx context.Context, unitName coreunit.Name, pa
 
 	if err := s.st.UpdateCAASUnit(ctx, unitName, cassUnitUpdate); err != nil {
 		return errors.Errorf("updating caas unit %q: %w", unitName, err)
+	}
+	return nil
+}
+
+// SetControllerUnitFQDN replaces the live controller unit's archived network
+// observations with the pod's cloud-local DNS name. A supplied pod provider
+// ID is recorded in the same transaction.
+//
+// The following errors may be returned:
+// - [coreunit.InvalidUnitName] if unitName is invalid.
+// - [coreerrors.NotValid] if fqdn is empty.
+// - [applicationerrors.UnitNotFound] if the named unit does not exist or does
+// not belong to the controller application.
+// - [applicationerrors.UnitNotAlive] if the controller unit is not alive.
+func (s *RecoveryService) SetControllerUnitFQDN(
+	ctx context.Context,
+	unitName coreunit.Name,
+	podProviderID, fqdn string,
+) error {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	if err := unitName.Validate(); err != nil {
+		return errors.Capture(err)
+	}
+	if fqdn == "" {
+		return errors.New("missing controller pod DNS name").Add(coreerrors.NotValid)
+	}
+	addressUUID, err := uuid.NewUUID()
+	if err != nil {
+		return errors.Capture(err)
+	}
+	if err := s.st.SetControllerUnitFQDN(
+		ctx, unitName.String(), podProviderID, fqdn, addressUUID.String(),
+	); err != nil {
+		return errors.Errorf("replacing controller unit %q FQDN: %w", unitName, err)
 	}
 	return nil
 }

@@ -566,7 +566,7 @@ const (
 INSERT INTO change_log_witness
 	(controller_id, lower_bound, upper_bound, updated_at)
 VALUES
-	(?, -1, -1, DATETIME('now', 'utc'))
+	(?, -1, -1, DATETIME('now'))
 ON CONFLICT (controller_id) DO NOTHING;
 `
 )
@@ -597,7 +597,7 @@ UPDATE change_log_witness
 SET
 	lower_bound = ?,
 	upper_bound = ?,
-	updated_at = DATETIME('now', 'utc')
+	updated_at = DATETIME('now')
 WHERE controller_id = ?;
 `
 )

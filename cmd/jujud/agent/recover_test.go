@@ -19,13 +19,13 @@ import (
 	"github.com/juju/worker/v5"
 
 	"github.com/juju/juju/agent"
+	"github.com/juju/juju/agent/agentrecovery"
 	agenterrors "github.com/juju/juju/agent/errors"
 	"github.com/juju/juju/caas"
 	"github.com/juju/juju/cloud"
 	"github.com/juju/juju/cmd/cmd/cmdtesting"
 	"github.com/juju/juju/cmd/internal/agent/agentconf"
 	corebackups "github.com/juju/juju/core/backups"
-	corelogger "github.com/juju/juju/core/logger"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/core/semversion"
@@ -140,7 +140,7 @@ func (s *recoverySuite) writeRecoveryInputForArchive(
 		ArchivePath:  filepath.Join(dataDir, internalrecovery.ArchiveFile),
 		SHA256:       checksum,
 		AgentVersion: jujuversion.Current,
-		MachineName:  testRecoveryMachine,
+		ControllerID: testRecoveryMachine,
 		Node:         s.recoveryParams(c, recovery, cloudType),
 	}
 	data, err := params.Marshal()
@@ -332,23 +332,31 @@ func (s *recoverySuite) newDqliteStubbedCommand(
 		c.Check(gotAddresses, tc.DeepEquals, addresses)
 		return bindAddress, nil
 	}
-	command.RecoverDqlite = func(
-		_ context.Context, _ database.BootstrapNodeManager,
-		gotBindAddress, gotMachineName string, _ corelogger.Logger, _ database.ReplayFunc,
-	) error {
-		calls.dqliteRuns++
-		calls.bindAddress = gotBindAddress
-		calls.machineName = gotMachineName
-		// The exclusive claim precedes the Dqlite work: the marker is
-		// already on disk when initialisation starts.
-		marker, err := os.ReadFile(filepath.Join(command.recoveryDir(), internalrecovery.StartedFile))
-		c.Assert(err, tc.ErrorIsNil)
-		params, err := internalrecovery.ReadParams(command.recoveryDir())
-		c.Assert(err, tc.ErrorIsNil)
-		c.Check(string(marker), tc.Equals, params.SHA256+"\n")
-		return dqliteErr
+	command.NewDqliteRunner = func(cfg database.DqliteRecoveryConfig) agentrecovery.DqliteRunner {
+		return dqliteRunnerFunc(func(context.Context, database.ReplayFunc) error {
+			calls.dqliteRuns++
+			calls.bindAddress = cfg.BindAddress
+			calls.machineName = cfg.ControllerID
+			// The exclusive claim precedes the Dqlite work: the marker is
+			// already on disk when initialisation starts.
+			marker, err := os.ReadFile(filepath.Join(command.recoveryDir(), internalrecovery.StartedFile))
+			c.Assert(err, tc.ErrorIsNil)
+			params, err := internalrecovery.ReadParams(command.recoveryDir())
+			c.Assert(err, tc.ErrorIsNil)
+			c.Check(string(marker), tc.Equals, params.SHA256+"\n")
+			return dqliteErr
+		})
 	}
 	return command
+}
+
+// dqliteRunnerFunc adapts a function to the agentrecovery.DqliteRunner
+// interface for tests.
+type dqliteRunnerFunc func(ctx context.Context, replay database.ReplayFunc) error
+
+// Run records the node and replays the archive in the same session.
+func (f dqliteRunnerFunc) Run(ctx context.Context, replay database.ReplayFunc) error {
+	return f(ctx, replay)
 }
 
 // TestRecoverStateInitialisesDqliteAndPersistsIdentity checks that the
@@ -486,16 +494,13 @@ func (s *recoverySuite) TestRecoverStateCompletionMarkerFailureRefusesReplay(c *
 	calls := &recoverCalls{}
 	command := s.newDqliteStubbedCommand(c, dataDir, "lxd", nil, calls)
 	markerPath := filepath.Join(commonDir, internalrecovery.InitialisedFile)
-	inner := command.RecoverDqlite
-	command.RecoverDqlite = func(
-		ctx context.Context,
-		mgr database.BootstrapNodeManager,
-		bindAddress, machineName string,
-		log corelogger.Logger,
-		replay database.ReplayFunc,
-	) error {
-		c.Assert(inner(ctx, mgr, bindAddress, machineName, log, replay), tc.ErrorIsNil)
-		return os.Mkdir(markerPath, 0o700)
+	inner := command.NewDqliteRunner
+	command.NewDqliteRunner = func(cfg database.DqliteRecoveryConfig) agentrecovery.DqliteRunner {
+		runner := inner(cfg)
+		return dqliteRunnerFunc(func(ctx context.Context, replay database.ReplayFunc) error {
+			c.Assert(runner.Run(ctx, replay), tc.ErrorIsNil)
+			return os.Mkdir(markerPath, 0o700)
+		})
 	}
 
 	err := command.Run(cmdtesting.Context(c))
@@ -580,11 +585,11 @@ func (s *recoverySuite) TestRecoverStateWritesCompletionAfterReplayCancellation(
 	replayCtx, cancel := context.WithCancel(ctx.Context)
 	defer cancel()
 	ctx.Context = replayCtx
-	command.RecoverDqlite = func(
-		context.Context, database.BootstrapNodeManager, string, string, corelogger.Logger, database.ReplayFunc,
-	) error {
-		cancel()
-		return nil
+	command.NewDqliteRunner = func(database.DqliteRecoveryConfig) agentrecovery.DqliteRunner {
+		return dqliteRunnerFunc(func(context.Context, database.ReplayFunc) error {
+			cancel()
+			return nil
+		})
 	}
 
 	c.Assert(command.Run(ctx), tc.ErrorIsNil)
@@ -606,16 +611,13 @@ func (s *recoverySuite) TestRecoverStateStagingCleanupFailureRefusesReplay(c *tc
 	calls := &recoverCalls{}
 	command := s.newDqliteStubbedCommand(c, dataDir, "lxd", nil, calls)
 	stagingDir := filepath.Join(dataDir, "recovery", "staging")
-	inner := command.RecoverDqlite
-	command.RecoverDqlite = func(
-		ctx context.Context,
-		mgr database.BootstrapNodeManager,
-		bindAddress, machineName string,
-		log corelogger.Logger,
-		replay database.ReplayFunc,
-	) error {
-		c.Assert(inner(ctx, mgr, bindAddress, machineName, log, replay), tc.ErrorIsNil)
-		return os.Chmod(stagingDir, 0o500)
+	inner := command.NewDqliteRunner
+	command.NewDqliteRunner = func(cfg database.DqliteRecoveryConfig) agentrecovery.DqliteRunner {
+		runner := inner(cfg)
+		return dqliteRunnerFunc(func(ctx context.Context, replay database.ReplayFunc) error {
+			c.Assert(runner.Run(ctx, replay), tc.ErrorIsNil)
+			return os.Chmod(stagingDir, 0o500)
+		})
 	}
 
 	err := command.Run(cmdtesting.Context(c))

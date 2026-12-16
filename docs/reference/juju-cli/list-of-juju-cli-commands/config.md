@@ -15,7 +15,7 @@ juju config [options] <application name> [--reset <key[,key]>] [<attribute-key>]
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
 | `--color` | false | Use ANSI color codes in output |
-| `--file` |  | Path to yaml-formatted configuration file |
+| `--file` |  | Not supported for updating applications; use `key=value` or `key=@path` |
 | `--format` | yaml | Specify output format (json&#x7c;yaml) |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
 | `--no-color` | false | Disable ANSI color codes in tabular output |
@@ -36,9 +36,10 @@ To set some keys and reset others:
 
     juju config mysql key1=val1 key2=val2 --reset key3,key4
 
-To set a configuration value for an application from a file:
+If the deployed charm declares a foo option and the file contains a valid value
+for it, set that one option from the file:
 
-    juju config mysql --file=path/to/cfg.yaml
+    juju config mysql foo=@path/to/value.txt
 
 
 ## Details
@@ -76,47 +77,21 @@ You may simultaneously set some keys and reset others:
 
     juju config <app> key1=val1 key2=val2 --reset key3,key4
 
-Config values can be imported from a yaml file using the --file flag:
+Resetting and setting different keys in one invocation performs the reset
+first. A later set failure does not undo a successful reset.
 
-    juju config <app> --file=path/to/cfg.yaml
+Updating an existing application from a YAML document with `--file` is not
+supported. Pass key=value arguments instead; `key=@path` reads a single
+value, not a document of settings.
 
-The `yaml` file should be in the following format:
-
-    apache2:                        # application name
-      servername: "example.com"     # key1: val1
-      lb_balancer_timeout: 60       # key2: val2
-      ...
-
-This allows you to, e.g., save an app's config to a file:
-
-    juju config app1 > cfg.yaml
-
-and then import the config later. You can also read from stdin using `-`,
-which allows you to pipe config values from one app to another:
-
-    juju config app1 | juju config app2 --file -
-
-You can simultaneously read config from a yaml file and set/reset config keys
-as above. The command-line args will override any values specified in the file.
-
-Rather than specifying each setting name/value inline, the `--file` flag option
-may be used to provide a list of settings to be updated as a yaml file. The
-yaml file contents must include a single top-level key with the application's
-name followed by a dictionary of key/value pairs that correspond to the names
-and values of the settings to be set. For instance, to configure apache2,
-the following yaml file can be used:
-
-    apache2:
-      servername: "example.com"
-      lb_balancer_timeout: 60
-
-If the above `yaml` document is stored in a file called `config.yaml`, the
-following command can be used to apply the config changes:
-
-    juju config apache2 --file config.yaml
-
-Finally, the `--reset` flag can be used to revert one or more configuration
-settings back to their default value as defined in the charm metadata:
+For an application whose charm declares these settings, reset one key:
 
     juju config apache2 --reset servername
+
+Or reset both keys:
+
     juju config apache2 --reset servername,lb_balancer_timeout
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/application/

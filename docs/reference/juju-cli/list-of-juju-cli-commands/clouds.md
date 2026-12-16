@@ -5,7 +5,7 @@
 **Aliases:** list-clouds
 
 ## Summary
-Lists all clouds available to Juju.
+Lists clouds available to Juju.
 
 ## Usage
 ```text
@@ -16,7 +16,7 @@ juju clouds [options]
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
-| `--all` | false | Show all available clouds |
+| `--all` | false | Include public client clouds without registered credentials |
 | `-c`, `--controller` |  | Controller to operate in |
 | `--client` | false | Client operation |
 | `--format` | tabular | Specify output format (json&#x7c;tabular&#x7c;yaml) |
@@ -39,6 +39,8 @@ number of registered credentials, default region, type, etc.
 Clouds known to this client are the clouds known to Juju out of the box
 along with any which have been added with `add-cloud --client`. These clouds can be
 used to create a controller and can be displayed using the `--client`option.
+Use `--all` to include public client clouds without registered credentials.
+This option does not change which clouds you can see on a controller.
 
 "Clouds may be listed that are co-hosted with the Juju client.  When the LXD hypervisor
 is detected, the 'localhost' cloud is made available.  When a MicroK8s installation is

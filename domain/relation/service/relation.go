@@ -94,6 +94,8 @@ type State interface {
 	// unit settings for a remote relation. If the unit has not yet entered
 	// scope, it will force the unit to enter scope. All settings will be
 	// replaced with the provided settings.
+	// Nil application settings leave existing settings unchanged; a non-nil
+	// empty map clears them.
 	// This will ensure that the application, relation and units exist and that
 	// they are alive.
 	//
@@ -648,6 +650,8 @@ func (s *Service) recordUnitStatusHistory(
 // unit settings for a remote relation. If the unit has not yet entered
 // scope, it will force the unit to enter scope. All settings will be
 // replaced with the provided settings.
+// Nil application settings leave existing settings unchanged; a non-nil
+// empty map clears them.
 // This will ensure that the application, relation and units exist and that
 // they are alive.
 //
@@ -709,7 +713,7 @@ func ensureNoEmptySettingsValues(
 	warning func(string),
 	settings map[string]string,
 ) map[string]string {
-	if len(settings) == 0 {
+	if settings == nil {
 		return nil
 	}
 	out := make(map[string]string)
@@ -1181,7 +1185,8 @@ func (s *Service) RelationUnitInScopeByID(ctx context.Context, relationID int, u
 	return true, nil
 }
 
-// GetRelationUnits returns the current state of the relation units.
+// GetRelationUnits returns the current state of the relation units, including
+// a non-nil application settings map even when there are no settings.
 func (s *Service) GetRelationUnits(
 	ctx context.Context,
 	relationUUID corerelation.UUID,
@@ -1202,7 +1207,8 @@ func (s *Service) GetRelationUnits(
 	return s.st.GetRelationUnitsChanges(ctx, relationUUID, applicationUUID)
 }
 
-// GetFullRelationUnitChange returns the current state of the relation units.
+// GetFullRelationUnitChange returns the current state of the relation units,
+// including a non-nil application settings map even when there are no settings.
 func (s *Service) GetFullRelationUnitChange(
 	ctx context.Context,
 	relationUUID corerelation.UUID,

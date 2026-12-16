@@ -581,12 +581,12 @@ func (st *State) getOtherApplicationInRelations(
 	relUUID, appID string,
 ) (string, error) {
 	findOtherEndsStmt, err := st.Prepare(`
-SELECT other.application_uuid AS &relationAndApplicationUUID.application_uuid
-FROM   v_application_subordinate AS app
-JOIN   v_application_subordinate AS other ON app.relation_uuid = other.relation_uuid
-WHERE  app.application_uuid = $relationAndApplicationUUID.application_uuid
-AND    other.application_uuid != $relationAndApplicationUUID.application_uuid
-AND    app.relation_uuid = $relationAndApplicationUUID.relation_uuid
+SELECT other_ep.application_uuid AS &relationAndApplicationUUID.application_uuid
+FROM   v_relation_endpoint AS ep
+JOIN   v_relation_endpoint AS other_ep ON ep.relation_uuid = other_ep.relation_uuid
+WHERE  ep.application_uuid = $relationAndApplicationUUID.application_uuid
+AND    other_ep.application_uuid != $relationAndApplicationUUID.application_uuid
+AND    ep.relation_uuid = $relationAndApplicationUUID.relation_uuid
 `, relationAndApplicationUUID{})
 	if err != nil {
 		return "", errors.Errorf("preparing other endpoint query: %w", err)
@@ -2499,10 +2499,6 @@ func (st *State) replaceApplicationSettings(
 	endpointUUID string,
 	settings map[string]string,
 ) error {
-	if len(settings) == 0 {
-		return nil
-	}
-
 	id := entityUUID{UUID: endpointUUID}
 	deleteStmt, err := st.Prepare(`
 DELETE FROM relation_application_setting
@@ -2524,6 +2520,9 @@ ON CONFLICT (relation_endpoint_uuid, key) DO UPDATE SET value = excluded.value
 	err = tx.Query(ctx, deleteStmt, id).Run()
 	if err != nil {
 		return errors.Capture(err)
+	}
+	if len(settings) == 0 {
+		return nil
 	}
 
 	set := transform.MapToSlice(settings, func(k, v string) []relationApplicationSetting {
@@ -2858,6 +2857,63 @@ WHERE   ae.application_uuid = $entityUUID.uuid
 		return transform.Slice(results, func(r relationUUID) string { return r.UUID }), nil
 	}
 
+	return "relation", queryFunc
+}
+
+// InitialWatchLifeSuspendedStatusForSubordinate returns the namespace and
+// initial query for relations visible to a subordinate unit. Container
+// relations to other principals are excluded; global, peer and relations to
+// other subordinate applications are included.
+// These rules match the Juju 3.6 subordinate relations watcher: a subordinate
+// peer is its own related subordinate application.
+func (st *State) InitialWatchLifeSuspendedStatusForSubordinate(subordinateID, principalID string) (string, eventsource.NamespaceQuery) {
+	type subordinateRelationWatcherArgs struct {
+		SubordinateUUID string `db:"subordinate_uuid"`
+		PrincipalUUID   string `db:"principal_uuid"`
+	}
+	args := subordinateRelationWatcherArgs{
+		SubordinateUUID: subordinateID,
+		PrincipalUUID:   principalID,
+	}
+	queryFunc := func(ctx context.Context, runner database.TxnRunner) ([]string, error) {
+		stmt, err := st.Prepare(`
+SELECT DISTINCT ep.relation_uuid AS &relationUUID.uuid
+FROM v_relation_endpoint AS ep
+LEFT JOIN v_relation_endpoint AS other_ep
+    ON other_ep.relation_uuid = ep.relation_uuid
+    AND other_ep.application_uuid != ep.application_uuid
+LEFT JOIN application AS other_app ON other_app.uuid = other_ep.application_uuid
+LEFT JOIN charm_metadata AS other_charm
+    ON other_charm.charm_uuid = other_app.charm_uuid
+WHERE ep.application_uuid = $subordinateRelationWatcherArgs.subordinate_uuid
+AND (
+    ep.scope = 'global'
+    OR ep.role = 'peer'
+    OR (
+        ep.scope = 'container'
+        AND (
+            other_ep.application_uuid = $subordinateRelationWatcherArgs.principal_uuid
+            OR other_charm.subordinate = true
+        )
+    )
+)
+`, args, relationUUID{})
+		if err != nil {
+			return nil, errors.Capture(err)
+		}
+		var results []relationUUID
+		err = runner.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+			err := tx.Query(ctx, stmt, args).GetAll(&results)
+			if errors.Is(err, sqlair.ErrNoRows) {
+				return nil
+			}
+			return errors.Capture(err)
+		})
+		if err != nil {
+			return nil, errors.Errorf("querying initial subordinate relations: %w", err)
+		}
+		return transform.Slice(results, func(r relationUUID) string { return r.UUID }), nil
+	}
 	return "relation", queryFunc
 }
 
@@ -4053,7 +4109,7 @@ func (st *State) setRelationApplicationSettings(
 	applicationID string,
 	settings map[string]string,
 ) error {
-	if len(settings) == 0 {
+	if settings == nil {
 		return nil
 	}
 

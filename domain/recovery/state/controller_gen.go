@@ -822,6 +822,17 @@ func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.Controll
 			},
 		})
 	}
+	if dump.Present["user_macaroon_root_key"] {
+		tables = append(tables, replayTable{
+			name:      "user_macaroon_root_key",
+			deleteSQL: `DELETE FROM "user_macaroon_root_key" AS t`,
+			insertSQL: `INSERT INTO "user_macaroon_root_key" ("id", "created_at", "expires_at", "root_key") SELECT $UserMacaroonRootKey.id AS "id", $UserMacaroonRootKey.created_at AS "created_at", $UserMacaroonRootKey.expires_at AS "expires_at", $UserMacaroonRootKey.root_key AS "root_key"`,
+			sample:    exporttypes.UserMacaroonRootKey{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.UserMacaroonRootKey, nil)
+			},
+		})
+	}
 	if dump.Present["user_password"] {
 		tables = append(tables, replayTable{
 			name:      "user_password",

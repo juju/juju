@@ -516,6 +516,12 @@ func decodeControllerDump(dump *dump) (*recovery.ControllerDump, error) {
 				return nil, errors.Errorf("table %q: %w", table, err)
 			}
 			out.UserAuthentication = decoded
+		case "user_macaroon_root_key":
+			decoded, err := decodeRows[exporttypes.UserMacaroonRootKey](rows)
+			if err != nil {
+				return nil, errors.Errorf("table %q: %w", table, err)
+			}
+			out.UserMacaroonRootKey = decoded
 		case "user_password":
 			decoded, err := decodeRows[exporttypes.UserPassword](rows, "password_salt")
 			if err != nil {

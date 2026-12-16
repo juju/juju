@@ -12,7 +12,7 @@ import (
 )
 
 type configServiceSuite struct {
-	st *MockState
+	st *MockBakeryConfigState
 }
 
 func TestConfigServiceSuite(t *testing.T) {
@@ -22,7 +22,7 @@ func TestConfigServiceSuite(t *testing.T) {
 func (s *configServiceSuite) setupMocks(c *tc.C) *gomock.Controller {
 	ctrl := gomock.NewController(c)
 
-	s.st = NewMockState(ctrl)
+	s.st = NewMockBakeryConfigState(ctrl)
 	return ctrl
 }
 

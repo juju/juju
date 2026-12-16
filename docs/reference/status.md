@@ -7,20 +7,24 @@ myst:
 (status)=
 # Status
 
-In Juju, **status** can describe the status of an application or a unit, where the former can be inferred from the latter and the latter consists of the workload and the Juju agent status. This document gives more information about all of these different kinds of status -- their values and their meanings.
+In Juju, status is reported information about how an entity is operating. A unit has separate workload and agent statuses; an application's display can use its units' workload statuses.
 
 ## Types of status
 
+(application-display-status)=
 (application-status)=
 ### Application status
 
-As its name indicates, the application status reports on the status of each deployed application.
-
-The application status can be specified by the charm author. When not specified, it is the highest-priority status of the workload statuses of all of the application's units. So if all workloads are active, the application will also be active, but if even  just one workload is blocked, the application will also be marked blocked.
+An explicit application status takes precedence. Otherwise, Juju displays the most severe {ref}`unit workload status <unit-workload-and-agent-status>` in this order: error, blocked, maintenance, waiting, active, terminated, unknown. Among units with equal severity, the leader's status takes precedence, then that of the lowest-numbered unit. An application with no units and no explicit status displays unknown.
 
 The following figure provides an illustration of the status an application may be in at a given time, and lists the reasons for the transitions between different statuses:
 
 ![application_status](status.png)
+
+(reporting-application-status)=
+#### Reporting application status
+
+The charm on the leader unit can report status for the application instead of {ref}`its own workload <reporting-unit-workload-status>`. Reporting application status does not change any unit's workload status.
 
 (unit-status)=
 ### Unit status
@@ -47,7 +51,7 @@ Except for `error`, `terminated` and `unknown`, which are set by Juju, the workl
 | `error`| The unit is in error, likely from a hook failure. |
 | `blocked` | The charm is stuck. Human intervention is required. |
 | `maintenance` | The charm is performing some (long-running) task such as installing a package or restarting a service. No human intervention is required.|
-| `waiting` | The charm is waiting for another charm it's integrated with to be ready. No human intervention required. |
+| `waiting` | The workload is waiting, for example for a related application or for initial machine allocation. Read the message for context. |
 | `active` | The charm is alive and well. Everything's fine. |
 | `unknown` | The charm status is unknown. It may be still setting up, or something might have gone wrong. |
 | `terminated` | The workload is being destroyed, e.g. as a consequence of `juju destroy-model`. |
@@ -58,19 +62,15 @@ The agent status reports the status of the Juju agent running in the unit as it 
 
 | Status | Meaning|
 |--|--|
-|`allocating` | The charm pod has not come up yet. |
-| `idle` | The Juju agent in the charm container is not doing anything at the moment, and waiting for events. |
-| `executing` | The Juju agent in the charm container is executing some task. |
-| `error` | The Juju agent in the charm container has run but has encountered an uncaught charm exception. |
+|`allocating` | Juju is allocating the unit agent. |
+| `idle` | The agent is idle. |
+| `executing` | The agent is executing a task. |
+| `error` | The agent recorded an error; full status projects it onto the workload row. |
 | `lost` | The Juju agent is unresponsive, or its pod/container has unexpectedly come down. |
 
 The agent status is determined and set by the Juju agent, so it cannot be directly controlled by the charm or a human operator.
 
-```{note}
-
-Each newly deployed unit starts in `maintenance/allocating`, quickly going to `maintenance/executing` as the setup phase hooks are executed. If, by the time the install hook (if any) returns, the charm has set no workload status, the unit will go to `unknown/idle`. So, in principle, at the end of the install event handler it should be clear if all went well (in which case the user should set active) or not.
-
-```
+The {ref}`initial unit status <initial-unit-status>` separates allocation from workload readiness. Later, {ref}`agent errors, presence and pod state <unit-workload-and-agent-status>` can change the displayed pair.
 
 ## Status in the output of `juju status`
 
@@ -94,5 +94,5 @@ postgresql-k8s/0*  active    idle   10.1.157.74         Primary
 ````
 
 ```{ibnote}
-See more: `command-juju-status`
+See more: {ref}`command-juju-status`
 ```

@@ -15,12 +15,12 @@ import (
 	"github.com/juju/clock"
 	"github.com/juju/tc"
 
+	agentrecovery "github.com/juju/juju/agent/agentrecovery"
 	"github.com/juju/juju/cmd/cmd/cmdtesting"
 	"github.com/juju/juju/cmd/internal/agent/agentconf"
 	corebackups "github.com/juju/juju/core/backups"
 	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/flags"
-	corelogger "github.com/juju/juju/core/logger"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/network"
 	jujuversion "github.com/juju/juju/core/version"
@@ -49,21 +49,18 @@ func (s *recoverySuite) TestRecoverStateReplaysArchivedDatabases(c *tc.C) {
 
 	command := s.newDqliteStubbedCommand(c, dataDir, "lxd", nil, &recoverCalls{})
 	mgr := newRecoveryLoopbackNodeManager(c, dataDir)
-	command.RecoverDqlite = func(
-		ctx context.Context,
-		_ database.BootstrapNodeManager,
-		bindAddress, machineName string,
-		log corelogger.Logger,
-		replay database.ReplayFunc,
-	) error {
-		return recoverDqlite(ctx, mgr, bindAddress, machineName, log, replay)
+	command.NewDqliteRunner = func(cfg database.DqliteRecoveryConfig) agentrecovery.DqliteRunner {
+		cfg.NodeManager = mgr
+		return newDqliteRunner(cfg)
 	}
 
 	stagingDir := filepath.Join(dataDir, "recovery", "staging")
 	command.DqliteBindAddressResolver = func(context.Context, network.ProviderAddresses) (string, error) {
 		entries, err := os.ReadDir(stagingDir)
 		c.Assert(err, tc.ErrorIsNil)
-		c.Check(entries, tc.HasLen, 3)
+		// The staged dumps and the files archive root.tar, which the
+		// object store restoration reads.
+		c.Check(entries, tc.HasLen, 4)
 
 		// A second command cannot clear or use the active command's staged
 		// dumps, even before the first command claims Dqlite initialisation.

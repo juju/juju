@@ -81,10 +81,9 @@ As for all machine clouds, credentials are stored in `credentials.yaml` on the c
 
 ```yaml
 credentials:
-  <your-unmanaged-cloud>         # Cloud name as defined above
+  <your-unmanaged-cloud>:          # Cloud name as defined above
     <credential-name>:             # User-defined credential name
-      auth-type: <auth-type>       # empty (no attributes required)
-      <attribute>: <value>         # Auth-type-specific attributes (see below)
+      auth-type: empty
 ```
 
 

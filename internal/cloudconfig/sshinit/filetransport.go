@@ -98,7 +98,7 @@ func (ft *FileTransporter) Dispatch(ctx context.Context) error {
 		}, ft.params.SSHOptions)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
-		if err := runCommand(ctx, cmd); err != nil {
+		if _, err := runCommand(ctx, cmd); err != nil {
 			if diagnostic := strings.TrimSpace(stderr.String()); diagnostic != "" {
 				return errors.Annotatef(err, "creating remote staging directory: %s", diagnostic)
 			}
@@ -142,7 +142,7 @@ func (ft *FileTransporter) send(ctx context.Context, f file) error {
 	cmd.Stdin = source
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := runCommand(ctx, cmd); err != nil {
+	if _, err := runCommand(ctx, cmd); err != nil {
 		if diagnostic := strings.TrimSpace(stderr.String()); diagnostic != "" {
 			return errors.Annotatef(err, "transferring %q: %s", f.destPath, diagnostic)
 		}
@@ -175,7 +175,7 @@ func (ft *FileTransporter) Cleanup(ctx context.Context) error {
 	cmd := client.Command(ft.params.Host, args, ft.params.SSHOptions)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := runCommand(ctx, cmd); err != nil {
+	if _, err := runCommand(ctx, cmd); err != nil {
 		if diagnostic := strings.TrimSpace(stderr.String()); diagnostic != "" {
 			return errors.Annotatef(err, "removing staged files: %s", diagnostic)
 		}
@@ -185,15 +185,15 @@ func (ft *FileTransporter) Cleanup(ctx context.Context) error {
 	return nil
 }
 
-// runCommand executes cmd synchronously. The SSH library does not expose a
-// safe way to force-close both of its backends, so context is only checked
-// before and after the command rather than racing its termination.
-func runCommand(ctx context.Context, cmd *ssh.Cmd) error {
+// runCommand executes cmd synchronously and reports whether it called cmd.Run.
+// The SSH library does not expose a safe way to force-close both backends,
+// so the context is checked before and after running the command.
+func runCommand(ctx context.Context, cmd *ssh.Cmd) (attempted bool, err error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 	if err := cmd.Run(); err != nil {
-		return err
+		return true, err
 	}
-	return ctx.Err()
+	return true, ctx.Err()
 }

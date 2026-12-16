@@ -4,6 +4,7 @@
 package apiserver
 
 import (
+	"encoding/json"
 	"sort"
 	stdtesting "testing"
 
@@ -256,6 +257,32 @@ func (s *remoteRelationWatcherSuite) TestNextNoApplicationSettingsChange(c *tc.C
 			Settings: map[string]any{"thing2": "thing1"},
 		}},
 	})
+}
+
+func (s *remoteRelationWatcherSuite) TestNextApplicationSettingsCleared(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	changes := make(chan struct{}, 1)
+	changes <- struct{}{}
+	s.watcher.EXPECT().Changes().Return(changes)
+	s.api.data = domainrelation.ConsumerRelationUnitsChange{
+		AppSettingsVersion: map[string]int64{"foo": 1},
+	}
+	s.relationService.EXPECT().GetConsumerRelationUnitsChange(gomock.Any(), s.relUUID, s.appUUID).Return(
+		domainrelation.ConsumerRelationUnitsChange{AppSettingsVersion: map[string]int64{"foo": 2}}, nil)
+	s.relationService.EXPECT().GetInScopeUnits(gomock.Any(), s.appUUID, s.relUUID).Return(nil, nil)
+	s.relationService.EXPECT().GetUnitSettingsForUnits(gomock.Any(), s.relUUID, gomock.Any()).Return(nil, nil)
+	s.relationService.EXPECT().GetRelationApplicationSettings(gomock.Any(), s.relUUID, s.appUUID).
+		Return(map[string]string{}, nil)
+
+	result, err := s.api.Next(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(result.Error, tc.IsNil)
+	data, err := json.Marshal(result.Changes)
+	c.Assert(err, tc.ErrorIsNil)
+	var decoded params.RemoteRelationChangeEvent
+	err = json.Unmarshal(data, &decoded)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(decoded.ApplicationSettings, tc.DeepEquals, map[string]any{})
 }
 
 func (s *remoteRelationWatcherSuite) TestNextNoChangeThenChange(c *tc.C) {

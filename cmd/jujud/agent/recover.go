@@ -23,10 +23,10 @@ import (
 	"github.com/juju/juju/cmd/internal/agent/agentconf"
 	"github.com/juju/juju/controller"
 	coredatabase "github.com/juju/juju/core/database"
-	corelogger "github.com/juju/juju/core/logger"
 	jujuversion "github.com/juju/juju/core/version"
 	controllernodeservice "github.com/juju/juju/domain/controllernode/service"
 	controllernodestate "github.com/juju/juju/domain/controllernode/state"
+	domainservices "github.com/juju/juju/domain/services"
 	"github.com/juju/juju/environs"
 	environscloudspec "github.com/juju/juju/environs/cloudspec"
 	"github.com/juju/juju/internal/controllerruntimeconfig"
@@ -34,10 +34,6 @@ import (
 	internalerrors "github.com/juju/juju/internal/errors"
 	internalrecovery "github.com/juju/juju/internal/recovery"
 )
-
-// RecoverDqliteFunc initialises the replacement controller's Dqlite database.
-// It is injectable for tests.
-type RecoverDqliteFunc = agentrecovery.DqliteInitialiserFunc
 
 // RecoverCommand prepares the identity and local configuration of a
 // replacement controller allocated from a recovery archive, initialises the
@@ -63,7 +59,7 @@ type RecoverCommand struct {
 	agentconf.AgentConf
 
 	Timeout                   time.Duration
-	RecoverDqlite             RecoverDqliteFunc
+	NewDqliteRunner           func(database.DqliteRecoveryConfig) agentrecovery.DqliteRunner
 	DqliteBindAddressResolver agentbootstrap.DqliteBindAddressResolverFunc
 }
 
@@ -71,7 +67,7 @@ type RecoverCommand struct {
 func NewRecoverCommand() *RecoverCommand {
 	return &RecoverCommand{
 		AgentConf:                 agentconf.NewAgentConf(""),
-		RecoverDqlite:             recoverDqlite,
+		NewDqliteRunner:           newDqliteRunner,
 		DqliteBindAddressResolver: agentbootstrap.NewDqliteBindAddressResolver(logger),
 	}
 }
@@ -342,9 +338,37 @@ func (c *RecoverCommand) replayRecoveryArchive(
 	if err := internalrecovery.BeginInitialisation(c.recoveryDir(), params.SHA256); err != nil {
 		return internalerrors.Capture(err)
 	}
-	return internalerrors.Capture(agentrecovery.Initialise(
-		ctx, agentCfgWriter, contents, runtimeCfg.ControllerID, bindAddress, c.RecoverDqlite, logger,
-	))
+
+	// On 4.1 the node manager is built from the agent.conf the single
+	// binary wrote; on main the same controller material lives in
+	// runtime.conf, so the node manager is built here.
+	mgr := database.NewNodeManager(database.NodeManagerConfig{
+		DataDir:              runtimeCfg.DataDir,
+		CACert:               runtimeCfg.CACert,
+		ControllerCert:       info.Cert,
+		ControllerPrivateKey: info.PrivateKey,
+	}, logger, coredatabase.NoopSlowQueryLogger{})
+	runner := c.NewDqliteRunner(database.DqliteRecoveryConfig{
+		NodeManager:  mgr,
+		BindAddress:  bindAddress,
+		ControllerID: runtimeCfg.ControllerID,
+		Logger:       logger,
+	})
+	return internalerrors.Capture(runner.Run(ctx, func(
+		ctx context.Context,
+		session *database.DqliteSession,
+		controller coredatabase.TxnRunner,
+	) error {
+		svc, err := domainservices.NewRecoveryServices(domainservices.RecoveryServicesConfig{
+			Controller:        controller,
+			WithModelDatabase: session.WithModelDatabase,
+			Logger:            logger,
+		})
+		if err != nil {
+			return internalerrors.Capture(err)
+		}
+		return internalerrors.Capture(internalrecovery.Load(ctx, svc.Recovery, contents, logger))
+	}))
 }
 
 // controllerInfoFromRuntimeConfig builds the controller agent info from the
@@ -361,20 +385,13 @@ func controllerInfoFromRuntimeConfig(
 	}
 }
 
-// recoverDqlite wires the controller node service to the recovery session.
-func recoverDqlite(
-	ctx context.Context,
-	mgr database.BootstrapNodeManager,
-	bindAddress string,
-	machineName string,
-	logger corelogger.Logger,
-	replay database.ReplayFunc,
-) error {
+// newDqliteRunner wires the controller node service to the recovery session.
+func newDqliteRunner(cfg database.DqliteRecoveryConfig) agentrecovery.DqliteRunner {
 	newControllerNodeService := func(runner coredatabase.TxnRunner) database.ControllerNodeService {
 		state := controllernodestate.NewState(func(context.Context) (coredatabase.TxnRunner, error) {
 			return runner, nil
 		})
-		return controllernodeservice.NewService(state, logger)
+		return controllernodeservice.NewService(state, cfg.Logger)
 	}
-	return database.RecoverDqlite(ctx, mgr, newControllerNodeService, bindAddress, machineName, logger, replay)
+	return database.NewDqliteRecovery(cfg, newControllerNodeService)
 }

@@ -13,7 +13,7 @@ import (
 	"github.com/juju/juju/core/semversion"
 	"github.com/juju/juju/domain/export/types/controller/v4_2_0"
 	"github.com/juju/juju/domain/export/types/latest"
-	"github.com/juju/juju/domain/export/types/v4_0_18"
+	v4_0_12 "github.com/juju/juju/domain/export/types/v4_0_12"
 )
 
 type payloadSuite struct{}
@@ -22,11 +22,11 @@ func TestPayloadSuite(t *testing.T) {
 	tc.Run(t, &payloadSuite{})
 }
 
-// TestDecodePayloadRoundTripV406 verifies that a marshalled v4_0_18 payload
+// TestDecodePayloadRoundTripV4012 verifies that a marshalled v4_0_12 payload
 // decodes back into the concrete generated type.
-func (s *payloadSuite) TestDecodePayloadRoundTripV406(c *tc.C) {
-	in := v4_0_18.ModelExport{
-		Application: []v4_0_18.Application{{
+func (s *payloadSuite) TestDecodePayloadRoundTripV4012(c *tc.C) {
+	in := v4_0_12.ModelExport{
+		Application: []v4_0_12.Application{{
 			UUID:      "app-uuid",
 			Name:      "ubuntu",
 			CharmUUID: "charm-uuid",
@@ -35,9 +35,9 @@ func (s *payloadSuite) TestDecodePayloadRoundTripV406(c *tc.C) {
 	data, err := yaml.Marshal(in)
 	c.Assert(err, tc.ErrorIsNil)
 
-	decoded, err := DecodePayload(semversion.MustParse("4.0.18"), data)
+	decoded, err := DecodePayload(semversion.MustParse("4.0.12"), data)
 	c.Assert(err, tc.ErrorIsNil)
-	out, ok := decoded.(v4_0_18.ModelExport)
+	out, ok := decoded.(v4_0_12.ModelExport)
 	c.Assert(ok, tc.IsTrue)
 	c.Check(out, tc.DeepEquals, in)
 }
@@ -69,7 +69,7 @@ func (s *payloadSuite) TestDecodePayloadUnknownVersion(c *tc.C) {
 	_, err := DecodePayload(semversion.MustParse("4.0.5"), []byte("{}"))
 	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
 	c.Check(err, tc.ErrorMatches,
-		`source payload version "4.0.5" predates the 4.0 export format this controller imports \("4.0.18"\); upgrade the source controller in place to the latest 4.0 release, then retry the migration.*`)
+		`source payload version "4.0.5" predates the 4.0 export format this controller imports \("4.0.12"\); upgrade the source controller in place to the latest 4.0 release, then retry the migration.*`)
 }
 
 // TestDecodePayloadMissingDecoder verifies the fallback error when a supported
@@ -81,16 +81,16 @@ func (s *payloadSuite) TestDecodePayloadMissingDecoder(c *tc.C) {
 		payloadDecoders = originalDecoders
 	})
 
-	_, err := DecodePayload(semversion.MustParse("4.0.18"), []byte("{}"))
+	_, err := DecodePayload(semversion.MustParse("4.0.12"), []byte("{}"))
 	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
 	c.Check(err, tc.ErrorMatches,
-		`model export payload version "4.0.18" has no decoder.*`)
+		`model export payload version "4.0.12" has no decoder.*`)
 }
 
 // TestDecodePayloadMalformedYAML verifies that undecodable bytes yield a
 // NotValid error.
 func (s *payloadSuite) TestDecodePayloadMalformedYAML(c *tc.C) {
-	_, err := DecodePayload(semversion.MustParse("4.0.18"), []byte("\t: not yaml"))
+	_, err := DecodePayload(semversion.MustParse("4.0.12"), []byte("\t: not yaml"))
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 }
 

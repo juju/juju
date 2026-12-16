@@ -11,8 +11,8 @@ import (
 	"github.com/juju/tc"
 
 	"github.com/juju/juju/core/version"
-	controllertypes "github.com/juju/juju/domain/export/types/controller/v4_1_0"
-	modeltypes "github.com/juju/juju/domain/export/types/v4_1_0"
+	controllertypes "github.com/juju/juju/domain/export/types/controller/v4_2_0"
+	modeltypes "github.com/juju/juju/domain/export/types/v4_2_0"
 	"github.com/juju/juju/domain/schema"
 	"github.com/juju/juju/internal/database"
 	"github.com/juju/juju/internal/logger"

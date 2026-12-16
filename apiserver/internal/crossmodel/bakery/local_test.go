@@ -31,6 +31,8 @@ func TestLocalBakerySuite(t *testing.T) {
 func (s *localBakerySuite) TestNewLocalOfferBakery(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
+	s.store.EXPECT().GetCMRRootKeyBacking().Return(nil)
+
 	checker := checkers.New(apimacaroon.MacaroonNamespace)
 	bakery, err := NewLocalOfferBakery(
 		s.keyPair,
