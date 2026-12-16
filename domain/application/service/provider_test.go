@@ -1600,12 +1600,15 @@ func (s *providerServiceSuite) TestCreateIAASApplicationWithInvalidResourcesNotA
 		".*create application: charm has resources which have not provided: invalid resource args")
 }
 
-// TestCreateIAASApplicationResourceDeclaringCharmWithoutPendingResources
-// proves that a resource-declaring controller charm cannot be offered to
-// application creation without a pending resource: provider validation rejects
-// it before any state call, so an existing controller application can never be
-// completed by calling CreateIAASApplication with an empty pending list.
-func (s *providerServiceSuite) TestCreateIAASApplicationResourceDeclaringCharmWithoutPendingResources(c *tc.C) {
+// TestCreateIAASApplicationResourceDeclaringCharmWithoutAnyResources proves
+// that the shared resource validation rejects a resource-declaring charm
+// offered to application creation with neither pending nor resolved resources,
+// before any state call is reached. An empty pending list is valid when
+// resolved resources are supplied, so the failure is about both being absent.
+// The controller charm is the motivating caller: bootstrap relies on this
+// ordering so an existing controller application can never be completed by
+// calling CreateIAASApplication with an empty pending list.
+func (s *providerServiceSuite) TestCreateIAASApplicationResourceDeclaringCharmWithoutAnyResources(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
 
@@ -1629,8 +1632,8 @@ func (s *providerServiceSuite) TestCreateIAASApplicationResourceDeclaringCharmWi
 		}},
 	}).MinTimes(1)
 
-	// The design depends on this: an empty pending list must never reach
-	// state.
+	// The design depends on this: a resource-declaring charm with neither
+	// pending nor resolved resources must never reach state.
 	s.state.EXPECT().CreateIAASApplication(
 		gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
 	).Times(0)
@@ -1648,14 +1651,14 @@ func (s *providerServiceSuite) TestCreateIAASApplicationResourceDeclaringCharmWi
 		".*create application: charm has resources which have not provided: invalid resource args")
 }
 
-// TestCreateCAASApplicationResourceDeclaringCharmWithoutPendingResources
-// proves the same ordering on the Kubernetes path: a mis-selected
-// resource-declaring machine charm cannot reach a Kubernetes controller's
-// application creation without a pending resource. CreateCAASApplication's
-// makeCAASApplicationArg calls the same shared validateCreateApplicationArgs,
-// so provider validation rejects it before any state call — the failure is
-// loud, never silent.
-func (s *providerServiceSuite) TestCreateCAASApplicationResourceDeclaringCharmWithoutPendingResources(c *tc.C) {
+// TestCreateCAASApplicationResourceDeclaringCharmWithoutAnyResources proves
+// the same shared validation on the Kubernetes path: makeCAASApplicationArg
+// calls the same shared validateCreateApplicationArgs, so a resource-declaring
+// charm with neither pending nor resolved resources is rejected before any
+// state call — the failure is loud, never silent. The mis-selected machine
+// controller charm is the motivating caller: it cannot reach a Kubernetes
+// controller's application creation without its pending resource.
+func (s *providerServiceSuite) TestCreateCAASApplicationResourceDeclaringCharmWithoutAnyResources(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
 
@@ -1679,8 +1682,9 @@ func (s *providerServiceSuite) TestCreateCAASApplicationResourceDeclaringCharmWi
 		}},
 	}).MinTimes(1)
 
-	// The design depends on this: an empty pending list must never reach
-	// state, on either topology.
+	// The design depends on this: a resource-declaring charm with neither
+	// pending nor resolved resources must never reach state, on either
+	// topology.
 	s.state.EXPECT().CreateCAASApplication(
 		gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
 	).Times(0)
