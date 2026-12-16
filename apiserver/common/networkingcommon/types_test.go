@@ -4,6 +4,8 @@
 package networkingcommon
 
 import (
+	"net"
+
 	"github.com/juju/testing"
 	jc "github.com/juju/testing/checkers"
 	gc "gopkg.in/check.v1"
@@ -501,7 +503,7 @@ func (s *TypesSuite) TestCIDRAddressMatchesIP(c *gc.C) {
 	for _, test := range tests {
 		c.Logf("test: %s", test.description)
 		c.Check(
-			CIDRAddressMatchesIP(test.cidrAddress, test.address),
+			network.CIDRAddressMatchesIP(test.cidrAddress, net.ParseIP(test.address)),
 			gc.Equals,
 			test.expected,
 		)

@@ -386,6 +386,67 @@ func (s *networkConfigSuite) TestUpdateMachineLinkLayerOpDoesNotMatchIPByPrefix(
 	c.Check(ops, gc.HasLen, 2)
 }
 
+func (s *networkConfigSuite) TestUpdateMachineLinkLayerOpDeduplicatesAddressWithDifferentMasks(c *gc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	ethMAC := "aa:bb:cc:dd:ee:f0"
+
+	ethDev := mocks.NewMockLinkLayerDevice(ctrl)
+	ethExp := ethDev.EXPECT()
+	ethExp.Name().Return("eth0").MinTimes(1)
+	ethExp.UpdateOps(state.LinkLayerDeviceArgs{
+		Name:        "eth0",
+		Type:        "ethernet",
+		MACAddress:  ethMAC,
+		IsAutoStart: true,
+		IsUp:        true,
+	}).Return(nil)
+
+	existingAddr := mocks.NewMockLinkLayerAddress(ctrl)
+	addrExp := existingAddr.EXPECT()
+	addrExp.DeviceName().Return("eth0").MinTimes(1)
+	addrExp.Value().Return("10.27.3.11")
+	addrExp.UpdateOps(state.LinkLayerDeviceAddress{
+		DeviceName:   "eth0",
+		ConfigMethod: "static",
+		CIDRAddress:  "10.27.3.11/24",
+	}).Return([]txn.Op{{}}, nil)
+
+	s.expectMachine()
+	mExp := s.machine.EXPECT()
+	mExp.AllLinkLayerDevices().Return(
+		[]networkingcommon.LinkLayerDevice{ethDev}, nil,
+	)
+	mExp.AllDeviceAddresses().Return(
+		[]networkingcommon.LinkLayerAddress{existingAddr}, nil,
+	)
+
+	op := s.NewUpdateMachineLinkLayerOp(s.machine, network.InterfaceInfos{
+		{
+			InterfaceName: "eth0",
+			InterfaceType: "ethernet",
+			MACAddress:    ethMAC,
+			Addresses: network.ProviderAddresses{
+				network.NewMachineAddress(
+					"10.27.3.11",
+					network.WithCIDR("10.27.3.11/24"),
+				).AsProviderAddress(),
+				network.NewMachineAddress(
+					"10.27.3.11",
+					network.WithCIDR("10.27.3.11/32"),
+				).AsProviderAddress(),
+			},
+		},
+	}, false, s.state)
+
+	ops, err := op.Build(0)
+	c.Assert(err, jc.ErrorIsNil)
+
+	// The same IP with different masks must produce only one update.
+	c.Check(ops, gc.HasLen, 1)
+}
+
 func (s *networkConfigSuite) TestUpdateMachineLinkLayerOpUnobservedParentNotRemoved(c *gc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()

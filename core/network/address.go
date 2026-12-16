@@ -33,6 +33,18 @@ func mustParseCIDR(s string) *net.IPNet {
 	return ipNet
 }
 
+// CIDRAddressMatchesIP reports whether the IP address in cidrAddress matches
+// address, which must be a bare IP address. cidrAddress must be a masked CIDR
+// (a bare IP address is invalid). It returns false if either input is invalid.
+func CIDRAddressMatchesIP(cidrAddress string, address net.IP) bool {
+	incomingIP, _, err := net.ParseCIDR(cidrAddress)
+	if err != nil {
+		return false
+	}
+
+	return address != nil && incomingIP.Equal(address)
+}
+
 // AddressConfigType defines valid network link configuration types.
 // See interfaces(5) for details.
 type AddressConfigType string

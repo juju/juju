@@ -318,11 +318,12 @@ func (o *updateMachineLinkLayerOp) processExistingDeviceAddress(
 	dev LinkLayerDevice, addr LinkLayerAddress, incomingAddrs []state.LinkLayerDeviceAddress,
 ) ([]txn.Op, error) {
 	addrValue := addr.Value()
+	addrIp := net.ParseIP(addrValue)
 
 	// If one of the incoming addresses matches the existing one,
 	// update it.
 	for _, incomingAddr := range incomingAddrs {
-		if CIDRAddressMatchesIP(incomingAddr.CIDRAddress, addrValue) &&
+		if network.CIDRAddressMatchesIP(incomingAddr.CIDRAddress, addrIp) &&
 			!o.IsAddrProcessed(dev.Name(), incomingAddr.CIDRAddress) {
 			o.MarkAddrProcessed(dev.Name(), incomingAddr.CIDRAddress)
 

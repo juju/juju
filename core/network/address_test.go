@@ -22,6 +22,32 @@ type AddressSuite struct {
 
 var _ = gc.Suite(&AddressSuite{})
 
+func (s *AddressSuite) TestCIDRAddressMatchesIPIPv6EdgeCases(c *gc.C) {
+	tests := []struct {
+		cidrAddress string
+		address     string
+		expected    bool
+	}{{
+		// IPv4-mapped IPv6 addresses compare equal to their IPv4 address.
+		cidrAddress: "::ffff:10.27.3.11/128",
+		address:     "10.27.3.11",
+		expected:    true,
+	}, {
+		// A longer IPv6 address must not match by string prefix.
+		cidrAddress: "2001:db8::11/128",
+		address:     "2001:db8::1",
+		expected:    false,
+	}}
+
+	for _, test := range tests {
+		c.Check(
+			network.CIDRAddressMatchesIP(test.cidrAddress, net.ParseIP(test.address)),
+			gc.Equals,
+			test.expected,
+		)
+	}
+}
+
 func (s *AddressSuite) TestNewScopedAddressIPv4(c *gc.C) {
 	type test struct {
 		value         string
