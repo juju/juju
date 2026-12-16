@@ -5,7 +5,11 @@
 # this gate a regression in one of the parser's fail-closed guards would
 # pass every PR check and only surface as a Jenkins packaging failure. This
 # check executes the script against fixture metadata files with go, make and
-# craftctl stubbed, so no Rockcraft or LXD dependency is needed.
+# craftctl stubbed, so no Rockcraft or LXD dependency is needed. The same
+# run exercises the make-side materialisation of the record in
+# make_functions.sh with git and go stubbed: an existing record is used
+# untouched, a Git checkout derives the exact schema from itself, and a
+# .git-less packaged tree still fails instead of fabricating a record.
 
 # run_operator_rock_build_info_fixtures executes the build script against
 # one valid fixture, one fixture per validation guard, and the no-file
@@ -22,6 +26,8 @@ run_operator_rock_build_info_fixtures() {
   fixture_stub_log=${work}/stub.log
   fixture_craftctl_log=${work}/craftctl.log
   fixture_files=${work}/fixtures
+  mat_git_log=${work}/git.log
+  fixture_repo_root=${PWD}
   mkdir -p "${fixture_stubs}" "${fixture_files}"
 
   build_script=${PWD}/scripts/build-jujud-operator-rock.sh
@@ -61,6 +67,7 @@ run_operator_rock_build_info_fixtures() {
     echo 'printf "%s\n" "go $*" >> "$CI_STUB_LOG"'
     echo 'case "$1 $2" in'
     echo '  "run ./scripts/version") echo "4.2-beta1" ;;'
+    echo '  "run scripts/version/main.go") echo "4.2-beta1" ;;'
     echo '  "env GOARCH") echo "amd64" ;;'
     echo '  *) echo "unexpected go invocation: $*" >&2; exit 1 ;;'
     echo 'esac'
@@ -69,7 +76,26 @@ run_operator_rock_build_info_fixtures() {
     echo '#!/bin/sh'
     echo 'printf "%s\n" "$*" >> "$CI_CRAFTCTL_LOG"'
   } >"${fixture_stubs}/craftctl"
-  chmod +x "${fixture_stubs}/make" "${fixture_stubs}/go" "${fixture_stubs}/craftctl"
+  # git answers the three queries the record materialisation makes; the
+  # MAT_GIT_FAIL switch simulates a .git-less packaged source tree.
+  {
+    echo '#!/bin/sh'
+    echo 'printf "%s\n" "git $*" >> "$MAT_GIT_LOG"'
+    echo '[ "$MAT_GIT_FAIL" = "1" ] && exit 1'
+    echo 'shift 2'
+    echo 'case "$1" in'
+    echo '  rev-parse)'
+    echo '    case "$2" in'
+    echo '      "--short=7") echo "0123456" ;;'
+    echo '      *) echo "0123456789abcdef0123456789abcdef01234567" ;;'
+    echo '    esac'
+    echo '    ;;'
+    echo '  archive) printf "archive-bytes" ;;'
+    echo '  *) echo "unexpected git invocation: $*" >&2; exit 1 ;;'
+    echo 'esac'
+  } >"${fixture_stubs}/git"
+  chmod +x "${fixture_stubs}/make" "${fixture_stubs}/go" "${fixture_stubs}/craftctl" \
+    "${fixture_stubs}/git"
 
   _valid_build_fixture >"${fixture_files}/valid"
   {
@@ -211,6 +237,60 @@ run_operator_rock_build_info_fixtures() {
     exit 1
   fi
 
+  # The make-side materialisation: an existing record is authoritative, a
+  # Git checkout derives the exact schema from itself, and a .git-less
+  # packaged tree still fails instead of fabricating a record. Every
+  # generating case starts from a record-free project directory.
+
+  # An existing record is used untouched: same bytes, and git is not
+  # consulted.
+  printf 'FORMAT_VERSION=1\n' >"${fixture_project_dir}/.juju-build-info"
+  _run_materialise_fixture ok --
+  if [ "$(cat "${fixture_project_dir}/.juju-build-info")" != "FORMAT_VERSION=1" ]; then
+    echo "materialisation must not overwrite an existing record" >&2
+    exit 1
+  fi
+  if [ -s "${mat_git_log}" ]; then
+    echo "materialisation consulted git despite an existing record" >&2
+    exit 1
+  fi
+
+  # A numbered local build derives the exact validated schema.
+  rm -f "${fixture_project_dir}/.juju-build-info"
+  _run_materialise_fixture ok "JUJU_BUILD_NUMBER=42" --
+  _assert_materialised_record 42 ".42" readonly ghcr.io/juju
+
+  # Unnumbered and zero builds derive the unqualified release identity.
+  rm -f "${fixture_project_dir}/.juju-build-info"
+  _run_materialise_fixture ok --
+  _assert_materialised_record 0 "" readonly ghcr.io/juju
+  rm -f "${fixture_project_dir}/.juju-build-info"
+  _run_materialise_fixture ok "JUJU_BUILD_NUMBER=0" --
+  _assert_materialised_record 0 "" readonly ghcr.io/juju
+
+  # The make defaults can be overridden the same way the Makefile allows.
+  rm -f "${fixture_project_dir}/.juju-build-info"
+  _run_materialise_fixture ok "JUJU_BUILD_NUMBER=42" \
+    "JUJU_GOMOD_MODE=vendor" "PULL_OCI_REGISTRY=example.com/juju" --
+  _assert_materialised_record 42 ".42" vendor example.com/juju
+
+  # A malformed build number fails before anything is written.
+  rm -f "${fixture_project_dir}/.juju-build-info"
+  _run_materialise_fixture fail "JUJU_BUILD_NUMBER=x" -- "is not a decimal number"
+  if [ -e "${fixture_project_dir}/.juju-build-info" ]; then
+    echo "materialisation wrote a record despite the invalid build number" >&2
+    exit 1
+  fi
+
+  # A .git-less packaged tree without a record still fails: the record is
+  # the publisher's responsibility there.
+  rm -f "${fixture_project_dir}/.juju-build-info"
+  _run_materialise_fixture fail "MAT_GIT_FAIL=1" -- "no Git history to derive it from"
+  if [ -e "${fixture_project_dir}/.juju-build-info" ]; then
+    echo "materialisation fabricated a record without Git history" >&2
+    exit 1
+  fi
+
   rm -rf "${work}"
 }
 
@@ -268,6 +348,75 @@ _run_build_fixture() {
       exit 1
     fi
   done
+}
+
+# _run_materialise_fixture sources make_functions.sh in a sandbox and runs
+# materialise_operator_rock_build_info against the current sandbox state.
+# The arguments before the '--' separator are KEY=VALUE environment
+# assignments for the run; the arguments after it are fixed strings that
+# must appear in the run's output.
+_run_materialise_fixture() {
+  local outcome=$1
+  shift
+  local envs=()
+  while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
+    envs+=("$1")
+    shift
+  done
+  if [ "$#" -gt 0 ]; then
+    shift
+  fi
+  : >"${mat_git_log}"
+  local result
+  if (
+    cd "${fixture_project_dir}" &&
+      env MAT_GIT_LOG="${mat_git_log}" \
+        PROJECT_DIR="${fixture_project_dir}" \
+        BUILD_DIR="${fixture_dir}/_build" \
+        PATH="${fixture_stubs}:${PATH}" \
+        "${envs[@]}" \
+        bash -c ". '${fixture_repo_root}/make_functions.sh'; materialise_operator_rock_build_info"
+  ) >"${fixture_dir}/materialise-stdout" 2>"${fixture_dir}/materialise-stderr"; then
+    result=ok
+  else
+    result=fail
+  fi
+  if [ "${result}" != "${outcome}" ]; then
+    echo "materialisation: expected ${outcome}, got ${result}" >&2
+    tail -n 15 "${fixture_dir}/materialise-stderr" | sed -e 's/^/    | /' >&2
+    exit 1
+  fi
+  local pattern
+  for pattern in "$@"; do
+    if ! grep -qF -e "${pattern}" "${fixture_dir}/materialise-stdout" \
+      "${fixture_dir}/materialise-stderr"; then
+      echo "materialisation: expected output matching '${pattern}'" >&2
+      tail -n 15 "${fixture_dir}/materialise-stderr" | sed -e 's/^/    | /' >&2
+      exit 1
+    fi
+  done
+}
+
+# _assert_materialised_record requires the last materialisation to have
+# written the exact schema with the expected build number, version suffix,
+# module mode and pull namespace.
+_assert_materialised_record() {
+  local expected="${fixture_dir}/expected-build-info"
+  {
+    echo 'FORMAT_VERSION=1'
+    echo 'GIT_COMMIT=0123456789abcdef0123456789abcdef01234567'
+    echo 'SHORT_GIT_COMMIT=0123456'
+    echo "JUJU_BUILD_NUMBER=${1}"
+    echo "JUJU_VERSION=4.2-beta1${2}"
+    echo "JUJU_GOMOD_MODE=${3}"
+    echo "PULL_OCI_REGISTRY=${4}"
+    echo 'GIT_TREE_STATE=archive'
+    echo "SOURCE_PAYLOAD_SHA256=$(printf 'archive-bytes' | sha256sum | cut -d' ' -f1)"
+  } >"${expected}"
+  if ! diff -u "${expected}" "${fixture_project_dir}/.juju-build-info"; then
+    echo "materialised record does not match the expected schema" >&2
+    exit 1
+  fi
 }
 
 # _assert_portable_record requires the last successful build to have

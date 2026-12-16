@@ -364,9 +364,9 @@ operator_rock_build_dir() {
 # version, with the CI build number appended when JUJU_BUILD_NUMBER is set,
 # so the archive filename used by the amd64 QA builder matches the
 # build-numbered rock output. The rock can stamp that build-qualified
-# version only from the generated .juju-build-info record, so
-# require_numbered_rock_build_info fails before the pack when a build
-# number is set without the record. 0 counts as unset, matching
+# version only from the generated .juju-build-info record, which
+# materialise_operator_rock_build_info derives from the checkout when no
+# publisher has materialised it. 0 counts as unset, matching
 # operator_image_path.
 operator_rock_version() {
     version=$(juju_version)
@@ -469,36 +469,59 @@ require_native_operator_rock_platform() {
     fi
 }
 
-# require_numbered_rock_build_info fails early when a build number is
-# set without the generated build-info record at the repository root. The
-# managed Rockcraft build does not receive host variables, so without the
-# record the rock stamps the base version while the pack expects the
-# build-qualified archive name. A build number of 0 counts as unset,
-# matching operator_image_path.
-require_numbered_rock_build_info() {
-    case "${JUJU_BUILD_NUMBER:-}" in
-        "" | 0)
-            return 0
-            ;;
-    esac
-    if [ ! -f "${PROJECT_DIR}/.juju-build-info" ]; then
-        echo "operator rock: JUJU_BUILD_NUMBER '${JUJU_BUILD_NUMBER}' is set but ${PROJECT_DIR}/.juju-build-info is missing" >&2
-        echo "the managed Rockcraft build does not receive host variables, so a" >&2
-        echo "numbered rock needs the generated build-info record; unset" >&2
-        echo "JUJU_BUILD_NUMBER for local builds" >&2
+# materialise_operator_rock_build_info is needed only for local packs: a
+# publisher always materialises the build-info record itself, but the
+# managed Rockcraft build of a local checkout never sees host variables,
+# so without a record the pack would silently lose its build identity.
+# A local Git checkout therefore derives the record from itself, while a
+# packaged source tree without a record still fails the pack.
+materialise_operator_rock_build_info() {
+    record="${PROJECT_DIR}/.juju-build-info"
+    if [ -f "${record}" ]; then
+        return 0
+    fi
+    if ! git -C "${PROJECT_DIR}" rev-parse HEAD >/dev/null 2>&1; then
+        echo "operator rock: ${record} is missing and the checkout has no Git history to derive it from" >&2
+        echo "a packaged-source rock needs the publisher to materialise the build-info record first" >&2
         exit 1
     fi
+    case "${JUJU_BUILD_NUMBER:-0}" in
+        *[!0-9]*)
+            echo "operator rock: JUJU_BUILD_NUMBER '${JUJU_BUILD_NUMBER}' is not a decimal number" >&2
+            exit 1
+            ;;
+    esac
+    payload_tar=$(mktemp)
+    if ! git -C "${PROJECT_DIR}" archive HEAD >"${payload_tar}"; then
+        rm -f "${payload_tar}"
+        echo "operator rock: could not digest the checked-out source with 'git archive HEAD'" >&2
+        exit 1
+    fi
+    payload_digest=$(sha256sum "${payload_tar}" | cut -d' ' -f1)
+    rm -f "${payload_tar}"
+    cat >"${record}" <<EOF
+FORMAT_VERSION=1
+GIT_COMMIT=$(git -C "${PROJECT_DIR}" rev-parse HEAD)
+SHORT_GIT_COMMIT=$(git -C "${PROJECT_DIR}" rev-parse --short=7 HEAD)
+JUJU_BUILD_NUMBER=${JUJU_BUILD_NUMBER:-0}
+JUJU_VERSION=$(operator_rock_version)
+JUJU_GOMOD_MODE=${JUJU_GOMOD_MODE:-readonly}
+PULL_OCI_REGISTRY=${PULL_OCI_REGISTRY:-ghcr.io/juju}
+GIT_TREE_STATE=archive
+SOURCE_PAYLOAD_SHA256=${payload_digest}
+EOF
 }
 
 # pack_operator_rock packs the native rock from the repository root, where
 # the canonical rockcraft.yaml lives, and moves the archive to the build
 # output directory. It never builds a controller snap or stages the payload
 # of the Docker image. A failed pack leaves no archive behind, and the
-# transient output is Git-ignored, so the checkout stays clean.
+# transient output and the generated build-info record are Git-ignored, so
+# the checkout stays clean.
 pack_operator_rock() {
-    require_numbered_rock_build_info
     require_operator_rock_tools
     require_native_operator_rock_platform "${1:-}"
+    materialise_operator_rock_build_info
 
     arch=$(operator_rock_arch)
     name="jujud-operator_$(operator_rock_version)_${arch}.rock"
