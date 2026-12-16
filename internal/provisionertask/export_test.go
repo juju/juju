@@ -4,6 +4,7 @@
 package provisionertask
 
 import (
+	"maps"
 	"sort"
 
 	"github.com/juju/tc"
@@ -15,6 +16,12 @@ import (
 )
 
 var ClassifyMachine = classifyMachine
+
+// StuckMachines returns a copy of the retry counts. The task must be stopped
+// before calling this, as only its loop goroutine accesses the map.
+func StuckMachines(p ProvisionerTask) map[string]int {
+	return maps.Clone(p.(*provisionerTask).stuckMachines)
+}
 
 // GetCopyAvailabilityZoneMachines returns a copy of p.(*provisionerTask).availabilityZoneMachines
 func GetCopyAvailabilityZoneMachines(p ProvisionerTask) []AvailabilityZoneMachine {

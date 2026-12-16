@@ -1913,6 +1913,154 @@ func (s *ProvisionerTaskSuite) TestStuckDyingMachineIsForgottenOnceGone(c *tc.C)
 	c.Check(m0.GetMarkForRemoval(), tc.IsFalse)
 }
 
+func (s *ProvisionerTaskSuite) TestStuckDyingMachinesReconciledOnRetry(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	var machines []*testMachine
+	for _, id := range []string{"0", "1", "2", "3"} {
+		machines = append(machines, &testMachine{
+			c:             c,
+			id:            id,
+			life:          life.Dying,
+			ensureDeadErr: errors.New("machine has units"),
+		})
+	}
+	dead := &testMachine{c: c, id: "2", life: life.Dead}
+	tags := transform.Slice(machines, func(m *testMachine) names.MachineTag {
+		return names.NewMachineTag(m.id)
+	})
+	initial := transform.Slice(machines, func(m *testMachine) apiprovisioner.MachineResult {
+		return apiprovisioner.MachineResult{Machine: m}
+	})
+	gomock.InOrder(
+		s.machinesAPI.EXPECT().Machines(gomock.Any(), tags).Return(initial, nil),
+		s.machinesAPI.EXPECT().Machines(gomock.Any(), tags).Return(
+			[]apiprovisioner.MachineResult{
+				{Err: &params.Error{Code: params.CodeNotFound}},
+				{Err: &params.Error{Code: params.CodeUnauthorized}},
+				{Machine: dead},
+				{Machine: machines[3]},
+			}, nil),
+		// Only the machine that is still stuck should be loaded next time.
+		s.machinesAPI.EXPECT().Machines(gomock.Any(), tags[3]).Return(
+			[]apiprovisioner.MachineResult{{Machine: machines[3]}}, nil),
+	)
+	s.expectNoTransientErrors()
+
+	task, processed := s.newProvisionerTaskWithProcessedEvents(c, ctrl)
+	defer workertest.CleanKill(c, task)
+
+	s.sendModelMachinesChange(c, "0", "1", "2", "3")
+	s.waitForProcessedEvent(c, processed)
+
+	// No watcher event accompanies the removal or life change. The retry
+	// must discover them and discard their entries while preserving machine 3.
+	s.sendMachineErrorRetryChange(c)
+	s.waitForProcessedEvent(c, processed)
+	s.waitForRemovalMark(c, dead)
+	s.sendMachineErrorRetryChange(c)
+	s.waitForProcessedEvent(c, processed)
+
+	workertest.CleanKill(c, task)
+	for _, m := range machines[:3] {
+		c.Check(m.EnsureDeadCalls(), tc.Equals, 1)
+	}
+	c.Check(machines[3].EnsureDeadCalls(), tc.Equals, 3)
+	c.Check(provisionertask.StuckMachines(task), tc.DeepEquals, map[string]int{"3": 3})
+}
+
+func (s *ProvisionerTaskSuite) TestStuckDyingMachinesPreservedAcrossMachineChanges(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	m0 := &testMachine{c: c, id: "0", life: life.Dying, ensureDeadErr: errors.New("machine has units")}
+	m1 := &testMachine{c: c, id: "1", life: life.Dying, ensureDeadErr: errors.New("machine has units")}
+	tag0, tag1 := names.NewMachineTag("0"), names.NewMachineTag("1")
+	gomock.InOrder(
+		s.machinesAPI.EXPECT().Machines(gomock.Any(), tag0, tag1).Return(
+			[]apiprovisioner.MachineResult{{Machine: m0}, {Machine: m1}}, nil).Times(2),
+		s.machinesAPI.EXPECT().Machines(gomock.Any(), tag0).Return(
+			[]apiprovisioner.MachineResult{{Err: &params.Error{Code: params.CodeNotFound}}}, nil),
+		s.machinesAPI.EXPECT().Machines(gomock.Any(), tag1).Return(
+			[]apiprovisioner.MachineResult{{Machine: m1}}, nil).Times(3),
+	)
+	s.expectNoTransientErrors()
+
+	task, processed := s.newProvisionerTaskWithProcessedEvents(c, ctrl)
+	defer workertest.CleanKill(c, task)
+
+	s.sendModelMachinesChange(c, "0", "1")
+	s.waitForProcessedEvent(c, processed)
+	s.sendMachineErrorRetryChange(c)
+	s.waitForProcessedEvent(c, processed)
+
+	// This delta clears machine 0, but must neither discard machine 1 nor
+	// reset its existing retry count.
+	s.sendModelMachinesChange(c, "0")
+	s.waitForProcessedEvent(c, processed)
+	for range provisionertask.StuckMachineMaxAttempts - 2 {
+		s.sendMachineErrorRetryChange(c)
+		s.waitForProcessedEvent(c, processed)
+	}
+	// The retry map should now be empty, with no more machine lookups.
+	s.sendMachineErrorRetryChange(c)
+	s.waitForProcessedEvent(c, processed)
+
+	workertest.CleanKill(c, task)
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, 2)
+	c.Check(m1.EnsureDeadCalls(), tc.Equals, provisionertask.StuckMachineMaxAttempts)
+	c.Check(provisionertask.StuckMachines(task), tc.HasLen, 0)
+}
+
+func (s *ProvisionerTaskSuite) TestStuckDyingMachineDuplicateIDsConsumeOneAttempt(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	m0 := &testMachine{c: c, id: "0", life: life.Dying, ensureDeadErr: errors.New("machine has units")}
+	m1 := &testMachine{c: c, id: "1", life: life.Alive, instance: &testInstance{id: "1"}}
+	s.expectMachines(m0, m1)
+	s.expectMachines(m0)
+	s.expectNoTransientErrors()
+
+	task, processed := s.newProvisionerTaskWithProcessedEvents(c, ctrl)
+	defer workertest.CleanKill(c, task)
+
+	// Duplicates are non-adjacent and outnumber the retry limit.
+	s.sendModelMachinesChange(c, "0", "1", "0", "0", "0", "0", "0")
+	s.waitForProcessedEvent(c, processed)
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, 1)
+
+	s.sendMachineErrorRetryChange(c)
+	s.waitForProcessedEvent(c, processed)
+	workertest.CleanKill(c, task)
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, 2)
+	c.Check(provisionertask.StuckMachines(task), tc.DeepEquals, map[string]int{"0": 2})
+}
+
+func (s *ProvisionerTaskSuite) TestStuckDyingMachineNotRetainedWithoutRetryWatcher(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	// Container provisioners do not supply a retry watcher.
+	s.machineErrorRetryWatcher = nil
+	m0 := &testMachine{c: c, id: "0", life: life.Dying, ensureDeadErr: errors.New("machine has units")}
+	s.expectMachines(m0)
+
+	task, processed := s.newProvisionerTaskWithProcessedEvents(c, ctrl)
+	defer workertest.CleanKill(c, task)
+
+	s.sendModelMachinesChange(c, "0")
+	s.waitForProcessedEvent(c, processed)
+	// Further events still attempt the machine, despite it not being tracked.
+	s.sendModelMachinesChange(c, "0")
+	s.waitForProcessedEvent(c, processed)
+
+	workertest.CleanKill(c, task)
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, 2)
+	c.Check(provisionertask.StuckMachines(task), tc.HasLen, 0)
+}
+
 // TestStuckDyingMachineIsDroppedAtMaxAttempts ensures that a stuck machine is
 // tried again until it has used all its attempts, and is then dropped.
 func (s *ProvisionerTaskSuite) TestStuckDyingMachineIsDroppedAtMaxAttempts(c *tc.C) {
@@ -2370,6 +2518,32 @@ func (s *ProvisionerTaskSuite) newProvisionerTaskWithRetry(
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	return w
+}
+
+func (s *ProvisionerTaskSuite) newProvisionerTaskWithProcessedEvents(
+	c *tc.C, ctrl *gomock.Controller,
+) (provisionertask.ProvisionerTask, <-chan struct{}) {
+	broker := environmocks.NewMockEnviron(ctrl)
+	broker.EXPECT().AllRunningInstances(gomock.Any()).Return(s.instances, nil).MinTimes(1)
+	processed := make(chan struct{}, 1)
+	task := s.newProvisionerTaskWithBrokerAndEventCb(c, broker, nil, numProvisionWorkersForTesting, func(event string) {
+		switch event {
+		case "processed-machines", "retried-machines-with-errors":
+			select {
+			case processed <- struct{}{}:
+			case <-c.Context().Done():
+			}
+		}
+	})
+	return task, processed
+}
+
+func (s *ProvisionerTaskSuite) waitForProcessedEvent(c *tc.C, processed <-chan struct{}) {
+	select {
+	case <-processed:
+	case <-c.Context().Done():
+		c.Fatal("timed out waiting for provisioner task event")
+	}
 }
 
 func (s *ProvisionerTaskSuite) newProvisionerTaskWithBroker(
