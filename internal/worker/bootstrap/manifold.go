@@ -248,6 +248,7 @@ func Manifold(config ManifoldConfig) dependency.Manifold {
 			}
 
 			applicationService := controllerModelDomainServices.Application()
+			resourceService := controllerModelDomainServices.Resource()
 
 			// Select the operation for fresh bootstrap or restoration here.
 			// Keep this choice out of the worker's completion and gate handling.
@@ -259,6 +260,7 @@ func Manifold(config ManifoldConfig) dependency.Manifold {
 				StorageService:             controllerModelDomainServices.Storage(),
 				AgentPasswordService:       controllerModelDomainServices.AgentPassword(),
 				ApplicationService:         applicationService,
+				ResourceService:            resourceService,
 				ControllerModel:            controllerModel,
 				ModelConfigService:         controllerModelDomainServices.Config(),
 				ModelInfoService:           controllerModelDomainServices.ModelInfo(),

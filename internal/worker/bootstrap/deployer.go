@@ -50,8 +50,12 @@ type AgentBinaryBootstrapFunc func(
 // ControllerCharmDeployerConfig holds the configuration for the
 // ControllerCharmDeployer.
 type ControllerCharmDeployerConfig struct {
-	AgentPasswordService        AgentPasswordService
-	ApplicationService          ApplicationService
+	AgentPasswordService AgentPasswordService
+	ApplicationService   ApplicationService
+	// ResourceService delivers the controller charm's file resources during
+	// machine bootstrap. It is only consumed by the IAAS uploader; Kubernetes
+	// bootstrap has no resource-bearing controller charm.
+	ResourceService             ResourceService
 	Model                       coremodel.Model
 	ModelConfigService          ModelConfigService
 	ControllerConfig            controller.Config
@@ -137,7 +141,11 @@ func IAASControllerCharmUploader(ctx context.Context, cfg ControllerCharmDeploye
 	return bootstrap.NewIAASDeployer(bootstrap.IAASDeployerConfig{
 		BaseDeployerConfig: makeBaseDeployerConfig(cfg),
 		ApplicationService: cfg.ApplicationService,
-		HostBaseFn:         coreos.HostBase,
+		// AddControllerCharm is an application-domain operation, so the same
+		// service value satisfies the deployer's charm boundary.
+		CharmService:    cfg.ApplicationService,
+		ResourceService: cfg.ResourceService,
+		HostBaseFn:      coreos.HostBase,
 	})
 }
 

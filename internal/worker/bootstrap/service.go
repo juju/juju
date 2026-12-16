@@ -15,13 +15,16 @@ import (
 	"github.com/juju/juju/core/machine"
 	"github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/network"
+	coreresource "github.com/juju/juju/core/resource"
 	"github.com/juju/juju/core/unit"
 	"github.com/juju/juju/core/user"
 	userservice "github.com/juju/juju/domain/access/service"
 	"github.com/juju/juju/domain/application"
+	applicationcharm "github.com/juju/juju/domain/application/charm"
 	applicationservice "github.com/juju/juju/domain/application/service"
 	"github.com/juju/juju/domain/controllernode"
 	"github.com/juju/juju/domain/deployment/charm"
+	"github.com/juju/juju/domain/resource"
 	domainstorage "github.com/juju/juju/domain/storage"
 	"github.com/juju/juju/environs/config"
 )
@@ -59,6 +62,13 @@ type AgentBinaryStore interface {
 type ApplicationService interface {
 	// GetApplicationUUIDByName returns the UUID for the named application.
 	GetApplicationUUIDByName(ctx context.Context, name string) (coreapplication.UUID, error)
+
+	// AddControllerCharm persists the controller charm metadata, actions,
+	// config, and manifest, including its resource declarations, before the
+	// controller application exists. It returns
+	// [applicationerrors.CharmAlreadyExists] when the charm reference name
+	// and revision are already persisted.
+	AddControllerCharm(ctx context.Context, args applicationcharm.AddCharmArgs) (corecharm.ID, []string, error)
 
 	// IsApplicationExposed reports whether the application is exposed.
 	IsApplicationExposed(ctx context.Context, appName string) (bool, error)
@@ -178,6 +188,22 @@ type NetworkService interface {
 	GetAllSpaces(ctx context.Context) (network.SpaceInfos, error)
 	// ReloadSpaces loads spaces and subnets from the provider into state.
 	ReloadSpaces(ctx context.Context) error
+}
+
+// ResourceService delivers the controller charm's file resources before the
+// controller application exists.
+type ResourceService interface {
+	// AddResourcesBeforeApplication stages the given resources for the
+	// application name and returns their UUIDs.
+	AddResourcesBeforeApplication(ctx context.Context, arg resource.AddResourcesBeforeApplicationArgs) ([]coreresource.UUID, error)
+
+	// StoreResource uploads and verifies a resource blob. It is valid before
+	// an application exists.
+	StoreResource(ctx context.Context, args resource.StoreResourceArgs) (coreresource.Resource, error)
+
+	// RemoveUnattachedPendingResources removes resources staged for the
+	// application name that were never attached.
+	RemoveUnattachedPendingResources(ctx context.Context, applicationName string, resourceNames []string) error
 }
 
 // StorageService describes the interface required for configuring storage in a

@@ -4,6 +4,7 @@
 package state
 
 import (
+	"database/sql"
 	"time"
 
 	coreapplication "github.com/juju/juju/core/application"
@@ -250,4 +251,27 @@ type uuidOriginAndRevision struct {
 
 type charmModifiedVersion struct {
 	Version uint64 `db:"charm_modified_version"`
+}
+
+// pendingResourceStore is a staged resource and the store entries it links to.
+// StoreUUID and StorageKey are null when the resource has no stored content of
+// that kind.
+type pendingResourceStore struct {
+	ResourceUUID string           `db:"resource_uuid"`
+	StoreUUID    sql.Null[string] `db:"store_uuid"`
+	StorageKey   sql.Null[string] `db:"storage_key"`
+}
+
+// referenceCount holds a count of rows that refer to one entity.
+type referenceCount struct {
+	Count int `db:"count"`
+}
+
+// stringSet is a slice of strings used as an SQL IN list.
+type stringSet []string
+
+// containerImageStorageKey identifies container image metadata by its storage
+// key.
+type containerImageStorageKey struct {
+	StorageKey string `db:"storage_key"`
 }
