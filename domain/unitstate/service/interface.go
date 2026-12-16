@@ -97,6 +97,8 @@ type UnitStateState interface {
 	// Empty strings and pointers to nil or empty maps clear that state.
 	// Map replacements read the current state first and mutate only changed
 	// entries; unchanged map-only requests remain read-only.
+	// Scalar checkpoints read the unit UUID and requested values together, then
+	// issue at most one upsert. Unchanged scalar-only requests remain read-only.
 	//
 	// Relation entries are retained only for relations that still exist,
 	// including dying and dead relations. Removed relations are silently

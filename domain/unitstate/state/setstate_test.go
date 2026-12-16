@@ -4,8 +4,11 @@
 package state
 
 import (
+	"database/sql"
+
 	"github.com/juju/tc"
 
+	applicationerrors "github.com/juju/juju/domain/application/errors"
 	"github.com/juju/juju/domain/life"
 	"github.com/juju/juju/domain/unitstate"
 	"github.com/juju/juju/domain/unitstate/internal"
@@ -238,6 +241,231 @@ func (s *commitHookSuite) TestCommitHookCharmStateIncremental(c *tc.C) {
 	err = s.state.CommitHookChanges(c.Context(), arg)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(s.unitStateMapChanges(c), tc.DeepEquals, expectedChanges)
+}
+
+func (s *stateSuite) TestSetUnitStateScalarsInsert(c *tc.C) {
+	s.testSetUnitStateScalars(c, nil)
+}
+
+func (s *stateSuite) TestSetUnitStateScalarsUpdate(c *tc.C) {
+	s.testSetUnitStateScalars(c, &[3]sql.NullString{
+		{String: "old uniter", Valid: true},
+		{String: "old storage", Valid: true},
+		{String: "old secret", Valid: true},
+	})
+}
+
+func (s *stateSuite) TestSetUnitStateScalarsNull(c *tc.C) {
+	// Restored rows and first checkpoints can contain NULL fields. Clearing
+	// them must persist an empty string, while omitted fields remain NULL.
+	s.testSetUnitStateScalars(c, &[3]sql.NullString{})
+}
+
+func (s *stateSuite) TestSetUnitStateScalarsUnchangedReadOnly(c *tc.C) {
+	initial := s.setInitialUnitStateMaps(c)
+	values := [3]string{"", "storage", "secret"}
+	initial.UniterState = &values[0]
+	initial.StorageState = &values[1]
+	initial.SecretState = &values[2]
+	err := s.state.SetUnitState(c.Context(), initial)
+	c.Assert(err, tc.ErrorIsNil)
+	defer s.readOnlyUnitStateDB(c)()
+
+	for fields := range 8 {
+		state := scalarStateForFields(fields, values)
+		state.Name = s.unitName
+		state.CharmState = initial.CharmState
+		state.RelationState = initial.RelationState
+		err := s.state.SetUnitState(c.Context(), state)
+		c.Assert(err, tc.ErrorIsNil, tc.Commentf("fields: %d", fields))
+	}
+	actual, err := s.state.GetUnitState(c.Context(), s.unitName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(actual, tc.DeepEquals, unitstate.RetrievedUnitState{
+		UniterState:   values[0],
+		StorageState:  values[1],
+		SecretState:   values[2],
+		CharmState:    *initial.CharmState,
+		RelationState: *initial.RelationState,
+	})
+}
+
+func (s *stateSuite) TestSetUnitStateScalarsUnitNotFound(c *tc.C) {
+	defer s.readOnlyUnitStateDB(c)()
+	for fields := range 8 {
+		state := scalarStateForFields(fields, [3]string{})
+		state.Name = "app/99"
+		err := s.state.SetUnitState(c.Context(), state)
+		c.Assert(err, tc.ErrorIs, applicationerrors.UnitNotFound,
+			tc.Commentf("fields: %d", fields))
+	}
+}
+
+func (s *stateSuite) TestSetUnitStateScalarsUnitIsolation(c *tc.C) {
+	otherUnitUUID := tc.Must(c, uuid.NewUUID).String()
+	s.query(c, `
+INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid)
+SELECT ?, 'app/1', life_id, application_uuid, net_node_uuid, charm_uuid
+FROM unit WHERE uuid = ?`, otherUnitUUID, s.unitUUID)
+	s.query(c, `
+INSERT INTO unit_state (unit_uuid, uniter_state, storage_state, secret_state)
+VALUES (?, 'other uniter', 'other storage', 'other secret')`, otherUnitUUID)
+
+	state := scalarStateForFields(7, [3]string{"uniter", "storage", "secret"})
+	state.Name = s.unitName
+	err := s.state.SetUnitState(c.Context(), state)
+	c.Assert(err, tc.ErrorIsNil)
+	actual, err := s.state.GetUnitState(c.Context(), "app/1")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(actual, tc.DeepEquals, unitstate.RetrievedUnitState{
+		UniterState:  "other uniter",
+		StorageState: "other storage",
+		SecretState:  "other secret",
+	})
+	actual, err = s.state.GetUnitState(c.Context(), s.unitName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(actual, tc.DeepEquals, unitstate.RetrievedUnitState{
+		UniterState:  "uniter",
+		StorageState: "storage",
+		SecretState:  "secret",
+	})
+}
+
+func (s *stateSuite) TestSetUnitStateScalarsMapFailureRollsBack(c *tc.C) {
+	initial := [3]sql.NullString{
+		{String: "old uniter", Valid: true},
+		{},
+		{String: "old secret", Valid: true},
+	}
+	s.query(c, `
+INSERT INTO unit_state (unit_uuid, uniter_state, storage_state, secret_state)
+VALUES (?, ?, ?, ?)`, s.unitUUID, initial[0], initial[1], initial[2])
+	s.addUnitStateCharm(c, "kept", "value")
+	s.recordUnitStateScalarChanges(c)
+	s.query(c, `
+CREATE TRIGGER reject_charm_state_insert BEFORE INSERT ON unit_state_charm
+BEGIN SELECT RAISE(ABORT, 'charm state rejected'); END`)
+
+	state := scalarStateForFields(7, [3]string{"uniter", "", "secret"})
+	state.Name = s.unitName
+	state.CharmState = new(map[string]string{"replacement": "value"})
+	err := s.state.SetUnitState(c.Context(), state)
+	c.Assert(err, tc.ErrorMatches, `(?s).*charm state rejected.*`)
+	s.checkUnitStateScalars(c, initial, true)
+	s.checkUnitStateScalarChanges(c, "")
+	actual, err := s.state.GetUnitState(c.Context(), s.unitName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(actual.CharmState, tc.DeepEquals, map[string]string{"kept": "value"})
+
+	// Reusing the same request after failure must persist its original values.
+	s.query(c, `DROP TRIGGER reject_charm_state_insert`)
+	err = s.state.SetUnitState(c.Context(), state)
+	c.Assert(err, tc.ErrorIsNil)
+	s.checkUnitStateScalarChanges(c, "update")
+	actual, err = s.state.GetUnitState(c.Context(), s.unitName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(actual, tc.DeepEquals, unitstate.RetrievedUnitState{
+		UniterState: "uniter",
+		SecretState: "secret",
+		CharmState:  *state.CharmState,
+	})
+	s.checkUnitStateScalars(c, [3]sql.NullString{
+		{String: "uniter", Valid: true},
+		{String: "", Valid: true},
+		{String: "secret", Valid: true},
+	}, true)
+}
+
+func (s *stateSuite) testSetUnitStateScalars(c *tc.C, initial *[3]sql.NullString) {
+	s.recordUnitStateScalarChanges(c)
+	// Exercise every presence combination with both replacement and clearing
+	// values. Inserts and multi-field updates must each mutate just one row.
+	for _, values := range [][3]string{{"uniter", "storage", "secret"}, {}} {
+		for fields := range 8 {
+			c.Logf("fields: %d, values: %q", fields, values)
+			s.query(c, `DELETE FROM unit_state WHERE unit_uuid = ?`, s.unitUUID)
+			var expected [3]sql.NullString
+			if initial != nil {
+				expected = *initial
+				s.query(c, `
+INSERT INTO unit_state (unit_uuid, uniter_state, storage_state, secret_state)
+VALUES (?, ?, ?, ?)`, s.unitUUID, initial[0], initial[1], initial[2])
+			}
+			s.query(c, `DELETE FROM unit_state_scalar_change`)
+			state := scalarStateForFields(fields, values)
+			state.Name = s.unitName
+			for i, value := range values {
+				if fields&(1<<i) != 0 {
+					expected[i] = sql.NullString{String: value, Valid: true}
+				}
+			}
+			err := s.state.SetUnitState(c.Context(), state)
+			c.Assert(err, tc.ErrorIsNil)
+			s.checkUnitStateScalars(c, expected, initial != nil || fields != 0)
+			change := ""
+			if fields != 0 {
+				change = "update"
+				if initial == nil {
+					change = "insert"
+				}
+			}
+			s.checkUnitStateScalarChanges(c, change)
+			actual, err := s.state.GetUnitState(c.Context(), s.unitName)
+			c.Assert(err, tc.ErrorIsNil)
+			c.Check(actual, tc.DeepEquals, unitstate.RetrievedUnitState{
+				UniterState:  expected[0].String,
+				StorageState: expected[1].String,
+				SecretState:  expected[2].String,
+			})
+		}
+	}
+}
+
+func scalarStateForFields(fields int, values [3]string) unitstate.UnitState {
+	var state unitstate.UnitState
+	if fields&1 != 0 {
+		state.UniterState = &values[0]
+	}
+	if fields&2 != 0 {
+		state.StorageState = &values[1]
+	}
+	if fields&4 != 0 {
+		state.SecretState = &values[2]
+	}
+	return state
+}
+
+func (s *stateSuite) checkUnitStateScalars(c *tc.C, expected [3]sql.NullString, exists bool) {
+	var actual [3]sql.NullString
+	err := s.DB().QueryRowContext(c.Context(), `
+SELECT uniter_state, storage_state, secret_state
+FROM unit_state WHERE unit_uuid = ?`, s.unitUUID).Scan(&actual[0], &actual[1], &actual[2])
+	if !exists {
+		c.Assert(err, tc.ErrorIs, sql.ErrNoRows)
+		return
+	}
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(actual, tc.DeepEquals, expected)
+}
+
+func (s *stateSuite) recordUnitStateScalarChanges(c *tc.C) {
+	for _, query := range []string{
+		`CREATE TABLE unit_state_scalar_change (change TEXT NOT NULL)`,
+		`CREATE TRIGGER record_scalar_state_insert AFTER INSERT ON unit_state
+BEGIN INSERT INTO unit_state_scalar_change VALUES ('insert'); END`,
+		`CREATE TRIGGER record_scalar_state_update AFTER UPDATE ON unit_state
+BEGIN INSERT INTO unit_state_scalar_change VALUES ('update'); END`,
+	} {
+		s.query(c, query)
+	}
+}
+
+func (s *stateSuite) checkUnitStateScalarChanges(c *tc.C, expected string) {
+	var changes sql.NullString
+	err := s.DB().QueryRowContext(c.Context(), `
+SELECT GROUP_CONCAT(change, ',') FROM unit_state_scalar_change`).Scan(&changes)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(changes.String, tc.Equals, expected)
 }
 
 func (s *stateSuite) setInitialUnitStateMaps(c *tc.C) unitstate.UnitState {

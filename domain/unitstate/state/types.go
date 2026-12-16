@@ -253,6 +253,22 @@ type unitState struct {
 	SecretState string `db:"secret_state"`
 }
 
+// unitScalarState holds nullable checkpoint values. NULL inputs omit a field;
+// valid empty strings clear it. Outputs retain NULL for stored or omitted fields.
+type unitScalarState struct {
+	UUID         string         `db:"unit_uuid"`
+	UniterState  sql.NullString `db:"uniter_state"`
+	StorageState sql.NullString `db:"storage_state"`
+	SecretState  sql.NullString `db:"secret_state"`
+}
+
+// unitScalarStateFields selects requested values without binding state blobs.
+type unitScalarStateFields struct {
+	UniterState  bool `db:"uniter_state"`
+	StorageState bool `db:"storage_state"`
+	SecretState  bool `db:"secret_state"`
+}
+
 // secretIDAndRevision holds a (secret_id, max_revision) pair returned by the
 // batch latest-revision GROUP BY query used in trackSecrets.
 type secretIDAndRevision struct {

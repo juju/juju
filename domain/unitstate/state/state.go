@@ -5,6 +5,7 @@ package state
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/canonical/sqlair"
 	"github.com/juju/clock"
@@ -127,6 +128,8 @@ WHERE unit_uuid = $entityUUID.uuid`
 // to a nil or empty map clears that map. Unchanged map entries are not rewritten.
 // Map replacements read the current state first and issue mutations only for
 // changed entries; unchanged map-only requests remain read-only.
+// Scalar checkpoints read the unit UUID and requested values together, then
+// issue at most one upsert. Unchanged scalar-only requests remain read-only.
 //
 // Relation entries are retained only for relations that still exist, including
 // dying and dead relations. Entries for removed relations are silently discarded.
@@ -140,32 +143,16 @@ func (st *State) SetUnitState(ctx context.Context, as unitstate.UnitState) error
 	}
 
 	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
-		uuid, err := st.getUnitUUIDForName(ctx, tx, as.Name)
-		if err != nil {
-			return errors.Errorf("getting unit UUID for %q: %w", as.Name, err)
-		}
-
+		var uuid entityUUID
 		if as.UniterState != nil || as.StorageState != nil || as.SecretState != nil {
-			if err = st.ensureUnitStateRecord(ctx, tx, uuid); err != nil {
-				return errors.Errorf("ensuring state record for %q: %w", as.Name, err)
+			uuid, err = st.setUnitStateScalar(ctx, tx, as)
+			if err != nil {
+				return errors.Errorf("setting scalar state for %q: %w", as.Name, err)
 			}
-		}
-
-		if as.UniterState != nil {
-			if err = st.updateUnitStateUniter(ctx, tx, uuid, *as.UniterState); err != nil {
-				return errors.Errorf("setting uniter state for %q: %w", as.Name, err)
-			}
-		}
-
-		if as.StorageState != nil {
-			if err = st.updateUnitStateStorage(ctx, tx, uuid, *as.StorageState); err != nil {
-				return errors.Errorf("setting storage state for %q: %w", as.Name, err)
-			}
-		}
-
-		if as.SecretState != nil {
-			if err = st.updateUnitStateSecret(ctx, tx, uuid, *as.SecretState); err != nil {
-				return errors.Errorf("setting secret state for %q: %w", as.Name, err)
+		} else {
+			uuid, err = st.getUnitUUIDForName(ctx, tx, as.Name)
+			if err != nil {
+				return errors.Errorf("getting unit UUID for %q: %w", as.Name, err)
 			}
 		}
 
@@ -185,76 +172,70 @@ func (st *State) SetUnitState(ctx context.Context, as unitstate.UnitState) error
 	})
 }
 
-// ensureUnitStateRecord ensures that there is a row in the unit_state table
-// for the input unit UUID. This eliminates the need for upsert statements
-// when updating state for uniter, storage and secrets.
-func (st *State) ensureUnitStateRecord(ctx context.Context, tx *sqlair.TX, id entityUUID) error {
-	q := "SELECT unit_uuid AS &entityUUID.uuid FROM unit_state WHERE unit_uuid = $entityUUID.uuid"
-	rowStmt, err := st.Prepare(q, id)
+// setUnitStateScalar reads the unit UUID and supplied scalar fields together,
+// then persists them in one upsert if any supplied value has changed.
+func (st *State) setUnitStateScalar(ctx context.Context, tx *sqlair.TX, as unitstate.UnitState) (entityUUID, error) {
+	var requested unitScalarState
+	if as.UniterState != nil {
+		requested.UniterState = sql.NullString{String: *as.UniterState, Valid: true}
+	}
+	if as.StorageState != nil {
+		requested.StorageState = sql.NullString{String: *as.StorageState, Valid: true}
+	}
+	if as.SecretState != nil {
+		requested.SecretState = sql.NullString{String: *as.SecretState, Valid: true}
+	}
+
+	// Return only requested values, avoiding transfer of unrelated state.
+	// The left join includes units that have never persisted scalar state.
+	fields := unitScalarStateFields{
+		UniterState:  as.UniterState != nil,
+		StorageState: as.StorageState != nil,
+		SecretState:  as.SecretState != nil,
+	}
+	q := `
+SELECT u.uuid AS &unitScalarState.unit_uuid,
+       CASE WHEN $unitScalarStateFields.uniter_state
+            THEN us.uniter_state END AS &unitScalarState.uniter_state,
+       CASE WHEN $unitScalarStateFields.storage_state
+            THEN us.storage_state END AS &unitScalarState.storage_state,
+       CASE WHEN $unitScalarStateFields.secret_state
+            THEN us.secret_state END AS &unitScalarState.secret_state
+FROM unit AS u
+LEFT JOIN unit_state AS us ON us.unit_uuid = u.uuid
+WHERE u.name = $unitName.name`
+	rStmt, err := st.Prepare(q, fields, unitScalarState{}, unitName{})
 	if err != nil {
-		return errors.Errorf("preparing state row query: %w", err)
+		return entityUUID{}, errors.Errorf("preparing scalar state query: %w", err)
+	}
+	var current unitScalarState
+	if err := tx.Query(ctx, rStmt, fields, unitName{Name: as.Name}).Get(&current); errors.Is(err, sqlair.ErrNoRows) {
+		return entityUUID{}, applicationerrors.UnitNotFound
+	} else if err != nil {
+		return entityUUID{}, errors.Errorf("getting unit scalar state: %w", err)
+	}
+	id := entityUUID{UUID: current.UUID}
+	requested.UUID = current.UUID
+	// NULL and an explicitly supplied empty string are distinct. This also
+	// ensures a first checkpoint creates a row even when its values are empty.
+	if requested == current {
+		return id, nil
 	}
 
-	q = "INSERT INTO unit_state(unit_uuid) values ($entityUUID.uuid)"
-	insertStmt, err := st.Prepare(q, id)
+	q = `
+INSERT INTO unit_state AS us (*) VALUES ($unitScalarState.*)
+ON CONFLICT(unit_uuid) DO UPDATE SET
+    uniter_state = COALESCE(excluded.uniter_state, us.uniter_state),
+    storage_state = COALESCE(excluded.storage_state, us.storage_state),
+    secret_state = COALESCE(excluded.secret_state, us.secret_state)`
+	iStmt, err := st.Prepare(q, requested)
 	if err != nil {
-		return errors.Errorf("preparing state insert query: %w", err)
+		return entityUUID{}, errors.Errorf("preparing scalar state upsert query: %w", err)
 	}
-
-	err = tx.Query(ctx, rowStmt, id).Get(&id)
-	if err == nil {
-		return nil
-	} else if !errors.Is(err, sqlair.ErrNoRows) {
-		return errors.Errorf("checking for state row: %w", err)
+	if err := tx.Query(ctx, iStmt, requested).Run(); err != nil {
+		return entityUUID{}, errors.Errorf("upserting unit scalar state: %w", err)
 	}
-
-	err = tx.Query(ctx, insertStmt, id).Run()
-	if err != nil {
-		return errors.Errorf("adding state row: %w", err)
-	}
-	return nil
-}
-
-// updateUnitStateUniter sets the input uniter
-// state against the input unit UUID.
-func (st *State) updateUnitStateUniter(ctx context.Context, tx *sqlair.TX, id entityUUID, state string) error {
-	uSt := unitState{UniterState: state}
-
-	q := "UPDATE unit_state SET uniter_state = $unitState.uniter_state WHERE unit_uuid = $entityUUID.uuid"
-	stmt, err := st.Prepare(q, id, uSt)
-	if err != nil {
-		return errors.Errorf("preparing uniter state update query: %w", err)
-	}
-
-	return tx.Query(ctx, stmt, id, uSt).Run()
-}
-
-// updateUnitStateStorage sets the input storage
-// state against the input unit UUID.
-func (st *State) updateUnitStateStorage(ctx context.Context, tx *sqlair.TX, id entityUUID, state string) error {
-	uSt := unitState{StorageState: state}
-
-	q := "UPDATE unit_state SET storage_state = $unitState.storage_state WHERE unit_uuid = $entityUUID.uuid"
-	stmt, err := st.Prepare(q, id, uSt)
-	if err != nil {
-		return errors.Errorf("preparing storage state update query: %w", err)
-	}
-
-	return tx.Query(ctx, stmt, id, uSt).Run()
-}
-
-// updateUnitStateSecret sets the input secret
-// state against the input unit UUID.
-func (st *State) updateUnitStateSecret(ctx context.Context, tx *sqlair.TX, id entityUUID, state string) error {
-	uSt := unitState{SecretState: state}
-
-	q := "UPDATE unit_state SET secret_state = $unitState.secret_state WHERE unit_uuid = $entityUUID.uuid"
-	stmt, err := st.Prepare(q, id, uSt)
-	if err != nil {
-		return errors.Errorf("preparing secret state update query: %w", err)
-	}
-
-	return tx.Query(ctx, stmt, id, uSt).Run()
+	return id, nil
 }
 
 // setUnitStateCharm sets the input key/value pairs

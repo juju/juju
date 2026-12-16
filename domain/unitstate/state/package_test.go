@@ -106,15 +106,6 @@ func (s *baseSuite) addApplicationWithName(c *tc.C, charmUUID, appName, spaceUUI
 	return appUUID
 }
 
-func (s *baseSuite) checkUnitUUID(c *tc.C, unitUUID string) {
-	var uuid string
-	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT uuid FROM unit").Scan(&uuid)
-	})
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(uuid, tc.Equals, unitUUID)
-}
-
 // Txn executes a transactional function within a database context,
 // ensuring proper error handling and assertion.
 func (s *baseSuite) Txn(c *tc.C, fn func(ctx context.Context, tx *sqlair.TX) error) error {
