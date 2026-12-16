@@ -1,0 +1,38 @@
+name: "Do not merge"
+# A required check that fails whenever the "do not merge" label is
+# present on a pull request, so the pull request cannot be added to the
+# merge queue. Removing the label re-runs the check and unblocks it.
+#
+# A pull request that is already in the merge queue is not affected:
+# the merge_group run always passes, so the queue can merge it.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  merge_group:
+    types: [checks_requested]
+
+permissions: {}
+
+jobs:
+  do-not-merge:
+    name: do-not-merge
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Enforce "do not merge" label
+        if: github.event_name == 'pull_request'
+        env:
+          HELD: ${{ contains(github.event.pull_request.labels.*.name, 'do not merge') }}
+        run: |
+          if [[ "${HELD}" == "true" ]]; then
+            echo "::error::Remove the \"do not merge\" label before adding this pull request to the merge queue."
+            exit 1
+          fi
+
+          echo "No merge hold is active."
+
+      # A required check must also report in the merge queue, or queued
+      # pull requests wait on it forever. Pass without checking labels.
+      - name: Allow merge queue
+        if: github.event_name == 'merge_group'
+        run: echo "Pull request is already in the merge queue; allowing merge."
