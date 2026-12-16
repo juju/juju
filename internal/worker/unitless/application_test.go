@@ -669,6 +669,73 @@ def on_config_changed(event):
 	fixture.assertWatchersStopped(c)
 }
 
+// TestRelationEventsSetStatus asserts scriptlet observers of the relation
+// events set the application status, mirroring the jujuc relation hooks.
+func (s *applicationRunnerSuite) TestRelationEventsSetStatus(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	// Drive the real Starform executor so the relation events are
+	// dispatched to scriptlet observers, not stubbed by a fake executor.
+	s.application.Sources = []domainunitless.ScriptSource{{
+		LoadPath: "hooks.star",
+		Source: `
+def init():
+    juju.observe("relation_created", on_relation_created)
+    juju.observe("relation_joined", on_relation_joined)
+    juju.observe("relation_changed", on_relation_changed)
+    juju.observe("relation_departed", on_relation_departed)
+    juju.observe("relation_broken", on_relation_broken)
+
+def on_relation_created(event):
+    juju.set_status("relation created", kind="active")
+def on_relation_joined(event):
+    juju.set_status("relation joined", kind="active")
+def on_relation_changed(event):
+    juju.set_status("relation changed", kind="active")
+def on_relation_departed(event):
+    juju.set_status("relation departed", kind="active")
+def on_relation_broken(event):
+    juju.set_status("relation broken", kind="active")
+`,
+	}}
+	fixture := s.expectRunningApplication(c)
+	statuses := s.expectStatusSets()
+	s.config.NewExecutor = func(ctx context.Context, config ExecutorConfig) (Executor, error) {
+		fixture.executorConfigs <- config
+		return NewStarformExecutor(ctx, config)
+	}
+
+	events := []domainunitless.Event{
+		{Name: "relation_created"},
+		{Name: "relation_joined"},
+		{Name: "relation_changed"},
+		{Name: "relation_departed"},
+		{Name: "relation_broken"},
+	}
+	for _, event := range events {
+		s.scriptletService.EXPECT().GetScriptletEvent(
+			gomock.Any(), s.application.UUID, event.Name,
+		).Return(event, nil)
+	}
+
+	runner := s.startRunner(c)
+	defer workertest.CleanKill(c, runner)
+
+	waitFor(c, fixture.executorConfigs)
+
+	// Each relation event fires its observer, which sets the status.
+	for _, event := range events {
+		fixture.eventChanges <- []string{event.Name.String()}
+		info := waitFor(c, statuses)
+		c.Check(info.Status, tc.Equals, corestatus.Active)
+		c.Check(info.Message, tc.Equals, strings.ReplaceAll(event.Name.String(), "_", " "))
+	}
+
+	workertest.CleanKill(c, runner)
+	fixture.assertWatchersStopped(c)
+}
+
 // TestScriptletWithoutSetStatusAppliesNoIntent asserts that an event whose
 // scriptlet runs successfully without calling set-status sets no status
 // and logs no intent.

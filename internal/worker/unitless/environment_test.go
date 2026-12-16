@@ -37,9 +37,21 @@ func (s *environmentSuite) TestGlobalEnvContainsCommonBuiltins(c *tc.C) {
 	c.Check(slices.Contains(names, "set_status"), tc.IsTrue)
 }
 
-func (s *environmentSuite) TestGlobalEnvDeclaresConfigChanged(c *tc.C) {
+func (s *environmentSuite) TestGlobalEnvDeclaresSupportedEvents(c *tc.C) {
 	// Events are declared by the packages that emit them.
-	err := globalEnv().CheckObservedEvents([]string{"config_changed"})
+	err := globalEnv().CheckObservedEvents(
+		[]string{"config_changed"})
+	c.Assert(err, tc.ErrorIsNil)
+
+	// The relation events correspond to the relation hooks jujuc
+	// dispatches for unit-based charms.
+	err = globalEnv().CheckObservedEvents([]string{
+		"relation_created",
+		"relation_joined",
+		"relation_changed",
+		"relation_departed",
+		"relation_broken",
+	})
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Undeclared events are not supported.
