@@ -156,17 +156,19 @@ func (s *macaroonAuthSuite) TestExpiredKey(c *gc.C) {
 
 type macaroonAuthWrongPublicKeySuite struct {
 	macaroonCommonSuite
+	wrongKey *bakery.KeyPair
 }
 
 var _ = gc.Suite(&macaroonAuthWrongPublicKeySuite{})
 
 func (s *macaroonAuthWrongPublicKeySuite) SetUpTest(c *gc.C) {
 	s.discharger = bakerytest.NewDischarger(nil)
-	wrongKey, err := bakery.GenerateKey()
+	var err error
+	s.wrongKey, err = bakery.GenerateKey()
 	c.Assert(err, gc.IsNil)
 	s.ControllerConfig = map[string]interface{}{
 		controller.IdentityURL:       s.discharger.Location(),
-		controller.IdentityPublicKey: wrongKey.Public.String(),
+		controller.IdentityPublicKey: s.wrongKey.Public.String(),
 	}
 	s.macaroonCommonSuite.SetUpTest(c)
 }
@@ -191,7 +193,9 @@ func (s *macaroonAuthWrongPublicKeySuite) TestDischargeFailsWithWrongPublicKey(c
 	anotherKey, err := bakery.GenerateKey()
 	c.Assert(err, jc.ErrorIsNil)
 	loc := bakery.NewThirdPartyStore()
-	loc.AddInfo(s.discharger.Location(), bakery.ThirdPartyInfo{})
+	loc.AddInfo(s.discharger.Location(), bakery.ThirdPartyInfo{
+		PublicKey: s.wrongKey.Public,
+	})
 	err = mac.AddCaveat(ctx, cav, anotherKey, loc)
 	c.Assert(err, jc.ErrorIsNil)
 	_, err = client.DischargeAll(ctx, mac)
