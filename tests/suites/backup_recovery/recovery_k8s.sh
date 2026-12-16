@@ -67,6 +67,11 @@ run_recovery_k8s() {
 	echo "==> waiting for snappass-test unit in model ${model_name} to reconnect"
 	juju switch "${controller_name}:${model_name}"
 	wait_for "snappass-test" "$(active_idle_condition "snappass-test" 0)" 900
+	juju_exec_output --unit snappass-test/0 --wait=5m -- printenv JUJU_UNIT_NAME | grep -Fx 'snappass-test/0'
+
+	echo "==> deploying snappass-post-recovery in model ${model_name}"
+	juju deploy snappass-test snappass-post-recovery
+	wait_for "snappass-post-recovery" "$(active_idle_condition "snappass-post-recovery" 0)"
 
 	destroy_controller "${controller_name}"
 }

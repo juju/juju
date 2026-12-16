@@ -25,7 +25,7 @@ cleanup_recovery_lxd_proxy() {
 }
 
 create_recovery_lxd_proxy() {
-	local proxy_name old_ip new_ip image
+	local proxy_name old_ip new_ip image network
 	proxy_name=${1}
 	old_ip=${2}
 	new_ip=${3}
@@ -35,13 +35,17 @@ create_recovery_lxd_proxy() {
 	add_clean_func "cleanup_recovery_lxd_proxy"
 
 	lxc init "${image}" "${proxy_name}"
+	# The old instance can disappear before its DHCP lease is released.
+	network=$(lxc config show "${proxy_name}" --expanded |
+		yq -e -r '.devices.eth0.network // .devices.eth0.parent')
+	retry "lxd_lease_released ${network} ${old_ip}" 12 5
 	lxc config device override "${proxy_name}" eth0 "ipv4.address=${old_ip}"
 	lxc start "${proxy_name}"
 
 	# Wait for the container's eth0 interface to acquire the pinned IPv4
 	# address before installing NAT rules.
 	local attempt=0
-	until lxc exec "${proxy_name}" -- ip -4 -o addr show dev eth0 2>/dev/null | grep -Fq "${old_ip}"; do
+	until lxc exec "${proxy_name}" -- ip -4 -o addr show dev eth0 2>/dev/null | grep -Fq " ${old_ip}/"; do
 		if [[ ${attempt} -ge 30 ]]; then
 			echo "[-] $(red 'timed out waiting for LXD proxy container') $(red "${proxy_name}") $(red "to acquire ${old_ip}")" >&2
 			exit 1
@@ -54,6 +58,11 @@ create_recovery_lxd_proxy() {
 		sysctl -w net.ipv4.ip_forward=1
 		iptables -t nat -A PREROUTING -p tcp --dport 17070 -j DNAT --to-destination ${new_ip}:17070
 		iptables -t nat -A POSTROUTING -p tcp -d ${new_ip} --dport 17070 -j MASQUERADE"
+}
+
+lxd_lease_released() {
+	lxc network list-leases "${1}" --format=json |
+		ip="${2}" yq -e 'map(select(.address == strenv(ip))) | length == 0' >/dev/null
 }
 
 run_recovery_lxd() {
@@ -116,6 +125,11 @@ run_recovery_lxd() {
 	echo "==> waiting for ubuntu unit in model ${model_name} to reconnect"
 	juju switch "${controller_name}:${model_name}"
 	wait_for "ubuntu" "$(active_idle_condition "ubuntu" 0)" 900
+	juju_exec_output --unit ubuntu/0 --wait=5m -- printenv JUJU_UNIT_NAME | grep -Fx 'ubuntu/0'
+
+	echo "==> deploying ubuntu-post-recovery in model ${model_name}"
+	juju deploy ubuntu ubuntu-post-recovery
+	wait_for "ubuntu-post-recovery" "$(active_idle_condition "ubuntu-post-recovery" 0)"
 
 	cleanup_recovery_lxd_proxy
 	destroy_controller "${controller_name}"
