@@ -6,6 +6,7 @@ test_static_analysis() {
 
 	set_verbosity
 
+	test_development_go_tool_failures
 	test_copyright
 	test_licence
 	test_doc_go

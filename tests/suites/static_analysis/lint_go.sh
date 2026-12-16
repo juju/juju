@@ -80,12 +80,16 @@ run_context_background() {
 }
 
 run_go() {
-	VER=$(golangci-lint --version | tr -s ' ' | cut -d ' ' -f 4 | cut -d '.' -f 1,2)
+	VER=$(go tool golangci-lint --version) || return 1
+	VER=$(printf '%s\n' "${VER}" | tr -s ' ' | cut -d ' ' -f 4 | cut -d '.' -f 1,2)
 	if [[ ${VER} != "2.14" ]]; then
 		(echo >&2 -e "\nError: golangci-lint version ${VER} does not match 2.14+. Please upgrade/downgrade to the right version.")
 		exit 1
 	fi
-	OUT=$(golangci-lint run -c .golangci.yml 2>&1 | sed '/0 issues./d')
+	OUT=$(go tool golangci-lint run -c .golangci.yml 2>&1 | sed '/0 issues./d') || {
+		echo >&2 "${OUT}"
+		return 1
+	}
 	if [[ -n ${OUT} ]]; then
 		(echo >&2 "\\nError: linter has issues:\\n\\n${OUT}")
 		exit 1
@@ -159,8 +163,9 @@ run_govulncheck() {
 
 	echo "Ignoring vulnerabilities: ${ignoreMatcher}"
 
-	allVulns=$(govulncheck -format openvex "github.com/juju/juju/...")
-	filteredVulns=$(echo ${allVulns} | yq -r '.statements[] | select(.status == "affected") | .vulnerability.name' | grep -vE "${ignoreMatcher}")
+	allVulns=$(go tool govulncheck -format openvex "github.com/juju/juju/...") || return 1
+	allVulns=$(printf '%s\n' "${allVulns}" | yq -r '.statements[] | select(.status == "affected") | .vulnerability.name') || return 1
+	filteredVulns=$(printf '%s\n' "${allVulns}" | grep -vE "${ignoreMatcher}" || true)
 
 	if [[ -n ${filteredVulns} ]]; then
 		(echo >&2 -e "\\nError: govulncheck has issues:\\n\\n${filteredVulns}")
@@ -189,11 +194,6 @@ test_static_analysis_go() {
 		run_linter "run_go_fanout"
 		run_linter "run_go_txncheck"
 
-		# govulncheck static analysis
-		if which govulncheck >/dev/null 2>&1; then
-			run_linter "run_govulncheck"
-		else
-			echo "govulncheck not found, govulncheck static analysis disabled"
-		fi
+		run_linter "run_govulncheck"
 	)
 }
