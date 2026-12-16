@@ -42,10 +42,11 @@ run_bootstrap_controller_snap_path() {
   echo "==> Verifying the host snap sources were removed"
 
   # Once the snap-private hand-off completes, neither host source may remain.
-  host_check=$(juju exec -m controller --unit controller/0 -- ls -h /var/lib/juju/snap 2>&1 || true)
-  echo "${host_check}"
-  check_not_contains "${host_check}" "jujud.snap"
-  check_not_contains "${host_check}" "jujud.assert"
+  # The directory may already be gone, so assert each file's absence with a
+  # remote test: a failed exec must fail the check rather than pass vacuously
+  # through a masked listing.
+  juju exec -m controller --unit controller/0 -- test ! -e /var/lib/juju/snap/jujud.snap
+  juju exec -m controller --unit controller/0 -- test ! -e /var/lib/juju/snap/jujud.assert
 
   echo "==> Verifying snap was installed on the controller machine"
 
@@ -97,6 +98,15 @@ test_bootstrap_controller_snap_path() {
 #      controller/0's snap-private staged copies.
 # It asserts nothing about runtime configuration, controller identity, dqlite
 # membership, service start, or readiness; those are later slices.
+#
+# Gating: the test skips unless CONTROLLER_CHARM_PATH_IAAS names a locally
+# built, resource-declaring juju-controller charm. That charm archive is built
+# in the juju-controller repository, which checked-in CI does not build or run
+# here, so this test only runs where that charm is supplied. The bootstrap
+# below uses store snap material, whose assertion the units ack before
+# install, so only the signed delivery path is asserted here; the unsigned
+# local-build path is exercised manually until the companion charm's install
+# work completes.
 run_bootstrap_snap_resource_scaleout() {
   echo
 
@@ -140,23 +150,26 @@ run_bootstrap_snap_resource_scaleout() {
     echo "ERROR: jujud-snap size '${size}' is not a positive size" >&2
     exit 1
   fi
-  if [[ ${revision} != "-" ]]; then
-    echo "ERROR: jujud-snap revision is ${revision}, expected the upload revision '-'" >&2
+  # An uploaded resource records no store revision: the state keeps NULL, the
+  # resource view reports it as 0 and the CLI formats it as "0".
+  if [[ ${revision} != "0" ]]; then
+    echo "ERROR: jujud-snap revision is ${revision}, expected the unset upload revision 0" >&2
     exit 1
   fi
   echo "==> Associated resource: fingerprint=${fingerprint} size=${size} revision=${revision}"
 
   echo "==> Verifying the signed pair is retained snap-privately and the host sources are gone"
-  local staged_check host_check
+  local staged_check
   staged_check=$(juju exec -m controller --unit controller/0 -- ls -l /var/snap/jujud/current/snap)
   echo "${staged_check}"
   check_contains "${staged_check}" "jujud.snap"
   check_contains "${staged_check}" "jujud.assert"
 
-  host_check=$(juju exec -m controller --unit controller/0 -- ls -h /var/lib/juju/snap 2>&1 || true)
-  echo "${host_check}"
-  check_not_contains "${host_check}" "jujud.snap"
-  check_not_contains "${host_check}" "jujud.assert"
+  # The host directory may already be gone, so assert each file's absence with
+  # a remote test: a failed exec must fail the check rather than pass vacuously
+  # through a masked listing.
+  juju exec -m controller --unit controller/0 -- test ! -e /var/lib/juju/snap/jujud.snap
+  juju exec -m controller --unit controller/0 -- test ! -e /var/lib/juju/snap/jujud.assert
 
   echo "==> Verifying controller/0 runs the bootstrap-installed snap with the associated content"
   local snap0 tracking0 revision0
