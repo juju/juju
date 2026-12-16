@@ -1783,10 +1783,11 @@ func (st *State) safeDeleteResourceUUIDs(ctx context.Context, tx *sqlair.TX, stm
 // is not empty only resources with those charm resource names are considered.
 //
 // For each candidate it deletes the pending link, the resource_retrieved_by
-// row, the resource_file_store and resource_image_store links, and the object
-// store or container image metadata that no remaining resource or charm
-// references. The resource rows are deleted last. A call with no candidate is
-// a no-op.
+// row, the resource_file_store and resource_image_store links, and the
+// candidate's own object store path aliases. Object store or container image
+// metadata is deleted only when no remaining path alias, resource or charm
+// references it, so metadata shared with another owner is retained. The
+// resource rows are deleted last. A call with no candidate is a no-op.
 func (st *State) DeleteUnattachedPendingResources(
 	ctx context.Context,
 	applicationName string,
@@ -1868,12 +1869,23 @@ WHERE  u.resource_name IN ($stringSet[:])
 	}
 
 	// StoreResource uploads a file resource under its resource uuid, so an
-	// upload that never reached resource_file_store is still discoverable.
+	// upload that never reached resource_file_store is still discoverable
+	// through its path alias.
 	pathMetadataStmt, err := st.Prepare(`
 SELECT osmp.metadata_uuid AS &localUUID.uuid
 FROM   object_store_metadata_path AS osmp
 WHERE  osmp.path IN ($uuids[:])
 `, uuids{}, localUUID{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	// Only the candidate's own path aliases are removed; a metadata entry
+	// shared with another owner keeps that owner's paths.
+	deleteCandidatePathStmt, err := st.Prepare(`
+DELETE FROM object_store_metadata_path
+WHERE  path IN ($uuids[:])
+`, uuids{})
 	if err != nil {
 		return errors.Capture(err)
 	}
@@ -1925,11 +1937,16 @@ WHERE  uuid IN ($uuids[:])`, uuids{})
 		}
 
 		// A blob written before RecordStoredResource failed is only reachable
-		// through its path, which is the resource uuid.
+		// through its path, which is the resource uuid. Remove the candidate's
+		// own path aliases before the metadata checks, so the checks see only
+		// the paths and links of other owners.
 		var pathMetadata []localUUID
 		if err := tx.Query(ctx, pathMetadataStmt, resUUIDs).GetAll(&pathMetadata); err != nil &&
 			!errors.Is(err, sqlair.ErrNoRows) {
 			return errors.Errorf("getting object store paths for resources: %w", err)
+		}
+		if err := tx.Query(ctx, deleteCandidatePathStmt, resUUIDs).Run(); err != nil {
+			return errors.Errorf("deleting object store paths for resources: %w", err)
 		}
 		for _, metadata := range pathMetadata {
 			storeUUIDs = append(storeUUIDs, metadata.UUID)
@@ -1951,14 +1968,24 @@ WHERE  uuid IN ($uuids[:])`, uuids{})
 }
 
 // deleteObjectStoreMetadataIfUnused deletes an object store metadata entry and
-// its path and placement rows when no remaining file resource or charm refers
-// to the entry. A referenced entry is retained.
+// its placement rows when no remaining path alias, file resource, charm or
+// agent binary refers to the entry. The caller must have removed the
+// candidate's own path aliases first, so a remaining path alias belongs to
+// another owner and retains the entry. A referenced entry is retained.
 func (st *State) deleteObjectStoreMetadataIfUnused(
 	ctx context.Context,
 	tx *sqlair.TX,
 	storeUUID string,
 ) error {
 	ident := localUUID{UUID: storeUUID}
+	pathAliasesStmt, err := st.Prepare(`
+SELECT COUNT(*) AS &referenceCount.count
+FROM   object_store_metadata_path
+WHERE  metadata_uuid = $localUUID.uuid
+`, ident, referenceCount{})
+	if err != nil {
+		return errors.Capture(err)
+	}
 	resourceRefsStmt, err := st.Prepare(`
 SELECT COUNT(*) AS &referenceCount.count
 FROM   resource_file_store
@@ -1975,14 +2002,32 @@ WHERE  object_store_uuid = $localUUID.uuid
 	if err != nil {
 		return errors.Capture(err)
 	}
+	agentBinaryRefsStmt, err := st.Prepare(`
+SELECT COUNT(*) AS &referenceCount.count
+FROM   agent_binary_store
+WHERE  object_store_uuid = $localUUID.uuid
+`, ident, referenceCount{})
+	if err != nil {
+		return errors.Capture(err)
+	}
 
 	var refs referenceCount
-	if err := tx.Query(ctx, resourceRefsStmt, ident).Get(&refs); err != nil {
-		return errors.Errorf("counting resource references to object store metadata %q: %w", storeUUID, err)
+	if err := tx.Query(ctx, pathAliasesStmt, ident).Get(&refs); err != nil {
+		return errors.Errorf("counting path aliases for object store metadata %q: %w", storeUUID, err)
+	}
+	if refs.Count == 0 {
+		if err := tx.Query(ctx, resourceRefsStmt, ident).Get(&refs); err != nil {
+			return errors.Errorf("counting resource references to object store metadata %q: %w", storeUUID, err)
+		}
 	}
 	if refs.Count == 0 {
 		if err := tx.Query(ctx, charmRefsStmt, ident).Get(&refs); err != nil {
 			return errors.Errorf("counting charm references to object store metadata %q: %w", storeUUID, err)
+		}
+	}
+	if refs.Count == 0 {
+		if err := tx.Query(ctx, agentBinaryRefsStmt, ident).Get(&refs); err != nil {
+			return errors.Errorf("counting agent binary references to object store metadata %q: %w", storeUUID, err)
 		}
 	}
 	if refs.Count > 0 {
@@ -1993,7 +2038,6 @@ WHERE  object_store_uuid = $localUUID.uuid
 	}
 
 	for _, query := range []string{
-		`DELETE FROM object_store_metadata_path WHERE metadata_uuid = $localUUID.uuid`,
 		`DELETE FROM object_store_placement WHERE uuid = $localUUID.uuid`,
 		`DELETE FROM object_store_metadata WHERE uuid = $localUUID.uuid`,
 	} {

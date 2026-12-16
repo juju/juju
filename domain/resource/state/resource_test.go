@@ -3848,12 +3848,15 @@ func (s *resourceSuite) TestDeleteUnattachedPendingResources(c *tc.C) {
 }
 
 // TestDeleteUnattachedPendingResourcesRetainsSharedObjectStoreMetadata tests
-// that a store uuid shared with another resource is retained: only the target
-// resource, its links and its own rows are removed.
+// that a store uuid shared with another resource is retained: the candidate's
+// own path alias is removed while the other resource, its link and its own
+// path alias keep the metadata and placement.
 func (s *resourceSuite) TestDeleteUnattachedPendingResourcesRetainsSharedObjectStoreMetadata(c *tc.C) {
 	// Arrange: two pending controller resources share one store uuid, which
-	// the unique resource_file_store resource uuid allows, so the metadata
-	// and links are inserted explicitly.
+	// the unique resource_file_store resource uuid allows, so the metadata,
+	// path aliases and links are inserted explicitly. Each resource has its
+	// own path alias to the shared metadata, as same-content deduplication
+	// produces.
 	targetUUID := coreresourcetesting.GenResourceUUID(c)
 	otherUUID := coreresourcetesting.GenResourceUUID(c)
 	storeUUID := "shared-object-store-uuid"
@@ -3863,10 +3866,12 @@ INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size)
 VALUES (?, ?, ?, 0)`, storeUUID, "sha256-shared", "sha384-shared"); err != nil {
 			return errors.Capture(err)
 		}
-		if _, err := tx.Exec(`
+		for _, path := range []string{targetUUID.String(), otherUUID.String()} {
+			if _, err := tx.Exec(`
 INSERT INTO object_store_metadata_path (path, metadata_uuid)
-VALUES (?, ?)`, targetUUID.String(), storeUUID); err != nil {
-			return errors.Capture(err)
+VALUES (?, ?)`, path, storeUUID); err != nil {
+				return errors.Capture(err)
+			}
 		}
 		if _, err := tx.Exec(`
 INSERT INTO object_store_placement (uuid, node_id)
@@ -3898,14 +3903,16 @@ VALUES (?, ?, 0, '')`, data.UUID, storeUUID); err != nil {
 	// Act:
 	err = s.state.DeleteUnattachedPendingResources(c.Context(), "controller", []string{"jujud-snap"})
 
-	// Assert: the target resource and its rows are gone, the shared
-	// metadata and the other resource and its link are retained.
+	// Assert: the target resource, its link and its own path alias are gone,
+	// while the shared metadata, its placement and the other resource's rows
+	// are retained.
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource WHERE uuid = ?`, targetUUID.String()), tc.Equals, 0)
 	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource_file_store WHERE resource_uuid = ?`, targetUUID.String()), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_metadata_path WHERE path = ?`, targetUUID.String()), tc.Equals, 0)
 	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_metadata WHERE uuid = ?`, storeUUID), tc.Equals, 1)
-	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_metadata_path WHERE metadata_uuid = ?`, storeUUID), tc.Equals, 1)
 	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_placement WHERE uuid = ?`, storeUUID), tc.Equals, 1)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_metadata_path WHERE metadata_uuid = ?`, storeUUID), tc.Equals, 1)
 	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource WHERE uuid = ?`, otherUUID.String()), tc.Equals, 1)
 	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource_file_store WHERE resource_uuid = ?`, otherUUID.String()), tc.Equals, 1)
 }
@@ -4085,6 +4092,61 @@ VALUES (?, ?)`, storeUUID, "0")
 	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_metadata WHERE uuid = ?`, storeUUID), tc.Equals, 0)
 	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_metadata_path WHERE metadata_uuid = ?`, storeUUID), tc.Equals, 0)
 	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_placement WHERE uuid = ?`, storeUUID), tc.Equals, 0)
+}
+
+// TestDeleteUnattachedPendingResourcesRetainsForeignPathMetadata tests that
+// metadata shared with a path alias of another owner is retained when the
+// candidate's own path alias is removed: a same-content upload that
+// deduplicated onto the candidate's metadata keeps its own path.
+func (s *resourceSuite) TestDeleteUnattachedPendingResourcesRetainsForeignPathMetadata(c *tc.C) {
+	// Arrange: a pending resource with object store metadata under the
+	// resource uuid path and no resource_file_store row, where the metadata
+	// also has a path alias that no resource references.
+	resourceUUID := coreresourcetesting.GenResourceUUID(c)
+	storeUUID := "foreign-path-object-store-uuid"
+	foreignPath := "foreign-owner-path"
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		data := resourceData{
+			UUID: resourceUUID.String(), Name: "jujud-snap", Type: charmresource.TypeFile, State: "available", OriginType: "upload",
+		}
+		if err := data.insert(c.Context(), tx); err != nil {
+			return errors.Capture(err)
+		}
+		if _, err := tx.Exec(`
+INSERT INTO pending_application_resource (resource_uuid, application_name)
+VALUES (?, ?)`, resourceUUID.String(), "controller"); err != nil {
+			return errors.Capture(err)
+		}
+		if _, err := tx.Exec(`
+INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size)
+VALUES (?, ?, ?, 0)`, storeUUID, "sha256-foreign-path", "sha384-foreign-path"); err != nil {
+			return errors.Capture(err)
+		}
+		for _, path := range []string{resourceUUID.String(), foreignPath} {
+			if _, err := tx.Exec(`
+INSERT INTO object_store_metadata_path (path, metadata_uuid)
+VALUES (?, ?)`, path, storeUUID); err != nil {
+				return errors.Capture(err)
+			}
+		}
+		_, err := tx.Exec(`
+INSERT INTO object_store_placement (uuid, node_id)
+VALUES (?, ?)`, storeUUID, "0")
+		return errors.Capture(err)
+	})
+	c.Assert(err, tc.ErrorIsNil, tc.Commentf("(Arrange) failed to populate DB: %v", errors.ErrorStack(err)))
+
+	// Act:
+	err = s.state.DeleteUnattachedPendingResources(c.Context(), "controller", []string{"jujud-snap"})
+
+	// Assert: the candidate resource and its own path alias are gone, while
+	// the foreign path alias retains the metadata and its placement.
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM resource WHERE uuid = ?`, resourceUUID.String()), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_metadata_path WHERE path = ?`, resourceUUID.String()), tc.Equals, 0)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_metadata_path WHERE path = ?`, foreignPath), tc.Equals, 1)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_metadata WHERE uuid = ?`, storeUUID), tc.Equals, 1)
+	c.Check(s.countRows(c, `SELECT COUNT(*) FROM object_store_placement WHERE uuid = ?`, storeUUID), tc.Equals, 1)
 }
 
 // TestDeleteUnattachedPendingResourcesAllNames tests that an empty resource

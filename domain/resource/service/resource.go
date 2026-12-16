@@ -50,8 +50,9 @@ type State interface {
 
 	// DeleteUnattachedPendingResources deletes resources staged for the given
 	// application name that have no application link, together with their file
-	// and container image store links and the metadata that no remaining
-	// resource or charm references.
+	// and container image store links and their own object store path aliases.
+	// Object store or container image metadata is deleted only when no
+	// remaining path alias, resource or charm references it.
 	DeleteUnattachedPendingResources(ctx context.Context, applicationName string, resourceNames []string) error
 
 	// DeleteUnitResources deletes the association of resources with a specific
@@ -779,11 +780,13 @@ func (s *Service) DeleteResourcesAddedBeforeApplication(ctx context.Context, res
 // another workflow is actively staging resources for.
 //
 // The operation removes the pending link, the resource, its file or container
-// image store link, and the object store or container image metadata that no
-// remaining resource or charm references. A resource with an application link
-// is always retained, so the operation is safe to repeat after an application
-// creation whose result is unknown. The stored payload is reclaimed by the
-// object store once its metadata is gone.
+// image store link, and the resource's own object store path alias. Object
+// store or container image metadata is removed only when no remaining path
+// alias, resource or charm references it, so metadata shared with another
+// owner is retained. A resource with an application link is always retained,
+// so the operation is safe to repeat after an application creation whose
+// result is unknown. The stored payload is reclaimed by the object store once
+// its metadata is gone.
 func (s *Service) RemoveUnattachedPendingResources(
 	ctx context.Context,
 	applicationName string,
