@@ -4,7 +4,9 @@
 package state
 
 import (
+	"context"
 	"database/sql"
+	"maps"
 
 	"github.com/juju/tc"
 
@@ -166,6 +168,40 @@ func (s *stateSuite) TestSetUnitStateMapsNil(c *tc.C) {
 	s.testSetUnitStateMapsClear(c, nil, nil)
 }
 
+func (s *stateSuite) TestSetUnitStateMapsIndependent(c *tc.C) {
+	initial := s.setInitialUnitStateMaps(c)
+	initial.UniterState = new("uniter")
+	initial.StorageState = new("storage")
+	initial.SecretState = new("secret")
+	for _, replacement := range []unitstate.UnitState{
+		{CharmState: new(map[string]string(nil))},
+		{CharmState: new(map[string]string{})},
+		{RelationState: new(map[int]string(nil))},
+		{RelationState: new(map[int]string{})},
+	} {
+		err := s.state.SetUnitState(c.Context(), initial)
+		c.Assert(err, tc.ErrorIsNil)
+		replacement.Name = s.unitName
+		err = s.state.SetUnitState(c.Context(), replacement)
+		c.Assert(err, tc.ErrorIsNil)
+		expected := unitstate.RetrievedUnitState{
+			UniterState:   *initial.UniterState,
+			StorageState:  *initial.StorageState,
+			SecretState:   *initial.SecretState,
+			CharmState:    *initial.CharmState,
+			RelationState: *initial.RelationState,
+		}
+		if replacement.CharmState != nil {
+			expected.CharmState = nil
+		} else {
+			expected.RelationState = nil
+		}
+		actual, err := s.state.GetUnitState(c.Context(), s.unitName)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(actual, tc.DeepEquals, expected)
+	}
+}
+
 func (s *stateSuite) testSetUnitStateMapsClear(c *tc.C, charm map[string]string, relations map[int]string) {
 	s.setInitialUnitStateMaps(c)
 	s.recordUnitStateMapChanges(c)
@@ -243,6 +279,60 @@ func (s *commitHookSuite) TestCommitHookCharmStateIncremental(c *tc.C) {
 	c.Check(s.unitStateMapChanges(c), tc.DeepEquals, expectedChanges)
 }
 
+func (s *commitHookSuite) TestCommitHookCharmStateOptional(c *tc.C) {
+	initial := map[string]string{"": "", "key": "value"}
+	err := s.state.SetUnitState(c.Context(), unitstate.UnitState{
+		Name:         s.unitName,
+		UniterState:  new("uniter"),
+		StorageState: new("storage"),
+		SecretState:  new("secret"),
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	s.recordUnitStateMapChanges(c)
+	for _, test := range []struct {
+		charmState *map[string]string
+		expected   map[string]string
+		cleared    bool
+	}{
+		{expected: initial},
+		{charmState: new(map[string]string(nil)), cleared: true},
+		{charmState: new(map[string]string{}), cleared: true},
+		{charmState: &initial, expected: initial},
+	} {
+		s.query(c, `DELETE FROM unit_state_charm WHERE unit_uuid = ?`, s.unitUUID)
+		for key, value := range initial {
+			s.addUnitStateCharm(c, key, value)
+		}
+		s.query(c, `DELETE FROM unit_state_map_change`)
+		var snapshot map[string]string
+		if test.charmState != nil {
+			snapshot = maps.Clone(*test.charmState)
+		}
+		err := s.state.CommitHookChanges(c.Context(), internal.CommitHookChangesArg{
+			UnitUUID:   s.unitUUID,
+			UnitLife:   life.Alive,
+			CharmState: test.charmState,
+		})
+		c.Assert(err, tc.ErrorIsNil)
+		var changes []string
+		if test.cleared {
+			changes = []string{"charm:delete:", "charm:delete:key"}
+		}
+		c.Check(s.unitStateMapChanges(c), tc.DeepEquals, changes)
+		if test.charmState != nil {
+			c.Check(*test.charmState, tc.DeepEquals, snapshot)
+		}
+		actual, err := s.state.GetUnitState(c.Context(), s.unitName)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(actual, tc.DeepEquals, unitstate.RetrievedUnitState{
+			UniterState:  "uniter",
+			StorageState: "storage",
+			SecretState:  "secret",
+			CharmState:   test.expected,
+		})
+	}
+}
+
 func (s *stateSuite) TestSetUnitStateScalarsInsert(c *tc.C) {
 	s.testSetUnitStateScalars(c, nil)
 }
@@ -299,6 +389,12 @@ func (s *stateSuite) TestSetUnitStateScalarsUnitNotFound(c *tc.C) {
 		c.Assert(err, tc.ErrorIs, applicationerrors.UnitNotFound,
 			tc.Commentf("fields: %d", fields))
 	}
+	err := s.state.SetUnitState(c.Context(), unitstate.UnitState{
+		Name:          "app/99",
+		CharmState:    new(map[string]string{"key": "value"}),
+		RelationState: new(map[int]string{0: "value"}),
+	})
+	c.Assert(err, tc.ErrorIs, applicationerrors.UnitNotFound)
 }
 
 func (s *stateSuite) TestSetUnitStateScalarsUnitIsolation(c *tc.C) {
@@ -374,6 +470,104 @@ BEGIN SELECT RAISE(ABORT, 'charm state rejected'); END`)
 		{String: "", Valid: true},
 		{String: "secret", Valid: true},
 	}, true)
+}
+
+func (s *stateSuite) TestSetUnitStateScalarsWriteFailure(c *tc.C) {
+	initial := s.setInitialUnitStateMaps(c)
+	s.recordUnitStateMapChanges(c)
+	s.recordUnitStateScalarChanges(c)
+	for _, existing := range []bool{false, true} {
+		var scalars [3]sql.NullString
+		query := `
+CREATE TRIGGER reject_scalar_state BEFORE INSERT ON unit_state
+BEGIN SELECT RAISE(ABORT, 'scalar state rejected'); END`
+		if existing {
+			scalars[0] = sql.NullString{String: "old uniter", Valid: true}
+			s.query(c, `INSERT INTO unit_state (unit_uuid, uniter_state) VALUES (?, ?)`, s.unitUUID, scalars[0])
+			s.query(c, `DELETE FROM unit_state_scalar_change`)
+			query = `
+CREATE TRIGGER reject_scalar_state BEFORE UPDATE ON unit_state
+BEGIN SELECT RAISE(ABORT, 'scalar state rejected'); END`
+		}
+		s.query(c, query)
+		err := s.state.SetUnitState(c.Context(), unitstate.UnitState{
+			Name:          s.unitName,
+			UniterState:   new("uniter"),
+			CharmState:    new(map[string]string{}),
+			RelationState: new(map[int]string{}),
+		})
+		c.Assert(err, tc.ErrorMatches, `(?s).*scalar state rejected.*`)
+		s.checkUnitStateScalars(c, scalars, existing)
+		s.checkUnitStateScalarChanges(c, "")
+		c.Check(s.unitStateMapChanges(c), tc.HasLen, 0)
+		actual, err := s.state.GetUnitState(c.Context(), s.unitName)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(actual.CharmState, tc.DeepEquals, *initial.CharmState)
+		c.Check(actual.RelationState, tc.DeepEquals, *initial.RelationState)
+		s.query(c, `DROP TRIGGER reject_scalar_state`)
+	}
+}
+
+func (s *stateSuite) TestSetUnitStateMixedChanges(c *tc.C) {
+	initial := s.setInitialUnitStateMaps(c)
+	initial.UniterState = new("uniter")
+	initial.StorageState = new("storage")
+	initial.SecretState = new("secret")
+	err := s.state.SetUnitState(c.Context(), initial)
+	c.Assert(err, tc.ErrorIsNil)
+	s.recordUnitStateScalarChanges(c)
+	s.recordUnitStateMapChanges(c)
+
+	// One changed scalar alongside unchanged scalars and maps still needs
+	// exactly one scalar mutation, without rewriting either map.
+	replacement := initial
+	replacement.StorageState = new("changed storage")
+	err = s.state.SetUnitState(c.Context(), replacement)
+	c.Assert(err, tc.ErrorIsNil)
+	s.checkUnitStateScalarChanges(c, "update")
+	c.Check(s.unitStateMapChanges(c), tc.HasLen, 0)
+	s.query(c, `DELETE FROM unit_state_scalar_change`)
+
+	// Unchanged scalars must not prevent changed maps from being saved.
+	replacement.CharmState = new(map[string]string{"": "", "key": "changed"})
+	replacement.RelationState = new(map[int]string{0: "changed", 1: "value"})
+	err = s.state.SetUnitState(c.Context(), replacement)
+	c.Assert(err, tc.ErrorIsNil)
+	s.checkUnitStateScalarChanges(c, "")
+	c.Check(s.unitStateMapChanges(c), tc.DeepEquals, []string{
+		"charm:update:key",
+		"relation:update:0",
+	})
+	actual, err := s.state.GetUnitState(c.Context(), s.unitName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(actual, tc.DeepEquals, unitstate.RetrievedUnitState{
+		UniterState:   *replacement.UniterState,
+		StorageState:  *replacement.StorageState,
+		SecretState:   *replacement.SecretState,
+		CharmState:    *replacement.CharmState,
+		RelationState: *replacement.RelationState,
+	})
+}
+
+func (s *stateSuite) TestSetUnitStateCancelled(c *tc.C) {
+	initial := s.setInitialUnitStateMaps(c)
+	s.recordUnitStateMapChanges(c)
+	s.recordUnitStateScalarChanges(c)
+	ctx, cancel := context.WithCancel(c.Context())
+	cancel()
+	err := s.state.SetUnitState(ctx, unitstate.UnitState{
+		Name:          s.unitName,
+		UniterState:   new("uniter"),
+		CharmState:    new(map[string]string{}),
+		RelationState: new(map[int]string{}),
+	})
+	c.Assert(err, tc.ErrorIs, context.Canceled)
+	s.checkUnitStateScalarChanges(c, "")
+	c.Check(s.unitStateMapChanges(c), tc.HasLen, 0)
+	actual, err := s.state.GetUnitState(c.Context(), s.unitName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(actual.CharmState, tc.DeepEquals, *initial.CharmState)
+	c.Check(actual.RelationState, tc.DeepEquals, *initial.RelationState)
 }
 
 func (s *stateSuite) testSetUnitStateScalars(c *tc.C, initial *[3]sql.NullString) {

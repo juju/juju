@@ -78,6 +78,10 @@ WHERE unit_uuid = $entityUUID.uuid`
 	}
 
 	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		state = unitState{}
+		charmKVs = nil
+		relationKVs = nil
+
 		id, err := st.getUnitUUIDForName(ctx, tx, name)
 		if err != nil {
 			return errors.Errorf("getting unit UUID for %q: %w", name, err)

@@ -504,6 +504,8 @@ VALUES (?, ?)
 }
 
 func (s *commitHookSuite) TestCommitHookAddStorageRollsBackEarlierChanges(c *tc.C) {
+	s.addUnitStateCharm(c, "keep", "old")
+	s.addUnitStateCharm(c, "remove", "old")
 	poolUUID := s.addStoragePool(c, "test-pool", "lxd")
 	existingStorageUUID := tc.Must(c, domainstorage.NewStorageInstanceUUID)
 
@@ -520,7 +522,7 @@ INSERT INTO storage_unit_owner (storage_instance_uuid, unit_uuid)
 VALUES (?, ?)
 `, existingStorageUUID.String(), s.unitUUID)
 
-	charmState := map[string]string{"foo": "bar"}
+	charmState := map[string]string{"foo": "bar", "keep": "new"}
 	arg := internal.CommitHookChangesArg{
 		UnitUUID:   s.unitUUID,
 		CharmState: &charmState,
@@ -536,6 +538,11 @@ VALUES (?, ?)
 
 	err := s.state.CommitHookChanges(c.Context(), arg)
 	c.Assert(err, tc.ErrorIs, storageerrors.MaxStorageCountPreconditionFailed)
+	actual, err := s.state.GetUnitState(c.Context(), s.unitName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(actual.CharmState, tc.DeepEquals, map[string]string{
+		"keep": "old", "remove": "old",
+	})
 	c.Check(
 		s.countRows(c, "SELECT count(*) FROM unit_state_charm WHERE unit_uuid = ? AND key = ?", s.unitUUID, "foo"),
 		tc.Equals,
