@@ -4,6 +4,13 @@
 package bootstrap
 
 import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,15 +20,21 @@ import (
 	"github.com/juju/tc"
 
 	"github.com/juju/juju/agent"
+	coreapplication "github.com/juju/juju/core/application"
 	corebase "github.com/juju/juju/core/base"
 	corecharm "github.com/juju/juju/core/charm"
+	charmtesting "github.com/juju/juju/core/charm/testing"
 	coreerrors "github.com/juju/juju/core/errors"
+	coreresource "github.com/juju/juju/core/resource"
+	coreresourcetesting "github.com/juju/juju/core/resource/testing"
 	"github.com/juju/juju/core/status"
 	domainapplication "github.com/juju/juju/domain/application"
 	applicationcharm "github.com/juju/juju/domain/application/charm"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
 	applicationservice "github.com/juju/juju/domain/application/service"
 	"github.com/juju/juju/domain/deployment/charm"
+	charmresource "github.com/juju/juju/domain/deployment/charm/resource"
+	"github.com/juju/juju/domain/resource"
 	"github.com/juju/juju/environs/bootstrap"
 )
 
@@ -42,6 +55,16 @@ func (s *deployerIAASSuite) TestValidate(c *tc.C) {
 
 	cfg = s.newConfig(c)
 	cfg.ApplicationService = nil
+	err = cfg.Validate()
+	c.Assert(err, tc.ErrorIs, errors.NotValid)
+
+	cfg = s.newConfig(c)
+	cfg.CharmService = nil
+	err = cfg.Validate()
+	c.Assert(err, tc.ErrorIs, errors.NotValid)
+
+	cfg = s.newConfig(c)
+	cfg.ResourceService = nil
 	err = cfg.Validate()
 	c.Assert(err, tc.ErrorIs, errors.NotValid)
 
@@ -195,6 +218,9 @@ func (s *deployerIAASSuite) TestEnsureControllerApplication(c *tc.C) {
 	// under the topology's package name, "juju-controller" for machine
 	// controllers. Creation and any later charm lookups must agree on
 	// that name, so do not change one without the other.
+	s.expectControllerCharmMeta(resourceFreeCharmMeta())
+	s.applicationService.EXPECT().GetApplicationUUIDByName(gomock.Any(), bootstrap.ControllerApplicationName).
+		Return("", applicationerrors.ApplicationNotFound)
 	s.expectCreateControllerApplication(bootstrap.ControllerCharmName, now)
 	s.expectControllerApplicationExposure()
 
@@ -244,6 +270,9 @@ func (s *deployerIAASSuite) TestEnsureControllerApplicationCustomCharmName(c *tc
 	cfg.Clock = mockClock
 	cfg.ControllerCharmPath = "juju-controller-obscura"
 
+	s.expectControllerCharmMeta(resourceFreeCharmMeta())
+	s.applicationService.EXPECT().GetApplicationUUIDByName(gomock.Any(), bootstrap.ControllerApplicationName).
+		Return("", applicationerrors.ApplicationNotFound)
 	s.expectCreateControllerApplication("juju-controller-obscura", now)
 	s.expectControllerApplicationExposure()
 
@@ -306,6 +335,9 @@ func (s *deployerIAASSuite) TestEnsureControllerApplicationSchemaQualifiedCharmN
 			Channel:      "22.04",
 		},
 	}
+	s.expectControllerCharmMeta(resourceFreeCharmMeta())
+	s.applicationService.EXPECT().GetApplicationUUIDByName(gomock.Any(), bootstrap.ControllerApplicationName).
+		Return("", applicationerrors.ApplicationNotFound)
 	s.expectCreateControllerApplication("juju-controller-obscura", now)
 	s.expectControllerApplicationExposure()
 
@@ -381,6 +413,9 @@ func (s *deployerIAASSuite) TestEnsureControllerApplicationAlreadyExists(c *tc.C
 	defer s.setupMocks(c).Finish()
 
 	info := s.controllerCharmInfo()
+	s.expectControllerCharmMeta(resourceFreeCharmMeta())
+	s.applicationService.EXPECT().GetApplicationUUIDByName(gomock.Any(), bootstrap.ControllerApplicationName).
+		Return("", applicationerrors.ApplicationNotFound)
 	s.iaasApplicationService.EXPECT().CreateIAASApplication(
 		gomock.Any(), bootstrap.ControllerApplicationName, s.charm,
 		*info.Origin, gomock.Any(), gomock.Any(),
@@ -396,6 +431,9 @@ func (s *deployerIAASSuite) TestEnsureControllerApplicationCreationFails(c *tc.C
 
 	info := s.controllerCharmInfo()
 	expectedErr := errors.New("cannot create controller application")
+	s.expectControllerCharmMeta(resourceFreeCharmMeta())
+	s.applicationService.EXPECT().GetApplicationUUIDByName(gomock.Any(), bootstrap.ControllerApplicationName).
+		Return("", applicationerrors.ApplicationNotFound)
 	s.iaasApplicationService.EXPECT().CreateIAASApplication(
 		gomock.Any(), bootstrap.ControllerApplicationName, s.charm,
 		*info.Origin, gomock.Any(), gomock.Any(),
@@ -411,6 +449,9 @@ func (s *deployerIAASSuite) TestEnsureControllerApplicationRetriesExposure(c *tc
 	info := s.controllerCharmInfo()
 	deployer := s.newDeployer(c)
 	expectedErr := errors.New("cannot expose controller application")
+	s.expectControllerCharmMeta(resourceFreeCharmMeta())
+	s.applicationService.EXPECT().GetApplicationUUIDByName(gomock.Any(), bootstrap.ControllerApplicationName).
+		Return("", applicationerrors.ApplicationNotFound)
 	gomock.InOrder(
 		s.iaasApplicationService.EXPECT().CreateIAASApplication(
 			gomock.Any(), bootstrap.ControllerApplicationName, s.charm,
@@ -425,6 +466,8 @@ func (s *deployerIAASSuite) TestEnsureControllerApplicationRetriesExposure(c *tc
 
 	// The application was created, but bootstrap is not complete until the
 	// retry successfully exposes it.
+	s.applicationService.EXPECT().GetApplicationUUIDByName(gomock.Any(), bootstrap.ControllerApplicationName).
+		Return("", applicationerrors.ApplicationNotFound)
 	s.iaasApplicationService.EXPECT().CreateIAASApplication(
 		gomock.Any(), bootstrap.ControllerApplicationName, s.charm,
 		*info.Origin, gomock.Any(), gomock.Any(),
@@ -451,8 +494,771 @@ func (s *deployerIAASSuite) newConfig(c *tc.C) IAASDeployerConfig {
 	return IAASDeployerConfig{
 		BaseDeployerConfig: s.baseSuite.newConfig(c),
 		ApplicationService: s.iaasApplicationService,
+		CharmService:       s.charmService,
+		ResourceService:    s.resourceService,
 		HostBaseFn: func() (corebase.Base, error) {
 			return corebase.MakeDefaultBase("ubuntu", "22.04"), nil
 		},
 	}
+}
+
+// controllerSnapFixture is deterministic staged snap content.
+func controllerSnapFixture() []byte {
+	return append([]byte("hsqs"), bytes.Repeat([]byte("snap-content"), 8)...)
+}
+
+// writeStagedControllerSnap writes content at the Step 4 snap staging path.
+func (s *baseSuite) writeStagedControllerSnap(c *tc.C, dataDir string, content []byte) {
+	path := bootstrap.ControllerSnapStagingPath(dataDir)
+	c.Assert(os.MkdirAll(filepath.Dir(path), 0o755), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(path, content, 0o644), tc.ErrorIsNil)
+}
+
+// writeStagedControllerAssertion writes content at the Step 4 assertion
+// staging path.
+func (s *baseSuite) writeStagedControllerAssertion(c *tc.C, dataDir string, content []byte) {
+	path := bootstrap.ControllerSnapAssertStagingPath(dataDir)
+	c.Assert(os.MkdirAll(filepath.Dir(path), 0o755), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(path, content, 0o644), tc.ErrorIsNil)
+}
+
+// expectControllerSnapBundleUpload expects exactly one StoreResource call for
+// uuid and verifies the bundle upload claims: the size and fingerprint
+// describe the uploaded bytes, the bundle carries the raw snap and, when the
+// assertion was staged, the assertion as deterministic members. The uploaded
+// fingerprint is the bundle's, never the raw snap's.
+func (s *deployerIAASSuite) expectControllerSnapBundleUpload(
+	c *tc.C, uuid coreresource.UUID, rawSnap []byte, assertion []byte, hasAssertion bool,
+) {
+	s.resourceService.EXPECT().StoreResource(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, args resource.StoreResourceArgs) (coreresource.Resource, error) {
+			c.Check(args.ResourceUUID, tc.Equals, uuid)
+			c.Check(args.RetrievedBy, tc.Equals, "")
+			uploaded, err := io.ReadAll(args.Reader)
+			c.Assert(err, tc.ErrorIsNil)
+			c.Check(args.Size, tc.Equals, int64(len(uploaded)))
+			fingerprint, err := charmresource.GenerateFingerprint(bytes.NewReader(uploaded))
+			c.Assert(err, tc.ErrorIsNil)
+			c.Check(args.Fingerprint.String(), tc.Equals, fingerprint.String())
+
+			reader := tar.NewReader(bytes.NewReader(uploaded))
+			header, err := reader.Next()
+			c.Assert(err, tc.ErrorIsNil)
+			c.Check(header.Name, tc.Equals, bootstrap.ControllerSnapArchive)
+			content, err := io.ReadAll(reader)
+			c.Assert(err, tc.ErrorIsNil)
+			c.Check(content, tc.DeepEquals, rawSnap)
+			if hasAssertion {
+				header, err := reader.Next()
+				c.Assert(err, tc.ErrorIsNil)
+				c.Check(header.Name, tc.Equals, bootstrap.ControllerSnapAssertArchive)
+				content, err := io.ReadAll(reader)
+				c.Assert(err, tc.ErrorIsNil)
+				c.Check(content, tc.DeepEquals, assertion)
+			}
+			_, err = reader.Next()
+			c.Check(err, tc.Equals, io.EOF, tc.Commentf("unexpected extra bundle member"))
+			return coreresource.Resource{ID: uuid.String()}, nil
+		})
+}
+
+// expectControllerCharmPersisted expects AddCharm with the identity
+// application creation uses.
+func (s *deployerIAASSuite) expectControllerCharmPersisted(c *tc.C, revision int) {
+	s.charmService.EXPECT().AddControllerCharm(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, args applicationcharm.AddCharmArgs) (corecharm.ID, []string, error) {
+			c.Check(args.ReferenceName, tc.Equals, "juju-controller")
+			c.Check(args.Revision, tc.Equals, revision)
+			c.Check(args.Source, tc.Equals, corecharm.Local)
+			c.Check(args.RequiresSequencing, tc.IsFalse)
+			return charmtesting.GenCharmID(c), nil, nil
+		})
+}
+
+// expectControllerApplicationAbsent expects the application existence check to
+// find no application, so the create path proceeds.
+func (s *deployerIAASSuite) expectControllerApplicationAbsent() {
+	s.applicationService.EXPECT().GetApplicationUUIDByName(gomock.Any(), bootstrap.ControllerApplicationName).
+		Return("", applicationerrors.ApplicationNotFound)
+}
+
+// expectControllerApplicationExists expects the application existence check to
+// find the application, so no CreateIAASApplication call may follow.
+func (s *deployerIAASSuite) expectControllerApplicationExists() {
+	s.applicationService.EXPECT().GetApplicationUUIDByName(gomock.Any(), bootstrap.ControllerApplicationName).
+		Return("", nil)
+}
+
+// expectCreateControllerSnapResource expects the full staging sequence:
+// cleanup, staging, and bundle upload. It returns the staged UUID.
+func (s *deployerIAASSuite) expectCreateControllerSnapResource(
+	c *tc.C, cfg IAASDeployerConfig, rawSnap []byte, assertion []byte, hasAssertion bool,
+) coreresource.UUID {
+	stagedUUID := coreresourcetesting.GenResourceUUID(c)
+	s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+		gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+	).Return(nil)
+	s.resourceService.EXPECT().AddResourcesBeforeApplication(gomock.Any(), resource.AddResourcesBeforeApplicationArgs{
+		ApplicationName: bootstrap.ControllerApplicationName,
+		CharmLocator: applicationcharm.CharmLocator{
+			Name:     bootstrap.ControllerCharmName,
+			Revision: 0,
+			Source:   applicationcharm.LocalSource,
+		},
+		ResourceDetails: []resource.AddResourceDetails{{
+			Name:   controllerSnapResourceName,
+			Origin: charmresource.OriginUpload,
+		}},
+	}).Return([]coreresource.UUID{stagedUUID}, nil)
+	s.expectControllerSnapBundleUpload(c, stagedUUID, rawSnap, assertion, hasAssertion)
+	return stagedUUID
+}
+
+// controllerSnapCharmInfo returns the deployed charm info of the machine
+// controller charm at revision 0, the revision a bootstrap supplies.
+func (s *deployerIAASSuite) controllerSnapCharmInfo() DeployCharmInfo {
+	info := s.controllerCharmInfo()
+	info.Origin.Revision = new(0)
+	return info
+}
+
+// checkNoTemporaryBundles asserts that no temporary bundle file remains under
+// the deployer data dir: the bundle is scratch space and the staged
+// snap-private material is the only retained source.
+func (s *deployerIAASSuite) checkNoTemporaryBundles(c *tc.C, cfg IAASDeployerConfig) {
+	entries, err := os.ReadDir(cfg.DataDir)
+	c.Assert(err, tc.ErrorIsNil)
+	for _, entry := range entries {
+		c.Check(strings.HasPrefix(entry.Name(), "jujud-snap-"), tc.IsFalse,
+			tc.Commentf("temporary bundle %q remains", entry.Name()))
+	}
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationWithControllerSnapResource(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// A resource-declaring machine controller charm stages one pending
+	// resource with the verified bundle and attaches it in the create
+	// transaction.
+	info := s.controllerSnapCharmInfo()
+	cfg := s.newConfig(c)
+	fixture := controllerSnapFixture()
+	s.writeStagedControllerSnap(c, cfg.DataDir, fixture)
+
+	s.expectControllerCharmMeta(controllerSnapCharmMeta())
+	s.expectControllerApplicationAbsent()
+	s.expectControllerCharmPersisted(c, 0)
+	stagedUUID := s.expectCreateControllerSnapResource(c, cfg, fixture, nil, false)
+
+	var gotPending []coreresource.UUID
+	gomock.InOrder(
+		s.iaasApplicationService.EXPECT().CreateIAASApplication(
+			gomock.Any(), bootstrap.ControllerApplicationName, s.charm, *info.Origin, gomock.Any(), gomock.Any(),
+		).DoAndReturn(func(_ context.Context, _ string, _ charm.Charm, _ corecharm.Origin,
+			args applicationservice.AddApplicationArgs, _ ...applicationservice.AddIAASUnitArg,
+		) (coreapplication.UUID, error) {
+			gotPending = args.PendingResources
+			return coreapplication.UUID("app-uuid"), nil
+		}),
+	)
+	s.expectControllerApplicationExposure()
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), info)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(gotPending, tc.DeepEquals, []coreresource.UUID{stagedUUID})
+	s.checkNoTemporaryBundles(c, cfg)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationWithoutControllerSnapResource(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// A resource-free charm performs exactly the pre-Step-3 sequence; the
+	// deployer always carries the resource services, and this test proves
+	// that a resource-free charm uses none of them (D8).
+	info := s.controllerSnapCharmInfo()
+	cfg := s.newConfig(c)
+
+	s.expectControllerCharmMeta(resourceFreeCharmMeta())
+	s.expectControllerApplicationAbsent()
+
+	var gotPending []coreresource.UUID
+	gomock.InOrder(
+		s.iaasApplicationService.EXPECT().CreateIAASApplication(
+			gomock.Any(), bootstrap.ControllerApplicationName, s.charm, *info.Origin, gomock.Any(), gomock.Any(),
+		).DoAndReturn(func(_ context.Context, _ string, _ charm.Charm, _ corecharm.Origin,
+			args applicationservice.AddApplicationArgs, _ ...applicationservice.AddIAASUnitArg,
+		) (coreapplication.UUID, error) {
+			gotPending = args.PendingResources
+			return coreapplication.UUID("app-uuid"), nil
+		}),
+	)
+	s.expectControllerApplicationExposure()
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), info)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(gotPending, tc.HasLen, 0)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationCleansStaleCandidateBeforeStaging(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// The pre-stage reconciliation runs between the charm persistence and
+	// the staging of this attempt's candidate (C6 ordering).
+	info := s.controllerSnapCharmInfo()
+	cfg := s.newConfig(c)
+	fixture := controllerSnapFixture()
+	s.writeStagedControllerSnap(c, cfg.DataDir, fixture)
+
+	s.expectControllerCharmMeta(controllerSnapCharmMeta())
+	s.expectControllerApplicationAbsent()
+
+	stagedUUID := coreresourcetesting.GenResourceUUID(c)
+	gomock.InOrder(
+		s.charmService.EXPECT().AddControllerCharm(gomock.Any(), gomock.Any()).Return(charmtesting.GenCharmID(c), nil, nil),
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+			gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).Return(nil),
+		s.resourceService.EXPECT().AddResourcesBeforeApplication(gomock.Any(), gomock.Any()).
+			Return([]coreresource.UUID{stagedUUID}, nil),
+		s.resourceService.EXPECT().StoreResource(gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, args resource.StoreResourceArgs) (coreresource.Resource, error) {
+				uploaded, err := io.ReadAll(args.Reader)
+				c.Assert(err, tc.ErrorIsNil)
+				fingerprint, err := charmresource.GenerateFingerprint(bytes.NewReader(uploaded))
+				c.Assert(err, tc.ErrorIsNil)
+				c.Check(args.Fingerprint.String(), tc.Equals, fingerprint.String())
+				return coreresource.Resource{ID: args.ResourceUUID.String()}, nil
+			}),
+		s.iaasApplicationService.EXPECT().CreateIAASApplication(
+			gomock.Any(), bootstrap.ControllerApplicationName, s.charm, *info.Origin, gomock.Any(), gomock.Any(),
+		).Return("", nil),
+	)
+	s.expectControllerApplicationExposure()
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), info)
+	c.Assert(err, tc.ErrorIsNil)
+	s.checkNoTemporaryBundles(c, cfg)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationPreStageCleanupFails(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	info := s.controllerSnapCharmInfo()
+	cfg := s.newConfig(c)
+	s.writeStagedControllerSnap(c, cfg.DataDir, controllerSnapFixture())
+
+	s.expectControllerCharmMeta(controllerSnapCharmMeta())
+	s.expectControllerApplicationAbsent()
+	cleanupErr := errors.New("cleanup failed")
+	gomock.InOrder(
+		s.charmService.EXPECT().AddControllerCharm(gomock.Any(), gomock.Any()).Return(charmtesting.GenCharmID(c), nil, nil),
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+			gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).Return(cleanupErr),
+	)
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), info)
+	c.Assert(err, tc.ErrorIs, cleanupErr)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationInvalidCharmResource(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// An out-of-date charm that still names the raw snap filename fails
+	// before any write.
+	info := s.controllerSnapCharmInfo()
+	cfg := s.newConfig(c)
+
+	s.expectControllerCharmMeta(&charm.Meta{
+		Name: "controller",
+		Resources: map[string]charmresource.Meta{
+			controllerSnapResourceName: {
+				Name: controllerSnapResourceName,
+				Type: charmresource.TypeFile,
+				Path: "jujud.snap",
+			},
+		},
+	})
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), info)
+	c.Assert(err, tc.ErrorMatches,
+		`.*controller charm resource "jujud-snap" has filename "jujud.snap", expected "jujud-snap.tar"`)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationCharmAlreadyExists(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// A charm persisted by an earlier attempt is reused: CharmAlreadyExists
+	// is success (D7).
+	info := s.controllerSnapCharmInfo()
+	cfg := s.newConfig(c)
+	fixture := controllerSnapFixture()
+	s.writeStagedControllerSnap(c, cfg.DataDir, fixture)
+
+	s.expectControllerCharmMeta(controllerSnapCharmMeta())
+	s.expectControllerApplicationAbsent()
+	s.charmService.EXPECT().AddControllerCharm(gomock.Any(), gomock.Any()).
+		Return("", nil, applicationerrors.CharmAlreadyExists)
+	stagedUUID := coreresourcetesting.GenResourceUUID(c)
+	gomock.InOrder(
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+			gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).Return(nil),
+		s.resourceService.EXPECT().AddResourcesBeforeApplication(gomock.Any(), gomock.Any()).
+			Return([]coreresource.UUID{stagedUUID}, nil),
+		s.resourceService.EXPECT().StoreResource(gomock.Any(), gomock.Any()).Return(coreresource.Resource{ID: stagedUUID.String()}, nil),
+		s.iaasApplicationService.EXPECT().CreateIAASApplication(
+			gomock.Any(), bootstrap.ControllerApplicationName, s.charm, *info.Origin, gomock.Any(), gomock.Any(),
+		).Return("", nil),
+	)
+	s.expectControllerApplicationExposure()
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), info)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationExistingApplicationReconcilesWithoutCreate(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// An existing controller application is reconciled by removing
+	// unattached candidates and exposing; CreateIAASApplication has no
+	// expectation on this path, so any call fails the test (D14).
+	cfg := s.newConfig(c)
+
+	s.expectControllerCharmMeta(controllerSnapCharmMeta())
+	s.expectControllerApplicationExists()
+	s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+		gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+	).Return(nil)
+	s.expectControllerApplicationExposure()
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), s.controllerSnapCharmInfo())
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationStagingFails(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	info := s.controllerSnapCharmInfo()
+	cfg := s.newConfig(c)
+	fixture := controllerSnapFixture()
+	s.writeStagedControllerSnap(c, cfg.DataDir, fixture)
+
+	s.expectControllerCharmMeta(controllerSnapCharmMeta())
+	s.expectControllerApplicationAbsent()
+	stageErr := errors.New("stage failed")
+	gomock.InOrder(
+		s.charmService.EXPECT().AddControllerCharm(gomock.Any(), gomock.Any()).Return(charmtesting.GenCharmID(c), nil, nil),
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+			gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).Return(nil),
+		s.resourceService.EXPECT().AddResourcesBeforeApplication(gomock.Any(), gomock.Any()).Return(nil, stageErr),
+	)
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), info)
+	c.Assert(err, tc.ErrorIs, stageErr)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationStagedSnapMissing(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	info := s.controllerSnapCharmInfo()
+	cfg := s.newConfig(c)
+	path := bootstrap.ControllerSnapStagingPath(cfg.DataDir)
+
+	s.expectControllerCharmMeta(controllerSnapCharmMeta())
+	s.expectControllerApplicationAbsent()
+	// The charm is persisted before the staged material is read.
+	s.charmService.EXPECT().AddControllerCharm(gomock.Any(), gomock.Any()).Return(charmtesting.GenCharmID(c), nil, nil)
+	s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+		gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+	).Return(nil)
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), info)
+	c.Assert(err, tc.ErrorMatches,
+		`ensuring the controller snap resource: opening staged controller snap "`+path+`".*`)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationInvalidAssertionSource(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// An assertion source that is not a non-empty regular file fails the
+	// bootstrap before anything is staged (amendment D4).
+	info := s.controllerSnapCharmInfo()
+	cfg := s.newConfig(c)
+	s.writeStagedControllerSnap(c, cfg.DataDir, controllerSnapFixture())
+	s.writeStagedControllerAssertion(c, cfg.DataDir, nil)
+
+	s.expectControllerCharmMeta(controllerSnapCharmMeta())
+	s.expectControllerApplicationAbsent()
+	gomock.InOrder(
+		s.charmService.EXPECT().AddControllerCharm(gomock.Any(), gomock.Any()).Return(charmtesting.GenCharmID(c), nil, nil),
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+			gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).Return(nil),
+	)
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), info)
+	c.Assert(err, tc.ErrorMatches,
+		`ensuring the controller snap resource: staged controller assertion ".*" is empty`)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationWithSignedControllerSnapMaterial(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// A signed bootstrap stages the assertion too, and the uploaded bundle
+	// carries both members.
+	info := s.controllerSnapCharmInfo()
+	cfg := s.newConfig(c)
+	fixture := controllerSnapFixture()
+	assertion := []byte("assertion-material")
+	s.writeStagedControllerSnap(c, cfg.DataDir, fixture)
+	s.writeStagedControllerAssertion(c, cfg.DataDir, assertion)
+
+	s.expectControllerCharmMeta(controllerSnapCharmMeta())
+	s.expectControllerApplicationAbsent()
+	s.expectControllerCharmPersisted(c, 0)
+	s.expectCreateControllerSnapResource(c, cfg, fixture, assertion, true)
+
+	gomock.InOrder(
+		s.iaasApplicationService.EXPECT().CreateIAASApplication(
+			gomock.Any(), bootstrap.ControllerApplicationName, s.charm, *info.Origin, gomock.Any(), gomock.Any(),
+		).Return("", nil),
+	)
+	s.expectControllerApplicationExposure()
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), info)
+	c.Assert(err, tc.ErrorIsNil)
+	s.checkNoTemporaryBundles(c, cfg)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationUploadFailsCompensates(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	info := s.controllerSnapCharmInfo()
+	cfg := s.newConfig(c)
+	fixture := controllerSnapFixture()
+	s.writeStagedControllerSnap(c, cfg.DataDir, fixture)
+
+	s.expectControllerCharmMeta(controllerSnapCharmMeta())
+	s.expectControllerApplicationAbsent()
+	uploadErr := errors.New("upload failed")
+	gomock.InOrder(
+		s.charmService.EXPECT().AddControllerCharm(gomock.Any(), gomock.Any()).Return(charmtesting.GenCharmID(c), nil, nil),
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+			gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).Return(nil),
+		s.resourceService.EXPECT().AddResourcesBeforeApplication(gomock.Any(), gomock.Any()).
+			Return([]coreresource.UUID{coreresourcetesting.GenResourceUUID(c)}, nil),
+		s.resourceService.EXPECT().StoreResource(gomock.Any(), gomock.Any()).Return(coreresource.Resource{}, uploadErr),
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+			gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).Return(nil),
+	)
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), info)
+	c.Assert(err, tc.ErrorIs, uploadErr)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationCreateFailsCompensates(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	info := s.controllerSnapCharmInfo()
+	cfg := s.newConfig(c)
+	fixture := controllerSnapFixture()
+	s.writeStagedControllerSnap(c, cfg.DataDir, fixture)
+
+	s.expectControllerCharmMeta(controllerSnapCharmMeta())
+	s.expectControllerApplicationAbsent()
+	createErr := errors.New("create failed")
+	gomock.InOrder(
+		s.charmService.EXPECT().AddControllerCharm(gomock.Any(), gomock.Any()).Return(charmtesting.GenCharmID(c), nil, nil),
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+			gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).Return(nil),
+		s.resourceService.EXPECT().AddResourcesBeforeApplication(gomock.Any(), gomock.Any()).
+			Return([]coreresource.UUID{coreresourcetesting.GenResourceUUID(c)}, nil),
+		s.resourceService.EXPECT().StoreResource(gomock.Any(), gomock.Any()).Return(coreresource.Resource{}, nil),
+		s.iaasApplicationService.EXPECT().CreateIAASApplication(
+			gomock.Any(), bootstrap.ControllerApplicationName, s.charm, *info.Origin, gomock.Any(), gomock.Any(),
+		).Return("", createErr),
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+			gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).Return(nil),
+	)
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), info)
+	c.Assert(err, tc.ErrorIs, createErr)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationCreateCancelledCompensatesWithLiveContext(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// A cancelled caller context must not cancel the compensation (D12):
+	// the cleanup receives a live context.
+	info := s.controllerSnapCharmInfo()
+	cfg := s.newConfig(c)
+	fixture := controllerSnapFixture()
+	s.writeStagedControllerSnap(c, cfg.DataDir, fixture)
+
+	s.expectControllerCharmMeta(controllerSnapCharmMeta())
+	s.expectControllerApplicationAbsent()
+	ctx, cancel := context.WithCancel(c.Context())
+	cancel()
+	gomock.InOrder(
+		s.charmService.EXPECT().AddControllerCharm(gomock.Any(), gomock.Any()).Return(charmtesting.GenCharmID(c), nil, nil),
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(gomock.Any(),
+			bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).DoAndReturn(func(ctx context.Context, _ string, _ []string) error {
+			c.Check(ctx.Err(), tc.IsNil)
+			return nil
+		}),
+		s.resourceService.EXPECT().AddResourcesBeforeApplication(gomock.Any(), gomock.Any()).
+			Return([]coreresource.UUID{coreresourcetesting.GenResourceUUID(c)}, nil),
+		s.resourceService.EXPECT().StoreResource(gomock.Any(), gomock.Any()).Return(coreresource.Resource{}, nil),
+		s.iaasApplicationService.EXPECT().CreateIAASApplication(
+			gomock.Any(), bootstrap.ControllerApplicationName, s.charm, *info.Origin, gomock.Any(), gomock.Any(),
+		).Return("", context.Canceled),
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(gomock.Any(),
+			bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).DoAndReturn(func(ctx context.Context, _ string, _ []string) error {
+			c.Check(ctx.Err(), tc.IsNil)
+			return nil
+		}),
+	)
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(ctx, info)
+	c.Assert(err, tc.ErrorIs, context.Canceled)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationCreateLosesRaceCompensates(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// A lost create race is a compensated replay: this attempt's candidate
+	// is removed attachment-safely, then exposure completes (D15).
+	info := s.controllerSnapCharmInfo()
+	cfg := s.newConfig(c)
+	fixture := controllerSnapFixture()
+	s.writeStagedControllerSnap(c, cfg.DataDir, fixture)
+
+	s.expectControllerCharmMeta(controllerSnapCharmMeta())
+	s.expectControllerApplicationAbsent()
+	gomock.InOrder(
+		s.charmService.EXPECT().AddControllerCharm(gomock.Any(), gomock.Any()).Return(charmtesting.GenCharmID(c), nil, nil),
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+			gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).Return(nil),
+		s.resourceService.EXPECT().AddResourcesBeforeApplication(gomock.Any(), gomock.Any()).
+			Return([]coreresource.UUID{coreresourcetesting.GenResourceUUID(c)}, nil),
+		s.resourceService.EXPECT().StoreResource(gomock.Any(), gomock.Any()).Return(coreresource.Resource{}, nil),
+		s.iaasApplicationService.EXPECT().CreateIAASApplication(
+			gomock.Any(), bootstrap.ControllerApplicationName, s.charm, *info.Origin, gomock.Any(), gomock.Any(),
+		).Return("", applicationerrors.ApplicationAlreadyExists),
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+			gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).Return(nil),
+	)
+	s.expectControllerApplicationExposure()
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), info)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationCleanupFailureIsJoined(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	info := s.controllerSnapCharmInfo()
+	cfg := s.newConfig(c)
+	fixture := controllerSnapFixture()
+	s.writeStagedControllerSnap(c, cfg.DataDir, fixture)
+
+	s.expectControllerCharmMeta(controllerSnapCharmMeta())
+	s.expectControllerApplicationAbsent()
+	uploadErr := errors.New("upload failed")
+	cleanupErr := errors.New("cleanup failed")
+	gomock.InOrder(
+		s.charmService.EXPECT().AddControllerCharm(gomock.Any(), gomock.Any()).Return(charmtesting.GenCharmID(c), nil, nil),
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+			gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).Return(nil),
+		s.resourceService.EXPECT().AddResourcesBeforeApplication(gomock.Any(), gomock.Any()).
+			Return([]coreresource.UUID{coreresourcetesting.GenResourceUUID(c)}, nil),
+		s.resourceService.EXPECT().StoreResource(gomock.Any(), gomock.Any()).Return(coreresource.Resource{}, uploadErr),
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+			gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).Return(cleanupErr),
+	)
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), info)
+	c.Assert(err, tc.ErrorIs, uploadErr)
+	c.Assert(err, tc.ErrorIs, cleanupErr)
+	c.Assert(err, tc.ErrorMatches,
+		`(?s).*uploading resource "jujud-snap".*removing unattached controller snap resource.*`)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationApplicationCheckFails(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	cfg := s.newConfig(c)
+
+	checkErr := errors.New("lookup failed")
+	s.expectControllerCharmMeta(resourceFreeCharmMeta())
+	s.applicationService.EXPECT().GetApplicationUUIDByName(gomock.Any(), bootstrap.ControllerApplicationName).
+		Return("", checkErr)
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), s.controllerSnapCharmInfo())
+	c.Assert(err, tc.ErrorIs, checkErr)
+	c.Assert(err, tc.ErrorMatches, "checking for the controller application: .*")
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationExistingResourceFreeApplicationExposesWithoutCreate(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// An existing controller application with a resource-free charm is
+	// completed by exposure alone; the deployer always carries the resource
+	// services, and this test proves that a resource-free charm uses none of
+	// them (D8, D14).
+	cfg := s.newConfig(c)
+
+	s.expectControllerCharmMeta(resourceFreeCharmMeta())
+	s.expectControllerApplicationExists()
+	s.expectControllerApplicationExposure()
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), s.controllerSnapCharmInfo())
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationExistingApplicationReconcileFails(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	cfg := s.newConfig(c)
+
+	cleanupErr := errors.New("cleanup failed")
+	s.expectControllerCharmMeta(controllerSnapCharmMeta())
+	s.expectControllerApplicationExists()
+	s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+		gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+	).Return(cleanupErr)
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), s.controllerSnapCharmInfo())
+	c.Assert(err, tc.ErrorIs, cleanupErr)
+	c.Assert(err, tc.ErrorMatches,
+		`ensuring the controller snap resource: removing unattached controller snap resource: .*`)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationRaceCleanupFailureIsJoined(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	info := s.controllerSnapCharmInfo()
+	cfg := s.newConfig(c)
+	fixture := controllerSnapFixture()
+	s.writeStagedControllerSnap(c, cfg.DataDir, fixture)
+
+	s.expectControllerCharmMeta(controllerSnapCharmMeta())
+	s.expectControllerApplicationAbsent()
+	cleanupErr := errors.New("cleanup failed")
+	gomock.InOrder(
+		s.charmService.EXPECT().AddControllerCharm(gomock.Any(), gomock.Any()).Return(charmtesting.GenCharmID(c), nil, nil),
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+			gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).Return(nil),
+		s.resourceService.EXPECT().AddResourcesBeforeApplication(gomock.Any(), gomock.Any()).
+			Return([]coreresource.UUID{coreresourcetesting.GenResourceUUID(c)}, nil),
+		s.resourceService.EXPECT().StoreResource(gomock.Any(), gomock.Any()).Return(coreresource.Resource{}, nil),
+		s.iaasApplicationService.EXPECT().CreateIAASApplication(
+			gomock.Any(), bootstrap.ControllerApplicationName, s.charm, *info.Origin, gomock.Any(), gomock.Any(),
+		).Return("", applicationerrors.ApplicationAlreadyExists),
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(
+			gomock.Any(), bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).Return(cleanupErr),
+	)
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(c.Context(), info)
+	c.Assert(err, tc.ErrorMatches,
+		`(?s).*controller application "controller" was created concurrently.*removing unattached controller snap resource.*`)
+	c.Assert(err, tc.ErrorIs, cleanupErr)
+}
+
+func (s *deployerIAASSuite) TestEnsureControllerApplicationRaceWithCancelledContextCompensatesWithLiveContext(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// A cancelled caller context must not cancel the race-path
+	// compensation (D12, D15).
+	info := s.controllerSnapCharmInfo()
+	cfg := s.newConfig(c)
+	fixture := controllerSnapFixture()
+	s.writeStagedControllerSnap(c, cfg.DataDir, fixture)
+
+	s.expectControllerCharmMeta(controllerSnapCharmMeta())
+	s.expectControllerApplicationAbsent()
+	ctx, cancel := context.WithCancel(c.Context())
+	cancel()
+	gomock.InOrder(
+		s.charmService.EXPECT().AddControllerCharm(gomock.Any(), gomock.Any()).Return(charmtesting.GenCharmID(c), nil, nil),
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(gomock.Any(),
+			bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).DoAndReturn(func(ctx context.Context, _ string, _ []string) error {
+			c.Check(ctx.Err(), tc.IsNil)
+			return nil
+		}),
+		s.resourceService.EXPECT().AddResourcesBeforeApplication(gomock.Any(), gomock.Any()).
+			Return([]coreresource.UUID{coreresourcetesting.GenResourceUUID(c)}, nil),
+		s.resourceService.EXPECT().StoreResource(gomock.Any(), gomock.Any()).Return(coreresource.Resource{}, nil),
+		s.iaasApplicationService.EXPECT().CreateIAASApplication(
+			gomock.Any(), bootstrap.ControllerApplicationName, s.charm, *info.Origin, gomock.Any(), gomock.Any(),
+		).Return("", applicationerrors.ApplicationAlreadyExists),
+		s.resourceService.EXPECT().RemoveUnattachedPendingResources(gomock.Any(),
+			bootstrap.ControllerApplicationName, []string{controllerSnapResourceName},
+		).DoAndReturn(func(ctx context.Context, _ string, _ []string) error {
+			c.Check(ctx.Err(), tc.IsNil)
+			return nil
+		}),
+	)
+	s.applicationService.EXPECT().IsApplicationExposed(gomock.Any(), bootstrap.ControllerApplicationName).
+		Return(false, context.Canceled)
+
+	deployer, err := NewIAASDeployer(cfg)
+	c.Assert(err, tc.ErrorIsNil)
+	err = deployer.EnsureControllerApplication(ctx, info)
+	c.Assert(err, tc.ErrorIs, context.Canceled)
 }

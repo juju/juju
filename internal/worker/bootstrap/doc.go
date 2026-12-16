@@ -10,7 +10,8 @@
 //  4. The initial storage pools are created.
 //  5. The controller application has been created, along with the supporting
 //     machine and spaces.
-//  6. The controller charm is seeded into the objectstore.
+//  6. The controller charm and its file resources are seeded into the
+//     objectstore and associated with the controller application.
 //  7. Seed any extra authorised keys into the controller model.
 //  8. Finally, set a flag to indicate bootstrap has been completed
 //

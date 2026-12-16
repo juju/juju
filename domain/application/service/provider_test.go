@@ -1600,6 +1600,108 @@ func (s *providerServiceSuite) TestCreateIAASApplicationWithInvalidResourcesNotA
 		".*create application: charm has resources which have not provided: invalid resource args")
 }
 
+// TestCreateIAASApplicationResourceDeclaringCharmWithoutAnyResources proves
+// that the shared resource validation rejects a resource-declaring charm
+// offered to application creation with neither pending nor resolved resources,
+// before any state call is reached. An empty pending list is valid when
+// resolved resources are supplied, so the failure is about both being absent.
+// The controller charm is the motivating caller: bootstrap relies on this
+// ordering so an existing controller application can never be completed by
+// calling CreateIAASApplication with an empty pending list.
+func (s *providerServiceSuite) TestCreateIAASApplicationResourceDeclaringCharmWithoutAnyResources(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
+
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "controller",
+		Resources: map[string]charmresource.Meta{
+			"jujud-snap": {
+				Name: "jujud-snap",
+				Type: charmresource.TypeFile,
+				Path: "jujud-snap.tar",
+			},
+		},
+	}).MinTimes(1)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{
+		Bases: []internalcharm.Base{{
+			Name: "ubuntu",
+			Channel: internalcharm.Channel{
+				Risk: internalcharm.Stable,
+			},
+			Architectures: []string{"arm64"},
+		}},
+	}).MinTimes(1)
+
+	// The design depends on this: a resource-declaring charm with neither
+	// pending nor resolved resources must never reach state.
+	s.state.EXPECT().CreateIAASApplication(
+		gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+	).Times(0)
+
+	_, err := s.service.CreateIAASApplication(c.Context(), "controller", s.charm, corecharm.Origin{
+		Source:   corecharm.Local,
+		Platform: corecharm.MustParsePlatform("arm64/ubuntu/24.04"),
+	},
+		AddApplicationArgs{
+			ReferenceName: "juju-controller",
+			Constraints:   coreconstraints.MustParse("arch=arm64"),
+		})
+	c.Assert(err, tc.ErrorIs, applicationerrors.InvalidResourceArgs)
+	c.Assert(err, tc.ErrorMatches,
+		".*create application: charm has resources which have not provided: invalid resource args")
+}
+
+// TestCreateCAASApplicationResourceDeclaringCharmWithoutAnyResources proves
+// the same shared validation on the Kubernetes path: makeCAASApplicationArg
+// calls the same shared validateCreateApplicationArgs, so a resource-declaring
+// charm with neither pending nor resolved resources is rejected before any
+// state call — the failure is loud, never silent. The mis-selected machine
+// controller charm is the motivating caller: it cannot reach a Kubernetes
+// controller's application creation without its pending resource.
+func (s *providerServiceSuite) TestCreateCAASApplicationResourceDeclaringCharmWithoutAnyResources(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
+
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "controller",
+		Resources: map[string]charmresource.Meta{
+			"jujud-snap": {
+				Name: "jujud-snap",
+				Type: charmresource.TypeFile,
+				Path: "jujud-snap.tar",
+			},
+		},
+	}).MinTimes(1)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{
+		Bases: []internalcharm.Base{{
+			Name: "ubuntu",
+			Channel: internalcharm.Channel{
+				Risk: internalcharm.Stable,
+			},
+			Architectures: []string{"arm64"},
+		}},
+	}).MinTimes(1)
+
+	// The design depends on this: a resource-declaring charm with neither
+	// pending nor resolved resources must never reach state, on either
+	// topology.
+	s.state.EXPECT().CreateCAASApplication(
+		gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+	).Times(0)
+
+	_, err := s.service.CreateCAASApplication(c.Context(), "controller", s.charm, corecharm.Origin{
+		Source:   corecharm.Local,
+		Platform: corecharm.MustParsePlatform("arm64/ubuntu/24.04"),
+	},
+		AddApplicationArgs{
+			ReferenceName: "juju-controller",
+			Constraints:   coreconstraints.MustParse("arch=arm64"),
+		})
+	c.Assert(err, tc.ErrorIs, applicationerrors.InvalidResourceArgs)
+	c.Assert(err, tc.ErrorMatches,
+		".*create application: charm has resources which have not provided: invalid resource args")
+}
+
 // TestCreateApplicationWithInvalidResourceBothTypes tests that resolved resources and
 // pending resources are mutually exclusive.
 func (s *providerServiceSuite) TestCreateIAASApplicationWithInvalidResourceBothTypes(c *tc.C) {

@@ -237,3 +237,24 @@ func (s *PrepareSuite) TestPrepareRollsBackPartialRegistration(c *tc.C) {
 	c.Assert(err, tc.ErrorMatches, ".*account write failed.*")
 	c.Check(memStore.Controllers, tc.HasLen, 0)
 }
+
+func (s *PrepareSuite) TestControllerSnapStagingPath(c *tc.C) {
+	for _, test := range []struct {
+		dataDir    string
+		want       string
+		wantAssert string
+	}{
+		{dataDir: "/var/lib/juju", want: "/var/lib/juju/snap/jujud.snap", wantAssert: "/var/lib/juju/snap/jujud.assert"},
+		{dataDir: "/var/snap/jujud/current", want: "/var/snap/jujud/current/snap/jujud.snap", wantAssert: "/var/snap/jujud/current/snap/jujud.assert"},
+	} {
+		c.Check(bootstrap.ControllerSnapStagingPath(test.dataDir), tc.Equals, test.want)
+		c.Check(bootstrap.ControllerSnapAssertStagingPath(test.dataDir), tc.Equals, test.wantAssert)
+	}
+}
+
+func (s *PrepareSuite) TestControllerSnapArchiveIsStoreDownloadName(c *tc.C) {
+	// Store modes download "<package>.snap" into SnapDir() and local modes
+	// write ControllerSnapArchive there; staging assumes one file.
+	c.Check(bootstrap.ControllerSnapArchive,
+		tc.Equals, bootstrap.ControllerSnapPackageName+".snap")
+}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/canonical/gomock/gomock"
 	"github.com/juju/clock"
+	jujuerrors "github.com/juju/errors"
 	"github.com/juju/tc"
 	"github.com/juju/worker/v5"
 	"github.com/juju/worker/v5/workertest"
@@ -296,6 +297,54 @@ func (s *freshBootstrapSuite) TestSetControllerApplicationPassword(c *tc.C) {
 	c.Assert(w.setControllerApplicationPassword(c.Context()), tc.ErrorIsNil)
 }
 
+func (s *freshBootstrapSuite) TestFreshBootstrapRequiresResourceService(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	cfg := s.newWorkerConfig(func(context.Context, ControllerCharmDeployerConfig) (bootstrap.ControllerCharmDeployer, error) {
+		return nil, nil
+	})
+	cfg.ResourceService = nil
+
+	_, err := NewFreshBootstrap(cfg)
+	c.Assert(err, tc.ErrorIs, jujuerrors.NotValid)
+	c.Check(err, tc.ErrorMatches, `.*nil ResourceService.*`)
+}
+
+func (s *freshBootstrapSuite) TestSeedControllerCharmForwardsResourceService(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	var captured ControllerCharmDeployerConfig
+	s.controllerConfigService.EXPECT().ControllerConfig(gomock.Any()).
+		Return(controller.Config{controller.ControllerUUIDKey: "test-uuid"}, nil)
+
+	w := &freshBootstrap{
+		cfg: FreshBootstrapConfig{
+			ApplicationService:      s.applicationService,
+			ResourceService:         s.resourceService,
+			ControllerConfigService: s.controllerConfigService,
+			ControllerModel:         s.controllerModel,
+			ModelConfigService:      s.modelConfigService,
+			AgentPasswordService:    s.agentPasswordService,
+			DataDir:                 s.dataDir,
+			CharmhubHTTPClient:      s.httpClient,
+			Logger:                  s.logger,
+			Clock:                   clock.WallClock,
+			PopulateControllerCharm: func(context.Context, bootstrap.ControllerCharmDeployer) error { return nil },
+			ControllerCharmDeployer: func(_ context.Context, cfg ControllerCharmDeployerConfig) (bootstrap.ControllerCharmDeployer, error) {
+				captured = cfg
+				return nil, nil
+			},
+		},
+	}
+
+	err := w.seedControllerCharm(c.Context(), s.dataDir,
+		instancecfg.StateInitializationParams{}, nil)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(captured.ResourceService, tc.Equals, ResourceService(s.resourceService))
+	c.Check(captured.ApplicationService, tc.Equals, ApplicationService(s.applicationService))
+	c.Check(captured.DataDir, tc.Equals, s.dataDir)
+}
+
 func (s *freshBootstrapSuite) newWorker(c *tc.C) worker.Worker {
 	return s.newWorkerWithFunc(c,
 		func(context.Context, ControllerCharmDeployerConfig) (bootstrap.ControllerCharmDeployer, error) {
@@ -304,7 +353,28 @@ func (s *freshBootstrapSuite) newWorker(c *tc.C) worker.Worker {
 }
 
 func (s *freshBootstrapSuite) newWorkerWithFunc(c *tc.C, controllerCharmDeployerFunc ControllerCharmDeployerFunc) worker.Worker {
-	operation, err := NewFreshBootstrap(FreshBootstrapConfig{
+	operation, err := NewFreshBootstrap(s.newWorkerConfig(controllerCharmDeployerFunc))
+	c.Assert(err, tc.ErrorIsNil)
+	w, err := newWorker(WorkerConfig{
+		Operation:           operation,
+		FlagService:         s.flagService,
+		BootstrapUnlocker:   s.bootstrapUnlocker,
+		ControllerModelUUID: s.controllerModel.UUID,
+		StatusHistory:       s.statusHistory,
+		Logger:              s.logger,
+		Clock:               clock.WallClock,
+	}, s.states)
+	c.Assert(err, tc.ErrorIsNil)
+	return w
+}
+
+// newWorkerConfig returns the complete FreshBootstrapConfig the worker runs
+// with, so validation and single-method tests assert on the same
+// configuration the full worker uses.
+func (s *freshBootstrapSuite) newWorkerConfig(
+	controllerCharmDeployerFunc ControllerCharmDeployerFunc,
+) FreshBootstrapConfig {
+	return FreshBootstrapConfig{
 		RemoveBootstrapSSHKeys:     s.removeBootstrapSSHKeys,
 		DataDir:                    s.dataDir,
 		APIPort:                    42,
@@ -313,6 +383,7 @@ func (s *freshBootstrapSuite) newWorkerWithFunc(c *tc.C, controllerCharmDeployer
 		UserService:                s.userService,
 		AgentPasswordService:       s.agentPasswordService,
 		ApplicationService:         s.applicationService,
+		ResourceService:            s.resourceService,
 		ControllerNodeService:      s.controllerNodeService,
 		ModelConfigService:         s.modelConfigService,
 		ModelInfoService:           s.modelInfoService,
@@ -339,19 +410,7 @@ func (s *freshBootstrapSuite) newWorkerWithFunc(c *tc.C, controllerCharmDeployer
 		},
 		Logger: s.logger,
 		Clock:  clock.WallClock,
-	})
-	c.Assert(err, tc.ErrorIsNil)
-	w, err := newWorker(WorkerConfig{
-		Operation:           operation,
-		FlagService:         s.flagService,
-		BootstrapUnlocker:   s.bootstrapUnlocker,
-		ControllerModelUUID: s.controllerModel.UUID,
-		StatusHistory:       s.statusHistory,
-		Logger:              s.logger,
-		Clock:               clock.WallClock,
-	}, s.states)
-	c.Assert(err, tc.ErrorIsNil)
-	return w
+	}
 }
 
 func (s *freshBootstrapSuite) setupMocks(c *tc.C) *gomock.Controller {

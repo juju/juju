@@ -105,27 +105,30 @@ type FreshBootstrapConfig struct {
 	StorageService             StorageService
 	AgentPasswordService       AgentPasswordService
 	ApplicationService         ApplicationService
-	ControllerModel            coremodel.Model
-	ModelConfigService         ModelConfigService
-	ModelInfoService           ModelInfoService
-	MachineService             MachineService
-	KeyManagerService          KeyManagerService
-	NetworkService             NetworkService
-	BakeryConfigService        BakeryConfigService
-	BootstrapAddressFinder     BootstrapAddressFinderFunc
-	DataDir                    string
-	APIPort                    int
-	AgentBinaryUploader        AgentBinaryBootstrapFunc
-	ControllerCharmDeployer    ControllerCharmDeployerFunc
-	PopulateControllerCharm    PopulateControllerCharmFunc
-	AgentFinalizer             AgentFinalizerFunc
-	AgentPassword              string
-	ApplicationPassword        string
-	CharmhubHTTPClient         HTTPClient
-	UnitPassword               string
-	ServiceManagerGetter       ServiceManagerGetterFunc
-	Logger                     logger.Logger
-	Clock                      clock.Clock
+	// ResourceService delivers the controller charm's file resources while the
+	// controller application is being created.
+	ResourceService         ResourceService
+	ControllerModel         coremodel.Model
+	ModelConfigService      ModelConfigService
+	ModelInfoService        ModelInfoService
+	MachineService          MachineService
+	KeyManagerService       KeyManagerService
+	NetworkService          NetworkService
+	BakeryConfigService     BakeryConfigService
+	BootstrapAddressFinder  BootstrapAddressFinderFunc
+	DataDir                 string
+	APIPort                 int
+	AgentBinaryUploader     AgentBinaryBootstrapFunc
+	ControllerCharmDeployer ControllerCharmDeployerFunc
+	PopulateControllerCharm PopulateControllerCharmFunc
+	AgentFinalizer          AgentFinalizerFunc
+	AgentPassword           string
+	ApplicationPassword     string
+	CharmhubHTTPClient      HTTPClient
+	UnitPassword            string
+	ServiceManagerGetter    ServiceManagerGetterFunc
+	Logger                  logger.Logger
+	Clock                   clock.Clock
 }
 
 // Validate ensures that the config values are valid.
@@ -150,6 +153,9 @@ func (c *FreshBootstrapConfig) Validate() error {
 	}
 	if c.ApplicationService == nil {
 		return jujuerrors.NotValidf("nil ApplicationService")
+	}
+	if c.ResourceService == nil {
+		return jujuerrors.NotValidf("nil ResourceService")
 	}
 	if c.ModelConfigService == nil {
 		return jujuerrors.NotValidf("nil ModelConfigService")
@@ -480,6 +486,7 @@ func (b *freshBootstrap) seedControllerCharm(
 	deployer, err := b.cfg.ControllerCharmDeployer(ctx, ControllerCharmDeployerConfig{
 		AgentPasswordService:        b.cfg.AgentPasswordService,
 		ApplicationService:          b.cfg.ApplicationService,
+		ResourceService:             b.cfg.ResourceService,
 		Model:                       b.cfg.ControllerModel,
 		ModelConfigService:          b.cfg.ModelConfigService,
 		ControllerConfig:            controllerConfig,

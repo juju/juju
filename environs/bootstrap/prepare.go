@@ -5,6 +5,7 @@ package bootstrap
 
 import (
 	"maps"
+	"path"
 
 	"github.com/juju/errors"
 
@@ -52,6 +53,17 @@ const (
 	// start).
 	ControllerSnapPackageName = "jujud"
 )
+
+// ControllerSnapStagingPath returns the snap path under a Juju data directory.
+func ControllerSnapStagingPath(dataDir string) string {
+	return path.Join(dataDir, "snap", ControllerSnapArchive)
+}
+
+// ControllerSnapAssertStagingPath returns the optional assertion path under a
+// Juju data directory.
+func ControllerSnapAssertStagingPath(dataDir string) string {
+	return path.Join(dataDir, "snap", ControllerSnapAssertArchive)
+}
 
 // PrepareParams contains the parameters for preparing a controller Environ
 // for bootstrapping.
