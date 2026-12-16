@@ -188,14 +188,15 @@ func (er *EnvRegistry) CheckObservedEvents(events []string) error {
 		if !ok {
 			return errors.Errorf("event %q not supported", name).Add(coreerrors.NotSupported)
 		}
-		if !event.available(er.featureVersion) {
-			if event.minVersion.Compare(er.featureVersion) > 0 {
-				return errors.Errorf("event %q not available before unitless %s (current version %s)",
-					name, event.minVersion, er.featureVersion).Add(coreerrors.NotSupported)
-			}
-			return errors.Errorf("event %q not available as of unitless %s (current version %s)",
-				name, event.maxVersion, er.featureVersion).Add(coreerrors.NotSupported)
+		if event.available(er.featureVersion) {
+			continue
 		}
+		if event.minVersion.Compare(er.featureVersion) > 0 {
+			return errors.Errorf("event %q not available before unitless %s (current version %s)",
+				name, event.minVersion, er.featureVersion).Add(coreerrors.NotSupported)
+		}
+		return errors.Errorf("event %q not available as of unitless %s (current version %s)",
+			name, event.maxVersion, er.featureVersion).Add(coreerrors.NotSupported)
 	}
 	return nil
 }
