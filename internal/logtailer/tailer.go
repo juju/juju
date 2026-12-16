@@ -4,6 +4,8 @@
 package logtailer
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -12,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hpcloud/tail"
 	"github.com/juju/errors"
 	"github.com/vallerion/rscanner"
 	"gopkg.in/tomb.v2"
@@ -115,18 +116,15 @@ func (t *logTailer) Wait() error {
 }
 
 func (t *logTailer) loop() error {
-	var seekTo *tail.SeekInfo
+	var offset int64
 	if t.params.InitialLines > 0 && !t.params.FromTheStart {
-		seekOffset, err := t.processInitialLines()
+		var err error
+		offset, err = t.processInitialLines()
 		if err != nil {
 			return err
 		}
-		seekTo = &tail.SeekInfo{
-			Offset: seekOffset,
-			Whence: io.SeekStart,
-		}
 	}
-	return t.tailFile(seekTo)
+	return t.tailFile(offset)
 }
 
 func (t *logTailer) processInitialLines() (int64, error) {
@@ -211,74 +209,177 @@ func (t *logTailer) processInitialLines() (int64, error) {
 	return seekTo, nil
 }
 
-func (t *logTailer) tailFile(seekTo *tail.SeekInfo) (err error) {
+func (t *logTailer) tailFile(offset int64) error {
 	follow := !t.params.NoTail
-	tailer, err := tail.TailFile(t.logFile, tail.Config{
-		Location: seekTo,
-		ReOpen:   follow,
-		Follow:   follow,
-		Logger:   loggerAdaptor{},
-	})
+	var changed <-chan struct{}
+	if follow {
+		// Watch before opening, so no write after the open is missed.
+		fw, err := watchFile(t.logFile)
+		if err != nil {
+			return errors.Trace(err)
+		}
+		defer fw.Close()
+		changed = fw.changed
+	}
+
+	f, err := t.openFile(changed)
 	if err != nil {
-		return errors.Annotate(err, "running file tailer")
+		return err
 	}
 	defer func() {
-		_ = tailer.Killf("parent logger dying")
-		// The tailer will send to its Line channel without checking
-		// if the tomb is dying so we need to drain the channel here
-		// just to be sure the tailer can exit,
-		for {
-			select {
-			case _, ok := <-tailer.Lines:
-				if !ok {
-					return
-				}
-			case <-tailer.Dying():
-				return
-			}
-		}
+		_ = f.Close()
 	}()
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		return errors.Trace(err)
+	}
 
 	// If we get a deserialisation error, write out the first failure,
 	// but don't write out any additional errors until we either hit
 	// a good value, or end the method.
 	var failures int
+	r := bufio.NewReader(f)
+	var partial []byte
 	for {
+		if err := t.readLines(r, &partial, &failures); err != nil {
+			return err
+		}
+		if !follow {
+			return t.processLine(partial, &failures)
+		}
+
+		next, truncated, err := t.checkReplaced(f)
+		if err != nil {
+			return err
+		}
+		if next != nil {
+			// Lines can land in the old file until the rename and its last
+			// partial line will never complete, so drain it before switching.
+			if err := t.readLines(r, &partial, &failures); err != nil {
+				_ = next.Close()
+				return err
+			}
+			if err := t.processLine(partial, &failures); err != nil {
+				_ = next.Close()
+				return err
+			}
+			partial = partial[:0]
+			_ = f.Close()
+			f = next
+			r.Reset(f)
+			continue
+		}
+		if truncated {
+			partial = partial[:0]
+			r.Reset(f)
+			continue
+		}
+
 		select {
 		case <-t.tomb.Dying():
 			return tomb.ErrDying
-		case line, ok := <-tailer.Lines:
-			if !ok {
-				return errors.Annotate(tailer.Err(), "log tailer died")
-			}
-			if line.Text == "" {
-				continue
-			}
-
-			rec, err := logLineToRecord(t.modelUUID, line.Text)
-			if err != nil {
-				if failures == 0 {
-					logger.Warningf(context.Background(), "log deserialization failed, %v", err)
-				}
-				failures++
-				continue
-			}
-
-			if failures > 1 {
-				logger.Debugf(context.Background(), "total of %d log serialisation errors", failures)
-			}
-			failures = 0
-
-			if !t.includeRecord(rec) {
-				continue
-			}
-			select {
-			case <-t.tomb.Dying():
-				return tomb.ErrDying
-			case t.logCh <- rec:
-			}
+		case <-changed:
 		}
 	}
+}
+
+// openFile waits for a missing file when following, as hpcloud/tail's ReOpen
+// did, since a stream can start between a rotation's rename and create.
+func (t *logTailer) openFile(changed <-chan struct{}) (*os.File, error) {
+	for {
+		f, err := os.Open(t.logFile)
+		if err == nil {
+			return f, nil
+		}
+		if changed == nil || !os.IsNotExist(err) {
+			return nil, errors.Annotatef(err, "opening file %q", t.logFile)
+		}
+		select {
+		case <-t.tomb.Dying():
+			return nil, tomb.ErrDying
+		case <-changed:
+		}
+	}
+}
+
+// readLines leaves an unterminated last line in partial.
+func (t *logTailer) readLines(r *bufio.Reader, partial *[]byte, failures *int) error {
+	for {
+		b, err := r.ReadBytes('\n')
+		*partial = append(*partial, b...)
+		if err == io.EOF {
+			return nil
+		} else if err != nil {
+			return errors.Trace(err)
+		}
+		if err := t.processLine(*partial, failures); err != nil {
+			return err
+		}
+		*partial = (*partial)[:0]
+	}
+}
+
+// checkReplaced opens the rotated-in file, or rewinds f and reports true if it shrank.
+func (t *logTailer) checkReplaced(f *os.File) (*os.File, bool, error) {
+	pathInfo, err := os.Stat(t.logFile)
+	if os.IsNotExist(err) {
+		// Renamed but not yet recreated; its creation wakes us again.
+		return nil, false, nil
+	} else if err != nil {
+		return nil, false, errors.Trace(err)
+	}
+	fileInfo, err := f.Stat()
+	if err != nil {
+		return nil, false, errors.Trace(err)
+	}
+	if !os.SameFile(pathInfo, fileInfo) {
+		next, err := os.Open(t.logFile)
+		if err != nil {
+			return nil, false, errors.Annotatef(err, "reopening file %q", t.logFile)
+		}
+		return next, false, nil
+	}
+	pos, err := f.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return nil, false, errors.Trace(err)
+	}
+	if fileInfo.Size() >= pos {
+		return nil, false, nil
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, false, errors.Trace(err)
+	}
+	return nil, true, nil
+}
+
+func (t *logTailer) processLine(line []byte, failures *int) error {
+	line = bytes.TrimRight(line, "\n")
+	if len(line) == 0 {
+		return nil
+	}
+
+	rec, err := logLineToRecord(t.modelUUID, string(line))
+	if err != nil {
+		if *failures == 0 {
+			logger.Warningf(context.Background(), "log deserialization failed, %v", err)
+		}
+		*failures++
+		return nil
+	}
+
+	if *failures > 1 {
+		logger.Debugf(context.Background(), "total of %d log serialisation errors", *failures)
+	}
+	*failures = 0
+
+	if !t.includeRecord(rec) {
+		return nil
+	}
+	select {
+	case <-t.tomb.Dying():
+		return tomb.ErrDying
+	case t.logCh <- rec:
+	}
+	return nil
 }
 
 func (t *logTailer) includeRecord(rec corelogger.LogRecord) bool {
