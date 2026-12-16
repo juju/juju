@@ -175,7 +175,7 @@ SELECT m.name
 FROM machine m
 JOIN net_node nn ON m.net_node_uuid = nn.uuid
 JOIN unit u ON u.net_node_uuid = nn.uuid
-WHERE u.name = ?
+WHERE u.name = $1
 `, unitName).Scan(&machineName)
 		if err != nil {
 			return err

@@ -196,7 +196,7 @@ func (s *stateSuite) getGeneration(c *tc.C, id string) generationRow {
 		return tx.QueryRowContext(ctx, `
 SELECT uuid, generation_id, name, created_by_uuid, created_by_name, created_at
 FROM   generation
-WHERE  uuid = ?`, id).Scan(
+WHERE  uuid = $1`, id).Scan(
 			&row.UUID, &row.GenerationID, &row.Name, &row.CreatedByUUID,
 			&row.CreatedByName, &row.CreatedAt,
 		)

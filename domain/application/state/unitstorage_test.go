@@ -87,7 +87,7 @@ func (u *unitStorageSuite) newStorageInstanceWithLifeAndWithModelFilesystem(
 		`
 INSERT INTO storage_instance (uuid, storage_name, storage_kind_id, storage_id,
                               life_id, storage_pool_uuid, charm_name, requested_size_mib)
-VALUES (?, ?, 1, ?, ?, ?, ?, 1024)
+VALUES ($1, $2, 1, $3, $4, $5, $6, 1024)
 `,
 		storageInstanceUUID.String(),
 		"st1",
@@ -102,7 +102,7 @@ VALUES (?, ?, 1, ?, ?, ?, ?, 1024)
 		c.Context(),
 		`
 INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id, size_mib)
-VALUES (?, ?, ?, 0, 1024)
+VALUES ($1, $2, $3, 0, 1024)
 	`,
 		filesystemUUID.String(),
 		filesystemUUID.String(),
@@ -115,7 +115,7 @@ VALUES (?, ?, ?, 0, 1024)
 		`
 INSERT INTO storage_instance_filesystem (storage_instance_uuid,
                                          storage_filesystem_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 	`,
 		storageInstanceUUID.String(),
 		filesystemUUID.String(),
@@ -215,7 +215,7 @@ func (u *unitStorageSuite) TestGetUnitOwnedStorageInstances(c *tc.C) {
 func (u *unitStorageSuite) getUnitCharmUUID(c *tc.C, unitUUID coreunit.UUID) corecharm.ID {
 	var gotUUID string
 	err := u.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT charm_uuid FROM unit WHERE uuid=?", unitUUID).Scan(&gotUUID)
+		err := tx.QueryRowContext(ctx, "SELECT charm_uuid FROM unit WHERE uuid=$1", unitUUID).Scan(&gotUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -290,7 +290,7 @@ func (u *unitStorageSuite) newUnitWithStorageDirectives(c *tc.C) (coreunit.UUID,
 
 	_, err = u.DB().ExecContext(
 		c.Context(),
-		"INSERT INTO unit_storage_directive VALUES (?, ?, ?, ?, ?, ?)",
+		"INSERT INTO unit_storage_directive VALUES ($1, $2, $3, $4, $5, $6)",
 		unitUUID.String(),
 		charmUUID.String(),
 		"st1",
@@ -301,7 +301,7 @@ func (u *unitStorageSuite) newUnitWithStorageDirectives(c *tc.C) (coreunit.UUID,
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = u.DB().ExecContext(
 		c.Context(),
-		"INSERT INTO unit_storage_directive VALUES (?, ?, ?, ?, ?, ?)",
+		"INSERT INTO unit_storage_directive VALUES ($1, $2, $3, $4, $5, $6)",
 		unitUUID.String(),
 		charmUUID.String(),
 		"st2",
@@ -312,7 +312,7 @@ func (u *unitStorageSuite) newUnitWithStorageDirectives(c *tc.C) (coreunit.UUID,
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = u.DB().ExecContext(
 		c.Context(),
-		"INSERT INTO unit_storage_directive VALUES (?, ?, ?, ?, ?, ?)",
+		"INSERT INTO unit_storage_directive VALUES ($1, $2, $3, $4, $5, $6)",
 		unitUUID.String(),
 		charmUUID.String(),
 		"st3",
@@ -324,7 +324,7 @@ func (u *unitStorageSuite) newUnitWithStorageDirectives(c *tc.C) (coreunit.UUID,
 	// Other charm with same unit.
 	_, err = u.DB().ExecContext(
 		c.Context(),
-		"INSERT INTO unit_storage_directive VALUES (?, ?, ?, ?, ?, ?)",
+		"INSERT INTO unit_storage_directive VALUES ($1, $2, $3, $4, $5, $6)",
 		unitUUID.String(),
 		otherCharmUUID,
 		"st3",
@@ -465,7 +465,7 @@ func (u *unitStorageSuite) TestGetUnitStorageDirectiveByName(c *tc.C) {
 
 	_, err = u.DB().ExecContext(
 		c.Context(),
-		"INSERT INTO unit_storage_directive VALUES (?, ?, ?, ?, ?, ?)",
+		"INSERT INTO unit_storage_directive VALUES ($1, $2, $3, $4, $5, $6)",
 		unitUUID.String(),
 		charmUUID.String(),
 		"st1",
@@ -476,7 +476,7 @@ func (u *unitStorageSuite) TestGetUnitStorageDirectiveByName(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = u.DB().ExecContext(
 		c.Context(),
-		"INSERT INTO unit_storage_directive VALUES (?, ?, ?, ?, ?, ?)",
+		"INSERT INTO unit_storage_directive VALUES ($1, $2, $3, $4, $5, $6)",
 		unitUUID.String(),
 		charmUUID.String(),
 		"st2",
@@ -488,7 +488,7 @@ func (u *unitStorageSuite) TestGetUnitStorageDirectiveByName(c *tc.C) {
 	// Insert a unit storage directive for the same unit, wrong charm.
 	_, err = u.DB().ExecContext(
 		c.Context(),
-		"INSERT INTO unit_storage_directive VALUES (?, ?, ?, ?, ?, ?)",
+		"INSERT INTO unit_storage_directive VALUES ($1, $2, $3, $4, $5, $6)",
 		unitUUID.String(),
 		otherCharmUUID,
 		"st2",
@@ -550,7 +550,7 @@ func (u *unitStorageSuite) TestAddStorageForIAASUnitNotAlive(c *tc.C) {
 	_, uuid := u.createNamedIAASUnit(c)
 
 	err := u.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 1 WHERE uuid = ?", uuid.String())
+		_, err := tx.ExecContext(ctx, "UPDATE unit SET life_id = 1 WHERE uuid = $1", uuid.String())
 		return err
 	})
 	c.Assert(err, tc.IsNil)

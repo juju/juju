@@ -46,8 +46,8 @@ func (s *modelStorageSuite) changeStorageAttachmentLife(
 ) {
 	_, err := s.DB().Exec(`
 UPDATE storage_attachment
-SET    life_id = ?
-WHERE  uuid = ?
+SET    life_id = $1
+WHERE  uuid = $2
 `,
 		int(life), uuid)
 	c.Assert(err, tc.ErrorIsNil)
@@ -60,8 +60,8 @@ func (s *modelStorageSuite) changeFilesystemLife(
 ) {
 	_, err := s.DB().Exec(`
 UPDATE storage_filesystem
-SET    life_id = ?
-WHERE  uuid = ?
+SET    life_id = $1
+WHERE  uuid = $2
 `,
 		int(life), uuid)
 	c.Assert(err, tc.ErrorIsNil)
@@ -74,8 +74,8 @@ func (s *modelStorageSuite) changeVolumeLife(
 ) {
 	_, err := s.DB().Exec(`
 UPDATE storage_volume
-SET    life_id = ?
-WHERE  uuid = ?
+SET    life_id = $1
+WHERE  uuid = $2
 `,
 		int(life), uuid)
 	c.Assert(err, tc.ErrorIsNil)
@@ -89,8 +89,8 @@ func (s *modelStorageSuite) changeFilesystemAttachmentLife(
 ) {
 	_, err := s.DB().Exec(`
 UPDATE storage_filesystem_attachment
-SET    life_id = ?
-WHERE  uuid = ?
+SET    life_id = $1
+WHERE  uuid = $2
 `,
 		int(life), uuid)
 	c.Assert(err, tc.ErrorIsNil)
@@ -104,8 +104,8 @@ func (s *modelStorageSuite) changeVolumeAttachmentLife(
 ) {
 	_, err := s.DB().Exec(`
 UPDATE storage_volume_attachment
-SET    life_id = ?
-WHERE  uuid = ?
+SET    life_id = $1
+WHERE  uuid = $2
 `,
 		int(life), uuid)
 	c.Assert(err, tc.ErrorIsNil)
@@ -119,8 +119,8 @@ func (s *modelStorageSuite) changeVolumeAttachmentPlanLife(
 ) {
 	_, err := s.DB().Exec(`
 UPDATE storage_volume_attachment_plan
-SET    life_id = ?
-WHERE  uuid = ?
+SET    life_id = $1
+WHERE  uuid = $2
 `,
 		int(life), uuid)
 	c.Assert(err, tc.ErrorIsNil)
@@ -131,7 +131,7 @@ WHERE  uuid = ?
 func (s *modelStorageSuite) deleteFilesystem(c *tc.C, uuid string) {
 	_, err := s.DB().Exec(`
 DELETE FROM storage_filesystem
-WHERE  uuid = ?
+WHERE  uuid = $1
 `,
 		uuid)
 	c.Assert(err, tc.ErrorIsNil)
@@ -142,7 +142,7 @@ WHERE  uuid = ?
 func (s *modelStorageSuite) deleteFilesystemAttachment(c *tc.C, uuid string) {
 	_, err := s.DB().Exec(`
 DELETE FROM storage_filesystem_attachment
-WHERE  uuid = ?
+WHERE  uuid = $1
 `,
 		uuid)
 	c.Assert(err, tc.ErrorIsNil)
@@ -152,7 +152,7 @@ WHERE  uuid = ?
 func (s *modelStorageSuite) deleteVolume(c *tc.C, uuid string) {
 	_, err := s.DB().Exec(`
 DELETE FROM storage_volume
-WHERE  uuid = ?
+WHERE  uuid = $1
 `,
 		uuid)
 	c.Assert(err, tc.ErrorIsNil)
@@ -163,7 +163,7 @@ WHERE  uuid = ?
 func (s *modelStorageSuite) deleteVolumeAttachment(c *tc.C, uuid string) {
 	_, err := s.DB().Exec(`
 DELETE FROM storage_volume_attachment
-WHERE  uuid = ?
+WHERE  uuid = $1
 `,
 		uuid)
 	c.Assert(err, tc.ErrorIsNil)
@@ -174,7 +174,7 @@ WHERE  uuid = ?
 func (s *modelStorageSuite) deleteVolumeAttachmentPlan(c *tc.C, uuid string) {
 	_, err := s.DB().Exec(`
 DELETE FROM storage_volume_attachment_plan
-WHERE  uuid = ?
+WHERE  uuid = $1
 `,
 		uuid)
 	c.Assert(err, tc.ErrorIsNil)
@@ -188,7 +188,7 @@ func (s *modelStorageSuite) newMachineFilesystem(c *tc.C) (string, string) {
 
 	_, err = s.DB().Exec(`
 INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, 1)
+VALUES ($1, $2, 0, 1)
 	`,
 		fsUUID.String(), fsUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
@@ -204,7 +204,7 @@ func (s *modelStorageSuite) newMachineVolume(c *tc.C) (string, string) {
 
 	_, err = s.DB().Exec(`
 INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, 1)
+VALUES ($1, $2, 0, 1)
 	`,
 		vUUID.String(), vUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
@@ -220,7 +220,7 @@ func (s *modelStorageSuite) newModelFilesystem(c *tc.C) (string, string) {
 
 	_, err = s.DB().Exec(`
 INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, 0)
+VALUES ($1, $2, 0, 0)
 	`,
 		fsUUID.String(), fsUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
@@ -236,7 +236,7 @@ func (s *modelStorageSuite) newModelVolume(c *tc.C) (string, string) {
 
 	_, err = s.DB().Exec(`
 INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, 0)
+VALUES ($1, $2, 0, 0)
 	`,
 		vUUID.String(), vUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
@@ -261,7 +261,7 @@ INSERT INTO storage_filesystem_attachment (uuid,
 										   net_node_uuid,
 										   life_id,
 										   provision_scope_id)
-VALUES (?, ?, ?, 0, 1)
+VALUES ($1, $2, $3, 0, 1)
 `,
 		attachmentUUID.String(), fsUUID, netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -286,7 +286,7 @@ INSERT INTO storage_volume_attachment (uuid,
 									   net_node_uuid,
 									   life_id,
 									   provision_scope_id)
-VALUES (?, ?, ?, 0, 1)
+VALUES ($1, $2, $3, 0, 1)
 `,
 		attachmentUUID.String(), vUUID, netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -299,8 +299,8 @@ func (s *modelStorageSuite) changeVolumeAttachmentBlockDevice(
 ) {
 	_, err := s.DB().Exec(`
 UPDATE storage_volume_attachment
-SET    block_device_uuid = ?
-WHERE  uuid = ?`, blockDeviceUUID, attachmentUUID)
+SET    block_device_uuid = $1
+WHERE  uuid = $2`, blockDeviceUUID, attachmentUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -309,8 +309,8 @@ func (s *modelStorageSuite) changeBlockDeviceMountPoint(
 ) {
 	_, err := s.DB().Exec(`
 UPDATE block_device
-SET    mount_point = ?
-WHERE  uuid = ?`, mountPoint, blockDeviceUUID)
+SET    mount_point = $1
+WHERE  uuid = $2`, mountPoint, blockDeviceUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -331,7 +331,7 @@ INSERT INTO storage_volume_attachment_plan (uuid,
 											net_node_uuid,
 											life_id,
 											provision_scope_id)
-VALUES (?, ?, ?, 0, 1)
+VALUES ($1, $2, $3, 0, 1)
 `,
 		attachmentUUID.String(), vUUID, netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -356,7 +356,7 @@ INSERT INTO storage_filesystem_attachment (uuid,
                                            net_node_uuid,
                                            life_id,
                                            provision_scope_id)
-VALUES (?, ?, ?, 0, 0)
+VALUES ($1, $2, $3, 0, 0)
 `,
 		attachmentUUID.String(), fsUUID, netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -381,7 +381,7 @@ INSERT INTO storage_volume_attachment (uuid,
                                        net_node_uuid,
                                        life_id,
                                        provision_scope_id)
-VALUES (?, ?, ?, 0, 0)
+VALUES ($1, $2, $3, 0, 0)
 `,
 		attachmentUUID.String(), vUUID, netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -398,21 +398,21 @@ func (s *modelStorageSuite) newApplication(c *tc.C, name string) (string, string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.Exec(`
 INSERT INTO charm (uuid, source_id, reference_name, revision, architecture_id)
-VALUES (?, 0, ?, 1, 0)`, charmUUID.String(), "foo")
+VALUES ($1, 0, $2, 1, 0)`, charmUUID.String(), "foo")
 		if err != nil {
 			return err
 		}
 
 		_, err = tx.Exec(`
 INSERT INTO charm_metadata (charm_uuid, name)
-VALUES (?, 'myapp')`, charmUUID.String())
+VALUES ($1, 'myapp')`, charmUUID.String())
 		if err != nil {
 			return err
 		}
 
 		_, err = tx.Exec(`
 INSERT INTO application (uuid, charm_uuid, name, life_id, space_uuid)
-VALUES (?, ?, ?, '0', ?)`, appUUID.String(), charmUUID.String(), name, network.AlphaSpaceId)
+VALUES ($1, $2, $3, '0', $4)`, appUUID.String(), charmUUID.String(), name, network.AlphaSpaceId)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -429,13 +429,13 @@ func (s *modelStorageSuite) newUnitWithNetNode(
 
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err = s.DB().Exec(`
-INSERT INTO net_node (uuid) VALUES (?)`, nodeUUID.String())
+INSERT INTO net_node (uuid) VALUES ($1)`, nodeUUID.String())
 		if err != nil {
 			return err
 		}
 		_, err = tx.Exec(`
 INSERT INTO unit (uuid, name, application_uuid, charm_uuid, net_node_uuid, life_id)
-VALUES (?, ?, ?, ?, ?, 0)`,
+VALUES ($1, $2, $3, $4, $5, 0)`,
 			unitUUID.String(), name, appUUID, charmUUID, nodeUUID.String())
 		return err
 	})
@@ -451,7 +451,7 @@ func (s *modelStorageSuite) newStoragePool(c *tc.C, name string, providerType st
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO storage_pool (uuid, name, type)
-VALUES (?, ?, ?)`, spUUID.String(), name, providerType)
+VALUES ($1, $2, $3)`, spUUID.String(), name, providerType)
 		if err != nil {
 			return err
 		}
@@ -459,7 +459,7 @@ VALUES (?, ?, ?)`, spUUID.String(), name, providerType)
 		for k, v := range attrs {
 			_, err = tx.ExecContext(ctx, `
 INSERT INTO storage_pool_attribute (storage_pool_uuid, key, value)
-VALUES (?, ?, ?)`, spUUID.String(), k, v)
+VALUES ($1, $2, $3)`, spUUID.String(), k, v)
 			if err != nil {
 				return err
 			}
@@ -477,7 +477,7 @@ func (s *modelStorageSuite) newStorageInstanceVolume(
 ) {
 	_, err := s.DB().Exec(`
 INSERT INTO storage_instance_volume (storage_instance_uuid, storage_volume_uuid)
-VALUES (?, ?)`, instanceUUID, volumeUUID)
+VALUES ($1, $2)`, instanceUUID, volumeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -493,14 +493,14 @@ func (s *modelStorageSuite) newStorageInstanceWithCharmUUID(
 	_, err = s.DB().Exec(`
 INSERT INTO charm_storage (charm_uuid, name, storage_kind_id, count_min,
                            count_max, shared)
-VALUES (?, ?, 0, 0, 1, false)`, charmUUID, storageName)
+VALUES ($1, $2, 0, 0, 1, false)`, charmUUID, storageName)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Get the metadata charm name for the storage instance.
 	var charmName string
 	err = s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT name FROM charm_metadata WHERE charm_uuid = ?",
+		"SELECT name FROM charm_metadata WHERE charm_uuid = $1",
 		charmUUID,
 	).Scan(&charmName)
 	c.Assert(err, tc.ErrorIsNil)
@@ -509,7 +509,7 @@ VALUES (?, ?, 0, 0, 1, false)`, charmUUID, storageName)
 INSERT INTO storage_instance(uuid, charm_name, storage_name, storage_id,
                              storage_kind_id, life_id, requested_size_mib,
                              storage_pool_uuid)
-VALUES (?, ?, ?, ?, 1, 0, 100, ?)`,
+VALUES ($1, $2, $3, $4, 1, 0, 100, $5)`,
 		storageInstanceUUID.String(),
 		charmName,
 		storageName,
@@ -529,7 +529,7 @@ func (s *modelStorageSuite) newStorageAttachment(
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().Exec(`
 INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id)
-VALUES (?, ?, ?, 0)`,
+VALUES ($1, $2, $3, 0)`,
 		saUUID.String(), storageInstanceUUID, unitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	return saUUID.String()
@@ -541,7 +541,7 @@ func (s *modelStorageSuite) deleteStorageAttachment(
 ) {
 	_, err := s.DB().Exec(`
 DELETE FROM storage_attachment
-WHERE  uuid = ?`,
+WHERE  uuid = $1`,
 		storageAttachmentUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
@@ -553,7 +553,7 @@ func (s *modelStorageSuite) newStorageInstanceFilesystem(
 ) {
 	_, err := s.DB().Exec(`
 INSERT INTO storage_instance_filesystem (storage_instance_uuid, storage_filesystem_uuid)
-VALUES (?, ?)`,
+VALUES ($1, $2)`,
 		storageInstanceUUID, storageFilesystemUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
@@ -567,7 +567,7 @@ func (s *modelStorageSuite) newBlockDevice(
 
 	_, err = s.DB().Exec(`
 INSERT INTO block_device (uuid, name, machine_uuid)
-VALUES (?, ?, ?)`, blockDeviceUUID.String(), blockDeviceUUID.String(), machineUUID)
+VALUES ($1, $2, $3)`, blockDeviceUUID.String(), blockDeviceUUID.String(), machineUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	return blockDeviceUUID.String()
 }
@@ -579,7 +579,7 @@ func (s *modelStorageSuite) newBlockDeviceLinkDevice(
 ) {
 	_, err := s.DB().Exec(`
 INSERT INTO block_device_link_device (block_device_uuid, machine_uuid, name)
-VALUES (?, ?, ?)`, blockDeviceUUID, machineUUID, blockDeviceUUID)
+VALUES ($1, $2, $3)`, blockDeviceUUID, machineUUID, blockDeviceUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -590,8 +590,8 @@ func (s *modelStorageSuite) renameBlockDeviceLinkDevice(
 ) {
 	_, err := s.DB().Exec(`
 UPDATE block_device_link_device
-SET name = ?
-WHERE block_device_uuid = ?`, newName, blockDeviceUUID)
+SET name = $1
+WHERE block_device_uuid = $2`, newName, blockDeviceUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -601,7 +601,7 @@ func (s *modelStorageSuite) deleteBlockDeviceLinkDevice(
 ) {
 	_, err := s.DB().Exec(`
 DELETE FROM block_device_link_device
-WHERE block_device_uuid = ?`, blockDeviceUUID)
+WHERE block_device_uuid = $1`, blockDeviceUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -1587,9 +1587,9 @@ func (s *modelSuite) TestRelationEmptyUUID(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.Exec(`
 INSERT INTO relation (uuid, relation_id, life_id, scope_id)
-SELECT ?, ?, id, 0
+SELECT $1, $2, id, 0
 FROM life
-WHERE value = ?
+WHERE value = $3
 `, "", 7, life.Alive)
 		return err
 	})
@@ -1602,9 +1602,9 @@ func (s *modelSuite) insertRelation(c *tc.C) string {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.Exec(`
 INSERT INTO relation (uuid, relation_id, life_id, scope_id)
-SELECT ?, ?, id, 0
+SELECT $1, $2, id, 0
 FROM life
-WHERE value = ?
+WHERE value = $3
 `, relationUUID, 7, life.Alive)
 		return err
 	})
@@ -1616,8 +1616,8 @@ func (s *modelSuite) updateRelationLife(c *tc.C, relationUUID string, l life.Val
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.Exec(`
 UPDATE relation
-SET    life_id = (SELECT id FROM life WHERE value = ?)
-WHERE  uuid = ?`, l, relationUUID)
+SET    life_id = (SELECT id FROM life WHERE value = $1)
+WHERE  uuid = $2`, l, relationUUID)
 		return err
 	})
 	c.Assert(err, tc.IsNil)
@@ -1627,8 +1627,8 @@ func (s *modelSuite) updateRelationSuspended(c *tc.C, relationUUID string, suspe
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.Exec(`
 UPDATE relation
-SET    suspended = ?
-WHERE  uuid = ?`, suspended, relationUUID)
+SET    suspended = $1
+WHERE  uuid = $2`, suspended, relationUUID)
 		return err
 	})
 	c.Assert(err, tc.IsNil)
@@ -1668,7 +1668,7 @@ func (s *modelSuite) TestMachineDeleteDoesNotNotifyParent(c *tc.C) {
 
 	// Deleting the child machine row emits an event for the child machine
 	// only, never for the parent machine.
-	_, err := s.DB().Exec(`DELETE FROM machine WHERE uuid = ?`, childUUID)
+	_, err := s.DB().Exec(`DELETE FROM machine WHERE uuid = $1`, childUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	s.assertNoChangeEvent(
@@ -1679,7 +1679,7 @@ func (s *modelSuite) TestMachineDeleteDoesNotNotifyParent(c *tc.C) {
 // insertMachineParent records the parent machine of the child machine.
 func (s *modelSuite) insertMachineParent(c *tc.C, parentUUID, childUUID string) {
 	_, err := s.DB().Exec(`
-INSERT INTO machine_parent (machine_uuid, parent_uuid) VALUES (?, ?)`,
+INSERT INTO machine_parent (machine_uuid, parent_uuid) VALUES ($1, $2)`,
 		childUUID, parentUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
@@ -1688,7 +1688,7 @@ INSERT INTO machine_parent (machine_uuid, parent_uuid) VALUES (?, ?)`,
 // machine, as the machine removal job does.
 func (s *modelSuite) deleteMachineParent(c *tc.C, childUUID string) {
 	_, err := s.DB().Exec(`
-DELETE FROM machine_parent WHERE machine_uuid = ?`, childUUID)
+DELETE FROM machine_parent WHERE machine_uuid = $1`, childUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -1700,8 +1700,8 @@ func (s *modelSuite) assertNoChangeEvent(c *tc.C, namespace, changed string) {
 	row := s.DB().QueryRow(`
 SELECT COUNT(*)
 FROM   change_log
-WHERE  namespace_id = ?
-AND    changed = ?`, nsID, changed)
+WHERE  namespace_id = $1
+AND    changed = $2`, nsID, changed)
 	var count int
 	err := row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)

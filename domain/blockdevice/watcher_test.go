@@ -37,14 +37,14 @@ func (s *watcherSuite) createMachine(c *tc.C, name string) machine.UUID {
 
 	s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO net_node (uuid) VALUES (?)
+INSERT INTO net_node (uuid) VALUES ($1)
 `, netNodeUUID)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO machine (uuid, life_id, name, net_node_uuid)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 `, machineUUID, 0, name, netNodeUUID)
 		return err
 	})

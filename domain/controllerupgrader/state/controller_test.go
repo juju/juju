@@ -41,13 +41,13 @@ func (s *controllerStateSuite) addControllerNodeAgentVersion(c *tc.C, version st
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().Exec(
-		"INSERT INTO controller_node (controller_id) VALUES (?)", id.String(),
+		"INSERT INTO controller_node (controller_id) VALUES ($1)", id.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().Exec(`
 INSERT INTO controller_node_agent_version (controller_id, version, architecture_id)
-VALUES (?, ?, ?)
+VALUES ($1, $2, $3)
 `,
 		id.String(), version, architecture,
 	)
@@ -65,7 +65,7 @@ func (s *controllerStateSuite) setInitialControllerTargetVersion(
 	c.Assert(err, tc.ErrorIsNil)
 	modelUUID := tc.Must0(c, coremodel.NewUUID)
 
-	_, err = s.DB().Exec("INSERT INTO controller (uuid, model_uuid, target_version) VALUES (?, ?, ?)", controllerUUID.String(), modelUUID.String(), version)
+	_, err = s.DB().Exec("INSERT INTO controller (uuid, model_uuid, target_version) VALUES ($1, $2, $3)", controllerUUID.String(), modelUUID.String(), version)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
@@ -81,7 +81,7 @@ func (s *controllerStateSuite) addObjectStore(c *tc.C) objectstore.UUID {
 
 	_, err = s.DB().Exec(`
 INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 `, storeUUID, sha256Hash, sha384Hash, 1234)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -94,7 +94,7 @@ VALUES (?, ?, ?, ?)
 // addAgentBinaryStore.
 func (s *controllerStateSuite) addAgentBinaryStore(c *tc.C, version semversion.Number, architecture domainagentbinary.Architecture, storeUUID objectstore.UUID) {
 	_, err := s.DB().Exec(`
-INSERT INTO agent_binary_store(version, architecture_id, object_store_uuid) VALUES(?, ?, ?)
+INSERT INTO agent_binary_store(version, architecture_id, object_store_uuid) VALUES($1, $2, $3)
 `, version.String(), int(architecture), storeUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 }

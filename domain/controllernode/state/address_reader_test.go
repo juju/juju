@@ -166,7 +166,7 @@ func (s *stateSuite) insertProjectedAddress(c *tc.C, table, controllerID, addres
 		UUID: tc.Must0(c, uuid.NewUUID).String(), Address: address, Scope: scope, Priority: priority,
 	}
 	_, err := s.DB().ExecContext(c.Context(),
-		"INSERT INTO "+table+" (uuid, controller_id, address, scope, priority) VALUES (?, NULLIF(?, ''), ?, ?, ?)",
+		"INSERT INTO "+table+" (uuid, controller_id, address, scope, priority) VALUES ($1, NULLIF($2, ''), $3, $4, $5)",
 		addr.UUID, controllerID, addr.Address, addr.Scope, addr.Priority)
 	c.Assert(err, tc.ErrorIsNil)
 	return addr

@@ -42,7 +42,7 @@ func (s *bootstrapSuite) TestInsertInitialControllerConfig(c *tc.C) {
 	c.Check(cert, tc.Equals, testing.CACert)
 
 	var autoCertURL string
-	row = s.DB().QueryRow("SELECT value FROM controller_config WHERE key = ?", controller.AutocertURLKey)
+	row = s.DB().QueryRow("SELECT value FROM controller_config WHERE key = $1", controller.AutocertURLKey)
 	c.Assert(row.Scan(&autoCertURL), tc.ErrorIsNil)
 
 	c.Check(autoCertURL, tc.Equals, "https://example.com")
@@ -68,7 +68,7 @@ func (s *bootstrapSuite) TestInsertInitialControllerConfigAPIPort(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	var count int
-	row := s.DB().QueryRow("SELECT COUNT(*) FROM controller_config WHERE key = ?", controller.APIPort)
+	row := s.DB().QueryRow("SELECT COUNT(*) FROM controller_config WHERE key = $1", controller.APIPort)
 	c.Assert(row.Scan(&count), tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 

@@ -31,7 +31,7 @@ VALUES ('loki-uuid', 'https://loki.example.com')`)
 		{name: "true", value: true, want: new(true)},
 	} {
 		_, err := s.DB().ExecContext(c.Context(),
-			`UPDATE logging_loki_config SET insecure_skip_verify = ?`, test.value)
+			`UPDATE logging_loki_config SET insecure_skip_verify = $1`, test.value)
 		c.Assert(err, tc.ErrorIsNil)
 
 		payload, err := NewState(s.TxnRunnerFactory()).Export(c.Context())

@@ -42,10 +42,10 @@ func (s *stateSuite) seedOfferPermission(c *tc.C) string {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO permission (uuid, access_type_id, object_type_id, grant_on, grant_to)
-VALUES (?,
+VALUES ($1,
         (SELECT id FROM permission_access_type WHERE type = 'admin'),
         (SELECT id FROM permission_object_type WHERE type = 'offer'),
-        ?, ?)`,
+        $2, $3)`,
 			uuid.MustNewUUID().String(), offerUUID, s.userUUID)
 		return err
 	})
@@ -78,10 +78,10 @@ func (s *stateSuite) addModelUser(c *tc.C, name string) user.UUID {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO permission (uuid, access_type_id, object_type_id, grant_on, grant_to)
-VALUES (?,
+VALUES ($1,
         (SELECT id FROM permission_access_type WHERE type = 'admin'),
         (SELECT id FROM permission_object_type WHERE type = 'model'),
-        ?, ?)`,
+        $2, $3)`,
 			uuid.MustNewUUID().String(), s.modelUUID, userUUID)
 		return err
 	})
@@ -99,12 +99,12 @@ func (s *stateSuite) TestGetModelUsersForRedirectExcludesRemovedAndDisabled(c *t
 	removedUUID := s.addModelUser(c, "removed-user")
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx,
-			"UPDATE user_authentication SET disabled = true WHERE user_uuid = ?",
+			"UPDATE user_authentication SET disabled = true WHERE user_uuid = $1",
 			disabledUUID); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx,
-			"UPDATE user SET removed = true WHERE uuid = ?", removedUUID)
+			"UPDATE user SET removed = true WHERE uuid = $1", removedUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -149,7 +149,7 @@ func (s *stateSuite) TestReapFullPath(c *tc.C) {
 	// Staged-but-incomplete redirect is not active.
 	var count int
 	c.Assert(db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM model_migration_redirect WHERE model_uuid = ? AND completed_at IS NOT NULL",
+		"SELECT COUNT(*) FROM model_migration_redirect WHERE model_uuid = $1 AND completed_at IS NOT NULL",
 		s.modelUUID).Scan(&count), tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 
@@ -158,31 +158,31 @@ func (s *stateSuite) TestReapFullPath(c *tc.C) {
 
 	// Model row is gone.
 	c.Assert(db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM model WHERE uuid = ?", s.modelUUID).Scan(&count), tc.ErrorIsNil)
+		"SELECT COUNT(*) FROM model WHERE uuid = $1", s.modelUUID).Scan(&count), tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 
 	// Offer and model permissions are gone.
 	c.Assert(db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM permission WHERE grant_on IN (?, ?)",
+		"SELECT COUNT(*) FROM permission WHERE grant_on IN ($1, $2)",
 		offerUUID, s.modelUUID).Scan(&count), tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 
 	// Export ended in DONE with a phase-history entry.
 	var phaseID int
 	c.Assert(db.QueryRowContext(ctx,
-		"SELECT current_phase_id FROM model_migration_export WHERE uuid = ?",
+		"SELECT current_phase_id FROM model_migration_export WHERE uuid = $1",
 		spec.MigrationUUID).Scan(&phaseID), tc.ErrorIsNil)
 	doneID := int(modelmigration.PhaseDone)
 	c.Check(phaseID, tc.Equals, doneID)
 	c.Assert(db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM model_migration_export_phase WHERE migration_uuid = ? AND phase_id = ?",
+		"SELECT COUNT(*) FROM model_migration_export_phase WHERE migration_uuid = $1 AND phase_id = $2",
 		spec.MigrationUUID, doneID).Scan(&count), tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 1)
 
 	// Target auth secrets are scrubbed; the row itself is retained.
 	var user, token string
 	c.Assert(db.QueryRowContext(ctx,
-		"SELECT target_user, IFNULL(target_token, '') FROM model_migration_export_target_auth WHERE migration_uuid = ?",
+		"SELECT target_user, IFNULL(target_token, '') FROM model_migration_export_target_auth WHERE migration_uuid = $1",
 		spec.MigrationUUID).Scan(&user, &token), tc.ErrorIsNil)
 	c.Check(user, tc.Equals, "")
 	c.Check(token, tc.Equals, "")
@@ -195,7 +195,7 @@ func (s *stateSuite) TestReapFullPath(c *tc.C) {
 	c.Assert(db.QueryRowContext(ctx, `
 SELECT target_controller_uuid, IFNULL(target_controller_alias, ''),
        target_addresses, target_ca_cert, completed_at
-FROM   model_migration_redirect WHERE model_uuid = ?`, s.modelUUID).
+FROM   model_migration_redirect WHERE model_uuid = $1`, s.modelUUID).
 		Scan(&gotTargetUUID, &gotAlias, &gotAddresses, &gotCACert, &completedAt), tc.ErrorIsNil)
 	c.Check(gotTargetUUID, tc.Equals, spec.TargetControllerUUID)
 	c.Check(gotAlias, tc.Equals, "target-controller")
@@ -206,14 +206,14 @@ FROM   model_migration_redirect WHERE model_uuid = ?`, s.modelUUID).
 	// The captured redirect users survive the purge.
 	var gotUserName, gotAccess string
 	c.Assert(db.QueryRowContext(ctx,
-		"SELECT user_name, access FROM model_migration_redirect_user WHERE model_uuid = ?",
+		"SELECT user_name, access FROM model_migration_redirect_user WHERE model_uuid = $1",
 		s.modelUUID).Scan(&gotUserName, &gotAccess), tc.ErrorIsNil)
 	c.Check(gotUserName, tc.Equals, s.userName.Name())
 	c.Check(gotAccess, tc.Equals, "admin")
 
 	// The model database deletion is staged for the model DB deleter worker.
 	c.Assert(db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM model_database_deletion WHERE namespace = ?",
+		"SELECT COUNT(*) FROM model_database_deletion WHERE namespace = $1",
 		s.modelUUID).Scan(&count), tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 1)
 
@@ -239,14 +239,14 @@ func (s *stateSuite) TestCompleteModelRedirectAndPurgeWrongPhase(c *tc.C) {
 	// Nothing was purged.
 	var count int
 	c.Assert(db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM model WHERE uuid = ?", s.modelUUID).Scan(&count), tc.ErrorIsNil)
+		"SELECT COUNT(*) FROM model WHERE uuid = $1", s.modelUUID).Scan(&count), tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 1)
 	c.Assert(db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM permission WHERE grant_on = ?", s.modelUUID).Scan(&count), tc.ErrorIsNil)
+		"SELECT COUNT(*) FROM permission WHERE grant_on = $1", s.modelUUID).Scan(&count), tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 1)
 	// No database deletion was staged: the purge refused to run.
 	c.Assert(db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM model_database_deletion WHERE namespace = ?", s.modelUUID).Scan(&count), tc.ErrorIsNil)
+		"SELECT COUNT(*) FROM model_database_deletion WHERE namespace = $1", s.modelUUID).Scan(&count), tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 }
 
@@ -264,7 +264,7 @@ func (s *stateSuite) TestCompleteModelRedirectAndPurgeImportClaims(c *tc.C) {
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, phase_type_id, updated_at)
-VALUES (?, ?, ?, (SELECT id FROM model_migration_import_phase_type WHERE type = 'importing'), '2026-01-02T03:04:05Z')`,
+VALUES ($1, $2, $3, (SELECT id FROM model_migration_import_phase_type WHERE type = 'importing'), '2026-01-02T03:04:05Z')`,
 			claimUUID, s.modelUUID, uuid.MustNewUUID().String())
 		return err
 	})
@@ -282,7 +282,7 @@ VALUES (?, ?, ?, (SELECT id FROM model_migration_import_phase_type WHERE type = 
 
 	var count int
 	c.Assert(db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import WHERE model_uuid = $1",
 		s.modelUUID).Scan(&count), tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 }
@@ -300,7 +300,7 @@ func (s *stateSuite) TestCompleteModelRedirectAndPurgeKeepsAbortingClaim(c *tc.C
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, phase_type_id, updated_at)
-VALUES (?, ?, ?, (SELECT id FROM model_migration_import_phase_type WHERE type = 'aborting'), '2026-01-02T03:04:05Z')`,
+VALUES ($1, $2, $3, (SELECT id FROM model_migration_import_phase_type WHERE type = 'aborting'), '2026-01-02T03:04:05Z')`,
 			claimUUID, s.modelUUID, uuid.MustNewUUID().String())
 		return err
 	})
@@ -318,7 +318,7 @@ VALUES (?, ?, ?, (SELECT id FROM model_migration_import_phase_type WHERE type = 
 
 	var count int
 	c.Assert(db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM model_migration_import WHERE uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import WHERE uuid = $1",
 		claimUUID).Scan(&count), tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 1)
 }

@@ -227,10 +227,10 @@ func (s *settingsRevisionSuite) TestUnversionedSettingsInitialiseRevisions(c *tc
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Unversioned rows retain hashes but lack revisions and a settings sequence.
-	s.query(c, "UPDATE relation_unit_settings_hash SET revision = 0 WHERE relation_unit_uuid = ?", s.relationUnitUUID)
-	s.query(c, "UPDATE relation_application_settings_hash SET revision = 0 WHERE relation_endpoint_uuid = ?", s.endpointUUID)
+	s.query(c, "UPDATE relation_unit_settings_hash SET revision = 0 WHERE relation_unit_uuid = $1", s.relationUnitUUID)
+	s.query(c, "UPDATE relation_application_settings_hash SET revision = 0 WHERE relation_endpoint_uuid = $1", s.endpointUUID)
 	namespace := domainsequence.MakePrefixNamespace(domainrelation.SettingsSequenceNamespace, s.relationUUID.String())
-	s.query(c, "DELETE FROM sequence WHERE namespace = ?", namespace.String())
+	s.query(c, "DELETE FROM sequence WHERE namespace = $1", namespace.String())
 	legacy := s.changes(c)
 	c.Check(legacy.Changed["app/0"], tc.Equals, int64(0))
 	c.Check(legacy.AppChanged["app"], tc.Equals, int64(0))
@@ -253,9 +253,9 @@ func (s *settingsRevisionSuite) TestRevisionSurvivesScopeReentry(c *tc.C) {
 	initial := s.changes(c)
 
 	// Remove the scope-owned rows and recreate the same unit's relation bag.
-	s.query(c, "DELETE FROM relation_unit_setting WHERE relation_unit_uuid = ?", s.relationUnitUUID)
-	s.query(c, "DELETE FROM relation_unit_settings_hash WHERE relation_unit_uuid = ?", s.relationUnitUUID)
-	s.query(c, "DELETE FROM relation_unit WHERE uuid = ?", s.relationUnitUUID)
+	s.query(c, "DELETE FROM relation_unit_setting WHERE relation_unit_uuid = $1", s.relationUnitUUID)
+	s.query(c, "DELETE FROM relation_unit_settings_hash WHERE relation_unit_uuid = $1", s.relationUnitUUID)
+	s.query(c, "DELETE FROM relation_unit WHERE uuid = $1", s.relationUnitUUID)
 	s.relationUnitUUID = s.addRelationUnit(c, s.unitUUID, s.endpointUUID)
 	err = s.state.SetRelationUnitSettings(c.Context(), s.relationUnitUUID, a, nil)
 	c.Assert(err, tc.ErrorIsNil)

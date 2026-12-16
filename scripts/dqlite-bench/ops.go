@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/juju/collections/transform"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"gopkg.in/tomb.v2"
@@ -39,8 +38,14 @@ var (
 	}
 )
 
+// SliceToPlaceholder numbers the list from $1. Its values must be the initial
+// bind arguments, in slice order; later placeholders must continue the sequence.
 func SliceToPlaceholder[T any](in []T) string {
-	return strings.Join(transform.Slice(in, func(item T) string { return "?" }), ",")
+	placeholders := make([]string, len(in))
+	for i := range in {
+		placeholders[i] = fmt.Sprintf("$%d", i+1)
+	}
+	return strings.Join(placeholders, ",")
 }
 
 func seedModelAgents(numAgents int) ModelOperation {
@@ -55,8 +60,10 @@ func seedModelAgents(numAgents int) ModelOperation {
 			if err != nil {
 				return err
 			}
+			// Each row contributes three placeholders and three arguments.
+			next := len(agentUUIDS) + 1
 			agentUUIDS = append(agentUUIDS, uuid.String(), model.Name, "inactive")
-			insertStrings = append(insertStrings, "(?, ?, ?)")
+			insertStrings = append(insertStrings, fmt.Sprintf("($%d, $%d, $%d)", next, next+1, next+2))
 		}
 
 		_, err := tx.Exec("INSERT INTO agent VALUES "+strings.Join(insertStrings, ","),
@@ -72,9 +79,9 @@ func updateModelAgentStatus(agentUpdates int, status string) ModelOperation {
 		rows, err := tx.Query(`
 SELECT uuid
 FROM agent
-WHERE model_name = ?
+WHERE model_name = $1
 ORDER BY RANDOM()
-LIMIT ?
+LIMIT $2
 `,
 			model.Name, agentUpdates)
 
@@ -106,9 +113,9 @@ func generateAgentEvents(agents int) ModelOperation {
 		rows, err := tx.Query(`
 SELECT uuid
 FROM agent
-WHERE model_name = ?
+WHERE model_name = $1
 ORDER BY RANDOM()
-LIMIT ?
+LIMIT $2
 `,
 			model.Name, agents)
 
@@ -125,8 +132,10 @@ LIMIT ?
 			if err := rows.Scan(&agentUUID); err != nil {
 				return err
 			}
+			// Each row contributes two placeholders and two arguments.
+			next := len(agentUUIDS) + 1
 			agentUUIDS = append(agentUUIDS, agentUUID, "event")
-			insertStrings = append(insertStrings, "(?, ?)")
+			insertStrings = append(insertStrings, fmt.Sprintf("($%d, $%d)", next, next+1))
 		}
 
 		_, err = tx.Exec("INSERT INTO agent_events VALUES "+strings.Join(insertStrings, ","),
@@ -140,7 +149,7 @@ func cullAgentEvents(maxEvents int) ModelOperation {
 		fmt.Println("Culling agent events")
 
 		// delete from agent_events where agent_uuid in (select agent_uuid from agent_events group by agent_uuid having count(*) > 1
-		_, err := tx.Exec("DELETE FROM agent_events WHERE agent_uuid IN (SELECT agent_uuid from agent_events INNER JOIN agent ON agent.uuid = agent_events.agent_uuid WHERE agent.model_name = ? GROUP BY agent_uuid HAVING COUNT(*) > ?)",
+		_, err := tx.Exec("DELETE FROM agent_events WHERE agent_uuid IN (SELECT agent_uuid from agent_events INNER JOIN agent ON agent.uuid = agent_events.agent_uuid WHERE agent.model_name = $1 GROUP BY agent_uuid HAVING COUNT(*) > $2)",
 			model.Name, maxEvents)
 		return err
 	}
@@ -153,7 +162,7 @@ func agentModelCount(gaugeVec *prometheus.GaugeVec) ModelOperation {
 		rows, err := tx.Query(`
 SELECT count(*)
 FROM agent
-WHERE model_name = ?
+WHERE model_name = $1
 `, model.Name)
 
 		if err != nil {
@@ -191,7 +200,7 @@ func agentEventModelCount(gaugeVec *prometheus.GaugeVec) ModelOperation {
 SELECT count(*)
 FROM agent_events
 INNER JOIN agent ON agent.uuid = agent_events.agent_uuid
-WHERE agent.model_name = ?
+WHERE agent.model_name = $1
 `, model.Name)
 
 		if err != nil {

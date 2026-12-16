@@ -33,7 +33,7 @@ func (s *bootstrapSuite) TestInsertInitialSSHServerHostKey(c *tc.C) {
 		key             string
 		publicKey       []byte
 	)
-	row := s.DB().QueryRow(`SELECT algorithm_type_id, ssh_key, public_key FROM controller_ssh_host_key WHERE id = ?`, domainssh.SSHServerHostKeyUUID)
+	row := s.DB().QueryRow(`SELECT algorithm_type_id, ssh_key, public_key FROM controller_ssh_host_key WHERE id = $1`, domainssh.SSHServerHostKeyUUID)
 	c.Assert(row.Scan(&algorithmTypeID, &key, &publicKey), tc.ErrorIsNil)
 	c.Check(algorithmTypeID, tc.Equals, domainssh.SSHKeyAlgorithmTypeED25519ID)
 	c.Check(key, tc.Equals, jujutesting.SSHServerHostKey)

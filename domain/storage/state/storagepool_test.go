@@ -161,7 +161,7 @@ func (s *storagePoolStateSuite) TestCreateStoragePoolOrigins(c *tc.C) {
 		c.Assert(err, tc.ErrorIsNil)
 		var storedOrigin int
 		err = s.DB().QueryRowContext(c.Context(),
-			"SELECT origin_id FROM storage_pool WHERE uuid = ?", poolUUID.String(),
+			"SELECT origin_id FROM storage_pool WHERE uuid = $1", poolUUID.String(),
 		).Scan(&storedOrigin)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(storedOrigin, tc.Equals, int(origin))
@@ -859,7 +859,7 @@ func (s *storagePoolStateSuite) TestDeleteStoragePool(c *tc.C) {
 	c.Check(err, tc.ErrorIs, domainstorageerrors.StoragePoolNotFound)
 	var count int
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM storage_pool_attribute WHERE storage_pool_uuid = ?", poolUUID.String(),
+		"SELECT COUNT(*) FROM storage_pool_attribute WHERE storage_pool_uuid = $1", poolUUID.String(),
 	).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
@@ -884,7 +884,7 @@ func (s *storagePoolStateSuite) TestDeleteStoragePoolNotFound(c *tc.C) {
 func (s *storagePoolStateSuite) TestDeleteStoragePoolModelDefault(c *tc.C) {
 	poolUUID := s.newStoragePool(c, "used", "ebs", map[string]string{"type": "fast"})
 	_, err := s.DB().ExecContext(c.Context(),
-		"INSERT INTO model_storage_pool (storage_kind_id, storage_pool_uuid) VALUES (0, ?)", poolUUID.String())
+		"INSERT INTO model_storage_pool (storage_kind_id, storage_pool_uuid) VALUES (0, $1)", poolUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 	s.assertPoolInUse(c, poolUUID)
 }
@@ -900,17 +900,17 @@ func (s *storagePoolStateSuite) TestStoragePoolInUseModelConfigFilesystem(c *tc.
 func (s *storagePoolStateSuite) assertStoragePoolModelConfigInUse(c *tc.C, key string) {
 	poolUUID := s.newStoragePool(c, "used", "ebs", domainstorage.Attrs{"type": "fast"})
 	_, err := s.DB().ExecContext(c.Context(),
-		"INSERT INTO model_config (key, value) VALUES (?, 'used')", key)
+		"INSERT INTO model_config (key, value) VALUES ($1, 'used')", key)
 	c.Assert(err, tc.ErrorIsNil)
 	s.assertPoolInUse(c, poolUUID)
 	var value string
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT value FROM model_config WHERE key = ?", key).Scan(&value)
+		"SELECT value FROM model_config WHERE key = $1", key).Scan(&value)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(value, tc.Equals, "used")
 
 	_, err = s.DB().ExecContext(c.Context(),
-		"DELETE FROM model_config WHERE key = ?", key)
+		"DELETE FROM model_config WHERE key = $1", key)
 	c.Assert(err, tc.ErrorIsNil)
 	st := NewState(s.TxnRunnerFactory())
 	c.Assert(st.ReplaceStoragePool(c.Context(), domainstorage.StoragePool{
@@ -959,7 +959,7 @@ func (s *storagePoolStateSuite) assertStorageDirectivePoolInUse(c *tc.C, unitDir
 	appUUID, charmUUID := s.newApplication(c, "test")
 	_, err := s.DB().ExecContext(c.Context(), `
 INSERT INTO charm_storage (charm_uuid, name, storage_kind_id, shared, count_min, count_max)
-VALUES (?, 'data', 0, false, 1, 1)
+VALUES ($1, 'data', 0, false, 1, 1)
 `, charmUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 	if unitDirective {
@@ -967,13 +967,13 @@ VALUES (?, 'data', 0, false, 1, 1)
 		_, err = s.DB().ExecContext(c.Context(), `
 INSERT INTO unit_storage_directive
     (unit_uuid, charm_uuid, storage_name, storage_pool_uuid, size_mib, count)
-VALUES (?, ?, 'data', ?, 100, 1)
+VALUES ($1, $2, 'data', $3, 100, 1)
 `, unitUUID.String(), charmUUID.String(), poolUUID.String())
 	} else {
 		_, err = s.DB().ExecContext(c.Context(), `
 INSERT INTO application_storage_directive
     (application_uuid, charm_uuid, storage_name, storage_pool_uuid, size_mib, count)
-VALUES (?, ?, 'data', ?, 100, 1)
+VALUES ($1, $2, 'data', $3, 100, 1)
 `, appUUID.String(), charmUUID.String(), poolUUID.String())
 	}
 	c.Assert(err, tc.ErrorIsNil)
@@ -1003,7 +1003,7 @@ func (s *storagePoolStateSuite) setupOperatorStoragePool(
 	poolUUID := s.newStoragePool(c, "used", "ebs", map[string]string{"type": "fast"})
 	_, err := s.DB().ExecContext(c.Context(), `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-VALUES (?, ?, 'test', 'test', ?, 'test', 'test')
+VALUES ($1, $2, 'test', 'test', $3, 'test', 'test')
 `, s.ModelUUID(), s.ModelUUID(), modelType)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(c.Context(),

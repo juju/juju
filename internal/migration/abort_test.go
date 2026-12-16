@@ -122,10 +122,10 @@ func (s *controllerImportSuite) TestAbortModelImportRemovesPartialImport(c *tc.C
 
 	// Sanity: the import wrote the model row and at least one offer-scoped
 	// permission row, and the offer was recorded in the ledger.
-	c.Assert(s.rowCount(c, "SELECT COUNT(*) FROM model WHERE uuid = ?", modelUUID.String()), tc.Equals, 1)
-	c.Assert(s.rowCount(c, "SELECT COUNT(*) FROM permission WHERE grant_on = ?", offerUUID) > 0, tc.IsTrue)
+	c.Assert(s.rowCount(c, "SELECT COUNT(*) FROM model WHERE uuid = $1", modelUUID.String()), tc.Equals, 1)
+	c.Assert(s.rowCount(c, "SELECT COUNT(*) FROM permission WHERE grant_on = $1", offerUUID) > 0, tc.IsTrue)
 	c.Assert(s.rowCount(c,
-		"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = ?", offerUUID), tc.Equals, 1)
+		"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = $1", offerUUID), tc.Equals, 1)
 
 	err := deps.abortModelImport(c.Context(), deps.scope(""), s.claimService(c), modelUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -137,19 +137,19 @@ func (s *controllerImportSuite) TestAbortModelImportRemovesPartialImport(c *tc.C
 	c.Check(claim.Phase, tc.Equals, migrationdomain.ImportPhaseAborting)
 
 	// The model identity row is gone.
-	c.Check(s.rowCount(c, "SELECT COUNT(*) FROM model WHERE uuid = ?", modelUUID.String()), tc.Equals, 0)
+	c.Check(s.rowCount(c, "SELECT COUNT(*) FROM model WHERE uuid = $1", modelUUID.String()), tc.Equals, 0)
 	// The model-scoped and offer-scoped permission rows are gone. The offer row
 	// is the one that regressed before the ledger-before-write fence fix: its
 	// grant-on UUID is only discoverable from the offer ledger.
-	c.Check(s.rowCount(c, "SELECT COUNT(*) FROM permission WHERE grant_on = ?", modelUUID.String()), tc.Equals, 0)
-	c.Check(s.rowCount(c, "SELECT COUNT(*) FROM permission WHERE grant_on = ?", offerUUID), tc.Equals, 0)
+	c.Check(s.rowCount(c, "SELECT COUNT(*) FROM permission WHERE grant_on = $1", modelUUID.String()), tc.Equals, 0)
+	c.Check(s.rowCount(c, "SELECT COUNT(*) FROM permission WHERE grant_on = $1", offerUUID), tc.Equals, 0)
 
 	// The model database has been handed off to the undertaker: the namespace
 	// registration is gone and a deletion is staged.
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM namespace_list WHERE namespace = ?", modelUUID.String()), tc.Equals, 0)
+		"SELECT COUNT(*) FROM namespace_list WHERE namespace = $1", modelUUID.String()), tc.Equals, 0)
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM model_database_deletion WHERE namespace = ?", modelUUID.String()), tc.Equals, 1)
+		"SELECT COUNT(*) FROM model_database_deletion WHERE namespace = $1", modelUUID.String()), tc.Equals, 1)
 }
 
 // TestAbortModelImportIdempotent verifies aborting twice is safe and leaves the
@@ -182,7 +182,7 @@ func (s *controllerImportSuite) TestAbortModelImportActivatingRefused(c *tc.C) {
 	claim, err := claimSt.GetImportClaim(c.Context(), modelUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(claim.Phase, tc.Equals, migrationdomain.ImportPhaseActivating)
-	c.Check(s.rowCount(c, "SELECT COUNT(*) FROM model WHERE uuid = ?", modelUUID.String()), tc.Equals, 1)
+	c.Check(s.rowCount(c, "SELECT COUNT(*) FROM model WHERE uuid = $1", modelUUID.String()), tc.Equals, 1)
 }
 
 // TestAbortModelImportStandsAsideForLegacyRemoval verifies that when a
@@ -197,11 +197,11 @@ func (s *controllerImportSuite) TestAbortModelImportStandsAsideForLegacyRemoval(
 	// the model marked dead, in the same spirit as the v7 Abort facade path.
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx,
-			"UPDATE model_migration_import SET phase_type_id = 2 WHERE model_uuid = ?", modelUUID.String()); err != nil {
+			"UPDATE model_migration_import SET phase_type_id = 2 WHERE model_uuid = $1", modelUUID.String()); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx,
-			"UPDATE model SET life_id = 2 WHERE uuid = ?", modelUUID.String())
+			"UPDATE model SET life_id = 2 WHERE uuid = $1", modelUUID.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -210,15 +210,15 @@ func (s *controllerImportSuite) TestAbortModelImportStandsAsideForLegacyRemoval(
 
 	// Nothing was touched: the model row, claim and namespace registration all
 	// remain, and no model-database deletion was staged. The undertaker owns it.
-	c.Check(s.rowCount(c, "SELECT COUNT(*) FROM model WHERE uuid = ?", modelUUID.String()), tc.Equals, 1)
+	c.Check(s.rowCount(c, "SELECT COUNT(*) FROM model WHERE uuid = $1", modelUUID.String()), tc.Equals, 1)
 	claimSt := migrationclaimstate.New(s.TxnRunnerFactory(), clock.WallClock)
 	claim, err := claimSt.GetImportClaim(c.Context(), modelUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(claim.Phase, tc.Equals, migrationdomain.ImportPhaseAborting)
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM namespace_list WHERE namespace = ?", modelUUID.String()), tc.Equals, 1)
+		"SELECT COUNT(*) FROM namespace_list WHERE namespace = $1", modelUUID.String()), tc.Equals, 1)
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM model_database_deletion WHERE namespace = ?", modelUUID.String()), tc.Equals, 0)
+		"SELECT COUNT(*) FROM model_database_deletion WHERE namespace = $1", modelUUID.String()), tc.Equals, 0)
 }
 
 // TestAbortModelImportChecksLifeAfterTransition verifies model life is checked
@@ -252,11 +252,11 @@ END`)
 
 	// Legacy removal owns teardown, so v8 compensation and staging did not run.
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM model WHERE uuid = ?", modelUUID.String()), tc.Equals, 1)
+		"SELECT COUNT(*) FROM model WHERE uuid = $1", modelUUID.String()), tc.Equals, 1)
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM namespace_list WHERE namespace = ?", modelUUID.String()), tc.Equals, 1)
+		"SELECT COUNT(*) FROM namespace_list WHERE namespace = $1", modelUUID.String()), tc.Equals, 1)
 	c.Check(s.rowCount(c,
-		"SELECT COUNT(*) FROM model_database_deletion WHERE namespace = ?", modelUUID.String()), tc.Equals, 0)
+		"SELECT COUNT(*) FROM model_database_deletion WHERE namespace = $1", modelUUID.String()), tc.Equals, 0)
 }
 
 // shortWait is a tiny finalize-wait budget for the synchronous-finalize tests,
@@ -277,7 +277,7 @@ func (s *controllerImportSuite) TestWaitAbortFinalized(c *tc.C) {
 	// deletion row so finalization's predicates pass.
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			"DELETE FROM model_database_deletion WHERE namespace = ?", modelUUID.String())
+			"DELETE FROM model_database_deletion WHERE namespace = $1", modelUUID.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)

@@ -58,7 +58,7 @@ func (s *controllerImportSuite) importForActivation(
 		// The model schema seeds a singleton agent_version row, so update it
 		// rather than insert; fall back to insert if it is somehow absent.
 		res, err := tx.ExecContext(ctx,
-			"UPDATE agent_version SET target_version = ?, latest_version = ?",
+			"UPDATE agent_version SET target_version = $1, latest_version = $2",
 			modelAgentVersion, modelAgentVersion)
 		if err != nil {
 			return err
@@ -67,13 +67,13 @@ func (s *controllerImportSuite) importForActivation(
 			return err
 		} else if n == 0 {
 			if _, err := tx.ExecContext(ctx,
-				"INSERT INTO agent_version (stream_id, target_version, latest_version) VALUES (0, ?, ?)",
+				"INSERT INTO agent_version (stream_id, target_version, latest_version) VALUES (0, $1, $2)",
 				modelAgentVersion, modelAgentVersion); err != nil {
 				return err
 			}
 		}
 		_, err = tx.ExecContext(ctx,
-			"INSERT OR IGNORE INTO model_migrating (uuid, model_uuid) VALUES (?, ?)",
+			"INSERT OR IGNORE INTO model_migrating (uuid, model_uuid) VALUES ($1, $2)",
 			uuid.MustNewUUID().String(), modelUUID.String())
 		return err
 	})
@@ -208,7 +208,7 @@ func (s *controllerImportSuite) modelActivated(c *tc.C, modelUUID coremodel.UUID
 	var activated bool
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT activated FROM model WHERE uuid = ?", modelUUID.String()).Scan(&activated)
+			"SELECT activated FROM model WHERE uuid = $1", modelUUID.String()).Scan(&activated)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	return activated
@@ -219,7 +219,7 @@ func (s *controllerImportSuite) modelGateExists(c *tc.C, modelUUID coremodel.UUI
 	runner := s.ModelTxnRunner(c, modelUUID.String())
 	err := runner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT COUNT(*) FROM model_migrating WHERE model_uuid = ?", modelUUID.String()).Scan(&count)
+			"SELECT COUNT(*) FROM model_migrating WHERE model_uuid = $1", modelUUID.String()).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	return count > 0
@@ -239,7 +239,7 @@ func (s *controllerImportSuite) importClaimUUID(c *tc.C, modelUUID coremodel.UUI
 	var claimUUID string
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT uuid FROM model_migration_import WHERE model_uuid = ?",
+			"SELECT uuid FROM model_migration_import WHERE model_uuid = $1",
 			modelUUID.String()).Scan(&claimUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -280,7 +280,7 @@ func (s *controllerImportSuite) activationOffererControllerUUID(
 	runner := s.ModelTxnRunner(c, modelUUID.String())
 	err := runner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT offerer_controller_uuid FROM application_remote_offerer WHERE offerer_model_uuid = ?",
+			"SELECT offerer_controller_uuid FROM application_remote_offerer WHERE offerer_model_uuid = $1",
 			offererModelUUID).Scan(&got)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -369,7 +369,7 @@ func (s *controllerImportSuite) TestCommitActivationWithoutImportFails(c *tc.C) 
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			"DELETE FROM model_migration_import WHERE model_uuid = ?", modelUUID.String())
+			"DELETE FROM model_migration_import WHERE model_uuid = $1", modelUUID.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -450,13 +450,13 @@ func (s *controllerImportSuite) TestActivateModelUnexpectedImportPhase(c *tc.C) 
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			"INSERT INTO model_migration_import_phase_type (id, type) VALUES (?, ?)",
+			"INSERT INTO model_migration_import_phase_type (id, type) VALUES ($1, $2)",
 			99, "paused")
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx,
-			"UPDATE model_migration_import SET phase_type_id = ? WHERE model_uuid = ?",
+			"UPDATE model_migration_import SET phase_type_id = $1 WHERE model_uuid = $2",
 			99, modelUUID.String())
 		return err
 	})
@@ -522,7 +522,7 @@ func (s *controllerImportSuite) TestActivateModelAborting(c *tc.C) {
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			"UPDATE model_migration_import SET phase_type_id = 2 WHERE model_uuid = ?", modelUUID.String())
+			"UPDATE model_migration_import SET phase_type_id = 2 WHERE model_uuid = $1", modelUUID.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -571,8 +571,8 @@ func (s *controllerImportSuite) setClaimPhase(c *tc.C, modelUUID coremodel.UUID,
 		_, err := tx.ExecContext(ctx, `
 UPDATE model_migration_import
 SET    phase_type_id = (
-           SELECT id FROM model_migration_import_phase_type WHERE type = ?)
-WHERE  model_uuid = ?`, phase, modelUUID.String())
+           SELECT id FROM model_migration_import_phase_type WHERE type = $1)
+WHERE  model_uuid = $2`, phase, modelUUID.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)

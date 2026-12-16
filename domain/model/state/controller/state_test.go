@@ -148,7 +148,7 @@ func (m *stateSuite) SetUpTest(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	err = m.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			"SELECT uuid FROM cloud_credential WHERE owner_uuid = ? AND name = ? AND cloud_uuid = ?", m.userUUID, "foobar", m.cloudUUID).
+			"SELECT uuid FROM cloud_credential WHERE owner_uuid = $1 AND name = $2 AND cloud_uuid = $3", m.userUUID, "foobar", m.cloudUUID).
 			Scan(&m.credentialUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -920,7 +920,7 @@ func (m *stateSuite) TestDeleteModel(c *tc.C) {
 	db := m.DB()
 	row := db.QueryRowContext(
 		c.Context(),
-		"SELECT uuid FROM model WHERE uuid = ?",
+		"SELECT uuid FROM model WHERE uuid = $1",
 		m.uuid,
 	)
 	var val string
@@ -934,7 +934,7 @@ func (m *stateSuite) TestDeleteModel(c *tc.C) {
 	row = db.QueryRow(`
 SELECT model_uuid
 FROM model_authorized_keys
-WHERE model_uuid = ?
+WHERE model_uuid = $1
 	`, m.uuid)
 	// ErrNoRows is not returned by row.Err, it is deferred until row.Scan
 	// is called.
@@ -1452,7 +1452,7 @@ func (m *stateSuite) TestIsControllerModelDDL(c *tc.C) {
 	var isControllerModel bool
 	err = m.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRow(
-			"SELECT is_controller_model FROM v_model WHERE uuid = ?",
+			"SELECT is_controller_model FROM v_model WHERE uuid = $1",
 			modelUUID.String(),
 		).Scan(&isControllerModel)
 	})
@@ -1717,7 +1717,7 @@ func (m *stateSuite) TestGetModelUsersNoUsers(c *tc.C) {
 	// imported by a migration that carried no model permissions. This is
 	// done directly as the access domain won't remove the last model admin.
 	err := m.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `DELETE FROM permission WHERE grant_on = ?`, m.uuid.String())
+		_, err := tx.ExecContext(ctx, `DELETE FROM permission WHERE grant_on = $1`, m.uuid.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1787,7 +1787,7 @@ func (m *stateSuite) TestGetModelStateDestroying(c *tc.C) {
 
 	err := m.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-UPDATE model SET life_id = 1 WHERE uuid = ?
+UPDATE model SET life_id = 1 WHERE uuid = $1
 	`, m.uuid)
 		return err
 	})
@@ -2044,7 +2044,7 @@ func (m *stateSuite) TestGetDeadModels(c *tc.C) {
 
 	err = m.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		// Insert a dying model.
-		_, err := tx.ExecContext(ctx, `UPDATE model SET life_id = 1 WHERE uuid = ?`, m.uuid.String())
+		_, err := tx.ExecContext(ctx, `UPDATE model SET life_id = 1 WHERE uuid = $1`, m.uuid.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2055,7 +2055,7 @@ func (m *stateSuite) TestGetDeadModels(c *tc.C) {
 
 	err = m.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		// Insert a dead model.
-		_, err := tx.ExecContext(ctx, `UPDATE model SET life_id = 2 WHERE uuid = ?`, m.uuid.String())
+		_, err := tx.ExecContext(ctx, `UPDATE model SET life_id = 2 WHERE uuid = $1`, m.uuid.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2077,7 +2077,7 @@ func (m *stateSuite) TestGetDeadModelsUnactivated(c *tc.C) {
 
 	err = m.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		// Insert a dying model.
-		_, err := tx.ExecContext(ctx, `UPDATE model SET life_id = 1 WHERE uuid = ?`, m.uuid.String())
+		_, err := tx.ExecContext(ctx, `UPDATE model SET life_id = 1 WHERE uuid = $1`, m.uuid.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2088,7 +2088,7 @@ func (m *stateSuite) TestGetDeadModelsUnactivated(c *tc.C) {
 
 	err = m.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		// Insert a dead model.
-		_, err := tx.ExecContext(ctx, `UPDATE model SET life_id = 2 WHERE uuid = ?`, m.uuid.String())
+		_, err := tx.ExecContext(ctx, `UPDATE model SET life_id = 2 WHERE uuid = $1`, m.uuid.String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2118,7 +2118,7 @@ func (m *stateSuite) TestGetModelLifeDying(c *tc.C) {
 
 	err := m.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-UPDATE model SET life_id = 1 WHERE uuid = ?
+UPDATE model SET life_id = 1 WHERE uuid = $1
 	`, modelUUID.String())
 		return err
 	})
@@ -2205,7 +2205,7 @@ func (m *stateSuite) TestCheckModelExistsNotActivated(c *tc.C) {
 	err = m.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at)
-VALUES (?, ?, ?, '2026-01-02T03:04:05Z')`, uuid.MustNewUUID().String(), modelUUID.String(), uuid.MustNewUUID().String())
+VALUES ($1, $2, $3, '2026-01-02T03:04:05Z')`, uuid.MustNewUUID().String(), modelUUID.String(), uuid.MustNewUUID().String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -2236,7 +2236,7 @@ func (m *stateSuite) TestGetModelConnectionInfoActivatedImporting(c *tc.C) {
 	err := m.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at)
-VALUES (?, ?, ?, '2026-01-02T03:04:05Z')`, uuid.MustNewUUID().String(), m.uuid.String(), uuid.MustNewUUID().String())
+VALUES ($1, $2, $3, '2026-01-02T03:04:05Z')`, uuid.MustNewUUID().String(), m.uuid.String(), uuid.MustNewUUID().String())
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)

@@ -118,7 +118,7 @@ func (s *migrationStateSuite) TestInsertMigratingMachine(c *tc.C) {
 	// Verify the machine was created with the correct net node UUID.
 	var retrievedNetNodeUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		row := tx.QueryRowContext(ctx, "SELECT net_node_uuid FROM machine WHERE uuid = ?", machineUUID.String())
+		row := tx.QueryRowContext(ctx, "SELECT net_node_uuid FROM machine WHERE uuid = $1", machineUUID.String())
 		return row.Scan(&retrievedNetNodeUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -153,7 +153,7 @@ func (s *migrationStateSuite) TestInsertMigratingSubordinateMachine(c *tc.C) {
 	// Verify the machine was created with the correct net node UUID.
 	var retrievedNetNodeUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		row := tx.QueryRowContext(ctx, "SELECT net_node_uuid FROM machine WHERE uuid = ?", containerUUID.String())
+		row := tx.QueryRowContext(ctx, "SELECT net_node_uuid FROM machine WHERE uuid = $1", containerUUID.String())
 		return row.Scan(&retrievedNetNodeUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -206,7 +206,7 @@ func (s *migrationStateSuite) checkHostnameForMachine(c *tc.C, name string, expe
 		err := tx.QueryRow(`
 SELECT hostname
 FROM machine
-WHERE name = ?
+WHERE name = $1
 `, name).Scan(&hostname)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return errors.Capture(err)

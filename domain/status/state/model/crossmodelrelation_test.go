@@ -348,18 +348,18 @@ func (s *crossModelRelationSuite) insertOffer(c *tc.C, name string, appUUID core
 SELECT ae.uuid
 FROM application_endpoint AS ae
 JOIN charm_relation AS cr ON ae.charm_relation_uuid = cr.uuid
-WHERE ae.application_uuid = ? AND cr.name = ?
+WHERE ae.application_uuid = $1 AND cr.name = $2
 `, appUUID, endpointName).Scan(&endpointUUID)
 		if err != nil {
 			return err
 		}
 
-		_, err = tx.ExecContext(ctx, `INSERT INTO offer (uuid, name) VALUES (?, ?)`, offerUUID, name)
+		_, err = tx.ExecContext(ctx, `INSERT INTO offer (uuid, name) VALUES ($1, $2)`, offerUUID, name)
 		if err != nil {
 			return err
 		}
 
-		_, err = tx.ExecContext(ctx, `INSERT INTO offer_endpoint (offer_uuid, endpoint_uuid) VALUES (?, ?)`, offerUUID, endpointUUID)
+		_, err = tx.ExecContext(ctx, `INSERT INTO offer_endpoint (offer_uuid, endpoint_uuid) VALUES ($1, $2)`, offerUUID, endpointUUID)
 		if err != nil {
 			return err
 		}

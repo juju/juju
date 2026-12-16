@@ -180,7 +180,7 @@ func (s *modelImporterSuite) TestImportModelNoSecretBackendRewriteRows(c *tc.C) 
 	var sequenceValue int64
 	err = modelRunner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			`SELECT value FROM sequence WHERE namespace = ?`, "machine",
+			`SELECT value FROM sequence WHERE namespace = $1`, "machine",
 		).Scan(&sequenceValue)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -195,7 +195,7 @@ func (s *modelImporterSuite) createExternalSecretBackend(c *tc.C, name string) s
 	err := controllerRunner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO secret_backend (uuid, name, backend_type_id)
-			VALUES (?, ?, 1)
+			VALUES ($1, $2, 1)
 			ON CONFLICT (name) DO NOTHING
 		`, backendUUID, name)
 		return err
@@ -282,7 +282,7 @@ func (s *modelImporterSuite) TestImportModelSecretBackendRewrite(c *tc.C) {
 	var insertedRevisionID string
 	err = modelRunner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			`SELECT backend_uuid, revision_id FROM secret_value_ref WHERE revision_uuid = ?`, revUUID1,
+			`SELECT backend_uuid, revision_id FROM secret_value_ref WHERE revision_uuid = $1`, revUUID1,
 		).Scan(&insertedBackendUUID, &insertedRevisionID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -293,7 +293,7 @@ func (s *modelImporterSuite) TestImportModelSecretBackendRewrite(c *tc.C) {
 	// Verify secret_deleted_value_ref row did not require a backend mapping.
 	err = modelRunner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			`SELECT backend_uuid, revision_id FROM secret_deleted_value_ref WHERE revision_uuid = ?`, revUUID2,
+			`SELECT backend_uuid, revision_id FROM secret_deleted_value_ref WHERE revision_uuid = $1`, revUUID2,
 		).Scan(&insertedBackendUUID, &insertedRevisionID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -368,7 +368,7 @@ func (s *modelImporterSuite) TestImportModelSecretBackendRewriteMissingRef(c *tc
 	var count int
 	err = modelRunner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM secret_value_ref WHERE revision_uuid = ?`, revUUID,
+			`SELECT COUNT(*) FROM secret_value_ref WHERE revision_uuid = $1`, revUUID,
 		).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -439,7 +439,7 @@ func (s *modelImporterSuite) TestImportModelSecretBackendRewriteMissingBackend(c
 	var count int
 	err = modelRunner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM secret_value_ref WHERE revision_uuid = ?`, revUUID,
+			`SELECT COUNT(*) FROM secret_value_ref WHERE revision_uuid = $1`, revUUID,
 		).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)

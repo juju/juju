@@ -32,9 +32,9 @@ func CreateTestCloud(
 
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
-			SELECT ?, ?, cloud_type.id, '', true
+			SELECT $1, $2, cloud_type.id, '', true
 			FROM cloud_type
-			WHERE type = ?
+			WHERE type = $3
 		`, cloudUUID.String(), cloud.Name, cloud.Type)
 		if err != nil {
 			fmt.Println("this error")
@@ -44,9 +44,9 @@ func CreateTestCloud(
 		for _, authType := range cloud.AuthTypes {
 			_, err = tx.ExecContext(ctx, `
 				INSERT INTO cloud_auth_type (cloud_uuid, auth_type_id)
-				SELECT ?, auth_type.id
+				SELECT $1, auth_type.id
 				FROM auth_type
-				WHERE type = ?
+				WHERE type = $2
 			`, cloudUUID.String(), authType)
 			if err != nil {
 				fmt.Println("this error2")

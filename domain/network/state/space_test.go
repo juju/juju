@@ -51,21 +51,21 @@ func (s *stateSuite) TestAddSpace(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Check the space entity.
-	row := db.QueryRow("SELECT name FROM space WHERE uuid = ?", spaceUUID.String())
+	row := db.QueryRow("SELECT name FROM space WHERE uuid = $1", spaceUUID.String())
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	var name string
 	err = row.Scan(&name)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(name, tc.Equals, "space0")
 	// Check the provider id for that space.
-	row = db.QueryRow("SELECT provider_id FROM provider_space WHERE space_uuid = ?", spaceUUID.String())
+	row = db.QueryRow("SELECT provider_id FROM provider_space WHERE space_uuid = $1", spaceUUID.String())
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	var providerID string
 	err = row.Scan(&providerID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(providerID, tc.Equals, "foo")
 	// Check the subnet was associated with the space.
-	row = db.QueryRow("SELECT uuid FROM subnet WHERE space_uuid = ?", spaceUUID.String())
+	row = db.QueryRow("SELECT uuid FROM subnet WHERE space_uuid = $1", spaceUUID.String())
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	var gotSubnetUUID string
 	err = row.Scan(&gotSubnetUUID)
@@ -102,14 +102,14 @@ func (s *stateSuite) TestAddSpaceSubnetNotFound(c *tc.C) {
 	c.Assert(err, tc.ErrorIs, networkerrors.SubnetNotFound)
 
 	// The transaction must roll back: no space row should remain.
-	row := db.QueryRow("SELECT count(*) FROM space WHERE uuid = ?", spaceUUID.String())
+	row := db.QueryRow("SELECT count(*) FROM space WHERE uuid = $1", spaceUUID.String())
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	var count int
 	c.Assert(row.Scan(&count), tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
 
 	// The existing subnet must still be unassigned (alpha space).
-	row = db.QueryRow("SELECT space_uuid FROM subnet WHERE uuid = ?", subnetUUID.String())
+	row = db.QueryRow("SELECT space_uuid FROM subnet WHERE uuid = $1", subnetUUID.String())
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	var gotSpaceUUID string
 	c.Assert(row.Scan(&gotSpaceUUID), tc.ErrorIsNil)
@@ -151,7 +151,7 @@ func (s *stateSuite) TestAddSpaceMultipleCIDRs(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	rows, err := db.Query(
-		"SELECT uuid FROM subnet WHERE space_uuid = ? ORDER BY cidr",
+		"SELECT uuid FROM subnet WHERE space_uuid = $1 ORDER BY cidr",
 		spaceUUID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -199,7 +199,7 @@ func (s *stateSuite) TestAddSpaceCIDRMatchesMultipleSubnets(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	rows, err := db.Query(
-		"SELECT uuid FROM subnet WHERE space_uuid = ? ORDER BY uuid",
+		"SELECT uuid FROM subnet WHERE space_uuid = $1 ORDER BY uuid",
 		spaceUUID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -241,7 +241,7 @@ func (s *stateSuite) TestAddSpaceFailDuplicateName(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Check the space entity.
-	row := db.QueryRow("SELECT name FROM space WHERE uuid = ?", spaceUUID.String())
+	row := db.QueryRow("SELECT name FROM space WHERE uuid = $1", spaceUUID.String())
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	var name string
 	err = row.Scan(&name)
@@ -283,7 +283,7 @@ func (s *stateSuite) TestAddSpaceEmptyProviderID(c *tc.C) {
 	c.Check(sp.ProviderId.String(), tc.Equals, "")
 
 	// Check that no provider space id was added.
-	row := db.QueryRow("SELECT provider_id FROM provider_space WHERE space_uuid = ?", spaceUUID.String())
+	row := db.QueryRow("SELECT provider_id FROM provider_space WHERE space_uuid = $1", spaceUUID.String())
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	var spaceProviderID string
 	err = row.Scan(&spaceProviderID)

@@ -384,7 +384,7 @@ func (s *exposedStateSuite) TestMergeExposeSettingsExistingOverwriteSpace(c *tc.
 	s.createExposedEndpointSpace(c, appID)
 	// Create a new space
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertSpace := `INSERT INTO space (uuid, name) VALUES (?, ?)`
+		insertSpace := `INSERT INTO space (uuid, name) VALUES ($1, $2)`
 		_, err := tx.ExecContext(ctx, insertSpace, "space1-uuid", "space1")
 		if err != nil {
 			return err
@@ -415,7 +415,7 @@ func (s *exposedStateSuite) TestMergeExposeSettingsWildcard(c *tc.C) {
 	s.setUpEndpoint(c, appID)
 	// Create a new space
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertSpace := `INSERT INTO space (uuid, name) VALUES (?, ?)`
+		insertSpace := `INSERT INTO space (uuid, name) VALUES ($1, $2)`
 		_, err := tx.ExecContext(ctx, insertSpace, "space1-uuid", "space1")
 		if err != nil {
 			return err
@@ -451,7 +451,7 @@ func (s *exposedStateSuite) TestMergeExposeSettingsWildcardOverwrite(c *tc.C) {
 	s.setUpEndpoint(c, appID)
 	// Create a new space
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertSpace := `INSERT INTO space (uuid, name) VALUES (?, ?)`
+		insertSpace := `INSERT INTO space (uuid, name) VALUES ($1, $2)`
 		_, err := tx.ExecContext(ctx, insertSpace, "space1-uuid", "space1")
 		if err != nil {
 			return err
@@ -504,12 +504,12 @@ func (s *exposedStateSuite) TestMergeExposeSettingsDifferentEndpointsNotOverwrit
 	s.setUpEndpoint(c, appID)
 	// Create a new endpoint
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES (?, ?, ?, ?, ?)`
+		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES ($1, $2, $3, $4, $5)`
 		_, err := tx.ExecContext(ctx, insertCharmRelation, "charm-relation1-uuid", "charm0-uuid", "0", "0", "endpoint1")
 		if err != nil {
 			return err
 		}
-		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES (?, ?, ?, ?)`
+		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES ($1, $2, $3, $4)`
 		_, err = tx.ExecContext(ctx, insertEndpoint, "app-endpoint1-uuid", appID, "space0-uuid", "charm-relation1-uuid")
 		if err != nil {
 			return err
@@ -566,22 +566,22 @@ func (s *exposedStateSuite) setUpEndpoint(c *tc.C, appID coreapplication.UUID) {
 
 func (s *exposedStateSuite) setUpEndpointWithSuffix(c *tc.C, appID coreapplication.UUID, suffix string) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		insertSpace := `INSERT INTO space (uuid, name) VALUES (?, ?)`
+		insertSpace := `INSERT INTO space (uuid, name) VALUES ($1, $2)`
 		_, err := tx.ExecContext(ctx, insertSpace, fmt.Sprintf("space%s-uuid", suffix), fmt.Sprintf("space%s", suffix))
 		if err != nil {
 			return err
 		}
-		insertCharm := `INSERT INTO charm (uuid, reference_name) VALUES (?, ?)`
+		insertCharm := `INSERT INTO charm (uuid, reference_name) VALUES ($1, $2)`
 		_, err = tx.ExecContext(ctx, insertCharm, fmt.Sprintf("charm%s-uuid", suffix), fmt.Sprintf("charm%s", suffix))
 		if err != nil {
 			return err
 		}
-		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES (?, ?, ?, ?, ?)`
+		insertCharmRelation := `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES ($1, $2, $3, $4, $5)`
 		_, err = tx.ExecContext(ctx, insertCharmRelation, fmt.Sprintf("charm-relation%s-uuid", suffix), fmt.Sprintf("charm%s-uuid", suffix), "0", "0", fmt.Sprintf("endpoint%s", suffix))
 		if err != nil {
 			return err
 		}
-		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES (?, ?, ?, ?)`
+		insertEndpoint := `INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES ($1, $2, $3, $4)`
 		_, err = tx.ExecContext(ctx, insertEndpoint, fmt.Sprintf("app-endpoint%s-uuid", suffix), appID, fmt.Sprintf("space%s-uuid", suffix), fmt.Sprintf("charm-relation%s-uuid", suffix))
 		if err != nil {
 			return err
@@ -600,7 +600,7 @@ func (s *exposedStateSuite) createExposedEndpointSpaceWithSuffix(c *tc.C, appID 
 		insertExposedSpace := `
 INSERT INTO application_exposed_endpoint_space
 (application_uuid, application_endpoint_uuid, space_uuid)
-VALUES (?, ?, ?)`
+VALUES ($1, $2, $3)`
 		_, err := tx.ExecContext(ctx, insertExposedSpace, appID, fmt.Sprintf("app-endpoint%s-uuid", suffix), fmt.Sprintf("space%s-uuid", suffix))
 		if err != nil {
 			return err
@@ -619,7 +619,7 @@ func (s *exposedStateSuite) createExposedEndpointCIDRWithSuffix(c *tc.C, appID c
 		insertExposedCIDR := `
 INSERT INTO application_exposed_endpoint_cidr
 (application_uuid, application_endpoint_uuid, cidr)
-VALUES (?, ?, ?)`
+VALUES ($1, $2, $3)`
 		_, err := tx.ExecContext(ctx, insertExposedCIDR, appID, fmt.Sprintf("app-endpoint%s-uuid", suffix), cidr)
 		if err != nil {
 			return err

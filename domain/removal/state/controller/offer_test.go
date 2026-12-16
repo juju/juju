@@ -52,7 +52,7 @@ func (s *offerSuite) TestDeleteOfferAccess(c *tc.C) {
 
 	var count int
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM permission WHERE grant_on = ?", offerUUID).Scan(&count)
+		return tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM permission WHERE grant_on = $1", offerUUID).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)

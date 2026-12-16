@@ -262,19 +262,19 @@ func (s *baseSuite) createIAASApplicationWithCharm(
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		unitUUIDs = nil
 
-		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = ? WHERE name = ?", l, name)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = $1 WHERE name = $2", l, name)
 		if err != nil {
 			return err
 		}
 
-		_, err = tx.ExecContext(ctx, "UPDATE unit SET life_id = ? WHERE application_uuid = ?", l, appID)
+		_, err = tx.ExecContext(ctx, "UPDATE unit SET life_id = $1 WHERE application_uuid = $2", l, appID)
 		if err != nil {
 			return err
 		}
 
 		rows, err := tx.QueryContext(
 			ctx,
-			"SELECT uuid FROM unit WHERE application_uuid = ?",
+			"SELECT uuid FROM unit WHERE application_uuid = $1",
 			appID.String(),
 		)
 		if err != nil {
@@ -362,19 +362,19 @@ func (s *baseSuite) createCAASApplication(
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		unitUUIDs = nil
 
-		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = ? WHERE name = ?", l, name)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = $1 WHERE name = $2", l, name)
 		if err != nil {
 			return err
 		}
 
-		_, err = tx.ExecContext(ctx, "UPDATE unit SET life_id = ? WHERE application_uuid = ?", l, appID)
+		_, err = tx.ExecContext(ctx, "UPDATE unit SET life_id = $1 WHERE application_uuid = $2", l, appID)
 		if err != nil {
 			return err
 		}
 
 		rows, err := tx.QueryContext(
 			ctx,
-			"SELECT uuid FROM unit WHERE application_uuid = ?",
+			"SELECT uuid FROM unit WHERE application_uuid = $1",
 			appID.String(),
 		)
 		if err != nil {
@@ -410,7 +410,7 @@ func (s *baseSuite) setK8sServiceAddress(
 
 		for _, cidr := range []string{"0.0.0.0/0", "::/0"} {
 			if _, err := tx.ExecContext(ctx,
-				"INSERT INTO subnet (uuid, cidr) VALUES (?, ?)",
+				"INSERT INTO subnet (uuid, cidr) VALUES ($1, $2)",
 				uuid.MustNewUUID().String(), cidr,
 			); err != nil {
 				return err
@@ -440,7 +440,7 @@ func (s *baseSuite) setApplicationSubordinate(c *tc.C, principal coreunit.UUID, 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO unit_principal (unit_uuid, principal_uuid)
-VALUES (?, ?);`, subordinate, principal)
+VALUES ($1, $2);`, subordinate, principal)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -467,9 +467,9 @@ func (s *baseSuite) addRelationWithLifeAndID(c *tc.C, life corelife.Value, relat
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.Exec(`
 INSERT INTO relation (uuid, relation_id, life_id, scope_id)
-SELECT ?, ?, id, 0
+SELECT $1, $2, id, 0
 FROM life
-WHERE value = ?
+WHERE value = $3
 `, relationUUID, relationID, life)
 		return err
 	})
@@ -486,18 +486,18 @@ func (s *baseSuite) addRelationToApplication(c *tc.C, appUUID coreapplication.UU
 		}
 
 		var endpointUUID string
-		err = tx.QueryRowContext(ctx, `SELECT uuid FROM application_endpoint WHERE application_uuid = ? AND charm_relation_uuid = ?`, appUUID, charmRelationUUID).Scan(&endpointUUID)
+		err = tx.QueryRowContext(ctx, `SELECT uuid FROM application_endpoint WHERE application_uuid = $1 AND charm_relation_uuid = $2`, appUUID, charmRelationUUID).Scan(&endpointUUID)
 		if err != nil {
 			return err
 		}
 
 		relationEndpointUUID := uuid.MustNewUUID().String()
-		_, err = tx.ExecContext(ctx, `INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES (?, ?, ?);`, relationEndpointUUID, relationUUID, endpointUUID)
+		_, err = tx.ExecContext(ctx, `INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES ($1, $2, $3);`, relationEndpointUUID, relationUUID, endpointUUID)
 		if err != nil {
 			return err
 		}
 
-		_, err = tx.ExecContext(ctx, `INSERT INTO application_exposed_endpoint_cidr (application_uuid, application_endpoint_uuid, cidr) VALUES (?, ?, '10.0.0.0/24') ON CONFLICT DO NOTHING;`, appUUID, endpointUUID)
+		_, err = tx.ExecContext(ctx, `INSERT INTO application_exposed_endpoint_cidr (application_uuid, application_endpoint_uuid, cidr) VALUES ($1, $2, '10.0.0.0/24') ON CONFLICT DO NOTHING;`, appUUID, endpointUUID)
 		if err != nil {
 			return err
 		}

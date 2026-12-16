@@ -152,24 +152,24 @@ func (s *step0002Suite) query(c *tc.C, query string, args ...any) {
 func (s *step0002Suite) addModel(c *tc.C, cloudType string) {
 	s.query(c, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-VALUES (?, ?, 'test-model', 'admin', 'iaas', 'test-cloud', ?)
+VALUES ($1, $2, 'test-model', 'admin', 'iaas', 'test-cloud', $3)
 		`, "model-uuid", "controller-uuid", cloudType)
 }
 
 func (s *step0002Suite) addSubnet(c *tc.C, cidr string) string {
 	subnetUUID := tc.Must(c, internaluuid.NewUUID).String()
-	s.query(c, `INSERT INTO subnet (uuid, cidr) VALUES (?, ?)`,
+	s.query(c, `INSERT INTO subnet (uuid, cidr) VALUES ($1, $2)`,
 		subnetUUID, cidr)
 	return subnetUUID
 }
 
 func (s *step0002Suite) addProviderSubnet(c *tc.C, providerSubnetID, subnetUUID string) {
-	s.query(c, `INSERT INTO provider_subnet (subnet_uuid, provider_id) VALUES (?, ?)`,
+	s.query(c, `INSERT INTO provider_subnet (subnet_uuid, provider_id) VALUES ($1, $2)`,
 		subnetUUID, providerSubnetID)
 }
 
 func (s *step0002Suite) addProviderNetwork(c *tc.C, providerNetworkID, subnetUUID string) {
-	s.query(c, `INSERT INTO provider_network (uuid, provider_network_id) VALUES (?, ?)`,
+	s.query(c, `INSERT INTO provider_network (uuid, provider_network_id) VALUES ($1, $2)`,
 		subnetUUID, providerNetworkID)
 }
 

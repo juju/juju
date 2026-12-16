@@ -230,7 +230,7 @@ func (s *stateSuite) TestSetRunningAgentBinaryVersionSuccess(c *tc.C) {
 	FROM controller_node_agent_version as c
 	INNER JOIN architecture as a
 	ON c.architecture_id = a.id
-	WHERE controller_id = ?
+	WHERE controller_id = $1
 			`
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 

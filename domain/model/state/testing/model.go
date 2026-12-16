@@ -34,7 +34,7 @@ func CreateInternalSecretBackend(c *tc.C, runner database.TxnRunner) {
 		_, err := tx.ExecContext(c.Context(),
 			`
 			INSERT INTO secret_backend (uuid, name, backend_type_id)
-			VALUES (?, ?, ?)
+			VALUES ($1, $2, $3)
 			ON CONFLICT (name) DO NOTHING
 		`, backendUUID.String(), juju.BackendName, 0)
 		return err
@@ -53,7 +53,7 @@ func CreateKubernetesSecretBackend(c *tc.C, runner database.TxnRunner) {
 		_, err := tx.ExecContext(c.Context(),
 			`
 			INSERT INTO secret_backend (uuid, name, backend_type_id)
-			VALUES (?, ?, ?)
+			VALUES ($1, $2, $3)
 			ON CONFLICT (name) DO NOTHING
 		`, backendUUID.String(), kubernetes.BackendName, 1)
 		return err
@@ -94,7 +94,7 @@ func CreateTestModel(
 	err = runner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO user (uuid, name, display_name, external, removed, created_by_uuid, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 		`, userUUID.String(), userName.Name(), userName.Name(), false, false, userUUID, time.Now())
 		if err != nil {
 			return err
@@ -102,7 +102,7 @@ func CreateTestModel(
 
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO user_authentication (user_uuid, disabled)
-			VALUES (?, ?)
+			VALUES ($1, $2)
 		`, userUUID.String(), false)
 		if err != nil {
 			return err
@@ -119,7 +119,7 @@ func CreateTestModel(
 
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
-			VALUES (?, ?, -1, '', true)
+			VALUES ($1, $2, -1, '', true)
 		`, cloudUUID.String(), name)
 		if err != nil {
 			return err
@@ -127,7 +127,7 @@ func CreateTestModel(
 
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO cloud_region (uuid, name, cloud_uuid)
-			VALUES (?, ?, ?)
+			VALUES ($1, $2, $3)
 		`, cloudRegionUUID.String(), regionName, cloudUUID.String())
 		if err != nil {
 			return err
@@ -135,7 +135,7 @@ func CreateTestModel(
 
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO cloud_auth_type (cloud_uuid, auth_type_id)
-			VALUES (?, 0), (?, 2)
+			VALUES ($1, 0), ($2, 2)
 		`, cloudUUID.String(), cloudUUID.String())
 		if err != nil {
 			return err
@@ -143,7 +143,7 @@ func CreateTestModel(
 
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO cloud_credential (uuid, cloud_uuid, auth_type_id, owner_uuid, name, revoked, invalid)
-			VALUES (?, ?, ?, ?, 'foobar', false, false)
+			VALUES ($1, $2, $3, $4, 'foobar', false, false)
 		`, credID, cloudUUID.String(), 0, userUUID)
 		if err != nil {
 			return err
@@ -221,7 +221,7 @@ func CreateTestModelWithoutActivation(
 	err = runner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO user (uuid, name, display_name, external, removed, created_by_uuid, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 		`, userUUID.String(), userName.Name(), userName.Name(), false, false, userUUID, time.Now())
 		if err != nil {
 			return err
@@ -229,7 +229,7 @@ func CreateTestModelWithoutActivation(
 
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO user_authentication (user_uuid, disabled)
-			VALUES (?, ?)
+			VALUES ($1, $2)
 		`, userUUID.String(), false)
 		if err != nil {
 			return err
@@ -237,7 +237,7 @@ func CreateTestModelWithoutActivation(
 
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
-			VALUES (?, ?, ?, '', true)
+			VALUES ($1, $2, $3, '', true)
 		`, cloudUUID.String(), name, 5)
 		if err != nil {
 			return err
@@ -245,7 +245,7 @@ func CreateTestModelWithoutActivation(
 
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO cloud_region (uuid, name, cloud_uuid)
-			VALUES (?, ?, ?)
+			VALUES ($1, $2, $3)
 		`, cloudRegionUUID.String(), regionName, cloudUUID.String())
 		if err != nil {
 			return err
@@ -253,7 +253,7 @@ func CreateTestModelWithoutActivation(
 
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO cloud_auth_type (cloud_uuid, auth_type_id)
-			VALUES (?, 0), (?, 2)
+			VALUES ($1, 0), ($2, 2)
 		`, cloudUUID.String(), cloudUUID.String())
 		if err != nil {
 			return err
@@ -261,7 +261,7 @@ func CreateTestModelWithoutActivation(
 
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO cloud_credential (uuid, cloud_uuid, auth_type_id, owner_uuid, name, revoked, invalid)
-			VALUES (?, ?, ?, ?, 'foobar', false, false)
+			VALUES ($1, $2, $3, $4, 'foobar', false, false)
 		`, credId, cloudUUID.String(), 0, userUUID)
 		if err != nil {
 			return err

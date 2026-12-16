@@ -183,12 +183,12 @@ func (m *baseSuite) SetUpTest(c *tc.C) {
 }
 
 func (s *baseSuite) advanceModelLife(c *tc.C, modelUUID string, newLife life.Life) {
-	_, err := s.DB().Exec("UPDATE model SET life_id = ? WHERE uuid = ?", newLife, modelUUID)
+	_, err := s.DB().Exec("UPDATE model SET life_id = $1 WHERE uuid = $2", newLife, modelUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *baseSuite) checkModelLife(c *tc.C, modelUUID string, expectedLife life.Life) {
-	row := s.DB().QueryRow("SELECT life_id FROM model WHERE uuid = ?", modelUUID)
+	row := s.DB().QueryRow("SELECT life_id FROM model WHERE uuid = $1", modelUUID)
 	var lifeID int
 	err := row.Scan(&lifeID)
 	c.Assert(err, tc.ErrorIsNil)

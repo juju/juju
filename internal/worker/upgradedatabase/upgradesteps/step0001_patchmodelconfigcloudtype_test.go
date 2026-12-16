@@ -28,14 +28,14 @@ func (s *step0001Suite) setupTestModel(c *tc.C, cloudTypeID int, modelUUID model
 		// Insert cloud.
 		cloudUUID := modelUUID.String() + "-cloud"
 		if _, err := tx.ExecContext(ctx,
-			"INSERT INTO cloud (uuid, cloud_type_id, name, endpoint, skip_tls_verify) VALUES (?, ?, ?, ?, ?)",
+			"INSERT INTO cloud (uuid, cloud_type_id, name, endpoint, skip_tls_verify) VALUES ($1, $2, $3, $4, $5)",
 			cloudUUID, cloudTypeID, "test-cloud", "", 0); err != nil {
 			return err
 		}
 
 		// Insert a model with all required fields.
 		if _, err := tx.ExecContext(ctx,
-			"INSERT INTO model (uuid, cloud_uuid, model_type_id, life_id, name, qualifier) VALUES (?, ?, ?, ?, ?, ?)",
+			"INSERT INTO model (uuid, cloud_uuid, model_type_id, life_id, name, qualifier) VALUES ($1, $2, $3, $4, $5, $6)",
 			modelUUID.String(), cloudUUID, 0, 0, "test-model", "test"); err != nil {
 			return err
 		}
@@ -85,7 +85,7 @@ func (s *step0001Suite) TestStep0001_PatchModelConfigCloudType_UpdatesExisting(c
 	oldCloudType := "iaas"
 	err := modelDB.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			"INSERT INTO model_config (key, value) VALUES (?, ?)",
+			"INSERT INTO model_config (key, value) VALUES ($1, $2)",
 			"type", oldCloudType)
 		return err
 	})

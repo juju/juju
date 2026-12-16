@@ -460,10 +460,10 @@ func (s *pruneBySizeSuite) TestComputeObjectStoreSizeByValue(c *tc.C) {
 func (s *pruneBySizeSuite) TestEstimateOperationSizeNullableFields(c *tc.C) {
 	op := s.addOperation(c)
 	task := s.addOperationTask(c, op)
-	s.query(c, `UPDATE operation SET summary = NULL, execution_group = ? WHERE uuid = ?`,
+	s.query(c, `UPDATE operation SET summary = NULL, execution_group = $1 WHERE uuid = $2`,
 		strings.Repeat("é", 1024), op)
 	s.query(c, `INSERT INTO operation_task_status (task_uuid, status_id, message, updated_at)
-		VALUES (?, 0, ?, NULL)`, task, strings.Repeat("x", 2048))
+		VALUES ($1, 0, $2, NULL)`, task, strings.Repeat("x", 2048))
 
 	var total, avg int
 	err := s.txn(c, func(ctx context.Context, tx *sqlair.TX) error {
@@ -483,16 +483,16 @@ func (s *pruneBySizeSuite) TestEstimateOperationSizeVariableContent(c *tc.C) {
 	task := s.addOperationTask(c, op)
 	charm := s.addCharm(c)
 	content := strings.Repeat("x", 4*humanize.KiByte)
-	s.query(c, `UPDATE operation SET summary = ?, execution_group = ? WHERE uuid = ?`,
+	s.query(c, `UPDATE operation SET summary = $1, execution_group = $2 WHERE uuid = $3`,
 		content, content, op)
-	s.query(c, `UPDATE operation_task SET task_id = ? WHERE uuid = ?`, content, task)
+	s.query(c, `UPDATE operation_task SET task_id = $1 WHERE uuid = $2`, content, task)
 	s.addOperationTaskLog(c, task, content)
 	s.addOperationTaskLog(c, task, content)
 	s.addOperationParameter(c, op, "first", content)
 	s.addOperationParameter(c, op, "second", content)
 	s.addOperationAction(c, op, charm, content)
 	s.query(c, `INSERT INTO operation_task_status (task_uuid, status_id, message)
-		VALUES (?, 0, ?)`, task, content)
+		VALUES ($1, 0, $2)`, task, content)
 
 	var total, avg int
 	err := s.txn(c, func(ctx context.Context, tx *sqlair.TX) error {
@@ -559,7 +559,7 @@ func (s *pruneBySizeSuite) TestEstimateOperationSizeSchema(c *tc.C) {
 	}
 	for table, expected := range tables {
 		rows := s.queryRows(c, `SELECT pti.name, pti.type
-FROM pragma_table_info(?) AS pti ORDER BY pti.cid`, table)
+FROM pragma_table_info($1) AS pti ORDER BY pti.cid`, table)
 		var columns []string
 		for _, row := range rows {
 			columns = append(columns, fmt.Sprintf("%s %s", row["name"], row["type"]))
@@ -592,17 +592,17 @@ func (s *pruneBySizeSuite) TestEstimateOperationSizeRepresentativeData(c *tc.C) 
 		op := s.addOperation(c)
 		task := s.addOperationTask(c, op)
 		taskID := fmt.Sprintf("task-%d", i)
-		s.query(c, `UPDATE operation SET operation_id = ?, summary = ?, execution_group = ?,
-			enqueued_at = ?, started_at = ?, completed_at = ?, parallel = 1
-			WHERE uuid = ?`, 1000+i, summary, group, timestamp, timestamp, timestamp, op)
-		s.query(c, `UPDATE operation_task SET task_id = ?,
-			enqueued_at = ?, started_at = ?, completed_at = ? WHERE uuid = ?`,
+		s.query(c, `UPDATE operation SET operation_id = $1, summary = $2, execution_group = $3,
+			enqueued_at = $4, started_at = $5, completed_at = $6, parallel = 1
+			WHERE uuid = $7`, 1000+i, summary, group, timestamp, timestamp, timestamp, op)
+		s.query(c, `UPDATE operation_task SET task_id = $1,
+			enqueued_at = $2, started_at = $3, completed_at = $4 WHERE uuid = $5`,
 			taskID, timestamp, timestamp, timestamp, task)
 		s.query(c, `INSERT INTO operation_task_status
-			(task_uuid, status_id, message, updated_at) VALUES (?, 5, ?, ?)`,
+			(task_uuid, status_id, message, updated_at) VALUES ($1, 5, $2, $3)`,
 			task, message, timestamp)
 		s.query(c, `INSERT INTO operation_task_log (task_uuid, content, created_at)
-			VALUES (?, ?, ?)`, task, log, timestamp)
+			VALUES ($1, $2, $3)`, task, log, timestamp)
 		s.addOperationAction(c, op, charm, action)
 		s.addOperationParameter(c, op, key, value)
 		if i%2 == 0 {
@@ -649,7 +649,7 @@ func (s *pruneBySizeSuite) TestPruneBySizeCountsParameters(c *tc.C) {
 	old := s.addCompletedOperation(c, time.Hour)
 	newer := s.addOperation(c)
 	s.query(c, `INSERT INTO operation_parameter (operation_uuid, "key", value)
-		VALUES (?, 'command', ?)`, old, strings.Repeat("x", 3*humanize.MiByte))
+		VALUES ($1, 'command', $2)`, old, strings.Repeat("x", 3*humanize.MiByte))
 
 	paths, err := s.state.pruneOperationsToKeepUnderSizeMiB(c.Context(), 1)
 	c.Assert(err, tc.ErrorIsNil)

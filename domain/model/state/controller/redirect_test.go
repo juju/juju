@@ -35,15 +35,15 @@ func (m *stateSuite) seedRedirect(
 INSERT INTO model_migration_redirect (model_uuid, source_migration_uuid,
     target_controller_uuid, target_controller_alias, target_addresses,
     target_ca_cert, created_at, completed_at)
-VALUES (?, ?, ?, 'target-alias', '10.0.0.1:17070,[2001:db8::1]:17070',
-    'ca-cert-data', DATETIME('now', 'utc'), ?)`,
+VALUES ($1, $2, $3, 'target-alias', '10.0.0.1:17070,[2001:db8::1]:17070',
+    'ca-cert-data', DATETIME('now', 'utc'), $4)`,
 			modelUUID, uuid.MustNewUUID().String(), targetControllerUUID, completedAt); err != nil {
 			return err
 		}
 		for userUUID, name := range users {
 			if _, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_redirect_user (model_uuid, user_uuid, user_name, access)
-VALUES (?, ?, ?, 'admin')`,
+VALUES ($1, $2, $3, 'admin')`,
 				modelUUID, userUUID, name); err != nil {
 				return err
 			}
@@ -105,12 +105,12 @@ func (m *stateSuite) TestGetModelRedirectUsers(c *tc.C) {
 	removedUUID := m.addRedirectUser(c, "removed-user")
 	err := m.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx,
-			"UPDATE user_authentication SET disabled = true WHERE user_uuid = ?",
+			"UPDATE user_authentication SET disabled = true WHERE user_uuid = $1",
 			disabledUUID); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx,
-			"UPDATE user SET removed = true WHERE uuid = ?", removedUUID)
+			"UPDATE user SET removed = true WHERE uuid = $1", removedUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)

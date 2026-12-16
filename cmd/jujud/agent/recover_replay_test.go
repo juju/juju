@@ -96,7 +96,7 @@ func (s *recoverySuite) TestRecoverStateReplaysArchivedDatabases(c *tc.C) {
 			err = controllerDB.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 				return tx.QueryRowContext(ctx, `
 SELECT controller.uuid, controller_node.controller_id,
-       (SELECT COUNT(*) FROM flag WHERE name = ?)
+       (SELECT COUNT(*) FROM flag WHERE name = $1)
 FROM controller, controller_node`, flags.BootstrapFlag).Scan(
 					&controllerUUID, &machineName, &bootstrapFlags,
 				)
@@ -114,7 +114,7 @@ FROM controller, controller_node`, flags.BootstrapFlag).Scan(
 			} {
 				var modelName string
 				err = controllerDB.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-					return tx.QueryRowContext(ctx, "SELECT name FROM model WHERE uuid = ?", uuid).Scan(&modelName)
+					return tx.QueryRowContext(ctx, "SELECT name FROM model WHERE uuid = $1", uuid).Scan(&modelName)
 				})
 				if err != nil {
 					return internalerrors.Capture(err)
@@ -203,15 +203,15 @@ func exportReplayDumps(c *tc.C) []corebackups.DumpEntry {
 			c.Assert(err, tc.ErrorIsNil)
 			execReplaySQL(c, controllerDB, `
 INSERT INTO controller (uuid, model_uuid, target_version, ca_cert, ca_private_key, system_identity)
-VALUES (?, ?, ?, 'source-ca-cert', 'source-ca-key', 'source-system-identity')`,
+VALUES ($1, $2, $3, 'source-ca-cert', 'source-ca-key', 'source-system-identity')`,
 				testControllerUUID, testControllerModelUUID, jujuversion.Current.String(),
 			)
-			execReplaySQL(c, controllerDB, `INSERT INTO flag (name, value, description) VALUES (?, true, ?)`,
+			execReplaySQL(c, controllerDB, `INSERT INTO flag (name, value, description) VALUES ($1, true, $2)`,
 				flags.BootstrapFlag, flags.BootstrapFlagDescription,
 			)
 			execReplaySQL(c, controllerDB, `
 INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
-SELECT 'cloud', ?, id, '', false FROM cloud_type WHERE type = ?`, cloudName, cloudType)
+SELECT 'cloud', $1, id, '', false FROM cloud_type WHERE type = $2`, cloudName, cloudType)
 
 			for _, model := range []struct{ uuid, name string }{
 				{testControllerModelUUID, "controller"},
@@ -219,18 +219,18 @@ SELECT 'cloud', ?, id, '', false FROM cloud_type WHERE type = ?`, cloudName, clo
 			} {
 				execReplaySQL(c, controllerDB, `
 INSERT INTO model (uuid, activated, cloud_uuid, model_type_id, life_id, name, qualifier)
-SELECT ?, true, 'cloud', id, 0, ?, 'admin' FROM model_type WHERE type = ?`,
+SELECT $1, true, 'cloud', id, 0, $2, 'admin' FROM model_type WHERE type = $3`,
 					model.uuid, model.name, coremodel.IAAS,
 				)
 				modelDB, err := session.OpenDatabase(ctx, model.uuid, schema.ModelDDL())
 				c.Assert(err, tc.ErrorIsNil)
 				execReplaySQL(c, modelDB, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type, is_controller_model)
-VALUES (?, ?, ?, 'admin', ?, ?, ?, ?)`,
+VALUES ($1, $2, $3, 'admin', $4, $5, $6, $7)`,
 					model.uuid, testControllerUUID, model.name, coremodel.IAAS,
 					cloudName, cloudType, model.uuid == testControllerModelUUID,
 				)
-				execReplaySQL(c, modelDB, `INSERT INTO space (uuid, name) VALUES ('space', ?)`, model.name+"-space")
+				execReplaySQL(c, modelDB, `INSERT INTO space (uuid, name) VALUES ('space', $1)`, model.name+"-space")
 
 				svc := exportservice.NewService(modelexport.NewState(
 					func(context.Context) (coredatabase.TxnRunner, error) { return modelDB, nil },

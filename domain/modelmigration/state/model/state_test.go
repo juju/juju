@@ -209,10 +209,10 @@ func (s *migrationSuite) TestGetMachineInstanceIDsSkipsContainersAndManual(c *tc
 	_, manualUUID := addProvisioned("instance-manual")
 
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO machine_parent (machine_uuid, parent_uuid) VALUES (?, ?)", containerUUID, hostUUID)
+		"INSERT INTO machine_parent (machine_uuid, parent_uuid) VALUES ($1, $2)", containerUUID, hostUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO machine_manual (machine_uuid) VALUES (?)", manualUUID)
+		"INSERT INTO machine_manual (machine_uuid) VALUES ($1)", manualUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	mapping, err := New(s.TxnRunnerFactory(), s.modelUUID).GetMachineInstanceIDs(c.Context())
@@ -291,11 +291,11 @@ func (s *migrationSuite) TestGetMigrationAgentsIAAS(c *tc.C) {
 	machineNetNodeUUID := uuid.MustNewUUID().String()
 	machineUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO net_node (uuid) VALUES (?)",
+		"INSERT INTO net_node (uuid) VALUES ($1)",
 		machineNetNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO machine (uuid, name, net_node_uuid, life_id) VALUES (?, ?, ?, 0)",
+		"INSERT INTO machine (uuid, name, net_node_uuid, life_id) VALUES ($1, $2, $3, 0)",
 		machineUUID, "0", machineNetNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -304,19 +304,19 @@ func (s *migrationSuite) TestGetMigrationAgentsIAAS(c *tc.C) {
 	unitNetNodeUUID := uuid.MustNewUUID().String()
 	unitUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, ?, 0)",
+		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, $2, 0)",
 		charmUUID, "foo")
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, 0, ?, ?)",
+		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, 0, $3, $4)",
 		appUUID, "foo", charmUUID, "656b4a82-e28c-53d6-a014-f0dd53417eb6")
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO net_node (uuid) VALUES (?)",
+		"INSERT INTO net_node (uuid) VALUES ($1)",
 		unitNetNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid) VALUES (?, ?, 0, ?, ?, ?)",
+		"INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid) VALUES ($1, $2, 0, $3, $4, $5)",
 		unitUUID, "foo/0", appUUID, unitNetNodeUUID, charmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -327,18 +327,18 @@ func (s *migrationSuite) TestGetMigrationAgentsIAAS(c *tc.C) {
 	cmrUnitNetNodeUUID := uuid.MustNewUUID().String()
 	cmrUnitUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO charm (uuid, reference_name, source_id) VALUES (?, ?, 2)",
+		"INSERT INTO charm (uuid, reference_name, source_id) VALUES ($1, $2, 2)",
 		cmrCharmUUID, "remote-app")
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, 0, ?, ?)",
+		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, 0, $3, $4)",
 		cmrAppUUID, "remote-app", cmrCharmUUID, "656b4a82-e28c-53d6-a014-f0dd53417eb6")
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO net_node (uuid) VALUES (?)", cmrUnitNetNodeUUID)
+		"INSERT INTO net_node (uuid) VALUES ($1)", cmrUnitNetNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid) VALUES (?, ?, 0, ?, ?, ?)",
+		"INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid) VALUES ($1, $2, 0, $3, $4, $5)",
 		cmrUnitUUID, "remote-app/0", cmrAppUUID, cmrUnitNetNodeUUID, cmrCharmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -354,17 +354,17 @@ func (s *caasMigrationSuite) TestGetMigrationAgentsCAAS(c *tc.C) {
 
 	charmUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, ?, 0)",
+		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, $2, 0)",
 		charmUUID, "foo")
 	c.Assert(err, tc.ErrorIsNil)
 
 	legacyAppUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, 0, ?, ?)",
+		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, 0, $3, $4)",
 		legacyAppUUID, "legacy", charmUUID, "656b4a82-e28c-53d6-a014-f0dd53417eb6")
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO application_agent (application_uuid) VALUES (?)",
+		"INSERT INTO application_agent (application_uuid) VALUES ($1)",
 		legacyAppUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -373,15 +373,15 @@ func (s *caasMigrationSuite) TestGetMigrationAgentsCAAS(c *tc.C) {
 	cmrCharmUUID := uuid.MustNewUUID().String()
 	cmrAppUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO charm (uuid, reference_name, source_id) VALUES (?, ?, 2)",
+		"INSERT INTO charm (uuid, reference_name, source_id) VALUES ($1, $2, 2)",
 		cmrCharmUUID, "remote-app")
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, 0, ?, ?)",
+		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, 0, $3, $4)",
 		cmrAppUUID, "remote-app", cmrCharmUUID, "656b4a82-e28c-53d6-a014-f0dd53417eb6")
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO application_agent (application_uuid) VALUES (?)",
+		"INSERT INTO application_agent (application_uuid) VALUES ($1)",
 		cmrAppUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -389,15 +389,15 @@ func (s *caasMigrationSuite) TestGetMigrationAgentsCAAS(c *tc.C) {
 	unitNetNodeUUID := uuid.MustNewUUID().String()
 	unitUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, 0, ?, ?)",
+		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, 0, $3, $4)",
 		sidecarAppUUID, "sidecar", charmUUID, "656b4a82-e28c-53d6-a014-f0dd53417eb6")
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO net_node (uuid) VALUES (?)",
+		"INSERT INTO net_node (uuid) VALUES ($1)",
 		unitNetNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid) VALUES (?, ?, 0, ?, ?, ?)",
+		"INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid) VALUES ($1, $2, 0, $3, $4, $5)",
 		unitUUID, "sidecar/0", sidecarAppUUID, unitNetNodeUUID, charmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -426,14 +426,14 @@ func (s *migrationSuite) TestDeleteModelImportingStatusSuccess(c *tc.C) {
 	// Insert a model_migrating entry.
 	migratingUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO model_migrating (uuid, model_uuid) VALUES (?, ?)",
+		"INSERT INTO model_migrating (uuid, model_uuid) VALUES ($1, $2)",
 		migratingUUID, modelUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Verify the entry exists.
 	var count int
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migrating WHERE model_uuid = ?",
+		"SELECT COUNT(*) FROM model_migrating WHERE model_uuid = $1",
 		modelUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 1)
@@ -444,7 +444,7 @@ func (s *migrationSuite) TestDeleteModelImportingStatusSuccess(c *tc.C) {
 
 	// Verify the entry has been deleted.
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migrating WHERE model_uuid = ?",
+		"SELECT COUNT(*) FROM model_migrating WHERE model_uuid = $1",
 		modelUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
@@ -459,7 +459,7 @@ func (s *migrationSuite) TestDeleteModelImportingStatusNoEntry(c *tc.C) {
 	// Verify no entry exists.
 	var count int
 	err := db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migrating WHERE model_uuid = ?",
+		"SELECT COUNT(*) FROM model_migrating WHERE model_uuid = $1",
 		s.modelUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
@@ -470,7 +470,7 @@ func (s *migrationSuite) TestDeleteModelImportingStatusNoEntry(c *tc.C) {
 
 	// Verify still no entries.
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migrating WHERE model_uuid = ?",
+		"SELECT COUNT(*) FROM model_migrating WHERE model_uuid = $1",
 		s.modelUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
@@ -485,14 +485,14 @@ func (s *migrationSuite) TestDeleteModelImportingStatusVerifyCorrectEntry(c *tc.
 	// Insert a model_migrating entry with a specific UUID.
 	migratingUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO model_migrating (uuid, model_uuid) VALUES (?, ?)",
+		"INSERT INTO model_migrating (uuid, model_uuid) VALUES ($1, $2)",
 		migratingUUID, s.modelUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Verify we can query the specific entry by its UUID.
 	var retrievedModelUUID string
 	err = db.QueryRowContext(c.Context(),
-		"SELECT model_uuid FROM model_migrating WHERE uuid = ?",
+		"SELECT model_uuid FROM model_migrating WHERE uuid = $1",
 		migratingUUID).Scan(&retrievedModelUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(retrievedModelUUID, tc.Equals, s.modelUUID.String())
@@ -504,7 +504,7 @@ func (s *migrationSuite) TestDeleteModelImportingStatusVerifyCorrectEntry(c *tc.
 	// Verify the entry no longer exists.
 	var count int
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migrating WHERE uuid = ?",
+		"SELECT COUNT(*) FROM model_migrating WHERE uuid = $1",
 		migratingUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
@@ -519,7 +519,7 @@ func (s *migrationSuite) TestDeleteModelImportingStatusIdempotent(c *tc.C) {
 	// Insert a model_migrating entry.
 	migratingUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO model_migrating (uuid, model_uuid) VALUES (?, ?)",
+		"INSERT INTO model_migrating (uuid, model_uuid) VALUES ($1, $2)",
 		migratingUUID, s.modelUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -533,7 +533,7 @@ func (s *migrationSuite) TestDeleteModelImportingStatusIdempotent(c *tc.C) {
 	// Verify no entries exist.
 	var count int
 	err = db.QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migrating WHERE model_uuid = ?",
+		"SELECT COUNT(*) FROM model_migrating WHERE model_uuid = $1",
 		s.modelUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
@@ -623,36 +623,36 @@ func (s *migrationSuite) TestGetRelationValidationData(c *tc.C) {
 	db := s.DB()
 	charmUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, ?, 0)",
+		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, $2, 0)",
 		charmUUID, "wordpress")
 	c.Assert(err, tc.ErrorIsNil)
 
 	charmRelationUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, scope_id, interface, optional, capacity) VALUES (?, ?, 'db', 1, 1, 'mysql', false, 1)",
+		"INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, scope_id, interface, optional, capacity) VALUES ($1, $2, 'db', 1, 1, 'mysql', false, 1)",
 		charmRelationUUID, charmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	appUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, 'wordpress', 0, ?, ?)",
+		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, 'wordpress', 0, $2, $3)",
 		appUUID, charmUUID, "656b4a82-e28c-53d6-a014-f0dd53417eb6")
 	c.Assert(err, tc.ErrorIsNil)
 
 	endpointUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES (?, ?, NULL, ?)",
+		"INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES ($1, $2, NULL, $3)",
 		endpointUUID, appUUID, charmRelationUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	relationUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES (?, 0, 7, 1)",
+		"INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES ($1, 0, 7, 1)",
 		relationUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES (?, ?, ?)",
+		"INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES ($1, $2, $3)",
 		uuid.MustNewUUID().String(), relationUUID, endpointUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -677,47 +677,47 @@ func (s *migrationSuite) TestGetRelationValidationDataEndpointScope(c *tc.C) {
 	// endpoint) joined by one relation.
 	principalCharmUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, 'ubuntu', 0)", principalCharmUUID)
+		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, 'ubuntu', 0)", principalCharmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO charm_metadata (charm_uuid, name, subordinate) VALUES (?, 'ubuntu', false)", principalCharmUUID)
+		"INSERT INTO charm_metadata (charm_uuid, name, subordinate) VALUES ($1, 'ubuntu', false)", principalCharmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	subordinateCharmUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, 'nrpe', 0)", subordinateCharmUUID)
+		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, 'nrpe', 0)", subordinateCharmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO charm_metadata (charm_uuid, name, subordinate) VALUES (?, 'nrpe', true)", subordinateCharmUUID)
+		"INSERT INTO charm_metadata (charm_uuid, name, subordinate) VALUES ($1, 'nrpe', true)", subordinateCharmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	relationUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES (?, 0, 7, 1)", relationUUID)
+		"INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES ($1, 0, 7, 1)", relationUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// scope_id 0 is global, 1 is container.
 	addEndpoint := func(charmUUID, appName, endpointName string, scopeID int) {
 		charmRelationUUID := uuid.MustNewUUID().String()
 		_, err := db.ExecContext(c.Context(),
-			"INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, scope_id, interface, optional, capacity) VALUES (?, ?, ?, 1, ?, 'juju-info', false, 1)",
+			"INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, scope_id, interface, optional, capacity) VALUES ($1, $2, $3, 1, $4, 'juju-info', false, 1)",
 			charmRelationUUID, charmUUID, endpointName, scopeID)
 		c.Assert(err, tc.ErrorIsNil)
 
 		appUUID := uuid.MustNewUUID().String()
 		_, err = db.ExecContext(c.Context(),
-			"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, 0, ?, ?)",
+			"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, 0, $3, $4)",
 			appUUID, appName, charmUUID, "656b4a82-e28c-53d6-a014-f0dd53417eb6")
 		c.Assert(err, tc.ErrorIsNil)
 
 		endpointUUID := uuid.MustNewUUID().String()
 		_, err = db.ExecContext(c.Context(),
-			"INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES (?, ?, NULL, ?)",
+			"INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES ($1, $2, NULL, $3)",
 			endpointUUID, appUUID, charmRelationUUID)
 		c.Assert(err, tc.ErrorIsNil)
 
 		_, err = db.ExecContext(c.Context(),
-			"INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES (?, ?, ?)",
+			"INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES ($1, $2, $3)",
 			uuid.MustNewUUID().String(), relationUUID, endpointUUID)
 		c.Assert(err, tc.ErrorIsNil)
 	}
@@ -741,25 +741,25 @@ func (s *migrationSuite) TestGetRelationValidationDataExcludesNonAlive(c *tc.C) 
 	db := s.DB()
 	charmUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, ?, 0)",
+		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, $2, 0)",
 		charmUUID, "wordpress")
 	c.Assert(err, tc.ErrorIsNil)
 
 	charmRelationUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, scope_id, interface, optional, capacity) VALUES (?, ?, 'db', 1, 1, 'mysql', false, 1)",
+		"INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, scope_id, interface, optional, capacity) VALUES ($1, $2, 'db', 1, 1, 'mysql', false, 1)",
 		charmRelationUUID, charmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	appUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, 'wordpress', 0, ?, ?)",
+		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, 'wordpress', 0, $2, $3)",
 		appUUID, charmUUID, "656b4a82-e28c-53d6-a014-f0dd53417eb6")
 	c.Assert(err, tc.ErrorIsNil)
 
 	endpointUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES (?, ?, NULL, ?)",
+		"INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES ($1, $2, NULL, $3)",
 		endpointUUID, appUUID, charmRelationUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -768,12 +768,12 @@ func (s *migrationSuite) TestGetRelationValidationDataExcludesNonAlive(c *tc.C) 
 	for i, lifeID := range []int{1, 2} {
 		relationUUID := uuid.MustNewUUID().String()
 		_, err = db.ExecContext(c.Context(),
-			"INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES (?, ?, ?, 1)",
+			"INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES ($1, $2, $3, 1)",
 			relationUUID, lifeID, 7+i)
 		c.Assert(err, tc.ErrorIsNil)
 
 		_, err = db.ExecContext(c.Context(),
-			"INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES (?, ?, ?)",
+			"INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES ($1, $2, $3)",
 			uuid.MustNewUUID().String(), relationUUID, endpointUUID)
 		c.Assert(err, tc.ErrorIsNil)
 	}
@@ -790,10 +790,10 @@ func (s *migrationSuite) addCharm(c *tc.C, name string, cmr bool) string {
 	var err error
 	if cmr {
 		_, err = s.DB().ExecContext(c.Context(),
-			"INSERT INTO charm (uuid, reference_name, source_id) VALUES (?, ?, 2)", charmUUID, name)
+			"INSERT INTO charm (uuid, reference_name, source_id) VALUES ($1, $2, 2)", charmUUID, name)
 	} else {
 		_, err = s.DB().ExecContext(c.Context(),
-			"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, ?, 0)", charmUUID, name)
+			"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, $2, 0)", charmUUID, name)
 	}
 	c.Assert(err, tc.ErrorIsNil)
 	return charmUUID
@@ -804,7 +804,7 @@ func (s *migrationSuite) addCharm(c *tc.C, name string, cmr bool) string {
 func (s *migrationSuite) addCharmRelation(c *tc.C, charmUUID, name string, roleID int) string {
 	charmRelationUUID := uuid.MustNewUUID().String()
 	_, err := s.DB().ExecContext(c.Context(),
-		"INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, scope_id, interface, optional, capacity) VALUES (?, ?, ?, ?, 0, 'token', false, 1)",
+		"INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, scope_id, interface, optional, capacity) VALUES ($1, $2, $3, $4, 0, 'token', false, 1)",
 		charmRelationUUID, charmUUID, name, roleID)
 	c.Assert(err, tc.ErrorIsNil)
 	return charmRelationUUID
@@ -815,7 +815,7 @@ func (s *migrationSuite) addCharmRelation(c *tc.C, charmUUID, name string, roleI
 func (s *migrationSuite) addApplication(c *tc.C, name, charmUUID string) string {
 	appUUID := uuid.MustNewUUID().String()
 	_, err := s.DB().ExecContext(c.Context(),
-		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, 0, ?, ?)",
+		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, 0, $3, $4)",
 		appUUID, name, charmUUID, "656b4a82-e28c-53d6-a014-f0dd53417eb6")
 	c.Assert(err, tc.ErrorIsNil)
 	return appUUID
@@ -825,7 +825,7 @@ func (s *migrationSuite) addApplication(c *tc.C, name, charmUUID string) string 
 func (s *migrationSuite) addRelation(c *tc.C, relationID int) string {
 	relationUUID := uuid.MustNewUUID().String()
 	_, err := s.DB().ExecContext(c.Context(),
-		"INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES (?, 0, ?, 1)",
+		"INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES ($1, 0, $2, 1)",
 		relationUUID, relationID)
 	c.Assert(err, tc.ErrorIsNil)
 	return relationUUID
@@ -835,11 +835,11 @@ func (s *migrationSuite) addRelation(c *tc.C, relationID int) string {
 func (s *migrationSuite) addRelationEndpoint(c *tc.C, relationUUID, appUUID, charmRelationUUID string) {
 	endpointUUID := uuid.MustNewUUID().String()
 	_, err := s.DB().ExecContext(c.Context(),
-		"INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES (?, ?, NULL, ?)",
+		"INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES ($1, $2, NULL, $3)",
 		endpointUUID, appUUID, charmRelationUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(c.Context(),
-		"INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES (?, ?, ?)",
+		"INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES ($1, $2, $3)",
 		uuid.MustNewUUID().String(), relationUUID, endpointUUID)
 	c.Assert(err, tc.ErrorIsNil)
 }
@@ -923,22 +923,22 @@ func (s *migrationSuite) TestGetApplicationUnitNames(c *tc.C) {
 	db := s.DB()
 	charmUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, ?, 0)",
+		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, $2, 0)",
 		charmUUID, "wordpress")
 	c.Assert(err, tc.ErrorIsNil)
 
 	appUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, 'wordpress', 0, ?, ?)",
+		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, 'wordpress', 0, $2, $3)",
 		appUUID, charmUUID, "656b4a82-e28c-53d6-a014-f0dd53417eb6")
 	c.Assert(err, tc.ErrorIsNil)
 
 	unitNetNodeUUID := uuid.MustNewUUID().String()
-	_, err = db.ExecContext(c.Context(), "INSERT INTO net_node (uuid) VALUES (?)", unitNetNodeUUID)
+	_, err = db.ExecContext(c.Context(), "INSERT INTO net_node (uuid) VALUES ($1)", unitNetNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	unitUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid) VALUES (?, 'wordpress/0', 0, ?, ?, ?)",
+		"INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid) VALUES ($1, 'wordpress/0', 0, $2, $3, $4)",
 		unitUUID, appUUID, unitNetNodeUUID, charmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -964,22 +964,22 @@ func (s *migrationSuite) TestGetSubordinateUnitPrincipals(c *tc.C) {
 	addUnit := func(appName, unitName string) string {
 		charmUUID := uuid.MustNewUUID().String()
 		_, err := db.ExecContext(c.Context(),
-			"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, ?, 0)", charmUUID, appName)
+			"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, $2, 0)", charmUUID, appName)
 		c.Assert(err, tc.ErrorIsNil)
 
 		appUUID := uuid.MustNewUUID().String()
 		_, err = db.ExecContext(c.Context(),
-			"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, 0, ?, ?)",
+			"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, 0, $3, $4)",
 			appUUID, appName, charmUUID, "656b4a82-e28c-53d6-a014-f0dd53417eb6")
 		c.Assert(err, tc.ErrorIsNil)
 
 		netNodeUUID := uuid.MustNewUUID().String()
-		_, err = db.ExecContext(c.Context(), "INSERT INTO net_node (uuid) VALUES (?)", netNodeUUID)
+		_, err = db.ExecContext(c.Context(), "INSERT INTO net_node (uuid) VALUES ($1)", netNodeUUID)
 		c.Assert(err, tc.ErrorIsNil)
 
 		unitUUID := uuid.MustNewUUID().String()
 		_, err = db.ExecContext(c.Context(),
-			"INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid) VALUES (?, ?, 0, ?, ?, ?)",
+			"INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid) VALUES ($1, $2, 0, $3, $4, $5)",
 			unitUUID, unitName, appUUID, netNodeUUID, charmUUID)
 		c.Assert(err, tc.ErrorIsNil)
 		return unitUUID
@@ -989,7 +989,7 @@ func (s *migrationSuite) TestGetSubordinateUnitPrincipals(c *tc.C) {
 	nrpeUnitUUID := addUnit("nrpe", "nrpe/0")
 
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO unit_principal (unit_uuid, principal_uuid) VALUES (?, ?)", nrpeUnitUUID, ubuntuUnitUUID)
+		"INSERT INTO unit_principal (unit_uuid, principal_uuid) VALUES ($1, $2)", nrpeUnitUUID, ubuntuUnitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	principals, err := New(s.TxnRunnerFactory(), s.modelUUID).GetSubordinateUnitPrincipals(c.Context())
@@ -1005,23 +1005,23 @@ func (s *migrationSuite) TestGetApplicationUnitNamesExcludesNonAlive(c *tc.C) {
 	db := s.DB()
 	charmUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, ?, 0)",
+		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, $2, 0)",
 		charmUUID, "wordpress")
 	c.Assert(err, tc.ErrorIsNil)
 
 	appUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, 'wordpress', 0, ?, ?)",
+		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, 'wordpress', 0, $2, $3)",
 		appUUID, charmUUID, "656b4a82-e28c-53d6-a014-f0dd53417eb6")
 	c.Assert(err, tc.ErrorIsNil)
 
 	// A dying and a dead unit on the alive application.
 	for i, lifeID := range []int{1, 2} {
 		unitNetNodeUUID := uuid.MustNewUUID().String()
-		_, err = db.ExecContext(c.Context(), "INSERT INTO net_node (uuid) VALUES (?)", unitNetNodeUUID)
+		_, err = db.ExecContext(c.Context(), "INSERT INTO net_node (uuid) VALUES ($1)", unitNetNodeUUID)
 		c.Assert(err, tc.ErrorIsNil)
 		_, err = db.ExecContext(c.Context(),
-			"INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid) VALUES (?, ?, ?, ?, ?, ?)",
+			"INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid) VALUES ($1, $2, $3, $4, $5, $6)",
 			uuid.MustNewUUID().String(), fmt.Sprintf("wordpress/%d", i), lifeID, appUUID, unitNetNodeUUID, charmUUID)
 		c.Assert(err, tc.ErrorIsNil)
 	}
@@ -1029,14 +1029,14 @@ func (s *migrationSuite) TestGetApplicationUnitNamesExcludesNonAlive(c *tc.C) {
 	// A dying application with an (anachronistically) alive unit.
 	dyingAppUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, 'mysql', 1, ?, ?)",
+		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, 'mysql', 1, $2, $3)",
 		dyingAppUUID, charmUUID, "656b4a82-e28c-53d6-a014-f0dd53417eb6")
 	c.Assert(err, tc.ErrorIsNil)
 	unitNetNodeUUID := uuid.MustNewUUID().String()
-	_, err = db.ExecContext(c.Context(), "INSERT INTO net_node (uuid) VALUES (?)", unitNetNodeUUID)
+	_, err = db.ExecContext(c.Context(), "INSERT INTO net_node (uuid) VALUES ($1)", unitNetNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid) VALUES (?, 'mysql/0', 0, ?, ?, ?)",
+		"INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid) VALUES ($1, 'mysql/0', 0, $2, $3, $4)",
 		uuid.MustNewUUID().String(), dyingAppUUID, unitNetNodeUUID, charmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1059,51 +1059,51 @@ func (s *migrationSuite) TestGetRelationUnitsByApplication(c *tc.C) {
 	db := s.DB()
 	charmUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, ?, 0)",
+		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, $2, 0)",
 		charmUUID, "wordpress")
 	c.Assert(err, tc.ErrorIsNil)
 
 	charmRelationUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, scope_id, interface, optional, capacity) VALUES (?, ?, 'db', 1, 1, 'mysql', false, 1)",
+		"INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, scope_id, interface, optional, capacity) VALUES ($1, $2, 'db', 1, 1, 'mysql', false, 1)",
 		charmRelationUUID, charmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	appUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, 'wordpress', 0, ?, ?)",
+		"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, 'wordpress', 0, $2, $3)",
 		appUUID, charmUUID, "656b4a82-e28c-53d6-a014-f0dd53417eb6")
 	c.Assert(err, tc.ErrorIsNil)
 
 	endpointUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES (?, ?, NULL, ?)",
+		"INSERT INTO application_endpoint (uuid, application_uuid, space_uuid, charm_relation_uuid) VALUES ($1, $2, NULL, $3)",
 		endpointUUID, appUUID, charmRelationUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	relationUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES (?, 0, 7, 1)",
+		"INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES ($1, 0, 7, 1)",
 		relationUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	relationEndpointUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES (?, ?, ?)",
+		"INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES ($1, $2, $3)",
 		relationEndpointUUID, relationUUID, endpointUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	unitNetNodeUUID := uuid.MustNewUUID().String()
-	_, err = db.ExecContext(c.Context(), "INSERT INTO net_node (uuid) VALUES (?)", unitNetNodeUUID)
+	_, err = db.ExecContext(c.Context(), "INSERT INTO net_node (uuid) VALUES ($1)", unitNetNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	unitUUID := uuid.MustNewUUID().String()
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid) VALUES (?, 'wordpress/0', 0, ?, ?, ?)",
+		"INSERT INTO unit (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid) VALUES ($1, 'wordpress/0', 0, $2, $3, $4)",
 		unitUUID, appUUID, unitNetNodeUUID, charmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES (?, ?, ?)",
+		"INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES ($1, $2, $3)",
 		uuid.MustNewUUID().String(), relationEndpointUUID, unitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1132,7 +1132,7 @@ func (s *migrationSuite) TestGetOfferUUIDs(c *tc.C) {
 	offer1 := uuid.MustNewUUID().String()
 	offer2 := uuid.MustNewUUID().String()
 	for _, o := range []string{offer1, offer2} {
-		_, err := db.ExecContext(c.Context(), `INSERT INTO offer (uuid, name) VALUES (?, ?)`, o, "offer-"+o[:8])
+		_, err := db.ExecContext(c.Context(), `INSERT INTO offer (uuid, name) VALUES ($1, $2)`, o, "offer-"+o[:8])
 		c.Assert(err, tc.ErrorIsNil)
 	}
 
@@ -1161,7 +1161,7 @@ func (s *migrationSuite) TestGetThirdPartyOffererModels(c *tc.C) {
 
 	charmUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, ?, 0)",
+		"INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ($1, $2, 0)",
 		charmUUID, "remote")
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -1173,14 +1173,14 @@ func (s *migrationSuite) TestGetThirdPartyOffererModels(c *tc.C) {
 	addRemoteOfferer := func(name string, controller any, model string) {
 		appUUID := uuid.MustNewUUID().String()
 		_, err := db.ExecContext(c.Context(),
-			"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, 0, ?, ?)",
+			"INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, 0, $3, $4)",
 			appUUID, name, charmUUID, "656b4a82-e28c-53d6-a014-f0dd53417eb6")
 		c.Assert(err, tc.ErrorIsNil)
 		_, err = db.ExecContext(c.Context(), `
 INSERT INTO application_remote_offerer (
     uuid, life_id, application_uuid, offer_uuid, offer_url,
     offerer_controller_uuid, offerer_model_uuid, macaroon
-) VALUES (?, 0, ?, ?, ?, ?, ?, 'macaroon')`,
+) VALUES ($1, 0, $2, $3, $4, $5, $6, 'macaroon')`,
 			uuid.MustNewUUID().String(),
 			appUUID,
 			uuid.MustNewUUID().String(),

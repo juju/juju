@@ -64,7 +64,7 @@ func (s *addressSuite) TestGetNetNodeAddressesDefaultRouteOrdering(c *tc.C) {
 		"10.1.0.123", corenetwork.ScopeCloudLocal)
 	secondaryUUID := s.addIPAddressWithSubnetAndScope(c, eth0UUID, nodeUUID,
 		eth0SubnetUUID, "10.1.0.124", corenetwork.ScopeCloudLocal)
-	s.query(c, `UPDATE ip_address SET is_secondary = true WHERE uuid = ?`, secondaryUUID)
+	s.query(c, `UPDATE ip_address SET is_secondary = true WHERE uuid = $1`, secondaryUUID)
 	s.addIPAddressWithSubnetAndScope(c, eth1UUID, nodeUUID, eth1SubnetUUID,
 		"10.0.0.123", corenetwork.ScopeCloudLocal)
 
@@ -98,7 +98,7 @@ func (s *addressSuite) TestGetNetNodeAddressesSecondaryDefaultRouteOrdering(c *t
 		"10.1.0.123", corenetwork.ScopeCloudLocal)
 	s.addIPAddressWithSubnetAndScope(c, eth1UUID, nodeUUID, eth1SubnetUUID,
 		"10.0.0.123", corenetwork.ScopeCloudLocal)
-	s.query(c, `UPDATE ip_address SET is_secondary = true WHERE net_node_uuid = ?`, nodeUUID)
+	s.query(c, `UPDATE ip_address SET is_secondary = true WHERE net_node_uuid = $1`, nodeUUID)
 
 	addresses, err := s.state.GetNetNodeAddresses(c.Context(), nodeUUID, true)
 	c.Assert(err, tc.ErrorIsNil)

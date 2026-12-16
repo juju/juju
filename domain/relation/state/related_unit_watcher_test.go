@@ -173,9 +173,9 @@ func (s *relatedUnitWatcherSuite) TestRelatedUnitMapperIncludesDeletedUnitFromDe
 
 	_, _, mapper, err := s.state.InitialWatchRelatedUnits(c.Context(), localUnitUUID.String(), relationUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
-	_, err = s.DB().ExecContext(c.Context(), "DELETE FROM relation_unit WHERE unit_uuid = ?", remoteUnitUUID)
+	_, err = s.DB().ExecContext(c.Context(), "DELETE FROM relation_unit WHERE unit_uuid = $1", remoteUnitUUID)
 	c.Assert(err, tc.ErrorIsNil)
-	_, err = s.DB().ExecContext(c.Context(), "DELETE FROM unit WHERE uuid = ?", remoteUnitUUID)
+	_, err = s.DB().ExecContext(c.Context(), "DELETE FROM unit WHERE uuid = $1", remoteUnitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	changes, err := mapper(c.Context(), []changestream.ChangeEvent{relatedUnitChangeEvent{

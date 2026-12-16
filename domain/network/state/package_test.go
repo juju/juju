@@ -65,14 +65,14 @@ func (s *linkLayerBaseSuite) query(c *tc.C, query string, args ...any) {
 
 func (s *linkLayerBaseSuite) addApplication(c *tc.C, charmUUID, spaceUUID string) string {
 	appUUID := uuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, ?, ?, ?)`,
+	s.query(c, `INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, $3, $4, $5)`,
 		appUUID, appUUID, life.Alive, charmUUID, spaceUUID)
 	return appUUID
 }
 
 func (s *linkLayerBaseSuite) addApplicationWithName(c *tc.C, charmUUID, spaceUUID, appName string) string {
 	appUUID := uuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, ?, ?, ?)`,
+	s.query(c, `INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, $3, $4, $5)`,
 		appUUID, appName, life.Alive, charmUUID, spaceUUID)
 	return appUUID
 }
@@ -84,7 +84,7 @@ func (s *linkLayerBaseSuite) addApplicationEndpoint(
 	applicationEndpointUUID := uuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO application_endpoint (uuid, application_uuid, charm_relation_uuid, space_uuid)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 `, applicationEndpointUUID, applicationUUID, charmRelationUUID, nilZeroPtr(boundSpaceUUID))
 	return applicationEndpointUUID
 }
@@ -95,7 +95,7 @@ func (s *linkLayerBaseSuite) addApplicationExtraEndpoint(
 	c *tc.C, applicationUUID coreapplication.UUID, charmRelationUUID string, boundSpaceUUID string) {
 	s.query(c, `
 INSERT INTO application_extra_endpoint (application_uuid, charm_extra_binding_uuid,space_uuid)
-VALUES (?, ?, ?)
+VALUES ($1, $2, $3)
 `, applicationUUID, charmRelationUUID, nilZeroPtr(boundSpaceUUID))
 }
 
@@ -103,13 +103,13 @@ VALUES (?, ?, ?)
 // its exposed endpoint, and the associated space into the database.
 func (s *linkLayerBaseSuite) addApplicationExposedEndpoint(c *tc.C, applicationUUID, endpointUUID, boundSpaceUUID string) {
 	s.query(c, `INSERT INTO application_exposed_endpoint_space (application_uuid, application_endpoint_uuid, space_uuid) 
-			VALUES (?, ?, ?)`, applicationUUID, endpointUUID, boundSpaceUUID)
+			VALUES ($1, $2, $3)`, applicationUUID, endpointUUID, boundSpaceUUID)
 }
 
 // addCharm inserts a new charm record into the database and returns its UUID as a string.
 func (s *linkLayerBaseSuite) addCharm(c *tc.C) string {
 	charmUUID := uuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO charm (uuid, reference_name, create_time) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO charm (uuid, reference_name, create_time) VALUES ($1, $2, $3)`,
 		charmUUID, charmUUID, time.Now())
 	return charmUUID
 }
@@ -120,10 +120,10 @@ func (s *linkLayerBaseSuite) addCharmRelation(c *tc.C, charmUUID corecharm.ID, r
 	charmRelationUUID := uuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, interface, optional, capacity, scope_id) 
-VALUES (?, ?, ?,
-       (SELECT id FROM charm_relation_role WHERE name = ?),
-       ?, ?, ?,
-       (SELECT id FROM charm_relation_scope WHERE name = ?))
+VALUES ($1, $2, $3,
+       (SELECT id FROM charm_relation_role WHERE name = $4),
+       $5, $6, $7,
+       (SELECT id FROM charm_relation_scope WHERE name = $8))
 `, charmRelationUUID, charmUUID, r.Name, r.Role, r.Interface, r.Optional, r.Limit, r.Scope)
 	return charmRelationUUID
 }
@@ -133,42 +133,42 @@ VALUES (?, ?, ?,
 func (s *linkLayerBaseSuite) addCharmExtraBinding(c *tc.C, charmUUID corecharm.ID, name string) string {
 	uuid := uuid.MustNewUUID().String()
 	s.query(c, `
-INSERT INTO charm_extra_binding (uuid, charm_uuid, name) VALUES (?, ?, ?)`, uuid, charmUUID, name)
+INSERT INTO charm_extra_binding (uuid, charm_uuid, name) VALUES ($1, $2, $3)`, uuid, charmUUID, name)
 	return uuid
 }
 
 func (s *linkLayerBaseSuite) addNetNode(c *tc.C) string {
 	netNodeUUID := uuid.MustNewUUID().String()
-	s.query(c, "INSERT INTO net_node (uuid) VALUES (?)", netNodeUUID)
+	s.query(c, "INSERT INTO net_node (uuid) VALUES ($1)", netNodeUUID)
 	return netNodeUUID
 }
 
 func (s *linkLayerBaseSuite) addMachine(c *tc.C, name, netNodeUUID string) machine.UUID {
 	machineUUID := machinetesting.GenUUID(c)
-	s.query(c, "INSERT INTO machine (uuid, net_node_uuid, name, life_id) VALUES (?, ?, ? ,?)",
+	s.query(c, "INSERT INTO machine (uuid, net_node_uuid, name, life_id) VALUES ($1, $2, $3 ,$4)",
 		machineUUID.String(), netNodeUUID, name, 0)
 	return machineUUID
 }
 
 func (s *linkLayerBaseSuite) addSpace(c *tc.C) string {
 	spaceUUID := uuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO space (uuid, name) VALUES (?, ?)`,
+	s.query(c, `INSERT INTO space (uuid, name) VALUES ($1, $2)`,
 		spaceUUID, spaceUUID)
 	return spaceUUID
 }
 
 func (s *linkLayerBaseSuite) addSpaceWithName(c *tc.C, name string) string {
 	spaceUUID := uuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO space (uuid, name) VALUES (?, ?)`,
+	s.query(c, `INSERT INTO space (uuid, name) VALUES ($1, $2)`,
 		spaceUUID, name)
 	return spaceUUID
 }
 
 func (s *linkLayerBaseSuite) addSpaceWithNameAndProvider(c *tc.C, name, providerID string) string {
 	spaceUUID := uuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO space (uuid, name) VALUES (?, ?)`,
+	s.query(c, `INSERT INTO space (uuid, name) VALUES ($1, $2)`,
 		spaceUUID, name)
-	s.query(c, `INSERT INTO provider_space (space_uuid, provider_id) VALUES (?, ?)`, spaceUUID, providerID)
+	s.query(c, `INSERT INTO provider_space (space_uuid, provider_id) VALUES ($1, $2)`, spaceUUID, providerID)
 	return spaceUUID
 }
 
@@ -178,10 +178,10 @@ func (s *linkLayerBaseSuite) addSpaceWithNameAndProvider(c *tc.C, name, provider
 func (s *linkLayerBaseSuite) addApplicationSpaceConstraint(c *tc.C, applicationUUID, spaceName string,
 	positive bool) string {
 	constraintUUID := uuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO "constraint" (uuid) VALUES (?)`, constraintUUID)
-	s.query(c, `INSERT INTO application_constraint (application_uuid, constraint_uuid) VALUES (?, ?)`, applicationUUID,
+	s.query(c, `INSERT INTO "constraint" (uuid) VALUES ($1)`, constraintUUID)
+	s.query(c, `INSERT INTO application_constraint (application_uuid, constraint_uuid) VALUES ($1, $2)`, applicationUUID,
 		constraintUUID)
-	s.query(c, `INSERT INTO constraint_space (constraint_uuid, space, exclude) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO constraint_space (constraint_uuid, space, exclude) VALUES ($1, $2, $3)`,
 		constraintUUID, spaceName, !positive)
 	return constraintUUID
 }
@@ -192,14 +192,14 @@ func (s *linkLayerBaseSuite) addApplicationSpaceConstraint(c *tc.C, applicationU
 func (s *linkLayerBaseSuite) addModelSpaceConstraint(c *tc.C, spaceName string, positive bool) string {
 	fakeModelUUID := "model-uuid" // we will never have more than one model
 	s.query(c, `INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type) 
-    VALUES (?, 'ctrl-uuid', 'model-name', 'qualifier', 'type', 'cloud', 'cloud-type')
+    VALUES ($1, 'ctrl-uuid', 'model-name', 'qualifier', 'type', 'cloud', 'cloud-type')
     ON CONFLICT DO NOTHING`, fakeModelUUID)
 
 	constraintUUID := uuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO "constraint" (uuid) VALUES (?)`, constraintUUID)
-	s.query(c, `INSERT INTO model_constraint (model_uuid, constraint_uuid) VALUES (?, ?)`, fakeModelUUID,
+	s.query(c, `INSERT INTO "constraint" (uuid) VALUES ($1)`, constraintUUID)
+	s.query(c, `INSERT INTO model_constraint (model_uuid, constraint_uuid) VALUES ($1, $2)`, fakeModelUUID,
 		constraintUUID)
-	s.query(c, `INSERT INTO constraint_space (constraint_uuid, space, exclude) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO constraint_space (constraint_uuid, space, exclude) VALUES ($1, $2, $3)`,
 		constraintUUID, spaceName, !positive)
 	return constraintUUID
 }
@@ -209,10 +209,10 @@ func (s *linkLayerBaseSuite) addModelSpaceConstraint(c *tc.C, spaceName string, 
 // It returns the generated constraint UUID for the added space constraint.
 func (s *linkLayerBaseSuite) addMachineSpaceConstraint(c *tc.C, machineUUID, spaceName string, positive bool) string {
 	constraintUUID := uuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO "constraint" (uuid) VALUES (?)`, constraintUUID)
-	s.query(c, `INSERT INTO machine_constraint (machine_uuid, constraint_uuid) VALUES (?, ?)`, machineUUID,
+	s.query(c, `INSERT INTO "constraint" (uuid) VALUES ($1)`, constraintUUID)
+	s.query(c, `INSERT INTO machine_constraint (machine_uuid, constraint_uuid) VALUES ($1, $2)`, machineUUID,
 		constraintUUID)
-	s.query(c, `INSERT INTO constraint_space (constraint_uuid, space, exclude) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO constraint_space (constraint_uuid, space, exclude) VALUES ($1, $2, $3)`,
 		constraintUUID, spaceName, !positive)
 	return constraintUUID
 }
@@ -267,10 +267,10 @@ func (s *linkLayerBaseSuite) addLinkLayerDevice(
 INSERT INTO link_layer_device (
 	uuid, net_node_uuid, name, mtu, mac_address, device_type_id, virtual_port_type_id, 
     is_auto_start, is_enabled, is_default_gateway, gateway_address, vlan_tag)
-VALUES (?, ?, ?, ?, ?,
-       (SELECT id FROM link_layer_device_type WHERE name = ?),
+VALUES ($1, $2, $3, $4, $5,
+       (SELECT id FROM link_layer_device_type WHERE name = $6),
        (SELECT id FROM virtual_port_type WHERE name = ''),
-       ?, ?, ?, ?, ?)
+       $7, $8, $9, $10, $11)
 	`, deviceUUID, netNodeUUID, name, mtu, macAddress, deviceType, true,
 		true, false, nil, 0)
 
@@ -284,15 +284,15 @@ func (s *linkLayerBaseSuite) setDefaultGateway(
 ) {
 	s.query(c, `
 UPDATE link_layer_device
-SET    is_default_gateway = true, gateway_address = ?
-WHERE  uuid = ?`, gatewayAddress, deviceUUID)
+SET    is_default_gateway = true, gateway_address = $1
+WHERE  uuid = $2`, gatewayAddress, deviceUUID)
 }
 
 func (s *linkLayerBaseSuite) addDNSDomains(c *tc.C, deviceUUID string, dnsDomains ...string) {
 	for _, dnsDomain := range dnsDomains {
 		s.query(c, `
 INSERT INTO link_layer_device_dns_domain (device_uuid, search_domain) 
-VALUES (?, ?)`, deviceUUID, dnsDomain)
+VALUES ($1, $2)`, deviceUUID, dnsDomain)
 	}
 }
 
@@ -300,7 +300,7 @@ func (s *linkLayerBaseSuite) addDNSAddresses(c *tc.C, deviceUUID string, dnsAddr
 	for _, dnsAddress := range dnsAddresses {
 		s.query(c, `
 INSERT INTO link_layer_device_dns_address (device_uuid, dns_address) 
-VALUES (?, ?)`, deviceUUID, dnsAddress)
+VALUES ($1, $2)`, deviceUUID, dnsAddress)
 	}
 }
 
@@ -308,7 +308,7 @@ func (s *linkLayerBaseSuite) addSubnet(c *tc.C, cidr string, spaceUUID string) s
 	uuid := "subnet-" + cidr + "-uuid"
 	s.query(c, `
 INSERT INTO subnet (uuid, cidr, space_uuid) 
-VALUES (?, ?, ?)`, uuid, cidr, spaceUUID)
+VALUES ($1, $2, $3)`, uuid, cidr, spaceUUID)
 	return uuid
 }
 
@@ -318,7 +318,7 @@ func (s *linkLayerBaseSuite) addProviderLinkLayerDevice(
 ) {
 	s.query(c, `
 INSERT INTO provider_link_layer_device (provider_id, device_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 	`, providerID, deviceUUID)
 }
 
@@ -333,7 +333,7 @@ INSERT INTO ip_address (
 	uuid, device_uuid, address_value, net_node_uuid, subnet_uuid, type_id, 
 	config_type_id, origin_id, scope_id, is_secondary, is_shadow
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 	`, addressUUID, deviceUUID, addressValue, netNodeUUID, nil, 0, 4, origin, 0,
 		false, false)
 
@@ -347,7 +347,7 @@ func (s *linkLayerBaseSuite) addIPAddressWithSubnet(c *tc.C, deviceUUID, netNode
 
 	s.query(c, `
 		INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, subnet_uuid, type_id, config_type_id, origin_id, scope_id, is_secondary, is_shadow)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 	`, addressUUID, deviceUUID, addressValue, netNodeUUID, subnetUUID, 0, 4, 1, 0,
 		false, false)
 
@@ -362,7 +362,7 @@ func (s *linkLayerBaseSuite) addIPAddressWithSubnetAndOrigin(c *tc.C, deviceUUID
 
 	s.query(c, `
 		INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, subnet_uuid, type_id, config_type_id, origin_id, scope_id, is_secondary, is_shadow)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 	`, addressUUID, deviceUUID, addressValue, netNodeUUID, subnetUUID, 0, 4, origin, 0,
 		false, false)
 
@@ -376,9 +376,9 @@ func (s *linkLayerBaseSuite) addIPAddressWithSubnetAndScope(c *tc.C, deviceUUID,
 
 	s.query(c, `
 		INSERT INTO ip_address (uuid, device_uuid, address_value, net_node_uuid, subnet_uuid, type_id, config_type_id, origin_id, scope_id)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?, scope.id
+		SELECT $1, $2, $3, $4, $5, $6, $7, $8, scope.id
 		FROM ip_address_scope AS scope
-		WHERE scope.name = ?
+		WHERE scope.name = $9
 	`, addressUUID, deviceUUID, addressValue, netNodeUUID, subnetUUID, 0, 4, 1, string(scope))
 
 	return addressUUID
@@ -390,24 +390,24 @@ func (s *mergeLinkLayerSuite) addProviderIPAddress(
 ) {
 	s.query(c, `
 INSERT INTO provider_ip_address (provider_id, address_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 	`, providerID, addressUUID)
 
 	s.query(c, `
 UPDATE ip_address
 SET origin_id = (SELECT id FROM ip_address_origin WHERE name = 'provider')
-WHERE uuid = ?
+WHERE uuid = $1
 	`, addressUUID)
 }
 
 func (s *linkLayerBaseSuite) setLinkLayerDeviceParent(c *tc.C, childUUID string, parentUUID string) {
-	s.query(c, `INSERT INTO link_layer_device_parent (parent_uuid, device_uuid) VALUES (?, ?)`, parentUUID, childUUID)
+	s.query(c, `INSERT INTO link_layer_device_parent (parent_uuid, device_uuid) VALUES ($1, $2)`, parentUUID, childUUID)
 }
 
 // addUnit inserts a new unit record into the database and returns the generated unit UUID.
 func (s *linkLayerBaseSuite) addUnit(c *tc.C, appUUID, charmUUID, nodeUUID string) coreunit.UUID {
 	unitUUID := unittesting.GenUnitUUID(c)
-	s.query(c, `INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES (?, ?, ?, ?, ?, ?)`,
+	s.query(c, `INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES ($1, $2, $3, $4, $5, $6)`,
 		unitUUID, unitUUID, life.Alive, appUUID, charmUUID, nodeUUID)
 	return unitUUID
 }
@@ -416,16 +416,16 @@ func (s *linkLayerBaseSuite) addUnit(c *tc.C, appUUID, charmUUID, nodeUUID strin
 // provider ID.
 func (s *linkLayerBaseSuite) addK8sService(c *tc.C, nodeUUID, appUUID string) {
 	svcUUID := uuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO k8s_service (uuid, net_node_uuid, application_uuid, provider_id) VALUES (?, ?, ?, ?)`,
+	s.query(c, `INSERT INTO k8s_service (uuid, net_node_uuid, application_uuid, provider_id) VALUES ($1, $2, $3, $4)`,
 		svcUUID, nodeUUID, appUUID, "provider-id")
 }
 
 func (s *linkLayerBaseSuite) addFQDNAddress(c *tc.C, nodeUUID, address string) {
 	addressUUID := uuid.MustNewUUID().String()
 	s.query(c, `INSERT INTO fqdn_address (uuid, address, scope_id)
-VALUES (?, ?, (SELECT id FROM network_address_scope WHERE name = ?))`,
+VALUES ($1, $2, (SELECT id FROM network_address_scope WHERE name = $3))`,
 		addressUUID, address, corenetwork.ScopeCloudLocal)
-	s.query(c, `INSERT INTO net_node_fqdn_address (net_node_uuid, address_uuid) VALUES (?, ?)`,
+	s.query(c, `INSERT INTO net_node_fqdn_address (net_node_uuid, address_uuid) VALUES ($1, $2)`,
 		nodeUUID, addressUUID)
 }
 

@@ -46,7 +46,7 @@ func (s *charmSuite) TestCharmScheduleRemoval(c *tc.C) {
 SELECT t.name, r.entity_uuid, r.force, r.scheduled_for
 FROM   removal AS r
 JOIN   removal_type AS t ON r.removal_type_id = t.id
-WHERE  r.uuid = ?`, "removal-uuid")
+WHERE  r.uuid = $1`, "removal-uuid")
 	var (
 		removalType  string
 		entityUUID   string
@@ -73,7 +73,7 @@ func (s *charmSuite) TestCharmHasApplicationReferences(c *tc.C) {
 	appUUID := s.createIAASApplication(c, appSvc, "some-app")
 	var charmUUID string
 	err = s.DB().QueryRowContext(c.Context(), `
-SELECT charm_uuid FROM application WHERE uuid = ?`, appUUID.String()).Scan(&charmUUID)
+SELECT charm_uuid FROM application WHERE uuid = $1`, appUUID.String()).Scan(&charmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	referenced, err = st.CharmHasApplicationReferences(c.Context(), charmUUID)
@@ -114,7 +114,7 @@ func (s *charmSuite) TestCharmHasReferencedResourcesApplicationReference(c *tc.C
 	appUUID := s.createIAASApplication(c, appSvc, "some-app")
 	_, err := s.DB().ExecContext(c.Context(), `
 INSERT INTO application_resource (application_uuid, resource_uuid)
-VALUES (?, ?)`, appUUID.String(), resourceUUID)
+VALUES ($1, $2)`, appUUID.String(), resourceUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
@@ -129,7 +129,7 @@ func (s *charmSuite) TestCharmHasReferencedResourcesPendingReference(c *tc.C) {
 
 	_, err := s.DB().ExecContext(c.Context(), `
 INSERT INTO pending_application_resource (resource_uuid, application_name)
-VALUES (?, 'some-app')`, resourceUUID)
+VALUES ($1, 'some-app')`, resourceUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))

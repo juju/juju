@@ -366,7 +366,7 @@ func (s *stateSuite) TestSetControllerDoneCompleteUpgradeEmptyCompletedAt(c *tc.
 	_, err = db.Exec(`
 UPDATE upgrade_info_controller_node
 SET    node_upgrade_completed_at = ''
-WHERE  upgrade_info_uuid = ?
+WHERE  upgrade_info_uuid = $1
        AND controller_node_id = 0`, uuid)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -465,7 +465,7 @@ func (s *stateSuite) TestGetAllModelUUIDs(c *tc.C) {
 		_, err := s.DB().Exec(
 			`
 INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
-VALUES (?, ?, 1, 'foo', false)
+VALUES ($1, $2, 1, 'foo', false)
 `,
 			modelUUID, modelUUID,
 		)
@@ -474,7 +474,7 @@ VALUES (?, ?, 1, 'foo', false)
 		_, err = s.DB().Exec(
 			`
 INSERT INTO model (uuid, activated, cloud_uuid, model_type_id, life_id, name, qualifier)
-VALUES (?, true, ?, 1, 0, ?, ?)
+VALUES ($1, true, $2, 1, 0, $3, $4)
 `,
 			modelUUID, modelUUID, modelUUID, modelUUID,
 		)
@@ -500,7 +500,7 @@ func (s *stateSuite) TestGetAllModelUUIDsNotAliveIgnored(c *tc.C) {
 		_, err := s.DB().Exec(
 			`
 INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
-VALUES (?, ?, 1, 'foo', false)
+VALUES ($1, $2, 1, 'foo', false)
 `,
 			modelUUID, modelUUID,
 		)
@@ -509,7 +509,7 @@ VALUES (?, ?, 1, 'foo', false)
 		_, err = s.DB().Exec(
 			`
 INSERT INTO model (uuid, activated, cloud_uuid, model_type_id, life_id, name, qualifier)
-VALUES (?, true, ?, 1, 1, ?, ?)
+VALUES ($1, true, $2, 1, 1, $3, $4)
 `,
 			modelUUID, modelUUID, modelUUID, modelUUID,
 		)

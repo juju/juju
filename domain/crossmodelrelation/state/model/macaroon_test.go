@@ -30,7 +30,7 @@ func (s *macaroonSuite) TestSaveMacaroonForRelation(c *tc.C) {
 	var bytes []byte
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `
-SELECT macaroon FROM application_remote_offerer_relation_macaroon WHERE relation_uuid = ?`, relationUUID,
+SELECT macaroon FROM application_remote_offerer_relation_macaroon WHERE relation_uuid = $1`, relationUUID,
 		).Scan(&bytes)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -48,7 +48,7 @@ func (s *macaroonSuite) TestSaveMacaroonForRelationCalledMultipleTimes(c *tc.C) 
 	var bytes []byte
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `
-SELECT macaroon FROM application_remote_offerer_relation_macaroon WHERE relation_uuid = ?`, relationUUID,
+SELECT macaroon FROM application_remote_offerer_relation_macaroon WHERE relation_uuid = $1`, relationUUID,
 		).Scan(&bytes)
 	})
 	c.Assert(err, tc.ErrorIsNil)

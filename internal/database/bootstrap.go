@@ -191,7 +191,7 @@ func InsertControllerNodeID(
 ) error {
 	q := `
 INSERT INTO controller_node (controller_id, dqlite_node_id, dqlite_bind_address)
-VALUES ('0', ?, ?);`
+VALUES ('0', $1, $2);`
 	return runner.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		result, err := tx.ExecContext(
 			ctx, q, strconv.FormatUint(nodeID, 10), bindAddress,

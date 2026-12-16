@@ -272,28 +272,28 @@ func (s *importSuite) seedModel(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
-			VALUES (?, ?, 7, 'test-endpoint', true)
+			VALUES ($1, $2, 7, 'test-endpoint', true)
 		`, cloudUUID, "test-cloud")
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO cloud_auth_type (cloud_uuid, auth_type_id)
-			VALUES (?, 0), (?, 2)
+			VALUES ($1, 0), ($2, 2)
 		`, cloudUUID, cloudUUID)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO cloud_credential (uuid, cloud_uuid, auth_type_id, owner_uuid, name, revoked, invalid)
-			VALUES (?, ?, ?, ?, 'foobar', false, false)
+			VALUES ($1, $2, $3, $4, 'foobar', false, false)
 		`, credUUID, cloudUUID, 0, s.adminUserUUID)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO model (uuid, name, qualifier, model_type_id, life_id, cloud_uuid)
-			VALUES (?, 'test', 'prod', 0, 0, ?)
+			VALUES ($1, 'test', 'prod', 0, 0, $2)
 		`, s.modelUUID.String(), cloudUUID)
 		return err
 	})

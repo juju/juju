@@ -492,7 +492,7 @@ func (s *taskSuite) TestLogTaskMessage(c *tc.C) {
 		return tx.QueryRow(`
 SELECT content
 FROM   operation_task_log
-WHERE  task_uuid = ?
+WHERE  task_uuid = $1
 `, taskUUID).Scan(&obtainedTaskMsg)
 	})
 	c.Check(err, tc.ErrorIsNil)
@@ -540,8 +540,8 @@ func (s *taskSuite) checkTaskStatus(c *tc.C, taskUUID, status string) {
 SELECT ots.task_uuid
 FROM   operation_task_status AS ots
 JOIN   operation_task_status_value AS otsv ON ots.status_id = otsv.id
-WHERE  ots.task_uuid = ?
-AND    otsv.status = ?
+WHERE  ots.task_uuid = $1
+AND    otsv.status = $2
 `, taskUUID, status).Scan(&task)
 	})
 	c.Check(err, tc.ErrorIsNil)
@@ -556,7 +556,7 @@ func (s *taskSuite) checkOperationCompleted(c *tc.C, operationUUID string, compl
 		return tx.QueryRow(`
 SELECT completed_at
 FROM   operation
-WHERE  uuid = ?
+WHERE  uuid = $1
 `, operationUUID).Scan(&completedAt)
 	})
 	c.Check(err, tc.ErrorIsNil)

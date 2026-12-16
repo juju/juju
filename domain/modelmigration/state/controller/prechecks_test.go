@@ -50,7 +50,7 @@ func (s *stateSuite) TestGetDisabledUsers(c *tc.C) {
 	c.Check(disabled, tc.DeepEquals, []string{})
 
 	_, err = s.DB().ExecContext(c.Context(),
-		`INSERT INTO user_authentication (user_uuid, disabled) VALUES (?, TRUE)
+		`INSERT INTO user_authentication (user_uuid, disabled) VALUES ($1, TRUE)
 		 ON CONFLICT(user_uuid) DO UPDATE SET disabled = TRUE`, s.userUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -80,7 +80,7 @@ func (s *stateSuite) TestGetCredentialRevokedRevoked(c *tc.C) {
 	st := New(s.TxnRunnerFactory(), clock.WallClock)
 
 	_, err := s.DB().ExecContext(c.Context(),
-		"UPDATE cloud_credential SET revoked = TRUE WHERE uuid = ?", s.credentialUUID)
+		"UPDATE cloud_credential SET revoked = TRUE WHERE uuid = $1", s.credentialUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	revoked, exists, err := st.GetCredentialRevoked(c.Context(), "my-cloud", s.userName.Name(), "foobar")
@@ -118,7 +118,7 @@ func (s *stateSuite) TestCheckImportModelCollision(c *tc.C) {
 	c.Check(collision.ModelNameExists, tc.IsTrue)
 
 	_, err = db.ExecContext(c.Context(),
-		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES (?, ?, ?, '2026-01-02T03:04:05Z')",
+		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES ($1, $2, $3, '2026-01-02T03:04:05Z')",
 		uuid.MustNewUUID().String(), s.modelUUID, uuid.MustNewUUID().String())
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -143,7 +143,7 @@ func (s *stateSuite) TestGetImportClaim(c *tc.C) {
 	migratingUUID := uuid.MustNewUUID().String()
 	sourceMigrationUUID := uuid.MustNewUUID().String()
 	_, err := db.ExecContext(c.Context(),
-		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES (?, ?, ?, '2026-01-02T03:04:05Z')",
+		"INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at) VALUES ($1, $2, $3, '2026-01-02T03:04:05Z')",
 		migratingUUID, s.modelUUID, sourceMigrationUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -158,7 +158,7 @@ func (s *stateSuite) TestGetImportClaim(c *tc.C) {
 		2: modelmigration.ImportPhaseAborting,
 	} {
 		_, err = db.ExecContext(c.Context(),
-			"UPDATE model_migration_import SET phase_type_id = ? WHERE uuid = ?",
+			"UPDATE model_migration_import SET phase_type_id = $1 WHERE uuid = $2",
 			phaseID, migratingUUID)
 		c.Assert(err, tc.ErrorIsNil)
 
@@ -188,7 +188,7 @@ func (s *stateSuite) TestGetConflictingCloudImageMetadata(c *tc.C) {
 	_, err := s.DB().ExecContext(c.Context(),
 		`INSERT INTO cloud_image_metadata
 		 (uuid, created_at, source, stream, region, version, architecture_id, virt_type, root_storage_type, priority, image_id)
-		 VALUES (?, DATETIME('now'), 'custom', 'released', 'us-east-1', '24.04', 0, 'hvm', 'ebs', 10, 'ami-target')`,
+		 VALUES ($1, DATETIME('now'), 'custom', 'released', 'us-east-1', '24.04', 0, 'hvm', 'ebs', 10, 'ami-target')`,
 		uuid.MustNewUUID().String())
 	c.Assert(err, tc.ErrorIsNil)
 

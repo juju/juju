@@ -290,7 +290,7 @@ func (s *exportWatcherSuite) insertMinionReport(c *tc.C, migrationUUID string, p
 	err := s.ControllerTxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_export_minion_sync (migration_uuid, phase_id, entity_key, success, reported_at)
-VALUES (?, ?, ?, ?, DATETIME('now', 'utc'))`,
+VALUES ($1, $2, $3, $4, DATETIME('now', 'utc'))`,
 			migrationUUID, phaseID, entityKey, success)
 		return err
 	})
@@ -304,13 +304,13 @@ func (s *exportWatcherSuite) insertExport(c *tc.C) string {
 	ctrlUUID := uuid.MustNewUUID().String()
 	err := s.ControllerTxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx,
-			"INSERT INTO external_controller (uuid, ca_cert) VALUES (?, 'ca-cert')", ctrlUUID); err != nil {
+			"INSERT INTO external_controller (uuid, ca_cert) VALUES ($1, 'ca-cert')", ctrlUUID); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_export
     (uuid, model_uuid, target_controller_uuid, current_phase_id, updated_at, start_time)
-VALUES (?, ?, ?, 1, DATETIME('now', 'utc'), DATETIME('now', 'utc'))`,
+VALUES ($1, $2, $3, 1, DATETIME('now', 'utc'), DATETIME('now', 'utc'))`,
 			migrationUUID, s.modelUUID, ctrlUUID)
 		return err
 	})
@@ -322,7 +322,7 @@ VALUES (?, ?, ?, 1, DATETIME('now', 'utc'), DATETIME('now', 'utc'))`,
 func (s *exportWatcherSuite) setExportPhase(c *tc.C, migrationUUID string, phaseID int) {
 	err := s.ControllerTxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			"UPDATE model_migration_export SET current_phase_id = ?, updated_at = DATETIME('now', 'utc') WHERE uuid = ?",
+			"UPDATE model_migration_export SET current_phase_id = $1, updated_at = DATETIME('now', 'utc') WHERE uuid = $2",
 			phaseID, migrationUUID)
 		return err
 	})
@@ -339,7 +339,7 @@ func (s *exportWatcherSuite) insertPhase(c *tc.C, migrationUUID string, phaseID 
 	err := s.ControllerTxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_export_phase (migration_uuid, model_uuid, phase_id, changed_at)
-VALUES (?, ?, ?, DATETIME('now', 'utc'))`,
+VALUES ($1, $2, $3, DATETIME('now', 'utc'))`,
 			migrationUUID, s.modelUUID, phaseID)
 		return err
 	})
@@ -350,7 +350,7 @@ func (s *exportWatcherSuite) insertImportClaim(c *tc.C, modelUUID string) {
 	err := s.ControllerTxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at)
-VALUES (?, ?, 'source-migration-uuid', '2026-01-02T03:04:05Z')`, uuid.MustNewUUID().String(), modelUUID)
+VALUES ($1, $2, 'source-migration-uuid', '2026-01-02T03:04:05Z')`, uuid.MustNewUUID().String(), modelUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -360,8 +360,8 @@ func (s *exportWatcherSuite) setImportClaimPhase(c *tc.C, modelUUID string, phas
 	err := s.ControllerTxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 UPDATE model_migration_import
-SET    phase_type_id = ?, updated_at = DATETIME('now', 'utc')
-WHERE  model_uuid = ?`, phaseID, modelUUID)
+SET    phase_type_id = $1, updated_at = DATETIME('now', 'utc')
+WHERE  model_uuid = $2`, phaseID, modelUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -369,7 +369,7 @@ WHERE  model_uuid = ?`, phaseID, modelUUID)
 
 func (s *exportWatcherSuite) deleteImportClaim(c *tc.C, modelUUID string) {
 	err := s.ControllerTxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "DELETE FROM model_migration_import WHERE model_uuid = ?", modelUUID)
+		_, err := tx.ExecContext(ctx, "DELETE FROM model_migration_import WHERE model_uuid = $1", modelUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -378,7 +378,7 @@ func (s *exportWatcherSuite) deleteImportClaim(c *tc.C, modelUUID string) {
 func (s *exportWatcherSuite) stageModelDatabaseDeletion(c *tc.C, namespace string) {
 	err := s.ControllerTxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
-			"INSERT INTO model_database_deletion (namespace, created_at) VALUES (?, DATETIME('now', 'utc'))", namespace)
+			"INSERT INTO model_database_deletion (namespace, created_at) VALUES ($1, DATETIME('now', 'utc'))", namespace)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -386,7 +386,7 @@ func (s *exportWatcherSuite) stageModelDatabaseDeletion(c *tc.C, namespace strin
 
 func (s *exportWatcherSuite) removeModelDatabaseDeletion(c *tc.C, namespace string) {
 	err := s.ControllerTxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "DELETE FROM model_database_deletion WHERE namespace = ?", namespace)
+		_, err := tx.ExecContext(ctx, "DELETE FROM model_database_deletion WHERE namespace = $1", namespace)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)

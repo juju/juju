@@ -183,7 +183,7 @@ func (s *namespaceSuite) TestEnsureNamespaceForModelWithCache(c *tc.C) {
 	)
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 
-		stmt := "INSERT INTO namespace_list (namespace) VALUES (?);"
+		stmt := "INSERT INTO namespace_list (namespace) VALUES ($1);"
 		result, err := tx.ExecContext(ctx, stmt, "foo")
 		if err != nil {
 			return err
@@ -383,7 +383,7 @@ func (s *namespaceSuite) startWorker(c *tc.C, ctx context.Context) *dbWorker {
 
 	var num int64
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		stmt := "INSERT INTO namespace_list (namespace) VALUES (?);"
+		stmt := "INSERT INTO namespace_list (namespace) VALUES ($1);"
 		result, err := tx.ExecContext(ctx, stmt, "foo")
 		if err != nil {
 			return err

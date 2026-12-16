@@ -192,7 +192,7 @@ func addBenchmarkSpaces(ctx context.Context, runner *benchmarkTxnRunner, names .
 		for i, name := range names {
 			if _, err := tx.ExecContext(
 				ctx,
-				"INSERT INTO space (uuid, name) VALUES (?, ?)",
+				"INSERT INTO space (uuid, name) VALUES ($1, $2)",
 				fmt.Sprintf("benchmark-space-%d", i),
 				name,
 			); err != nil {
