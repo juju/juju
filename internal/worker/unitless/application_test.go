@@ -919,6 +919,36 @@ func (s *applicationRunnerSuite) TestEventUsesApplicationConfig(c *tc.C) {
 	fixture.assertWatchersStopped(c)
 }
 
+func (s *applicationRunnerSuite) TestEventConfigServiceError(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	fixture := s.expectRunningApplication(c)
+	s.configService.getApplicationConfig = func(
+		_ context.Context, _ coreapplication.UUID,
+	) (internalcharm.Config, error) {
+		return nil, errors.New("canary")
+	}
+
+	event := domainunitless.Event{Name: "config_changed"}
+	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
+	runner := s.startRunner(c)
+	defer workertest.DirtyKill(c, runner)
+	waitFor(c, fixture.executorConfigs)
+
+	fixture.eventChanges <- []string{event.Name.String()}
+
+	// The config-service failure fails the event's dispatch.
+	err := runner.Wait()
+	c.Assert(err, tc.ErrorMatches,
+		`handling scriptlet event "config_changed" for application .*: canary`)
+
+	// The executor never received the event.
+	c.Check(len(fixture.executor.handled), tc.Equals, 0)
+
+	fixture.assertWatchersStopped(c)
+}
+
 func (s *applicationRunnerSuite) expectStatusSets() chan corestatus.StatusInfo {
 	statuses := make(chan corestatus.StatusInfo, 10)
 	s.statusService.EXPECT().SetApplicationStatusByUUID(gomock.Any(), s.application.UUID, gomock.Any()).
