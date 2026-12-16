@@ -61,11 +61,18 @@ func (cfg ExecutorConfig) Validate() error {
 	return nil
 }
 
+// HandleConfig holds the per-event state dispatched to scriptlets.
+type HandleConfig struct {
+	// Info is the application info exposed by juju.app().
+	Info scriptlet.ApplicationInfo
+
+	// Config is the application config exposed by juju.config().
+	Config scriptlet.ApplicationConfig
+}
+
 // Executor handles events and returns the collected intents.
 type Executor interface {
-	Handle(
-		context.Context, domainunitless.Event, scriptlet.ApplicationInfo, scriptlet.ApplicationConfig,
-	) (*scriptlet.IntentCollectors, error)
+	Handle(context.Context, domainunitless.Event, HandleConfig) (*scriptlet.IntentCollectors, error)
 }
 
 // ExecutorFactory creates an executor for a loaded application scriptlet.
@@ -115,11 +122,10 @@ type starformExecutor struct {
 	maxDuration time.Duration
 }
 
-// Handle dispatches an event to its observers and returns the
-// fresh intent collectors. The application info and config are
-// exposed to scriptlets via juju.app and juju.config.
+// Handle dispatches an event to its observers and returns the fresh
+// intent collectors. The per-event state comes from HandleConfig.
 func (e *starformExecutor) Handle(
-	ctx context.Context, event domainunitless.Event, info scriptlet.ApplicationInfo, config scriptlet.ApplicationConfig,
+	ctx context.Context, event domainunitless.Event, cfg HandleConfig,
 ) (*scriptlet.IntentCollectors, error) {
 	ctx, cancel := context.WithTimeout(ctx, e.maxDuration)
 	defer cancel()
@@ -130,8 +136,8 @@ func (e *starformExecutor) Handle(
 	}
 	registry := globalEnv()
 	collectors := registry.IntentCollectors()
-	*collectors.Get[scriptlet.ApplicationInfo]() = info
-	*collectors.Get[scriptlet.ApplicationConfig]() = config
+	*collectors.Get[scriptlet.ApplicationInfo]() = cfg.Info
+	*collectors.Get[scriptlet.ApplicationConfig]() = cfg.Config
 	eo := starform.EventObject{
 		Name:  event.Name.String(),
 		Attrs: attrs,

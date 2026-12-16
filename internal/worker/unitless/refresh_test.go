@@ -178,7 +178,7 @@ func (s *refreshSuite) startWorker(c *tc.C) *scriptletWorker {
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
-			return applicationExecutorFunc(func(ctx context.Context, event domainunitless.Event, _ scriptlet.ApplicationInfo, _ scriptlet.ApplicationConfig) (*scriptlet.IntentCollectors, error) {
+			return applicationExecutorFunc(func(ctx context.Context, event domainunitless.Event, _ HandleConfig) (*scriptlet.IntentCollectors, error) {
 				select {
 				case s.handled <- refreshedEvent{charmUUID: config.Scriptlet.CharmUUID, event: event}:
 					return globalEnv().IntentCollectors(), nil

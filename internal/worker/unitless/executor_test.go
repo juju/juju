@@ -144,7 +144,7 @@ def on_config_changed(event):
 				"refresh-token": "abc123",
 			},
 		},
-	}, scriptlet.ApplicationInfo{}, nil)
+	}, HandleConfig{})
 	c.Assert(err, tc.ErrorIsNil)
 	statusCollector := collectors.Get[scriptlet.StatusCollector]()
 	c.Check(statusCollector.Set, tc.IsTrue)
@@ -181,10 +181,10 @@ def on_update_status(event):
 	c.Assert(err, tc.ErrorIsNil)
 
 	first, err := executor.Handle(
-		c.Context(), domainunitless.Event{Name: "config_changed"}, scriptlet.ApplicationInfo{}, nil)
+		c.Context(), domainunitless.Event{Name: "config_changed"}, HandleConfig{})
 	c.Assert(err, tc.ErrorIsNil)
 	second, err := executor.Handle(
-		c.Context(), domainunitless.Event{Name: "update_status"}, scriptlet.ApplicationInfo{}, nil)
+		c.Context(), domainunitless.Event{Name: "update_status"}, HandleConfig{})
 	c.Assert(err, tc.ErrorIsNil)
 
 	// The status set while handling the first event reaches its own
@@ -228,11 +228,11 @@ def on_config_changed(event):
 
 	collectors, err := executor.Handle(c.Context(), domainunitless.Event{
 		Name: "config_changed",
-	}, scriptlet.ApplicationInfo{}, scriptlet.ApplicationConfig{
+	}, HandleConfig{Config: scriptlet.ApplicationConfig{
 		"zebra": "last",
 		"opt":   "value",
 		"alpha": "first",
-	})
+	}})
 	c.Assert(err, tc.ErrorIsNil)
 	statusCollector := collectors.Get[scriptlet.StatusCollector]()
 	c.Check(statusCollector.Set, tc.IsTrue)
@@ -268,11 +268,11 @@ def on_config_changed(event):
 	revision := 42
 	collectors, err := executor.Handle(c.Context(), domainunitless.Event{
 		Name: "config_changed",
-	}, scriptlet.ApplicationInfo{
+	}, HandleConfig{Info: scriptlet.ApplicationInfo{
 		Name:     "app",
 		Revision: &revision,
 		Channel:  "/stable",
-	}, nil)
+	}})
 	c.Assert(err, tc.ErrorIsNil)
 	statusCollector := collectors.Get[scriptlet.StatusCollector]()
 	c.Check(statusCollector.Set, tc.IsTrue)
@@ -303,7 +303,7 @@ def on_config_changed(event):
 	c.Assert(err, tc.ErrorIsNil)
 
 	collectors, err := executor.Handle(
-		c.Context(), domainunitless.Event{Name: "config_changed"}, scriptlet.ApplicationInfo{}, nil)
+		c.Context(), domainunitless.Event{Name: "config_changed"}, HandleConfig{})
 	c.Assert(err, tc.ErrorMatches, `.*division by zero.*`)
 	c.Check(collectors, tc.IsNil)
 }
@@ -331,7 +331,7 @@ def on_config_changed(event):
 	c.Assert(err, tc.ErrorIsNil)
 
 	intents, err := executor.Handle(
-		c.Context(), domainunitless.Event{Name: "config_changed"}, scriptlet.ApplicationInfo{}, nil)
+		c.Context(), domainunitless.Event{Name: "config_changed"}, HandleConfig{})
 	c.Assert(err, tc.ErrorMatches, `.*Starlark computation cancelled: context deadline exceeded.*`)
 	c.Check(intents, tc.IsNil)
 }

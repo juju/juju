@@ -244,11 +244,14 @@ func (r *applicationRunner) handleEvent(ctx context.Context, eventName string) e
 		return internalerrors.Capture(err)
 	}
 
-	collectors, err := r.executor.Handle(ctx, event, scriptlet.ApplicationInfo{
-		Name:     info.Name,
-		Revision: info.Revision,
-		Channel:  info.Channel,
-	}, scriptlet.ApplicationConfig(config))
+	collectors, err := r.executor.Handle(ctx, event, HandleConfig{
+		Info: scriptlet.ApplicationInfo{
+			Name:     info.Name,
+			Revision: info.Revision,
+			Channel:  info.Channel,
+		},
+		Config: scriptlet.ApplicationConfig(config),
+	})
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			select {

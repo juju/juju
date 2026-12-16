@@ -1093,7 +1093,7 @@ func (s *applicationRunnerSuite) TestShutdownCancelsEventExecutionAndStopsBatch(
 	contexts := make(chan context.Context, 1)
 	s.config.NewExecutor = func(_ context.Context, config ExecutorConfig) (Executor, error) {
 		fixture.executorConfigs <- config
-		return applicationExecutorFunc(func(ctx context.Context, _ domainunitless.Event, _ scriptlet.ApplicationInfo, _ scriptlet.ApplicationConfig) (*scriptlet.IntentCollectors, error) {
+		return applicationExecutorFunc(func(ctx context.Context, _ domainunitless.Event, _ HandleConfig) (*scriptlet.IntentCollectors, error) {
 			contexts <- ctx
 			<-ctx.Done()
 			return nil, ctx.Err()
@@ -1297,11 +1297,11 @@ func (w *applicationNotifyWatcher) Changes() <-chan struct{} {
 }
 
 type applicationExecutorFunc func(
-	context.Context, domainunitless.Event, scriptlet.ApplicationInfo, scriptlet.ApplicationConfig,
+	context.Context, domainunitless.Event, HandleConfig,
 ) (*scriptlet.IntentCollectors, error)
 
 func (f applicationExecutorFunc) Handle(
-	ctx context.Context, event domainunitless.Event, info scriptlet.ApplicationInfo, config scriptlet.ApplicationConfig,
+	ctx context.Context, event domainunitless.Event, cfg HandleConfig,
 ) (*scriptlet.IntentCollectors, error) {
-	return f(ctx, event, info, config)
+	return f(ctx, event, cfg)
 }

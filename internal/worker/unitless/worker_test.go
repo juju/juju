@@ -306,11 +306,11 @@ type fakeExecutor struct {
 }
 
 func (e *fakeExecutor) Handle(
-	_ context.Context, event domainunitless.Event, info scriptlet.ApplicationInfo, config scriptlet.ApplicationConfig,
+	_ context.Context, event domainunitless.Event, cfg HandleConfig,
 ) (*scriptlet.IntentCollectors, error) {
 	e.mu.Lock()
-	e.info = info
-	e.config = config
+	e.info = cfg.Info
+	e.config = cfg.Config
 	e.mu.Unlock()
 	// Signal only after recording so receivers see the recorded state.
 	e.handled <- event
