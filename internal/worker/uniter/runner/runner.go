@@ -514,6 +514,12 @@ func (runner *runner) runCharmProcessOnLocal(hook, hookName, charmDir string, en
 		exitErr = err
 	}
 
+	// Close the parent's pipe writers so the loggers can drain to EOF without
+	// waiting for their shutdown timeouts. Background processes may still
+	// hold inherited writers open, in which case the timeouts apply.
+	_ = outWriter.Close()
+	_ = errWriter.Close()
+
 	// Ensure hook loggers are stopped before reading stdout/stderr
 	// so all the output is captured.
 	hookOutLogger.Stop()
