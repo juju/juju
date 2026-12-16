@@ -15,8 +15,10 @@ import (
 	"github.com/juju/clock"
 	"github.com/juju/errors"
 	"github.com/juju/loggo/v3"
+	"github.com/juju/names/v6"
 	"github.com/juju/tc"
 	"github.com/juju/worker/v5"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/juju/juju/agent"
 	"github.com/juju/juju/agent/agentrecovery"
@@ -43,6 +45,7 @@ import (
 	internalrecovery "github.com/juju/juju/internal/recovery"
 	"github.com/juju/juju/internal/testhelpers"
 	jujutesting "github.com/juju/juju/internal/testing"
+	"github.com/juju/juju/internal/upgrades"
 	internalworker "github.com/juju/juju/internal/worker"
 )
 
@@ -102,6 +105,22 @@ func (s *recoverySuite) writeRecoveryMarkerDir(c *tc.C, commonDir string) {
 	c.Assert(os.MkdirAll(filepath.Dir(marker), 0700), tc.ErrorIsNil)
 	c.Assert(os.WriteFile(marker, nil, 0600), tc.ErrorIsNil)
 	s.PatchEnvironment("SNAP_COMMON", commonDir)
+}
+
+// writeGateParams stages recovery parameters with the given checksum into
+// the recovery directory, as recover-state leaves them for the engine gate.
+func (s *recoverySuite) writeGateParams(c *tc.C, recoveryDir, checksum string) {
+	params := internalrecovery.Params{
+		ArchivePath:  "recovery/archive.tar.gz",
+		SHA256:       checksum,
+		AgentVersion: jujuversion.Current,
+		ControllerID: testRecoveryMachine,
+		Node:         s.recoveryParams(c, true, "lxd"),
+	}
+	data, err := params.Marshal()
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(os.MkdirAll(filepath.Dir(filepath.Join(recoveryDir, internalrecovery.ParamsFile)), 0o700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(filepath.Join(recoveryDir, internalrecovery.ParamsFile), data, 0o600), tc.ErrorIsNil)
 }
 
 // writeRecoveryMarkerFile writes a recovery marker file with the given
@@ -752,7 +771,8 @@ func (s *recoverySuite) TestRecoverStateStagingCleanupFailureRefusesReplay(c *tc
 
 func (s *recoverySuite) TestEngineCreatorWaitsForRecoveryImport(c *tc.C) {
 	dataDir := s.writeRuntimeConf(c)
-	s.writeRecoveryMarker(c)
+	commonDir := s.writeRecoveryMarker(c)
+	s.writeRecoveryInput(c, dataDir, commonDir, true, "lxd")
 
 	app := &ControllerApplication{controllerRuntimePath: filepath.Join(dataDir, controllerruntimeconfig.Filename)}
 	createEngine := app.makeEngineCreator("jujud", semversion.Number{}, nil)
@@ -776,31 +796,74 @@ func (s *recoverySuite) TestEngineCreatorRejectsInvalidMarker(c *tc.C) {
 	c.Check(err, tc.ErrorMatches, "checking recovery marker: invalid recovery params path .*")
 }
 
-// TestValidateRecoveryEngineStart pins the gate's pass-through shapes for
-// every $SNAP_COMMON state it can observe.
+// TestValidateRecoveryEngineStart pins the gate's behaviour for every
+// recovery-directory state it can observe.
 func (s *recoverySuite) TestValidateRecoveryEngineStart(c *tc.C) {
-	// Recovery allocations only exist for the snap controller: an unset
-	// $SNAP_COMMON means there is no marker to consult.
+	const checksum = "aaaaaaaabbbbbbbbccccccccddddddddeeeeeeeeffffffff0011223300aabbcc"
+	dataDir := c.MkDir()
+	// An unset $SNAP_COMMON means the markers live in the data directory,
+	// as on the Kubernetes controller.
 	s.PatchEnvironment("SNAP_COMMON", "")
-	c.Check(validateRecoveryEngineStart(), tc.ErrorIsNil)
 
-	// A set but markerless $SNAP_COMMON is an ordinary controller.
-	commonDir := c.MkDir()
-	s.PatchEnvironment("SNAP_COMMON", commonDir)
-	c.Check(validateRecoveryEngineStart(), tc.ErrorIsNil)
+	// A markerless directory is an ordinary controller.
+	isRecovery, err := validateRecoveryEngineStart(dataDir)
+	c.Check(err, tc.ErrorIsNil)
+	c.Check(isRecovery, tc.IsFalse)
 
-	// A staged marker pins the allocation as waiting for its import.
-	marker := filepath.Join(commonDir, agent.RecoveryParamsFile)
-	c.Assert(os.MkdirAll(filepath.Dir(marker), 0700), tc.ErrorIsNil)
-	c.Assert(os.WriteFile(marker, nil, 0600), tc.ErrorIsNil)
-	c.Check(validateRecoveryEngineStart(), tc.ErrorIs, errRecoveryImportPending)
+	// An empty marker means the allocation is still waiting for its
+	// recovery parameters: the import cannot be complete, so the engine
+	// waits and the controller acknowledges its fence for the provider.
+	c.Assert(os.MkdirAll(filepath.Join(dataDir, "recovery"), 0o700), tc.ErrorIsNil)
+	emptyMarker := filepath.Join(dataDir, agent.RecoveryParamsFile)
+	c.Assert(os.WriteFile(emptyMarker, nil, 0600), tc.ErrorIsNil)
+	isRecovery, err = validateRecoveryEngineStart(dataDir)
+	c.Check(err, tc.ErrorIs, errRecoveryImportPending)
+	c.Check(isRecovery, tc.IsFalse)
+	_, err = os.Stat(filepath.Join(dataDir, agent.RecoveryAgentWaitingFile))
+	c.Check(err, tc.ErrorIsNil)
 
-	// An invalid marker errors on each attempt; it is never read as
-	// absent, nor confused for a pending import.
-	c.Assert(os.Remove(marker), tc.ErrorIsNil)
-	c.Assert(os.Mkdir(marker, 0700), tc.ErrorIsNil)
+	// Staged parameters without a completion marker pin the allocation as
+	// waiting for its import, and the controller acknowledges its fence
+	// for the provider.
+	s.writeGateParams(c, dataDir, checksum)
+	isRecovery, err = validateRecoveryEngineStart(dataDir)
+	c.Check(err, tc.ErrorIs, errRecoveryImportPending)
+	c.Check(isRecovery, tc.IsFalse)
+	_, err = os.Stat(filepath.Join(dataDir, agent.RecoveryAgentWaitingFile))
+	c.Check(err, tc.ErrorIsNil)
+
+	// A completion marker recording a different archive means the
+	// allocation does not match the staged parameters: an error on each
+	// attempt, never a pending import.
+	c.Assert(internalrecovery.WriteMarker(
+		dataDir, internalrecovery.InitialisedFile, "00000000"+checksum[8:],
+	), tc.ErrorIsNil)
+	_, err = validateRecoveryEngineStart(dataDir)
+	c.Check(err, tc.ErrorMatches,
+		`checking recovery import: recovery state file "recovery/initialisation-complete" records a different archive checksum`)
+
+	// Once the matching completion marker is staged, the engine may start
+	// with recovery finalisation enabled.
+	c.Assert(internalrecovery.WriteMarker(dataDir, internalrecovery.InitialisedFile, checksum), tc.ErrorIsNil)
+	isRecovery, err = validateRecoveryEngineStart(dataDir)
+	c.Check(err, tc.ErrorIsNil)
+	c.Check(isRecovery, tc.IsTrue)
+
+	// A completion marker over unreadable parameters is an error on each
+	// attempt: it is neither an ordinary start nor a pending import.
+	c.Assert(os.WriteFile(emptyMarker, nil, 0600), tc.ErrorIsNil)
 	for range 2 {
-		err := validateRecoveryEngineStart()
+		_, err := validateRecoveryEngineStart(dataDir)
+		c.Check(err, tc.ErrorMatches, "checking recovery import: incomplete recovery parameters")
+	}
+	s.writeGateParams(c, dataDir, checksum)
+
+	// An invalid marker is never read as absent, nor confused for a
+	// pending import.
+	c.Assert(os.Remove(emptyMarker), tc.ErrorIsNil)
+	c.Assert(os.Mkdir(emptyMarker, 0700), tc.ErrorIsNil)
+	for range 2 {
+		_, err := validateRecoveryEngineStart(dataDir)
 		c.Check(err, tc.ErrorMatches, "checking recovery marker: invalid recovery params path .*")
 	}
 }
@@ -813,7 +876,8 @@ func (s *recoverySuite) TestValidateRecoveryEngineStart(c *tc.C) {
 // closure.
 func (s *recoverySuite) TestEngineCreatorLogsRecoveryWaitOnce(c *tc.C) {
 	dataDir := s.writeRuntimeConf(c)
-	s.writeRecoveryMarker(c)
+	commonDir := s.writeRecoveryMarker(c)
+	s.writeRecoveryInput(c, dataDir, commonDir, true, "lxd")
 
 	var logWriter loggo.TestWriter
 	writerName := "recovery_tests_log_writer"
@@ -841,17 +905,15 @@ func (s *recoverySuite) TestEngineCreatorLogsRecoveryWaitOnce(c *tc.C) {
 	c.Check(pending[0].Level, tc.Equals, loggo.INFO)
 }
 
-// TestEngineRestartLoopWaitsForMarkerRemoval drives the gate under the real
-// runner, as the startup path runs it: while the marker is staged, the
-// pending error must not be fatal, so the engine worker is retried and the
-// marker re-checked on every attempt; once the recovery import completes
-// and removes the marker, the next retry starts the engine.
-func (s *recoverySuite) TestEngineRestartLoopWaitsForMarkerRemoval(c *tc.C) {
+// TestEngineRestartLoopWaitsForImportCompletion drives the gate under the
+// real runner, as the startup path runs it: while the import is incomplete,
+// the pending error must not be fatal, so the engine worker is retried and
+// the markers re-checked on every attempt; once the recovery import
+// completes, the next retry starts the engine with finalisation enabled.
+func (s *recoverySuite) TestEngineRestartLoopWaitsForImportCompletion(c *tc.C) {
 	commonDir := c.MkDir()
-	marker := filepath.Join(commonDir, agent.RecoveryParamsFile)
-	c.Assert(os.MkdirAll(filepath.Dir(marker), 0700), tc.ErrorIsNil)
-	c.Assert(os.WriteFile(marker, nil, 0600), tc.ErrorIsNil)
 	s.PatchEnvironment("SNAP_COMMON", commonDir)
+	input := s.writeRecoveryInput(c, c.MkDir(), commonDir, true, "lxd")
 
 	runner, err := worker.NewRunner(worker.RunnerParams{
 		Name:          "controller",
@@ -869,7 +931,7 @@ func (s *recoverySuite) TestEngineRestartLoopWaitsForMarkerRemoval(c *tc.C) {
 	attempts := make(chan error, 16)
 	engineStarted := make(chan struct{})
 	createEngine := func(ctx context.Context) (worker.Worker, error) {
-		if err := validateRecoveryEngineStart(); err != nil {
+		if _, err := validateRecoveryEngineStart(commonDir); err != nil {
 			// Record the attempt without ever blocking the runner.
 			select {
 			case attempts <- err:
@@ -885,7 +947,7 @@ func (s *recoverySuite) TestEngineRestartLoopWaitsForMarkerRemoval(c *tc.C) {
 	}
 	c.Assert(runner.StartWorker(c.Context(), "engine", createEngine), tc.ErrorIsNil)
 
-	// The first attempt fails on the pending marker...
+	// The first attempt fails on the pending import...
 	select {
 	case err := <-attempts:
 		c.Check(err, tc.ErrorIs, errRecoveryImportPending)
@@ -893,15 +955,44 @@ func (s *recoverySuite) TestEngineRestartLoopWaitsForMarkerRemoval(c *tc.C) {
 		c.Fatal("engine creation was not attempted")
 	}
 
-	// ...without killing the runner. The marker is removed once the
-	// recovery import completes; the next retry then starts the engine.
-	c.Assert(os.Remove(marker), tc.ErrorIsNil)
+	// ...without killing the runner. The recovery import records its
+	// completion marker; the next retry starts the engine.
+	c.Assert(internalrecovery.WriteMarker(
+		commonDir, internalrecovery.InitialisedFile, input.checksum,
+	), tc.ErrorIsNil)
 	select {
 	case <-engineStarted:
 	case <-c.Context().Done():
-		c.Fatal("engine was not started after the marker was removed")
+		c.Fatal("engine was not started after the recovery import completed")
 	}
 
 	runner.Kill()
 	c.Check(runner.Wait(), tc.ErrorIsNil)
+}
+
+// TestEngineCreatorStartsEngineWithFinalisation checks that a completed
+// recovery allocation installs the manifold set with the recovery
+// finalisation worker wired, rather than refusing to start.
+func (s *recoverySuite) TestEngineCreatorStartsEngineWithFinalisation(c *tc.C) {
+	dataDir := s.writeRuntimeConf(c)
+	commonDir := s.writeRecoveryMarker(c)
+	input := s.writeRecoveryInput(c, dataDir, commonDir, true, "lxd")
+	c.Assert(internalrecovery.WriteMarker(
+		commonDir, internalrecovery.InitialisedFile, input.checksum,
+	), tc.ErrorIsNil)
+
+	app := &ControllerApplication{
+		controllerRuntimePath: filepath.Join(dataDir, controllerruntimeconfig.Filename),
+		agentTag:              names.NewControllerAgentTag(testRecoveryMachine),
+		prometheusRegistry:    prometheus.NewRegistry(),
+		preUpgradeSteps:       func(coremodel.ModelType) upgrades.PreUpgradeStepsFunc { return nil },
+	}
+	app.initStandaloneControllerLocks()
+
+	createEngine := app.makeEngineCreator("jujud", semversion.Number{}, nil)
+	w, err := createEngine(c.Context())
+	c.Check(err, tc.ErrorIsNil)
+	c.Check(w, tc.NotNil)
+	w.Kill()
+	c.Assert(w.Wait(), tc.ErrorIsNil)
 }

@@ -127,10 +127,7 @@ func (c *RecoverCommand) Run(ctx *cmd.Context) error {
 // $SNAP_COMMON for the snap controller, the data directory for the
 // Kubernetes controller.
 func (c *RecoverCommand) recoveryDir() string {
-	if snapCommon := os.Getenv("SNAP_COMMON"); snapCommon != "" {
-		return snapCommon
-	}
-	return c.DataDir()
+	return recoveryDataDir(c.DataDir())
 }
 
 // recoveryArchivePath returns the path that recover-state can read. The snap
