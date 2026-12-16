@@ -26,16 +26,20 @@ import (
 	"github.com/juju/juju/cmd/cmd/cmdtesting"
 	"github.com/juju/juju/cmd/internal/agent/agentconf"
 	corebackups "github.com/juju/juju/core/backups"
+	"github.com/juju/juju/core/instance"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/core/semversion"
 	jujuversion "github.com/juju/juju/core/version"
 	"github.com/juju/juju/environs"
 	"github.com/juju/juju/internal/bootstrap"
+	"github.com/juju/juju/internal/cloudconfig"
 	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	"github.com/juju/juju/internal/controllerruntimeconfig"
 	"github.com/juju/juju/internal/database"
 	internalerrors "github.com/juju/juju/internal/errors"
+	"github.com/juju/juju/internal/password"
+	k8sconstants "github.com/juju/juju/internal/provider/kubernetes/constants"
 	internalrecovery "github.com/juju/juju/internal/recovery"
 	"github.com/juju/juju/internal/testhelpers"
 	jujutesting "github.com/juju/juju/internal/testing"
@@ -225,6 +229,13 @@ func (s *recoverySuite) recoveryParams(
 		ControllerCloud: cloud.Cloud{
 			Name: "test-cloud", Type: cloudType, AuthTypes: cloud.AuthTypes{cloud.EmptyAuthType},
 		},
+		// The replacement machine's instance facts: recovery reconciliation
+		// rebinds the archived controller machine to this instance in its
+		// zone.
+		BootstrapMachineInstanceId: "replacement-instance",
+		BootstrapMachineHardwareCharacteristics: &instance.HardwareCharacteristics{
+			AvailabilityZone: new("replacement-zone"),
+		},
 		RecoveryMode: recovery,
 	}
 }
@@ -281,19 +292,35 @@ func (e *stubRecoveryEnviron) BootstrapControllerAddresses(context.Context) (net
 }
 
 // stubRecoveryBroker satisfies the CAAS environ lookup for recovery runs,
-// recording nothing but returning fixed provider addresses.
+// recording nothing but returning fixed provider addresses and the live
+// controller Service the K8s replacement details are gathered from.
 type stubRecoveryBroker struct {
 	caas.Broker
 	addresses network.ProviderAddresses
+	service   *caas.Service
 }
 
 func (e *stubRecoveryBroker) BootstrapControllerAddresses(context.Context) (network.ProviderAddresses, error) {
 	return e.addresses, nil
 }
 
+func (e *stubRecoveryBroker) GetService(context.Context, string, bool) (*caas.Service, error) {
+	return e.service, nil
+}
+
+// stubK8sReplacementInput stages the inputs the replacement pod's bootstrap
+// seeds: the unit and application passwords and the introduction nonce.
+func stubK8sReplacementInput(c *tc.C, dataDir string) {
+	c.Setenv(k8sconstants.EnvJujuK8sUnitPassword, strings.Repeat("u", password.MinAgentPasswordLength))
+	c.Setenv(k8sconstants.EnvJujuK8sApplicationPassword, strings.Repeat("a", password.MinAgentPasswordLength))
+	noncePath := filepath.Join(dataDir, cloudconfig.NonceFile)
+	c.Assert(os.MkdirAll(filepath.Dir(noncePath), 0o700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(noncePath, []byte("replacement-nonce\n"), 0600), tc.ErrorIsNil)
+}
+
 // newDqliteStubbedCommand returns a RecoverCommand whose provider lookup is
 // stubbed for the given cloud type and whose Dqlite initialiser records the
-// inputs recoverDqlite would receive and returns dqliteErr. The stub also
+// inputs the runner would receive and returns dqliteErr. The stub also
 // asserts the initialisation claim is on disk by the time Dqlite work
 // starts.
 func (s *recoverySuite) newDqliteStubbedCommand(
@@ -301,13 +328,20 @@ func (s *recoverySuite) newDqliteStubbedCommand(
 ) *RecoverCommand {
 	addresses := network.NewMachineAddresses([]string{"10.0.0.1"}).AsProviderAddresses()
 	if cloudType == cloud.CloudTypeKubernetes {
+		// The K8s replacement details are gathered from the pod's DNS name,
+		// the live API Service and the seeded credentials and nonce.
+		addresses = network.NewMachineAddresses([]string{"controller-0.juju-controller"}).AsProviderAddresses()
+		stubK8sReplacementInput(c, dataDir)
 		s.PatchValue(&environsNewIAAS, func(_ context.Context, _ environs.OpenParams, _ environs.CredentialInvalidator) (environs.Environ, error) {
 			c.Fatalf("Kubernetes recovery must not call environsNewIAAS")
 			return nil, nil
 		})
 		s.PatchValue(&environsNewCAAS, func(_ context.Context, args environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
 			c.Check(args.Cloud.IsControllerCloud, tc.IsTrue)
-			return &stubRecoveryBroker{addresses: addresses}, nil
+			return &stubRecoveryBroker{
+				addresses: addresses,
+				service:   &caas.Service{Id: "replacement-service"},
+			}, nil
 		})
 	} else {
 		s.PatchValue(&environsNewIAAS, func(_ context.Context, args environs.OpenParams, _ environs.CredentialInvalidator) (environs.Environ, error) {
@@ -389,6 +423,14 @@ func (s *recoverySuite) TestRecoverStateInitialisesDqliteAndPersistsIdentity(c *
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(string(identity), tc.Equals, "fake-system-identity")
 
+	// The rotated agent credential is persisted to runtime.conf, replacing
+	// the bootstrap admin secret as the controller's agent password.
+	runtimeCfg, err = controllerruntimeconfig.ReadControllerRuntimeConfig(
+		filepath.Join(dataDir, controllerruntimeconfig.Filename))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(runtimeCfg.AgentPassword, tc.Not(tc.Equals), "agent-password")
+	c.Check(len(runtimeCfg.AgentPassword), tc.Equals, password.MinAgentPasswordLength)
+
 	// Dqlite was initialised with the resolved bind address and the
 	// replacement controller's ID.
 	c.Check(calls.dqliteRuns, tc.Equals, 1)
@@ -410,8 +452,9 @@ func (s *recoverySuite) TestRecoverStateInitialisesDqliteAndPersistsIdentity(c *
 
 // TestRecoverStateInitialisesK8sControllerDqlite checks that the Kubernetes
 // controller follows the same recovery path: the CAAS provider is opened,
-// never the IAAS one, and Dqlite is initialised with the resolved bind
-// address.
+// never the IAAS one, the replacement pod details are gathered from the
+// live Service, seeded credentials and nonce, and Dqlite is initialised
+// with the resolved bind address.
 func (s *recoverySuite) TestRecoverStateInitialisesK8sControllerDqlite(c *tc.C) {
 	dataDir := s.writeRuntimeConf(c)
 	s.PatchEnvironment("SNAP_COMMON", "")
@@ -426,6 +469,76 @@ func (s *recoverySuite) TestRecoverStateInitialisesK8sControllerDqlite(c *tc.C) 
 	c.Check(calls.dqliteRuns, tc.Equals, 1)
 	c.Check(calls.bindAddress, tc.Equals, "192.168.1.10")
 	c.Check(calls.machineName, tc.Equals, "0")
+
+	// The rotated agent credential is persisted to runtime.conf.
+	runtimeCfg, err := controllerruntimeconfig.ReadControllerRuntimeConfig(
+		filepath.Join(dataDir, controllerruntimeconfig.Filename))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(runtimeCfg.AgentPassword, tc.Not(tc.Equals), "agent-password")
+}
+
+// TestRecoverStateK8sReplacementPreflight checks that each missing
+// replacement pod detail is rejected before the initialisation claim, so a
+// malformed replacement can be corrected without burning the allocation.
+func (s *recoverySuite) TestRecoverStateK8sReplacementPreflight(c *tc.C) {
+	dataDir := s.writeRuntimeConf(c)
+	s.PatchEnvironment("SNAP_COMMON", "")
+	s.writeRecoveryInput(c, dataDir, dataDir, true, cloud.CloudTypeKubernetes)
+
+	broker := &stubRecoveryBroker{
+		addresses: network.NewMachineAddresses([]string{"controller-0.juju-controller"}).AsProviderAddresses(),
+	}
+	s.PatchValue(&environsNewCAAS, func(_ context.Context, _ environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
+		return broker, nil
+	})
+	command := s.newRecoverCommand(dataDir)
+	checkBeforeClaim := func(pattern string) {
+		c.Helper()
+		err := command.Run(cmdtesting.Context(c))
+		c.Check(err, tc.ErrorMatches, pattern)
+		_, err = os.Stat(filepath.Join(dataDir, internalrecovery.StartedFile))
+		c.Check(err, tc.ErrorIs, os.ErrNotExist)
+	}
+
+	// The live Service must be reachable and provisioned.
+	broker.service = nil
+	checkBeforeClaim("replacement controller API Service has not been provisioned")
+	broker.service = &caas.Service{}
+	checkBeforeClaim("replacement controller API Service has not been provisioned")
+	broker.service = &caas.Service{Id: "replacement-service"}
+
+	// The seeded credentials and nonce must be present.
+	noncePath := filepath.Join(dataDir, cloudconfig.NonceFile)
+	c.Assert(os.WriteFile(noncePath, nil, 0600), tc.ErrorIsNil)
+	stubK8sReplacementInput(c, dataDir)
+	c.Assert(os.Remove(noncePath), tc.ErrorIsNil)
+	checkBeforeClaim("reading replacement controller introduction nonce: .*")
+	c.Assert(os.WriteFile(noncePath, []byte("replacement-nonce"), 0600), tc.ErrorIsNil)
+	c.Setenv(k8sconstants.EnvJujuK8sApplicationPassword, "")
+	checkBeforeClaim("missing or invalid replacement controller unit or application password")
+}
+
+// TestRecoverStateK8sReplacementRequiresOneDNSName checks that a replacement
+// pod without exactly one DNS name is rejected before the claim.
+func (s *recoverySuite) TestRecoverStateK8sReplacementRequiresOneDNSName(c *tc.C) {
+	dataDir := s.writeRuntimeConf(c)
+	s.PatchEnvironment("SNAP_COMMON", "")
+	s.writeRecoveryInput(c, dataDir, dataDir, true, cloud.CloudTypeKubernetes)
+
+	broker := &stubRecoveryBroker{
+		service: &caas.Service{Id: "replacement-service"},
+	}
+	s.PatchValue(&environsNewCAAS, func(_ context.Context, _ environs.OpenParams, _ environs.CredentialInvalidator) (caas.Broker, error) {
+		return broker, nil
+	})
+	command := s.newRecoverCommand(dataDir)
+	for _, values := range [][]string{nil, {""}, {"10.0.0.1"}, {"controller-0.juju-controller", "other.svc"}} {
+		broker.addresses = network.NewMachineAddresses(values).AsProviderAddresses()
+		err := command.Run(cmdtesting.Context(c))
+		c.Check(err, tc.ErrorMatches, "expected one DNS name for the replacement controller pod")
+	}
+	_, err := os.Stat(filepath.Join(dataDir, internalrecovery.StartedFile))
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
 }
 
 // TestRecoverStateSkipsCompletedInitialisation checks that a completed

@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -17,21 +18,26 @@ import (
 	"github.com/juju/juju/agent"
 	"github.com/juju/juju/agent/agentbootstrap"
 	"github.com/juju/juju/agent/agentrecovery"
+	"github.com/juju/juju/caas"
 	"github.com/juju/juju/cloud"
 	jujucmd "github.com/juju/juju/cmd"
 	"github.com/juju/juju/cmd/cmd"
 	"github.com/juju/juju/cmd/internal/agent/agentconf"
 	"github.com/juju/juju/controller"
+	coreapplication "github.com/juju/juju/core/application"
 	coredatabase "github.com/juju/juju/core/database"
+	"github.com/juju/juju/core/network"
 	jujuversion "github.com/juju/juju/core/version"
 	controllernodeservice "github.com/juju/juju/domain/controllernode/service"
 	controllernodestate "github.com/juju/juju/domain/controllernode/state"
-	domainservices "github.com/juju/juju/domain/services"
 	"github.com/juju/juju/environs"
 	environscloudspec "github.com/juju/juju/environs/cloudspec"
+	"github.com/juju/juju/internal/cloudconfig"
 	"github.com/juju/juju/internal/controllerruntimeconfig"
 	"github.com/juju/juju/internal/database"
 	internalerrors "github.com/juju/juju/internal/errors"
+	"github.com/juju/juju/internal/password"
+	k8sconstants "github.com/juju/juju/internal/provider/kubernetes/constants"
 	internalrecovery "github.com/juju/juju/internal/recovery"
 )
 
@@ -210,14 +216,14 @@ func (c *RecoverCommand) initialiseRecoveryController(
 	if err := c.replayRecoveryArchive(stdCtx, params, runtimeCfg, runtimeCfgPath, stagingDir); err != nil {
 		return internalerrors.Capture(err)
 	}
-	// All dumps have committed and their staged copies are gone. Record
-	// completion even if cancellation has since arrived.
+	// Reconciliation, the runtime.conf password write and staging cleanup
+	// succeeded. Record completion even if cancellation has since arrived.
 	if err := internalrecovery.WriteMarker(
 		c.recoveryDir(), internalrecovery.InitialisedFile, params.SHA256,
 	); err != nil {
 		return internalerrors.Capture(err)
 	}
-	logger.Infof(stdCtx, "replayed archived controller and model databases")
+	logger.Infof(stdCtx, "imported recovery archive and verified the object store")
 	return nil
 }
 
@@ -272,6 +278,16 @@ func (c *RecoverCommand) replayRecoveryArchive(
 		return errors.Annotate(err, "persisting identity mutations to runtime config")
 	}
 
+	// The replacement's bootstrap nonce authenticates the machine agent.
+	// Main's bootstrap writes it to the data directory's nonce file, as
+	// cloud-init does for machines and the pod bootstrap does for
+	// Kubernetes; 4.1 read it from the bootstrap-written agent.conf. An
+	// absent file leaves the archived nonce in place.
+	replacementNonce, err := readReplacementNonce(runtimeCfg.DataDir)
+	if err != nil {
+		return internalerrors.Capture(err)
+	}
+
 	// Write the system identity file to the snap-private DataDir. The
 	// in-memory agent config is never written to disk as agent.conf.
 	controllerTag := names.NewControllerTag(runtimeCfg.ControllerUUID)
@@ -285,6 +301,7 @@ func (c *RecoverCommand) replayRecoveryArchive(
 		Tag:               controllerAgentTag,
 		UpgradedToVersion: jujuversion.Current,
 		Password:          runtimeCfg.AgentPassword,
+		Nonce:             replacementNonce,
 		Controller:        controllerTag,
 		Model:             modelTag,
 		APIAddresses:      runtimeCfg.APIAddresses,
@@ -314,8 +331,10 @@ func (c *RecoverCommand) replayRecoveryArchive(
 		Config:         args.ControllerModelConfig,
 	}
 	var env environs.BootstrapEnviron
+	var broker caas.Broker
 	if args.ControllerCloud.Type == cloud.CloudTypeKubernetes {
-		env, err = environsNewCAAS(ctx, openParams, environs.NoopCredentialInvalidator())
+		broker, err = environsNewCAAS(ctx, openParams, environs.NoopCredentialInvalidator())
+		env = broker
 	} else {
 		env, err = environsNewIAAS(ctx, openParams, environs.NoopCredentialInvalidator())
 	}
@@ -327,7 +346,43 @@ func (c *RecoverCommand) replayRecoveryArchive(
 	if err != nil {
 		return internalerrors.Errorf("getting replacement controller addresses: %w", err)
 	}
+	var k8s *agentrecovery.K8sReplacement
+	if args.ControllerCloud.Type == cloud.CloudTypeKubernetes {
+		// Resolve the replacement pod's live Service, seeded credentials and
+		// introduction nonce before the claim, so a malformed replacement is
+		// rejected without burning the allocation.
+		if k8s, err = c.k8sReplacement(ctx, broker, addresses); err != nil {
+			return internalerrors.Capture(err)
+		}
+	}
 	bindAddress, err := c.DqliteBindAddressResolver(ctx, addresses)
+	if err != nil {
+		return internalerrors.Capture(err)
+	}
+
+	// The bootstrap admin secret carried by runtime.conf is the archived
+	// administrator's password; reconciliation resets the admin account to
+	// it, so the in-memory agent config exposes it as the old password.
+	agentCfgWriter.SetOldPassword(runtimeCfg.AgentPassword)
+
+	// Rotate the replacement's agent credential: reconciliation installs
+	// this fresh password on the replacement's agent records, and it is
+	// persisted below so the controller engine reads it from runtime.conf
+	// at start.
+	newPassword, err := password.RandomPassword()
+	if err != nil {
+		return internalerrors.Capture(err)
+	}
+	initialiser, err := agentrecovery.NewInitialiser(agentrecovery.InitialiseConfig{
+		AgentConfig:     agentCfgWriter,
+		Contents:        contents,
+		Recovery:        params,
+		BindAddress:     bindAddress,
+		AgentPassword:   newPassword,
+		K8s:             k8s,
+		NewDqliteRunner: c.NewDqliteRunner,
+		Logger:          logger,
+	})
 	if err != nil {
 		return internalerrors.Capture(err)
 	}
@@ -338,37 +393,68 @@ func (c *RecoverCommand) replayRecoveryArchive(
 	if err := internalrecovery.BeginInitialisation(c.recoveryDir(), params.SHA256); err != nil {
 		return internalerrors.Capture(err)
 	}
+	if err := initialiser.Run(ctx); err != nil {
+		return internalerrors.Capture(err)
+	}
+	if err := controllerruntimeconfig.ChangeControllerRuntimeConfig(runtimeCfgPath, func(cfg *controllerruntimeconfig.ControllerRuntimeConfig) error {
+		cfg.AgentPassword = newPassword
+		return nil
+	}); err != nil {
+		return internalerrors.Errorf("persisting the rotated agent password to runtime config: %w", err)
+	}
+	return nil
+}
 
-	// On 4.1 the node manager is built from the agent.conf the single
-	// binary wrote; on main the same controller material lives in
-	// runtime.conf, so the node manager is built here.
-	mgr := database.NewNodeManager(database.NodeManagerConfig{
-		DataDir:              runtimeCfg.DataDir,
-		CACert:               runtimeCfg.CACert,
-		ControllerCert:       info.Cert,
-		ControllerPrivateKey: info.PrivateKey,
-	}, logger, coredatabase.NoopSlowQueryLogger{})
-	runner := c.NewDqliteRunner(database.DqliteRecoveryConfig{
-		NodeManager:  mgr,
-		BindAddress:  bindAddress,
-		ControllerID: runtimeCfg.ControllerID,
-		Logger:       logger,
-	})
-	return internalerrors.Capture(runner.Run(ctx, func(
-		ctx context.Context,
-		session *database.DqliteSession,
-		controller coredatabase.TxnRunner,
-	) error {
-		svc, err := domainservices.NewRecoveryServices(domainservices.RecoveryServicesConfig{
-			Controller:        controller,
-			WithModelDatabase: session.WithModelDatabase,
-			Logger:            logger,
-		})
-		if err != nil {
-			return internalerrors.Capture(err)
-		}
-		return internalerrors.Capture(internalrecovery.Load(ctx, svc.Recovery, contents, logger))
-	}))
+// readReplacementNonce reads the replacement's bootstrap nonce from the data
+// directory's nonce file. A missing file is not an error: the rebind then
+// leaves the archived nonce on the machine record.
+func readReplacementNonce(dataDir string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(dataDir, cloudconfig.NonceFile))
+	if err != nil && !os.IsNotExist(err) {
+		return "", internalerrors.Errorf("reading replacement bootstrap nonce: %w", err)
+	}
+	return strings.TrimSpace(string(raw)), nil
+}
+
+// k8sReplacement gathers the replacement pod's live API Service, the seeded
+// unit and application passwords and the per-ordinal introduction nonce. The
+// same Secret and nonce feed the controller pod's own bootstrap, so they are
+// read here to reconcile the recovered records with the replacement.
+func (c *RecoverCommand) k8sReplacement(
+	ctx context.Context,
+	broker caas.Broker,
+	addresses network.ProviderAddresses,
+) (*agentrecovery.K8sReplacement, error) {
+	if len(addresses) != 1 || addresses[0].Type != network.HostName || addresses[0].Value == "" {
+		return nil, internalerrors.New("expected one DNS name for the replacement controller pod")
+	}
+	service, err := broker.GetService(ctx, coreapplication.ControllerApplicationName, true)
+	if err != nil {
+		return nil, internalerrors.Errorf("getting replacement controller API Service: %w", err)
+	}
+	if service == nil || service.Id == "" {
+		return nil, internalerrors.New("replacement controller API Service has not been provisioned")
+	}
+	unitPassword := os.Getenv(k8sconstants.EnvJujuK8sUnitPassword)
+	applicationPassword := os.Getenv(k8sconstants.EnvJujuK8sApplicationPassword)
+	if len(unitPassword) < password.MinAgentPasswordLength || len(applicationPassword) < password.MinAgentPasswordLength {
+		return nil, internalerrors.New("missing or invalid replacement controller unit or application password")
+	}
+	raw, err := os.ReadFile(filepath.Join(c.DataDir(), cloudconfig.NonceFile))
+	if err != nil {
+		return nil, internalerrors.Errorf("reading replacement controller introduction nonce: %w", err)
+	}
+	nonce := strings.TrimSpace(string(raw))
+	if nonce == "" {
+		return nil, internalerrors.New("missing replacement controller introduction nonce")
+	}
+	return &agentrecovery.K8sReplacement{
+		PodFQDN:             addresses[0].Value,
+		APIService:          *service,
+		UnitPassword:        unitPassword,
+		ApplicationPassword: applicationPassword,
+		IntroductionNonce:   nonce,
+	}, nil
 }
 
 // controllerInfoFromRuntimeConfig builds the controller agent info from the
