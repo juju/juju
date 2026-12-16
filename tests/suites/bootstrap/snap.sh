@@ -28,7 +28,7 @@ run_bootstrap_controller_snap_path() {
   # bootstrap/controller machine) and verify the snap files and installation.
   juju switch "${name}:controller"
 
-  echo "==> Verifying snap material was staged into snap-private storage"
+  echo "==> Verifying snap archive was staged into snap-private storage"
 
   # The machine downloads the resolved jujud revision and its assertion to the
   # snap dir, where cloud-init installs from them, stages the pair into
@@ -78,7 +78,7 @@ test_bootstrap_controller_snap_path() {
 }
 
 # run_bootstrap_snap_resource_scaleout proves that the selected machine
-# controller snap material is delivered as a charm resource rather than from a
+# controller snap archive is delivered as a charm resource rather than from a
 # snap store channel, and that a later controller unit consumes that
 # association. It verifies that:
 #   1. Bootstrap associates exactly one upload-origin `jujud-snap` file

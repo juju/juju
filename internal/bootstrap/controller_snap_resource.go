@@ -59,9 +59,9 @@ func controllerSnapResource(ch charm.Charm) (*charmresource.Meta, error) {
 	return &res, nil
 }
 
-// controllerSnapMaterial is the controller snap material, packaged as the
+// controllerSnapArchive is the controller snap archive, packaged as the
 // deterministic jujud-snap.tar bundle in a private temporary file.
-type controllerSnapMaterial struct {
+type controllerSnapArchive struct {
 	file *os.File
 	path string
 	// size and fingerprint describe the bundle bytes, and are the values
@@ -71,14 +71,14 @@ type controllerSnapMaterial struct {
 }
 
 // Reader returns a new reader over the whole bundle.
-func (s *controllerSnapMaterial) Reader() io.Reader {
+func (s *controllerSnapArchive) Reader() io.Reader {
 	return io.NewSectionReader(s.file, 0, s.size)
 }
 
 // Close releases the bundle and removes the temporary file. It must be called
 // on every success and error path: the bundle is scratch space, not a replay
 // input, and the snap-private staged material is the only retained source.
-func (s *controllerSnapMaterial) Close() error {
+func (s *controllerSnapArchive) Close() error {
 	err := s.file.Close()
 	if rmErr := os.Remove(s.path); rmErr != nil && !os.IsNotExist(rmErr) {
 		err = errors.Join(err, rmErr)
@@ -86,7 +86,7 @@ func (s *controllerSnapMaterial) Close() error {
 	return err
 }
 
-// openControllerSnapMaterial opens the snap-private controller snap material
+// openControllerSnapMaterial opens the snap-private controller snap archive
 // staged by cloud-init and packages it into the deterministic jujud-snap.tar
 // bundle that is uploaded as the jujud-snap resource.
 //
@@ -94,12 +94,12 @@ func (s *controllerSnapMaterial) Close() error {
 // before staging its material here, so this function does not validate the
 // snap file format. The optional assertion is included only when it exists,
 // and must then be a non-empty regular file. A missing or invalid staging
-// source is an error: bootstrap cannot deliver controller snap material it
+// source is an error: bootstrap cannot deliver controller snap archive it
 // cannot read.
 //
 // The bundle is written without loading the snap into memory, and the caller
 // owns closing it.
-func openControllerSnapMaterial(dataDir string) (*controllerSnapMaterial, error) {
+func openControllerSnapMaterial(dataDir string) (*controllerSnapArchive, error) {
 	snapPath := bootstrap.ControllerSnapStagingPath(dataDir)
 	assertPath := bootstrap.ControllerSnapAssertStagingPath(dataDir)
 
@@ -120,7 +120,7 @@ func openControllerSnapMaterial(dataDir string) (*controllerSnapMaterial, error)
 	if err != nil {
 		return nil, errors.Errorf("opening staged controller snap %q: %w", snapPath, err)
 	}
-	closeSnap := func(err error) (*controllerSnapMaterial, error) {
+	closeSnap := func(err error) (*controllerSnapArchive, error) {
 		_ = snapFile.Close()
 		return nil, err
 	}
@@ -213,12 +213,12 @@ func writeControllerSnapBundle(
 	assertion io.Reader,
 	assertionSize int64,
 	hasAssertion bool,
-) (*controllerSnapMaterial, error) {
+) (*controllerSnapArchive, error) {
 	tmpFile, err := os.CreateTemp(dataDir, "jujud-snap-*.tar")
 	if err != nil {
 		return nil, errors.Errorf("creating temporary controller snap bundle: %w", err)
 	}
-	fail := func(err error) (*controllerSnapMaterial, error) {
+	fail := func(err error) (*controllerSnapArchive, error) {
 		_ = tmpFile.Close()
 		_ = os.Remove(tmpFile.Name())
 		return nil, err
@@ -247,7 +247,7 @@ func writeControllerSnapBundle(
 		return fail(errors.Errorf("inspecting controller snap bundle: %w", err))
 	}
 
-	return &controllerSnapMaterial{
+	return &controllerSnapArchive{
 		file:        tmpFile,
 		path:        tmpFile.Name(),
 		size:        info.Size(),
@@ -353,16 +353,15 @@ func (d *IAASDeployer) ensureControllerSnapResource(
 	}
 
 	if _, _, err := d.charmService.AddControllerCharm(ctx, applicationcharm.AddCharmArgs{
-		Charm:              info.Charm,
-		Source:             source,
-		ReferenceName:      locator.Name,
-		Revision:           locator.Revision,
-		Hash:               info.Origin.Hash,
-		ArchivePath:        info.ArchivePath,
-		ObjectStoreUUID:    info.ObjectStoreUUID,
-		Architecture:       info.Origin.Platform.Architecture,
-		DownloadInfo:       downloadInfo,
-		RequiresSequencing: false,
+		Charm:           info.Charm,
+		Source:          source,
+		ReferenceName:   locator.Name,
+		Revision:        locator.Revision,
+		Hash:            info.Origin.Hash,
+		ArchivePath:     info.ArchivePath,
+		ObjectStoreUUID: info.ObjectStoreUUID,
+		Architecture:    info.Origin.Platform.Architecture,
+		DownloadInfo:    downloadInfo,
 	}); err != nil && !errors.Is(err, applicationerrors.CharmAlreadyExists) {
 		return nil, errors.Errorf("persisting the controller charm: %w", err)
 	}
@@ -396,7 +395,7 @@ func (d *IAASDeployer) ensureControllerSnapResource(
 		return nil, errors.Errorf("staging resource %q: %w", controllerSnapResourceName, err)
 	}
 	if len(staged) != 1 {
-		return nil, d.compensateControllerSnapResource(ctx, errors.Errorf(
+		return nil, d.revertControllerSnapResource(ctx, errors.Errorf(
 			"staging resource %q returned %d resources, expected 1",
 			controllerSnapResourceName, len(staged)))
 	}
@@ -407,16 +406,16 @@ func (d *IAASDeployer) ensureControllerSnapResource(
 		Size:         material.size,
 		Fingerprint:  material.fingerprint,
 	}); err != nil {
-		return nil, d.compensateControllerSnapResource(ctx, errors.Errorf(
+		return nil, d.revertControllerSnapResource(ctx, errors.Errorf(
 			"uploading resource %q: %w", controllerSnapResourceName, err))
 	}
 
 	return staged, nil
 }
 
-// compensateControllerSnapResource removes a staged controller snap resource
+// revertControllerSnapResource removes a staged controller snap resource
 // that was not attached, joining a cleanup failure to cause.
-func (d *IAASDeployer) compensateControllerSnapResource(ctx context.Context, cause error) error {
+func (d *IAASDeployer) revertControllerSnapResource(ctx context.Context, cause error) error {
 	if err := d.removeUnattachedControllerSnapResource(ctx); err != nil {
 		return errors.Join(cause, err)
 	}

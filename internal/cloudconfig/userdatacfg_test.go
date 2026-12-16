@@ -214,7 +214,7 @@ func (cfg *testInstanceConfig) setBase(base corebase.Base, vers semversion.Numbe
 	} else {
 		ver = fmt.Sprintf("%s-%s-amd64", vers.String(), base.OS)
 	}
-	err := ((*instancecfg.InstanceConfig)(cfg)).SetTools(tools.List{
+	err := (*instancecfg.InstanceConfig)(cfg).SetTools(tools.List{
 		newSimpleTools(ver),
 	})
 	if err != nil {
@@ -755,7 +755,7 @@ echo -n %s | base64 -d > '/var/lib/juju/charms/controller.charm'
 func (s *cloudinitSuite) TestCloudInitWithLocalControllerSnapOnly(c *tc.C) {
 	snapContent := []byte("fake snap binary content")
 	snapPath := filepath.Join(c.MkDir(), "jujud.snap")
-	err := os.WriteFile(snapPath, snapContent, 0644)
+	err := os.WriteFile(snapPath, snapContent, 0o644)
 	c.Assert(err, tc.ErrorIsNil)
 
 	cfg := makeBootstrapConfig(jammy, 0).setControllerSnap(snapPath, "")
@@ -843,7 +843,7 @@ func (s *cloudinitSuite) TestCloudInitWithRecoveryStateHandoff(c *tc.C) {
 func (s *cloudinitSuite) TestCloudInitWithLocalControllerSnapAndExpectedVersion(c *tc.C) {
 	snapContent := []byte("fake snap binary content")
 	snapPath := filepath.Join(c.MkDir(), "jujud.snap")
-	err := os.WriteFile(snapPath, snapContent, 0644)
+	err := os.WriteFile(snapPath, snapContent, 0o644)
 	c.Assert(err, tc.ErrorIsNil)
 
 	cfg := makeBootstrapConfig(jammy, 0).mutate(func(cfg *testInstanceConfig) {
@@ -866,7 +866,7 @@ func (s *cloudinitSuite) TestCloudInitWithLocalControllerSnapAndCharm(c *tc.C) {
 	snapContent := []byte("fake snap binary content")
 	dir := c.MkDir()
 	snapPath := filepath.Join(dir, "jujud.snap")
-	err := os.WriteFile(snapPath, snapContent, 0644)
+	err := os.WriteFile(snapPath, snapContent, 0o644)
 	c.Assert(err, tc.ErrorIsNil)
 
 	controllerCharmPath := filepath.Join(dir, "controller.charm")
@@ -906,9 +906,9 @@ func (s *cloudinitSuite) TestCloudInitWithLocalControllerSnapAndAssert(c *tc.C) 
 	dir := c.MkDir()
 	snapPath := filepath.Join(dir, "jujud.snap")
 	assertPath := filepath.Join(dir, "jujud.assert")
-	err := os.WriteFile(snapPath, snapContent, 0644)
+	err := os.WriteFile(snapPath, snapContent, 0o644)
 	c.Assert(err, tc.ErrorIsNil)
-	err = os.WriteFile(assertPath, assertContent, 0644)
+	err = os.WriteFile(assertPath, assertContent, 0o644)
 	c.Assert(err, tc.ErrorIsNil)
 
 	cfg := makeBootstrapConfig(jammy, 0).setControllerSnap(snapPath, assertPath)
@@ -1000,7 +1000,7 @@ func (s *cloudinitSuite) TestCloudInitStagesControllerSnapArchive(c *tc.C) {
 			name: "local-dangerous",
 			cfg: func(c *tc.C) *testInstanceConfig {
 				snapPath := filepath.Join(c.MkDir(), "jujud.snap")
-				err := os.WriteFile(snapPath, []byte("fake snap binary content"), 0644)
+				err := os.WriteFile(snapPath, []byte("fake snap binary content"), 0o644)
 				c.Assert(err, tc.ErrorIsNil)
 				return makeBootstrapConfig(jammy, 0).setControllerSnap(snapPath, "")
 			},
@@ -1012,9 +1012,9 @@ func (s *cloudinitSuite) TestCloudInitStagesControllerSnapArchive(c *tc.C) {
 				dir := c.MkDir()
 				snapPath := filepath.Join(dir, "jujud.snap")
 				assertPath := filepath.Join(dir, "jujud.assert")
-				err := os.WriteFile(snapPath, []byte("fake snap binary content"), 0644)
+				err := os.WriteFile(snapPath, []byte("fake snap binary content"), 0o644)
 				c.Assert(err, tc.ErrorIsNil)
-				err = os.WriteFile(assertPath, []byte("fake snap assert content"), 0644)
+				err = os.WriteFile(assertPath, []byte("fake snap assert content"), 0o644)
 				c.Assert(err, tc.ErrorIsNil)
 				return makeBootstrapConfig(jammy, 0).setControllerSnap(snapPath, assertPath)
 			},
@@ -1035,7 +1035,7 @@ func (s *cloudinitSuite) TestCloudInitStagesControllerSnapArchive(c *tc.C) {
 
 		// The hand-off is announced once and stages the snap from the host
 		// source into snap-private storage exactly once.
-		c.Check(strings.Count(all, "Staging controller snap material into snap data"), tc.Equals, 1)
+		c.Check(strings.Count(all, "Staging controller snap archive into snap data"), tc.Equals, 1)
 		c.Check(strings.Count(all, stagedSnapInstallMarker), tc.Equals, 1)
 
 		if t.wantAssert {
@@ -1074,7 +1074,7 @@ func (s *cloudinitSuite) TestCloudInitDoesNotStageControllerSnapArchiveWithoutCo
 	// store revision has no archive; the guard must not emit a copy for a
 	// file nothing created.
 	all := s.renderedScripts(c, makeBootstrapConfig(jammy, 0))
-	c.Check(all, tc.Not(tc.Contains), "Staging controller snap material into snap data")
+	c.Check(all, tc.Not(tc.Contains), "Staging controller snap archive into snap data")
 	c.Check(all, tc.Not(tc.Contains), "snap/jujud.snap")
 }
 
@@ -1085,7 +1085,7 @@ func (s *cloudinitSuite) TestCloudInitNormalMachineDoesNotStageControllerSnapArc
 
 // assertOrderedSnapHandoff asserts that the rendered cloud-init runs the snap
 // bootstrap handoff in the required order: the source-specific install command
-// completes before the controller snap material is staged into snap data,
+// completes before the controller snap archive is staged into snap data,
 // which completes before jujud.init, which runs inside the trap-protected
 // staging script before jujud.bootstrap-state, which runs before the daemon is
 // started. It also asserts the legacy jujuagentd bootstrap-state command is
@@ -1097,7 +1097,7 @@ func assertOrderedSnapHandoff(c *tc.C, allScripts, installMarker string) {
 	startIdx := strings.Index(allScripts, "snap start jujud --enable")
 	trapIdx := strings.Index(allScripts, "trap 'rm -rf")
 
-	stageIdx := strings.Index(allScripts, "Staging controller snap material into snap data")
+	stageIdx := strings.Index(allScripts, "Staging controller snap archive into snap data")
 	c.Check(stageIdx, tc.GreaterThan, -1)
 	c.Check(installIdx < stageIdx, tc.IsTrue)
 	c.Check(stageIdx < initIdx, tc.IsTrue)
@@ -1126,7 +1126,7 @@ func (s *cloudinitSuite) TestCloudInitSupportedSnapSourcesOrderedHandoff(c *tc.C
 			name: "local-dangerous",
 			cfg: func(c *tc.C) *testInstanceConfig {
 				snapPath := filepath.Join(c.MkDir(), "jujud.snap")
-				err := os.WriteFile(snapPath, []byte("fake snap binary content"), 0644)
+				err := os.WriteFile(snapPath, []byte("fake snap binary content"), 0o644)
 				c.Assert(err, tc.ErrorIsNil)
 				return makeBootstrapConfig(jammy, 0).setControllerSnap(snapPath, "")
 			},
@@ -1138,9 +1138,9 @@ func (s *cloudinitSuite) TestCloudInitSupportedSnapSourcesOrderedHandoff(c *tc.C
 				dir := c.MkDir()
 				snapPath := filepath.Join(dir, "jujud.snap")
 				assertPath := filepath.Join(dir, "jujud.assert")
-				err := os.WriteFile(snapPath, []byte("fake snap binary content"), 0644)
+				err := os.WriteFile(snapPath, []byte("fake snap binary content"), 0o644)
 				c.Assert(err, tc.ErrorIsNil)
-				err = os.WriteFile(assertPath, []byte("fake snap assert content"), 0644)
+				err = os.WriteFile(assertPath, []byte("fake snap assert content"), 0o644)
 				c.Assert(err, tc.ErrorIsNil)
 				return makeBootstrapConfig(jammy, 0).setControllerSnap(snapPath, assertPath)
 			},
@@ -1355,7 +1355,6 @@ type line struct {
 }
 
 func assertScriptMatch(c *tc.C, got []string, expect string, exact bool) {
-
 	// Convert string slice into line struct slice
 	assembleLines := func(lines []string, lineProcessor func(string) string) []line {
 		var assembledLines []line

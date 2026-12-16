@@ -519,7 +519,7 @@ const SnapInitStagingDir = snapInitStagingDir
 //     addControllerSnapUpload / addControllerSnapInstall.
 //  2. Connect plugs for all pre-daemon apps.
 //  3. Stop and disable the auto-started service.
-//  4. Stage agent tools, the controller charm, and controller snap material
+//  4. Stage agent tools, the controller charm, and controller snap archive
 //     into snap data, then remove staged host sources.
 //  5. Configure the controller: write staged files, copy host os-release,
 //     run jujud.init and jujud.bootstrap-state within a trap-protected
@@ -634,7 +634,7 @@ ls -la "$snap_data/charms"
 		))
 	}
 
-	// Stage controller snap material into snap-private storage so the confined
+	// Stage controller snap archive into snap-private storage so the confined
 	// bootstrap worker can create the controller charm's one paired-material
 	// resource. Every supported source mode leaves the snap at
 	// SnapDir()/ControllerSnapArchive; asserted-local and store modes also leave
@@ -655,7 +655,7 @@ ls -la "$snap_data/charms"
 			w.icfg.Bootstrap.ControllerSnapRevision != 0 {
 			assertDestination = bootstrap.ControllerSnapAssertStagingPath(snapDataDir)
 		}
-		w.conf.AddRunCmd(cloudinit.LogProgressCmd("Staging controller snap material into snap data"))
+		w.conf.AddRunCmd(cloudinit.LogProgressCmd("Staging controller snap archive into snap data"))
 		// Render one `sh -ec` transaction: install snap; conditionally install
 		// assertion; then rm -f both host sources. Quote every source and
 		// destination with shquote. Do not split cleanup into a later runcmd.
@@ -729,7 +729,7 @@ snap run %[7]s.%[8]s%[9]s`,
 }
 
 // renderSnapMaterialHandoff renders the single fail-fast shell transaction
-// that stages the controller snap material into snap-private storage and then
+// that stages the controller snap archive into snap-private storage and then
 // removes both host sources. When assertDestination is non-empty the host
 // assertion is copied too, guarded by its existence at run time; the cleanup
 // always names both host source paths, so removing an absent assertion is

@@ -215,7 +215,7 @@ func (d *IAASDeployer) EnsureControllerApplication(ctx context.Context, info Dep
 		if len(pendingResources) == 0 {
 			return createErr
 		}
-		return d.compensateControllerSnapResource(ctx, createErr)
+		return d.revertControllerSnapResource(ctx, createErr)
 	}
 
 	return d.ensureControllerApplicationExposed(ctx)
