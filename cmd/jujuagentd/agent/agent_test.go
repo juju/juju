@@ -123,11 +123,3 @@ func (f *fakeMachineConfig) Tag() names.Tag {
 func (*fakeMachineConfig) Model() names.ModelTag {
 	return names.NewModelTag("mock-model-uuid")
 }
-
-func (*fakeMachineConfig) Controller() names.ControllerTag {
-	return names.NewControllerTag("mock-controller-uuid")
-}
-
-func (f *fakeMachineConfig) Dir() string {
-	return agent.Dir(f.dataDir, f.Tag())
-}
