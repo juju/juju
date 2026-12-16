@@ -1,0 +1,9 @@
+name: unitful
+summary: Counterpart charm for the unitless scriptlet charm
+description: |
+  A machine charm that relates to the unitless scriptlet charm over the
+  appdata-token interface and logs every relation hook, so both sides of a
+  relation are observable in the debug log and the unit status.
+requires:
+  endpoint:
+    interface: appdata-token
