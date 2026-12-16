@@ -77,6 +77,7 @@ FROM unit WHERE uuid = ?`, otherUnitUUID, s.unitUUID)
 func (s *stateSuite) TestSetUnitStateMapsUnchanged(c *tc.C) {
 	initial := s.setInitialUnitStateMaps(c)
 	s.recordUnitStateMapChanges(c)
+	defer s.readOnlyUnitStateDB(c)()
 
 	err := s.state.SetUnitState(c.Context(), initial)
 	c.Assert(err, tc.ErrorIsNil)
@@ -85,6 +86,56 @@ func (s *stateSuite) TestSetUnitStateMapsUnchanged(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(actual.CharmState, tc.DeepEquals, *initial.CharmState)
 	c.Check(actual.RelationState, tc.DeepEquals, *initial.RelationState)
+}
+
+func (s *stateSuite) TestSetUnitStateMapsEmptyReadOnly(c *tc.C) {
+	defer s.readOnlyUnitStateDB(c)()
+
+	for _, state := range []unitstate.UnitState{
+		{
+			Name:          s.unitName,
+			CharmState:    new(map[string]string{}),
+			RelationState: new(map[int]string{}),
+		},
+		{
+			Name:          s.unitName,
+			CharmState:    new(map[string]string(nil)),
+			RelationState: new(map[int]string(nil)),
+		},
+		{
+			Name:          s.unitName,
+			RelationState: new(map[int]string{0: "missing relation"}),
+		},
+		{Name: s.unitName},
+	} {
+		err := s.state.SetUnitState(c.Context(), state)
+		c.Assert(err, tc.ErrorIsNil)
+	}
+	actual, err := s.state.GetUnitState(c.Context(), s.unitName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(actual, tc.DeepEquals, unitstate.RetrievedUnitState{})
+}
+
+func (s *stateSuite) TestSetUnitStateMapsMissingRelations(c *tc.C) {
+	initial := s.setInitialUnitStateMaps(c)
+	// Bypass removal cleanup to leave persisted checkpoints for missing
+	// relations, including one whose value matches the incoming snapshot.
+	s.query(c, `DELETE FROM relation WHERE relation_id IN (0, 1)`)
+	s.recordUnitStateMapChanges(c)
+
+	err := s.state.SetUnitState(c.Context(), unitstate.UnitState{
+		Name:          s.unitName,
+		RelationState: new(map[int]string{0: "", 1: "changed"}),
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(s.unitStateMapChanges(c), tc.DeepEquals, []string{
+		"relation:delete:0",
+		"relation:delete:1",
+	})
+	actual, err := s.state.GetUnitState(c.Context(), s.unitName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(actual.RelationState, tc.HasLen, 0)
+	c.Check(actual.CharmState, tc.DeepEquals, *initial.CharmState)
 }
 
 func (s *stateSuite) TestSetUnitStateMapsOmitted(c *tc.C) {
@@ -200,6 +251,21 @@ func (s *stateSuite) setInitialUnitStateMaps(c *tc.C) unitstate.UnitState {
 	err := s.state.SetUnitState(c.Context(), initial)
 	c.Assert(err, tc.ErrorIsNil)
 	return initial
+}
+
+// readOnlyUnitStateDB rejects even mutation statements that affect no rows.
+// Defer the returned function to restore writes before test teardown.
+func (s *baseSuite) readOnlyUnitStateDB(c *tc.C) func() {
+	db := s.DB()
+	// query_only is connection-local; keep all queries on the same connection.
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	_, err := db.ExecContext(c.Context(), `PRAGMA query_only = ON`)
+	c.Assert(err, tc.ErrorIsNil)
+	return func() {
+		_, err := db.ExecContext(c.Context(), `PRAGMA query_only = OFF`)
+		c.Check(err, tc.ErrorIsNil)
+	}
 }
 
 // recordUnitStateMapChanges observes mutations, including rewrites whose final

@@ -95,7 +95,8 @@ type UnitStateState interface {
 	// identified by UnitState.Name. Nil field pointers leave that state
 	// unchanged; supplied strings and maps replace their previous contents.
 	// Empty strings and pointers to nil or empty maps clear that state.
-	// Unchanged map entries are not rewritten.
+	// Map replacements read the current state first and mutate only changed
+	// entries; unchanged map-only requests remain read-only.
 	//
 	// Relation entries are retained only for relations that still exist,
 	// including dying and dead relations. Removed relations are silently

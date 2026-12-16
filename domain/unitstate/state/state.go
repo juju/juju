@@ -125,6 +125,8 @@ WHERE unit_uuid = $entityUUID.uuid`
 // an empty string clears that state. Supplied charm and relation maps replace
 // their previous contents, deleting keys absent from the replacement. A pointer
 // to a nil or empty map clears that map. Unchanged map entries are not rewritten.
+// Map replacements read the current state first and issue mutations only for
+// changed entries; unchanged map-only requests remain read-only.
 //
 // Relation entries are retained only for relations that still exist, including
 // dying and dead relations. Entries for removed relations are silently discarded.
@@ -143,8 +145,10 @@ func (st *State) SetUnitState(ctx context.Context, as unitstate.UnitState) error
 			return errors.Errorf("getting unit UUID for %q: %w", as.Name, err)
 		}
 
-		if err = st.ensureUnitStateRecord(ctx, tx, uuid); err != nil {
-			return errors.Errorf("ensuring state record for %q: %w", as.Name, err)
+		if as.UniterState != nil || as.StorageState != nil || as.SecretState != nil {
+			if err = st.ensureUnitStateRecord(ctx, tx, uuid); err != nil {
+				return errors.Errorf("ensuring state record for %q: %w", as.Name, err)
+			}
 		}
 
 		if as.UniterState != nil {
@@ -256,31 +260,57 @@ func (st *State) updateUnitStateSecret(ctx context.Context, tx *sqlair.TX, id en
 // setUnitStateCharm sets the input key/value pairs
 // as the charm state for the input unit UUID.
 func (st *State) setUnitStateCharm(ctx context.Context, tx *sqlair.TX, id entityUUID, state map[string]string) error {
-	stateKeys := make(keys, 0, len(state))
-	for key := range state {
-		stateKeys = append(stateKeys, key)
+	q := `
+SELECT usc."key" AS &unitCharmStateKeyVal.key,
+       usc.value AS &unitCharmStateKeyVal.value
+FROM unit_state_charm AS usc
+WHERE usc.unit_uuid = $entityUUID.uuid`
+	rStmt, err := st.Prepare(q, id, unitCharmStateKeyVal{})
+	if err != nil {
+		return errors.Errorf("preparing charm state query: %w", err)
 	}
 
-	// An empty key slice clears the state: SQLite permits NOT IN ().
-	q := `
+	var current []unitCharmStateKeyVal
+	if err := tx.Query(ctx, rStmt, id).GetAll(&current); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+		return errors.Errorf("getting unit charm state: %w", err)
+	}
+	currentState := makeMapFromCharmUnitStateKeyVals(current)
+	var removed keys
+	for key := range currentState {
+		if _, exists := state[key]; !exists {
+			removed = append(removed, key)
+		}
+	}
+	var keyVals []unitCharmStateKeyVal
+	for key, value := range state {
+		if previous, exists := currentState[key]; !exists || previous != value {
+			keyVals = append(keyVals, unitCharmStateKeyVal{
+				UUID: id.UUID, Key: key, Value: value,
+			})
+		}
+	}
+	if len(removed) == 0 && len(keyVals) == 0 {
+		return nil
+	}
+
+	if len(removed) != 0 {
+		q = `
 DELETE FROM unit_state_charm AS usc
 WHERE usc.unit_uuid = $entityUUID.uuid
-AND usc."key" NOT IN ($keys[:])`
-	dStmt, err := st.Prepare(q, id, keys{})
-	if err != nil {
-		return errors.Errorf("preparing charm state delete query: %w", err)
+AND usc."key" IN ($keys[:])`
+		dStmt, err := st.Prepare(q, id, keys{})
+		if err != nil {
+			return errors.Errorf("preparing charm state delete query: %w", err)
+		}
+		if err := tx.Query(ctx, dStmt, id, removed).Run(); err != nil {
+			return errors.Errorf("deleting unit charm state: %w", err)
+		}
 	}
 
-	if err := tx.Query(ctx, dStmt, id, stateKeys).Run(); err != nil {
-		return errors.Errorf("deleting unit charm state: %w", err)
-	}
-
-	keyVals := makeUnitCharmStateKeyVals(id, state)
 	if len(keyVals) != 0 {
 		q = `
 INSERT INTO unit_state_charm (*) VALUES ($unitCharmStateKeyVal.*)
-ON CONFLICT(unit_uuid, "key") DO UPDATE SET value = excluded.value
-WHERE unit_state_charm.value IS NOT excluded.value`
+ON CONFLICT(unit_uuid, "key") DO UPDATE SET value = excluded.value`
 		iStmt, err := st.Prepare(q, keyVals[0])
 		if err != nil {
 			return errors.Errorf("preparing charm state insert query: %w", err)
@@ -303,45 +333,69 @@ func (st *State) setUnitStateRelation(ctx context.Context, tx *sqlair.TX, id ent
 		ids = append(ids, k)
 	}
 
-	// Only set the unit relation state for relations that still exist.
-	// If relations have been removed by force, we don't want a racing hook
-	// commit action to indicate that the unit is still in such relations.
+	// Read persisted entries and new incoming relations together. Missing
+	// relations must not be restored by a racing checkpoint, even when their
+	// persisted value matches the incoming value.
 	q := `
-SELECT r.relation_id AS &unitRelationStateKeyVal.key
-FROM   relation AS r
-WHERE  r.relation_id IN ($relationIDs[:])`
-	rStmt, err := st.Prepare(q, ids, unitRelationStateKeyVal{})
+WITH current_state AS (
+    SELECT usr."key" AS "key", usr.value AS value
+    FROM unit_state_relation AS usr
+    WHERE usr.unit_uuid = $entityUUID.uuid
+), incoming_relations AS (
+    SELECT r.relation_id AS "key"
+    FROM relation AS r
+    WHERE r.relation_id IN ($relationIDs[:])
+), state_comparison AS (
+    SELECT cs."key" AS "key", cs.value AS value,
+           ir."key" IS NOT NULL AS retain
+    FROM current_state AS cs
+    LEFT JOIN incoming_relations AS ir ON ir."key" = cs."key"
+    UNION ALL
+    SELECT ir."key" AS "key", NULL AS value, TRUE AS retain
+    FROM incoming_relations AS ir
+    LEFT JOIN current_state AS cs ON cs."key" = ir."key"
+    WHERE cs."key" IS NULL
+)
+SELECT &unitRelationStateComparison.*
+FROM state_comparison AS sc`
+	rStmt, err := st.Prepare(q, id, relationIDs{}, unitRelationStateComparison{})
 	if err != nil {
-		return errors.Errorf("preparing relation existence query: %w", err)
+		return errors.Errorf("preparing relation state comparison query: %w", err)
 	}
 
+	var current []unitRelationStateComparison
+	if err := tx.Query(ctx, rStmt, id, ids).GetAll(&current); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+		return errors.Errorf("getting unit relation state: %w", err)
+	}
+	var removed relationIDs
 	var keyVals []unitRelationStateKeyVal
-	if len(ids) != 0 {
-		err = tx.Query(ctx, rStmt, ids).GetAll(&keyVals)
-		if err != nil && !errors.Is(err, sqlair.ErrNoRows) {
-			return errors.Errorf("getting existing relations: %w", err)
+	for _, entry := range current {
+		if !entry.Retain {
+			removed = append(removed, entry.Key)
+			continue
+		}
+		if value := state[entry.Key]; !entry.Value.Valid || entry.Value.String != value {
+			keyVals = append(keyVals, unitRelationStateKeyVal{
+				UUID: id.UUID, Key: entry.Key, Value: value,
+			})
 		}
 	}
-
-	// Retain only incoming relations that still exist. An empty slice clears
-	// the state, including stale checkpoints for missing relations.
-	ids = ids[:0]
-	for i := range keyVals {
-		keyVals[i].UUID = id.UUID
-		keyVals[i].Value = state[keyVals[i].Key]
-		ids = append(ids, keyVals[i].Key)
+	if len(removed) == 0 && len(keyVals) == 0 {
+		return nil
 	}
 
-	q = `
+	if len(removed) != 0 {
+		q = `
 DELETE FROM unit_state_relation AS usr
 WHERE usr.unit_uuid = $entityUUID.uuid
-AND usr."key" NOT IN ($relationIDs[:])`
-	dStmt, err := st.Prepare(q, id, relationIDs{})
-	if err != nil {
-		return errors.Errorf("preparing relation state delete query: %w", err)
-	}
-	if err := tx.Query(ctx, dStmt, id, ids).Run(); err != nil {
-		return errors.Errorf("deleting unit relation state: %w", err)
+AND usr."key" IN ($relationIDs[:])`
+		dStmt, err := st.Prepare(q, id, relationIDs{})
+		if err != nil {
+			return errors.Errorf("preparing relation state delete query: %w", err)
+		}
+		if err := tx.Query(ctx, dStmt, id, removed).Run(); err != nil {
+			return errors.Errorf("deleting unit relation state: %w", err)
+		}
 	}
 	if len(keyVals) == 0 {
 		return nil
@@ -349,8 +403,7 @@ AND usr."key" NOT IN ($relationIDs[:])`
 
 	q = `
 INSERT INTO unit_state_relation (*) VALUES ($unitRelationStateKeyVal.*)
-ON CONFLICT(unit_uuid, "key") DO UPDATE SET value = excluded.value
-WHERE unit_state_relation.value IS NOT excluded.value`
+ON CONFLICT(unit_uuid, "key") DO UPDATE SET value = excluded.value`
 	iStmt, err := st.Prepare(q, unitRelationStateKeyVal{})
 	if err != nil {
 		return errors.Errorf("preparing relation state insert query: %w", err)
