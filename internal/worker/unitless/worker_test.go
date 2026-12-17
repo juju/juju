@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/canonical/gomock/gomock"
+	"github.com/canonical/sqlair"
 	"github.com/juju/clock"
 	"github.com/juju/tc"
 	"github.com/juju/worker/v5/workertest"
@@ -22,7 +23,6 @@ import (
 	"github.com/juju/juju/core/logger"
 	"github.com/juju/juju/core/watcher"
 	"github.com/juju/juju/core/watcher/watchertest"
-	domainapplication "github.com/juju/juju/domain/application"
 	domainunitless "github.com/juju/juju/domain/unitless"
 	"github.com/juju/juju/internal/scriptlet"
 	"github.com/juju/juju/internal/testhelpers"
@@ -55,96 +55,80 @@ func (s *workerSuite) TestConfigValidate(c *tc.C) {
 		StatusService:    statusService,
 	}.Validate()
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
-	c.Assert(err, tc.ErrorMatches, "nil ApplicationInfoService not valid")
-
-	infoService := &fakeApplicationInfoService{}
-	err = Config{
-		ScriptletService:       scriptletService,
-		StatusService:          statusService,
-		ApplicationInfoService: infoService,
-	}.Validate()
-	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 	c.Assert(err, tc.ErrorMatches, "nil NewExecutor not valid")
 
 	newExecutor := func(context.Context, ExecutorConfig) (Executor, error) {
 		return nil, nil
 	}
 	err = Config{
-		ScriptletService:       scriptletService,
-		StatusService:          statusService,
-		ApplicationInfoService: infoService,
-		NewExecutor:            newExecutor,
+		ScriptletService: scriptletService,
+		StatusService:    statusService,
+		NewExecutor:      newExecutor,
 	}.Validate()
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 	c.Assert(err, tc.ErrorMatches, "nil Clock not valid")
 
 	err = Config{
-		ScriptletService:       scriptletService,
-		StatusService:          statusService,
-		ApplicationInfoService: infoService,
-		NewExecutor:            newExecutor,
-		Clock:                  clock.WallClock,
-		MaxDuration:            time.Minute,
+		ScriptletService: scriptletService,
+		StatusService:    statusService,
+		NewExecutor:      newExecutor,
+		Clock:            clock.WallClock,
+		MaxDuration:      time.Minute,
 	}.Validate()
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 	c.Assert(err, tc.ErrorMatches, "nil Logger not valid")
 
 	err = Config{
-		ScriptletService:       scriptletService,
-		StatusService:          statusService,
-		ApplicationInfoService: infoService,
-		NewExecutor:            newExecutor,
-		Clock:                  clock.WallClock,
-		Logger:                 newRecordingLogger(),
-		MaxAllocs:              -1,
+		ScriptletService: scriptletService,
+		StatusService:    statusService,
+		NewExecutor:      newExecutor,
+		Clock:            clock.WallClock,
+		Logger:           newRecordingLogger(),
+		MaxAllocs:        -1,
 	}.Validate()
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 	c.Assert(err, tc.ErrorMatches, "negative MaxAllocs not valid")
 
 	err = Config{
-		ScriptletService:       scriptletService,
-		StatusService:          statusService,
-		ApplicationInfoService: infoService,
-		NewExecutor:            newExecutor,
-		Clock:                  clock.WallClock,
-		Logger:                 newRecordingLogger(),
-		MaxSteps:               -1,
+		ScriptletService: scriptletService,
+		StatusService:    statusService,
+		NewExecutor:      newExecutor,
+		Clock:            clock.WallClock,
+		Logger:           newRecordingLogger(),
+		MaxSteps:         -1,
 	}.Validate()
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 	c.Assert(err, tc.ErrorMatches, "negative MaxSteps not valid")
 
 	err = Config{
-		ScriptletService:       scriptletService,
-		StatusService:          statusService,
-		ApplicationInfoService: infoService,
-		NewExecutor:            newExecutor,
-		Clock:                  clock.WallClock,
-		Logger:                 newRecordingLogger(),
-		MaxDuration:            0,
+		ScriptletService: scriptletService,
+		StatusService:    statusService,
+		NewExecutor:      newExecutor,
+		Clock:            clock.WallClock,
+		Logger:           newRecordingLogger(),
+		MaxDuration:      0,
 	}.Validate()
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 	c.Assert(err, tc.ErrorMatches, "non-positive MaxDuration not valid")
 
 	err = Config{
-		ScriptletService:       scriptletService,
-		StatusService:          statusService,
-		ApplicationInfoService: infoService,
-		NewExecutor:            newExecutor,
-		Clock:                  clock.WallClock,
-		Logger:                 newRecordingLogger(),
-		MaxDuration:            -1,
+		ScriptletService: scriptletService,
+		StatusService:    statusService,
+		NewExecutor:      newExecutor,
+		Clock:            clock.WallClock,
+		Logger:           newRecordingLogger(),
+		MaxDuration:      -1,
 	}.Validate()
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 	c.Assert(err, tc.ErrorMatches, "non-positive MaxDuration not valid")
 
 	err = Config{
-		ScriptletService:       scriptletService,
-		StatusService:          statusService,
-		ApplicationInfoService: infoService,
-		NewExecutor:            newExecutor,
-		Clock:                  clock.WallClock,
-		Logger:                 newRecordingLogger(),
-		MaxDuration:            time.Minute,
+		ScriptletService: scriptletService,
+		StatusService:    statusService,
+		NewExecutor:      newExecutor,
+		Clock:            clock.WallClock,
+		Logger:           newRecordingLogger(),
+		MaxDuration:      time.Minute,
 	}.Validate()
 	c.Assert(err, tc.ErrorIsNil)
 }
@@ -154,11 +138,6 @@ func (s *workerSuite) TestWorkerDispatchesEventAndLogsIntents(c *tc.C) {
 	scriptletService := NewMockScriptletService(ctrl)
 	statusService := NewMockApplicationStatusService(ctrl)
 	statusService.EXPECT().SetApplicationStatusByUUID(gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
-	infoService := &fakeApplicationInfoService{
-		getApplicationInfo: func(context.Context, coreapplication.UUID) (domainapplication.ApplicationInfo, error) {
-			return domainapplication.ApplicationInfo{Name: "app"}, nil
-		},
-	}
 	applicationUUID := coreapplication.UUID("app-uuid-1")
 	scriptletApp := domainunitless.ScriptletApplication{
 		UUID: applicationUUID,
@@ -196,13 +175,14 @@ func (s *workerSuite) TestWorkerDispatchesEventAndLogsIntents(c *tc.C) {
 			return watchertest.NewMockStringsWatcher(eventChanges), nil
 		},
 	)
-	scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), applicationUUID, domainunitless.EventConfigChanged).Return(
+	txn := expectReadTxn(scriptletService)
+	scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), gomock.Any(), applicationUUID, domainunitless.EventConfigChanged).Return(
 		event, nil,
 	)
 
 	registry := globalEnv()
 	executor := &fakeExecutor{
-		handled:    make(chan domainunitless.Event, 1),
+		handled:    make(chan handleCall, 1),
 		collectors: registry.IntentCollectors(),
 	}
 	statusCollector := executor.collectors.Get[scriptlet.StatusCollector]()
@@ -216,9 +196,8 @@ func (s *workerSuite) TestWorkerDispatchesEventAndLogsIntents(c *tc.C) {
 	maxDuration := 5 * time.Second
 
 	w, err := NewWorker(Config{
-		ScriptletService:       scriptletService,
-		StatusService:          statusService,
-		ApplicationInfoService: infoService,
+		ScriptletService: scriptletService,
+		StatusService:    statusService,
 		NewExecutor: func(ctx context.Context, config ExecutorConfig) (Executor, error) {
 			executorConfigs <- config
 			return executor, nil
@@ -242,40 +221,35 @@ func (s *workerSuite) TestWorkerDispatchesEventAndLogsIntents(c *tc.C) {
 	waitFor(c, eventWatchers)
 
 	eventChanges <- []string{"config_changed"}
-	handledEvent := waitFor(c, executor.handled)
-	c.Check(handledEvent, tc.DeepEquals, event)
+	handled := waitFor(c, executor.handled)
+	c.Check(handled.event, tc.DeepEquals, event)
+	c.Check(handled.txn, tc.Equals, txn)
+	c.Check(handled.resolve, tc.NotNil)
 	log.waitFor(c, `scriptlet application "app-uuid-1" event "config_changed" intent: set-status`)
 
 	workertest.CleanKill(c, w)
 }
 
-// fakeApplicationInfoService is a test double for ApplicationInfoService.
-type fakeApplicationInfoService struct {
-	getApplicationInfo func(context.Context, coreapplication.UUID) (domainapplication.ApplicationInfo, error)
-}
-
-func (s *fakeApplicationInfoService) GetApplicationInfo(
-	ctx context.Context, applicationUUID coreapplication.UUID,
-) (domainapplication.ApplicationInfo, error) {
-	return s.getApplicationInfo(ctx, applicationUUID)
-}
-
+// fakeExecutor is a test double for Executor. It records each dispatched
+// event, transaction and resolver through handled.
 type fakeExecutor struct {
-	handled    chan domainunitless.Event
+	handled    chan handleCall
 	collectors *scriptlet.IntentCollectors
 	err        error
+}
 
-	mu   sync.Mutex
-	info scriptlet.ApplicationInfo
+// handleCall is one Handle call, as recorded by a fakeExecutor.
+type handleCall struct {
+	event   domainunitless.Event
+	txn     *sqlair.TX
+	resolve scriptlet.ApplicationInfoResolver
 }
 
 func (e *fakeExecutor) Handle(
-	_ context.Context, event domainunitless.Event, info scriptlet.ApplicationInfo,
+	_ context.Context, event domainunitless.Event,
+	txn *sqlair.TX, resolve scriptlet.ApplicationInfoResolver,
 ) (*scriptlet.IntentCollectors, error) {
-	e.handled <- event
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.info = info
+	e.handled <- handleCall{event: event, txn: txn, resolve: resolve}
 	if e.collectors != nil {
 		return e.collectors, e.err
 	}
@@ -283,12 +257,21 @@ func (e *fakeExecutor) Handle(
 	return registry.IntentCollectors(), e.err
 }
 
-// lastInfo returns the application information of the most recently handled
-// event.
-func (e *fakeExecutor) lastInfo() scriptlet.ApplicationInfo {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.info
+// handledEvent returns the event of the most recent dispatch.
+func (e *fakeExecutor) handledEvent(c *tc.C) domainunitless.Event {
+	return waitFor(c, e.handled).event
+}
+
+// expectReadTxn expects one read-only transaction for an event
+// dispatch and calls fn with it, returning it for identity assertions.
+func expectReadTxn(scriptletService *MockScriptletService) *sqlair.TX {
+	txn := testTxn()
+	scriptletService.EXPECT().ReadTxn(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, fn func(context.Context, *sqlair.TX) error) error {
+			return fn(ctx, txn)
+		},
+	)
+	return txn
 }
 
 type recordingLogger struct {

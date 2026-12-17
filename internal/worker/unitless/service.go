@@ -6,9 +6,10 @@ package unitless
 import (
 	"context"
 
+	"github.com/canonical/sqlair"
+
 	coreapplication "github.com/juju/juju/core/application"
 	"github.com/juju/juju/core/watcher"
-	domainapplication "github.com/juju/juju/domain/application"
 	domainunitless "github.com/juju/juju/domain/unitless"
 )
 
@@ -33,14 +34,15 @@ type ScriptletService interface {
 	// the application.
 	WatchApplicationEvents(ctx context.Context, applicationUUID coreapplication.UUID) (watcher.StringsWatcher, error)
 
-	// GetScriptletEvent returns an Event with attributes related to input
-	// event type, relevant to the application with the input UUID.
-	GetScriptletEvent(ctx context.Context, applicationUUID coreapplication.UUID, eventType domainunitless.EventType) (domainunitless.Event, error)
-}
+	// ReadTxn opens a new read-only transaction, in which writes are
+	// prevented, and calls fn with it. fn must not retain either.
+	ReadTxn(ctx context.Context, fn func(context.Context, *sqlair.TX) error) error
 
-// ApplicationInfoService provides information about deployed applications.
-type ApplicationInfoService interface {
-	// GetApplicationInfo returns the deployed name, charm revision and
-	// channel of the application, or [applicationerrors.ApplicationNotFound].
-	GetApplicationInfo(ctx context.Context, applicationUUID coreapplication.UUID) (domainapplication.ApplicationInfo, error)
+	// GetScriptletEvent returns the event snapshot for the dispatch,
+	// read from the given read-only transaction.
+	GetScriptletEvent(ctx context.Context, tx *sqlair.TX, applicationUUID coreapplication.UUID, eventType domainunitless.EventType) (domainunitless.Event, error)
+
+	// GetApplicationInfo returns the deployed application's name,
+	// charm revision and followed channel, read from tx.
+	GetApplicationInfo(ctx context.Context, tx *sqlair.TX, applicationUUID coreapplication.UUID) (domainunitless.ApplicationInfo, error)
 }

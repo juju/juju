@@ -29,9 +29,6 @@ type ManifoldConfig struct {
 	// GetApplicationStatusService extracts the application status service.
 	GetApplicationStatusService func(dependency.Getter, string) (ApplicationStatusService, error)
 
-	// GetApplicationInfoService extracts the application info service.
-	GetApplicationInfoService func(dependency.Getter, string) (ApplicationInfoService, error)
-
 	// NewWorker creates the unitless worker.
 	NewWorker func(Config) (worker.Worker, error)
 
@@ -53,9 +50,7 @@ func (config ManifoldConfig) Validate() error {
 	if config.GetApplicationStatusService == nil {
 		return errors.New("nil GetApplicationStatusService not valid").Add(coreerrors.NotValid)
 	}
-	if config.GetApplicationInfoService == nil {
-		return errors.New("nil GetApplicationInfoService not valid").Add(coreerrors.NotValid)
-	}
+
 	if config.NewWorker == nil {
 		return errors.New("nil NewWorker not valid").Add(coreerrors.NotValid)
 	}
@@ -93,21 +88,15 @@ func (config ManifoldConfig) start(_ context.Context, getter dependency.Getter) 
 		return nil, errors.Capture(err)
 	}
 
-	infoService, err := config.GetApplicationInfoService(getter, config.DomainServicesName)
-	if err != nil {
-		return nil, errors.Capture(err)
-	}
-
 	w, err := config.NewWorker(Config{
-		ScriptletService:       scriptletService,
-		StatusService:          statusService,
-		ApplicationInfoService: infoService,
-		NewExecutor:            NewStarformExecutor,
-		Clock:                  config.Clock,
-		MaxAllocs:              defaultMaxAllocs,
-		MaxSteps:               defaultMaxSteps,
-		MaxDuration:            defaultMaxDuration,
-		Logger:                 config.Logger,
+		ScriptletService: scriptletService,
+		StatusService:    statusService,
+		NewExecutor:      NewStarformExecutor,
+		Clock:            config.Clock,
+		MaxAllocs:        defaultMaxAllocs,
+		MaxSteps:         defaultMaxSteps,
+		MaxDuration:      defaultMaxDuration,
+		Logger:           config.Logger,
 	})
 	if err != nil {
 		return nil, errors.Errorf("creating unitless worker: %w", err)
@@ -133,14 +122,4 @@ func GetApplicationStatusService(getter dependency.Getter, name string) (Applica
 		return nil, errors.Capture(err)
 	}
 	return domainServices.Status(), nil
-}
-
-// GetApplicationInfoService extracts the application info service from
-// model domain services.
-func GetApplicationInfoService(getter dependency.Getter, name string) (ApplicationInfoService, error) {
-	var domainServices services.ModelDomainServices
-	if err := getter.Get(name, &domainServices); err != nil {
-		return nil, errors.Capture(err)
-	}
-	return domainServices.Application(), nil
 }

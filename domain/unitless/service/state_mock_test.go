@@ -13,6 +13,7 @@ import (
 	context "context"
 
 	gomock "github.com/canonical/gomock/gomock"
+	sqlair "github.com/canonical/sqlair"
 	eventsource "github.com/juju/juju/core/watcher/eventsource"
 	unitless "github.com/juju/juju/domain/unitless"
 	internal "github.com/juju/juju/domain/unitless/internal"
@@ -30,10 +31,12 @@ type MockStateMockRecorder struct {
 	mock                                              *MockState
 	filterScriptletApplicationsExpects                []*gomock.Call2_2[context.Context, []string, []string, error]
 	getApplicationConfigHashExpects                   []*gomock.Call2_2[context.Context, string, string, error]
+	getApplicationInfoExpects                         []*gomock.Call3_2[context.Context, *sqlair.TX, string, unitless.ApplicationInfo, error]
 	getScriptletApplicationExpects                    []*gomock.Call2_2[context.Context, string, internal.ScriptletApplication, error]
-	getScriptletEventExpects                          []*gomock.Call3_2[context.Context, string, string, unitless.Event, error]
+	getScriptletEventExpects                          []*gomock.Call4_2[context.Context, *sqlair.TX, string, string, unitless.Event, error]
 	initialWatchStatementApplicationConfigHashExpects []*gomock.Call1_2[string, string, eventsource.NamespaceQuery]
 	initialWatchStatementScriptletApplicationsExpects []*gomock.Call0_2[string, eventsource.NamespaceQuery]
+	readTxnExpects                                    []*gomock.Call2_1[context.Context, func(context.Context, *sqlair.TX) error, error]
 	scriptletApplicationNamespaceExpects              []*gomock.Call0_1[string]
 }
 
@@ -85,6 +88,24 @@ func (mr *MockStateMockRecorder) GetApplicationConfigHash(ctx, applicationUUID a
 // MockStateGetApplicationConfigHashCall is the typed call wrapper for GetApplicationConfigHash.
 type MockStateGetApplicationConfigHashCall = gomock.Call2_2[context.Context, string, string, error]
 
+// GetApplicationInfo mocks base method.
+func (m *MockState) GetApplicationInfo(ctx context.Context, tx *sqlair.TX, applicationUUID string) (unitless.ApplicationInfo, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch3_2(&m.recorder.getApplicationInfoExpects, m.ctrl, m, "GetApplicationInfo", ctx, tx, applicationUUID)
+}
+
+// GetApplicationInfo indicates an expected call of GetApplicationInfo.
+func (mr *MockStateMockRecorder) GetApplicationInfo(ctx, tx, applicationUUID any) *MockStateGetApplicationInfoCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall3_2[context.Context, *sqlair.TX, string, unitless.ApplicationInfo, error](mr.mock.ctrl.T, mr.mock, "GetApplicationInfo", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(tx), gomock.EnsureMatcher(applicationUUID))
+	mr.getApplicationInfoExpects = append(mr.getApplicationInfoExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateGetApplicationInfoCall is the typed call wrapper for GetApplicationInfo.
+type MockStateGetApplicationInfoCall = gomock.Call3_2[context.Context, *sqlair.TX, string, unitless.ApplicationInfo, error]
+
 // GetScriptletApplication mocks base method.
 func (m *MockState) GetScriptletApplication(ctx context.Context, applicationUUID string) (internal.ScriptletApplication, error) {
 	m.ctrl.T.Helper()
@@ -104,22 +125,22 @@ func (mr *MockStateMockRecorder) GetScriptletApplication(ctx, applicationUUID an
 type MockStateGetScriptletApplicationCall = gomock.Call2_2[context.Context, string, internal.ScriptletApplication, error]
 
 // GetScriptletEvent mocks base method.
-func (m *MockState) GetScriptletEvent(ctx context.Context, applicationUUID, eventName string) (unitless.Event, error) {
+func (m *MockState) GetScriptletEvent(ctx context.Context, tx *sqlair.TX, applicationUUID, eventName string) (unitless.Event, error) {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch3_2(&m.recorder.getScriptletEventExpects, m.ctrl, m, "GetScriptletEvent", ctx, applicationUUID, eventName)
+	return gomock.Dispatch4_2(&m.recorder.getScriptletEventExpects, m.ctrl, m, "GetScriptletEvent", ctx, tx, applicationUUID, eventName)
 }
 
 // GetScriptletEvent indicates an expected call of GetScriptletEvent.
-func (mr *MockStateMockRecorder) GetScriptletEvent(ctx, applicationUUID, eventName any) *MockStateGetScriptletEventCall {
+func (mr *MockStateMockRecorder) GetScriptletEvent(ctx, tx, applicationUUID, eventName any) *MockStateGetScriptletEventCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall3_2[context.Context, string, string, unitless.Event, error](mr.mock.ctrl.T, mr.mock, "GetScriptletEvent", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(applicationUUID), gomock.EnsureMatcher(eventName))
+	call := gomock.NewCall4_2[context.Context, *sqlair.TX, string, string, unitless.Event, error](mr.mock.ctrl.T, mr.mock, "GetScriptletEvent", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(tx), gomock.EnsureMatcher(applicationUUID), gomock.EnsureMatcher(eventName))
 	mr.getScriptletEventExpects = append(mr.getScriptletEventExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockStateGetScriptletEventCall is the typed call wrapper for GetScriptletEvent.
-type MockStateGetScriptletEventCall = gomock.Call3_2[context.Context, string, string, unitless.Event, error]
+type MockStateGetScriptletEventCall = gomock.Call4_2[context.Context, *sqlair.TX, string, string, unitless.Event, error]
 
 // InitialWatchStatementApplicationConfigHash mocks base method.
 func (m *MockState) InitialWatchStatementApplicationConfigHash(applicationUUID string) (string, eventsource.NamespaceQuery) {
@@ -156,6 +177,24 @@ func (mr *MockStateMockRecorder) InitialWatchStatementScriptletApplications() *M
 
 // MockStateInitialWatchStatementScriptletApplicationsCall is the typed call wrapper for InitialWatchStatementScriptletApplications.
 type MockStateInitialWatchStatementScriptletApplicationsCall = gomock.Call0_2[string, eventsource.NamespaceQuery]
+
+// ReadTxn mocks base method.
+func (m *MockState) ReadTxn(ctx context.Context, fn func(context.Context, *sqlair.TX) error) error {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_1(&m.recorder.readTxnExpects, m.ctrl, m, "ReadTxn", ctx, fn)
+}
+
+// ReadTxn indicates an expected call of ReadTxn.
+func (mr *MockStateMockRecorder) ReadTxn(ctx, fn any) *MockStateReadTxnCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_1[context.Context, func(context.Context, *sqlair.TX) error, error](mr.mock.ctrl.T, mr.mock, "ReadTxn", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(fn))
+	mr.readTxnExpects = append(mr.readTxnExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateReadTxnCall is the typed call wrapper for ReadTxn.
+type MockStateReadTxnCall = gomock.Call2_1[context.Context, func(context.Context, *sqlair.TX) error, error]
 
 // ScriptletApplicationNamespace mocks base method.
 func (m *MockState) ScriptletApplicationNamespace() string {

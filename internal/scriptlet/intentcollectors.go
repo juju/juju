@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/canonical/starform/starform"
 	"github.com/canonical/starlark/starlark"
 )
 
@@ -30,10 +29,9 @@ func (ic *IntentCollectors) Get[T any]() *T {
 // intentCollectorForThread returns the T collector of the given thread's
 // event state, or starform.ErrUnavailable without an observed event.
 func intentCollectorForThread[T any](thread *starlark.Thread) (*T, error) {
-	event := starform.Event(thread)
-	collectors, ok := event.State.(*IntentCollectors)
-	if !ok || collectors == nil {
-		return nil, starform.ErrUnavailable
+	state, err := eventStateForThread(thread)
+	if err != nil {
+		return nil, err
 	}
-	return collectors.Get[T](), nil
+	return state.Collectors.Get[T](), nil
 }

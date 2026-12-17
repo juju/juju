@@ -29,7 +29,7 @@ func (s *scriptletSuite) TestSetStatusCollectsIntent(c *tc.C) {
 	ft.SetApp(app())
 	ft.SetEvent(&starform.EventObject{
 		Name:  "config_changed",
-		State: collectors,
+		State: &EventState{Txn: testTxn(), Collectors: collectors},
 	})
 	ft.RunString(`
 		def init():
@@ -51,7 +51,7 @@ func (s *scriptletSuite) TestSetStatusDefaultKind(c *tc.C) {
 	ft.SetApp(app())
 	ft.SetEvent(&starform.EventObject{
 		Name:  "config_changed",
-		State: collectors,
+		State: &EventState{Txn: testTxn(), Collectors: collectors},
 	})
 	ft.RunString(`
 		def init():
@@ -111,7 +111,7 @@ func (s *scriptletSuite) TestSetStatusKinds(c *tc.C) {
 			ft.SetApp(app())
 			ft.SetEvent(&starform.EventObject{
 				Name:  "config_changed",
-				State: collectors,
+				State: &EventState{Txn: testTxn(), Collectors: collectors},
 			})
 
 			var err error
@@ -149,7 +149,7 @@ func (s *scriptletSuite) TestSetStatusUnobservedEventHasNoIntent(c *tc.C) {
 	ft.SetApp(app())
 	ft.SetEvent(&starform.EventObject{
 		Name:  "update_status",
-		State: collectors,
+		State: &EventState{Txn: testTxn(), Collectors: collectors},
 	})
 	ft.RunString(`
 		def init():
@@ -223,7 +223,7 @@ func assertSetStatusSafety(c *tc.C, safety starlark.SafetyFlags, configure func(
 	st := startest.From(c)
 	st.AddLocal(starformEventObjectLocalKey, &starformEventObjectStorage{Event: &starform.EventObject{
 		Name:  "config_changed",
-		State: collectors,
+		State: &EventState{Txn: testTxn(), Collectors: collectors},
 	}})
 	st.RequireSafety(safety)
 	if configure != nil {

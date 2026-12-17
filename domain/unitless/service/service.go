@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/canonical/sqlair"
 	"github.com/juju/collections/transform"
 
 	coreapplication "github.com/juju/juju/core/application"
@@ -31,13 +32,26 @@ type State interface {
 		applicationUUID string,
 	) (unitlessinternal.ScriptletApplication, error)
 
-	// GetScriptletEvent returns the named event for the application identified
-	// by applicationUUID.
+	// ReadTxn calls fn with a new read-only transaction, in which
+	// writes are prevented; fn must not retain it or its context.
+	ReadTxn(ctx context.Context, fn func(context.Context, *sqlair.TX) error) error
+
+	// GetScriptletEvent returns the named event for the application
+	// identified by applicationUUID, read from tx.
 	GetScriptletEvent(
 		ctx context.Context,
+		tx *sqlair.TX,
 		applicationUUID string,
 		eventName string,
 	) (unitless.Event, error)
+
+	// GetApplicationInfo returns the application's name, charm revision
+	// and followed channel from tx, or [applicationerrors.ApplicationNotFound].
+	GetApplicationInfo(
+		ctx context.Context,
+		tx *sqlair.TX,
+		applicationUUID string,
+	) (unitless.ApplicationInfo, error)
 
 	// InitialWatchStatementScriptletApplications returns the initial query and
 	// namespace used to watch applications backed by scriptlets.
@@ -127,9 +141,25 @@ func (s *Service) GetScriptletApplication(
 	}, nil
 }
 
-// GetScriptletEvent returns the event payload for an application event.
+// ReadTxn calls fn with a new read-only transaction, in which writes
+// are prevented. fn must not retain the transaction or its context.
+func (s *Service) ReadTxn(
+	ctx context.Context, fn func(context.Context, *sqlair.TX) error,
+) error {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	if fn == nil {
+		return errors.New("nil fn not valid").Add(coreerrors.NotValid)
+	}
+	return errors.Capture(s.st.ReadTxn(ctx, fn))
+}
+
+// GetScriptletEvent returns the event payload for an application event,
+// read from the given read-only transaction.
 func (s *Service) GetScriptletEvent(
 	ctx context.Context,
+	tx *sqlair.TX,
 	applicationUUID coreapplication.UUID,
 	eventType unitless.EventType,
 ) (unitless.Event, error) {
@@ -142,7 +172,27 @@ func (s *Service) GetScriptletEvent(
 	if eventType == "" {
 		return unitless.Event{}, errors.New("empty event type not valid").Add(coreerrors.NotValid)
 	}
-	return s.st.GetScriptletEvent(ctx, applicationUUID.String(), string(eventType))
+	return s.st.GetScriptletEvent(ctx, tx, applicationUUID.String(), string(eventType))
+}
+
+// GetApplicationInfo reads the application's name, charm revision and
+// followed channel from tx, or returns [applicationerrors.ApplicationNotFound].
+func (s *Service) GetApplicationInfo(
+	ctx context.Context,
+	tx *sqlair.TX,
+	applicationUUID coreapplication.UUID,
+) (unitless.ApplicationInfo, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	if err := applicationUUID.Validate(); err != nil {
+		return unitless.ApplicationInfo{}, errors.Errorf("application UUID: %w", err)
+	}
+	info, err := s.st.GetApplicationInfo(ctx, tx, applicationUUID.String())
+	if err != nil {
+		return unitless.ApplicationInfo{}, errors.Errorf("getting application info: %w", err)
+	}
+	return info, nil
 }
 
 // WatchableService provides access to unitless application scriptlets and

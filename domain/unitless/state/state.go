@@ -5,6 +5,8 @@ package state
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 
 	"github.com/canonical/sqlair"
 	"github.com/juju/collections/transform"
@@ -35,6 +37,15 @@ type scriptletSource struct {
 
 type applicationConfigHash struct {
 	SHA256 string `db:"sha256"`
+}
+
+// applicationInfo is the persistence representation of a deployed
+// application's name, charm revision and followed channel.
+type applicationInfo struct {
+	Name         string         `db:"name"`
+	Revision     sql.NullInt64  `db:"revision"`
+	ChannelTrack sql.NullString `db:"channel_track"`
+	ChannelRisk  sql.NullString `db:"channel_risk"`
 }
 
 // State provides persistence operations for unitless applications.
@@ -218,15 +229,104 @@ WHERE a.uuid IN ($applicationUUIDs[:]);
 	}), nil
 }
 
-// GetScriptletEvent returns the event payload for an application event.
-// Currently only the event name is returned; event attributes will be
-// populated as events gain them.
+// GetScriptletEvent returns the event payload for an application event,
+// read from the given read-only transaction. Only the name is returned.
 func (st *State) GetScriptletEvent(
 	_ context.Context,
+	_ *sqlair.TX,
 	_ string,
-	eventName string,
+	eventType string,
 ) (unitless.Event, error) {
-	return unitless.Event{Name: unitless.EventType(eventName)}, nil
+	return unitless.Event{Name: unitless.EventType(eventType)}, nil
+}
+
+// GetApplicationInfo reads the application's name, charm revision and
+// followed channel from tx, or returns [applicationerrors.ApplicationNotFound].
+func (st *State) GetApplicationInfo(
+	ctx context.Context, tx *sqlair.TX, applicationID string,
+) (unitless.ApplicationInfo, error) {
+	ident := applicationUUID{UUID: applicationID}
+	stmt, err := st.Prepare(`
+SELECT a.name AS &applicationInfo.name,
+       c.revision AS &applicationInfo.revision,
+       ac.track AS &applicationInfo.channel_track,
+       ac.risk AS &applicationInfo.channel_risk
+FROM   application AS a
+JOIN   charm AS c ON c.uuid = a.charm_uuid
+LEFT JOIN application_channel AS ac ON ac.application_uuid = a.uuid
+WHERE  a.uuid = $applicationUUID.uuid;
+`, applicationInfo{}, ident)
+	if err != nil {
+		return unitless.ApplicationInfo{}, errors.Errorf("preparing application info query: %w", err)
+	}
+
+	var row applicationInfo
+	if err := tx.Query(ctx, stmt, ident).Get(&row); err != nil {
+		if errors.Is(err, sqlair.ErrNoRows) {
+			return unitless.ApplicationInfo{}, errors.Errorf("application %q not found", applicationID).Add(applicationerrors.ApplicationNotFound)
+		}
+		return unitless.ApplicationInfo{}, errors.Errorf("querying application info: %w", err)
+	}
+
+	info := unitless.ApplicationInfo{Name: row.Name}
+	if row.Revision.Valid && row.Revision.Int64 >= 0 {
+		info.Revision = new(int)
+		*info.Revision = int(row.Revision.Int64)
+	}
+	if row.ChannelRisk.Valid {
+		info.Channel = fmt.Sprintf("%s/%s", row.ChannelTrack.String, row.ChannelRisk.String)
+	}
+	return info, nil
+}
+
+// ReadTxn calls fn with a new read-only transaction, in which writes
+// are prevented. fn must not retain the transaction or its context.
+func (st *State) ReadTxn(
+	ctx context.Context, fn func(context.Context, *sqlair.TX) error,
+) error {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	// The pragmas are plain statements without types, so they are
+	// prepared once and reused for each transaction.
+	queryOnly, err := st.Prepare("PRAGMA query_only = true")
+	if err != nil {
+		return errors.Errorf("preparing query_only pragma: %w", err)
+	}
+	userVersion, err := st.Prepare("PRAGMA user_version")
+	if err != nil {
+		return errors.Errorf("preparing user_version pragma: %w", err)
+	}
+	resetQueryOnly, err := st.Prepare("PRAGMA query_only = false")
+	if err != nil {
+		return errors.Errorf("preparing query_only reset: %w", err)
+	}
+
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) (err error) {
+		if err := tx.Query(ctx, queryOnly).Run(); err != nil {
+			return errors.Errorf("preventing writes: %w", err)
+		}
+		// Trivial read to force the start of the transaction; SQLite
+		// otherwise defers it to the first real statement.
+		if err := tx.Query(ctx, userVersion).Run(); err != nil {
+			return errors.Errorf("starting read-only transaction: %w", err)
+		}
+
+		defer func() {
+			// query_only persists on the connection beyond the
+			// transaction, so it must be reset before the connection
+			// is released to the pool. WithoutCancel: fn's context is
+			// often cancelled exactly when this reset is most needed.
+			if resetErr := tx.Query(context.WithoutCancel(ctx), resetQueryOnly).Run(); resetErr != nil && err == nil {
+				err = errors.Errorf("re-enabling writes: %w", resetErr)
+			}
+		}()
+
+		return errors.Capture(fn(ctx, tx))
+	})
+	return errors.Capture(err)
 }
 
 // GetApplicationConfigHash returns the SHA256 hash of the application config

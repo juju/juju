@@ -4,6 +4,9 @@
 package scriptlet
 
 import (
+	"context"
+
+	"github.com/canonical/sqlair"
 	"github.com/canonical/starform/formtest"
 	"github.com/canonical/starform/starform"
 	"github.com/canonical/starlark/starlark"
@@ -88,17 +91,85 @@ func (s *scriptletSuite) TestAppIOSafe(c *tc.C) {
 	assertAppSafety(c, starlark.IOSafe, nil)
 }
 
-// newEventState returns collectors for tests, carrying the given
-// application.
-func newEventState(appInfo ApplicationInfo) *IntentCollectors {
-	collectors := newTestEnv().IntentCollectors()
-	*collectors.Get[ApplicationInfo]() = appInfo
-	return collectors
+// TestAppResolvesLazily asserts that the application info is only
+// resolved when the scriptlet calls juju.app, and at most once per event.
+func (s *scriptletSuite) TestAppResolvesLazily(c *tc.C) {
+	var calls int
+	resolve := func() (ApplicationInfo, error) {
+		calls++
+		return ApplicationInfo{Name: "test-app"}, nil
+	}
 
+	// An event that does not call juju.app resolves nothing.
+	state := newEmptyEventState()
+	state.Collectors.Get[ApplicationInfoCollector]().Resolve =
+		func(_ context.Context, tx *sqlair.TX) (ApplicationInfo, error) {
+			c.Check(tx, tc.Equals, state.Txn)
+			return resolve()
+		}
+	ft := formtest.From(c)
+	ft.SetApp(app())
+	ft.SetEvent(newEventObject(state))
+	ft.RunString(`
+		def init():
+		    juju.observe("config_changed", on_config_changed)
+
+		def on_config_changed(event):
+		    pass
+	`)
+	c.Check(calls, tc.Equals, 0)
+
+	// Repeated juju.app calls within one event resolve once, each
+	// resolver receiving the event state's transaction.
+	state = newEmptyEventState()
+	state.Collectors.Get[ApplicationInfoCollector]().Resolve =
+		func(_ context.Context, tx *sqlair.TX) (ApplicationInfo, error) {
+			c.Check(tx, tc.Equals, state.Txn)
+			return resolve()
+		}
+	ft = formtest.From(c)
+	ft.SetApp(app())
+	ft.SetEvent(newEventObject(state))
+	ft.RunString(`
+		def init():
+		    juju.observe("config_changed", on_config_changed)
+
+		def on_config_changed(event):
+		    app = juju.app()
+		    app = juju.app()
+		    assert.eq(app.name, "test-app")
+	`)
+	c.Check(calls, tc.Equals, 1)
+}
+
+// newEventState returns an event state whose application info
+// resolves to the given value.
+func newEventState(appInfo ApplicationInfo) *EventState {
+	state := newEmptyEventState()
+	state.Collectors.Get[ApplicationInfoCollector]().Resolve =
+		func(context.Context, *sqlair.TX) (ApplicationInfo, error) {
+			return appInfo, nil
+		}
+	return state
+}
+
+// testTxn returns an opaque transaction token for tests; nothing
+// queries through it, and any attempt panics.
+func testTxn() *sqlair.TX {
+	return &sqlair.TX{}
+}
+
+// newEmptyEventState returns an event state with fresh collectors and
+// an opaque transaction.
+func newEmptyEventState() *EventState {
+	return &EventState{
+		Txn:        testTxn(),
+		Collectors: newTestEnv().IntentCollectors(),
+	}
 }
 
 // newEventObject returns a config_changed event object for the given state.
-func newEventObject(state *IntentCollectors) *starform.EventObject {
+func newEventObject(state *EventState) *starform.EventObject {
 	return &starform.EventObject{
 		Name:  "config_changed",
 		State: state,

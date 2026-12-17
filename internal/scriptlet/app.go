@@ -4,10 +4,13 @@
 package scriptlet
 
 import (
+	"context"
 	"fmt"
 
+	"github.com/canonical/sqlair"
 	"github.com/canonical/starlark/starlark"
 
+	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/internal/errors"
 )
 
@@ -22,7 +25,15 @@ func appInfo(
 		return nil, err
 	}
 
-	appInfo, err := intentCollectorForThread[ApplicationInfo](thread)
+	collector, err := intentCollectorForThread[ApplicationInfoCollector](thread)
+	if err != nil {
+		return nil, errors.Errorf("getting ApplicationInfo from thread: %w", err)
+	}
+	tx, err := readTxnForThread(thread)
+	if err != nil {
+		return nil, errors.Errorf("getting read transaction from thread: %w", err)
+	}
+	appInfo, err := collector.Value(thread.Context(), tx)
 	if err != nil {
 		return nil, errors.Errorf("getting ApplicationInfo from thread: %w", err)
 	}
@@ -31,6 +42,37 @@ func appInfo(
 		return nil, errors.Errorf("adding allocations for app result: %w", err)
 	}
 	return result, nil
+}
+
+// ApplicationInfoResolver lazily resolves the ApplicationInfo exposed
+// to scriptlets by juju.app.
+type ApplicationInfoResolver = func(ctx context.Context, tx *sqlair.TX) (ApplicationInfo, error)
+
+// ApplicationInfoCollector lazily resolves the ApplicationInfo exposed
+// to scriptlets by juju.app.
+type ApplicationInfoCollector struct {
+	// Resolve reads the deployed application's info through the
+	// event's read-only transaction; the executor sets it before dispatch.
+	Resolve ApplicationInfoResolver
+
+	info     ApplicationInfo
+	resolved bool
+}
+
+// Value returns the application info, resolving it on first use.
+func (c *ApplicationInfoCollector) Value(ctx context.Context, tx *sqlair.TX) (ApplicationInfo, error) {
+	if c.resolved {
+		return c.info, nil
+	}
+	if c.Resolve == nil {
+		return ApplicationInfo{}, errors.New("nil Resolve not valid").Add(coreerrors.NotValid)
+	}
+	info, err := c.Resolve(ctx, tx)
+	if err != nil {
+		return ApplicationInfo{}, errors.Errorf("resolving application info: %w", err)
+	}
+	c.info, c.resolved = info, true
+	return info, nil
 }
 
 // ApplicationInfoValue is the Starlark value returned by juju.app,

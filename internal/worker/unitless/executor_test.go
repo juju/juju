@@ -4,9 +4,11 @@
 package unitless
 
 import (
+	"context"
 	"testing"
 	"time"
 
+	"github.com/canonical/sqlair"
 	"github.com/canonical/starlark/starlark"
 	"github.com/juju/tc"
 
@@ -144,7 +146,7 @@ def on_config_changed(event):
 				"refresh-token": "abc123",
 			},
 		},
-	}, scriptlet.ApplicationInfo{})
+	}, testTxn(), testResolveApplicationInfo())
 	c.Assert(err, tc.ErrorIsNil)
 	statusCollector := collectors.Get[scriptlet.StatusCollector]()
 	c.Check(statusCollector.Set, tc.IsTrue)
@@ -181,10 +183,10 @@ def on_update_status(event):
 	c.Assert(err, tc.ErrorIsNil)
 
 	first, err := executor.Handle(
-		c.Context(), domainunitless.Event{Name: "config_changed"}, scriptlet.ApplicationInfo{})
+		c.Context(), domainunitless.Event{Name: "config_changed"}, testTxn(), testResolveApplicationInfo())
 	c.Assert(err, tc.ErrorIsNil)
 	second, err := executor.Handle(
-		c.Context(), domainunitless.Event{Name: "update_status"}, scriptlet.ApplicationInfo{})
+		c.Context(), domainunitless.Event{Name: "update_status"}, testTxn(), testResolveApplicationInfo())
 	c.Assert(err, tc.ErrorIsNil)
 
 	// The status set while handling the first event reaches its own
@@ -229,18 +231,27 @@ def on_config_changed(event):
 	c.Assert(err, tc.ErrorIsNil)
 
 	revision := 42
+	resolutions := make(chan struct{}, 8)
+	resolve := func(context.Context, *sqlair.TX) (scriptlet.ApplicationInfo, error) {
+		resolutions <- struct{}{}
+		return scriptlet.ApplicationInfo{
+			Name:     "app",
+			Revision: &revision,
+			Channel:  "/stable",
+		}, nil
+	}
 	collectors, err := executor.Handle(c.Context(), domainunitless.Event{
 		Name: "config_changed",
-	}, scriptlet.ApplicationInfo{
-		Name:     "app",
-		Revision: &revision,
-		Channel:  "/stable",
-	})
+	}, testTxn(), resolve)
 	c.Assert(err, tc.ErrorIsNil)
 	statusCollector := collectors.Get[scriptlet.StatusCollector]()
 	c.Check(statusCollector.Set, tc.IsTrue)
 	c.Check(statusCollector.Status, tc.Equals, corestatus.Active)
 	c.Check(statusCollector.Message, tc.Equals, "app|42|/stable")
+
+	// juju.app was called once, so the info was resolved once.
+	waitFor(c, resolutions)
+	c.Check(len(resolutions), tc.Equals, 0)
 }
 
 func (s *starformSuite) TestHandleScriptErrorDiscardsIntents(c *tc.C) {
@@ -266,7 +277,7 @@ def on_config_changed(event):
 	c.Assert(err, tc.ErrorIsNil)
 
 	collectors, err := executor.Handle(
-		c.Context(), domainunitless.Event{Name: "config_changed"}, scriptlet.ApplicationInfo{})
+		c.Context(), domainunitless.Event{Name: "config_changed"}, testTxn(), testResolveApplicationInfo())
 	c.Assert(err, tc.ErrorMatches, `.*division by zero.*`)
 	c.Check(collectors, tc.IsNil)
 }
@@ -294,7 +305,7 @@ def on_config_changed(event):
 	c.Assert(err, tc.ErrorIsNil)
 
 	intents, err := executor.Handle(
-		c.Context(), domainunitless.Event{Name: "config_changed"}, scriptlet.ApplicationInfo{})
+		c.Context(), domainunitless.Event{Name: "config_changed"}, testTxn(), testResolveApplicationInfo())
 	c.Assert(err, tc.ErrorMatches, `.*Starlark computation cancelled: context deadline exceeded.*`)
 	c.Check(intents, tc.IsNil)
 }
@@ -364,6 +375,20 @@ func (s *starformSuite) TestValueToStarlarkRejectsNonStringMapKeys(c *tc.C) {
 	_, err := valueToStarlark(map[int]string{1: "one"})
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 	c.Check(err, tc.ErrorMatches, `unsupported map key type int.*`)
+}
+
+// testTxn returns an opaque transaction token for tests; nothing
+// queries through it, and any attempt panics.
+func testTxn() *sqlair.TX {
+	return &sqlair.TX{}
+}
+
+// testResolveApplicationInfo returns a resolver that serves the given
+// application info without reading through the transaction.
+func testResolveApplicationInfo() scriptlet.ApplicationInfoResolver {
+	return func(context.Context, *sqlair.TX) (scriptlet.ApplicationInfo, error) {
+		return scriptlet.ApplicationInfo{}, nil
+	}
 }
 
 func validExecutorConfig() ExecutorConfig {

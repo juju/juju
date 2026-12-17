@@ -9,6 +9,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/canonical/sqlair"
 	"github.com/canonical/starform/starform"
 	"github.com/canonical/starlark/starlark"
 	"github.com/juju/collections/transform"
@@ -63,7 +64,12 @@ func (cfg ExecutorConfig) Validate() error {
 
 // Executor handles events and returns the collected intents.
 type Executor interface {
-	Handle(context.Context, domainunitless.Event, scriptlet.ApplicationInfo) (*scriptlet.IntentCollectors, error)
+	// Handle dispatches an event to its observers and returns the fresh
+	// intent collectors, resolving the application info lazily via resolve.
+	Handle(
+		ctx context.Context, event domainunitless.Event,
+		tx *sqlair.TX, resolve scriptlet.ApplicationInfoResolver,
+	) (*scriptlet.IntentCollectors, error)
 }
 
 // ExecutorFactory creates an executor for a loaded application scriptlet.
@@ -113,11 +119,11 @@ type starformExecutor struct {
 	maxDuration time.Duration
 }
 
-// Handle dispatches an event to its observers and returns the
-// fresh intent collectors. The application info is exposed to
-// scriptlets via juju.app.
+// Handle dispatches an event to its observers and returns the fresh
+// intent collectors, resolving the application info lazily via resolve.
 func (e *starformExecutor) Handle(
-	ctx context.Context, event domainunitless.Event, info scriptlet.ApplicationInfo,
+	ctx context.Context, event domainunitless.Event,
+	tx *sqlair.TX, resolve scriptlet.ApplicationInfoResolver,
 ) (*scriptlet.IntentCollectors, error) {
 	ctx, cancel := context.WithTimeout(ctx, e.maxDuration)
 	defer cancel()
@@ -128,11 +134,12 @@ func (e *starformExecutor) Handle(
 	}
 	registry := globalEnv()
 	collectors := registry.IntentCollectors()
-	*collectors.Get[scriptlet.ApplicationInfo]() = info
+	state := &scriptlet.EventState{Txn: tx, Collectors: collectors}
+	collectors.Get[scriptlet.ApplicationInfoCollector]().Resolve = resolve
 	eo := starform.EventObject{
 		Name:  event.Name.String(),
 		Attrs: attrs,
-		State: collectors,
+		State: state,
 	}
 
 	if err := e.scriptSet.Handle(ctx, &eo); err != nil {

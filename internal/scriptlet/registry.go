@@ -19,7 +19,7 @@ import (
 func RegisterEnv(env *EnvRegistry) {
 	env.AddAppMethod(appBuiltin)
 	env.AddAppMethod(setStatusBuiltin)
-	env.AddIntentCollector[ApplicationInfo]()
+	env.AddIntentCollector[ApplicationInfoCollector]()
 	env.AddIntentCollector[StatusCollector]()
 }
 

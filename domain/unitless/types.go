@@ -87,3 +87,17 @@ type Event struct {
 	// particular to the application receiving it.
 	Attrs map[string]any
 }
+
+// ApplicationInfo describes the deployed application receiving an event.
+type ApplicationInfo struct {
+	// Name is the deployed application name.
+	Name string
+
+	// Revision is the deployed charm revision. A nil value is
+	// exposed as None on the Starlark side.
+	Revision *int
+
+	// Channel is the followed "<track>/<risk>" channel. An empty value
+	// is exposed as None on the Starlark side.
+	Channel string
+}

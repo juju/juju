@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/canonical/gomock/gomock"
+	"github.com/canonical/sqlair"
 	"github.com/juju/tc"
 	"github.com/juju/worker/v5/workertest"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/juju/juju/domain/life"
 	"github.com/juju/juju/domain/unitless"
 	unitlessinternal "github.com/juju/juju/domain/unitless/internal"
+	"github.com/juju/juju/internal/errors"
 	coretesting "github.com/juju/juju/internal/testing"
 )
 
@@ -175,24 +177,50 @@ func (s *serviceSuite) TestWatchApplicationEventsInvalidApplicationUUID(c *tc.C)
 	c.Check(err, tc.ErrorMatches, `application UUID: uuid "not-valid" not valid`)
 }
 
-func (s *serviceSuite) TestGetScriptletEvent(c *tc.C) {
+// testTxn returns an opaque transaction token for tests; nothing
+// queries through it, and any attempt panics.
+func testTxn() *sqlair.TX {
+	return &sqlair.TX{}
+}
+
+func (s *serviceSuite) TestReadTxn(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	applicationUUID := tc.Must(c, coreapplication.NewUUID)
-	s.state.EXPECT().GetScriptletEvent(gomock.Any(), applicationUUID.String(), "config-changed").Return(unitless.Event{}, nil)
-
-	event, err := NewService(s.state).GetScriptletEvent(
-		c.Context(), applicationUUID, "config-changed",
+	txn := testTxn()
+	s.state.EXPECT().ReadTxn(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, fn func(context.Context, *sqlair.TX) error) error {
+			return fn(ctx, txn)
+		},
 	)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(event, tc.DeepEquals, unitless.Event{})
+	s.state.EXPECT().GetScriptletEvent(
+		gomock.Any(), gomock.Any(), applicationUUID.String(), "config_changed",
+	).Return(unitless.Event{Name: "config_changed"}, nil)
+
+	var event unitless.Event
+	var err error
+	readErr := NewService(s.state).ReadTxn(c.Context(), func(ctx context.Context, tx *sqlair.TX) error {
+		c.Check(tx, tc.Equals, txn)
+		event, err = NewService(s.state).GetScriptletEvent(ctx, tx, applicationUUID, "config_changed")
+		return errors.Capture(err)
+	})
+	c.Assert(readErr, tc.ErrorIsNil)
+	c.Check(event, tc.DeepEquals, unitless.Event{Name: "config_changed"})
+}
+
+func (s *serviceSuite) TestReadTxnNilFn(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	err := NewService(s.state).ReadTxn(c.Context(), nil)
+	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+	c.Check(err, tc.ErrorMatches, "nil fn not valid")
 }
 
 func (s *serviceSuite) TestGetScriptletEventInvalidApplicationUUID(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	_, err := NewService(s.state).GetScriptletEvent(
-		c.Context(), coreapplication.UUID("not-valid"), "config-changed",
+		c.Context(), testTxn(), coreapplication.UUID("not-valid"), "config-changed",
 	)
 	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
 	c.Check(err, tc.ErrorMatches, `application UUID: uuid "not-valid" not valid`)
@@ -202,10 +230,35 @@ func (s *serviceSuite) TestGetScriptletEventEmptyEventType(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	_, err := NewService(s.state).GetScriptletEvent(
-		c.Context(), tc.Must(c, coreapplication.NewUUID), "",
+		c.Context(), testTxn(), tc.Must(c, coreapplication.NewUUID), "",
 	)
 	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
 	c.Check(err, tc.ErrorMatches, "empty event type not valid")
+}
+
+func (s *serviceSuite) TestGetApplicationInfo(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	applicationUUID := tc.Must(c, coreapplication.NewUUID)
+	s.state.EXPECT().GetApplicationInfo(gomock.Any(), gomock.Any(), applicationUUID.String()).Return(
+		unitless.ApplicationInfo{Name: "foo"}, nil,
+	)
+
+	info, err := NewService(s.state).GetApplicationInfo(
+		c.Context(), testTxn(), applicationUUID,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info, tc.DeepEquals, unitless.ApplicationInfo{Name: "foo"})
+}
+
+func (s *serviceSuite) TestGetApplicationInfoInvalidApplicationUUID(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	_, err := NewService(s.state).GetApplicationInfo(
+		c.Context(), testTxn(), coreapplication.UUID("not-valid"),
+	)
+	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+	c.Check(err, tc.ErrorMatches, `application UUID: uuid "not-valid" not valid`)
 }
 
 func (s *serviceSuite) setupMocks(c *tc.C) *gomock.Controller {

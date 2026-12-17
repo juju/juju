@@ -8,6 +8,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/canonical/sqlair"
 	"github.com/juju/clock"
 	"github.com/juju/worker/v5"
 	"github.com/juju/worker/v5/catacomb"
@@ -25,16 +26,15 @@ import (
 )
 
 type applicationRunnerConfig struct {
-	ApplicationUUID        coreapplication.UUID
-	ScriptletService       ScriptletService
-	ApplicationInfoService ApplicationInfoService
-	StatusService          ApplicationStatusService
-	NewExecutor            ExecutorFactory
-	MaxAllocs              int64
-	MaxSteps               int64
-	MaxDuration            time.Duration
-	Clock                  clock.Clock
-	Logger                 logger.Logger
+	ApplicationUUID  coreapplication.UUID
+	ScriptletService ScriptletService
+	StatusService    ApplicationStatusService
+	NewExecutor      ExecutorFactory
+	MaxAllocs        int64
+	MaxSteps         int64
+	MaxDuration      time.Duration
+	Clock            clock.Clock
+	Logger           logger.Logger
 }
 
 type applicationRunner struct {
@@ -226,48 +226,66 @@ func (r *applicationRunner) handleEvent(ctx context.Context, eventName string) e
 		return nil
 	}
 
-	event, err := r.config.ScriptletService.GetScriptletEvent(
-		ctx, r.config.ApplicationUUID, domainunitless.EventType(eventName))
-	if err != nil {
-		return internalerrors.Errorf("getting event snapshot: %w", err)
-	}
+	applicationUUID := r.config.ApplicationUUID
+	eventType := domainunitless.EventType(eventName)
 
-	info, err := r.config.ApplicationInfoService.GetApplicationInfo(ctx, r.config.ApplicationUUID)
-	if err != nil {
+	// The scriptlet executes within a single read-only transaction,
+	// opened for this Handle call. The event snapshot is read at
+	// dispatch and the application info is resolved lazily by the
+	// scriptlet, on its first juju.app call, both through the
+	// transaction. Intents are applied after the transaction closes,
+	// so scriptlet reads never observe the event's own intent
+	// writes.
+	var collectors *scriptlet.IntentCollectors
+	err := r.config.ScriptletService.ReadTxn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		event, err := r.config.ScriptletService.GetScriptletEvent(ctx, tx, applicationUUID, eventType)
+		if err != nil {
+			return internalerrors.Errorf("getting event snapshot: %w", err)
+		}
+		resolve := func(ctx context.Context, tx *sqlair.TX) (scriptlet.ApplicationInfo, error) {
+			info, err := r.config.ScriptletService.GetApplicationInfo(ctx, tx, applicationUUID)
+			if err != nil {
+				return scriptlet.ApplicationInfo{}, internalerrors.Capture(err)
+			}
+			return scriptlet.ApplicationInfo{
+				Name:     info.Name,
+				Revision: info.Revision,
+				Channel:  info.Channel,
+			}, nil
+		}
+		collectors, err = r.executor.Handle(ctx, event, tx, resolve)
 		return internalerrors.Capture(err)
-	}
-
-	collectors, err := r.executor.Handle(ctx, event, scriptlet.ApplicationInfo{
-		Name:     info.Name,
-		Revision: info.Revision,
-		Channel:  info.Channel,
 	})
 	if err != nil {
+		if internalerrors.Is(err, applicationerrors.ApplicationNotFound) {
+			// The application is gone; let the loop stop the runner.
+			return err
+		}
 		if errors.Is(err, context.Canceled) {
 			select {
 			case <-r.catacomb.Dying():
 				// Respect runner shutdown.
 				r.config.Logger.Infof(
 					ctx, "scriptlet event %q for application %q interrupted by shutdown",
-					event.Name, r.config.ApplicationUUID)
+					eventType, applicationUUID)
 				return nil
 			default:
 				// E.g. scriptlet timeout reached.
 			}
 		}
 		r.config.Logger.Errorf(
-			ctx, "executing scriptlet event %q for application %q: %v", event.Name, r.config.ApplicationUUID, err)
+			ctx, "executing scriptlet event %q for application %q: %v", eventType, applicationUUID, err)
 		if err := r.setStatus(ctx, corestatus.Error, err.Error()); err != nil {
 			r.config.Logger.Errorf(
 				ctx, "setting blocked status for application %q event %q: %v",
-				r.config.ApplicationUUID, event.Name, err)
+				applicationUUID, eventType, err)
 		}
 		return nil
 	}
-	if err := r.applyIntents(ctx, event.Name.String(), collectors); err != nil {
+	if err := r.applyIntents(ctx, eventType.String(), collectors); err != nil {
 		r.config.Logger.Errorf(
 			ctx, "applying intents for application %q event %q: %v",
-			r.config.ApplicationUUID, event.Name, err)
+			applicationUUID, eventType, err)
 	}
 	return nil
 }

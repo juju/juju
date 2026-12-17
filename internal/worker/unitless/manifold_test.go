@@ -40,10 +40,6 @@ func (s *manifoldSuite) TestValidate(c *tc.C) {
 	s.checkNotValid(c, config, "nil GetApplicationStatusService not valid")
 
 	config = validManifoldConfig(c)
-	config.GetApplicationInfoService = nil
-	s.checkNotValid(c, config, "nil GetApplicationInfoService not valid")
-
-	config = validManifoldConfig(c)
 	config.NewWorker = nil
 	s.checkNotValid(c, config, "nil NewWorker not valid")
 
@@ -59,7 +55,6 @@ func (s *manifoldSuite) TestValidate(c *tc.C) {
 func (s *manifoldSuite) TestStart(c *tc.C) {
 	scriptletService := &stubScriptletService{}
 	statusService := &stubApplicationStatusService{}
-	infoService := &stubApplicationInfoService{}
 	logger := loggertesting.WrapCheckLog(c)
 	expectWorker := &stubWorker{}
 	expectClock := clock.WallClock
@@ -74,14 +69,9 @@ func (s *manifoldSuite) TestStart(c *tc.C) {
 			c.Check(name, tc.Equals, "domain-services")
 			return statusService, nil
 		},
-		GetApplicationInfoService: func(_ dependency.Getter, name string) (ApplicationInfoService, error) {
-			c.Check(name, tc.Equals, "domain-services")
-			return infoService, nil
-		},
 		NewWorker: func(config Config) (worker.Worker, error) {
 			c.Check(config.ScriptletService, tc.Equals, scriptletService)
 			c.Check(config.StatusService, tc.Equals, statusService)
-			c.Check(config.ApplicationInfoService, tc.Equals, infoService)
 			c.Check(config.NewExecutor, tc.NotNil)
 			c.Check(config.Clock, tc.Equals, expectClock)
 			c.Check(config.MaxAllocs, tc.Equals, int64(defaultMaxAllocs))
@@ -114,9 +104,6 @@ func validManifoldConfig(c *tc.C) ManifoldConfig {
 		GetApplicationStatusService: func(dependency.Getter, string) (ApplicationStatusService, error) {
 			return &stubApplicationStatusService{}, nil
 		},
-		GetApplicationInfoService: func(dependency.Getter, string) (ApplicationInfoService, error) {
-			return &stubApplicationInfoService{}, nil
-		},
 		NewWorker: func(Config) (worker.Worker, error) {
 			return &stubWorker{}, nil
 		},
@@ -131,10 +118,6 @@ type stubScriptletService struct {
 
 type stubApplicationStatusService struct {
 	ApplicationStatusService
-}
-
-type stubApplicationInfoService struct {
-	ApplicationInfoService
 }
 
 type stubWorker struct {
