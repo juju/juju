@@ -20,6 +20,7 @@ import (
 	exportstate "github.com/juju/juju/domain/export/state/model"
 	"github.com/juju/juju/domain/export/types/latest"
 	"github.com/juju/juju/domain/export/types/v4_0_12"
+	"github.com/juju/juju/domain/export/types/v4_1_0"
 	modelconfigstate "github.com/juju/juju/domain/modelconfig/state"
 	"github.com/juju/juju/domain/modelimport"
 	"github.com/juju/juju/domain/removal"
@@ -138,9 +139,9 @@ func (s *importSuite) TestImportRejectsMultipleModelAgents(c *tc.C) {
 func (s *importSuite) TestImportRejectsDuplicateFilesystemAttachmentsBeforeWrites(c *tc.C) {
 	s.bootstrapModel(c)
 	payload := &latest.ModelExport{
-		ModelAgent: []v4_1_0.ModelAgent{{ModelUUID: s.ModelUUID()}},
-		Sequence:   []v4_1_0.Sequence{{Namespace: "duplicate-check", Value: 5}},
-		StorageFilesystemAttachment: []v4_1_0.StorageFilesystemAttachment{
+		ModelAgent: []latest.ModelAgent{{ModelUUID: s.ModelUUID()}},
+		Sequence:   []latest.Sequence{{Namespace: "duplicate-check", Value: 5}},
+		StorageFilesystemAttachment: []latest.StorageFilesystemAttachment{
 			{UUID: "first", StorageFilesystemUUID: "fs", NetNodeUUID: "node"},
 			{UUID: "second", StorageFilesystemUUID: "fs", NetNodeUUID: "node"},
 		},
@@ -175,6 +176,26 @@ func (s *importSuite) TestImportRejectsLegacyDuplicateFilesystemAttachments(c *t
 	transformer, err := modelimport.NewTransformer()
 	c.Assert(err, tc.ErrorIsNil)
 	transformed, err := transformer.Transform(c.Context(), semversion.MustParse("4.0.12"), payload)
+	c.Assert(err, tc.ErrorIsNil)
+	latestPayload, ok := transformed.(latest.ModelExport)
+	c.Assert(ok, tc.IsTrue)
+
+	err = modelimport.NewImporter(s.TxnRunnerFactory()).Import(c.Context(), &latestPayload)
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+	c.Check(err, tc.ErrorMatches, `filesystem "fs" has duplicate attachments "first" and "second" on network node "node";.*`)
+}
+
+func (s *importSuite) TestImportRejects41DuplicateFilesystemAttachments(c *tc.C) {
+	payload := v4_1_0.ModelExport{
+		ModelAgent: []v4_1_0.ModelAgent{{ModelUUID: s.ModelUUID()}},
+		StorageFilesystemAttachment: []v4_1_0.StorageFilesystemAttachment{
+			{UUID: "first", StorageFilesystemUUID: "fs", NetNodeUUID: "node"},
+			{UUID: "second", StorageFilesystemUUID: "fs", NetNodeUUID: "node"},
+		},
+	}
+	transformer, err := modelimport.NewTransformer()
+	c.Assert(err, tc.ErrorIsNil)
+	transformed, err := transformer.Transform(c.Context(), semversion.MustParse("4.1.0"), payload)
 	c.Assert(err, tc.ErrorIsNil)
 	latestPayload, ok := transformed.(latest.ModelExport)
 	c.Assert(ok, tc.IsTrue)

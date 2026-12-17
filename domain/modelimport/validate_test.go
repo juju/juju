@@ -45,8 +45,8 @@ func (s *validateSuite) TestValidatePayloadAllowsEmptyModelAgentPassword(c *tc.C
 
 func (s *validateSuite) TestValidatePayloadDuplicateFilesystemAttachment(c *tc.C) {
 	payload := latest.ModelExport{
-		ModelAgent: []v4_1_0.ModelAgent{{}},
-		StorageFilesystemAttachment: []v4_1_0.StorageFilesystemAttachment{
+		ModelAgent: []latest.ModelAgent{{}},
+		StorageFilesystemAttachment: []latest.StorageFilesystemAttachment{
 			{UUID: "first", StorageFilesystemUUID: "fs", NetNodeUUID: "node", LifeID: 2},
 			{UUID: "second", StorageFilesystemUUID: "fs", NetNodeUUID: "node", LifeID: 0},
 		},
