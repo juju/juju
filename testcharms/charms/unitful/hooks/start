@@ -1,4 +1,3 @@
 #!/bin/sh
-. "$(dirname "$0")/lib.sh"
-log "start fired"
-set_status active "unitful started"
+juju-log -l INFO "start fired" || true
+status-set active "unitful started" || true

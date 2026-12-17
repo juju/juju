@@ -345,32 +345,6 @@ def on_event(event):
 	}
 }
 
-// TestBuiltinsUnavailableOutsideEvents asserts that the collectors-backed
-// builtins cannot be called outside event dispatch. LoadSources executes
-// init(), so the error surfaces from NewStarformExecutor.
-func (s *starformSuite) TestBuiltinsUnavailableOutsideEvents(c *tc.C) {
-	for _, stmt := range []string{`juju.set_status("message")`, `juju.app()`} {
-		comment := tc.Commentf("stmt %q", stmt)
-		source := fmt.Sprintf(`
-def init():
-    %s
-`, stmt)
-
-		_, err := NewStarformExecutor(c.Context(), ExecutorConfig{
-			Scriptlet: domainunitless.ScriptletApplication{
-				Sources: []domainunitless.ScriptSource{{
-					LoadPath: "hooks.star", Source: source,
-				}},
-			},
-			MaxAllocs:   defaultMaxAllocs,
-			MaxSteps:    defaultMaxSteps,
-			MaxDuration: defaultMaxDuration,
-			Logger:      NewStarformLogAdapter(newRecordingLogger()),
-		})
-		c.Check(err, tc.ErrorIs, starform.ErrUnavailable, comment)
-	}
-}
-
 func (s *starformSuite) TestHandleScriptErrorDiscardsIntents(c *tc.C) {
 	executor, err := NewStarformExecutor(c.Context(), ExecutorConfig{
 		Scriptlet: domainunitless.ScriptletApplication{

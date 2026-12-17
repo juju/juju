@@ -226,23 +226,58 @@ func (s *stateSuite) TestGetRelationLifeForApplication(c *tc.C) {
 	thirdEndpoint := s.insertApplicationEndpoint(c, remoteID.String(), remoteCharmID.String())
 	otherRelationUUID, _ := s.insertRelation(c, 1, otherEndpoint, thirdEndpoint)
 
-	life, involved, err := unitlessstate.NewState(s.TxnRunnerFactory()).GetRelationLifeForApplication(
+	life, inRelation, err := unitlessstate.NewState(s.TxnRunnerFactory()).GetRelationLifeForApplication(
 		c.Context(), relationUUID, watchedID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(involved, tc.IsTrue)
+	c.Check(inRelation, tc.IsTrue)
 	c.Check(life, tc.Equals, domainlife.Alive)
 
-	// A relation without an endpoint on the application is not involved,
-	// whatever its life.
-	_, involved, err = unitlessstate.NewState(s.TxnRunnerFactory()).GetRelationLifeForApplication(
+	// A relation without an endpoint on the application is not in
+	// a relation, whatever its life.
+	_, inRelation, err = unitlessstate.NewState(s.TxnRunnerFactory()).GetRelationLifeForApplication(
 		c.Context(), otherRelationUUID, watchedID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(involved, tc.IsFalse)
+	c.Check(inRelation, tc.IsFalse)
 }
 
-func (s *stateSuite) TestGetRelationUnitForApplication(c *tc.C) {
+func (s *stateSuite) TestHasRelationUnit(c *tc.C) {
+	watchedCharmID := tc.Must(c, corecharm.NewID)
+	watchedID := tc.Must(c, coreapplication.NewUUID)
+	s.insertApplication(c, watchedCharmID.String(), watchedID.String(), false)
+	remoteCharmID := tc.Must(c, corecharm.NewID)
+	remoteID := tc.Must(c, coreapplication.NewUUID)
+	s.insertApplication(c, remoteCharmID.String(), remoteID.String(), false)
+
+	watchedEndpoint := s.insertApplicationEndpoint(c, watchedID.String(), watchedCharmID.String())
+	remoteEndpoint := s.insertApplicationEndpoint(c, remoteID.String(), remoteCharmID.String())
+	_, relationEndpoints := s.insertRelation(c, 0, watchedEndpoint, remoteEndpoint)
+	remoteUnitUUID := s.insertUnit(c, remoteID.String(), remoteCharmID.String())
+	s.insertRelationUnit(c, relationEndpoints[1], remoteUnitUUID)
+
+	otherEndpoint := s.insertApplicationEndpoint(c, remoteID.String(), remoteCharmID.String())
+	thirdEndpoint := s.insertApplicationEndpoint(c, remoteID.String(), remoteCharmID.String())
+	_, otherRelationEndpoints := s.insertRelation(c, 0, otherEndpoint, thirdEndpoint)
+	otherUnitUUID := s.insertUnit(c, remoteID.String(), remoteCharmID.String())
+	s.insertRelationUnit(c, otherRelationEndpoints[1], otherUnitUUID)
+
+	// The unit is reported by its unit UUID, as the change log records it.
+	inRelation, err := unitlessstate.NewState(s.TxnRunnerFactory()).HasRelationUnit(
+		c.Context(), remoteUnitUUID, watchedID.String(),
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(inRelation, tc.IsTrue)
+
+	inRelation, err = unitlessstate.NewState(s.TxnRunnerFactory()).HasRelationUnit(
+		c.Context(), otherUnitUUID, watchedID.String(),
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(inRelation, tc.IsFalse)
+
+}
+
+func (s *stateSuite) TestHasRelationUnitSettings(c *tc.C) {
 	watchedCharmID := tc.Must(c, corecharm.NewID)
 	watchedID := tc.Must(c, coreapplication.NewUUID)
 	s.insertApplication(c, watchedCharmID.String(), watchedID.String(), false)
@@ -262,34 +297,31 @@ func (s *stateSuite) TestGetRelationUnitForApplication(c *tc.C) {
 	otherUnitUUID := s.insertUnit(c, remoteID.String(), remoteCharmID.String())
 	otherRelationUnitUUID := s.insertRelationUnit(c, otherRelationEndpoints[1], otherUnitUUID)
 
-	// The unit is reported by its unit UUID, as the change log records it.
-	involved, err := unitlessstate.NewState(s.TxnRunnerFactory()).GetRelationUnitForApplication(
-		c.Context(), remoteUnitUUID, watchedID.String(),
-	)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(involved, tc.IsTrue)
-
-	involved, err = unitlessstate.NewState(s.TxnRunnerFactory()).GetRelationUnitForApplication(
-		c.Context(), otherUnitUUID, watchedID.String(),
-	)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(involved, tc.IsFalse)
-
 	// The settings hash change records the relation unit UUID. The hash
 	// exists before the change is seen, as an insert or update of it.
 	s.insertRelationUnitSettingsHash(c, relationUnitUUID, "hash-1")
 	s.insertRelationUnitSettingsHash(c, otherRelationUnitUUID, "other-hash-1")
-	involved, err = unitlessstate.NewState(s.TxnRunnerFactory()).GetRelationUnitSettingsForApplication(
+	inRelation, err := unitlessstate.NewState(s.TxnRunnerFactory()).HasRelationUnitSettings(
 		c.Context(), relationUnitUUID, watchedID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(involved, tc.IsTrue)
+	c.Check(inRelation, tc.IsTrue)
 
-	involved, err = unitlessstate.NewState(s.TxnRunnerFactory()).GetRelationUnitSettingsForApplication(
+	inRelation, err = unitlessstate.NewState(s.TxnRunnerFactory()).HasRelationUnitSettings(
 		c.Context(), otherRelationUnitUUID, watchedID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(involved, tc.IsFalse)
+	c.Check(inRelation, tc.IsFalse)
+}
+
+// insertRelationUnitSettingsHash inserts a settings hash for the relation
+// unit, as a relation-set would.
+func (s *stateSuite) insertRelationUnitSettingsHash(c *tc.C, relationUnitUUID, hash string) {
+	_, err := s.DB().Exec(`
+INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256, revision)
+VALUES (?, ?, 0);
+`, relationUnitUUID, hash)
+	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *stateSuite) insertApplication(c *tc.C, charmID, applicationID string, scriptlet bool) {
@@ -393,14 +425,4 @@ VALUES (?, ?, ?);
 `, relationUnitUUID, endpointUUID, unitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	return relationUnitUUID
-}
-
-// insertRelationUnitSettingsHash inserts a settings hash for the relation
-// unit, as a relation-set would.
-func (s *stateSuite) insertRelationUnitSettingsHash(c *tc.C, relationUnitUUID, hash string) {
-	_, err := s.DB().Exec(`
-INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256, revision)
-VALUES (?, ?, 0);
-`, relationUnitUUID, hash)
-	c.Assert(err, tc.ErrorIsNil)
 }

@@ -386,9 +386,9 @@ WHERE r.uuid = $relationUUID.uuid AND ae.application_uuid = $applicationUUID.uui
 	return result.LifeID, found, nil
 }
 
-// GetRelationUnitForApplication reports whether the unit identified by
-// unitUUID is in a relation of the application.
-func (st *State) GetRelationUnitForApplication(
+// HasRelationUnit reports whether the unit identified by unitUUID is
+// in a relation of the application.
+func (st *State) HasRelationUnit(
 	ctx context.Context, unitUUID, applicationID string,
 ) (bool, error) {
 	db, err := st.DB(ctx)
@@ -425,9 +425,9 @@ WHERE ru.unit_uuid = $relationUUID.uuid AND ae.application_uuid = $applicationUU
 	return found, nil
 }
 
-// GetRelationUnitSettingsForApplication reports whether the relation unit
-// identified by relationUnitID is in a relation of the application.
-func (st *State) GetRelationUnitSettingsForApplication(
+// HasRelationUnitSettings reports whether the relation unit identified
+// by relationUnitUUID is in a relation of the application.
+func (st *State) HasRelationUnitSettings(
 	ctx context.Context, relationUnitID, applicationID string,
 ) (bool, error) {
 	db, err := st.DB(ctx)

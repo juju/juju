@@ -71,15 +71,15 @@ type State interface {
 		ctx context.Context, relationUUID, applicationUUID string,
 	) (domainlife.Life, bool, error)
 
-	// GetRelationUnitForApplication reports whether the unit identified by
-	// unitUUID is in a relation of the application.
-	GetRelationUnitForApplication(
+	// HasRelationUnit reports whether the unit identified by unitUUID is
+	// in a relation of the application.
+	HasRelationUnit(
 		ctx context.Context, unitUUID, applicationUUID string,
 	) (bool, error)
 
-	// GetRelationUnitSettingsForApplication reports whether the relation
-	// unit with changed settings is in a relation of the application.
-	GetRelationUnitSettingsForApplication(
+	// HasRelationUnitSettings reports whether the relation unit
+	// identified by relationUnitUUID is in a relation of the application.
+	HasRelationUnitSettings(
 		ctx context.Context, relationUnitUUID, applicationUUID string,
 	) (bool, error)
 
@@ -270,16 +270,12 @@ func (s *WatchableService) WatchApplicationEvents(
 	// by the initial query and updated as changes are dispatched.
 	var sha256 string
 
-	// relations holds the UUIDs of relations that have an endpoint on the
-	// application and whose creation has been reported, if it occurred
-	// after the watcher started. It is seeded by the initial query so
-	// existing relations do not replay their creation.
+	// relations holds the UUIDs of relations with an endpoint on the
+	// application, seeded so that creations are not replayed.
 	relations := make(map[string]struct{})
 
-	// relatedUnits holds the UUIDs of remote units in relations of the
-	// application. It is seeded by the initial query, and used to resolve
-	// relation unit deletions, whose rows are gone by the time the change
-	// is seen.
+	// relatedUnits holds the UUIDs of related remote units, seeded by
+	// the initial query; it resolves deletions of vanished rows.
 	relatedUnits := make(map[string]struct{})
 
 	table, query := s.st.InitialWatchStatementApplicationConfigHash(applicationUUID.String())
@@ -347,7 +343,7 @@ func (s *WatchableService) WatchApplicationEvents(
 				case "relation":
 					relationUUID := change.Changed()
 					if change.Type()&changestream.Deleted != 0 {
-						// The relation row is gone, so involvement cannot be
+						// The relation row is gone, so membership cannot be
 						// resolved; a known relation necessarily had an
 						// endpoint on the application.
 						if _, ok := relations[relationUUID]; ok {
@@ -356,12 +352,12 @@ func (s *WatchableService) WatchApplicationEvents(
 						}
 						continue
 					}
-					life, involved, err := s.st.GetRelationLifeForApplication(
+					life, inRelation, err := s.st.GetRelationLifeForApplication(
 						ctx, relationUUID, applicationUUID.String())
 					if err != nil {
 						return nil, errors.Capture(err)
 					}
-					if !involved {
+					if !inRelation {
 						continue
 					}
 					_, seen := relations[relationUUID]
@@ -381,7 +377,7 @@ func (s *WatchableService) WatchApplicationEvents(
 					// relation_unit namespace.
 					unitUUID := change.Changed()
 					if change.Type()&changestream.Deleted != 0 {
-						// The relation unit row is gone, so involvement
+						// The relation unit row is gone, so membership
 						// cannot be resolved; a known unit necessarily
 						// belonged to a relation of the application.
 						if _, ok := relatedUnits[unitUUID]; ok {
@@ -393,12 +389,12 @@ func (s *WatchableService) WatchApplicationEvents(
 					if _, ok := relatedUnits[unitUUID]; ok {
 						continue
 					}
-					involved, err := s.st.GetRelationUnitForApplication(
+					inRelation, err := s.st.HasRelationUnit(
 						ctx, unitUUID, applicationUUID.String())
 					if err != nil {
 						return nil, errors.Capture(err)
 					}
-					if !involved {
+					if !inRelation {
 						continue
 					}
 					relatedUnits[unitUUID] = struct{}{}
@@ -413,12 +409,12 @@ func (s *WatchableService) WatchApplicationEvents(
 					if change.Type()&changestream.Deleted != 0 {
 						continue
 					}
-					involved, err := s.st.GetRelationUnitSettingsForApplication(
+					inRelation, err := s.st.HasRelationUnitSettings(
 						ctx, change.Changed(), applicationUUID.String())
 					if err != nil {
 						return nil, errors.Capture(err)
 					}
-					if involved {
+					if inRelation {
 						emit("relation_changed")
 					}
 				}

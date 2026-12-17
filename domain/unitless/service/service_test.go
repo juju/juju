@@ -317,7 +317,7 @@ func (s *serviceSuite) TestWatchApplicationEventsRelationUnits(c *tc.C) {
 	// relation_joined followed by relation_changed, mirroring jujuc's
 	// hook ordering.
 	newUnitUUID := tc.Must(c, coreunit.NewUUID)
-	s.state.EXPECT().GetRelationUnitForApplication(
+	s.state.EXPECT().HasRelationUnit(
 		gomock.Any(), newUnitUUID.String(), applicationUUID.String(),
 	).Return(true, nil)
 	events, err = factory.mapper(c.Context(), []changestream.ChangeEvent{
@@ -330,7 +330,7 @@ func (s *serviceSuite) TestWatchApplicationEventsRelationUnits(c *tc.C) {
 	// emits relation_changed. It does not re-emit the joined event. The
 	// settings hash change records the relation unit UUID.
 	newRelationUnitUUID := tc.Must(c, coreunit.NewUUID)
-	s.state.EXPECT().GetRelationUnitSettingsForApplication(
+	s.state.EXPECT().HasRelationUnitSettings(
 		gomock.Any(), newRelationUnitUUID.String(), applicationUUID.String(),
 	).Return(true, nil)
 	events, err = factory.mapper(c.Context(), []changestream.ChangeEvent{
@@ -344,7 +344,7 @@ func (s *serviceSuite) TestWatchApplicationEventsRelationUnits(c *tc.C) {
 	// A settings change of a unit in another application's relation emits
 	// nothing.
 	otherRelationUnitUUID := tc.Must(c, coreunit.NewUUID)
-	s.state.EXPECT().GetRelationUnitSettingsForApplication(
+	s.state.EXPECT().HasRelationUnitSettings(
 		gomock.Any(), otherRelationUnitUUID.String(), applicationUUID.String(),
 	).Return(false, nil)
 	events, err = factory.mapper(c.Context(), []changestream.ChangeEvent{
@@ -403,10 +403,10 @@ func (s *serviceSuite) TestWatchApplicationEventsJoinDeduplicatesChanged(c *tc.C
 	// the relation unit UUID.
 	unitUUID := tc.Must(c, coreunit.NewUUID)
 	relationUnitUUID := tc.Must(c, coreunit.NewUUID)
-	s.state.EXPECT().GetRelationUnitForApplication(
+	s.state.EXPECT().HasRelationUnit(
 		gomock.Any(), unitUUID.String(), applicationUUID.String(),
 	).Return(true, nil)
-	s.state.EXPECT().GetRelationUnitSettingsForApplication(
+	s.state.EXPECT().HasRelationUnitSettings(
 		gomock.Any(), relationUnitUUID.String(), applicationUUID.String(),
 	).Return(true, nil)
 	events, err := factory.mapper(c.Context(), []changestream.ChangeEvent{
@@ -421,10 +421,10 @@ func (s *serviceSuite) TestWatchApplicationEventsJoinDeduplicatesChanged(c *tc.C
 	// Two distinct remote units changing their settings in one change
 	// collapse to a single relation_changed.
 	secondRelationUnitUUID := tc.Must(c, coreunit.NewUUID)
-	s.state.EXPECT().GetRelationUnitSettingsForApplication(
+	s.state.EXPECT().HasRelationUnitSettings(
 		gomock.Any(), relationUnitUUID.String(), applicationUUID.String(),
 	).Return(true, nil)
-	s.state.EXPECT().GetRelationUnitSettingsForApplication(
+	s.state.EXPECT().HasRelationUnitSettings(
 		gomock.Any(), secondRelationUnitUUID.String(), applicationUUID.String(),
 	).Return(true, nil)
 	events, err = factory.mapper(c.Context(), []changestream.ChangeEvent{

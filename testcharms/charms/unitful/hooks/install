@@ -1,5 +1,4 @@
 #!/bin/sh
-. "$(dirname "$0")/lib.sh"
-log "install fired"
-set_status maintenance "installing"
-set_status active "unitful installed"
+juju-log -l INFO "install fired" || true
+status-set maintenance "installing" || true
+status-set active "unitful installed" || true

@@ -34,8 +34,8 @@ type MockStateMockRecorder struct {
 	getApplicationRelatedUnitUUIDsExpects             []*gomock.Call2_2[context.Context, string, []string, error]
 	getApplicationRelationUUIDsExpects                []*gomock.Call2_2[context.Context, string, []string, error]
 	getRelationLifeForApplicationExpects              []*gomock.Call3_3[context.Context, string, string, life.Life, bool, error]
-	getRelationUnitForApplicationExpects              []*gomock.Call3_2[context.Context, string, string, bool, error]
-	getRelationUnitSettingsForApplicationExpects      []*gomock.Call3_2[context.Context, string, string, bool, error]
+	hasRelationUnitExpects                            []*gomock.Call3_2[context.Context, string, string, bool, error]
+	hasRelationUnitSettingsExpects                    []*gomock.Call3_2[context.Context, string, string, bool, error]
 	getScriptletApplicationExpects                    []*gomock.Call2_2[context.Context, string, internal.ScriptletApplication, error]
 	getScriptletEventExpects                          []*gomock.Call3_2[context.Context, string, string, unitless.Event, error]
 	initialWatchStatementApplicationConfigHashExpects []*gomock.Call1_2[string, string, eventsource.NamespaceQuery]
@@ -145,41 +145,41 @@ func (mr *MockStateMockRecorder) GetRelationLifeForApplication(ctx, relationUUID
 // MockStateGetRelationLifeForApplicationCall is the typed call wrapper for GetRelationLifeForApplication.
 type MockStateGetRelationLifeForApplicationCall = gomock.Call3_3[context.Context, string, string, life.Life, bool, error]
 
-// GetRelationUnitForApplication mocks base method.
-func (m *MockState) GetRelationUnitForApplication(ctx context.Context, unitUUID, applicationUUID string) (bool, error) {
+// HasRelationUnit mocks base method.
+func (m *MockState) HasRelationUnit(ctx context.Context, unitUUID, applicationUUID string) (bool, error) {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch3_2(&m.recorder.getRelationUnitForApplicationExpects, m.ctrl, m, "GetRelationUnitForApplication", ctx, unitUUID, applicationUUID)
+	return gomock.Dispatch3_2(&m.recorder.hasRelationUnitExpects, m.ctrl, m, "HasRelationUnit", ctx, unitUUID, applicationUUID)
 }
 
-// GetRelationUnitForApplication indicates an expected call of GetRelationUnitForApplication.
-func (mr *MockStateMockRecorder) GetRelationUnitForApplication(ctx, unitUUID, applicationUUID any) *MockStateGetRelationUnitForApplicationCall {
+// HasRelationUnit indicates an expected call of HasRelationUnit.
+func (mr *MockStateMockRecorder) HasRelationUnit(ctx, unitUUID, applicationUUID any) *MockStateHasRelationUnitCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall3_2[context.Context, string, string, bool, error](mr.mock.ctrl.T, mr.mock, "GetRelationUnitForApplication", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(unitUUID), gomock.EnsureMatcher(applicationUUID))
-	mr.getRelationUnitForApplicationExpects = append(mr.getRelationUnitForApplicationExpects, call)
+	call := gomock.NewCall3_2[context.Context, string, string, bool, error](mr.mock.ctrl.T, mr.mock, "HasRelationUnit", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(unitUUID), gomock.EnsureMatcher(applicationUUID))
+	mr.hasRelationUnitExpects = append(mr.hasRelationUnitExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
-// MockStateGetRelationUnitForApplicationCall is the typed call wrapper for GetRelationUnitForApplication.
-type MockStateGetRelationUnitForApplicationCall = gomock.Call3_2[context.Context, string, string, bool, error]
+// MockStateHasRelationUnitCall is the typed call wrapper for HasRelationUnit.
+type MockStateHasRelationUnitCall = gomock.Call3_2[context.Context, string, string, bool, error]
 
-// GetRelationUnitSettingsForApplication mocks base method.
-func (m *MockState) GetRelationUnitSettingsForApplication(ctx context.Context, relationUnitUUID, applicationUUID string) (bool, error) {
+// HasRelationUnitSettings mocks base method.
+func (m *MockState) HasRelationUnitSettings(ctx context.Context, relationUnitUUID, applicationUUID string) (bool, error) {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch3_2(&m.recorder.getRelationUnitSettingsForApplicationExpects, m.ctrl, m, "GetRelationUnitSettingsForApplication", ctx, relationUnitUUID, applicationUUID)
+	return gomock.Dispatch3_2(&m.recorder.hasRelationUnitSettingsExpects, m.ctrl, m, "HasRelationUnitSettings", ctx, relationUnitUUID, applicationUUID)
 }
 
-// GetRelationUnitSettingsForApplication indicates an expected call of GetRelationUnitSettingsForApplication.
-func (mr *MockStateMockRecorder) GetRelationUnitSettingsForApplication(ctx, relationUnitUUID, applicationUUID any) *MockStateGetRelationUnitSettingsForApplicationCall {
+// HasRelationUnitSettings indicates an expected call of HasRelationUnitSettings.
+func (mr *MockStateMockRecorder) HasRelationUnitSettings(ctx, relationUnitUUID, applicationUUID any) *MockStateHasRelationUnitSettingsCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall3_2[context.Context, string, string, bool, error](mr.mock.ctrl.T, mr.mock, "GetRelationUnitSettingsForApplication", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(relationUnitUUID), gomock.EnsureMatcher(applicationUUID))
-	mr.getRelationUnitSettingsForApplicationExpects = append(mr.getRelationUnitSettingsForApplicationExpects, call)
+	call := gomock.NewCall3_2[context.Context, string, string, bool, error](mr.mock.ctrl.T, mr.mock, "HasRelationUnitSettings", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(relationUnitUUID), gomock.EnsureMatcher(applicationUUID))
+	mr.hasRelationUnitSettingsExpects = append(mr.hasRelationUnitSettingsExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
-// MockStateGetRelationUnitSettingsForApplicationCall is the typed call wrapper for GetRelationUnitSettingsForApplication.
-type MockStateGetRelationUnitSettingsForApplicationCall = gomock.Call3_2[context.Context, string, string, bool, error]
+// MockStateHasRelationUnitSettingsCall is the typed call wrapper for HasRelationUnitSettings.
+type MockStateHasRelationUnitSettingsCall = gomock.Call3_2[context.Context, string, string, bool, error]
 
 // GetScriptletApplication mocks base method.
 func (m *MockState) GetScriptletApplication(ctx context.Context, applicationUUID string) (internal.ScriptletApplication, error) {
