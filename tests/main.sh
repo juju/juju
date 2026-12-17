@@ -73,6 +73,7 @@ TEST_NAMES="actions \
             refresh \
             relations \
             resources \
+            scriptlets \
             secrets_iaas \
             secrets_k8s \
             ssh \
