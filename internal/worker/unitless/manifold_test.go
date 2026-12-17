@@ -44,6 +44,10 @@ func (s *manifoldSuite) TestValidate(c *tc.C) {
 	s.checkNotValid(c, config, "nil GetApplicationInfoService not valid")
 
 	config = validManifoldConfig(c)
+	config.GetApplicationConfigService = nil
+	s.checkNotValid(c, config, "nil GetApplicationConfigService not valid")
+
+	config = validManifoldConfig(c)
 	config.NewWorker = nil
 	s.checkNotValid(c, config, "nil NewWorker not valid")
 
@@ -60,6 +64,7 @@ func (s *manifoldSuite) TestStart(c *tc.C) {
 	scriptletService := &stubScriptletService{}
 	statusService := &stubApplicationStatusService{}
 	infoService := &stubApplicationInfoService{}
+	configService := &stubApplicationConfigService{}
 	logger := loggertesting.WrapCheckLog(c)
 	expectWorker := &stubWorker{}
 	expectClock := clock.WallClock
@@ -78,10 +83,15 @@ func (s *manifoldSuite) TestStart(c *tc.C) {
 			c.Check(name, tc.Equals, "domain-services")
 			return infoService, nil
 		},
+		GetApplicationConfigService: func(_ dependency.Getter, name string) (ApplicationConfigService, error) {
+			c.Check(name, tc.Equals, "domain-services")
+			return configService, nil
+		},
 		NewWorker: func(config Config) (worker.Worker, error) {
 			c.Check(config.ScriptletService, tc.Equals, scriptletService)
 			c.Check(config.StatusService, tc.Equals, statusService)
 			c.Check(config.ApplicationInfoService, tc.Equals, infoService)
+			c.Check(config.ApplicationConfigService, tc.Equals, configService)
 			c.Check(config.NewExecutor, tc.NotNil)
 			c.Check(config.Clock, tc.Equals, expectClock)
 			c.Check(config.MaxAllocs, tc.Equals, int64(defaultMaxAllocs))
@@ -117,6 +127,9 @@ func validManifoldConfig(c *tc.C) ManifoldConfig {
 		GetApplicationInfoService: func(dependency.Getter, string) (ApplicationInfoService, error) {
 			return &stubApplicationInfoService{}, nil
 		},
+		GetApplicationConfigService: func(dependency.Getter, string) (ApplicationConfigService, error) {
+			return &stubApplicationConfigService{}, nil
+		},
 		NewWorker: func(Config) (worker.Worker, error) {
 			return &stubWorker{}, nil
 		},
@@ -135,6 +148,10 @@ type stubApplicationStatusService struct {
 
 type stubApplicationInfoService struct {
 	ApplicationInfoService
+}
+
+type stubApplicationConfigService struct {
+	ApplicationConfigService
 }
 
 type stubWorker struct {

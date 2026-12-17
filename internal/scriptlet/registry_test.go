@@ -17,12 +17,18 @@ func (s *scriptletSuite) TestRegisterEnv(c *tc.C) {
 	registry := &EnvRegistry{}
 	RegisterEnv(registry)
 
-	snapshot := []string{"app", "set_status"}
+	snapshot := []string{"app", "config", "set_status"}
 	var names []string
 	for _, method := range registry.App().Methods {
 		names = append(names, method.Name())
 	}
 	c.Check(names, tc.DeepEquals, snapshot)
+
+	// RegisterEnv's intent collectors are retrievable per type.
+	collectors := registry.IntentCollectors()
+	c.Check(collectors.Get[ApplicationInfo](), tc.NotNil)
+	c.Check(collectors.Get[ApplicationConfig](), tc.NotNil)
+	c.Check(collectors.Get[StatusCollector](), tc.NotNil)
 }
 
 func (s *scriptletSuite) TestRegistryFreezesAfterApp(c *tc.C) {
