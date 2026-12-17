@@ -165,3 +165,49 @@ jobs:
           export BOOTSTRAP_ADDITIONAL_ARGS="--model-default enable-os-upgrade=false --model-default logging-config='<root>=INFO;juju.worker.asynccharmdownloader=TRACE'"
 
           ./main.sh -v -s '${{ matrix.deploy_test.skip }}' deploy
+
+  scriptlets:
+    name: Scriptlet test (LXD)
+    runs-on: [self-hosted, linux, x64, aws, xxlarge]
+    timeout-minutes: 60
+    if: github.event.pull_request.draft == false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup LXD
+        uses: canonical/setup-lxd@8c6a87bfb56aa48f3fb9b830baa18562d8bfd4ee # v1
+
+      - name: Wait for LXD
+        run: |
+          while ! ip link show lxdbr0; do
+            echo "Waiting for lxdbr0..."
+            sleep 10
+          done
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: "go.mod"
+          cache: true
+
+      # The dev client bootstrapped below is newer than any published
+      # controller snap, so bootstrap falls back to building the controller
+      # snap from the checkout. That fallback needs snapcraft to pack the
+      # snap and unsquashfs to inspect the built snap's version.
+      - name: Install controller snap prerequisites
+        run: make install-dependencies
+
+      - name: Install local Juju
+        shell: bash
+        run: |
+          make go-install
+
+      - name: Scriptlet test (LXD)
+        shell: bash
+        run: |
+          cd tests
+          export MODEL_ARCH=$(go env GOARCH)
+          export BOOTSTRAP_ADDITIONAL_ARGS="--model-default enable-os-upgrade=false"
+
+          ./main.sh -v scriptlets
