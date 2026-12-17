@@ -45,6 +45,7 @@ import (
 	"github.com/juju/juju/core/watcher"
 	"github.com/juju/juju/domain/application/architecture"
 	applicationcharm "github.com/juju/juju/domain/application/charm"
+	"github.com/juju/juju/domain/crossmodelrelation"
 	domainexport "github.com/juju/juju/domain/export"
 	"github.com/juju/juju/domain/modelmigration"
 	"github.com/juju/juju/internal/migration"
@@ -68,6 +69,7 @@ type Suite struct {
 	resourceService         *stubResourceService
 	charmService            *stubCharmService
 	loggingService          *stubLoggingService
+	offeringModels          stubOfferingModels
 	config                  migrationmaster.Config
 }
 
@@ -234,6 +236,7 @@ func (s *Suite) SetUpTest(c *tc.C) {
 	s.resourceService = &stubResourceService{stub: s.stub}
 	s.charmService = &stubCharmService{stub: s.stub}
 	s.loggingService = &stubLoggingService{stub: s.stub}
+	s.offeringModels = stubOfferingModels{}
 
 	// The default worker Config used by most of the tests. Tests may
 	// tweak parts of this as needed.
@@ -241,6 +244,8 @@ func (s *Suite) SetUpTest(c *tc.C) {
 		ModelUUID:               modelUUID,
 		CharmService:            s.charmService,
 		ModelMigrationService:   s.modelMigrationService,
+		ModelService:            &s.offeringModels,
+		CrossModelRelation:      &s.offeringModels,
 		ExportService:           s.exportService,
 		ControllerConfigService: s.controllerConfigService,
 		ModelAgentService:       s.modelAgentService,
@@ -321,6 +326,12 @@ func (s *Suite) makeStatus(phase coremigration.Phase) coremigration.MigrationSta
 }
 
 func (s *Suite) TestSuccessfulMigration(c *tc.C) {
+	const local = "8f13e8a4-c8c1-497f-96c8-1386b84977af"
+	s.offeringModels.hosted = []model.UUID{local, "unrelated-local-model", model.UUID(modelUUID)}
+	s.offeringModels.offerers = []crossmodelrelation.RemoteApplicationOfferer{
+		{OffererModelUUID: local}, {OffererModelUUID: local},
+		{OffererModelUUID: "third-party-model"}, {OffererModelUUID: modelUUID},
+	}
 	s.resourceService.resources = []coreresource.Resource{
 		resourcetesting.NewResource(c, nil, "blob", "app", "").Resource,
 	}
@@ -376,7 +387,11 @@ func (s *Suite) TestSuccessfulMigration(c *tc.C) {
 			apiOpenControllerCall,
 			checkMachinesCall,
 			{FuncName: "modelMigrationService.SourceControllerInfo", Args: nil},
-			activateCall,
+			{FuncName: "MigrationTarget.Activate", Args: []any{params.ActivateModelArgs{
+				ModelTag: modelTag.String(), ControllerTag: sourceControllerTag.String(),
+				ControllerAlias: "mycontroller", SourceAPIAddrs: []string{"source-addr"},
+				SourceCACert: "cacert", CrossModelUUIDs: []string{local},
+			}}},
 			apiCloseCall,
 			{FuncName: "modelMigrationService.SetMigrationPhase", Args: []any{coremigration.SUCCESS}},
 
@@ -942,6 +957,27 @@ func (s *Suite) TestVALIDATIONActivateFailureAborts(c *tc.C) {
 	c.Assert(lastMessages, tc.DeepEquals, []string{
 		"model activation failed, something went bang",
 		"aborted, removing model from target controller: model activation failed, something went bang",
+	})
+}
+
+func (s *Suite) TestCannotLocateOfferingModelsAbortsMigration(c *tc.C) {
+	s.offeringModels.offerers = []crossmodelrelation.RemoteApplicationOfferer{{OffererModelUUID: "offerer"}}
+	s.offeringModels.hostedErr = errors.New("unavailable")
+	s.checkActivationAborted(c, "listing locally hosted models: unavailable")
+}
+
+func (s *Suite) TestCannotListConsumedOffersAbortsMigration(c *tc.C) {
+	s.offeringModels.offerersErr = errors.New("unavailable")
+	s.checkActivationAborted(c, "listing consumed offers: unavailable")
+}
+
+func (s *Suite) checkActivationAborted(c *tc.C, reason string) {
+	s.modelMigrationService.queueStatus(s.makeStatus(coremigration.VALIDATION))
+	s.modelMigrationService.queueMinionReports(makeMinionReports(coremigration.VALIDATION))
+	s.checkWorkerReturns(c, migrationmaster.ErrInactive)
+	c.Check(s.modelMigrationService.statuses[len(s.modelMigrationService.statuses)-2:], tc.DeepEquals, []string{
+		"model activation failed, " + reason,
+		"aborted, removing model from target controller: model activation failed, " + reason,
 	})
 }
 
@@ -1639,6 +1675,21 @@ func (s *stubModelMigrationService) SourceControllerInfo(ctx context.Context) (c
 		Addrs:           []string{"source-addr"},
 		CACert:          "cacert",
 	}, nil
+}
+
+type stubOfferingModels struct {
+	hosted      []model.UUID
+	offerers    []crossmodelrelation.RemoteApplicationOfferer
+	hostedErr   error
+	offerersErr error
+}
+
+func (s *stubOfferingModels) GetRemoteApplicationOfferers(context.Context) ([]crossmodelrelation.RemoteApplicationOfferer, error) {
+	return s.offerers, s.offerersErr
+}
+
+func (s *stubOfferingModels) GetModelUUIDs(context.Context) ([]model.UUID, error) {
+	return s.hosted, s.hostedErr
 }
 
 func (f *stubMasterFacade) Prechecks(ctx context.Context) error {

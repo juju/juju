@@ -20,6 +20,7 @@ import (
 	"github.com/juju/juju/core/user"
 	accesserrors "github.com/juju/juju/domain/access/errors"
 	userservice "github.com/juju/juju/domain/access/service"
+	keyerrors "github.com/juju/juju/domain/keymanager/errors"
 	macaroonerrors "github.com/juju/juju/domain/macaroon/errors"
 	domainstorage "github.com/juju/juju/domain/storage"
 	storageerrors "github.com/juju/juju/domain/storage/errors"
@@ -35,6 +36,9 @@ import (
 
 var bootstrapSSHUser = "ubuntu"
 
+// NoopRemoveBootstrapSSHKeys is used where there is no host SSH directory.
+var NoopRemoveBootstrapSSHKeys = func([]string) error { return nil }
+
 // DeleteBootstrapSSHKeys removes bootstrap-only keys from an IAAS bootstrap
 // machine's standard Ubuntu authorized_keys file. Keys that are not in the
 // file are skipped: where the substrate pre-seeds the Ubuntu account's keys
@@ -42,6 +46,9 @@ var bootstrapSSHUser = "ubuntu"
 // so there is nothing to remove.
 func DeleteBootstrapSSHKeys(keys []string) error {
 	if len(keys) == 0 {
+		return nil
+	}
+	if os.Getenv("SNAP") != "" {
 		return nil
 	}
 	// IAAS bootstrap machines use the standard Ubuntu account and file. K8s
@@ -98,27 +105,30 @@ type FreshBootstrapConfig struct {
 	StorageService             StorageService
 	AgentPasswordService       AgentPasswordService
 	ApplicationService         ApplicationService
-	ControllerModel            coremodel.Model
-	ModelConfigService         ModelConfigService
-	ModelInfoService           ModelInfoService
-	MachineService             MachineService
-	KeyManagerService          KeyManagerService
-	NetworkService             NetworkService
-	BakeryConfigService        BakeryConfigService
-	BootstrapAddressFinder     BootstrapAddressFinderFunc
-	DataDir                    string
-	APIPort                    int
-	AgentBinaryUploader        AgentBinaryBootstrapFunc
-	ControllerCharmDeployer    ControllerCharmDeployerFunc
-	PopulateControllerCharm    PopulateControllerCharmFunc
-	AgentFinalizer             AgentFinalizerFunc
-	AgentPassword              string
-	ApplicationPassword        string
-	CharmhubHTTPClient         HTTPClient
-	UnitPassword               string
-	ServiceManagerGetter       ServiceManagerGetterFunc
-	Logger                     logger.Logger
-	Clock                      clock.Clock
+	// ResourceService delivers the controller charm's file resources while the
+	// controller application is being created.
+	ResourceService         ResourceService
+	ControllerModel         coremodel.Model
+	ModelConfigService      ModelConfigService
+	ModelInfoService        ModelInfoService
+	MachineService          MachineService
+	KeyManagerService       KeyManagerService
+	NetworkService          NetworkService
+	BakeryConfigService     BakeryConfigService
+	BootstrapAddressFinder  BootstrapAddressFinderFunc
+	DataDir                 string
+	APIPort                 int
+	AgentBinaryUploader     AgentBinaryBootstrapFunc
+	ControllerCharmDeployer ControllerCharmDeployerFunc
+	PopulateControllerCharm PopulateControllerCharmFunc
+	AgentFinalizer          AgentFinalizerFunc
+	AgentPassword           string
+	ApplicationPassword     string
+	CharmhubHTTPClient      HTTPClient
+	UnitPassword            string
+	ServiceManagerGetter    ServiceManagerGetterFunc
+	Logger                  logger.Logger
+	Clock                   clock.Clock
 }
 
 // Validate ensures that the config values are valid.
@@ -143,6 +153,9 @@ func (c *FreshBootstrapConfig) Validate() error {
 	}
 	if c.ApplicationService == nil {
 		return jujuerrors.NotValidf("nil ApplicationService")
+	}
+	if c.ResourceService == nil {
+		return jujuerrors.NotValidf("nil ResourceService")
 	}
 	if c.ModelConfigService == nil {
 		return jujuerrors.NotValidf("nil ModelConfigService")
@@ -294,8 +307,10 @@ func (b *freshBootstrap) run(ctx context.Context) (func(), error) {
 		return nil, errors.Capture(err)
 	}
 
-	if err := b.cfg.RemoveBootstrapSSHKeys(bootstrapParams.BootstrapSSHAuthorizedKeys); err != nil {
-		return nil, errors.Errorf("removing bootstrap SSH keys: %w", err)
+	if !bootstrapParams.KeepBootstrapSSHKeys {
+		if err := b.cfg.RemoveBootstrapSSHKeys(bootstrapParams.BootstrapSSHAuthorizedKeys); err != nil {
+			return nil, errors.Errorf("removing bootstrap SSH keys: %w", err)
+		}
 	}
 
 	return cleanup, nil
@@ -402,7 +417,7 @@ func (b *freshBootstrap) seedInitialAuthorisedKeys(
 	}
 
 	err = b.cfg.KeyManagerService.AddPublicKeysForUser(ctx, adminUser.UUID, keys...)
-	if err != nil {
+	if err != nil && !errors.Is(err, keyerrors.PublicKeyAlreadyExists) {
 		return errors.Errorf("cannot seed %d authorised keys into the controller model: %w",
 			len(keys),
 			err,
@@ -471,13 +486,14 @@ func (b *freshBootstrap) seedControllerCharm(
 	deployer, err := b.cfg.ControllerCharmDeployer(ctx, ControllerCharmDeployerConfig{
 		AgentPasswordService:        b.cfg.AgentPasswordService,
 		ApplicationService:          b.cfg.ApplicationService,
+		ResourceService:             b.cfg.ResourceService,
 		Model:                       b.cfg.ControllerModel,
 		ModelConfigService:          b.cfg.ModelConfigService,
 		ControllerConfig:            controllerConfig,
 		DataDir:                     dataDir,
 		BootstrapMachineConstraints: bootstrapArgs.BootstrapMachineConstraints,
 		BootstrapAddresses:          bootstrapAddresses,
-		ControllerCharmName:         bootstrapArgs.ControllerCharmPath,
+		ControllerCharmPath:         bootstrapArgs.ControllerCharmPath,
 		ControllerCharmChannel:      bootstrapArgs.ControllerCharmChannel,
 		CharmhubHTTPClient:          b.cfg.CharmhubHTTPClient,
 		UnitPassword:                b.cfg.UnitPassword,

@@ -39,6 +39,9 @@ type ModelState interface {
 	// application.
 	GetApplicationUUIDByName(ctx context.Context, name string) (coreapplication.UUID, error)
 
+	// GetApplicationNameByUUID returns the given application's name.
+	GetApplicationNameByUUID(ctx context.Context, applicationID string) (string, error)
+
 	// GetApplicationUUIDAndNameByUnitName returns the application UUID and name
 	// for the named unit.
 	GetApplicationUUIDAndNameByUnitName(ctx context.Context, name coreunit.Name) (coreapplication.UUID, string, error)
@@ -133,14 +136,20 @@ type ModelState interface {
 	// the model, indexed by application name, if they have a status set.
 	GetAllApplicationStatuses(context.Context) (map[string]status.StatusInfo[status.WorkloadStatusType], error)
 
-	// SetUnitPresence marks the presence of the specified unit. The unit life
-	// is not considered when making this query.
-	SetUnitPresence(ctx context.Context, name coreunit.Name) error
+	// SetUnitPresence marks the presence of the specified unit, recording token
+	// as the login that set it. The unit life is not considered when making
+	// this query.
+	SetUnitPresence(ctx context.Context, name coreunit.Name, token string) error
 
 	// DeleteUnitPresence removes the presence of the specified unit. If the
 	// unit isn't found it ignores the error.
 	// The unit life is not considered when making this query.
 	DeleteUnitPresence(ctx context.Context, name coreunit.Name) error
+
+	// DeleteUnitPresenceWithToken removes the presence of the specified unit
+	// only if it was recorded with token. If the unit isn't found it ignores
+	// the error. The unit life is not considered when making this query.
+	DeleteUnitPresenceWithToken(ctx context.Context, name coreunit.Name, token string) error
 
 	// GetApplicationAndUnitStatuses returns the application statuses of all the
 	// applications in the model, indexed by application name.
@@ -156,14 +165,21 @@ type ModelState interface {
 	// SetMachineStatus sets the status of the specified machine.
 	SetMachineStatus(ctx context.Context, machineName string, status status.StatusInfo[status.MachineStatusType]) error
 
-	// SetMachinePresence marks the presence of the specified machine. The
-	// machine life is not considered when making this query.
-	SetMachinePresence(ctx context.Context, name machine.Name) error
+	// SetMachinePresence marks the presence of the specified machine,
+	// recording token as the login that set it. The machine life is not
+	// considered when making this query.
+	SetMachinePresence(ctx context.Context, name machine.Name, token string) error
 
 	// DeleteMachinePresence removes the presence of the specified machine. If
 	// the machine isn't found it ignores the error. The machine life is not
 	// considered when making this query.
 	DeleteMachinePresence(ctx context.Context, name machine.Name) error
+
+	// DeleteMachinePresenceWithToken removes the presence of the specified
+	// machine only if it was recorded with token. If the machine isn't found
+	// it ignores the error. The machine life is not considered when making
+	// this query.
+	DeleteMachinePresenceWithToken(ctx context.Context, name machine.Name, token string) error
 
 	// GetAllMachineStatuses returns all the machine statuses for the model,
 	// indexed by machine name.
@@ -301,6 +317,42 @@ func (s *Service) SetApplicationStatus(
 	}
 
 	if err := s.modelState.SetApplicationStatus(ctx, applicationID, encodedStatus); err != nil {
+		return errors.Capture(err)
+	}
+
+	if err := s.statusHistory.RecordStatus(ctx, status.ApplicationNamespace.WithID(applicationName), statusInfo); err != nil {
+		s.logger.Warningf(ctx, "recording setting application status history: %v", err)
+	}
+
+	return nil
+}
+
+// SetApplicationStatusByUUID sets the given application's status, overwriting
+// current data. Returns [applicationerrors.ApplicationNotFound] if absent.
+func (s *Service) SetApplicationStatusByUUID(
+	ctx context.Context,
+	applicationUUID coreapplication.UUID,
+	statusInfo corestatus.StatusInfo,
+) error {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	if err := applicationUUID.Validate(); err != nil {
+		return errors.Errorf("validating application UUID %q: %w", applicationUUID, err)
+	}
+
+	// This will also verify that the status is valid.
+	encodedStatus, err := encodeWorkloadStatus(statusInfo)
+	if err != nil {
+		return errors.Errorf("encoding workload status: %w", err)
+	}
+
+	applicationName, err := s.modelState.GetApplicationNameByUUID(ctx, applicationUUID.String())
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	if err := s.modelState.SetApplicationStatus(ctx, applicationUUID, encodedStatus); err != nil {
 		return errors.Capture(err)
 	}
 
@@ -575,18 +627,28 @@ func (s *Service) GetUnitDisplayAndAgentStatus(ctx context.Context, unitName cor
 	})
 }
 
-// SetUnitPresence marks the presence of the unit in the model. It is called by
-// the unit agent accesses the API server. If the unit is not found, an error
-// satisfying [applicationerrors.UnitNotFound] is returned. The unit life is not
+// SetUnitPresence marks the presence of the unit in the model. It is called
+// when the unit agent logs in to the API server. It returns a token for this
+// login, to pass to [Service.DeleteUnitPresenceWithToken] when the connection
+// closes. If the unit is not found, an error satisfying
+// [applicationerrors.UnitNotFound] is returned. The unit life is not
 // considered when setting the presence.
-func (s *Service) SetUnitPresence(ctx context.Context, unitName coreunit.Name) error {
+func (s *Service) SetUnitPresence(ctx context.Context, unitName coreunit.Name) (status.PresenceToken, error) {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
 	if err := unitName.Validate(); err != nil {
-		return errors.Capture(err)
+		return "", errors.Capture(err)
 	}
-	return s.modelState.SetUnitPresence(ctx, unitName)
+
+	token, err := status.NewPresenceToken()
+	if err != nil {
+		return "", errors.Errorf("creating presence token: %w", err)
+	}
+	if err := s.modelState.SetUnitPresence(ctx, unitName, token.String()); err != nil {
+		return "", errors.Capture(err)
+	}
+	return token, nil
 }
 
 // DeleteUnitPresence removes the presence of the unit in the model. If the unit
@@ -602,18 +664,48 @@ func (s *Service) DeleteUnitPresence(ctx context.Context, unitName coreunit.Name
 	return s.modelState.DeleteUnitPresence(ctx, unitName)
 }
 
+// DeleteUnitPresenceWithToken removes the presence of the unit in the model,
+// but only if it was recorded by the login that got token from
+// [Service.SetUnitPresence]. An agent can log in again, on any controller,
+// before its previous connection is closed; the old connection must then not
+// remove the presence recorded by the new one. If the unit is not found, it
+// ignores the error. The unit life is not considered when deleting the
+// presence.
+func (s *Service) DeleteUnitPresenceWithToken(ctx context.Context, unitName coreunit.Name, token status.PresenceToken) error {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	if err := unitName.Validate(); err != nil {
+		return errors.Capture(err)
+	}
+	if err := token.Validate(); err != nil {
+		return errors.Capture(err)
+	}
+	return s.modelState.DeleteUnitPresenceWithToken(ctx, unitName, token.String())
+}
+
 // SetMachinePresence marks the presence of the machine in the model. It is
-// called by the machine agent accesses the API server. If the machine is not
-// found, an error satisfying [machineerrors.MachineNotFound] is returned. The
-// machine life is not considered when setting the presence.
-func (s *Service) SetMachinePresence(ctx context.Context, machineName machine.Name) error {
+// called when the machine agent logs in to the API server. It returns a token
+// for this login, to pass to [Service.DeleteMachinePresenceWithToken] when the
+// connection closes. If the machine is not found, an error satisfying
+// [machineerrors.MachineNotFound] is returned. The machine life is not
+// considered when setting the presence.
+func (s *Service) SetMachinePresence(ctx context.Context, machineName machine.Name) (status.PresenceToken, error) {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
 	if err := machineName.Validate(); err != nil {
-		return errors.Capture(err)
+		return "", errors.Capture(err)
 	}
-	return s.modelState.SetMachinePresence(ctx, machineName)
+
+	token, err := status.NewPresenceToken()
+	if err != nil {
+		return "", errors.Errorf("creating presence token: %w", err)
+	}
+	if err := s.modelState.SetMachinePresence(ctx, machineName, token.String()); err != nil {
+		return "", errors.Capture(err)
+	}
+	return token, nil
 }
 
 // DeleteMachinePresence removes the presence of the machine in the model. If
@@ -627,6 +719,26 @@ func (s *Service) DeleteMachinePresence(ctx context.Context, machineName machine
 		return errors.Capture(err)
 	}
 	return s.modelState.DeleteMachinePresence(ctx, machineName)
+}
+
+// DeleteMachinePresenceWithToken removes the presence of the machine in the
+// model, but only if it was recorded by the login that got token from
+// [Service.SetMachinePresence]. An agent can log in again, on any controller,
+// before its previous connection is closed; the old connection must then not
+// remove the presence recorded by the new one. If the machine is not found, it
+// ignores the error. The machine life is not considered when deleting the
+// presence.
+func (s *Service) DeleteMachinePresenceWithToken(ctx context.Context, machineName machine.Name, token status.PresenceToken) error {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	if err := machineName.Validate(); err != nil {
+		return errors.Capture(err)
+	}
+	if err := token.Validate(); err != nil {
+		return errors.Capture(err)
+	}
+	return s.modelState.DeleteMachinePresenceWithToken(ctx, machineName, token.String())
 }
 
 // CheckUnitStatusesReadyForMigration returns an error if the statuses of any units

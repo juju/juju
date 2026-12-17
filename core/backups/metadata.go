@@ -32,8 +32,16 @@ const (
 // Paths holds the paths that backups needs.
 type Paths struct {
 	BackupDir string
-	DataDir   string
-	LogsDir   string
+
+	// DataDir is the controller-private data directory. It contains Dqlite,
+	// object store data, and controller identity material.
+	DataDir string
+
+	// AgentDataDir is the shared agent data directory. It contains agent
+	// configurations, service definitions, and the controller tools.
+	AgentDataDir string
+
+	LogsDir string
 }
 
 // ChecksumFormatSHA256 identifies how to interpret the checksum for a
@@ -68,6 +76,11 @@ type Origin struct {
 	Hostname string
 	Version  semversion.Number
 	Base     string
+
+	// Arch is the Juju architecture of the machine the backup was
+	// created on, recorded so recovery can provision a replacement on
+	// the source controller's architecture.
+	Arch string
 }
 
 // UnknownString is a marker value for string fields with unknown values.
@@ -193,6 +206,7 @@ type flatMetadata struct {
 	Hostname                    string
 	Version                     semversion.Number
 	Base                        string
+	Arch                        string
 	ControllerUUID              string
 	HANodes                     int64
 	ControllerMachineID         string
@@ -209,6 +223,7 @@ func (m *Metadata) flat() flatMetadata {
 		Hostname:                    m.Origin.Hostname,
 		Version:                     m.Origin.Version,
 		Base:                        m.Origin.Base,
+		Arch:                        m.Origin.Arch,
 		FormatVersion:               m.FormatVersion,
 		ControllerUUID:              m.Controller.UUID,
 		ControllerMachineID:         m.Controller.MachineID,
@@ -245,6 +260,7 @@ func (flat *flatMetadata) inflate() (*Metadata, error) {
 		Hostname: flat.Hostname,
 		Version:  flat.Version,
 		Base:     flat.Base,
+		Arch:     flat.Arch,
 	}
 
 	meta.Controller = ControllerMetadata{

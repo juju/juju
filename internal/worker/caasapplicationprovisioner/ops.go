@@ -792,7 +792,7 @@ func ensureScale(
 		// The persisted nonce is immutable, so this is safe to repeat during
 		// recovery.
 		if ps.ScaleTarget > 0 && appLife == life.Alive {
-			if isController, err := applicationService.IsControllerApplication(ctx, appUUID); err != nil {
+			if isController, err := applicationService.IsControllerApplication(ctx, appName); err != nil {
 				return errors.Annotate(err, "checking if controller application")
 			} else if isController {
 				if err := ensureControllerNonces(ctx, ps.StartOrdinal, ps.ScaleTarget, app, agentPasswordService, logger); err != nil {

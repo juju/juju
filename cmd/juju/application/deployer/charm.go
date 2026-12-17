@@ -140,6 +140,14 @@ func (d *deployCharm) deploy(
 		} else {
 			return errors.New("cannot use --num-units or --to with subordinate application")
 		}
+	} else if charmInfo.Meta.Unitless {
+		countSpecified := len(utils.GetFlags(d.flagSet, []string{"n", "num-units"})) > 0
+		if countSpecified || d.placementSpec != "" {
+			return errors.New("cannot use --num-units or --to with unitless application")
+		}
+		// Unitless-only charms run controller-side scriptlets instead of
+		// unit hooks, so they are deployed without units.
+		numUnits = 0
 	}
 	charmName := charmInfo.Meta.Name
 	applicationName := d.applicationName

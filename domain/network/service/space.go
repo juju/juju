@@ -156,9 +156,9 @@ func (s *ProviderService) ReloadSpaces(ctx context.Context) error {
 	if err != nil {
 		return errors.Capture(err)
 	}
-	// TODO(nvinuesa): Here, the alpha space is scaffolding, it should be
-	// replaced with the model's default space.
-	return errors.Capture(s.saveProviderSubnets(ctx, subnets, network.AlphaSpaceId))
+	// An empty space UUID preserves existing space assignments. New subnets
+	// default to the alpha space in state.
+	return errors.Capture(s.saveProviderSubnets(ctx, subnets, ""))
 }
 
 // SaveProviderSubnets loads subnets into state.
@@ -195,6 +195,34 @@ func (s *ProviderService) saveProviderSubnets(
 // makes sure a uuid is inserted by checking if one was provided otherwise
 // create a new UUID v7.
 func (s *ProviderService) upsertProviderSubnets(ctx context.Context, subnetsToUpsert network.SubnetInfos) error {
+	// Duplicate CIDRs within a provider network make reconciliation depend on
+	// discovery order. Reject them before assigning UUIDs or mutating state.
+	type cidrNetwork struct {
+		cidr              string
+		providerNetworkID network.Id
+	}
+	seenCIDRs := make(map[cidrNetwork]struct{}, len(subnetsToUpsert))
+	for _, sn := range subnetsToUpsert {
+		ipNet, err := sn.ParsedCIDRNetwork()
+		if err != nil {
+			return errors.Capture(err)
+		}
+		key := cidrNetwork{
+			cidr:              ipNet.String(),
+			providerNetworkID: sn.ProviderNetworkId,
+		}
+		if _, ok := seenCIDRs[key]; ok {
+			if sn.ProviderNetworkId == "" {
+				return errors.Errorf("duplicate provider subnet CIDR %q", key.cidr).Add(coreerrors.NotValid)
+			}
+			return errors.Errorf(
+				"duplicate provider subnet CIDR %q in provider network %q",
+				key.cidr, sn.ProviderNetworkId,
+			).Add(coreerrors.NotValid)
+		}
+		seenCIDRs[key] = struct{}{}
+	}
+
 	for i, sn := range subnetsToUpsert {
 		if sn.ID.String() == "" {
 			uuid, err := uuid.NewV7()
@@ -205,7 +233,7 @@ func (s *ProviderService) upsertProviderSubnets(ctx context.Context, subnetsToUp
 		}
 
 	}
-	if err := s.st.UpsertSubnets(ctx, subnetsToUpsert); err != nil && !errors.Is(err, coreerrors.AlreadyExists) {
+	if err := s.st.UpsertSubnets(ctx, subnetsToUpsert); err != nil {
 		return errors.Capture(err)
 	}
 	return nil

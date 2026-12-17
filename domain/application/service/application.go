@@ -53,6 +53,11 @@ type ApplicationState interface {
 	// - [applicationerrors.ApplicationNotFound] if the application does not exist
 	GetApplicationName(context.Context, coreapplication.UUID) (string, error)
 
+	// GetApplicationInfo returns the deployed name, charm revision and
+	// followed channel of an application, or
+	// [applicationerrors.ApplicationNotFound].
+	GetApplicationInfo(context.Context, coreapplication.UUID) (application.ApplicationInfo, error)
+
 	// GetApplicationUUIDByName returns the application UUID for the named
 	// application.
 	// If no application is found, an error satisfying
@@ -100,6 +105,16 @@ type ApplicationState interface {
 	// IsSubordinateApplication returns true if the application is a subordinate
 	// application.
 	IsSubordinateApplication(context.Context, coreapplication.UUID) (bool, error)
+
+	// IsUnitlessApplication returns whether the application's charm is unitless.
+	// It returns [applicationerrors.ApplicationNotFound] if the application
+	// does not exist.
+	IsUnitlessApplication(ctx context.Context, appUUID string) (bool, error)
+
+	// IsUnitlessApplicationByName returns whether the named application's charm
+	// is unitless. It returns [applicationerrors.ApplicationNotFound] if the
+	// application does not exist.
+	IsUnitlessApplicationByName(ctx context.Context, appName string) (bool, error)
 
 	// GetApplicationScaleState looks up the scale state of the specified
 	// application, returning an error satisfying
@@ -727,6 +742,23 @@ func (s *Service) GetApplicationName(ctx context.Context, appUUID coreapplicatio
 	return name, nil
 }
 
+// GetApplicationInfo returns the deployed name, charm revision and followed
+// channel of an application, or [applicationerrors.ApplicationNotFound].
+func (s *Service) GetApplicationInfo(ctx context.Context, appUUID coreapplication.UUID) (application.ApplicationInfo, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	if err := appUUID.Validate(); err != nil {
+		return application.ApplicationInfo{}, errors.Errorf("application UUID: %w", err)
+	}
+
+	info, err := s.st.GetApplicationInfo(ctx, appUUID)
+	if err != nil {
+		return application.ApplicationInfo{}, errors.Errorf("getting application info: %w", err)
+	}
+	return info, nil
+}
+
 // GetApplicationUUIDByName returns an application UUID by application name. It
 // returns an error if the application can not be found by the name.
 //
@@ -735,7 +767,7 @@ func (s *Service) GetApplicationName(ctx context.Context, appUUID coreapplicatio
 //
 // Returns [applicationerrors.ApplicationNameNotValid] if the name is not valid,
 // and [applicationerrors.ApplicationNotFound] if the application is not found.
-func (s *Service) GetApplicationUUIDByName(ctx context.Context, name string) (coreapplication.UUID, error) {
+func (s *RecoveryService) GetApplicationUUIDByName(ctx context.Context, name string) (coreapplication.UUID, error) {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
@@ -915,7 +947,7 @@ func (s *Service) ClearK8sServiceAddresses(ctx context.Context, appUUID coreappl
 // application. An empty snapshot removes all previously recorded addresses.
 // The following errors may be returned:
 // - [applicationerrors.ApplicationNotFound] if the application doesn't exist
-func (s *Service) UpdateK8sService(ctx context.Context, appName, providerID string, sAddrs network.ProviderAddresses) error {
+func (s *RecoveryService) UpdateK8sService(ctx context.Context, appName, providerID string, sAddrs network.ProviderAddresses) error {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
@@ -1068,9 +1100,10 @@ func (s *Service) IsSubordinateApplicationByName(ctx context.Context, appName st
 	return s.IsSubordinateApplication(ctx, appUUID)
 }
 
-// SetApplicationScale sets the application's desired scale value,
+// SetApplicationScale sets the application's desired scale value.
 // The following errors may be returned:
 // - [applicationerrors.ApplicationNotFound] if the application doesn't exist
+// - [applicationerrors.UnitlessApplicationCannotHaveUnits] if it is unitless
 // - an error if attempting to scale a controller application to 0 units
 func (s *Service) SetApplicationScale(ctx context.Context, appName string, scale int) error {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
@@ -1082,6 +1115,9 @@ func (s *Service) SetApplicationScale(ctx context.Context, appName string, scale
 	appUUID, err := s.st.GetApplicationUUIDByName(ctx, appName)
 	if err != nil {
 		return errors.Capture(err)
+	}
+	if err := s.checkApplicationSupportsUnits(ctx, appUUID); err != nil {
+		return err
 	}
 	if scale == 0 {
 		isController, err := s.st.IsControllerApplication(ctx, appUUID)
@@ -1139,11 +1175,12 @@ func (s *Service) ShouldAllowCharmUpgradeOnError(ctx context.Context, appName st
 	return ok, nil
 }
 
-// ChangeApplicationScale alters the existing scale by the provided change amount, returning the new amount.
-// It returns an error satisfying [applicationerrors.ApplicationNotFound] if the
-// application doesn't exist, or an error if attempting to scale a controller
-// application to 0 units.
-// This is used on CAAS models.
+// ChangeApplicationScale alters the desired scale by the provided amount and
+// returns the new scale. This is used on Kubernetes models.
+// The following errors may be returned:
+// - [applicationerrors.ApplicationNotFound] if the application doesn't exist
+// - [applicationerrors.UnitlessApplicationCannotHaveUnits] if it is unitless
+// - an error if attempting to scale a controller application to 0 units
 func (s *Service) ChangeApplicationScale(ctx context.Context, appName string, scaleChange int) (int, error) {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
@@ -1151,6 +1188,9 @@ func (s *Service) ChangeApplicationScale(ctx context.Context, appName string, sc
 	appUUID, err := s.st.GetApplicationUUIDByName(ctx, appName)
 	if err != nil {
 		return -1, errors.Capture(err)
+	}
+	if err := s.checkApplicationSupportsUnits(ctx, appUUID); err != nil {
+		return -1, err
 	}
 
 	scaleState, err := s.st.GetApplicationScaleState(ctx, appUUID)
@@ -1177,13 +1217,18 @@ func (s *Service) ChangeApplicationScale(ctx context.Context, appName string, sc
 	return newScale, nil
 }
 
-// SetApplicationScalingState updates the scale state of an application, returning an error
-// satisfying [applicationerrors.ApplicationNotFound] if the application doesn't exist.
-// This is used on CAAS models.
+// SetApplicationScalingState updates the scale state of a Kubernetes
+// application. The following errors may be returned:
+// - [applicationerrors.ApplicationNotFound] if the application doesn't exist
+// - [applicationerrors.UnitlessApplicationCannotHaveUnits] if the application
+// is unitless and the target is positive
 func (s *Service) SetApplicationScalingState(ctx context.Context, appName string, scaleTarget int, scaling bool) error {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
+	if err := s.validateApplicationScaleTarget(ctx, appName, scaleTarget); err != nil {
+		return err
+	}
 	if err := s.st.SetApplicationScalingState(ctx, appName, scaleTarget, scaling); err != nil {
 		return errors.Errorf("updating scaling state for %q: %w", appName, err)
 	}
@@ -1191,13 +1236,44 @@ func (s *Service) SetApplicationScalingState(ctx context.Context, appName string
 }
 
 // SetApplicationScalingStateWithStart updates the scale state and desired
-// StatefulSet start ordinal of a CAAS application.
+// StatefulSet start ordinal of a Kubernetes application. It returns
+// [applicationerrors.UnitlessApplicationCannotHaveUnits] if the application is
+// unitless and the target is positive.
 func (s *Service) SetApplicationScalingStateWithStart(ctx context.Context, appName string, scaleTarget, startOrdinal int, scaling bool) error {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
+	if err := s.validateApplicationScaleTarget(ctx, appName, scaleTarget); err != nil {
+		return err
+	}
 	if err := s.st.SetApplicationScalingStateWithStart(ctx, appName, scaleTarget, startOrdinal, scaling); err != nil {
 		return errors.Errorf("updating scaling state for %q: %w", appName, err)
+	}
+	return nil
+}
+
+func (s *Service) validateApplicationScaleTarget(ctx context.Context, appName string, scaleTarget int) error {
+	// The provisioner can reconcile a target of zero during removal.
+	if scaleTarget <= 0 {
+		return nil
+	}
+	unitless, err := s.st.IsUnitlessApplicationByName(ctx, appName)
+	if err != nil {
+		return errors.Errorf("checking if application %q is unitless: %w", appName, err)
+	}
+	if unitless {
+		return errors.Errorf("%w", applicationerrors.UnitlessApplicationCannotHaveUnits).Add(coreerrors.NotSupported)
+	}
+	return nil
+}
+
+func (s *Service) checkApplicationSupportsUnits(ctx context.Context, appUUID coreapplication.UUID) error {
+	unitless, err := s.st.IsUnitlessApplication(ctx, appUUID.String())
+	if err != nil {
+		return errors.Errorf("checking if application is unitless: %w", err)
+	}
+	if unitless {
+		return errors.Errorf("%w", applicationerrors.UnitlessApplicationCannotHaveUnits).Add(coreerrors.NotSupported)
 	}
 	return nil
 }
@@ -1688,15 +1764,29 @@ func (s *Service) GetDeviceConstraints(ctx context.Context, name string) (map[st
 	return s.st.GetDeviceConstraints(ctx, appUUID)
 }
 
-// IsControllerApplication returns true when the application is the controller.
-func (s *Service) IsControllerApplication(ctx context.Context, appUUID coreapplication.UUID) (bool, error) {
+// IsControllerApplication returns true when the application with the given
+// name is the controller application.
+//
+// Only the application named "controller" is a plausible candidate. The
+// durable controller-application marker arbitrates: bootstrap creates the
+// marker alongside the controller application, and the marker is a singleton
+// per model database, so an unmarked application named "controller" is not
+// the controller application.
+//
+// The following errors may be returned:
+// - [applicationerrors.ApplicationNotFound] if the application does not exist
+func (s *Service) IsControllerApplication(ctx context.Context, appName string) (bool, error) {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
-	if err := appUUID.Validate(); err != nil {
-		return false, errors.Errorf("validating application UUID: %w", err)
+	if appName != coreapplication.ControllerApplicationName {
+		return false, nil
 	}
 
+	appUUID, err := s.st.GetApplicationUUIDByName(ctx, appName)
+	if err != nil {
+		return false, errors.Capture(err)
+	}
 	return s.st.IsControllerApplication(ctx, appUUID)
 }
 

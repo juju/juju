@@ -7,17 +7,18 @@ import (
 	"context"
 	"fmt"
 
-	jujuerrors "github.com/juju/errors"
-
 	"github.com/juju/juju/caas"
 	corebase "github.com/juju/juju/core/base"
+	corecharm "github.com/juju/juju/core/charm"
 	"github.com/juju/juju/core/constraints"
+	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/status"
 	coreunit "github.com/juju/juju/core/unit"
 	"github.com/juju/juju/core/version"
 	domainapplication "github.com/juju/juju/domain/application"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
 	applicationservice "github.com/juju/juju/domain/application/service"
+	"github.com/juju/juju/domain/deployment/charm"
 	"github.com/juju/juju/environs/bootstrap"
 	"github.com/juju/juju/internal/errors"
 )
@@ -43,10 +44,10 @@ func (c K8sDeployerConfig) Validate() error {
 		return errors.Capture(err)
 	}
 	if c.ApplicationService == nil {
-		return jujuerrors.NotValidf("ApplicationService")
+		return errors.Errorf("ApplicationService %w", coreerrors.NotValid)
 	}
 	if c.ServiceManager == nil {
-		return jujuerrors.NotValidf("ServiceManager")
+		return errors.Errorf("ServiceManager %w", coreerrors.NotValid)
 	}
 	return nil
 }
@@ -67,14 +68,44 @@ func NewK8sDeployer(config K8sDeployerConfig) (*K8sDeployer, error) {
 	if err := config.Validate(); err != nil {
 		return nil, errors.Capture(err)
 	}
+	// Kubernetes controllers resolve their charm from the
+	// juju-controller-k8s package; a misdirected bootstrap naming the
+	// machine package fails actionably here rather than in the charm
+	// itself.
+	err := validateK8sControllerCharmPath(config.ControllerCharmPath)
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
 
 	return &K8sDeployer{
-		baseDeployer:       makeBaseDeployer(config.BaseDeployerConfig),
+		baseDeployer:       makeBaseDeployer(config.BaseDeployerConfig, bootstrap.ControllerCharmNameK8s),
 		applicationService: config.ApplicationService,
 		serviceManager:     config.ServiceManager,
 		unitPassword:       config.UnitPassword,
 		controllerFQDN:     config.ControllerFQDN,
 	}, nil
+}
+
+// validateK8sControllerCharmPath rejects an explicit non-local Charmhub
+// reference that names the machine controller charm package, whose charm
+// manages the machine runtime paths and cannot run here, so a misdirected
+// bootstrap fails actionably rather than in the charm itself.
+func validateK8sControllerCharmPath(path string) error {
+	if path == "" || corecharm.IsLocalCharmPath(path) {
+		return nil
+	}
+	curl, err := charm.ParseURL(path)
+	if err != nil {
+		return errors.Errorf("controller charm path %q is not a valid charm reference: %w", path, err).
+			Add(coreerrors.NotValid)
+	}
+	if curl.Name != bootstrap.ControllerCharmName {
+		return nil
+	}
+	return errors.Errorf(
+		"%q is the machine controller charm package; use %q or omit --controller-charm-path",
+		curl.Name, bootstrap.ControllerCharmNameK8s,
+	).Add(coreerrors.NotValid)
 }
 
 // ControllerCharmBase returns the base used for deploying the controller
@@ -85,35 +116,41 @@ func (d *K8sDeployer) ControllerCharmBase() (corebase.Base, error) {
 
 // EnsureControllerApplication creates the K8s controller application if needed
 // and completes its unit, service and exposure setup, even if it already exists.
-func (b *K8sDeployer) EnsureControllerApplication(ctx context.Context, info DeployCharmInfo) error {
+func (d *K8sDeployer) EnsureControllerApplication(ctx context.Context, info DeployCharmInfo) error {
 	if err := info.Validate(); err != nil {
 		return errors.Capture(err)
 	}
 
 	origin := *info.Origin
-	controllerConstraints, err := normalizeControllerConstraints(b.constraints, origin.Platform.Architecture)
+	controllerConstraints, err := normalizeControllerConstraints(d.constraints, origin.Platform.Architecture)
 	if err != nil {
 		return err
 	}
 
-	cfg, err := b.createCharmSettings(info.Charm)
+	cfg, err := d.createCharmSettings(info.Charm)
 	if err != nil {
 		return errors.Errorf("creating charm settings: %w", err)
 	}
 
-	downloadInfo, err := b.controllerDownloadInfo(info.URL.Schema, info.DownloadInfo)
+	downloadInfo, err := d.controllerDownloadInfo(info.URL.Schema, info.DownloadInfo)
 	if err != nil {
 		return errors.Errorf("creating download info: %w", err)
 	}
 
 	unitArg := applicationservice.AddUnitArg{}
 
-	if _, err := b.applicationService.CreateCAASApplication(ctx,
+	if _, err := d.applicationService.CreateCAASApplication(ctx,
 		bootstrap.ControllerApplicationName,
 		info.Charm,
 		origin,
 		applicationservice.AddApplicationArgs{
-			ReferenceName:        bootstrap.ControllerCharmName,
+			// The charm reference name is the Charmhub package name
+			// resolved by the deployer, taken from the deployed charm's
+			// URL rather than the raw bootstrap override, so decorated
+			// references such as "ch:juju-controller-obscura" are
+			// recorded by package name. It is also what status reports
+			// as the charm name.
+			ReferenceName:        info.URL.Name,
 			CharmStoragePath:     info.ArchivePath,
 			CharmObjectStoreUUID: info.ObjectStoreUUID,
 			DownloadInfo:         downloadInfo,
@@ -123,21 +160,21 @@ func (b *K8sDeployer) EnsureControllerApplication(ctx context.Context, info Depl
 			},
 			ApplicationStatus: &status.StatusInfo{
 				Status: status.Unset,
-				Since:  new(b.clock.Now()),
+				Since:  new(d.clock.Now()),
 			},
-			Constraints:  controllerConstraints,
-			IsController: true,
+			Constraints: controllerConstraints,
+			CharmKind:   applicationservice.CharmKindController,
 		},
 		unitArg,
 	); err != nil && !errors.Is(err, applicationerrors.ApplicationAlreadyExists) {
 		return errors.Errorf("creating K8s controller application: %w", err)
 	}
 
-	if err := b.completeControllerApplication(ctx); err != nil {
+	if err := d.completeControllerApplication(ctx); err != nil {
 		return errors.Errorf("completing K8s controller application: %w", err)
 	}
 
-	return b.ensureControllerApplicationExposed(ctx)
+	return d.ensureControllerApplicationExposed(ctx)
 }
 
 // normalizeControllerConstraints follows application-domain architecture

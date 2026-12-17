@@ -31,6 +31,7 @@ type deployerSuite struct {
 
 	passwordService    *MockAgentPasswordService
 	applicationService *MockApplicationService
+	removalService     *MockRemovalService
 	watcherRegistry    *facademocks.MockWatcherRegistry
 
 	badTag names.Tag
@@ -45,9 +46,114 @@ func (s *deployerSuite) TestStub(c *tc.C) {
 	
  - Test deployer fails with non-machine agent user
  - Test life
- - Test remove
  - Test connection info
  - Test set status`)
+}
+
+func (s *deployerSuite) TestRemoveSchedulesStorageAttachmentRemovals(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	unitUUID := tc.Must(c, unit.NewUUID)
+	s.applicationService.EXPECT().
+		GetUnitUUID(gomock.Any(), unit.Name("foo/0")).
+		Return(unitUUID, nil)
+	s.removalService.EXPECT().
+		UndeployedUnitScheduleRemovals(gomock.Any(), unitUUID).
+		Return(nil)
+
+	api := &DeployerAPI{
+		applicationService: s.applicationService,
+		removalService:     s.removalService,
+		getAuth:            alwaysAllow,
+	}
+	result, err := api.Remove(c.Context(), params.Entities{
+		Entities: []params.Entity{{Tag: names.NewUnitTag("foo/0").String()}},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(result.Results[0].Error, tc.IsNil)
+}
+
+func (s *deployerSuite) TestRemoveUnitNotFound(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.applicationService.EXPECT().
+		GetUnitUUID(gomock.Any(), unit.Name("foo/0")).
+		Return(unit.UUID(""), applicationerrors.UnitNotFound)
+
+	api := &DeployerAPI{
+		applicationService: s.applicationService,
+		removalService:     s.removalService,
+		getAuth:            alwaysAllow,
+	}
+	result, err := api.Remove(c.Context(), params.Entities{
+		Entities: []params.Entity{{Tag: names.NewUnitTag("foo/0").String()}},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(result.Results[0].Error, tc.IsNil)
+}
+
+func (s *deployerSuite) TestRemoveSchedulerUnitNotFound(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	unitUUID := tc.Must(c, unit.NewUUID)
+	s.applicationService.EXPECT().
+		GetUnitUUID(gomock.Any(), unit.Name("foo/0")).
+		Return(unitUUID, nil)
+	s.removalService.EXPECT().
+		UndeployedUnitScheduleRemovals(gomock.Any(), unitUUID).
+		Return(applicationerrors.UnitNotFound)
+
+	api := &DeployerAPI{
+		applicationService: s.applicationService,
+		removalService:     s.removalService,
+		getAuth:            alwaysAllow,
+	}
+	result, err := api.Remove(c.Context(), params.Entities{
+		Entities: []params.Entity{{Tag: names.NewUnitTag("foo/0").String()}},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(result.Results[0].Error, tc.IsNil)
+}
+
+func (s *deployerSuite) TestRemoveSchedulerError(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	unitUUID := tc.Must(c, unit.NewUUID)
+	s.applicationService.EXPECT().
+		GetUnitUUID(gomock.Any(), unit.Name("foo/0")).
+		Return(unitUUID, nil)
+	s.removalService.EXPECT().
+		UndeployedUnitScheduleRemovals(gomock.Any(), unitUUID).
+		Return(errors.New("boom"))
+
+	api := &DeployerAPI{
+		applicationService: s.applicationService,
+		removalService:     s.removalService,
+		getAuth:            alwaysAllow,
+	}
+	result, err := api.Remove(c.Context(), params.Entities{
+		Entities: []params.Entity{{Tag: names.NewUnitTag("foo/0").String()}},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(result.Results[0].Error, tc.ErrorMatches, "boom")
+}
+
+func (s *deployerSuite) TestRemovePermissionDenied(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.badTag = names.NewUnitTag("foo/0")
+	c.Cleanup(func() { s.badTag = nil })
+
+	api := &DeployerAPI{
+		applicationService: s.applicationService,
+		removalService:     s.removalService,
+		getAuth:            s.getCanWatch,
+	}
+	result, err := api.Remove(c.Context(), params.Entities{
+		Entities: []params.Entity{{Tag: names.NewUnitTag("foo/0").String()}},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(result.Results[0].Error, tc.Satisfies, params.IsCodeUnauthorized)
 }
 
 func (s *deployerSuite) TestWatchUnitsPermissionDenied(c *tc.C) {
@@ -199,11 +305,13 @@ func (s *deployerSuite) setupMocks(c *tc.C) *gomock.Controller {
 
 	s.passwordService = NewMockAgentPasswordService(ctrl)
 	s.applicationService = NewMockApplicationService(ctrl)
+	s.removalService = NewMockRemovalService(ctrl)
 	s.watcherRegistry = facademocks.NewMockWatcherRegistry(ctrl)
 
 	c.Cleanup(func() {
 		s.passwordService = nil
 		s.applicationService = nil
+		s.removalService = nil
 		s.watcherRegistry = nil
 	})
 

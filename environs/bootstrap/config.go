@@ -75,6 +75,30 @@ const (
 	// ControllerExternalIPs is used to specify a comma separated
 	// list of external IPs for a k8s controller of type external.
 	ControllerExternalIPs = "controller-external-ips"
+
+	// KeepBootstrapSSHKeysKey is the attribute key used to keep the
+	// bootstrap SSH keys on the controller machine after bootstrap
+	// has completed, instead of removing them.
+	KeepBootstrapSSHKeysKey = "keep-bootstrap-ssh-keys"
+
+	// WorkloadStorageKey was the 3.x cloud config attribute recording the
+	// name of the Kubernetes storage class used to provision workload
+	// storage for a Kubernetes cloud. The key is removed in 4.0: it is
+	// registered here only so 3.x cloud definitions are routed (and
+	// ignored, with a warning) rather than leaking into model config.
+	// Workload storage is nominated with the
+	// storage-default-filesystem-source model config and a matching
+	// storage pool. The same value is defined, with the Kubernetes
+	// provider context, in internal/provider/kubernetes/constants.
+	WorkloadStorageKey = "workload-storage"
+
+	// OperatorStorageKey was the 3.x cloud config attribute used to record
+	// the storage class for operator (podspec) storage. Operator storage is
+	// no longer supported; the key is registered here only so 3.x cloud
+	// definitions are routed (and ignored) rather than leaking into model
+	// config. The same value is defined in
+	// internal/provider/kubernetes/constants.
+	OperatorStorageKey = "operator-storage"
 )
 
 const (
@@ -110,6 +134,9 @@ var BootstrapConfigAttributes = []string{
 	ControllerServiceType,
 	ControllerExternalName,
 	ControllerExternalIPs,
+	KeepBootstrapSSHKeysKey,
+	WorkloadStorageKey,
+	OperatorStorageKey,
 }
 
 // BootstrapConfigSchema returns the schema used for config items during
@@ -192,6 +219,23 @@ func BootstrapConfigSchema() configschema.Fields {
 				"k8s controller of type external",
 			Type: configschema.Tlist,
 		},
+		KeepBootstrapSSHKeysKey: {
+			Description: "Keeps the bootstrap SSH keys installed on the " +
+				"controller machine after bootstrap has completed, " +
+				"instead of removing them. This allows direct SSH " +
+				"access to the controller machine, bypassing the " +
+				"Juju API and any jump host restrictions. This is a " +
+				"dangerous option intended for debugging and " +
+				"recovering broken bootstrap machines only; avoid " +
+				"on production controllers",
+			Type: configschema.Tbool,
+		},
+		WorkloadStorageKey: {
+			Description: "A 3.x Kubernetes cloud attribute, removed in Juju 4.0 " +
+				"and accepted only so existing cloud definitions remain valid; " +
+				"the value is ignored.",
+			Type: configschema.Tstring,
+		},
 	}
 }
 
@@ -216,6 +260,10 @@ type Config struct {
 	BootstrapTimeout        time.Duration
 	BootstrapRetryDelay     time.Duration
 	BootstrapAddressesDelay time.Duration
+	// KeepBootstrapSSHKeys, if true, keeps the bootstrap SSH keys
+	// installed on the controller machine after bootstrap has
+	// completed, instead of removing them.
+	KeepBootstrapSSHKeys bool
 }
 
 // Validate validates the controller configuration.
@@ -274,6 +322,7 @@ func NewConfig(attrs map[string]any) (Config, error) {
 		BootstrapRetryDelay:     time.Duration(attrs[BootstrapRetryDelayKey].(int)) * time.Second,
 		BootstrapAddressesDelay: time.Duration(attrs[BootstrapAddressesDelayKey].(int)) * time.Second,
 	}
+	config.KeepBootstrapSSHKeys, _ = attrs[KeepBootstrapSSHKeysKey].(bool)
 	if controllerServiceType, ok := attrs[ControllerServiceType].(string); ok {
 		config.ControllerServiceType = controllerServiceType
 	}
@@ -376,7 +425,7 @@ func NewConfig(attrs map[string]any) (Config, error) {
 
 	// Try get the key from the attribute map or try load it from file.
 	// If it isn't present, this is OK, we allow the controller to generate it
-	// on "jujuagentd bootstrap-state" command.
+	// on "jujud bootstrap-state" command.
 	if sshServerHostKey, ok := attrs[SSHServerHostKeyKey].(string); ok {
 		config.SSHServerHostKey = sshServerHostKey
 	} else {
@@ -472,6 +521,25 @@ var configSchema = configschema.Fields{
 			string(caas.ServiceExternal),
 		},
 	},
+	// WorkloadStorageKey and OperatorStorageKey are 3.x Kubernetes cloud
+	// attributes, removed in 4.0. Both remain registered (and
+	// bootstrap-only) so 3.x cloud definitions are valid but ignored when
+	// constructing the controller model's storage configuration.
+	WorkloadStorageKey: {
+		Type:  configschema.Tstring,
+		Group: configschema.JujuGroup,
+		Description: `
+A 3.x Kubernetes cloud attribute, removed in Juju 4.0 and accepted
+only so existing cloud definitions remain valid; the value is ignored.
+Nominate workload storage by scheduling a Kubernetes storage pool and
+making it the default filesystem source: --storage-pool name=<pool>
+--storage-pool type=kubernetes --storage-pool storage-class=<class>
+and --config storage-default-filesystem-source=<pool>.`,
+	},
+	OperatorStorageKey: {
+		Type:  configschema.Tstring,
+		Group: configschema.JujuGroup,
+	},
 	BootstrapTimeoutKey: {
 		Type:  configschema.Tint,
 		Group: configschema.JujuGroup,
@@ -482,6 +550,10 @@ var configSchema = configschema.Fields{
 	},
 	BootstrapAddressesDelayKey: {
 		Type:  configschema.Tint,
+		Group: configschema.JujuGroup,
+	},
+	KeepBootstrapSSHKeysKey: {
+		Type:  configschema.Tbool,
 		Group: configschema.JujuGroup,
 	},
 }
@@ -499,7 +571,10 @@ var configDefaults = schema.Defaults{
 	ControllerServiceType:         schema.Omit,
 	ControllerExternalName:        schema.Omit,
 	ControllerExternalIPs:         schema.Omit,
+	WorkloadStorageKey:            schema.Omit,
+	OperatorStorageKey:            schema.Omit,
 	BootstrapTimeoutKey:           DefaultBootstrapSSHTimeout,
 	BootstrapRetryDelayKey:        DefaultBootstrapSSHRetryDelay,
 	BootstrapAddressesDelayKey:    DefaultBootstrapSSHAddressesDelay,
+	KeepBootstrapSSHKeysKey:       schema.Omit,
 }

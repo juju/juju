@@ -6,8 +6,6 @@ package model
 import (
 	"context"
 	"database/sql"
-	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -193,6 +191,39 @@ func (s *applicationSuite) TestEnsureApplicationNotAliveCascadeNormalSuccessWith
 	// Only the previously-alive machines were transitioned by this call.
 	aliveMachineUUIDs := allMachineUUIDs[1:]
 	s.checkMachineDyingState(c, aliveMachineUUIDs)
+}
+
+func (s *applicationSuite) TestEnsureApplicationNotAliveCascadeReturnsDedupedCharmUUIDs(c *tc.C) {
+	svc := s.setupApplicationService(c)
+	appUUID := s.createIAASApplication(c, svc, "some-app",
+		applicationservice.AddIAASUnitArg{},
+		applicationservice.AddIAASUnitArg{},
+		applicationservice.AddIAASUnitArg{},
+	)
+
+	unitUUIDs := s.getAllUnitUUIDs(c, appUUID)
+	c.Assert(unitUUIDs, tc.HasLen, 3)
+	currentCharmUUID := s.getCharmUUIDForApplication(c, appUUID.String())
+	oldCharmUUID := s.createBareCharm(c, true, s.now.Add(-time.Hour))
+
+	// Model an application upgrade where some units still use the old charm.
+	_, err := s.DB().ExecContext(c.Context(), `
+UPDATE unit SET charm_uuid = ? WHERE uuid IN (?, ?)`,
+		oldCharmUUID, unitUUIDs[0].String(), unitUUIDs[1].String())
+	c.Assert(err, tc.ErrorIsNil)
+
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+	firstArtifacts, err := st.EnsureApplicationNotAliveCascade(c.Context(), appUUID.String(), false)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(firstArtifacts.CharmUUIDs, tc.HasLen, 2)
+	c.Check(firstArtifacts.CharmUUIDs, tc.SameContents, []string{currentCharmUUID, oldCharmUUID})
+
+	// Every dying unit returns its charm on a retry. The application result
+	// must still contain each charm only once.
+	secondArtifacts, err := st.EnsureApplicationNotAliveCascade(c.Context(), appUUID.String(), false)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(secondArtifacts.CharmUUIDs, tc.HasLen, 2)
+	c.Check(secondArtifacts.CharmUUIDs, tc.DeepEquals, firstArtifacts.CharmUUIDs)
 }
 
 func (s *applicationSuite) TestEnsureApplicationNotAliveCascadeNormalSuccessWithAliveAndDyingUnitsWithLastMachine(c *tc.C) {
@@ -1013,7 +1044,10 @@ func (s *applicationSuite) TestDeleteApplicationNotWipingDeviceConstraints(c *tc
 	devices, err := svc.GetDeviceConstraints(c.Context(), "app2")
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(devices, tc.HasLen, 1)
-	c.Assert(devices["bitcoinminer"].Count, tc.Equals, 20)
+	c.Check(devices["bitcoinminer"].Count, tc.Equals, 20)
+	c.Check(devices["bitcoinminer"].Attributes, tc.DeepEquals, map[string]string{
+		"model": "tesla",
+	})
 }
 
 func (s *applicationSuite) TestDeleteApplicationWithObjectstoreResource(c *tc.C) {
@@ -1238,6 +1272,68 @@ func (s *applicationSuite) TestDeleteCharmReturnConstraintError(c *tc.C) {
 	c.Assert(err, tc.ErrorMatches, ".*FOREIGN KEY constraint failed.*")
 }
 
+func (s *applicationSuite) TestDeleteCharmIfUnusedWithAnnotation(c *tc.C) {
+	// Arrange: One application with a charm that has an annotation.
+	appSvc := s.setupApplicationService(c)
+	appUUID := s.createIAASApplication(c, appSvc, "some-app")
+	s.advanceApplicationLife(c, appUUID, life.Dead)
+	charmUUID := s.getCharmUUIDForApplication(c, appUUID.String())
+	_, err := s.DB().Exec(`
+INSERT INTO annotation_charm (uuid, key, value) VALUES (?, ?, ?)`,
+		charmUUID, "key", "value")
+	c.Assert(err, tc.ErrorIsNil)
+
+	// Act: Delete the application and delete the charm.
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+	err = st.DeleteApplication(c.Context(), appUUID.String(), false)
+	c.Assert(err, tc.ErrorIsNil)
+	err = st.DeleteCharmIfUnused(c.Context(), charmUUID)
+	c.Assert(err, tc.ErrorIsNil)
+
+	// Assert: The charm and its annotation are deleted.
+	s.checkNoCharmsExist(c)
+	row := s.DB().QueryRow("SELECT COUNT(*) FROM annotation_charm WHERE uuid = ?", charmUUID)
+	var count int
+	err = row.Scan(&count)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(count, tc.Equals, 0)
+}
+
+func (s *applicationSuite) TestDeleteCharmIfUnusedWithScriptlets(c *tc.C) {
+	// Arrange: One application with a charm that has scriptlets.
+	appSvc := s.setupApplicationService(c)
+	appUUID := s.createIAASApplication(c, appSvc, "some-app")
+	s.advanceApplicationLife(c, appUUID, life.Dead)
+	charmUUID := s.getCharmUUIDForApplication(c, appUUID.String())
+	for _, scriptlet := range []struct {
+		path    string
+		content string
+	}{
+		{path: "hook.star", content: "load hook"},
+		{path: "status.star", content: "set status"},
+	} {
+		_, err := s.DB().Exec(`
+INSERT INTO charm_scriptlet (charm_uuid, path, content) VALUES (?, ?, ?)`,
+			charmUUID, scriptlet.path, scriptlet.content)
+		c.Assert(err, tc.ErrorIsNil)
+	}
+
+	// Act: Delete the application and delete the charm.
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+	err := st.DeleteApplication(c.Context(), appUUID.String(), false)
+	c.Assert(err, tc.ErrorIsNil)
+	err = st.DeleteCharmIfUnused(c.Context(), charmUUID)
+	c.Assert(err, tc.ErrorIsNil)
+
+	// Assert: The charm and its scriptlets are deleted.
+	s.checkNoCharmsExist(c)
+	row := s.DB().QueryRow("SELECT COUNT(*) FROM charm_scriptlet WHERE charm_uuid = ?", charmUUID)
+	var count int
+	err = row.Scan(&count)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(count, tc.Equals, 0)
+}
+
 func (s *applicationSuite) TestGetApplicationName(c *tc.C) {
 	appSvc := s.setupApplicationService(c)
 	appUUID := s.createIAASApplication(c, appSvc, "some-app")
@@ -1426,18 +1522,13 @@ func (s *applicationSuite) checkUnitDyingState(c *tc.C, unitUUIDs []unit.UUID) {
 	c.Check(count, tc.Equals, 0)
 
 	// Ensure that all units are now "dying".
-	placeholders := strings.Repeat("?,", len(unitUUIDs)-1) + "?"
-	uuids := transform.Slice(unitUUIDs, func(u unit.UUID) any {
-		return u.String()
-	})
-
-	row = s.DB().QueryRow(fmt.Sprintf(`
-SELECT COUNT(*) FROM unit WHERE life_id = 1 AND uuid IN (%s)
-`, placeholders), uuids...)
-	var dyingCount int
-	err = row.Scan(&dyingCount)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(dyingCount, tc.Equals, len(unitUUIDs))
+	c.Assert(unitUUIDs, tc.Not(tc.HasLen), 0)
+	seen := make(map[unit.UUID]bool, len(unitUUIDs))
+	for _, unitUUID := range unitUUIDs {
+		c.Assert(seen[unitUUID], tc.IsFalse)
+		seen[unitUUID] = true
+		s.checkUnitLife(c, unitUUID.String(), life.Dying)
+	}
 }
 
 func (s *applicationSuite) checkMachineDyingState(c *tc.C, machineUUIDs []machine.UUID) {
@@ -1449,18 +1540,13 @@ func (s *applicationSuite) checkMachineDyingState(c *tc.C, machineUUIDs []machin
 	c.Check(count, tc.Equals, 0)
 
 	// Ensure that all machines are now "dying".
-	placeholders := strings.Repeat("?,", len(machineUUIDs)-1) + "?"
-	uuids := transform.Slice(machineUUIDs, func(u machine.UUID) any {
-		return u.String()
-	})
-
-	row = s.DB().QueryRow(fmt.Sprintf(`
-SELECT COUNT(*) FROM machine WHERE life_id = 1 AND uuid IN (%s)
-`, placeholders), uuids...)
-	var dyingCount int
-	err = row.Scan(&dyingCount)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(dyingCount, tc.Equals, len(machineUUIDs))
+	c.Assert(machineUUIDs, tc.Not(tc.HasLen), 0)
+	seen := make(map[machine.UUID]bool, len(machineUUIDs))
+	for _, machineUUID := range machineUUIDs {
+		c.Assert(seen[machineUUID], tc.IsFalse)
+		seen[machineUUID] = true
+		s.checkMachineLife(c, machineUUID.String(), life.Dying)
+	}
 }
 
 func (s *applicationSuite) getCharmUUIDForApplication(c *tc.C, appUUID string) string {

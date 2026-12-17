@@ -59,6 +59,7 @@ to another controller from stdin using `|` and `-` (in `--file=-`):
 
 ## Details
 
+Updates require controller superuser access. Keys omitted from the update are unchanged.
 
 Controller configuration keys:
 
@@ -95,7 +96,8 @@ Controller configuration keys:
       description: Determines if the controller records auditing information
     caas-image-repo:
       type: string
-      description: The docker repo to use for the jujud operator and mongo images
+      description: The docker repo to use for the Juju operator (jujud-operator) and charm-base
+        images
     controller-resource-download-limit:
       type: int
       description: The maximum number of concurrent resources downloads across all the

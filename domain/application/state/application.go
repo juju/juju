@@ -744,6 +744,56 @@ WHERE  application_uuid = $controllerApplication.application_uuid
 	return controllerApp.IsController, errors.Capture(err)
 }
 
+// IsUnitlessApplication reports whether the application's charm is unitless.
+// It returns [applicationerrors.ApplicationNotFound] if the application does
+// not exist.
+func (st *State) IsUnitlessApplication(ctx context.Context, appUUID string) (bool, error) {
+	ident := entityUUID{UUID: appUUID}
+	stmt, err := st.Prepare(`
+SELECT COALESCE(cm.unitless, FALSE) AS &charmUnitless.unitless
+FROM   application AS a
+LEFT JOIN charm_metadata AS cm ON cm.charm_uuid = a.charm_uuid
+WHERE  a.uuid = $entityUUID.uuid
+`, ident, charmUnitless{})
+	if err != nil {
+		return false, errors.Capture(err)
+	}
+	return st.queryApplicationUnitless(ctx, stmt, ident)
+}
+
+// IsUnitlessApplicationByName reports whether the named application's charm is
+// unitless. It returns [applicationerrors.ApplicationNotFound] if the
+// application does not exist.
+func (st *State) IsUnitlessApplicationByName(ctx context.Context, appName string) (bool, error) {
+	ident := applicationName{Name: appName}
+	stmt, err := st.Prepare(`
+SELECT COALESCE(cm.unitless, FALSE) AS &charmUnitless.unitless
+FROM   application AS a
+LEFT JOIN charm_metadata AS cm ON cm.charm_uuid = a.charm_uuid
+WHERE  a.name = $applicationName.name
+`, ident, charmUnitless{})
+	if err != nil {
+		return false, errors.Capture(err)
+	}
+	return st.queryApplicationUnitless(ctx, stmt, ident)
+}
+
+func (st *State) queryApplicationUnitless(ctx context.Context, stmt *sqlair.Statement, ident any) (bool, error) {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return false, errors.Capture(err)
+	}
+	var result charmUnitless
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		err := tx.Query(ctx, stmt, ident).Get(&result)
+		if errors.Is(err, sqlair.ErrNoRows) {
+			return applicationerrors.ApplicationNotFound
+		}
+		return errors.Capture(err)
+	})
+	return result.Unitless, errors.Capture(err)
+}
+
 // GetApplicationLifeByName looks up the life of the specified application, returning
 // an error satisfying [applicationerrors.ApplicationNotFoundError] if the
 // application is not found.
@@ -1589,6 +1639,24 @@ WHERE  uuid = $applicationAndCharmUUID.application_uuid
 		return errors.Errorf("preparing set application charm: %w", err)
 	}
 
+	getApplicationCharmStmt, err := st.Prepare(`
+SELECT charm_uuid AS &charmUUID.charm_uuid
+FROM   application
+WHERE  uuid = $entityUUID.uuid
+`, charmUUID{}, entityUUID{})
+	if err != nil {
+		return errors.Errorf("preparing get application charm: %w", err)
+	}
+
+	countUnitsOnCharmStmt, err := st.Prepare(`
+SELECT COUNT(*) AS &countResult.count
+FROM   unit
+WHERE  charm_uuid = $charmUUID.charm_uuid
+`, countResult{}, charmUUID{})
+	if err != nil {
+		return errors.Errorf("preparing count units on charm: %w", err)
+	}
+
 	updateCharmModifiedVersionStmt, err := st.Prepare(`
 UPDATE application
 SET    charm_modified_version = $charmModifiedVersion.charm_modified_version
@@ -1610,10 +1678,15 @@ WHERE  uuid = $entityUUID.uuid
 			return errors.Capture(err)
 		}
 
+		appIdent := entityUUID{UUID: appID.String()}
+		var oldCharm charmUUID
+		if err := tx.Query(ctx, getApplicationCharmStmt, appIdent).Get(&oldCharm); err != nil {
+			return errors.Errorf("getting charm for application %q: %w", appID, err)
+		}
+
 		// Update storage directives for the new charm.
-		err := st.updateApplicationStorageDirectives(
-			ctx, tx, appID, chID.String(), params.StorageDirectivesToUpdate)
-		if err != nil {
+		if err := st.updateApplicationStorageDirectives(
+			ctx, tx, appID, chID.String(), params.StorageDirectivesToUpdate); err != nil {
 			return errors.Errorf("updating storage directives: %w", err)
 		}
 
@@ -1637,13 +1710,6 @@ WHERE  uuid = $entityUUID.uuid
 			return errors.Errorf("inserting unit storage directives: %w", err)
 		}
 
-		bindings := transform.Map(params.EndpointBindings, func(k string, v network.SpaceName) (string, string) {
-			return k, v.String()
-		})
-		if err := st.mergeApplicationEndpointBindings(ctx, tx, appID.String(), bindings, false); err != nil {
-			return errors.Capture(err)
-		}
-
 		if err := st.reconcileApplicationResourcesForCharm(
 			ctx, tx, appID.String(), chID.String(), params,
 		); err != nil {
@@ -1654,13 +1720,36 @@ WHERE  uuid = $entityUUID.uuid
 			return errors.Errorf("setting application charm: %w", err)
 		}
 
-		appIdent := entityUUID{UUID: appID.String()}
+		// Schedule the removal of the previous charm once no unit runs it
+		// any more. A zero count should only ever be seen for K8s
+		// applications that were scaled to zero and then changed: the
+		// application persists without units, so the charm switch itself
+		// orphans the previous charm.
+		var unitsOnOldCharm countResult
+		if err := tx.Query(ctx, countUnitsOnCharmStmt, oldCharm).Get(&unitsOnOldCharm); err != nil {
+			return errors.Errorf("counting units on charm %q: %w", oldCharm.UUID, err)
+		}
+		if unitsOnOldCharm.Count == 0 {
+			if err := st.scheduleCharmRemoval(ctx, tx, oldCharm.UUID); err != nil {
+				return errors.Errorf("scheduling removal of previous charm %q: %w", oldCharm.UUID, err)
+			}
+		}
+
 		if err := st.refreshApplicationConfig(ctx, tx, appIdent, charmIdent); err != nil {
 			return errors.Errorf("refreshing application config: %w", err)
 		}
 
 		if err := st.refreshApplicationEndpointBindings(ctx, tx, appIdent, charmIdent); err != nil {
 			return errors.Errorf("refreshing application endpoint bindings: %w", err)
+		}
+
+		// Merge bindings after refreshing endpoints so they are validated
+		// against the new charm.
+		bindings := transform.Map(params.EndpointBindings, func(k string, v network.SpaceName) (string, string) {
+			return k, v.String()
+		})
+		if err := st.mergeApplicationEndpointBindings(ctx, tx, appID.String(), bindings, false); err != nil {
+			return errors.Capture(err)
 		}
 		if params.Channel != nil {
 			if err := st.upsertApplicationChannel(ctx, tx, *params.Channel, appID.String()); err != nil {
@@ -2451,17 +2540,20 @@ ON CONFLICT(application_uuid) DO UPDATE SET
 			return errors.Errorf("deleting config: %w", err)
 		}
 
-		if !removeTrust {
-			return nil
+		if removeTrust {
+			if err := tx.Query(ctx, settingsStmt, setApplicationSettings{
+				ApplicationUUID: ident.UUID,
+				Trust:           false,
+			}).Run(); err != nil {
+				return errors.Errorf("deleting setting: %w", err)
+			}
 		}
 
-		if err := tx.Query(ctx, settingsStmt, setApplicationSettings{
-			ApplicationUUID: ident.UUID,
-			Trust:           false,
-		}).Run(); err != nil {
-			return errors.Errorf("deleting setting: %w", err)
+		// The config hash is what the uniter watches to run config-changed,
+		// so it must follow the removal.
+		if err := st.updateConfigHash(ctx, tx, ident); err != nil {
+			return errors.Errorf("refreshing config hash: %w", err)
 		}
-
 		return nil
 	})
 	if err != nil {
@@ -2538,6 +2630,51 @@ func (st *State) GetApplicationName(ctx context.Context, appID coreapplication.U
 		return "", errors.Capture(err)
 	}
 	return name, nil
+}
+
+// GetApplicationInfo returns the deployed name, charm revision and followed
+// channel of an application, or [applicationerrors.ApplicationNotFound].
+func (st *State) GetApplicationInfo(ctx context.Context, appUUID coreapplication.UUID) (application.ApplicationInfo, error) {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return application.ApplicationInfo{}, errors.Capture(err)
+	}
+
+	ident := entityUUID{UUID: appUUID.String()}
+	stmt, err := st.Prepare(`
+SELECT a.name AS &applicationInfo.name,
+       c.revision AS &applicationInfo.revision,
+       ac.track AS &applicationInfo.channel_track,
+       ac.risk AS &applicationInfo.channel_risk
+FROM   application AS a
+JOIN   charm AS c ON c.uuid = a.charm_uuid
+LEFT JOIN application_channel AS ac ON ac.application_uuid = a.uuid
+WHERE  a.uuid = $entityUUID.uuid;
+`, applicationInfo{}, ident)
+	if err != nil {
+		return application.ApplicationInfo{}, errors.Errorf("preparing application info query: %w", err)
+	}
+
+	var row applicationInfo
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		err := tx.Query(ctx, stmt, ident).Get(&row)
+		if errors.Is(err, sqlair.ErrNoRows) {
+			return errors.Errorf("application %s not found", appUUID).Add(applicationerrors.ApplicationNotFound)
+		}
+		return errors.Capture(err)
+	})
+	if err != nil {
+		return application.ApplicationInfo{}, errors.Errorf("querying application %q info: %w", appUUID, err)
+	}
+
+	info := application.ApplicationInfo{Name: row.Name}
+	if row.Revision >= 0 {
+		info.Revision = new(row.Revision)
+	}
+	if row.ChannelRisk.Valid {
+		info.Channel = fmt.Sprintf("%s/%s", row.ChannelTrack.String, row.ChannelRisk.String)
+	}
+	return info, nil
 }
 
 // GetApplicationUUIDByName returns the application UUID for the named

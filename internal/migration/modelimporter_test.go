@@ -19,7 +19,6 @@ import (
 	jujuversion "github.com/juju/juju/core/version"
 	"github.com/juju/juju/domain/export"
 	"github.com/juju/juju/domain/export/types/latest"
-	v4_1_0 "github.com/juju/juju/domain/export/types/v4_1_0"
 	modeltesting "github.com/juju/juju/domain/model/state/testing"
 	migrationclaimstate "github.com/juju/juju/domain/modelmigration/state/controller"
 	domainservicestesting "github.com/juju/juju/domain/services/testing"
@@ -66,6 +65,17 @@ func (s *modelImporterSuite) TestImportModel(c *tc.C) {
 	}
 	importer := migration.NewModelImporter(scope, s.ModelDomainServicesGetter(c), nil, "controller-uuid", loggertesting.WrapCheckLog(c), clock.WallClock)
 
+	payload := &latest.ModelExport{
+		AgentStream: []latest.AgentStream{{ID: new(int64(1)), Name: "proposed"}},
+		AgentVersion: []latest.AgentVersion{{
+			StreamID: 1, TargetVersion: jujuversion.Current.String(),
+		}},
+		ModelAgent: []latest.ModelAgent{{ModelUUID: modelUUID.String()}},
+		ModelConfig: []latest.ModelConfig{
+			{Key: "agent-stream", Value: "devel"},
+			{Key: "agent-version", Value: "99.0.0"},
+		},
+	}
 	importArgs := migration.ImportModelArgs{
 		SourceMigrationUUID: uuid.MustNewUUID().String(),
 		ControllerModelInfo: coremodelmigration.ControllerModelInfo{
@@ -78,10 +88,12 @@ func (s *modelImporterSuite) TestImportModel(c *tc.C) {
 				Life:      "alive",
 			},
 		},
+		ModelDBPayload: payload,
 	}
-	view := export.ProjectionView{AgentTargetVersion: jujuversion.Current}
+	view, err := export.ProjectionViewForPayload(*payload)
+	c.Assert(err, tc.ErrorIsNil)
 
-	err := importer.ImportModel(c.Context(), importArgs, view)
+	err = importer.ImportModel(c.Context(), importArgs, view)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// The model is activated by the import so the migrating model's agents can
@@ -90,6 +102,24 @@ func (s *modelImporterSuite) TestImportModel(c *tc.C) {
 	exists, err := s.ControllerDomainServices(c).Model().CheckModelExists(c.Context(), modelUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(exists, tc.IsTrue)
+
+	var stream, version string
+	var agentConfigRows int
+	err = modelRunner.StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		if err := tx.QueryRowContext(ctx, `
+SELECT s.name, v.target_version
+FROM agent_version AS v
+JOIN agent_stream AS s ON s.id = v.stream_id`).Scan(&stream, &version); err != nil {
+			return err
+		}
+		return tx.QueryRowContext(ctx, `
+SELECT COUNT(*) FROM model_config
+WHERE key IN ('agent-stream', 'agent-version')`).Scan(&agentConfigRows)
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(stream, tc.Equals, "proposed")
+	c.Check(version, tc.Equals, jujuversion.Current.String())
+	c.Check(agentConfigRows, tc.Equals, 0)
 
 	// The import claim is still present and importing: activation of the model
 	// row must not have deleted the claim (that happens only in the target
@@ -117,10 +147,10 @@ func (s *modelImporterSuite) TestImportModelNoSecretBackendRewriteRows(c *tc.C) 
 
 	passwordHash := "some-hash"
 	payload := &latest.ModelExport{
-		ModelAgent: []v4_1_0.ModelAgent{
+		ModelAgent: []latest.ModelAgent{
 			{ModelUUID: modelUUID.String(), PasswordHash: &passwordHash},
 		},
-		Sequence: []v4_1_0.Sequence{{Namespace: "machine", Value: 7}},
+		Sequence: []latest.Sequence{{Namespace: "machine", Value: 7}},
 	}
 
 	scope := func(coremodel.UUID) coremodelmigration.Scope {
@@ -200,22 +230,22 @@ func (s *modelImporterSuite) TestImportModelSecretBackendRewrite(c *tc.C) {
 	passwordHash := "some-hash"
 
 	payload := &latest.ModelExport{
-		ModelAgent: []v4_1_0.ModelAgent{
+		ModelAgent: []latest.ModelAgent{
 			{ModelUUID: modelUUID.String(), PasswordHash: &passwordHash},
 		},
-		Secret: []v4_1_0.Secret{
+		Secret: []latest.Secret{
 			{ID: secretID},
 		},
-		SecretMetadata: []v4_1_0.SecretMetadata{
+		SecretMetadata: []latest.SecretMetadata{
 			{SecretID: secretID, Version: 1, RotatePolicyID: 0, CreateTime: now, UpdateTime: now},
 		},
-		SecretRevision: []v4_1_0.SecretRevision{
+		SecretRevision: []latest.SecretRevision{
 			{UUID: revUUID1, SecretID: secretID, Revision: 1, CreateTime: now},
 		},
-		SecretValueRef: []v4_1_0.SecretValueRef{
+		SecretValueRef: []latest.SecretValueRef{
 			{RevisionUUID: revUUID1, BackendUUID: sourceBackendUUID, RevisionID: "ext-rev-1"},
 		},
-		SecretDeletedValueRef: []v4_1_0.SecretDeletedValueRef{
+		SecretDeletedValueRef: []latest.SecretDeletedValueRef{
 			{RevisionUUID: revUUID2, BackendUUID: sourceBackendUUID, RevisionID: "ext-rev-2"},
 		},
 	}
@@ -292,19 +322,19 @@ func (s *modelImporterSuite) TestImportModelSecretBackendRewriteMissingRef(c *tc
 	passwordHash := "some-hash"
 
 	payload := &latest.ModelExport{
-		ModelAgent: []v4_1_0.ModelAgent{
+		ModelAgent: []latest.ModelAgent{
 			{ModelUUID: modelUUID.String(), PasswordHash: &passwordHash},
 		},
-		Secret: []v4_1_0.Secret{
+		Secret: []latest.Secret{
 			{ID: secretID},
 		},
-		SecretMetadata: []v4_1_0.SecretMetadata{
+		SecretMetadata: []latest.SecretMetadata{
 			{SecretID: secretID, Version: 1, RotatePolicyID: 0, CreateTime: now, UpdateTime: now},
 		},
-		SecretRevision: []v4_1_0.SecretRevision{
+		SecretRevision: []latest.SecretRevision{
 			{UUID: revUUID, SecretID: secretID, Revision: 1, CreateTime: now},
 		},
-		SecretValueRef: []v4_1_0.SecretValueRef{
+		SecretValueRef: []latest.SecretValueRef{
 			{RevisionUUID: revUUID, BackendUUID: sourceBackendUUID, RevisionID: "ext-rev-1"},
 		},
 	}
@@ -360,19 +390,19 @@ func (s *modelImporterSuite) TestImportModelSecretBackendRewriteMissingBackend(c
 	passwordHash := "some-hash"
 
 	payload := &latest.ModelExport{
-		ModelAgent: []v4_1_0.ModelAgent{
+		ModelAgent: []latest.ModelAgent{
 			{ModelUUID: modelUUID.String(), PasswordHash: &passwordHash},
 		},
-		Secret: []v4_1_0.Secret{
+		Secret: []latest.Secret{
 			{ID: secretID},
 		},
-		SecretMetadata: []v4_1_0.SecretMetadata{
+		SecretMetadata: []latest.SecretMetadata{
 			{SecretID: secretID, Version: 1, RotatePolicyID: 0, CreateTime: now, UpdateTime: now},
 		},
-		SecretRevision: []v4_1_0.SecretRevision{
+		SecretRevision: []latest.SecretRevision{
 			{UUID: revUUID, SecretID: secretID, Revision: 1, CreateTime: now},
 		},
-		SecretValueRef: []v4_1_0.SecretValueRef{
+		SecretValueRef: []latest.SecretValueRef{
 			{RevisionUUID: revUUID, BackendUUID: sourceBackendUUID, RevisionID: "ext-rev-1"},
 		},
 	}

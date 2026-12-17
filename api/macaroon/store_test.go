@@ -38,8 +38,11 @@ func (s *storeSuite) SetUpTest(c *tc.C) {
 	s.ControllerSuite.SetUpTest(c)
 	s.now = moment
 	s.clock = clockVal(&s.now)
+	st := macaroonstate.NewState(s.TxnRunnerFactory())
 	s.macaroonService = macaroonservice.NewService(
-		macaroonstate.NewState(s.TxnRunnerFactory()),
+		st,
+		st.GetCMRRootKeyState(),
+		st.GetUserRootKeyState(),
 		s.clock,
 	)
 }
@@ -50,7 +53,7 @@ var policyMinute = dbrootkeystore.Policy{
 }
 
 func (s *storeSuite) TestNewRootKeyStore(c *tc.C) {
-	expireableStorage := apimacaroon.NewRootKeyStore(s.macaroonService, policyMinute, s.clock)
+	expireableStorage := apimacaroon.NewRootKeyStore(s.macaroonService.GetUserRootKeyBacking(), policyMinute, s.clock)
 
 	key1, id, err := expireableStorage.RootKey(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
@@ -61,7 +64,7 @@ func (s *storeSuite) TestNewRootKeyStore(c *tc.C) {
 }
 
 func (s *storeSuite) TestExpiredRootKeyRemovedGet(c *tc.C) {
-	err := s.macaroonService.InsertKeyContext(c.Context(), dbrootkeystore.RootKey{
+	err := s.macaroonService.GetUserRootKeyBacking().InsertKeyContext(c.Context(), dbrootkeystore.RootKey{
 		Id:      []byte("id"),
 		Created: s.now,
 		Expires: s.now.Add(-time.Second),
@@ -69,16 +72,16 @@ func (s *storeSuite) TestExpiredRootKeyRemovedGet(c *tc.C) {
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
-	expireableStorage := apimacaroon.NewRootKeyStore(s.macaroonService, policyMinute, s.clock)
+	expireableStorage := apimacaroon.NewRootKeyStore(s.macaroonService.GetUserRootKeyBacking(), policyMinute, s.clock)
 	_, err = expireableStorage.Get(c.Context(), []byte("id"))
 	c.Assert(err, tc.ErrorIs, bakery.ErrNotFound)
 
-	_, err = s.macaroonService.GetKeyContext(c.Context(), []byte("id"))
+	_, err = s.macaroonService.GetUserRootKeyBacking().GetKeyContext(c.Context(), []byte("id"))
 	c.Assert(err, tc.ErrorIs, bakery.ErrNotFound)
 }
 
 func (s *storeSuite) TestExpiredRootKeyRemovedRootKey(c *tc.C) {
-	err := s.macaroonService.InsertKeyContext(c.Context(), dbrootkeystore.RootKey{
+	err := s.macaroonService.GetUserRootKeyBacking().InsertKeyContext(c.Context(), dbrootkeystore.RootKey{
 		Id:      []byte("id"),
 		Created: s.now,
 		Expires: s.now.Add(-time.Second),
@@ -86,16 +89,16 @@ func (s *storeSuite) TestExpiredRootKeyRemovedRootKey(c *tc.C) {
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
-	expireableStorage := apimacaroon.NewRootKeyStore(s.macaroonService, policyMinute, s.clock)
+	expireableStorage := apimacaroon.NewRootKeyStore(s.macaroonService.GetUserRootKeyBacking(), policyMinute, s.clock)
 	_, _, err = expireableStorage.RootKey(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 
-	_, err = s.macaroonService.GetKeyContext(c.Context(), []byte("id"))
+	_, err = s.macaroonService.GetUserRootKeyBacking().GetKeyContext(c.Context(), []byte("id"))
 	c.Assert(err, tc.ErrorIs, bakery.ErrNotFound)
 }
 
 func (s *storeSuite) TestCheckNewMacaroon(c *tc.C) {
-	expireableStorage := apimacaroon.NewRootKeyStore(s.macaroonService, policyMinute, s.clock)
+	expireableStorage := apimacaroon.NewRootKeyStore(s.macaroonService.GetUserRootKeyBacking(), policyMinute, s.clock)
 
 	b := bakery.New(bakery.BakeryParams{
 		RootKeyStore: expireableStorage,
@@ -112,7 +115,7 @@ func (s *storeSuite) TestCheckNewMacaroon(c *tc.C) {
 }
 
 func (s *storeSuite) TestExpiryTime(c *tc.C) {
-	expireableStorage := apimacaroon.NewRootKeyStore(s.macaroonService, dbrootkeystore.Policy{
+	expireableStorage := apimacaroon.NewRootKeyStore(s.macaroonService.GetUserRootKeyBacking(), dbrootkeystore.Policy{
 		ExpiryDuration: 5 * time.Millisecond,
 	}, s.clock)
 
@@ -247,10 +250,10 @@ func (s *storeSuite) testRootKeyUsesKeysValidWithPolicy(c *tc.C, i int) {
 
 	s.now = test.now
 	// Prime the collection with the root key document.
-	err := s.macaroonService.InsertKeyContext(c.Context(), test.key)
+	err := s.macaroonService.GetUserRootKeyBacking().InsertKeyContext(c.Context(), test.key)
 	c.Assert(err, tc.ErrorIsNil, tc.Commentf(test.about))
 
-	store := apimacaroon.NewRootKeyStore(s.macaroonService, test.policy, s.clock)
+	store := apimacaroon.NewRootKeyStore(s.macaroonService.GetUserRootKeyBacking(), test.policy, s.clock)
 	key, id, err := store.RootKey(c.Context())
 	c.Assert(err, tc.ErrorIsNil, tc.Commentf(test.about))
 	if test.expect {
@@ -269,7 +272,7 @@ func (s *storeSuite) TestRootKey(c *tc.C) {
 	policy := dbrootkeystore.Policy{
 		ExpiryDuration: 5 * time.Minute,
 	}
-	store := apimacaroon.NewRootKeyStore(s.macaroonService, policy, s.clock)
+	store := apimacaroon.NewRootKeyStore(s.macaroonService.GetUserRootKeyBacking(), policy, s.clock)
 	key, id, err := store.RootKey(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(key, tc.HasLen, 24)
@@ -284,7 +287,7 @@ func (s *storeSuite) TestRootKey(c *tc.C) {
 	c.Assert(id1, tc.DeepEquals, id)
 
 	// A different store instance should get the same root key.
-	store1 := apimacaroon.NewRootKeyStore(s.macaroonService, policy, s.clock)
+	store1 := apimacaroon.NewRootKeyStore(s.macaroonService.GetUserRootKeyBacking(), policy, s.clock)
 	key1, id1, err = store1.RootKey(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(key1, tc.DeepEquals, key)
@@ -325,11 +328,11 @@ func (s *storeSuite) TestPreferredRootKeyFromDatabaseLatest(c *tc.C) {
 	}}
 
 	for _, key := range keys {
-		err := s.macaroonService.InsertKeyContext(c.Context(), key)
+		err := s.macaroonService.GetUserRootKeyBacking().InsertKeyContext(c.Context(), key)
 		c.Assert(err, tc.ErrorIsNil)
 	}
 
-	store := apimacaroon.NewRootKeyStore(s.macaroonService, dbrootkeystore.Policy{
+	store := apimacaroon.NewRootKeyStore(s.macaroonService.GetUserRootKeyBacking(), dbrootkeystore.Policy{
 		ExpiryDuration: 7 * time.Minute,
 	}, s.clock)
 	s.now = moment.Add(5 * time.Minute)
@@ -357,11 +360,11 @@ func (s *storeSuite) TestPreferredRootKeyFromDatabaseExclude(c *tc.C) {
 	}}
 
 	for _, key := range keys {
-		err := s.macaroonService.InsertKeyContext(c.Context(), key)
+		err := s.macaroonService.GetUserRootKeyBacking().InsertKeyContext(c.Context(), key)
 		c.Assert(err, tc.ErrorIsNil)
 	}
 
-	store := apimacaroon.NewRootKeyStore(s.macaroonService, dbrootkeystore.Policy{
+	store := apimacaroon.NewRootKeyStore(s.macaroonService.GetUserRootKeyBacking(), dbrootkeystore.Policy{
 		ExpiryDuration: 7 * time.Minute,
 	}, s.clock)
 	s.now = moment.Add(5 * time.Minute)
@@ -371,7 +374,7 @@ func (s *storeSuite) TestPreferredRootKeyFromDatabaseExclude(c *tc.C) {
 }
 
 func (s *storeSuite) TestGet(c *tc.C) {
-	store := apimacaroon.NewRootKeyStore(s.macaroonService, dbrootkeystore.Policy{
+	store := apimacaroon.NewRootKeyStore(s.macaroonService.GetUserRootKeyBacking(), dbrootkeystore.Policy{
 		ExpiryDuration: 30 * time.Minute,
 	}, s.clock)
 	type idKey struct {

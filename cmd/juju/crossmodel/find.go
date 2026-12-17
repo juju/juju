@@ -18,15 +18,38 @@ import (
 )
 
 const findCommandDoc = `
-Find which offered application endpoints are available to the current user.
+Find offered application endpoints visible to the current user. Finding an
+offer does not by itself mean you have permission to consume it.
 
-This command is aimed for a user who wants to discover what endpoints are available to them.
+Without a model in the URL term, the search is controller-wide. The
+` + "`-m`" + ` option selects a controller through a model but does not limit
+the search to that model. Use ` + "`<controller>:`" + ` to search another
+controller. To search one model, give ` + "`<qualifier>/<model>`" + `, with the
+controller prefix if the model is on another controller.
+
+A controller-wide search can omit models that share a name under different
+qualifiers. To search each of those models, give its qualifier and name in
+a separate invocation.
+
+Use ` + "`--offer`" + ` without a URL term to match offer names containing that text.
+With a positional URL term, its offer-name component replaces ` + "`--offer`" + `,
+even when that component is empty. Combining a name term or ` + "`--offer`" + ` with
+` + "`--interface`" + ` returns offers matching either filter, not only offers
+matching both.
+
+The table lists interfaces as ` + "`interface:endpoint`" + ` pairs. If nothing
+matches, the command returns an error.
+
+Further reading:
+
+- ` + furtherReadingOfferURL + `
 `
 
 const findCommandExamples = `
     juju find-offers
     juju find-offers mycontroller:
     juju find-offers staging/mymodel
+    juju find-offers mycontroller:staging/mymodel
     juju find-offers --interface mysql
     juju find-offers --url staging/mymodel.db2
     juju find-offers --offer db2
@@ -79,6 +102,7 @@ func (c *findCommand) Init(args []string) (err error) {
 func (c *findCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "find-offers",
+		Args:     "[<offer-url-term>]",
 		Purpose:  "Find offered application endpoints.",
 		Doc:      findCommandDoc,
 		Examples: findCommandExamples,
@@ -91,9 +115,9 @@ func (c *findCommand) Info() *cmd.Info {
 // SetFlags implements Command.SetFlags.
 func (c *findCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.RemoteEndpointsCommandBase.SetFlags(f)
-	f.StringVar(&c.url, "url", "", "Return results matching the offer URL")
+	f.StringVar(&c.url, "url", "", "Return results matching the offer URL; cannot be combined with --offer")
 	f.StringVar(&c.interfaceName, "interface", "", "Return results matching the interface name")
-	f.StringVar(&c.offerName, "offer", "", "Return results matching the offer name")
+	f.StringVar(&c.offerName, "offer", "", "Return results matching offer names containing this text")
 	c.out.AddFlags(f, "tabular", map[string]cmd.Formatter{
 		"yaml":    cmd.FormatYaml,
 		"json":    cmd.FormatJson,

@@ -132,10 +132,13 @@ type BaseDeployerConfig struct {
 	NewCharmHubRepo      CharmHubRepoFunc
 	NewCharmDownloader   CharmDownloaderFunc
 	CharmhubHTTPClient   HTTPClient
-	ControllerCharmName  string
-	Channel              charm.Channel
-	Logger               logger.Logger
-	Clock                clock.Clock
+	// ControllerCharmPath is the raw --controller-charm-path value: a
+	// local archive path, an explicit Charmhub reference, or empty for
+	// the topology's default package. The deployer interprets it.
+	ControllerCharmPath string
+	Channel             charm.Channel
+	Logger              logger.Logger
+	Clock               clock.Clock
 }
 
 // Validate validates the configuration.
@@ -184,13 +187,17 @@ type baseDeployer struct {
 	newCharmHubRepo     CharmHubRepoFunc
 	charmhubHTTPClient  HTTPClient
 	charmDownloader     CharmDownloaderFunc
-	controllerCharmName string
+	controllerCharmPath string
+	defaultCharmPackage string
 	channel             charm.Channel
 	logger              logger.Logger
 	clock               clock.Clock
 }
 
-func makeBaseDeployer(config BaseDeployerConfig) baseDeployer {
+// makeBaseDeployer builds the shared deployer state. defaultCharmPackage
+// is the topology's default controller charm package, supplied by the
+// IAAS and Kubernetes deployer constructors.
+func makeBaseDeployer(config BaseDeployerConfig, defaultCharmPackage string) baseDeployer {
 	return baseDeployer{
 		dataDir:             config.DataDir,
 		applicationService:  config.ApplicationService,
@@ -202,11 +209,23 @@ func makeBaseDeployer(config BaseDeployerConfig) baseDeployer {
 		newCharmHubRepo:     config.NewCharmHubRepo,
 		charmhubHTTPClient:  config.CharmhubHTTPClient,
 		charmDownloader:     config.NewCharmDownloader,
-		controllerCharmName: config.ControllerCharmName,
+		controllerCharmPath: config.ControllerCharmPath,
+		defaultCharmPackage: defaultCharmPackage,
 		channel:             config.Channel,
 		logger:              config.Logger,
 		clock:               config.Clock,
 	}
+}
+
+// controllerCharmPackage returns the Charmhub package name that the
+// controller charm is resolved from: the explicit non-local reference
+// when the bootstrap supplied one, otherwise the topology's default
+// package.
+func (b *baseDeployer) controllerCharmPackage() string {
+	if path := b.controllerCharmPath; path != "" && !corecharm.IsLocalCharmPath(path) {
+		return path
+	}
+	return b.defaultCharmPackage
 }
 
 // ControllerCharmArch returns the architecture used for deploying the
@@ -225,6 +244,17 @@ func (b *baseDeployer) DeployLocalCharm(ctx context.Context, arch string, base c
 	path := filepath.Join(b.dataDir, "charms", bootstrap.ControllerCharmArchive)
 	info, err := os.Stat(path)
 	if os.IsNotExist(err) {
+		// When the bootstrap was given a local controller charm, a
+		// missing staged archive is a fatal input error. It must not be
+		// reported as the ordinary not-found condition that permits a
+		// Charmhub fallback, otherwise bootstrap would silently deploy
+		// a charm other than the one that was requested.
+		if corecharm.IsLocalCharmPath(b.controllerCharmPath) {
+			return DeployCharmInfo{}, errors.Errorf(
+				"missing staged controller charm %q: a local controller charm was requested, so bootstrap will not fall back to Charmhub",
+				path,
+			)
+		}
 		return DeployCharmInfo{}, errors.Errorf("opening charm with path %q", path).Add(coreerrors.NotFound)
 	} else if err != nil {
 		return DeployCharmInfo{}, errors.Capture(err)
@@ -266,8 +296,11 @@ func (b *baseDeployer) DeployLocalCharm(ctx context.Context, arch string, base c
 
 	return DeployCharmInfo{
 		URL: &charm.URL{
-			Schema:   charm.Local.String(),
-			Name:     bootstrap.ControllerCharmName,
+			Schema: charm.Local.String(),
+			// The charm reference name is the topology's Charmhub
+			// package name, matching the Charmhub resolution in
+			// DeployCharmhubCharm.
+			Name:     b.controllerCharmPackage(),
 			Revision: 0,
 		},
 		Charm:           result.Charm,
@@ -294,12 +327,10 @@ func (b *baseDeployer) DeployCharmhubCharm(ctx context.Context, arch string, bas
 		return DeployCharmInfo{}, errors.Capture(err)
 	}
 
-	var curl *charm.URL
-	if b.controllerCharmName == "" {
-		curl = charm.MustParseURL(controllerCharmURL)
-	} else {
-		curl = charm.MustParseURL(b.controllerCharmName)
-	}
+	// The controller charm package is selected by the bootstrap topology,
+	// or by the explicit Charmhub reference supplied by the bootstrap.
+	name := b.controllerCharmPackage()
+	curl := charm.MustParseURL(name)
 	origin := corecharm.Origin{
 		Source:  corecharm.CharmHub,
 		Type:    "charm",
@@ -323,7 +354,7 @@ func (b *baseDeployer) DeployCharmhubCharm(ctx context.Context, arch string, bas
 	// The controller charm doesn't have any base specific code.
 	resolved, err := charmRepo.ResolveWithPreferredChannel(ctx, curl.Name, origin)
 	if err != nil {
-		return DeployCharmInfo{}, errors.Errorf("resolving %q: %w", controllerCharmURL, err)
+		return DeployCharmInfo{}, errors.Errorf("resolving %q: %w", name, err)
 	}
 
 	downloadInfo := resolved.EssentialMetadata.DownloadInfo
@@ -511,5 +542,4 @@ func (b *baseDeployer) controllerDownloadInfo(schema string, info *corecharm.Dow
 		DownloadURL:        info.DownloadURL,
 		DownloadSize:       info.DownloadSize,
 	}, nil
-
 }

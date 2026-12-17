@@ -296,6 +296,167 @@ func (s *providerServiceSuite) TestCreateIAASApplicationWithApplicationStatus(c 
 	c.Check(receivedArgs.Status, tc.DeepEquals, status)
 }
 
+// TestCreateIAASApplicationWithControllerCharm asserts that the controller
+// charm, deployed at bootstrap with CharmKindController set, may provide
+// reserved relation interface names. The controller charm's dashboard relation
+// provides the reserved "juju-dashboard" interface and, since the charm was
+// split into the juju-controller and juju-controller-k8s Charmhub packages,
+// its metadata name is "controller", so the "juju-" prefix exemption for
+// reserved names does not match it.
+func (s *providerServiceSuite) TestCreateIAASApplicationWithControllerCharm(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
+
+	id := tc.Must(c, coreapplication.NewUUID)
+	objectStoreUUID := objectstoretesting.GenObjectStoreUUID(c)
+
+	s.provider.EXPECT().ConstraintsValidator(gomock.Any()).Return(nil, nil)
+	s.state.EXPECT().GetModelConstraints(gomock.Any()).Return(constraints.Constraints{}, nil)
+
+	var receivedArgs application.AddIAASApplicationArg
+	s.state.EXPECT().CreateIAASApplication(gomock.Any(), "controller", gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, _ string, appArgs application.AddIAASApplicationArg, _ []application.AddIAASUnitArg) (coreapplication.UUID, []coremachine.Name, error) {
+		receivedArgs = appArgs
+		return id, nil, nil
+	})
+
+	s.charm.EXPECT().Actions().Return(&internalcharm.Actions{})
+	s.charm.EXPECT().Config().Return(&internalcharm.ConfigSpec{}).MinTimes(1)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{
+		Bases: []internalcharm.Base{
+			{
+				Name:          "ubuntu",
+				Channel:       internalcharm.Channel{Risk: internalcharm.Stable},
+				Architectures: []string{"amd64"},
+			},
+		},
+	}).MinTimes(1)
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "controller",
+		Provides: map[string]internalcharm.Relation{
+			"dashboard": {
+				Name:      "dashboard",
+				Role:      internalcharm.RoleProvider,
+				Scope:     internalcharm.ScopeGlobal,
+				Interface: "juju-dashboard",
+			},
+		},
+	}).MinTimes(1)
+
+	_, err := s.service.CreateIAASApplication(c.Context(), "controller", s.charm, corecharm.Origin{
+		Source:   corecharm.Local,
+		Platform: corecharm.MustParsePlatform("arm64/ubuntu/24.04"),
+		Revision: new(0),
+	}, AddApplicationArgs{
+		ReferenceName:        "controller",
+		CharmObjectStoreUUID: objectStoreUUID,
+		Constraints:          coreconstraints.MustParse("arch=arm64"),
+		CharmKind:            CharmKindController,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(receivedArgs.IsController, tc.IsTrue)
+}
+
+// TestCreateIAASApplicationWithReservedInterfaceForWorkloadCharm asserts
+// that a workload charm is rejected when it provides a reserved relation
+// interface name, even if it carries the
+// controller charm's metadata name.
+func (s *providerServiceSuite) TestCreateIAASApplicationWithReservedInterfaceForWorkloadCharm(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
+
+	s.provider.EXPECT().ConstraintsValidator(gomock.Any()).Return(nil, nil)
+	s.state.EXPECT().GetModelConstraints(gomock.Any()).Return(constraints.Constraints{}, nil)
+
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "controller",
+		Provides: map[string]internalcharm.Relation{
+			"dashboard": {
+				Name:      "dashboard",
+				Role:      internalcharm.RoleProvider,
+				Scope:     internalcharm.ScopeGlobal,
+				Interface: "juju-dashboard",
+			},
+		},
+	}).AnyTimes()
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{
+		Bases: []internalcharm.Base{
+			{
+				Name:          "ubuntu",
+				Channel:       internalcharm.Channel{Risk: internalcharm.Stable},
+				Architectures: []string{"amd64"},
+			},
+		},
+	}).AnyTimes()
+	s.charm.EXPECT().Config().Return(&internalcharm.ConfigSpec{}).AnyTimes()
+
+	_, err := s.service.CreateIAASApplication(c.Context(), "controller", s.charm, corecharm.Origin{
+		Source:   corecharm.Local,
+		Platform: corecharm.MustParsePlatform("arm64/ubuntu/24.04"),
+		Revision: new(0),
+	}, AddApplicationArgs{
+		ReferenceName: "controller",
+		Constraints:   coreconstraints.MustParse("arch=arm64"),
+	})
+	c.Assert(err, tc.ErrorIs, applicationerrors.CharmRelationReservedNameMisuse)
+	c.Assert(err, tc.ErrorMatches, `.*provides relation "dashboard" has reserved interface name "juju-dashboard".*`)
+}
+
+// TestCreateCAASApplicationWithControllerCharm is the Kubernetes bootstrap
+// counterpart of TestCreateIAASApplicationWithControllerCharm.
+func (s *providerServiceSuite) TestCreateCAASApplicationWithControllerCharm(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
+
+	id := tc.Must(c, coreapplication.NewUUID)
+	objectStoreUUID := objectstoretesting.GenObjectStoreUUID(c)
+
+	s.state.EXPECT().GetModelConstraints(gomock.Any()).Return(constraints.Constraints{
+		Arch: new(arch.ARM64),
+	}, nil)
+	s.provider.EXPECT().ConstraintsValidator(gomock.Any()).Return(coreconstraints.NewValidator(), nil)
+
+	var receivedArgs application.AddCAASApplicationArg
+	s.state.EXPECT().CreateCAASApplication(gomock.Any(), "controller", gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, _ string, appArgs application.AddCAASApplicationArg, _ []application.AddCAASUnitArg) (coreapplication.UUID, error) {
+		receivedArgs = appArgs
+		return id, nil
+	})
+
+	s.charm.EXPECT().Actions().Return(&internalcharm.Actions{})
+	s.charm.EXPECT().Config().Return(&internalcharm.ConfigSpec{}).MinTimes(1)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{
+		Bases: []internalcharm.Base{
+			{
+				Name:          "ubuntu",
+				Channel:       internalcharm.Channel{Risk: internalcharm.Stable},
+				Architectures: []string{"amd64"},
+			},
+		},
+	}).MinTimes(1)
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "controller",
+		Provides: map[string]internalcharm.Relation{
+			"dashboard": {
+				Name:      "dashboard",
+				Role:      internalcharm.RoleProvider,
+				Scope:     internalcharm.ScopeGlobal,
+				Interface: "juju-dashboard",
+			},
+		},
+	}).MinTimes(1)
+
+	_, err := s.service.CreateCAASApplication(c.Context(), "controller", s.charm, corecharm.Origin{
+		Source:   corecharm.Local,
+		Platform: corecharm.MustParsePlatform("arm64/ubuntu/24.04"),
+		Revision: new(0),
+	}, AddApplicationArgs{
+		ReferenceName:        "controller",
+		CharmObjectStoreUUID: objectStoreUUID,
+		CharmKind:            CharmKindController,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(receivedArgs.IsController, tc.IsTrue)
+}
+
 func (s *providerServiceSuite) TestCreateIAASApplication(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
@@ -396,6 +557,185 @@ func (s *providerServiceSuite) TestCreateIAASApplication(c *tc.C) {
 		},
 	})
 	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *providerServiceSuite) TestCreateIAASApplicationUnitlessCharm(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
+
+	id := tc.Must(c, coreapplication.NewUUID)
+
+	s.state.EXPECT().GetModelConstraints(gomock.Any()).Return(constraints.Constraints{
+		Arch: new(arch.AMD64),
+	}, nil)
+	s.provider.EXPECT().ConstraintsValidator(gomock.Any()).Return(coreconstraints.NewValidator(), nil)
+
+	// A unitless-only charm is deployed without units, so no unit args may
+	// reach state and no instances are prechecked.
+	var receivedUnits []application.AddIAASUnitArg
+	s.state.EXPECT().CreateIAASApplication(
+		gomock.Any(), "unitless", gomock.Any(), gomock.Any(),
+	).DoAndReturn(func(
+		_ context.Context, _ string, _ application.AddIAASApplicationArg, units []application.AddIAASUnitArg,
+	) (coreapplication.UUID, []coremachine.Name, error) {
+		receivedUnits = units
+		return id, nil, nil
+	})
+
+	s.charm.EXPECT().Actions().Return(&internalcharm.Actions{})
+	s.charm.EXPECT().Config().Return(&internalcharm.ConfigSpec{}).MinTimes(1)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{
+		Bases: []internalcharm.Base{
+			{
+				Name: "ubuntu",
+				Channel: internalcharm.Channel{
+					Risk: internalcharm.Stable,
+				},
+				Architectures: []string{"amd64"},
+			},
+		},
+	}).MinTimes(1)
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name:     "unitless",
+		Unitless: true,
+		Assumes:  unitlessAssumes(),
+	}).MinTimes(1)
+
+	_, err := s.service.CreateIAASApplication(c.Context(), "unitless", s.charm, corecharm.Origin{
+		Source:   corecharm.CharmHub,
+		Platform: corecharm.MustParsePlatform("amd64/ubuntu/24.04"),
+		Revision: new(42),
+	}, AddApplicationArgs{
+		ReferenceName: "unitless",
+		DownloadInfo: &applicationcharm.DownloadInfo{
+			Provenance:         applicationcharm.ProvenanceDownload,
+			CharmhubIdentifier: "unitless",
+			DownloadURL:        "https://example.com/unitless",
+			DownloadSize:       42,
+		},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(receivedUnits, tc.HasLen, 0)
+}
+
+func (s *providerServiceSuite) TestCreateIAASApplicationUnitlessCharmWithUnits(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name:     "unitless",
+		Unitless: true,
+	}).MinTimes(1)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{
+		Bases: []internalcharm.Base{
+			{
+				Name: "ubuntu",
+				Channel: internalcharm.Channel{
+					Risk: internalcharm.Stable,
+				},
+				Architectures: []string{"amd64"},
+			},
+		},
+	})
+
+	_, err := s.service.CreateIAASApplication(c.Context(), "unitless", s.charm, corecharm.Origin{
+		Source:   corecharm.CharmHub,
+		Platform: corecharm.MustParsePlatform("amd64/ubuntu/24.04"),
+		Revision: new(42),
+	}, AddApplicationArgs{
+		ReferenceName: "unitless",
+	}, AddIAASUnitArg{})
+	c.Assert(err, tc.ErrorIs, applicationerrors.UnitlessApplicationWithUnitsNotSupported)
+	c.Check(err, tc.ErrorMatches, "preparing application args: validating create application args: unitless application must be deployed without units")
+}
+
+func (s *providerServiceSuite) TestCreateCAASApplicationUnitlessCharm(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
+
+	id := tc.Must(c, coreapplication.NewUUID)
+
+	s.state.EXPECT().GetModelConstraints(gomock.Any()).Return(constraints.Constraints{
+		Arch: new(arch.AMD64),
+	}, nil)
+	s.provider.EXPECT().ConstraintsValidator(gomock.Any()).Return(coreconstraints.NewValidator(), nil)
+
+	// A unitless-only charm is deployed without units, so no unit args and a
+	// scale of zero may reach state.
+	var receivedUnits []application.AddCAASUnitArg
+	s.state.EXPECT().CreateCAASApplication(
+		gomock.Any(), "unitless", gomock.Any(), gomock.Any(),
+	).DoAndReturn(func(
+		_ context.Context, _ string, arg application.AddCAASApplicationArg, units []application.AddCAASUnitArg,
+	) (coreapplication.UUID, error) {
+		c.Check(arg.Scale, tc.Equals, 0)
+		receivedUnits = units
+		return id, nil
+	})
+
+	s.charm.EXPECT().Actions().Return(&internalcharm.Actions{})
+	s.charm.EXPECT().Config().Return(&internalcharm.ConfigSpec{}).MinTimes(1)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{
+		Bases: []internalcharm.Base{
+			{
+				Name: "ubuntu",
+				Channel: internalcharm.Channel{
+					Risk: internalcharm.Stable,
+				},
+				Architectures: []string{"amd64"},
+			},
+		},
+	}).MinTimes(1)
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name:     "unitless",
+		Unitless: true,
+		Assumes:  unitlessAssumes(),
+	}).MinTimes(1)
+
+	_, err := s.service.CreateCAASApplication(c.Context(), "unitless", s.charm, corecharm.Origin{
+		Source:   corecharm.CharmHub,
+		Platform: corecharm.MustParsePlatform("amd64/ubuntu/24.04"),
+		Revision: new(42),
+	}, AddApplicationArgs{
+		ReferenceName: "unitless",
+		DownloadInfo: &applicationcharm.DownloadInfo{
+			Provenance:         applicationcharm.ProvenanceDownload,
+			CharmhubIdentifier: "unitless",
+			DownloadURL:        "https://example.com/unitless",
+			DownloadSize:       42,
+		},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(receivedUnits, tc.HasLen, 0)
+}
+
+func (s *providerServiceSuite) TestCreateCAASApplicationUnitlessCharmWithUnits(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name:     "unitless",
+		Unitless: true,
+	}).MinTimes(1)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{
+		Bases: []internalcharm.Base{
+			{
+				Name: "ubuntu",
+				Channel: internalcharm.Channel{
+					Risk: internalcharm.Stable,
+				},
+				Architectures: []string{"amd64"},
+			},
+		},
+	})
+
+	_, err := s.service.CreateCAASApplication(c.Context(), "unitless", s.charm, corecharm.Origin{
+		Source:   corecharm.CharmHub,
+		Platform: corecharm.MustParsePlatform("amd64/ubuntu/24.04"),
+		Revision: new(42),
+	}, AddApplicationArgs{
+		ReferenceName: "unitless",
+	}, AddUnitArg{})
+	c.Assert(err, tc.ErrorIs, applicationerrors.UnitlessApplicationWithUnitsNotSupported)
+	c.Check(err, tc.ErrorMatches, "preparing CAAS application args: validating create application args: unitless application must be deployed without units")
 }
 
 func (s *providerServiceSuite) TestCreateIAASApplicationWithConfig(c *tc.C) {
@@ -1254,6 +1594,108 @@ func (s *providerServiceSuite) TestCreateIAASApplicationWithInvalidResourcesNotA
 			ReferenceName:     "foo",
 			ResolvedResources: nil,
 			Constraints:       coreconstraints.MustParse("arch=arm64"),
+		})
+	c.Assert(err, tc.ErrorIs, applicationerrors.InvalidResourceArgs)
+	c.Assert(err, tc.ErrorMatches,
+		".*create application: charm has resources which have not provided: invalid resource args")
+}
+
+// TestCreateIAASApplicationResourceDeclaringCharmWithoutAnyResources proves
+// that the shared resource validation rejects a resource-declaring charm
+// offered to application creation with neither pending nor resolved resources,
+// before any state call is reached. An empty pending list is valid when
+// resolved resources are supplied, so the failure is about both being absent.
+// The controller charm is the motivating caller: bootstrap relies on this
+// ordering so an existing controller application can never be completed by
+// calling CreateIAASApplication with an empty pending list.
+func (s *providerServiceSuite) TestCreateIAASApplicationResourceDeclaringCharmWithoutAnyResources(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
+
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "controller",
+		Resources: map[string]charmresource.Meta{
+			"jujud-snap": {
+				Name: "jujud-snap",
+				Type: charmresource.TypeFile,
+				Path: "jujud-snap.tar",
+			},
+		},
+	}).MinTimes(1)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{
+		Bases: []internalcharm.Base{{
+			Name: "ubuntu",
+			Channel: internalcharm.Channel{
+				Risk: internalcharm.Stable,
+			},
+			Architectures: []string{"arm64"},
+		}},
+	}).MinTimes(1)
+
+	// The design depends on this: a resource-declaring charm with neither
+	// pending nor resolved resources must never reach state.
+	s.state.EXPECT().CreateIAASApplication(
+		gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+	).Times(0)
+
+	_, err := s.service.CreateIAASApplication(c.Context(), "controller", s.charm, corecharm.Origin{
+		Source:   corecharm.Local,
+		Platform: corecharm.MustParsePlatform("arm64/ubuntu/24.04"),
+	},
+		AddApplicationArgs{
+			ReferenceName: "juju-controller",
+			Constraints:   coreconstraints.MustParse("arch=arm64"),
+		})
+	c.Assert(err, tc.ErrorIs, applicationerrors.InvalidResourceArgs)
+	c.Assert(err, tc.ErrorMatches,
+		".*create application: charm has resources which have not provided: invalid resource args")
+}
+
+// TestCreateCAASApplicationResourceDeclaringCharmWithoutAnyResources proves
+// the same shared validation on the Kubernetes path: makeCAASApplicationArg
+// calls the same shared validateCreateApplicationArgs, so a resource-declaring
+// charm with neither pending nor resolved resources is rejected before any
+// state call — the failure is loud, never silent. The mis-selected machine
+// controller charm is the motivating caller: it cannot reach a Kubernetes
+// controller's application creation without its pending resource.
+func (s *providerServiceSuite) TestCreateCAASApplicationResourceDeclaringCharmWithoutAnyResources(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
+
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "controller",
+		Resources: map[string]charmresource.Meta{
+			"jujud-snap": {
+				Name: "jujud-snap",
+				Type: charmresource.TypeFile,
+				Path: "jujud-snap.tar",
+			},
+		},
+	}).MinTimes(1)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{
+		Bases: []internalcharm.Base{{
+			Name: "ubuntu",
+			Channel: internalcharm.Channel{
+				Risk: internalcharm.Stable,
+			},
+			Architectures: []string{"arm64"},
+		}},
+	}).MinTimes(1)
+
+	// The design depends on this: a resource-declaring charm with neither
+	// pending nor resolved resources must never reach state, on either
+	// topology.
+	s.state.EXPECT().CreateCAASApplication(
+		gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+	).Times(0)
+
+	_, err := s.service.CreateCAASApplication(c.Context(), "controller", s.charm, corecharm.Origin{
+		Source:   corecharm.Local,
+		Platform: corecharm.MustParsePlatform("arm64/ubuntu/24.04"),
+	},
+		AddApplicationArgs{
+			ReferenceName: "juju-controller",
+			Constraints:   coreconstraints.MustParse("arch=arm64"),
 		})
 	c.Assert(err, tc.ErrorIs, applicationerrors.InvalidResourceArgs)
 	c.Assert(err, tc.ErrorMatches,
@@ -2449,7 +2891,7 @@ func (s *providerServiceSuite) TestGetSupportedFeatures(c *tc.C) {
 		Name:        "juju",
 		Description: assumes.UserFriendlyFeatureDescriptions["juju"],
 		Version:     &agentVersion,
-	})
+	}, assumes.UnitlessFeature())
 	c.Check(features, tc.DeepEquals, fs)
 }
 
@@ -2498,7 +2940,7 @@ func (s *providerServiceSuite) TestGetSupportedFeaturesNotSupported(c *tc.C) {
 		Name:        "juju",
 		Description: assumes.UserFriendlyFeatureDescriptions["juju"],
 		Version:     &agentVersion,
-	})
+	}, assumes.UnitlessFeature())
 	c.Check(features, tc.DeepEquals, fs)
 }
 
@@ -2611,242 +3053,6 @@ func (s *providerServiceSuite) TestSetConstraints(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 }
 
-func (s *providerServiceSuite) TestAddCAASUnitsEmptyConstraints(c *tc.C) {
-	ctrl := s.setupMocks(c)
-	defer ctrl.Finish()
-	setAddUnitNoopStorageExpects(c, s.state, s.storageService)
-
-	appUUID := tc.Must(c, coreapplication.NewUUID)
-
-	now := new(s.clock.Now())
-	u := []application.AddCAASUnitArg{{
-		AddUnitArg: application.AddUnitArg{
-			UnitStatusArg: application.UnitStatusArg{
-				AgentStatus: &status.StatusInfo[status.UnitAgentStatusType]{
-					Status: status.UnitAgentStatusAllocating,
-					Since:  now,
-				},
-				WorkloadStatus: &status.StatusInfo[status.WorkloadStatusType]{
-					Status:  status.WorkloadStatusWaiting,
-					Message: corestatus.MessageInstallingAgent,
-					Since:   now,
-				},
-			},
-			Constraints: constraints.Constraints{
-				Arch: new(arch.AMD64),
-			},
-		},
-	}}
-	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "ubuntu").Return(appUUID, nil)
-	s.state.EXPECT().GetApplicationCharmOrigin(gomock.Any(), appUUID).Return(application.CharmOrigin{}, nil)
-	s.provider.EXPECT().PrecheckInstance(gomock.Any(), environs.PrecheckInstanceParams{
-		Base: corebase.Base{
-			OS: "ubuntu",
-		},
-		Constraints: coreconstraints.Value{
-			Arch: new(arch.AMD64),
-		},
-	}).Return(nil)
-	s.expectEmptyUnitConstraints(c, appUUID)
-
-	var received []application.AddCAASUnitArg
-	s.state.EXPECT().AddCAASUnits(gomock.Any(), appUUID, gomock.Any()).DoAndReturn(func(_ context.Context, _ coreapplication.UUID, args ...application.AddCAASUnitArg) ([]coreunit.Name, error) {
-		received = args
-		return []coreunit.Name{"foo/0"}, nil
-	})
-
-	unitNames, err := s.service.AddCAASUnits(c.Context(), "ubuntu", AddUnitArg{})
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(received, createAddCAASUnitArgsChecker(), u)
-	c.Check(unitNames, tc.HasLen, 1)
-	c.Check(unitNames[0], tc.Equals, coreunit.Name("foo/0"))
-}
-
-func (s *providerServiceSuite) TestAddCAASUnitsAppConstraints(c *tc.C) {
-	ctrl := s.setupMocks(c)
-	defer ctrl.Finish()
-	setAddUnitNoopStorageExpects(c, s.state, s.storageService)
-
-	appUUID := tc.Must(c, coreapplication.NewUUID)
-
-	now := new(s.clock.Now())
-	u := []application.AddCAASUnitArg{{
-		AddUnitArg: application.AddUnitArg{
-			Constraints: constraints.Constraints{
-				Arch:           new("amd64"),
-				Container:      new(instance.LXD),
-				CpuCores:       new(uint64(4)),
-				Mem:            new(uint64(1024)),
-				RootDisk:       new(uint64(1024)),
-				RootDiskSource: new("root-disk-source"),
-				Tags:           new([]string{"tag1", "tag2"}),
-				InstanceRole:   new("instance-role"),
-				InstanceType:   new("instance-type"),
-				Spaces: new([]constraints.SpaceConstraint{
-					{SpaceName: "space1", Exclude: false},
-				}),
-				VirtType:         new("virt-type"),
-				Zones:            new([]string{"zone1", "zone2"}),
-				AllocatePublicIP: new(true),
-			},
-			UnitStatusArg: application.UnitStatusArg{
-				AgentStatus: &status.StatusInfo[status.UnitAgentStatusType]{
-					Status: status.UnitAgentStatusAllocating,
-					Since:  now,
-				},
-				WorkloadStatus: &status.StatusInfo[status.WorkloadStatusType]{
-					Status:  status.WorkloadStatusWaiting,
-					Message: corestatus.MessageInstallingAgent,
-					Since:   now,
-				},
-			},
-			Placement: deployment.Placement{
-				Type:      deployment.PlacementTypeMachine,
-				Directive: "0/lxd/0",
-			},
-		},
-	}}
-	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "ubuntu").Return(appUUID, nil)
-	s.state.EXPECT().GetApplicationCharmOrigin(gomock.Any(), appUUID).Return(application.CharmOrigin{}, nil)
-	s.provider.EXPECT().PrecheckInstance(gomock.Any(), environs.PrecheckInstanceParams{
-		Base: corebase.Base{
-			OS: "ubuntu",
-		},
-		Constraints: coreconstraints.MustParse("arch=amd64 container=lxd cores=4 instance-role=instance-role instance-type=instance-type mem=1024M root-disk=1024M root-disk-source=root-disk-source tags=tag1,tag2 spaces=space1 virt-type=virt-type zones=zone1,zone2 allocate-public-ip=true"),
-	}).Return(nil)
-	s.expectAppConstraints(c, appUUID)
-
-	var received []application.AddCAASUnitArg
-	s.state.EXPECT().AddCAASUnits(gomock.Any(), appUUID, gomock.Any()).DoAndReturn(func(_ context.Context, _ coreapplication.UUID, args ...application.AddCAASUnitArg) ([]coreunit.Name, error) {
-		received = args
-		return []coreunit.Name{"foo/0"}, nil
-	})
-
-	a := AddUnitArg{
-		Placement: instance.MustParsePlacement("0/lxd/0"),
-	}
-	unitNames, err := s.service.AddCAASUnits(c.Context(), "ubuntu", a)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(received, createAddCAASUnitArgsChecker(), u)
-	c.Check(unitNames, tc.HasLen, 1)
-	c.Check(unitNames[0], tc.Equals, coreunit.Name("foo/0"))
-}
-
-func (s *providerServiceSuite) TestAddCAASUnitsModelConstraints(c *tc.C) {
-	ctrl := s.setupMocks(c)
-	defer ctrl.Finish()
-	setAddUnitNoopStorageExpects(c, s.state, s.storageService)
-
-	appUUID := tc.Must(c, coreapplication.NewUUID)
-
-	now := new(s.clock.Now())
-	u := []application.AddCAASUnitArg{{
-		AddUnitArg: application.AddUnitArg{
-			Constraints: constraints.Constraints{
-				Arch:           new("amd64"),
-				Container:      new(instance.LXD),
-				CpuCores:       new(uint64(4)),
-				Mem:            new(uint64(1024)),
-				RootDisk:       new(uint64(1024)),
-				RootDiskSource: new("root-disk-source"),
-				Tags:           new([]string{"tag1", "tag2"}),
-				InstanceRole:   new("instance-role"),
-				InstanceType:   new("instance-type"),
-				Spaces: new([]constraints.SpaceConstraint{
-					{SpaceName: "space1", Exclude: false},
-				}),
-				VirtType:         new("virt-type"),
-				Zones:            new([]string{"zone1", "zone2"}),
-				AllocatePublicIP: new(true),
-			},
-			UnitStatusArg: application.UnitStatusArg{
-				AgentStatus: &status.StatusInfo[status.UnitAgentStatusType]{
-					Status: status.UnitAgentStatusAllocating,
-					Since:  now,
-				},
-				WorkloadStatus: &status.StatusInfo[status.WorkloadStatusType]{
-					Status:  status.WorkloadStatusWaiting,
-					Message: corestatus.MessageInstallingAgent,
-					Since:   now,
-				},
-			},
-		},
-	}}
-	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "ubuntu").Return(appUUID, nil)
-	s.state.EXPECT().GetApplicationCharmOrigin(gomock.Any(), appUUID).Return(application.CharmOrigin{}, nil)
-	s.provider.EXPECT().PrecheckInstance(gomock.Any(), environs.PrecheckInstanceParams{
-		Base: corebase.Base{
-			OS: "ubuntu",
-		},
-		Constraints: coreconstraints.MustParse("arch=amd64 container=lxd cores=4 instance-role=instance-role instance-type=instance-type mem=1024M root-disk=1024M root-disk-source=root-disk-source tags=tag1,tag2 spaces=space1 virt-type=virt-type zones=zone1,zone2 allocate-public-ip=true"),
-	}).Return(nil)
-	s.expectModelConstraints(appUUID)
-
-	var received []application.AddCAASUnitArg
-	s.state.EXPECT().AddCAASUnits(gomock.Any(), appUUID, gomock.Any()).DoAndReturn(func(_ context.Context, _ coreapplication.UUID, args ...application.AddCAASUnitArg) ([]coreunit.Name, error) {
-		received = args
-		return []coreunit.Name{"foo/0"}, nil
-	})
-
-	unitNames, err := s.service.AddCAASUnits(c.Context(), "ubuntu", AddUnitArg{})
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(received, createAddCAASUnitArgsChecker(), u)
-	c.Check(unitNames, tc.HasLen, 1)
-	c.Check(unitNames[0], tc.Equals, coreunit.Name("foo/0"))
-}
-
-func (s *providerServiceSuite) TestAddCAASUnitsFullConstraints(c *tc.C) {
-	ctrl := s.setupMocks(c)
-	defer ctrl.Finish()
-	setAddUnitNoopStorageExpects(c, s.state, s.storageService)
-
-	appUUID := tc.Must(c, coreapplication.NewUUID)
-	unitUUID := tc.Must(c, coreunit.NewUUID)
-
-	now := new(s.clock.Now())
-	u := []application.AddCAASUnitArg{{
-		AddUnitArg: application.AddUnitArg{
-			Constraints: constraints.Constraints{
-				CpuCores: new(uint64(4)),
-				CpuPower: new(uint64(75)),
-				Arch:     new(arch.AMD64),
-			},
-			UnitStatusArg: application.UnitStatusArg{
-				AgentStatus: &status.StatusInfo[status.UnitAgentStatusType]{
-					Status: status.UnitAgentStatusAllocating,
-					Since:  now,
-				},
-				WorkloadStatus: &status.StatusInfo[status.WorkloadStatusType]{
-					Status:  status.WorkloadStatusWaiting,
-					Message: corestatus.MessageInstallingAgent,
-					Since:   now,
-				},
-			},
-		},
-	}}
-	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "ubuntu").Return(appUUID, nil)
-	s.state.EXPECT().GetApplicationCharmOrigin(gomock.Any(), appUUID).Return(application.CharmOrigin{}, nil)
-	s.provider.EXPECT().PrecheckInstance(gomock.Any(), environs.PrecheckInstanceParams{
-		Base: corebase.Base{
-			OS: "ubuntu",
-		},
-		Constraints: coreconstraints.MustParse("cores=4 cpu-power=75 arch=amd64"),
-	}).Return(nil)
-	s.expectFullConstraints(c, unitUUID, appUUID)
-
-	var received []application.AddCAASUnitArg
-	s.state.EXPECT().AddCAASUnits(gomock.Any(), appUUID, gomock.Any()).DoAndReturn(func(_ context.Context, _ coreapplication.UUID, args ...application.AddCAASUnitArg) ([]coreunit.Name, error) {
-		received = args
-		return []coreunit.Name{"foo/0"}, nil
-	})
-
-	unitNames, err := s.service.AddCAASUnits(c.Context(), "ubuntu", AddUnitArg{})
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(received, createAddCAASUnitArgsChecker(), u)
-	c.Check(unitNames, tc.HasLen, 1)
-	c.Check(unitNames[0], tc.Equals, coreunit.Name("foo/0"))
-}
-
 func (s *providerServiceSuite) TestAddIAASUnitsInvalidName(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
@@ -2886,6 +3092,7 @@ func (s *providerServiceSuite) TestAddIAASUnitsInvalidPlacement(c *tc.C) {
 
 	s.state.EXPECT().GetApplicationCharmOrigin(gomock.Any(), appUUID).Return(application.CharmOrigin{}, nil)
 	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "ubuntu").Return(appUUID, nil)
+	s.state.EXPECT().IsUnitlessApplication(gomock.Any(), appUUID.String()).Return(false, nil)
 	s.expectFullConstraints(c, unitUUID, appUUID)
 
 	placement := &instance.Placement{
@@ -2938,6 +3145,7 @@ func (s *providerServiceSuite) TestAddIAASUnitsMachinePlacement(c *tc.C) {
 		machineUUID, netNodeUUID, nil,
 	)
 	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "ubuntu").Return(appUUID, nil)
+	s.state.EXPECT().IsUnitlessApplication(gomock.Any(), appUUID.String()).Return(false, nil)
 	s.expectFullConstraints(c, unitUUID, appUUID)
 
 	var recievedArgs []application.AddIAASUnitArg
@@ -3029,81 +3237,6 @@ func (s *providerServiceSuite) TestResolveApplicationConstraintsWithArch(c *tc.C
 	merged, err := s.service.ResolveApplicationConstraints(c.Context(), coreconstraints.MustParse("arch=amd64"))
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(*merged.Arch, tc.Equals, arch.AMD64)
-}
-
-func (s *providerServiceSuite) expectEmptyUnitConstraints(c *tc.C, appUUID coreapplication.UUID) {
-	c.Helper()
-
-	appConstraints := constraints.Constraints{}
-	modelConstraints := constraints.Constraints{}
-
-	s.provider.EXPECT().ConstraintsValidator(gomock.Any()).Return(s.validator, nil)
-
-	s.state.EXPECT().GetApplicationConstraints(gomock.Any(), appUUID).Return(appConstraints, nil)
-	s.state.EXPECT().GetModelConstraints(gomock.Any()).Return(modelConstraints, nil)
-
-	s.validator.EXPECT().Merge(constraints.EncodeConstraints(appConstraints), constraints.EncodeConstraints(modelConstraints)).Return(coreconstraints.Value{}, nil)
-}
-
-func (s *providerServiceSuite) expectAppConstraints(c *tc.C, appUUID coreapplication.UUID) {
-	c.Helper()
-
-	appConstraints := constraints.Constraints{
-		Arch:           new("amd64"),
-		Container:      new(instance.LXD),
-		CpuCores:       new(uint64(4)),
-		Mem:            new(uint64(1024)),
-		RootDisk:       new(uint64(1024)),
-		RootDiskSource: new("root-disk-source"),
-		Tags:           new([]string{"tag1", "tag2"}),
-		InstanceRole:   new("instance-role"),
-		InstanceType:   new("instance-type"),
-		Spaces: new([]constraints.SpaceConstraint{
-			{SpaceName: "space1", Exclude: false},
-		}),
-		VirtType:         new("virt-type"),
-		Zones:            new([]string{"zone1", "zone2"}),
-		AllocatePublicIP: new(true),
-	}
-	modelConstraints := constraints.Constraints{}
-	unitConstraints := appConstraints
-
-	s.validator.EXPECT().Merge(constraints.EncodeConstraints(modelConstraints), constraints.EncodeConstraints(appConstraints)).
-		Return(constraints.EncodeConstraints(unitConstraints), nil)
-
-	s.provider.EXPECT().ConstraintsValidator(gomock.Any()).Return(s.validator, nil)
-
-	s.state.EXPECT().GetApplicationConstraints(gomock.Any(), appUUID).Return(appConstraints, nil)
-	s.state.EXPECT().GetModelConstraints(gomock.Any()).Return(modelConstraints, nil)
-}
-
-func (s *providerServiceSuite) expectModelConstraints(appUUID coreapplication.UUID) {
-	modelConstraints := constraints.Constraints{
-		Arch:           new("amd64"),
-		Container:      new(instance.LXD),
-		CpuCores:       new(uint64(4)),
-		Mem:            new(uint64(1024)),
-		RootDisk:       new(uint64(1024)),
-		RootDiskSource: new("root-disk-source"),
-		Tags:           new([]string{"tag1", "tag2"}),
-		InstanceRole:   new("instance-role"),
-		InstanceType:   new("instance-type"),
-		Spaces: new([]constraints.SpaceConstraint{
-			{SpaceName: "space1", Exclude: false},
-		}),
-		VirtType:         new("virt-type"),
-		Zones:            new([]string{"zone1", "zone2"}),
-		AllocatePublicIP: new(true),
-	}
-	appConstraints := constraints.Constraints{}
-	unitConstraints := modelConstraints
-
-	s.provider.EXPECT().ConstraintsValidator(gomock.Any()).Return(s.validator, nil)
-
-	s.state.EXPECT().GetApplicationConstraints(gomock.Any(), appUUID).Return(appConstraints, nil)
-	s.state.EXPECT().GetModelConstraints(gomock.Any()).Return(modelConstraints, nil)
-
-	s.validator.EXPECT().Merge(constraints.EncodeConstraints(modelConstraints), constraints.EncodeConstraints(appConstraints)).Return(constraints.EncodeConstraints(unitConstraints), nil)
 }
 
 func (s *providerServiceSuite) expectFullConstraints(c *tc.C, unitUUID coreunit.UUID, appUUID coreapplication.UUID) {
@@ -3581,6 +3714,7 @@ func (s *providerServiceSuite) TestAddStorageForCAASUnit(c *tc.C) {
 	})
 	c.Assert(err, tc.ErrorIs, nil)
 }
+
 func (s *providerServiceSuite) TestPrepareUnitAddStorage(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
@@ -3670,4 +3804,79 @@ func (s *providerServiceSuite) TestPrepareUnitAddStorageCAASNotSupported(c *tc.C
 		c.Context(), "pgdata", unitUUID, 3,
 	)
 	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
+}
+
+func (s *providerServiceSuite) TestGetApplicationStorageDirectives(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	appUUID := tc.Must(c, coreapplication.NewUUID)
+	poolUUID := tc.Must(c, domainstorage.NewStoragePoolUUID)
+	expected := []application.ApplicationStorageDirective{
+		{
+			Name:     "pgdata",
+			PoolUUID: poolUUID,
+			PoolName: "ebs",
+			SizeMiB:  2048,
+			Count:    0,
+		},
+	}
+
+	s.storageService.EXPECT().GetApplicationStorageDirectivesInfo(
+		gomock.Any(), appUUID,
+	).Return(expected, nil)
+
+	got, err := s.service.GetApplicationStorageDirectives(c.Context(), appUUID)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, expected)
+}
+
+func (s *providerServiceSuite) TestGetApplicationStorageDirectivesInvalidUUID(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	_, err := s.service.GetApplicationStorageDirectives(c.Context(), "invalid")
+	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+}
+
+func (s *providerServiceSuite) TestGetApplicationStorageDirectiveByNameInvalid(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	appUUID := tc.Must(c, coreapplication.NewUUID)
+
+	_, err := s.service.GetApplicationStorageDirectiveByName(
+		c.Context(), "invalid", "pgdata",
+	)
+	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+
+	_, err = s.service.GetApplicationStorageDirectiveByName(
+		c.Context(), appUUID, "pgdata/0",
+	)
+	c.Check(err, tc.ErrorIs, corestorage.InvalidStorageName)
+}
+
+func (s *providerServiceSuite) TestGetApplicationStorageDirectiveByName(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	appUUID := tc.Must(c, coreapplication.NewUUID)
+	poolUUID := tc.Must(c, domainstorage.NewStoragePoolUUID)
+	expected := application.ApplicationStorageDirective{
+		Name:     "pgdata",
+		PoolUUID: poolUUID,
+		PoolName: "ebs",
+		SizeMiB:  4096,
+		Count:    2,
+	}
+
+	s.storageService.EXPECT().GetApplicationStorageDirectiveInfoByName(
+		gomock.Any(), appUUID, corestorage.Name("pgdata"),
+	).Return(expected, nil)
+
+	got, err := s.service.GetApplicationStorageDirectiveByName(
+		c.Context(), appUUID, "pgdata",
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, expected)
 }

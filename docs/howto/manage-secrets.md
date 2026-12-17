@@ -40,7 +40,7 @@ To view all the (user and charm) secrets available in a model, run:
 juju secrets
 ```
 
-You can also add options to specify an output format, a model other than the current model, an owner, etc.
+You can select an output format or a model other than the current model. To filter by owner, give its tag; for example, {ref}`list secrets owned by a unit <list-secrets-owned-by-a-unit>`.
 
 ```{ibnote}
 See more: {ref}`command-juju-secrets`
@@ -54,7 +54,7 @@ To drill down into a (user or charm) secret, run the `show-secret` command follo
 juju show-secret 9m4e2mr0ui3e8a215n4g
 ```
 
-You can also add options to specify the format, the revision, whether to reveal the value of a secret, etc.
+To inspect the {ref}`recorded backend of each revision <secret-revision-backend>`, add `--revisions`. You do not need `--reveal`; the two options cannot be combined.
 
 ```{ibnote}
 See more: {ref}`command-juju-show-secret`

@@ -9,7 +9,6 @@ import (
 
 	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/logger"
-	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/internal/database/app"
 	"github.com/juju/juju/internal/database/pragma"
 	"github.com/juju/juju/internal/errors"
@@ -22,8 +21,8 @@ type initialisationApp interface {
 	// cancelled.
 	Ready(context.Context) error
 
-	// Open opens the named database. The caller owns the returned handle and
-	// must close it before closing the application.
+	// Open opens the named database. The session owns the returned handle
+	// and closes it before closing the application.
 	Open(context.Context, string) (*sql.DB, error)
 
 	// ID returns the physical Dqlite node ID of the application.
@@ -50,6 +49,7 @@ type DqliteSession struct {
 // The caller must have exclusive ownership of the node's data directory. The
 // session and its transaction runners must not be used after initialise returns.
 // No schemas or controller data are installed unless initialise requests them.
+// The caller must supply a bind address that resolves to this host.
 //
 // The caller selects the initialisation workflow: BootstrapDqlite supplies fresh
 // controller seeding; a restore workflow can supply archive import instead.
@@ -57,7 +57,7 @@ type DqliteSession struct {
 func WithDqlite(
 	ctx context.Context,
 	mgr BootstrapNodeManager,
-	addresses network.ProviderAddresses,
+	bindAddress string,
 	logger logger.Logger,
 	initialise func(context.Context, *DqliteSession) error,
 ) error {
@@ -66,11 +66,9 @@ func WithDqlite(
 		return errors.Capture(err)
 	}
 
-	address, ok := addresses.OneMatchingScope(network.ScopeMatchCloudLocal)
-	if !ok {
+	if bindAddress == "" {
 		return errors.New("Dqlite bootstrap address not found")
 	}
-	bindAddress := address.Value
 	tlsOpt, err := mgr.WithTLSOption()
 	if err != nil {
 		return errors.Errorf("generating TLS option: %w", err)
@@ -113,38 +111,49 @@ func (s *DqliteSession) NodeID() uint64 {
 	return s.app.ID()
 }
 
-// BindAddress returns the provider address selected for this node.
+// BindAddress returns the local identity selected for this node.
 func (s *DqliteSession) BindAddress() string {
 	return s.bindAddress
 }
 
 // OpenDatabase opens a namespace with foreign keys enabled and applies its
-// schema. It does not insert bootstrap data. The session owns the database and
-// closes it when initialisation finishes, including if schema application fails.
+// schema. The session owns the returned database until initialisation ends.
 func (s *DqliteSession) OpenDatabase(ctx context.Context, namespace string, schema Schema) (coredatabase.TxnRunner, error) {
-	db, err := s.app.Open(ctx, namespace)
+	db, err := s.openDatabase(ctx, namespace)
 	if err != nil {
 		return nil, errors.Errorf("opening database for namespace %q: %w", namespace, err)
 	}
-	s.databases = append(s.databases, db)
-
-	if err := pragma.SetPragma(ctx, db, pragma.ForeignKeysPragma, true); err != nil {
-		return nil, errors.Errorf("setting foreign keys pragma for namespace %q: %w", namespace, err)
-	}
-
 	runner := &txnRunner{db: db}
-	migration := NewDBMigration(runner, s.logger, schema)
-	if err := migration.Apply(ctx); err != nil {
+	if err := NewDBMigration(runner, s.logger, schema).Apply(ctx); err != nil {
+		s.closeDatabase(ctx, db)
 		return nil, errors.Errorf("creating database with namespace %q schema: %w", namespace, err)
 	}
+	s.databases = append(s.databases, db)
 	return runner, nil
+}
+
+func (s *DqliteSession) openDatabase(ctx context.Context, namespace string) (*sql.DB, error) {
+	db, err := s.app.Open(ctx, namespace)
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
+	if err := pragma.SetPragma(ctx, db, pragma.ForeignKeysPragma, true); err != nil {
+		s.closeDatabase(ctx, db)
+		return nil, errors.Errorf("setting foreign keys pragma: %w", err)
+	}
+
+	return db, nil
+}
+
+func (s *DqliteSession) closeDatabase(ctx context.Context, db *sql.DB) {
+	if err := db.Close(); err != nil {
+		s.logger.Errorf(ctx, "closing initialisation database: %v", err)
+	}
 }
 
 func (s *DqliteSession) close(ctx context.Context) {
 	for _, db := range s.databases {
-		if err := db.Close(); err != nil {
-			s.logger.Errorf(ctx, "closing initialisation database: %v", err)
-		}
+		s.closeDatabase(ctx, db)
 	}
 	if err := s.app.Close(); err != nil {
 		s.logger.Errorf(ctx, "closing Dqlite: %v", err)

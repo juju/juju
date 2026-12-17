@@ -14,7 +14,7 @@ juju register [options] <registration string>|<controller host name>
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
-| `--replace` | false | replace any existing controller |
+| `--replace` | false | Replace a saved controller entry under its local name |
 
 ## Examples
 
@@ -27,25 +27,25 @@ juju register [options] <registration string>|<controller host name>
 
 ## Details
 
-The register command adds details of a controller to the local system.
-This is done either by completing the user registration process that
-began with the `juju add-user` command, or by providing the DNS host
-name of a public controller.
+The register command adds details of a controller to the local system,
+either from a registration string issued by `juju add-user` or
+`juju change-user-password --reset`, or from the DNS host name of a
+public controller.
 
-To complete the user registration process, you should have been provided
-with a `base64`-encoded blob of data (the output of `juju add-user`)
-which can be copied and pasted as the &lt;string&gt; argument to 'register'.
-You will be prompted for a password, which, once set, causes the
-registration string to be voided. In order to start using Juju the user
-can now either add a model or wait for a model to be shared with them.
-Some machine providers will require the user to be in possession of
-certain credentials in order to add a model.
+With a registration string, you are prompted to set a password. The
+controller consumes the registration string as soon as it accepts the
+password, before the client saves the controller locally.
 
-If a new controller has been spun up to replace an existing one, and you want
-to start using that replacement controller instead of the original one,
-use the `--replace` option to overwrite any existing controller details based
-on either a name or UUID match.
+Use `--replace` to overwrite the saved controller details for a local
+controller name (a UUID match under a different local name is rejected).
+If the controller or its endpoint address is already saved with an active
+login on this client, run `juju logout` first; otherwise the update fails,
+even if the controller already consumed the registration string.
 
-When adding a controller at a public address, authentication via some
-external third party (for example Ubuntu SSO) will be required, usually
-by using a web browser.
+For a public controller host name, follow the authentication prompts. The
+CLI uses port 443 unless a port is specified. If the public host name is
+already saved on this client, use `juju login -c <name>` instead.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/user/

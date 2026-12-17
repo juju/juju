@@ -1,0 +1,15 @@
+#!/bin/sh
+
+set -e
+
+runtime_conf="/var/lib/juju/controller/runtime.conf"
+if [ ! -f "$runtime_conf" ]; then
+  echo "controller not yet initialized (runtime.conf not found)" >&2
+  exit 1
+fi
+
+# Temporary fallback to keep Docker image working, will be removed together
+# with the Docker image.
+jujud=/usr/bin/jujud
+[ -x "$jujud" ] || jujud=/opt/jujud
+exec "$jujud" db-repl --data-dir /var/lib/juju/controller "$@"

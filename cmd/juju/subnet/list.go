@@ -37,18 +37,24 @@ type ListCommand struct {
 }
 
 const listCommandDoc = `
-Displays a list of all subnets known to Juju. Results can be filtered
-using the optional --space and/or --zone arguments to only display
-subnets associated with a given network space and/or availability zone.
+The --space and --zone options filter the subnets returned for the selected
+model. Use --model to select a different model.
+
+Output is keyed by CIDR. If multiple subnets share a CIDR, the output shows
+only one entry for that range. When no subnets match, the command prints a
+message instead of a YAML or JSON document.
 
 Like with other Juju commands, the output and its format can be changed
 using the ` + "`--format`" + ` and ` + "`--output`" + ` (or ` + "`-o`" + `) optional arguments. Supported
 output formats include ` + "`yaml`" + ` (default) and ` + "`json`" + `. To redirect the
 output to a file, use ` + "`--output`" + `.
+
+Further reading:
+    https://documentation.ubuntu.com/juju/latest/reference/subnet/
 `
 
 const listCommandExample = `
-To list all subnets known to Juju:
+To list the subnets recorded in the current model:
 
     juju subnets
 
@@ -66,7 +72,7 @@ func (c *ListCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "subnets",
 		Args:     "[--space <name>] [--zone <name>] [--format yaml|json] [--output <path>]",
-		Purpose:  "List subnets known to Juju.",
+		Purpose:  "List subnets recorded in a model.",
 		Doc:      strings.TrimSpace(listCommandDoc),
 		Aliases:  []string{"list-subnets"},
 		Examples: listCommandExample,

@@ -459,7 +459,7 @@ FROM secret_backend b
     LEFT JOIN secret_backend_config c ON b.uuid = c.backend_uuid
     LEFT JOIN secret_backend_reference sbr ON b.uuid = sbr.secret_backend_uuid
 WHERE b.name <> '%s'
-GROUP BY b.name, c.name`, kubernetes.BackendName)
+GROUP BY b.uuid, b.name, bt.type, b.token_rotate_interval, c.name, c.content`, kubernetes.BackendName)
 	nonK8sStmt, err := s.Prepare(nonK8sQuery, SecretBackendRow{})
 	if err != nil {
 		return nil, errors.Capture(err)
@@ -530,10 +530,15 @@ FROM secret_backend_reference sbr
     JOIN secret_backend_type bt ON b.backend_type_id = bt.id
     JOIN v_model vm ON sbr.model_uuid = vm.uuid
     JOIN v_cloud_auth vc ON vm.cloud_uuid = vc.uuid
-    JOIN cloud_ca_cert ccc ON vc.uuid = ccc.cloud_uuid
+    LEFT JOIN cloud_ca_cert ccc ON vc.uuid = ccc.cloud_uuid
     JOIN v_cloud_credential_attribute vcca ON vm.cloud_credential_uuid = vcca.uuid
 WHERE b.name = '%s'
-GROUP BY vm.uuid, vcca.attribute_key`, kubernetes.BackendName)
+GROUP BY
+    sbr.secret_backend_uuid, b.name, vm.uuid, vm.name, bt.type,
+    vc.uuid, vc.name, vc.endpoint, vc.skip_tls_verify,
+    vc.is_controller_cloud, ccc.ca_cert,
+    vcca.uuid, vcca.name, vcca.auth_type, vcca.revoked,
+    vcca.attribute_key, vcca.attribute_value`, kubernetes.BackendName)
 	backendStmt, err := s.Prepare(backendQuery, secretBackendForK8sModelRow{}, cloudRow{}, cloudCredentialRow{})
 	if err != nil {
 		return nil, errors.Capture(err)
@@ -696,7 +701,7 @@ WHERE  m.uuid = $M.uuid
 // specific to the requested model.
 func (s *State) getK8sSecretBackendForModel(ctx context.Context, tx *sqlair.TX, modelUUID coremodel.UUID) (*secretbackend.SecretBackend, error) {
 	stmt, err := s.Prepare(`
-SELECT
+SELECT DISTINCT
     vc.uuid       AS &secretBackendForK8sModelRow.cloud_uuid,
     vcca.uuid     AS &secretBackendForK8sModelRow.cloud_credential_uuid,
     vm.name       AS &modelDetails.name,
@@ -715,10 +720,9 @@ SELECT
     vcca.attribute_value) AS (&cloudCredentialRow.*)
 FROM v_model vm
     JOIN v_cloud_auth vc ON vm.cloud_uuid = vc.uuid
-    JOIN cloud_ca_cert ccc ON vc.uuid = ccc.cloud_uuid
+    LEFT JOIN cloud_ca_cert ccc ON vc.uuid = ccc.cloud_uuid
     JOIN v_cloud_credential_attribute vcca ON vm.cloud_credential_uuid = vcca.uuid
-WHERE vm.uuid = $modelIdentifier.uuid
-GROUP BY vm.name, vcca.attribute_key`, modelIdentifier{}, modelDetails{}, secretBackendForK8sModelRow{}, cloudRow{}, cloudCredentialRow{})
+WHERE vm.uuid = $modelIdentifier.uuid`, modelIdentifier{}, modelDetails{}, secretBackendForK8sModelRow{}, cloudRow{}, cloudCredentialRow{})
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
@@ -780,14 +784,16 @@ func (s *State) getSecretBackend(ctx context.Context, tx *sqlair.TX, identifier 
 	if identifier.ID != "" && identifier.Name != "" {
 		return nil, errors.Errorf("%w: both ID and name are provided", secretbackenderrors.NotValid)
 	}
-	columName := "uuid"
-	v := identifier.ID
 	if identifier.Name != "" {
-		columName = "name"
-		v = identifier.Name
+		return s.getSecretBackendByName(ctx, tx, identifier.Name)
 	}
+	return s.getSecretBackendByID(ctx, tx, identifier.ID)
+}
 
-	q := fmt.Sprintf(`
+func (s *State) getSecretBackendByID(
+	ctx context.Context, tx *sqlair.TX, id string,
+) (*secretbackend.SecretBackend, error) {
+	q := `
 SELECT
     b.uuid                  AS &SecretBackendRow.uuid,
     b.name                  AS &SecretBackendRow.name,
@@ -798,16 +804,43 @@ SELECT
 FROM secret_backend b
     JOIN secret_backend_type bt ON b.backend_type_id = bt.id
     LEFT JOIN secret_backend_config c ON b.uuid = c.backend_uuid
-WHERE b.%s = $M.identifier`, columName)
-	stmt, err := s.Prepare(q, sqlair.M{}, SecretBackendRow{})
+WHERE b.uuid = $secretBackendIdentifier.identifier`
+	return s.querySecretBackend(ctx, tx, q, id)
+}
+
+func (s *State) getSecretBackendByName(
+	ctx context.Context, tx *sqlair.TX, name string,
+) (*secretbackend.SecretBackend, error) {
+	q := `
+SELECT
+    b.uuid                  AS &SecretBackendRow.uuid,
+    b.name                  AS &SecretBackendRow.name,
+    bt.type                 AS &SecretBackendRow.backend_type,
+    b.token_rotate_interval AS &SecretBackendRow.token_rotate_interval,
+    c.name                  AS &SecretBackendRow.config_name,
+    c.content               AS &SecretBackendRow.config_content
+FROM secret_backend b
+    JOIN secret_backend_type bt ON b.backend_type_id = bt.id
+    LEFT JOIN secret_backend_config c ON b.uuid = c.backend_uuid
+WHERE b.name = $secretBackendIdentifier.identifier`
+	return s.querySecretBackend(ctx, tx, q, name)
+}
+
+// querySecretBackend runs the given secret backend query with the provided
+// identifier value and returns the single matching secret backend.
+func (s *State) querySecretBackend(
+	ctx context.Context, tx *sqlair.TX, q, identifier string,
+) (*secretbackend.SecretBackend, error) {
+	input := secretBackendIdentifier{Identifier: identifier}
+	stmt, err := s.Prepare(q, input, SecretBackendRow{})
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
 
 	var rows secretBackendRows
-	err = tx.Query(ctx, stmt, sqlair.M{"identifier": v}).GetAll(&rows)
+	err = tx.Query(ctx, stmt, input).GetAll(&rows)
 	if errors.Is(err, sql.ErrNoRows) || len(rows) == 0 {
-		return nil, errors.Errorf("%w: %q", secretbackenderrors.NotFound, v)
+		return nil, errors.Errorf("%w: %q", secretbackenderrors.NotFound, identifier)
 	}
 	if err != nil {
 		return nil, errors.Errorf("querying secret backends: %w", err)

@@ -46,7 +46,7 @@ type MockApplicationServiceMockRecorder struct {
 	getApplicationTrustSettingExpects          []*gomock.Call2_2[context.Context, string, bool, error]
 	getCharmByApplicationUUIDExpects           []*gomock.Call2_3[context.Context, application.UUID, charm0.Charm, charm.CharmLocator, error]
 	getUnitLifeExpects                         []*gomock.Call2_2[context.Context, unit.Name, life.Value, error]
-	isControllerApplicationExpects             []*gomock.Call2_2[context.Context, application.UUID, bool, error]
+	isControllerApplicationExpects             []*gomock.Call2_2[context.Context, string, bool, error]
 	setApplicationHasK8sResourcesExpects       []*gomock.Call2_1[context.Context, application.UUID, error]
 	setApplicationScalingStateExpects          []*gomock.Call4_1[context.Context, string, int, bool, error]
 	setApplicationScalingStateWithStartExpects []*gomock.Call5_1[context.Context, string, int, int, bool, error]
@@ -269,22 +269,22 @@ func (mr *MockApplicationServiceMockRecorder) GetUnitLife(arg0, arg1 any) *MockA
 type MockApplicationServiceGetUnitLifeCall = gomock.Call2_2[context.Context, unit.Name, life.Value, error]
 
 // IsControllerApplication mocks base method.
-func (m *MockApplicationService) IsControllerApplication(ctx context.Context, id application.UUID) (bool, error) {
+func (m *MockApplicationService) IsControllerApplication(ctx context.Context, appName string) (bool, error) {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch2_2(&m.recorder.isControllerApplicationExpects, m.ctrl, m, "IsControllerApplication", ctx, id)
+	return gomock.Dispatch2_2(&m.recorder.isControllerApplicationExpects, m.ctrl, m, "IsControllerApplication", ctx, appName)
 }
 
 // IsControllerApplication indicates an expected call of IsControllerApplication.
-func (mr *MockApplicationServiceMockRecorder) IsControllerApplication(ctx, id any) *MockApplicationServiceIsControllerApplicationCall {
+func (mr *MockApplicationServiceMockRecorder) IsControllerApplication(ctx, appName any) *MockApplicationServiceIsControllerApplicationCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, application.UUID, bool, error](mr.mock.ctrl.T, mr.mock, "IsControllerApplication", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(id))
+	call := gomock.NewCall2_2[context.Context, string, bool, error](mr.mock.ctrl.T, mr.mock, "IsControllerApplication", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appName))
 	mr.isControllerApplicationExpects = append(mr.isControllerApplicationExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockApplicationServiceIsControllerApplicationCall is the typed call wrapper for IsControllerApplication.
-type MockApplicationServiceIsControllerApplicationCall = gomock.Call2_2[context.Context, application.UUID, bool, error]
+type MockApplicationServiceIsControllerApplicationCall = gomock.Call2_2[context.Context, string, bool, error]
 
 // SetApplicationHasK8sResources mocks base method.
 func (m *MockApplicationService) SetApplicationHasK8sResources(ctx context.Context, appUUID application.UUID) error {

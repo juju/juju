@@ -27,56 +27,57 @@ import (
 	"github.com/juju/juju/internal/iter"
 )
 
-// GetApplicationStorageDirectivesInfo returns the storage directives set for an application,
-// keyed to the storage name. If the application does not have any storage
-// directives set then an empty result is returned.
+// GetApplicationStorageDirectivesInfo returns the persisted storage directives
+// for the application's current charm, ordered by storage name. If the
+// application has no storage directives, an empty slice is returned.
 //
-// If the application does not exist, then a [applicationerrors.ApplicationNotFound]
-// error is returned.
+// If the application does not exist, an error satisfying
+// [applicationerrors.ApplicationNotFound] is returned.
 func (st *State) GetApplicationStorageDirectivesInfo(
 	ctx context.Context,
-	appUUID coreapplication.UUID,
-) (map[string]application.ApplicationStorageInfo, error) {
+	appUUID string,
+) ([]internal.ApplicationStorageDirective, error) {
 	db, err := st.DB(ctx)
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
 
-	appUUIDInput := entityUUID{UUID: appUUID.String()}
+	appUUIDInput := entityUUID{UUID: appUUID}
 
 	query, err := st.Prepare(`
-SELECT &applicationStorageInfo.* FROM (
-	SELECT  asd.count,
-			asd.size_mib,
-			asd.storage_name,
-			sp.name as storage_pool_name
-	FROM application_storage_directive asd
-	JOIN storage_pool sp ON sp.uuid = asd.storage_pool_uuid
-	WHERE asd.application_uuid = $entityUUID.uuid
-)
-		`,
-		appUUIDInput, applicationStorageInfo{},
+SELECT   asd.storage_name AS &applicationStorageDirectiveRow.storage_name,
+         asd.storage_pool_uuid AS &applicationStorageDirectiveRow.storage_pool_uuid,
+         sp.name AS &applicationStorageDirectiveRow.storage_pool_name,
+         asd.size_mib AS &applicationStorageDirectiveRow.size_mib,
+         asd.count AS &applicationStorageDirectiveRow.count
+FROM     application AS a
+JOIN     application_storage_directive AS asd
+         ON asd.application_uuid = a.uuid
+         AND asd.charm_uuid = a.charm_uuid
+JOIN     storage_pool AS sp
+         ON sp.uuid = asd.storage_pool_uuid
+WHERE    a.uuid = $entityUUID.uuid
+ORDER BY asd.storage_name
+`,
+		appUUIDInput, applicationStorageDirectiveRow{},
 	)
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
 
-	storageInfoResult := []applicationStorageInfo{}
-
+	var rows []applicationStorageDirectiveRow
 	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
-		exists, err := st.checkApplicationExists(ctx, tx, appUUID)
+		exists, err := st.checkApplicationExists(
+			ctx, tx, coreapplication.UUID(appUUID),
+		)
 		if err != nil {
-			return errors.Errorf(
-				"checking application %q exists: %w", appUUID, err,
-			)
+			return errors.Errorf("checking application exists: %w", err)
 		}
 		if !exists {
-			return errors.Errorf(
-				"application %q does not exist", appUUID,
-			).Add(applicationerrors.ApplicationNotFound)
+			return applicationerrors.ApplicationNotFound
 		}
 
-		err = tx.Query(ctx, query, appUUIDInput).GetAll(&storageInfoResult)
+		err = tx.Query(ctx, query, appUUIDInput).GetAll(&rows)
 		if errors.Is(err, sqlair.ErrNoRows) {
 			return nil
 		}
@@ -86,22 +87,98 @@ SELECT &applicationStorageInfo.* FROM (
 		return nil, errors.Capture(err)
 	}
 
-	// Preallocate map with expected size since each storage name
-	appStorage := make(map[string]application.ApplicationStorageInfo, len(storageInfoResult))
-	for _, info := range storageInfoResult {
-		appStorage[info.StorageName] = application.ApplicationStorageInfo{
-			StoragePoolName: info.StoragePoolName,
-			SizeMiB:         info.SizeMiB,
-			Count:           info.Count,
-		}
+	directives := make([]internal.ApplicationStorageDirective, 0, len(rows))
+	for _, row := range rows {
+		directives = append(directives, decodeApplicationStorageDirective(row))
 	}
 
-	return appStorage, nil
+	return directives, nil
 }
 
-// GetApplicationStorageDirectives returns the storage directives that are
-// set for an application . If the application does not have any storage
-// directives set then an empty result is returned.
+// GetApplicationStorageDirectiveInfoByName returns the persisted storage
+// directive for a single storage name on an application's current charm.
+//
+// The following errors may be expected:
+// - [applicationerrors.ApplicationNotFound] when the application does not
+// exist.
+// - [applicationerrors.StorageNameNotSupported] when the application has no
+// storage directive for the storage name.
+func (st *State) GetApplicationStorageDirectiveInfoByName(
+	ctx context.Context,
+	appUUID, storageName string,
+) (internal.ApplicationStorageDirective, error) {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return internal.ApplicationStorageDirective{}, errors.Capture(err)
+	}
+
+	input := applicationStorageDirectiveByNameInput{
+		ApplicationUUID: appUUID,
+		StorageName:     storageName,
+	}
+
+	query, err := st.Prepare(`
+SELECT asd.storage_name AS &applicationStorageDirectiveRow.storage_name,
+       asd.storage_pool_uuid AS &applicationStorageDirectiveRow.storage_pool_uuid,
+       sp.name AS &applicationStorageDirectiveRow.storage_pool_name,
+       asd.size_mib AS &applicationStorageDirectiveRow.size_mib,
+       asd.count AS &applicationStorageDirectiveRow.count
+FROM   application AS a
+JOIN   application_storage_directive AS asd
+       ON asd.application_uuid = a.uuid
+       AND asd.charm_uuid = a.charm_uuid
+JOIN   storage_pool AS sp
+       ON sp.uuid = asd.storage_pool_uuid
+WHERE  a.uuid = $applicationStorageDirectiveByNameInput.application_uuid
+AND    asd.storage_name = $applicationStorageDirectiveByNameInput.storage_name
+`,
+		input, applicationStorageDirectiveRow{},
+	)
+	if err != nil {
+		return internal.ApplicationStorageDirective{}, errors.Capture(err)
+	}
+
+	var row applicationStorageDirectiveRow
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		exists, err := st.checkApplicationExists(
+			ctx, tx, coreapplication.UUID(appUUID),
+		)
+		if err != nil {
+			return errors.Errorf("checking application exists: %w", err)
+		}
+		if !exists {
+			return applicationerrors.ApplicationNotFound
+		}
+
+		err = tx.Query(ctx, query, input).Get(&row)
+		if errors.Is(err, sqlair.ErrNoRows) {
+			return applicationerrors.StorageNameNotSupported
+		}
+		return err
+	})
+	if err != nil {
+		return internal.ApplicationStorageDirective{}, errors.Capture(err)
+	}
+
+	return decodeApplicationStorageDirective(row), nil
+}
+
+func decodeApplicationStorageDirective(
+	row applicationStorageDirectiveRow,
+) internal.ApplicationStorageDirective {
+	return internal.ApplicationStorageDirective{
+		Name:     row.StorageName,
+		PoolUUID: row.StoragePoolUUID,
+		PoolName: row.StoragePoolName,
+		SizeMiB:  row.SizeMiB,
+		Count:    row.Count,
+	}
+}
+
+// GetApplicationStorageDirectives returns the storage directives and
+// associated charm storage metadata set for an application's current charm. If
+// the application does not have any storage directives set then an empty result
+// is returned.
 //
 // The following error types can be expected:
 // - [github.com/juju/juju/domain/application/errors.ApplicationNotFound]
@@ -117,20 +194,29 @@ func (st *State) GetApplicationStorageDirectives(
 
 	appUUIDInput := entityUUID{UUID: appUUID.String()}
 	query, err := st.Prepare(`
-SELECT &storageDirective.* FROM (
-    SELECT asd.count,
-           asd.size_mib,
-           asd.storage_name,
-           asd.storage_pool_uuid,
+WITH directives AS (
+    SELECT asd.count AS count,
+           asd.size_mib AS size_mib,
+           asd.storage_name AS storage_name,
+           asd.storage_pool_uuid AS storage_pool_uuid,
            cm.name AS charm_metadata_name,
            csk.kind AS charm_storage_kind,
            cs.count_max AS count_max
-    FROM   application_storage_directive asd
-    JOIN   charm_storage cs ON cs.charm_uuid = asd.charm_uuid AND cs.name = asd.storage_name
-    JOIN   charm_metadata cm ON cm.charm_uuid = asd.charm_uuid
-    JOIN   charm_storage_kind csk ON csk.id = cs.storage_kind_id
-    WHERE  application_uuid = $entityUUID.uuid
+    FROM   application AS a
+    JOIN   application_storage_directive AS asd
+           ON asd.application_uuid = a.uuid
+           AND asd.charm_uuid = a.charm_uuid
+    JOIN   charm_storage AS cs
+           ON cs.charm_uuid = asd.charm_uuid
+           AND cs.name = asd.storage_name
+    JOIN   charm_metadata AS cm
+           ON cm.charm_uuid = asd.charm_uuid
+    JOIN   charm_storage_kind AS csk
+           ON csk.id = cs.storage_kind_id
+    WHERE  a.uuid = $entityUUID.uuid
 )
+SELECT d.* AS &storageDirective.*
+FROM   directives AS d
 		`,
 		appUUIDInput, storageDirective{},
 	)

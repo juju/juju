@@ -25,7 +25,8 @@ type ReloadCommand struct {
 }
 
 const ReloadCommandDoc = `
-Reloades spaces and subnets from substrate.
+Reloads spaces and their subnets from the model's cloud, or just subnets
+if the cloud does not supply spaces.
 `
 
 const ReloadCommandExamples = `
@@ -36,7 +37,7 @@ const ReloadCommandExamples = `
 func (c *ReloadCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "reload-spaces",
-		Purpose:  "Reloads spaces and subnets from substrate.",
+		Purpose:  "Reload spaces or just subnets from the model's cloud.",
 		Doc:      strings.TrimSpace(ReloadCommandDoc),
 		Examples: ReloadCommandExamples,
 		SeeAlso: []string{

@@ -1,0 +1,19 @@
+type: charm
+base: ubuntu@24.04
+platforms:
+  amd64:
+  arm64:
+parts:
+  include:
+    plugin: dump
+    source: .
+    prime:
+      - metadata.yaml
+      - manifest.yaml
+      - scriptlets
+config:
+  options:
+    token:
+      type: string
+      description: A token config option
+      default: "default"

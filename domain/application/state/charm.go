@@ -15,6 +15,7 @@ import (
 	"github.com/juju/juju/domain/application/architecture"
 	"github.com/juju/juju/domain/application/charm"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
+	"github.com/juju/juju/domain/removal"
 	domainsequence "github.com/juju/juju/domain/sequence"
 	sequencestate "github.com/juju/juju/domain/sequence/state"
 	"github.com/juju/juju/internal/errors"
@@ -68,44 +69,6 @@ AND source_id < 2;
 		return "", errors.Errorf("getting charm id by revision and source: %w", err)
 	}
 	return id, nil
-}
-
-// IsControllerCharm returns whether the charm is a controller charm.
-// If the charm does not exist, a [errors.CharmNotFound] error is returned.
-func (s *State) IsControllerCharm(ctx context.Context, id corecharm.ID) (bool, error) {
-	db, err := s.DB(ctx)
-	if err != nil {
-		return false, errors.Capture(err)
-	}
-
-	var result charmName
-	ident := entityUUID{UUID: id.String()}
-
-	query := `
-SELECT cm.name AS &charmName.name
-FROM charm
-JOIN charm_metadata AS cm ON charm.uuid = cm.charm_uuid
-WHERE uuid = $entityUUID.uuid;
-`
-	stmt, err := s.Prepare(query, ident, result)
-	if err != nil {
-		return false, errors.Errorf("failed to prepare query: %w", err)
-	}
-
-	var isController bool
-	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
-		if err := tx.Query(ctx, stmt, ident).Get(&result); err != nil {
-			if errors.Is(err, sqlair.ErrNoRows) {
-				return applicationerrors.CharmNotFound
-			}
-			return errors.Errorf("getting charm ID: %w", err)
-		}
-		isController = result.Name == "juju-controller"
-		return nil
-	}); err != nil {
-		return false, errors.Errorf("failed to is controller charm: %w", err)
-	}
-	return isController, nil
 }
 
 // IsSubordinateCharm returns whether the charm is a subordinate charm.
@@ -360,61 +323,6 @@ func (s *State) GetCharmMetadata(ctx context.Context, id corecharm.ID) (charm.Me
 	}
 
 	return charmMetadata, nil
-}
-
-// GetCharmMetadataName returns the name from the metadata for the charm using
-// the charm UUID.
-//
-// The following errors may be expected:
-// - [errors.CharmNotFound] when the the charm does not exist
-func (s *State) GetCharmMetadataName(ctx context.Context, uuid corecharm.ID) (string, error) {
-	db, err := s.DB(ctx)
-	if err != nil {
-		return "", errors.Capture(err)
-	}
-
-	var name string
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
-		var err error
-		name, err = s.getCharmMetadataName(ctx, tx, uuid)
-		return err
-	})
-	if err != nil {
-		return "", errors.Capture(err)
-	}
-
-	return name, nil
-}
-
-// getCharmMetadataName returns the name from the metadata for the charm using
-// the charm UUID.
-//
-// The following errors may be expected:
-// - [errors.CharmNotFound] when the the charm does not exist
-func (s *State) getCharmMetadataName(
-	ctx context.Context, tx *sqlair.TX, uuid corecharm.ID,
-) (string, error) {
-	ident := entityUUID{UUID: uuid.String()}
-
-	query := `
-SELECT &charmName.*
-FROM   charm_metadata
-WHERE  charm_uuid = $entityUUID.uuid;`
-
-	var dbVal charmName
-	stmt, err := s.Prepare(query, dbVal, ident)
-	if err != nil {
-		return "", errors.Errorf("preparing query: %w", err)
-	}
-
-	err = tx.Query(ctx, stmt, ident).Get(&dbVal)
-	if errors.Is(err, sqlair.ErrNoRows) {
-		return "", applicationerrors.CharmNotFound
-	} else if err != nil {
-		return "", errors.Capture(err)
-	}
-
-	return dbVal.Name, nil
 }
 
 // GetCharmMetadataDescription returns the description for the metadata for the
@@ -1140,4 +1048,37 @@ WHERE charm_uuid = $entityUUID.uuid;
 	}
 
 	return charmHash.Hash, nil
+}
+
+// scheduleCharmRemoval schedules a removal job for the charm with the input
+// UUID, inside the current transaction.
+// UUIDs are normally generated in the service layer. This is intentionally
+// an exception because the charm being displaced is selected inside this
+// transaction. Pre-generating the job UUID would require a separate read
+// that can become stale when a concurrent operation changes the charm. The
+// job UUID is not returned, and a retried transaction rolls back the UUID
+// from its previous attempt, so generating it here is safe and keeps the
+// charm change atomic with scheduling its removal.
+func (s *State) scheduleCharmRemoval(ctx context.Context, tx *sqlair.TX, charmUUID string) error {
+	jobUUID, err := removal.NewUUID()
+	if err != nil {
+		return errors.Errorf("generating charm removal job UUID: %w", err)
+	}
+	job := charmRemovalJob{
+		UUID:          jobUUID.String(),
+		CharmUUID:     charmUUID,
+		ScheduledFor:  s.clock.Now().UTC(),
+		RemovalTypeID: uint64(removal.CharmJob),
+	}
+	stmt, err := s.Prepare(`
+INSERT INTO removal (uuid, removal_type_id, entity_uuid, scheduled_for)
+VALUES ($charmRemovalJob.uuid,
+        $charmRemovalJob.removal_type_id,
+        $charmRemovalJob.charm_uuid,
+        $charmRemovalJob.scheduled_for)
+`, job)
+	if err != nil {
+		return errors.Capture(err)
+	}
+	return errors.Capture(tx.Query(ctx, stmt, job).Run())
 }

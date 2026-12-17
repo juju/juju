@@ -965,6 +965,141 @@ func (s *addRelationSuite) TestInferEndpointsError(c *tc.C) {
 	}
 }
 
+// TestInferEndpointsImplicit checks that an endpoint declared by the charm is
+// preferred over the implicit juju-info endpoint when no endpoint name is
+// given, and that the implicit endpoint can still be used.
+func (s *addRelationSuite) TestInferEndpointsImplicit(c *tc.C) {
+	// Arrange:
+	db, err := s.state.DB(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+
+	principalUUID := s.addApplication(c, "principal")
+	plainUUID := s.addApplication(c, "plain")
+	subUUID := s.addSubordinateApplication(c, "sub")
+
+	jujuInfoRequirer := charm.Relation{
+		Name:      corerelation.JujuInfo,
+		Role:      charm.RoleRequirer,
+		Interface: corerelation.JujuInfo,
+		Scope:     charm.ScopeContainer,
+	}
+	uuids := map[string]corerelation.EndpointUUID{
+		// - principal: provides cos-agent and the implicit juju-info.
+		"principal:cos-agent": s.addApplicationEndpoint(c, principalUUID, "cos-agent", charm.RoleProvider,
+			"cos_agent"),
+		"principal:juju-info": s.addApplicationEndpoint(c, principalUUID, corerelation.JujuInfo,
+			charm.RoleProvider, corerelation.JujuInfo),
+		// - plain: provides only the implicit juju-info.
+		"plain:juju-info": s.addApplicationEndpoint(c, plainUUID, corerelation.JujuInfo,
+			charm.RoleProvider, corerelation.JujuInfo),
+		// - sub: requires cos-agent and juju-info, both on container scope.
+		"sub:cos-agent": s.addApplicationEndpointFromRelation(c, subUUID, charm.Relation{
+			Name:      "cos-agent",
+			Role:      charm.RoleRequirer,
+			Interface: "cos_agent",
+			Scope:     charm.ScopeContainer,
+		}),
+		"sub:juju-info": s.addApplicationEndpointFromRelation(c, subUUID, jujuInfoRequirer),
+	}
+
+	cases := []struct {
+		description          string
+		input1, input2       string
+		expected1, expected2 string
+	}{
+		{
+			description: "explicit endpoint preferred over implicit",
+			input1:      "principal",
+			input2:      "sub",
+			expected1:   "principal:cos-agent",
+			expected2:   "sub:cos-agent",
+		}, {
+			description: "explicit endpoint preferred over implicit, reversed",
+			input1:      "sub",
+			input2:      "principal",
+			expected1:   "sub:cos-agent",
+			expected2:   "principal:cos-agent",
+		}, {
+			description: "implicit endpoint named by the provider",
+			input1:      "principal:juju-info",
+			input2:      "sub",
+			expected1:   "principal:juju-info",
+			expected2:   "sub:juju-info",
+		}, {
+			description: "implicit endpoint named by the requirer",
+			input1:      "principal",
+			input2:      "sub:juju-info",
+			expected1:   "principal:juju-info",
+			expected2:   "sub:juju-info",
+		}, {
+			description: "implicit endpoint is the only match",
+			input1:      "plain",
+			input2:      "sub",
+			expected1:   "plain:juju-info",
+			expected2:   "sub:juju-info",
+		},
+	}
+
+	for i, testCase := range cases {
+		identifier1 := s.newEndpointIdentifier(c, testCase.input1)
+		identifier2 := s.newEndpointIdentifier(c, testCase.input2)
+
+		// Act
+		var uuid1, uuid2 corerelation.EndpointUUID
+		err := db.Txn(c.Context(), func(ctx context.Context, tx *sqlair.TX) error {
+			ep1, ep2, err := s.state.inferEndpoints(ctx, tx, identifier1, identifier2)
+			uuid1 = ep1.ApplicationEndpointUUID
+			uuid2 = ep2.ApplicationEndpointUUID
+			return err
+		})
+
+		// Assert
+		c.Logf("test %d of %d: %s", i+1, len(cases), testCase.description)
+		if c.Check(err, tc.ErrorIsNil, tc.Commentf("(Assert) %s", testCase.description)) {
+			c.Check(uuid1, tc.Equals, uuids[testCase.expected1], tc.Commentf("(Assert) %s", testCase.description))
+			c.Check(uuid2, tc.Equals, uuids[testCase.expected2], tc.Commentf("(Assert) %s", testCase.description))
+		}
+	}
+}
+
+// TestInferEndpointsImplicitStillAmbiguous checks that the relation stays
+// ambiguous, and that the error lists every match, when discarding the
+// implicit endpoint leaves more than one match.
+func (s *addRelationSuite) TestInferEndpointsImplicitStillAmbiguous(c *tc.C) {
+	// Arrange:
+	db, err := s.state.DB(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+
+	principalUUID := s.addApplication(c, "principal")
+	subUUID := s.addSubordinateApplication(c, "sub")
+
+	s.addApplicationEndpoint(c, principalUUID, "cos-agent", charm.RoleProvider, "cos_agent")
+	s.addApplicationEndpoint(c, principalUUID, corerelation.JujuInfo, charm.RoleProvider, corerelation.JujuInfo)
+	s.addApplicationEndpoint(c, subUUID, "cos-agent", charm.RoleRequirer, "cos_agent")
+	s.addApplicationEndpoint(c, subUUID, "other-cos-agent", charm.RoleRequirer, "cos_agent")
+	s.addApplicationEndpointFromRelation(c, subUUID, charm.Relation{
+		Name:      corerelation.JujuInfo,
+		Role:      charm.RoleRequirer,
+		Interface: corerelation.JujuInfo,
+		Scope:     charm.ScopeContainer,
+	})
+
+	identifier1 := s.newEndpointIdentifier(c, "principal")
+	identifier2 := s.newEndpointIdentifier(c, "sub")
+
+	// Act
+	err = db.Txn(c.Context(), func(ctx context.Context, tx *sqlair.TX) error {
+		_, _, err := s.state.inferEndpoints(ctx, tx, identifier1, identifier2)
+		return err
+	})
+
+	// Assert
+	c.Assert(err, tc.ErrorIs, relationerrors.AmbiguousRelation)
+	c.Check(err, tc.ErrorMatches, `.*"principal:cos-agent sub:cos-agent".*`)
+	c.Check(err, tc.ErrorMatches, `.*"principal:cos-agent sub:other-cos-agent".*`)
+	c.Check(err, tc.ErrorMatches, `.*"principal:juju-info sub:juju-info".*`)
+}
+
 // addApplication creates and adds a new application with the specified name and
 // returns its unique identifier.
 // It creates a specific charm for this application.
@@ -2859,6 +2994,180 @@ func (s *relationSuite) TestGetOtherRelatedEndpointApplicationData(c *tc.C) {
 	})
 }
 
+func (s *relationSuite) TestGetOtherRelatedEndpointApplicationDataSameCharm(c *tc.C) {
+	s.addCharmMetadata(c, s.fakeCharmUUID1, true)
+	s.addCharmMetadata(c, s.fakeCharmUUID2, false)
+	principalB := s.addApplication(c, s.fakeCharmUUID2, "principal-b")
+	unrelatedPrincipal := s.addApplication(c, s.fakeCharmUUID2, "unrelated-principal")
+	principalCharmRelation := s.addCharmRelation(c, s.fakeCharmUUID2, charm.Relation{
+		Name: "requires", Role: charm.RoleRequirer, Scope: charm.ScopeContainer,
+	})
+	subordinateEndpoint := s.addApplicationEndpoint(c, s.fakeApplicationUUID1, s.fakeCharmRelationProvidesUUID)
+	principalAEndpoint := s.addApplicationEndpoint(c, s.fakeApplicationUUID2, principalCharmRelation)
+	principalBEndpoint := s.addApplicationEndpoint(c, principalB, principalCharmRelation)
+	s.addApplicationEndpoint(c, unrelatedPrincipal, principalCharmRelation)
+
+	for _, test := range []struct {
+		app      coreapplication.UUID
+		endpoint string
+	}{
+		{s.fakeApplicationUUID2, principalAEndpoint},
+		{principalB, principalBEndpoint},
+	} {
+		relationUUID := s.addRelation(c)
+		s.addRelationEndpoint(c, relationUUID, subordinateEndpoint)
+		s.addRelationEndpoint(c, relationUUID, test.endpoint)
+
+		result, err := s.state.GetOtherRelatedEndpointApplicationData(c.Context(), relationUUID, s.fakeApplicationUUID1)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(result, tc.DeepEquals, domainrelation.OtherApplicationForWatcher{
+			ApplicationID: test.app,
+			Subordinate:   false,
+		})
+
+		result, err = s.state.GetOtherRelatedEndpointApplicationData(c.Context(), relationUUID, test.app)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(result, tc.DeepEquals, domainrelation.OtherApplicationForWatcher{
+			ApplicationID: s.fakeApplicationUUID1,
+			Subordinate:   true,
+		})
+
+		// Sharing a charm and endpoint does not make an application a member.
+		var lookupErr error
+		err = s.Txn(c, func(ctx context.Context, tx *sqlair.TX) error {
+			_, lookupErr = s.state.getOtherApplicationInRelations(ctx, tx, relationUUID.String(), unrelatedPrincipal.String())
+			return nil
+		})
+		c.Assert(err, tc.ErrorIsNil)
+		c.Assert(lookupErr, tc.ErrorIs, sqlair.ErrNoRows)
+	}
+}
+
+func (s *relationSuite) TestGetOtherApplicationInRelationsMissingEndpoints(c *tc.C) {
+	s.addCharmMetadata(c, s.fakeCharmUUID1, true)
+	s.addCharmMetadata(c, s.fakeCharmUUID2, false)
+	endpoint := s.addApplicationEndpoint(c, s.fakeApplicationUUID1, s.fakeCharmRelationProvidesUUID)
+	relUUID := s.addRelation(c)
+	s.addRelationEndpoint(c, relUUID, endpoint)
+
+	for _, test := range []struct {
+		relationUUID corerelation.UUID
+		appUUID      coreapplication.UUID
+	}{
+		// A surviving local endpoint cannot fabricate a remote application.
+		{relUUID, s.fakeApplicationUUID1},
+		// An application with no local endpoint is not part of the relation.
+		{relUUID, s.fakeApplicationUUID2},
+		{corerelationtesting.GenRelationUUID(c), s.fakeApplicationUUID1},
+	} {
+		var app string
+		var lookupErr error
+		err := s.Txn(c, func(ctx context.Context, tx *sqlair.TX) error {
+			// Capture the lookup error before the domain boundary masks it.
+			app, lookupErr = s.state.getOtherApplicationInRelations(ctx, tx, test.relationUUID.String(), test.appUUID.String())
+			return nil
+		})
+		c.Assert(err, tc.ErrorIsNil)
+		c.Assert(lookupErr, tc.ErrorIs, sqlair.ErrNoRows)
+		c.Check(app, tc.Equals, "")
+	}
+}
+
+func (s *relationSuite) TestInitialWatchLifeSuspendedStatusForSubordinate(c *tc.C) {
+	s.addCharmMetadata(c, s.fakeCharmUUID1, true)
+	s.addCharmMetadata(c, s.fakeCharmUUID2, false)
+	principalB := s.addApplication(c, s.fakeCharmUUID2, "principal-b")
+	otherSubordinate := s.addApplication(c, s.fakeCharmUUID1, "other-subordinate")
+	principalCharmRelation := s.addCharmRelation(c, s.fakeCharmUUID2, charm.Relation{
+		Name: "requires", Role: charm.RoleRequirer, Scope: charm.ScopeContainer,
+	})
+	subordinateCharmRelation := s.addCharmRelation(c, s.fakeCharmUUID1, charm.Relation{
+		Name: "requires", Role: charm.RoleRequirer, Scope: charm.ScopeContainer,
+	})
+	// The subordinate charm endpoint is global, but either endpoint declaring
+	// container scope makes the relation container scoped. Juju 3.6 normalises
+	// both endpoint scopes at relation creation; the view uses relation scope.
+	subordinateEndpoint := s.addApplicationEndpoint(c, s.fakeApplicationUUID1, s.fakeCharmRelationProvidesUUID)
+	principalAEndpoint := s.addApplicationEndpoint(c, s.fakeApplicationUUID2, principalCharmRelation)
+	principalBEndpoint := s.addApplicationEndpoint(c, principalB, principalCharmRelation)
+	otherSubordinateEndpoint := s.addApplicationEndpoint(c, otherSubordinate, subordinateCharmRelation)
+
+	// Remote or partially created applications need not have charm metadata.
+	noMetadataCharm := s.addCharm(c)
+	noMetadataApp := s.addApplication(c, noMetadataCharm, "no-metadata")
+	noMetadataCharmRelation := s.addCharmRelation(c, noMetadataCharm, charm.Relation{
+		Name: "requires", Role: charm.RoleRequirer, Scope: charm.ScopeGlobal,
+	})
+	noMetadataEndpoint := s.addApplicationEndpoint(c, noMetadataApp, noMetadataCharmRelation)
+	var peerEndpoints [2]string
+	for i, scope := range []charm.RelationScope{charm.ScopeGlobal, charm.ScopeContainer} {
+		charmRelation := s.addCharmRelation(c, s.fakeCharmUUID1, charm.Relation{
+			Name: fmt.Sprintf("peer-%d", i), Role: charm.RolePeer, Scope: scope,
+		})
+		peerEndpoints[i] = s.addApplicationEndpoint(c, s.fakeApplicationUUID1, charmRelation)
+	}
+	var shared, principalA, principalBRelations []string
+	for _, test := range []struct {
+		name      string
+		scope     charm.RelationScope
+		endpoint  string
+		other     string
+		principal coreapplication.UUID
+		included  bool
+	}{
+		{"own principal", charm.ScopeContainer, subordinateEndpoint, principalAEndpoint, s.fakeApplicationUUID2, true},
+		{"sibling principal sharing a charm", charm.ScopeContainer, subordinateEndpoint, principalBEndpoint, principalB, true},
+		{"other subordinate sharing a charm", charm.ScopeContainer, subordinateEndpoint, otherSubordinateEndpoint, "", true},
+		{"global without other charm metadata", charm.ScopeGlobal, subordinateEndpoint, noMetadataEndpoint, "", true},
+		{"container without other charm metadata", charm.ScopeContainer, subordinateEndpoint, noMetadataEndpoint, "", false},
+		{"global peer", charm.ScopeGlobal, peerEndpoints[0], "", "", true},
+		{"migrated container peer", charm.ScopeContainer, peerEndpoints[1], "", "", true},
+		{"global without other endpoint", charm.ScopeGlobal, subordinateEndpoint, "", "", true},
+		{"container without other endpoint", charm.ScopeContainer, subordinateEndpoint, "", "", false},
+		{"unrelated relation", charm.ScopeContainer, principalAEndpoint, principalBEndpoint, "", false},
+	} {
+		c.Logf("adding %s", test.name)
+		relUUID := s.addRelationWithScope(c, test.scope)
+		s.addRelationEndpoint(c, relUUID, test.endpoint)
+		if test.other != "" {
+			s.addRelationEndpoint(c, relUUID, test.other)
+		}
+		if !test.included {
+			continue
+		}
+		switch test.principal {
+		case s.fakeApplicationUUID2:
+			principalA = append(principalA, relUUID.String())
+		case principalB:
+			principalBRelations = append(principalBRelations, relUUID.String())
+		default:
+			shared = append(shared, relUUID.String())
+		}
+	}
+	for _, lifeID := range []int{0, 1, 2} {
+		// Eligibility is independent of life; consumers need teardown events.
+		s.query(c, "UPDATE relation SET life_id = ?", lifeID)
+		for _, test := range []struct {
+			principal coreapplication.UUID
+			own       []string
+		}{
+			{s.fakeApplicationUUID2, principalA},
+			{principalB, principalBRelations},
+		} {
+			namespace, query := s.state.InitialWatchLifeSuspendedStatusForSubordinate(s.fakeApplicationUUID1.String(), test.principal.String())
+			c.Check(namespace, tc.Equals, "relation")
+			initial, err := query(c.Context(), s.TxnRunner())
+			c.Assert(err, tc.ErrorIsNil)
+			want := append(append([]string(nil), shared...), test.own...)
+			c.Check(initial, tc.SameContents, want)
+		}
+	}
+	_, query := s.state.InitialWatchLifeSuspendedStatusForSubordinate(tc.Must(c, coreapplication.NewUUID).String(), s.fakeApplicationUUID2.String())
+	initial, err := query(c.Context(), s.TxnRunner())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(initial, tc.HasLen, 0)
+}
+
 func (s *relationSuite) TestGetRelationEndpointScope(c *tc.C) {
 	// Arrange:
 	endpoint1 := domainrelation.Endpoint{
@@ -2996,9 +3305,9 @@ func (s *relationSuite) TestGetRelationApplicationSettingsApplicationNotFoundFor
 
 func (s *relationSuite) TestGetRelationUnitsChanges(c *tc.C) {
 	// Arrange
-	// - 1 application with settings hash => will return a non nil hash
+	// - 1 application with settings hash => will return a positive revision
 	// - 1 unit with no settings hash => will return a version of 0
-	// - 1 unit with settings hash => will return a non nil hash
+	// - 1 unit with settings hash => will return a positive revision
 	// - 1 unit requested but not found => will be added to departed
 	charmUUID := s.addCharm(c)
 	charmRelationUUID := s.addCharmRelationWithDefaults(c, charmUUID)
@@ -3279,8 +3588,8 @@ func (s *relationSuite) TestGetRelationUnitChanges(c *tc.C) {
 	withSettingRelationEndpointUUID := s.addRelationEndpoint(c, relationUUID, withSettingAppEndpointUUID)
 	s.addRelationUnit(c, noSettingUnitUUID, noSettingRelationEndpointUUID)
 	relUnitUUID := s.addRelationUnit(c, withSettingUnitUUID, withSettingRelationEndpointUUID)
-	s.addRelationUnitSettingsHash(c, relUnitUUID, "42")
-	s.addRelationApplicationSettingsHash(c, withSettingRelationEndpointUUID, "84")
+	s.addRelationUnitSettingsHash(c, relUnitUUID, "42", 1)
+	s.addRelationApplicationSettingsHash(c, withSettingRelationEndpointUUID, "84", 2)
 
 	db, err := s.state.DB(c.Context())
 	c.Assert(err, tc.ErrorIsNil, tc.Commentf("(Arrange) cannot get the DB: %s", errors.ErrorStack(err)))
@@ -3298,13 +3607,13 @@ func (s *relationSuite) TestGetRelationUnitChanges(c *tc.C) {
 
 	// Assert
 	c.Assert(err, tc.ErrorIsNil, tc.Commentf("(Assert) unexpected error: %s", errors.ErrorStack(err)))
-	c.Assert(changes.Changed, tc.DeepEquals, map[coreunit.Name]int64{
+	c.Check(changes.Changed, tc.DeepEquals, map[coreunit.Name]int64{
 		"noSetting/0":   0,
-		"withSetting/0": hashToInt("42"),
+		"withSetting/0": 1,
 	})
-	c.Assert(changes.AppChanged, tc.DeepEquals, map[string]int64{
+	c.Check(changes.AppChanged, tc.DeepEquals, map[string]int64{
 		"noSetting":   0,
-		"withSetting": hashToInt("84"),
+		"withSetting": 2,
 	})
 	c.Assert(changes.Departed, tc.SameContents, []coreunit.Name{"noSetting/1"})
 }
@@ -3347,8 +3656,8 @@ func (s *relationSuite) TestGetRelationUnitChangesForDifferentRelationUUID(c *tc
 	withSettingRelationEndpointUUID := s.addRelationEndpoint(c, relationUUID, withSettingAppEndpointUUID)
 	s.addRelationUnit(c, noSettingUnitUUID, noSettingRelationEndpointUUID)
 	relUnitUUID := s.addRelationUnit(c, withSettingUnitUUID, withSettingRelationEndpointUUID)
-	s.addRelationUnitSettingsHash(c, relUnitUUID, "42")
-	s.addRelationApplicationSettingsHash(c, withSettingRelationEndpointUUID, "84")
+	s.addRelationUnitSettingsHash(c, relUnitUUID, "42", 1)
+	s.addRelationApplicationSettingsHash(c, withSettingRelationEndpointUUID, "84", 2)
 
 	db, err := s.state.DB(c.Context())
 	c.Assert(err, tc.ErrorIsNil, tc.Commentf("(Arrange) cannot get the DB: %s", errors.ErrorStack(err)))
@@ -4334,23 +4643,20 @@ func (s *relationSuite) TestInferRelationUUIDByEndpoints(c *tc.C) {
 	c.Check(obtainedUUID, tc.Equals, relUUID)
 }
 
-func (s *relationSuite) TestInferRelationUUIDByEndpointsFailInfer(c *tc.C) {
-	// Arrange relation endpoints where neither the name nor the interface
-	// match.
+// TestInferRelationUUIDByEndpointsEndpointName tests that a given endpoint
+// name must match the existing relation, on either side.
+func (s *relationSuite) TestInferRelationUUIDByEndpointsEndpointName(c *tc.C) {
+	// Arrange
 	relation1 := charm.Relation{
 		Name:      "fake-endpoint-name-1",
 		Role:      charm.RoleProvider,
 		Interface: "database",
-		Optional:  true,
-		Limit:     20,
 		Scope:     charm.ScopeGlobal,
 	}
 	relation2 := charm.Relation{
 		Name:      "fake-endpoint-name-2",
 		Role:      charm.RoleRequirer,
-		Interface: "cheese",
-		Optional:  false,
-		Limit:     10,
+		Interface: "database",
 		Scope:     charm.ScopeGlobal,
 	}
 	charmRelationUUID1 := s.addCharmRelation(c, s.fakeCharmUUID1, relation1)
@@ -4362,15 +4668,69 @@ func (s *relationSuite) TestInferRelationUUIDByEndpointsFailInfer(c *tc.C) {
 	relUUID := s.addRelation(c)
 	s.addRelationEndpoint(c, relUUID, applicationEndpointUUID1)
 	s.addRelationEndpoint(c, relUUID, applicationEndpointUUID2)
-	candidate1 := domainrelation.CandidateEndpointIdentifier{
+
+	app1 := domainrelation.CandidateEndpointIdentifier{
 		ApplicationName: s.fakeApplicationName1,
 	}
-	candidate2 := domainrelation.CandidateEndpointIdentifier{
+	app2 := domainrelation.CandidateEndpointIdentifier{
 		ApplicationName: s.fakeApplicationName2,
+	}
+	named1 := domainrelation.CandidateEndpointIdentifier{
+		ApplicationName: s.fakeApplicationName1,
+		EndpointName:    "fake-endpoint-name-1",
+	}
+	named2 := domainrelation.CandidateEndpointIdentifier{
+		ApplicationName: s.fakeApplicationName2,
+		EndpointName:    "fake-endpoint-name-2",
+	}
+	wrong1 := domainrelation.CandidateEndpointIdentifier{
+		ApplicationName: s.fakeApplicationName1,
+		EndpointName:    "other",
+	}
+	wrong2 := domainrelation.CandidateEndpointIdentifier{
+		ApplicationName: s.fakeApplicationName2,
+		EndpointName:    "other",
+	}
+
+	// Act & Assert: matching names, in either order.
+	for _, ids := range [][2]domainrelation.CandidateEndpointIdentifier{
+		{named1, app2}, {app1, named2}, {named1, named2}, {named2, named1},
+	} {
+		obtainedUUID, err := s.state.InferRelationUUIDByEndpoints(c.Context(), ids[0], ids[1])
+		c.Check(err, tc.ErrorIsNil, tc.Commentf("%s %s", ids[0], ids[1]))
+		c.Check(obtainedUUID, tc.Equals, relUUID, tc.Commentf("%s %s", ids[0], ids[1]))
+	}
+
+	// Act & Assert: a name that does not match, on either side.
+	for _, ids := range [][2]domainrelation.CandidateEndpointIdentifier{
+		{wrong1, app2}, {app1, wrong2}, {named1, wrong2},
+	} {
+		_, err := s.state.InferRelationUUIDByEndpoints(c.Context(), ids[0], ids[1])
+		c.Check(err, tc.ErrorIs, relationerrors.RelationNotFound, tc.Commentf("%s %s", ids[0], ids[1]))
+	}
+}
+
+// TestInferRelationUUIDByEndpointsPeer tests that a peer relation is not
+// found by giving its application twice.
+func (s *relationSuite) TestInferRelationUUIDByEndpointsPeer(c *tc.C) {
+	// Arrange
+	peer := charm.Relation{
+		Name:      "peers",
+		Role:      charm.RolePeer,
+		Interface: "cluster",
+		Scope:     charm.ScopeGlobal,
+	}
+	charmRelationUUID := s.addCharmRelation(c, s.fakeCharmUUID1, peer)
+	s.addCharmMetadata(c, s.fakeCharmUUID1, false)
+	applicationEndpointUUID := s.addApplicationEndpoint(c, s.fakeApplicationUUID1, charmRelationUUID)
+	relUUID := s.addRelation(c)
+	s.addRelationEndpoint(c, relUUID, applicationEndpointUUID)
+	candidate := domainrelation.CandidateEndpointIdentifier{
+		ApplicationName: s.fakeApplicationName1,
 	}
 
 	// Act
-	_, err := s.state.InferRelationUUIDByEndpoints(c.Context(), candidate1, candidate2)
+	_, err := s.state.InferRelationUUIDByEndpoints(c.Context(), candidate, candidate)
 
 	// Assert
 	c.Assert(err, tc.ErrorIs, relationerrors.RelationNotFound)
@@ -4420,14 +4780,13 @@ func (s *relationSuite) TestInferRelationUUIDByEndpointsFailGetUUID(c *tc.C) {
 }
 
 // TestInferRelationUUIDByEndpointsAmbiguousCharmSingleRelation tests that
-// when charm metadata has multiple compatible endpoint pairs (causing
-// ambiguity in inference), but only ONE relation actually exists between the
-// two applications, InferRelationUUIDByEndpoints successfully falls back to
-// finding the existing relation.
+// when charm metadata has multiple compatible endpoint pairs, but only ONE
+// relation actually exists between the two applications,
+// InferRelationUUIDByEndpoints finds the existing relation.
 func (s *relationSuite) TestInferRelationUUIDByEndpointsAmbiguousCharmSingleRelation(c *tc.C) {
 	// Arrange: Create two endpoints on app1 that can both relate to app2's
-	// endpoint (same interface, provider/requirer pair). This causes
-	// ambiguity during inference from charm metadata.
+	// endpoint (same interface, provider/requirer pair), so the charm
+	// metadata alone is ambiguous.
 	relation1a := charm.Relation{
 		Name:      "db",
 		Role:      charm.RoleProvider,
@@ -4474,7 +4833,7 @@ func (s *relationSuite) TestInferRelationUUIDByEndpointsAmbiguousCharmSingleRela
 	// Act
 	obtainedUUID, err := s.state.InferRelationUUIDByEndpoints(c.Context(), candidate1, candidate2)
 
-	// Assert: despite ambiguity in charm metadata, falls back to the single
+	// Assert: despite ambiguity in charm metadata, finds the single
 	// existing relation.
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(obtainedUUID, tc.Equals, relUUID)
@@ -4545,6 +4904,90 @@ func (s *relationSuite) TestInferRelationUUIDByEndpointsAmbiguousMultipleExistin
 
 	// Assert: multiple existing relations → ambiguous.
 	c.Assert(err, tc.ErrorIs, relationerrors.AmbiguousRelation)
+}
+
+// TestInferRelationUUIDByEndpointsImplicit tests that, when the charms can be
+// related on both a declared endpoint and the implicit juju-info endpoint, the
+// application names alone identify a single existing relation, but not one
+// of several: the declared endpoint is not preferred when removing.
+func (s *relationSuite) TestInferRelationUUIDByEndpointsImplicit(c *tc.C) {
+	// Arrange
+	explicitProvider := charm.Relation{
+		Name:      "cos-agent",
+		Role:      charm.RoleProvider,
+		Interface: "cos_agent",
+		Scope:     charm.ScopeGlobal,
+	}
+	implicitProvider := charm.Relation{
+		Name:      corerelation.JujuInfo,
+		Role:      charm.RoleProvider,
+		Interface: corerelation.JujuInfo,
+		Scope:     charm.ScopeGlobal,
+	}
+	explicitRequirer := charm.Relation{
+		Name:      "cos-agent",
+		Role:      charm.RoleRequirer,
+		Interface: "cos_agent",
+		Scope:     charm.ScopeGlobal,
+	}
+	implicitRequirer := charm.Relation{
+		Name:      "info",
+		Role:      charm.RoleRequirer,
+		Interface: corerelation.JujuInfo,
+		Scope:     charm.ScopeGlobal,
+	}
+
+	charmRelUUID1Explicit := s.addCharmRelation(c, s.fakeCharmUUID1, explicitProvider)
+	charmRelUUID1Implicit := s.addCharmRelation(c, s.fakeCharmUUID1, implicitProvider)
+	charmRelUUID2Explicit := s.addCharmRelation(c, s.fakeCharmUUID2, explicitRequirer)
+	charmRelUUID2Implicit := s.addCharmRelation(c, s.fakeCharmUUID2, implicitRequirer)
+	s.addCharmMetadata(c, s.fakeCharmUUID1, false)
+	s.addCharmMetadata(c, s.fakeCharmUUID2, false)
+
+	appEndpointUUID1Explicit := s.addApplicationEndpoint(c, s.fakeApplicationUUID1, charmRelUUID1Explicit)
+	appEndpointUUID1Implicit := s.addApplicationEndpoint(c, s.fakeApplicationUUID1, charmRelUUID1Implicit)
+	appEndpointUUID2Explicit := s.addApplicationEndpoint(c, s.fakeApplicationUUID2, charmRelUUID2Explicit)
+	appEndpointUUID2Implicit := s.addApplicationEndpoint(c, s.fakeApplicationUUID2, charmRelUUID2Implicit)
+
+	candidate1 := domainrelation.CandidateEndpointIdentifier{
+		ApplicationName: s.fakeApplicationName1,
+	}
+	candidate2 := domainrelation.CandidateEndpointIdentifier{
+		ApplicationName: s.fakeApplicationName2,
+	}
+
+	// Only the relation on the implicit endpoint exists.
+	implicitRelUUID := s.addRelation(c)
+	s.addRelationEndpoint(c, implicitRelUUID, appEndpointUUID1Implicit)
+	s.addRelationEndpoint(c, implicitRelUUID, appEndpointUUID2Implicit)
+
+	// Act
+	obtainedUUID, err := s.state.InferRelationUUIDByEndpoints(c.Context(), candidate1, candidate2)
+
+	// Assert: finds the single existing relation.
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(obtainedUUID, tc.Equals, implicitRelUUID)
+
+	// Act: naming the other endpoint must not match that relation.
+	_, err = s.state.InferRelationUUIDByEndpoints(c.Context(),
+		domainrelation.CandidateEndpointIdentifier{
+			ApplicationName: s.fakeApplicationName1,
+			EndpointName:    "cos-agent",
+		}, candidate2)
+
+	// Assert
+	c.Check(err, tc.ErrorIs, relationerrors.RelationNotFound)
+
+	// Arrange: the relation on the declared endpoint exists too.
+	explicitRelUUID := s.addRelation(c)
+	s.addRelationEndpoint(c, explicitRelUUID, appEndpointUUID1Explicit)
+	s.addRelationEndpoint(c, explicitRelUUID, appEndpointUUID2Explicit)
+
+	// Act
+	_, err = s.state.InferRelationUUIDByEndpoints(c.Context(), candidate1, candidate2)
+
+	// Assert
+	c.Check(err, tc.ErrorIs, relationerrors.AmbiguousRelation)
 }
 
 func (s *relationSuite) TestInsertRelationUnitHappyPath(c *tc.C) {
@@ -4711,8 +5154,8 @@ func (s *relationSuite) TestGetConsumerRelationUnitsChangeSettings(c *tc.C) {
 	withSettingUnitUUID := s.addUnit(c, "withSetting/0", withSettingAppUUID, charmUUID)
 	withSettingRelationEndpointUUID := s.addRelationEndpoint(c, relationUUID, withSettingAppEndpointUUID)
 	relUnitUUID := s.addRelationUnit(c, withSettingUnitUUID, withSettingRelationEndpointUUID)
-	s.addRelationUnitSettingsHash(c, relUnitUUID, "42")
-	s.addRelationApplicationSettingsHash(c, withSettingRelationEndpointUUID, "84")
+	s.addRelationUnitSettingsHash(c, relUnitUUID, "42", 1)
+	s.addRelationApplicationSettingsHash(c, withSettingRelationEndpointUUID, "84", 2)
 
 	// Act
 	changes, err := s.state.GetConsumerRelationUnitsChange(c.Context(),
@@ -4723,10 +5166,10 @@ func (s *relationSuite) TestGetConsumerRelationUnitsChangeSettings(c *tc.C) {
 	// Assert
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(changes.UnitsSettingsVersions, tc.DeepEquals, map[string]int64{
-		"withSetting/0": hashToInt("42"),
+		"withSetting/0": 1,
 	})
 	c.Check(changes.AppSettingsVersion, tc.DeepEquals, map[string]int64{
-		"withSetting": hashToInt("84"),
+		"withSetting": 2,
 	})
 	c.Check(changes.DepartedUnits, tc.SameContents, []string{})
 }
@@ -4757,6 +5200,42 @@ func (s *relationSuite) TestGetConsumerRelationUnitsChangeNoSettings(c *tc.C) {
 	c.Check(changes.UnitsSettingsVersions, tc.IsNil)
 	c.Check(changes.AppSettingsVersion, tc.IsNil)
 	c.Check(changes.DepartedUnits, tc.SameContents, []string{"noSetting/1"})
+}
+
+func (s *relationSuite) TestGetConsumerRelationUnitsChangeDepartureScope(c *tc.C) {
+	charmUUID := s.addCharm(c)
+	charmRelationUUID := s.addCharmRelationWithDefaults(c, charmUUID)
+	consumerAppUUID := s.addApplication(c, charmUUID, "consumer")
+	appEndpointUUID := s.addApplicationEndpoint(c, consumerAppUUID, charmRelationUUID)
+	relationUUID := s.addRelation(c)
+	relationEndpointUUID := s.addRelationEndpoint(c, relationUUID, appEndpointUUID)
+
+	changes, err := s.state.GetConsumerRelationUnitsChange(c.Context(), relationUUID.String(), consumerAppUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(changes.DepartedUnits, tc.SameContents, []string{})
+
+	consumerUnit0UUID := s.addUnit(c, "consumer/0", consumerAppUUID, charmUUID)
+	consumerUnit1UUID := s.addUnit(c, "consumer/1", consumerAppUUID, charmUUID)
+	otherAppUUID := s.addApplication(c, charmUUID, "other")
+	s.addUnit(c, "other/0", otherAppUUID, charmUUID)
+	otherRelationUUID := s.addRelation(c)
+	otherEndpointUUID := s.addRelationEndpoint(c, otherRelationUUID, appEndpointUUID)
+	s.addRelationUnit(c, consumerUnit0UUID, otherEndpointUUID)
+
+	// Membership in another relation must not hide a departure here.
+	changes, err = s.state.GetConsumerRelationUnitsChange(c.Context(), relationUUID.String(), consumerAppUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(changes.DepartedUnits, tc.SameContents, []string{"consumer/0", "consumer/1"})
+
+	s.addRelationUnit(c, consumerUnit0UUID, relationEndpointUUID)
+	changes, err = s.state.GetConsumerRelationUnitsChange(c.Context(), relationUUID.String(), consumerAppUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(changes.DepartedUnits, tc.SameContents, []string{"consumer/1"})
+
+	s.addRelationUnit(c, consumerUnit1UUID, relationEndpointUUID)
+	changes, err = s.state.GetConsumerRelationUnitsChange(c.Context(), relationUUID.String(), consumerAppUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(changes.DepartedUnits, tc.SameContents, []string{})
 }
 
 func (s *relationSuite) TestGetRelationUUIDsByUnitUUID(c *tc.C) {
@@ -4822,20 +5301,20 @@ func (s *relationSuite) TestGetRelationUUIDsByUnitUUIDEmpty(c *tc.C) {
 
 // addRelationUnitSettingsHash inserts a relation unit settings hash into the
 // database using the provided relationUnitUUID.
-func (s *relationSuite) addRelationUnitSettingsHash(c *tc.C, relationUnitUUID corerelation.UnitUUID, hash string) {
+func (s *relationSuite) addRelationUnitSettingsHash(c *tc.C, relationUnitUUID corerelation.UnitUUID, hash string, revision int64) {
 	s.query(c, `
-INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256)
-VALUES (?,?)
-`, relationUnitUUID, hash)
+INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256, revision)
+VALUES (?,?,?)
+`, relationUnitUUID, hash, revision)
 }
 
 // addRelationApplicationSettingsHash inserts a relation application settings hash into the
 // database using the provided relationEndpointUUID.
-func (s *relationSuite) addRelationApplicationSettingsHash(c *tc.C, relationEndpointUUID string, hash string) {
+func (s *relationSuite) addRelationApplicationSettingsHash(c *tc.C, relationEndpointUUID string, hash string, revision int64) {
 	s.query(c, `
-INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256)
-VALUES (?,?)
-`, relationEndpointUUID, hash)
+INSERT INTO relation_application_settings_hash (relation_endpoint_uuid, sha256, revision)
+VALUES (?,?,?)
+`, relationEndpointUUID, hash, revision)
 }
 
 // fetchAllRelationStatusesOrderByRelationIDs retrieves all relation statuses
@@ -4866,7 +5345,7 @@ ORDER BY r.relation_id
 			}
 			statuses = append(statuses, status)
 		}
-		return nil
+		return rows.Err()
 	})
 	c.Assert(err, tc.ErrorIsNil, tc.Commentf("(Assert) fetching inserted relation statuses: %s",
 		errors.ErrorStack(err)))
@@ -4901,7 +5380,7 @@ JOIN relation r  ON re.relation_uuid = r.uuid
 			}
 			epUUIDsByRelID[relID] = append(epUUIDsByRelID[relID], corerelation.EndpointUUID(epUUID))
 		}
-		return nil
+		return rows.Err()
 	})
 	c.Assert(err, tc.ErrorIsNil, tc.Commentf("(Assert) fetching inserted relation endpoint: %s", errors.ErrorStack(err)))
 	return epUUIDsByRelID
@@ -4953,7 +5432,7 @@ ORDER BY r.relation_id, rne.cidr
 			result = append(result, currentCIDRs)
 		}
 
-		return nil
+		return rows.Err()
 	})
 	c.Assert(err, tc.ErrorIsNil, tc.Commentf("(Assert) fetching relation network egress: %s", errors.ErrorStack(err)))
 	return result

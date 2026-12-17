@@ -10,17 +10,17 @@ import (
 
 	"github.com/canonical/sqlair"
 
-	exporttypes "github.com/juju/juju/domain/export/types/v4_1_0"
+	exporttypes "github.com/juju/juju/domain/export/types/v4_2_0"
 	"github.com/juju/juju/domain/recovery"
 )
 
 // LoadModelDump replaces the selected tables in one transaction.
 // The target must have its schema applied but no normal bootstrap data:
 // immutable tables must be empty so their row-level delete guards do not fire.
-// Runtime tables are excluded by the generated recovery policy. The caller
-// supplies the target node ID where the archived blobs have been restored.
+// Runtime tables are excluded by the generated recovery policy. Blob metadata
+// is restored here. Placements are recorded when the blobs are restored.
 // Replay must complete before starting watchers and workers.
-func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, nodeID string) error {
+func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump) error {
 	var tables []replayTable
 	if dump.Present["agent_binary_store"] {
 		tables = append(tables, replayTable{
@@ -675,7 +675,7 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 		tables = append(tables, replayTable{
 			name:      "charm_metadata",
 			deleteSQL: `DELETE FROM "charm_metadata" AS t`,
-			insertSQL: `INSERT INTO "charm_metadata" ("charm_uuid", "name", "description", "summary", "subordinate", "min_juju_version", "run_as_id", "assumes") SELECT $M.charm_uuid AS "charm_uuid", $M.name AS "name", $M.description AS "description", $M.summary AS "summary", $M.subordinate AS "subordinate", $M.min_juju_version AS "min_juju_version", $M.run_as_id AS "run_as_id", $M.assumes AS "assumes"`,
+			insertSQL: `INSERT INTO "charm_metadata" ("charm_uuid", "name", "description", "summary", "subordinate", "unitless", "min_juju_version", "run_as_id", "assumes") SELECT $M.charm_uuid AS "charm_uuid", $M.name AS "name", $M.description AS "description", $M.summary AS "summary", $M.subordinate AS "subordinate", $M.unitless AS "unitless", $M.min_juju_version AS "min_juju_version", $M.run_as_id AS "run_as_id", $M.assumes AS "assumes"`,
 			sample:    sqlair.M{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.CharmMetadata, func(row exporttypes.CharmMetadata) any {
@@ -685,6 +685,7 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 						"description":      row.Description,
 						"summary":          row.Summary,
 						"subordinate":      row.Subordinate,
+						"unitless":         row.Unitless,
 						"min_juju_version": row.MinJujuVersion,
 						"run_as_id":        row.RunAsID,
 						"assumes":          nullableBinaryValue(row.Assumes),
@@ -770,6 +771,23 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			},
 		})
 	}
+	if dump.Present["charm_scriptlet"] {
+		tables = append(tables, replayTable{
+			name:      "charm_scriptlet",
+			deleteSQL: `DELETE FROM "charm_scriptlet" AS t`,
+			insertSQL: `INSERT INTO "charm_scriptlet" ("charm_uuid", "path", "content") SELECT $M.charm_uuid AS "charm_uuid", $M.path AS "path", $M.content AS "content"`,
+			sample:    sqlair.M{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.CharmScriptlet, func(row exporttypes.CharmScriptlet) any {
+					return sqlair.M{
+						"charm_uuid": row.CharmUUID,
+						"path":       row.Path,
+						"content":    binaryValue(row.Content),
+					}
+				})
+			},
+		})
+	}
 	if dump.Present["charm_source"] {
 		tables = append(tables, replayTable{
 			name:      "charm_source",
@@ -833,6 +851,61 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			sample:    exporttypes.CharmTerm{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.CharmTerm, nil)
+			},
+		})
+	}
+	if dump.Present["committed_generation"] {
+		tables = append(tables, replayTable{
+			name:      "committed_generation",
+			deleteSQL: `DELETE FROM "committed_generation" AS t`,
+			insertSQL: `INSERT INTO "committed_generation" ("generation_uuid", "generation_id", "name", "created_by_uuid", "created_by_name", "created_at", "committed_by_uuid", "committed_by_name", "committed_at") SELECT $CommittedGeneration.generation_uuid AS "generation_uuid", $CommittedGeneration.generation_id AS "generation_id", $CommittedGeneration.name AS "name", $CommittedGeneration.created_by_uuid AS "created_by_uuid", $CommittedGeneration.created_by_name AS "created_by_name", $CommittedGeneration.created_at AS "created_at", $CommittedGeneration.committed_by_uuid AS "committed_by_uuid", $CommittedGeneration.committed_by_name AS "committed_by_name", $CommittedGeneration.committed_at AS "committed_at"`,
+			sample:    exporttypes.CommittedGeneration{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.CommittedGeneration, nil)
+			},
+		})
+	}
+	if dump.Present["committed_generation_application"] {
+		tables = append(tables, replayTable{
+			name:      "committed_generation_application",
+			deleteSQL: `DELETE FROM "committed_generation_application" AS t`,
+			insertSQL: `INSERT INTO "committed_generation_application" ("generation_uuid", "application_uuid", "application_name") SELECT $CommittedGenerationApplication.generation_uuid AS "generation_uuid", $CommittedGenerationApplication.application_uuid AS "application_uuid", $CommittedGenerationApplication.application_name AS "application_name"`,
+			sample:    exporttypes.CommittedGenerationApplication{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.CommittedGenerationApplication, nil)
+			},
+		})
+	}
+	if dump.Present["committed_generation_charm"] {
+		tables = append(tables, replayTable{
+			name:      "committed_generation_charm",
+			deleteSQL: `DELETE FROM "committed_generation_charm" AS t`,
+			insertSQL: `INSERT INTO "committed_generation_charm" ("generation_uuid", "application_uuid", "previous_source_id", "previous_reference_name", "previous_revision", "source_id", "reference_name", "revision") SELECT $CommittedGenerationCharm.generation_uuid AS "generation_uuid", $CommittedGenerationCharm.application_uuid AS "application_uuid", $CommittedGenerationCharm.previous_source_id AS "previous_source_id", $CommittedGenerationCharm.previous_reference_name AS "previous_reference_name", $CommittedGenerationCharm.previous_revision AS "previous_revision", $CommittedGenerationCharm.source_id AS "source_id", $CommittedGenerationCharm.reference_name AS "reference_name", $CommittedGenerationCharm.revision AS "revision"`,
+			sample:    exporttypes.CommittedGenerationCharm{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.CommittedGenerationCharm, nil)
+			},
+		})
+	}
+	if dump.Present["committed_generation_config"] {
+		tables = append(tables, replayTable{
+			name:      "committed_generation_config",
+			deleteSQL: `DELETE FROM "committed_generation_config" AS t`,
+			insertSQL: `INSERT INTO "committed_generation_config" ("generation_uuid", "application_uuid", "key", "previous_type_id", "previous_value", "type_id", "value") SELECT $CommittedGenerationConfig.generation_uuid AS "generation_uuid", $CommittedGenerationConfig.application_uuid AS "application_uuid", $CommittedGenerationConfig.key AS "key", $CommittedGenerationConfig.previous_type_id AS "previous_type_id", $CommittedGenerationConfig.previous_value AS "previous_value", $CommittedGenerationConfig.type_id AS "type_id", $CommittedGenerationConfig.value AS "value"`,
+			sample:    exporttypes.CommittedGenerationConfig{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.CommittedGenerationConfig, nil)
+			},
+		})
+	}
+	if dump.Present["committed_generation_resource"] {
+		tables = append(tables, replayTable{
+			name:      "committed_generation_resource",
+			deleteSQL: `DELETE FROM "committed_generation_resource" AS t`,
+			insertSQL: `INSERT INTO "committed_generation_resource" ("generation_uuid", "application_uuid", "charm_resource_name", "previous_origin_type_id", "previous_revision", "previous_sha384", "previous_size", "origin_type_id", "revision", "sha384", "size") SELECT $CommittedGenerationResource.generation_uuid AS "generation_uuid", $CommittedGenerationResource.application_uuid AS "application_uuid", $CommittedGenerationResource.charm_resource_name AS "charm_resource_name", $CommittedGenerationResource.previous_origin_type_id AS "previous_origin_type_id", $CommittedGenerationResource.previous_revision AS "previous_revision", $CommittedGenerationResource.previous_sha384 AS "previous_sha384", $CommittedGenerationResource.previous_size AS "previous_size", $CommittedGenerationResource.origin_type_id AS "origin_type_id", $CommittedGenerationResource.revision AS "revision", $CommittedGenerationResource.sha384 AS "sha384", $CommittedGenerationResource.size AS "size"`,
+			sample:    exporttypes.CommittedGenerationResource{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.CommittedGenerationResource, nil)
 			},
 		})
 	}
@@ -921,6 +994,50 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			sample:    exporttypes.FqdnAddress{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.FqdnAddress, nil)
+			},
+		})
+	}
+	if dump.Present["generation"] {
+		tables = append(tables, replayTable{
+			name:      "generation",
+			deleteSQL: `DELETE FROM "generation" AS t`,
+			insertSQL: `INSERT INTO "generation" ("uuid", "generation_id", "name", "created_by_uuid", "created_by_name", "created_at") SELECT $Generation.uuid AS "uuid", $Generation.generation_id AS "generation_id", $Generation.name AS "name", $Generation.created_by_uuid AS "created_by_uuid", $Generation.created_by_name AS "created_by_name", $Generation.created_at AS "created_at"`,
+			sample:    exporttypes.Generation{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.Generation, nil)
+			},
+		})
+	}
+	if dump.Present["generation_application"] {
+		tables = append(tables, replayTable{
+			name:      "generation_application",
+			deleteSQL: `DELETE FROM "generation_application" AS t`,
+			insertSQL: `INSERT INTO "generation_application" ("generation_uuid", "application_uuid", "tracking_mode_id") SELECT $GenerationApplication.generation_uuid AS "generation_uuid", $GenerationApplication.application_uuid AS "application_uuid", $GenerationApplication.tracking_mode_id AS "tracking_mode_id"`,
+			sample:    exporttypes.GenerationApplication{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.GenerationApplication, nil)
+			},
+		})
+	}
+	if dump.Present["generation_tracking_mode"] {
+		tables = append(tables, replayTable{
+			name:      "generation_tracking_mode",
+			deleteSQL: `DELETE FROM "generation_tracking_mode" AS t`,
+			insertSQL: `INSERT INTO "generation_tracking_mode" ("id", "name") SELECT $GenerationTrackingMode.id AS "id", $GenerationTrackingMode.name AS "name"`,
+			sample:    exporttypes.GenerationTrackingMode{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.GenerationTrackingMode, nil)
+			},
+		})
+	}
+	if dump.Present["generation_unit"] {
+		tables = append(tables, replayTable{
+			name:      "generation_unit",
+			deleteSQL: `DELETE FROM "generation_unit" AS t`,
+			insertSQL: `INSERT INTO "generation_unit" ("generation_uuid", "application_uuid", "unit_uuid") SELECT $GenerationUnit.generation_uuid AS "generation_uuid", $GenerationUnit.application_uuid AS "application_uuid", $GenerationUnit.unit_uuid AS "unit_uuid"`,
+			sample:    exporttypes.GenerationUnit{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.GenerationUnit, nil)
 			},
 		})
 	}
@@ -1020,36 +1137,6 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			sample:    exporttypes.K8sPod{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.K8sPod, nil)
-			},
-		})
-	}
-	if dump.Present["k8s_pod_port"] {
-		tables = append(tables, replayTable{
-			name:      "k8s_pod_port",
-			deleteSQL: `DELETE FROM "k8s_pod_port" AS t`,
-			insertSQL: `INSERT INTO "k8s_pod_port" ("unit_uuid", "port") SELECT $K8sPodPort.unit_uuid AS "unit_uuid", $K8sPodPort.port AS "port"`,
-			sample:    exporttypes.K8sPodPort{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.K8sPodPort, nil)
-			},
-		})
-	}
-	if dump.Present["k8s_pod_status"] {
-		tables = append(tables, replayTable{
-			name:      "k8s_pod_status",
-			deleteSQL: `DELETE FROM "k8s_pod_status" AS t`,
-			insertSQL: `INSERT INTO "k8s_pod_status" ("unit_uuid", "status_id", "message", "data", "updated_at") SELECT $M.unit_uuid AS "unit_uuid", $M.status_id AS "status_id", $M.message AS "message", $M.data AS "data", $M.updated_at AS "updated_at"`,
-			sample:    sqlair.M{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.K8sPodStatus, func(row exporttypes.K8sPodStatus) any {
-					return sqlair.M{
-						"unit_uuid":  row.UnitUUID,
-						"status_id":  row.StatusID,
-						"message":    row.Message,
-						"data":       nullableBinaryValue(row.Data),
-						"updated_at": row.UpdatedAt,
-					}
-				})
 			},
 		})
 	}
@@ -1160,17 +1247,6 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			sample:    exporttypes.Machine{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.Machine, nil)
-			},
-		})
-	}
-	if dump.Present["machine_agent_presence"] {
-		tables = append(tables, replayTable{
-			name:      "machine_agent_presence",
-			deleteSQL: `DELETE FROM "machine_agent_presence" AS t`,
-			insertSQL: `INSERT INTO "machine_agent_presence" ("machine_uuid", "last_seen") SELECT $MachineAgentPresence.machine_uuid AS "machine_uuid", $MachineAgentPresence.last_seen AS "last_seen"`,
-			sample:    exporttypes.MachineAgentPresence{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.MachineAgentPresence, nil)
 			},
 		})
 	}
@@ -1862,7 +1938,7 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 		tables = append(tables, replayTable{
 			name:      "relation_application_settings_hash",
 			deleteSQL: `DELETE FROM "relation_application_settings_hash" AS t`,
-			insertSQL: `INSERT INTO "relation_application_settings_hash" ("relation_endpoint_uuid", "sha256") SELECT $RelationApplicationSettingsHash.relation_endpoint_uuid AS "relation_endpoint_uuid", $RelationApplicationSettingsHash.sha256 AS "sha256"`,
+			insertSQL: `INSERT INTO "relation_application_settings_hash" ("relation_endpoint_uuid", "sha256", "revision") SELECT $RelationApplicationSettingsHash.relation_endpoint_uuid AS "relation_endpoint_uuid", $RelationApplicationSettingsHash.sha256 AS "sha256", $RelationApplicationSettingsHash.revision AS "revision"`,
 			sample:    exporttypes.RelationApplicationSettingsHash{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.RelationApplicationSettingsHash, nil)
@@ -1972,7 +2048,7 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 		tables = append(tables, replayTable{
 			name:      "relation_unit_settings_hash",
 			deleteSQL: `DELETE FROM "relation_unit_settings_hash" AS t`,
-			insertSQL: `INSERT INTO "relation_unit_settings_hash" ("relation_unit_uuid", "sha256") SELECT $RelationUnitSettingsHash.relation_unit_uuid AS "relation_unit_uuid", $RelationUnitSettingsHash.sha256 AS "sha256"`,
+			insertSQL: `INSERT INTO "relation_unit_settings_hash" ("relation_unit_uuid", "sha256", "revision") SELECT $RelationUnitSettingsHash.relation_unit_uuid AS "relation_unit_uuid", $RelationUnitSettingsHash.sha256 AS "sha256", $RelationUnitSettingsHash.revision AS "revision"`,
 			sample:    exporttypes.RelationUnitSettingsHash{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.RelationUnitSettingsHash, nil)
@@ -2119,6 +2195,17 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			sample:    exporttypes.SecretApplicationOwner{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.SecretApplicationOwner, nil)
+			},
+		})
+	}
+	if dump.Present["secret_backend_issued_token"] {
+		tables = append(tables, replayTable{
+			name:      "secret_backend_issued_token",
+			deleteSQL: `DELETE FROM "secret_backend_issued_token" AS t`,
+			insertSQL: `INSERT INTO "secret_backend_issued_token" ("token_uuid", "backend_uuid", "consumer_kind", "consumer_id", "expire_time", "scope_hash") SELECT $SecretBackendIssuedToken.token_uuid AS "token_uuid", $SecretBackendIssuedToken.backend_uuid AS "backend_uuid", $SecretBackendIssuedToken.consumer_kind AS "consumer_kind", $SecretBackendIssuedToken.consumer_id AS "consumer_id", $SecretBackendIssuedToken.expire_time AS "expire_time", $SecretBackendIssuedToken.scope_hash AS "scope_hash"`,
+			sample:    exporttypes.SecretBackendIssuedToken{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.SecretBackendIssuedToken, nil)
 			},
 		})
 	}
@@ -2637,17 +2724,6 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			},
 		})
 	}
-	if dump.Present["unit_agent_presence"] {
-		tables = append(tables, replayTable{
-			name:      "unit_agent_presence",
-			deleteSQL: `DELETE FROM "unit_agent_presence" AS t`,
-			insertSQL: `INSERT INTO "unit_agent_presence" ("unit_uuid", "last_seen") SELECT $UnitAgentPresence.unit_uuid AS "unit_uuid", $UnitAgentPresence.last_seen AS "last_seen"`,
-			sample:    exporttypes.UnitAgentPresence{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.UnitAgentPresence, nil)
-			},
-		})
-	}
 	if dump.Present["unit_agent_status"] {
 		tables = append(tables, replayTable{
 			name:      "unit_agent_status",
@@ -2829,5 +2905,5 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump, no
 			},
 		})
 	}
-	return st.loadTables(ctx, tables, nodeID)
+	return st.loadTables(ctx, tables)
 }

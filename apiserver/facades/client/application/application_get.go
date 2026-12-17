@@ -121,28 +121,6 @@ func (api *APIBase) getConfig(
 	}, nil
 }
 
-func (api *APIBase) getCharmLocatorByApplicationName(ctx context.Context, name string) (applicationcharm.CharmLocator, error) {
-	locator, err := api.applicationService.GetCharmLocatorByApplicationName(ctx, name)
-	if errors.Is(err, applicationerrors.ApplicationNotFound) {
-		return applicationcharm.CharmLocator{}, errors.NotFoundf("application %q", name)
-	} else if errors.Is(err, applicationerrors.CharmNotFound) {
-		return applicationcharm.CharmLocator{}, errors.NotFoundf("charm for application %q", name)
-	} else if err != nil {
-		return applicationcharm.CharmLocator{}, errors.Annotate(err, "getting charm id for application")
-	}
-	return locator, nil
-}
-
-func (api *APIBase) getCharmName(ctx context.Context, locator applicationcharm.CharmLocator) (string, error) {
-	name, err := api.applicationService.GetCharmMetadataName(ctx, locator)
-	if errors.Is(err, applicationerrors.CharmNotFound) {
-		return "", errors.NotFoundf("charm")
-	} else if err != nil {
-		return "", errors.Annotate(err, "getting charm for application")
-	}
-	return name, nil
-}
-
 func (api *APIBase) getCharm(ctx context.Context, locator applicationcharm.CharmLocator) (*domainCharm, error) {
 	charm, resLocator, _, err := api.applicationService.GetCharm(ctx, locator)
 	if errors.Is(err, applicationerrors.CharmNotFound) {

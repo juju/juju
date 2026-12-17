@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -19,7 +20,7 @@ import (
 	exportstate "github.com/juju/juju/domain/export/state/model"
 	"github.com/juju/juju/domain/export/types/latest"
 	"github.com/juju/juju/domain/export/types/v4_0_12"
-	"github.com/juju/juju/domain/export/types/v4_1_0"
+	modelconfigstate "github.com/juju/juju/domain/modelconfig/state"
 	"github.com/juju/juju/domain/modelimport"
 	"github.com/juju/juju/domain/removal"
 	removalstate "github.com/juju/juju/domain/removal/state/model"
@@ -44,12 +45,12 @@ func (s *importSuite) TestImporterPerformsModelDBImport(c *tc.C) {
 	passwordHash := "hash"
 	passwordHashAlgorithmID := int64(0)
 	payload := &latest.ModelExport{
-		ModelAgent: []v4_1_0.ModelAgent{{
+		ModelAgent: []latest.ModelAgent{{
 			ModelUUID:               s.ModelUUID(),
 			PasswordHashAlgorithmID: &passwordHashAlgorithmID,
 			PasswordHash:            &passwordHash,
 		}},
-		Sequence: []v4_1_0.Sequence{{Namespace: "machine", Value: 5}},
+		Sequence: []latest.Sequence{{Namespace: "machine", Value: 5}},
 	}
 
 	err := modelimport.NewImporter(s.TxnRunnerFactory()).Import(c.Context(), payload)
@@ -59,6 +60,51 @@ func (s *importSuite) TestImporterPerformsModelDBImport(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(got.Sequence, tc.SameContents, payload.Sequence)
 	c.Check(got.ModelAgent, tc.DeepEquals, payload.ModelAgent)
+}
+
+// Agent config must not be persisted alongside the bootstrap-owned agent
+// version, even when the source carries stale competing values.
+func (s *importSuite) TestImportStripsAgentConfig(c *tc.C) {
+	s.bootstrapModel(c)
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+INSERT INTO agent_version (stream_id, target_version, latest_version)
+VALUES (1, '4.1.5', '4.1.5')`)
+		return err
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	payload := &latest.ModelExport{
+		ModelAgent: []latest.ModelAgent{{ModelUUID: s.ModelUUID()}},
+		AgentVersion: []latest.AgentVersion{{
+			StreamID: 1, TargetVersion: "4.1.5", LatestVersion: "4.1.6",
+		}},
+		ModelConfig: []latest.ModelConfig{
+			{Key: "agent-stream", Value: "devel"},
+			{Key: "other", Value: "value"},
+			{Key: "agent-version", Value: "99.0.0"},
+		},
+	}
+	originalConfig := slices.Clone(payload.ModelConfig)
+
+	err = modelimport.NewImporter(s.TxnRunnerFactory()).Import(c.Context(), payload)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(payload.ModelConfig, tc.DeepEquals, originalConfig)
+
+	got, err := exportstate.NewState(s.TxnRunnerFactory()).Export(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got.ModelConfig, tc.DeepEquals, []latest.ModelConfig{{Key: "other", Value: "value"}})
+	// Import excludes agent_version, so the bootstrap row retains its latest
+	// version rather than taking the different value from the payload.
+	c.Check(got.AgentVersion, tc.DeepEquals, []latest.AgentVersion{{
+		StreamID: 1, TargetVersion: "4.1.5", LatestVersion: "4.1.5",
+	}})
+
+	effective, err := modelconfigstate.NewState(s.TxnRunnerFactory()).ModelConfig(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(effective, tc.DeepEquals, map[string]string{
+		"agent-stream": "proposed", "agent-version": "4.1.5", "other": "value",
+	})
 }
 
 // TestImportNilPayload verifies that importing a nil payload is a no-op.
@@ -79,7 +125,7 @@ func (s *importSuite) TestImportRejectsMultipleModelAgents(c *tc.C) {
 
 	passwordHash := "hash"
 	payload := &latest.ModelExport{
-		ModelAgent: []v4_1_0.ModelAgent{
+		ModelAgent: []latest.ModelAgent{
 			{ModelUUID: s.ModelUUID(), PasswordHash: &passwordHash},
 			{ModelUUID: s.ModelUUID(), PasswordHash: &passwordHash},
 		},
@@ -109,7 +155,7 @@ func (s *importSuite) TestImportSanitizesCharmBlobResidency(c *tc.C) {
 	passwordHash := "hash"
 
 	payload := &latest.ModelExport{
-		ModelAgent: []v4_1_0.ModelAgent{{
+		ModelAgent: []latest.ModelAgent{{
 			ModelUUID:    s.ModelUUID(),
 			PasswordHash: &passwordHash,
 		}},
@@ -117,13 +163,13 @@ func (s *importSuite) TestImportSanitizesCharmBlobResidency(c *tc.C) {
 		// charm's blob, but that table is excluded from import entirely: this
 		// deliberately leaves ObjectStoreUUID below dangling, matching what a
 		// real source payload looks like once the charm row is sanitized.
-		ObjectStoreMetadata: []v4_1_0.ObjectStoreMetadata{{
+		ObjectStoreMetadata: []latest.ObjectStoreMetadata{{
 			UUID:   objectStoreUUID,
 			Sha256: "sha256",
 			Sha384: "sha384",
 			Size:   1,
 		}},
-		Charm: []v4_1_0.Charm{{
+		Charm: []latest.Charm{{
 			UUID:            charmUUID,
 			ArchivePath:     &archivePath,
 			ObjectStoreUUID: &objectStoreUUID,
@@ -140,7 +186,7 @@ func (s *importSuite) TestImportSanitizesCharmBlobResidency(c *tc.C) {
 		// archive actually lands here. Were it imported, that phase's insert
 		// would collide (charm_hash is insert-only, see its "unmodifiable"
 		// trigger).
-		CharmHash: []v4_1_0.CharmHash{{
+		CharmHash: []latest.CharmHash{{
 			CharmUUID: charmUUID,
 			Hash:      "source-hash",
 		}},
@@ -205,7 +251,7 @@ func (s *importSuite) TestImportLegacyRemovalForce(c *tc.C) {
 
 	exported, err := exportstate.NewState(s.TxnRunnerFactory()).Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(exported.Removal, tc.SameContents, []v4_1_0.Removal{
+	c.Check(exported.Removal, tc.SameContents, []latest.Removal{
 		{UUID: "r-false", RemovalTypeID: 0, EntityUUID: "e1", Force: false, ScheduledFor: scheduled},
 		{UUID: "r-true", RemovalTypeID: 0, EntityUUID: "e2", Force: true, ScheduledFor: scheduled, Arg: new("{}")},
 	})
@@ -247,6 +293,91 @@ func (s *importSuite) TestTransformLegacyRemovalForceInvalid(c *tc.C) {
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
+}
+
+// TestImportLegacyCharmContainerMount takes a 4.0.12 payload, whose container
+// mount key is nullable, through transform, import and export, and checks the
+// mount is stored against its container.
+func (s *importSuite) TestImportLegacyCharmContainerMount(c *tc.C) {
+	s.bootstrapModel(c)
+
+	latestPayload, err := s.transformLegacy(c, v4_0_12.ModelExport{
+		ModelAgent: []v4_0_12.ModelAgent{{ModelUUID: s.ModelUUID()}},
+		Charm: []v4_0_12.Charm{{
+			UUID: "charm-uuid", Revision: 1, ReferenceName: "foo",
+		}},
+		CharmContainer: []v4_0_12.CharmContainer{{
+			CharmUUID: "charm-uuid", Key: "c1",
+		}},
+		CharmContainerMount: []v4_0_12.CharmContainerMount{{
+			ArrayIndex: 0, CharmUUID: "charm-uuid", CharmContainerKey: new("c1"),
+			Storage: new("data"), Location: new("/data"),
+		}},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = modelimport.NewImporter(s.TxnRunnerFactory()).Import(c.Context(), &latestPayload)
+	c.Assert(err, tc.ErrorIsNil)
+
+	exported, err := exportstate.NewState(s.TxnRunnerFactory()).Export(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(exported.CharmContainerMount, tc.DeepEquals, []latest.CharmContainerMount{{
+		ArrayIndex: 0, CharmUUID: "charm-uuid", CharmContainerKey: "c1",
+		Storage: new("data"), Location: new("/data"),
+	}})
+}
+
+// TestTransformLegacyCharmContainerMountNullKey verifies that a 4.0.12 mount
+// with no container key is refused, naming the mount and its charm.
+func (s *importSuite) TestTransformLegacyCharmContainerMountNullKey(c *tc.C) {
+	_, err := s.transformLegacy(c, v4_0_12.ModelExport{
+		ModelAgent: []v4_0_12.ModelAgent{{ModelUUID: s.ModelUUID()}},
+		CharmContainerMount: []v4_0_12.CharmContainerMount{{
+			ArrayIndex: 3, CharmUUID: "charm-uuid",
+		}},
+	})
+	c.Check(err, tc.ErrorMatches,
+		`.*charm container mount 3 for charm "charm-uuid" has no container key`)
+}
+
+// TestImportLegacyCharmManifestBase preserves all base fields through legacy
+// decode, transform, persistence and export, including unset attributes.
+func (s *importSuite) TestImportLegacyCharmManifestBase(c *tc.C) {
+	s.bootstrapModel(c)
+	bases := []v4_0_12.CharmManifestBase{
+		{CharmUUID: "charm-uuid", ArrayIndex: 0, NestedArrayIndex: 0, Risk: "stable"},
+		{CharmUUID: "charm-uuid", ArrayIndex: 0, NestedArrayIndex: 1, OsID: new(int64(0)),
+			Track: new("22.04"), Risk: "edge", Branch: new("test"), ArchitectureID: new(int64(0))},
+		{CharmUUID: "charm-uuid", ArrayIndex: 1, NestedArrayIndex: 0, Risk: "stable"},
+	}
+	payload, err := s.transformLegacy(c, v4_0_12.ModelExport{
+		ModelAgent:        []v4_0_12.ModelAgent{{ModelUUID: s.ModelUUID()}},
+		Charm:             []v4_0_12.Charm{{UUID: "charm-uuid", Revision: 1, ReferenceName: "foo"}},
+		CharmManifestBase: bases,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(modelimport.NewImporter(s.TxnRunnerFactory()).Import(c.Context(), &payload), tc.ErrorIsNil)
+	exported, err := exportstate.NewState(s.TxnRunnerFactory()).Export(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	want := make([]latest.CharmManifestBase, len(bases))
+	for i, base := range bases {
+		want[i] = latest.CharmManifestBase(base)
+	}
+	c.Check(exported.CharmManifestBase, tc.SameContents, want)
+}
+
+// TestTransformLegacyCharmManifestBaseDuplicatePosition verifies that the
+// diagnostic survives the production transformer, before any import writes.
+func (s *importSuite) TestTransformLegacyCharmManifestBaseDuplicatePosition(c *tc.C) {
+	for _, track := range []*string{nil, new("24.04")} {
+		_, err := s.transformLegacy(c, v4_0_12.ModelExport{
+			CharmManifestBase: []v4_0_12.CharmManifestBase{
+				{CharmUUID: "charm-uuid", ArrayIndex: 2, NestedArrayIndex: 3, Risk: "stable"},
+				{CharmUUID: "charm-uuid", ArrayIndex: 2, NestedArrayIndex: 3, Risk: "stable", Track: track},
+			},
+		})
+		c.Check(err, tc.ErrorMatches, `.*duplicate charm manifest base position \(2, 3\) for charm "charm-uuid"`)
+	}
 }
 
 func (s *importSuite) bootstrapModel(c *tc.C) {
@@ -319,6 +450,10 @@ func (s *importSuite) TestImportTransformsLegacyTextIDs(c *tc.C) {
 			RelationUUID: relationUUID, RelationStatusTypeID: "1",
 		}},
 		RelationStatusType: []v4_0_12.RelationStatusType{{ID: "1", Name: "joined"}},
+		UnitStateRelation: []v4_0_12.UnitStateRelation{
+			{UnitUUID: unitUUID, Key: "1", Value: "checkpoint"},
+			{UnitUUID: unitUUID, Key: "43", Value: "orphan checkpoint"},
+		},
 	}
 
 	// Exercise the same YAML decoding boundary as a legacy migration.
@@ -348,10 +483,14 @@ func (s *importSuite) TestImportTransformsLegacyTextIDs(c *tc.C) {
 	c.Check(got.ApplicationAgent[0].PasswordHashAlgorithmID, tc.DeepEquals, new(int64(0)))
 	c.Check(got.ApplicationPlatform[0].OsID, tc.Equals, int64(0))
 	c.Check(got.MachinePlatform[0].OsID, tc.Equals, int64(0))
-	c.Check(got.RelationStatus, tc.DeepEquals, []v4_1_0.RelationStatus{{
+	c.Check(got.RelationStatus, tc.DeepEquals, []latest.RelationStatus{{
 		RelationUUID: relationUUID, RelationStatusTypeID: 1,
 	}})
-	c.Check(got.RelationStatusType, tc.SameContents, []v4_1_0.RelationStatusType{
+	c.Check(got.UnitStateRelation, tc.SameContents, []latest.UnitStateRelation{
+		{UnitUUID: unitUUID, Key: 1, Value: "checkpoint"},
+		{UnitUUID: unitUUID, Key: 43, Value: "orphan checkpoint"},
+	})
+	c.Check(got.RelationStatusType, tc.SameContents, []latest.RelationStatusType{
 		{ID: 0, Name: "joining"},
 		{ID: 1, Name: "joined"},
 		{ID: 2, Name: "broken"},
@@ -370,6 +509,7 @@ func (s *importSuite) TestImportTransformsLegacyTextIDs(c *tc.C) {
 		`SELECT typeof(os_id) FROM application_platform`,
 		`SELECT typeof(os_id) FROM machine_platform`,
 		`SELECT typeof(relation_status_type_id) FROM relation_status`,
+		`SELECT group_concat(DISTINCT typeof("key")) FROM unit_state_relation`,
 		`SELECT group_concat(DISTINCT typeof(id)) FROM relation_status_type`,
 	} {
 		var typ string
@@ -379,4 +519,23 @@ func (s *importSuite) TestImportTransformsLegacyTextIDs(c *tc.C) {
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(typ, tc.Equals, "integer", tc.Commentf("query: %s", q))
 	}
+}
+
+// transformLegacy encodes a 4.0.12 payload and takes it through decode and
+// transform to the latest export shape, as a migration from Juju 4.0.17 does.
+func (s *importSuite) transformLegacy(c *tc.C, legacy v4_0_12.ModelExport) (latest.ModelExport, error) {
+	data, err := yaml.Marshal(legacy)
+	c.Assert(err, tc.ErrorIsNil)
+
+	payload, err := export.DecodePayload(semversion.MustParse("4.0.12"), data)
+	c.Assert(err, tc.ErrorIsNil)
+	transformer, err := modelimport.NewTransformer()
+	c.Assert(err, tc.ErrorIsNil)
+	transformed, err := transformer.Transform(c.Context(), semversion.MustParse("4.0.12"), payload)
+	if err != nil {
+		return latest.ModelExport{}, err
+	}
+	latestPayload, ok := transformed.(latest.ModelExport)
+	c.Assert(ok, tc.IsTrue)
+	return latestPayload, nil
 }

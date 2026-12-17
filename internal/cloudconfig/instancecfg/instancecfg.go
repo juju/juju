@@ -46,6 +46,10 @@ import (
 	jujunames "github.com/juju/juju/juju/names"
 )
 
+// FileNameBootstrapParams is the data-directory-relative name of the
+// bootstrap parameters file.
+const FileNameBootstrapParams = "bootstrap-params"
+
 var logger = internallogger.GetLogger("juju.cloudconfig.instancecfg")
 
 // InstanceConfig represents initialization information for a new juju instance.
@@ -256,6 +260,26 @@ type BootstrapConfig struct {
 	// ControllerCharm is a local controller charm to be used.
 	ControllerCharm string
 
+	// ControllerSnapPath is the local path to a controller snap to embed
+	// in cloud-init during bootstrap provisioning. The snap is installed
+	// in dangerous mode (unsigned local snap).
+	ControllerSnapPath string
+
+	// ControllerSnapAssertPath is the local path to the snap assertion file
+	// accompanying ControllerSnapPath. When provided the snap is installed
+	// with an assertion rather than in dangerous mode.
+	ControllerSnapAssertPath string
+
+	// ControllerSnapExpectedVersion is the exact Juju version expected to be
+	// provided by the installed controller snap (store installs only).
+	ControllerSnapExpectedVersion string
+
+	// ControllerSnapRevision is the store revision of the controller snap the
+	// machine must download and install during provisioning. When non-zero the
+	// machine downloads that exact revision from the store; when zero a locally
+	// provided snap (ControllerSnapPath) is uploaded and installed instead.
+	ControllerSnapRevision int
+
 	// Timeout is the amount of time to wait for bootstrap to complete.
 	Timeout time.Duration
 
@@ -277,18 +301,9 @@ type BootstrapConfig struct {
 	// server.
 	ControllerAgentInfo controller.ControllerAgentInfo
 
-	// ControllerServiceType is the service type of a k8s controller.
-	ControllerServiceType string
-
 	// IgnoreProxy tells the boostrap provider to no deploy any controller
 	// proxying resources. Currently only used in k8s
 	IgnoreProxy bool
-
-	// ControllerExternalName is the external name of a k8s controller.
-	ControllerExternalName string
-
-	// ControllerExternalIPs is the list of external ips for a k8s controller.
-	ControllerExternalIPs []string
 }
 
 // SSHHostKeys contains the SSH host keys to configure for a bootstrap host.
@@ -326,6 +341,11 @@ type StateInitializationParams struct {
 	// BootstrapSSHAuthorizedKeys are removed from the bootstrap machine after the
 	// controller has completed initialization.
 	BootstrapSSHAuthorizedKeys []string
+
+	// KeepBootstrapSSHKeys, if true, keeps the bootstrap SSH keys
+	// installed on the bootstrap machine after the controller has
+	// completed initialization, instead of removing them.
+	KeepBootstrapSSHKeys bool
 
 	// ControllerModelEnvironVersion holds the initial controller model
 	// environ version.
@@ -399,6 +419,37 @@ type StateInitializationParams struct {
 
 	// SSHServerHostKey holds the host key to be used within the embedded SSH server for Juju.
 	SSHServerHostKey string
+
+	// RecoveryMode marks a controller allocated from a recovery archive. Agent
+	// setup then runs recover-state and writes the recovery marker instead of
+	// running a fresh bootstrap. It initialises Dqlite and replays archived
+	// controller and model state.
+	RecoveryMode bool
+
+	// RecoveryArchivePath is the local path of the verified recovery archive.
+	// Setup stages and verifies it before running recover-state. The path is
+	// transient and never serialised.
+	RecoveryArchivePath string
+
+	// RecoveryArchiveSHA256 is the expected SHA-256 digest of the recovery
+	// archive, verified again on the replacement instance. It is transient
+	// and never serialised.
+	RecoveryArchiveSHA256 string
+
+	// ControllerServiceType is the service type of a Kubernetes controller.
+	// It is only meaningful for Kubernetes controllers; an empty value means
+	// the provider default for the cloud type.
+	ControllerServiceType string
+
+	// ControllerExternalName is the external name of a Kubernetes controller.
+	// It is only meaningful for Kubernetes controllers; an empty value means
+	// the provider default for the cloud type.
+	ControllerExternalName string
+
+	// ControllerExternalIPs is the list of external IPs for a Kubernetes
+	// controller. It is only meaningful for Kubernetes controllers; an empty
+	// value means the provider default for the cloud type.
+	ControllerExternalIPs []string
 }
 
 type stateInitializationParamsInternal struct {
@@ -407,6 +458,7 @@ type stateInitializationParamsInternal struct {
 	ControllerModelConfig                   map[string]any                    `yaml:"controller-model-config"`
 	ControllerModelAuthorizedKeys           []string                          `yaml:"controller-model-authorized-keys"`
 	BootstrapSSHAuthorizedKeys              []string                          `yaml:"bootstrap-ssh-authorized-keys"`
+	KeepBootstrapSSHKeys                    bool                              `yaml:"keep-bootstrap-ssh-keys,omitempty"`
 	ControllerModelEnvironVersion           int                               `yaml:"controller-model-version"`
 	ControllerInheritedConfig               map[string]any                    `yaml:"controller-config-defaults,omitempty"`
 	RegionInheritedConfig                   cloud.RegionConfig                `yaml:"region-inherited-config,omitempty"`
@@ -423,7 +475,12 @@ type stateInitializationParamsInternal struct {
 	ControllerCloudCredential               *cloud.Credential                 `yaml:"controller-cloud-credential,omitempty"`
 	ControllerCharmPath                     string                            `yaml:"controller-charm-path,omitempty"`
 	ControllerCharmChannel                  charm.Channel                     `yaml:"controller-charm-channel,omitempty"`
+	ControllerSnapExpectedVersion           string                            `yaml:"controller-snap-expected-version,omitempty"`
 	SSHServerHostKey                        string                            `yaml:"ssh-server-host-key,omitempty"`
+	RecoveryMode                            bool                              `yaml:"recovery-mode,omitempty"`
+	ControllerServiceType                   string                            `yaml:"controller-service-type,omitempty"`
+	ControllerExternalName                  string                            `yaml:"controller-external-name,omitempty"`
+	ControllerExternalIPs                   []string                          `yaml:"controller-external-ips,omitempty"`
 }
 
 // Marshal marshals StateInitializationParams to an opaque byte array.
@@ -442,6 +499,7 @@ func (p *StateInitializationParams) Marshal() ([]byte, error) {
 		ControllerModelConfig:                   p.ControllerModelConfig.AllAttrs(),
 		ControllerModelAuthorizedKeys:           p.ControllerModelAuthorizedKeys,
 		BootstrapSSHAuthorizedKeys:              p.BootstrapSSHAuthorizedKeys,
+		KeepBootstrapSSHKeys:                    p.KeepBootstrapSSHKeys,
 		ControllerModelEnvironVersion:           p.ControllerModelEnvironVersion,
 		ControllerInheritedConfig:               p.ControllerInheritedConfig,
 		RegionInheritedConfig:                   p.RegionInheritedConfig,
@@ -459,6 +517,10 @@ func (p *StateInitializationParams) Marshal() ([]byte, error) {
 		ControllerCharmPath:                     p.ControllerCharmPath,
 		ControllerCharmChannel:                  p.ControllerCharmChannel,
 		SSHServerHostKey:                        p.SSHServerHostKey,
+		RecoveryMode:                            p.RecoveryMode,
+		ControllerServiceType:                   p.ControllerServiceType,
+		ControllerExternalName:                  p.ControllerExternalName,
+		ControllerExternalIPs:                   p.ControllerExternalIPs,
 	}
 	return yaml.Marshal(&internal)
 }
@@ -492,6 +554,7 @@ func (p *StateInitializationParams) Unmarshal(data []byte) error {
 		ControllerModelConfig:                   cfg,
 		ControllerModelAuthorizedKeys:           internal.ControllerModelAuthorizedKeys,
 		BootstrapSSHAuthorizedKeys:              internal.BootstrapSSHAuthorizedKeys,
+		KeepBootstrapSSHKeys:                    internal.KeepBootstrapSSHKeys,
 		ControllerModelEnvironVersion:           internal.ControllerModelEnvironVersion,
 		ControllerInheritedConfig:               internal.ControllerInheritedConfig,
 		RegionInheritedConfig:                   internal.RegionInheritedConfig,
@@ -509,6 +572,10 @@ func (p *StateInitializationParams) Unmarshal(data []byte) error {
 		ControllerCharmPath:                     internal.ControllerCharmPath,
 		ControllerCharmChannel:                  internal.ControllerCharmChannel,
 		SSHServerHostKey:                        internal.SSHServerHostKey,
+		RecoveryMode:                            internal.RecoveryMode,
+		ControllerServiceType:                   internal.ControllerServiceType,
+		ControllerExternalName:                  internal.ControllerExternalName,
+		ControllerExternalIPs:                   internal.ControllerExternalIPs,
 	}
 	return nil
 }
@@ -541,6 +608,12 @@ var newService = func(name string, conf common.Conf) (service.Service, error) {
 	return service.NewService(name, conf)
 }
 
+// AgentConfig returns the agent configuration for the machine agent.
+// The config carries only machine-agent connectivity state: the tag,
+// API addresses, credential, and trust anchor. Controller serving
+// information is delivered separately through runtime.conf, and the
+// bootstrap serving info on cfg.Bootstrap is never serialized into a
+// machine agent config.
 func (cfg *InstanceConfig) AgentConfig(
 	tag names.Tag,
 	toolsVersion semversion.Number,
@@ -566,9 +639,6 @@ func (cfg *InstanceConfig) AgentConfig(
 	if cfg.ControllerConfig != nil {
 		configParams.AgentLogfileMaxBackups = cfg.ControllerConfig.AgentLogfileMaxBackups()
 		configParams.AgentLogfileMaxSizeMB = cfg.ControllerConfig.AgentLogfileMaxSizeMB()
-		configParams.QueryTracingEnabled = cfg.ControllerConfig.QueryTracingEnabled()
-		configParams.QueryTracingThreshold = cfg.ControllerConfig.QueryTracingThreshold()
-		configParams.DqliteBusyTimeout = cfg.ControllerConfig.DqliteBusyTimeout()
 	}
 	// Resolve the workload tracing config from the raw fields injected
 	// during provisioning. When no endpoint is configured the agent
@@ -604,10 +674,7 @@ func (cfg *InstanceConfig) AgentConfig(
 	configParams.LokiCACert = cfg.LokiCACert
 	configParams.LokiInsecureSkipVerify = cfg.LokiInsecureSkipVerify
 	configParams.LokiOrgID = cfg.LokiOrgID
-	if cfg.Bootstrap == nil {
-		return agent.NewAgentConfig(configParams)
-	}
-	return agent.NewStateMachineConfig(configParams, cfg.Bootstrap.ControllerAgentInfo)
+	return agent.NewAgentConfig(configParams)
 }
 
 // JujuTools returns the directory where Juju tools are stored.
@@ -730,6 +797,36 @@ func (cfg *InstanceConfig) SetControllerCharm(controllerCharmPath string) error 
 	}
 
 	cfg.Bootstrap.ControllerCharm = controllerCharmPath
+
+	return nil
+}
+
+// SetControllerSnap annotates the instance configuration with the locations of
+// a locally provided controller snap (and optionally its assertion file) to
+// upload during the instance's provisioning. If assertPath is empty the snap
+// will be installed in dangerous mode.
+func (cfg *InstanceConfig) SetControllerSnap(snapPath, assertPath string) error {
+	if snapPath == "" && assertPath != "" {
+		return errors.New("assertPath is provided without snapPath") //TODO const err
+	}
+	if snapPath == "" {
+		return nil
+	}
+
+	if _, err := os.Stat(snapPath); err != nil {
+		return errors.Annotatef(err, "unable to set local controller snap (at %s)", snapPath)
+	}
+
+	if assertPath != "" {
+		if _, err := os.Stat(assertPath); err != nil {
+			return errors.Annotatef(err, "unable to set local controller snap assert (at %s)", assertPath)
+		}
+	}
+
+	cfg.Bootstrap.ControllerSnapPath = snapPath
+	cfg.Bootstrap.ControllerSnapAssertPath = assertPath
+
+	logger.Debugf(context.TODO(), "Set local controller snap path to %s and assert path to %s", snapPath, assertPath)
 
 	return nil
 }

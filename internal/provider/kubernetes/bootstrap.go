@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	apps "k8s.io/api/apps/v1"
 	core "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -39,7 +41,9 @@ import (
 	"github.com/juju/juju/controller"
 	k8sannotations "github.com/juju/juju/core/annotations"
 	corearch "github.com/juju/juju/core/arch"
+	corecharm "github.com/juju/juju/core/charm"
 	"github.com/juju/juju/core/paths"
+	"github.com/juju/juju/core/semversion"
 	"github.com/juju/juju/core/version"
 	"github.com/juju/juju/core/watcher"
 	"github.com/juju/juju/domain/deployment/charm"
@@ -47,8 +51,10 @@ import (
 	environsbootstrap "github.com/juju/juju/environs/bootstrap"
 	"github.com/juju/juju/internal/cloudconfig"
 	"github.com/juju/juju/internal/cloudconfig/podcfg"
+	"github.com/juju/juju/internal/controllerruntimeconfig"
 	"github.com/juju/juju/internal/docker"
 	"github.com/juju/juju/internal/docker/registry"
+	internalerrors "github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/featureflag"
 	"github.com/juju/juju/internal/password"
 	"github.com/juju/juju/internal/provider/kubernetes/application"
@@ -58,6 +64,7 @@ import (
 	k8sproxy "github.com/juju/juju/internal/provider/kubernetes/proxy"
 	"github.com/juju/juju/internal/provider/kubernetes/resources"
 	providerutils "github.com/juju/juju/internal/provider/kubernetes/utils"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 	"github.com/juju/juju/internal/service/pebble/plan"
 	"github.com/juju/juju/juju/osenv"
 )
@@ -161,6 +168,11 @@ type controllerStack struct {
 	// applicationPassword authenticates controller pods while they introduce
 	// their unit and controller-agent identities.
 	applicationPassword string
+	// controllerNodePassword is the random controller-node credential used
+	// by the pod's machine agent and hashed by the K8s bootstrap finalizer.
+	// It is persisted in runtime.conf's controller-node-password field.
+	// This field is sensitive and must not be logged.
+	controllerNodePassword string
 	// nonce is the introduction nonce shared by controller pods to prove they
 	// are legitimate replicas of the statefulset.
 	nonce string
@@ -207,7 +219,6 @@ func findControllerNamespace(
 			}.String(),
 		},
 	)
-
 	if err != nil {
 		return nil, errors.Annotate(err, "finding controller namespace with non legacy labels")
 	}
@@ -227,7 +238,6 @@ func findControllerNamespace(
 			}.String(),
 		},
 	)
-
 	if err != nil {
 		return nil, errors.Annotate(err, "finding controller namespace with legacy labels")
 	}
@@ -266,19 +276,27 @@ func newControllerStack(
 		return nil, errors.Trace(err)
 	}
 
-	var agentConfig agent.ConfigSetterWriter
-	agentConfig, err = pcfg.AgentConfig(names.NewControllerAgentTag(pcfg.ControllerId))
+	// Generate the controller pod machine agent's random controller-node
+	// credential before rendering. The same value is persisted in
+	// runtime.conf's controller-node-password field (so bootstrap and
+	// finalizer retries reuse it) and delivered through the bootstrap
+	// manifold to K8sAgentFinalizer, which stores its hash as the
+	// controller-node password. This value is sensitive and must not be
+	// logged.
+	controllerNodePassword, err := password.RandomPassword()
 	if err != nil {
 		return nil, errors.Trace(err)
 	}
 
-	si, ok := agentConfig.ControllerAgentInfo()
-	if !ok {
-		return nil, errors.NewNotValid(nil, "agent config has no state serving info")
+	// The machine agent config carries only connectivity state: the
+	// controller-<id> tag, API addresses, the controller-node credential,
+	// and the trust anchor. Serving info is delivered separately through
+	// runtime.conf, rendered from pcfg.Bootstrap.ControllerAgentInfo.
+	var agentConfig agent.ConfigSetterWriter
+	agentConfig, err = pcfg.AgentConfig(names.NewControllerAgentTag(pcfg.ControllerId), controllerNodePassword)
+	if err != nil {
+		return nil, errors.Trace(err)
 	}
-
-	agentConfig.SetControllerAgentInfo(si)
-	pcfg.Bootstrap.ControllerAgentInfo = si
 
 	unitAgentConfig, err := pcfg.UnitAgentConfig()
 	if err != nil {
@@ -306,18 +324,19 @@ func newControllerStack(
 		broker:           broker,
 		timeout:          pcfg.Bootstrap.Timeout,
 
-		pcfg:                pcfg,
-		agentConfig:         agentConfig,
-		unitAgentConfig:     unitAgentConfig,
-		applicationPassword: applicationPassword,
-		nonce:               nonce,
+		pcfg:                   pcfg,
+		agentConfig:            agentConfig,
+		unitAgentConfig:        unitAgentConfig,
+		applicationPassword:    applicationPassword,
+		controllerNodePassword: controllerNodePassword,
+		nonce:                  nonce,
 
 		storageSize:   storageSize,
 		storageClass:  storageClass,
 		portAPIServer: pcfg.Bootstrap.ControllerConfig.APIPort(),
 		portSSHServer: pcfg.Bootstrap.ControllerConfig.SSHServerPort(),
 	}
-	cs.controllerExecClientFactory = cs.controllerExecClient
+	cs.controllerExecClientFactory = broker.controllerExecClient
 	cs.resourceNameService = cs.getResourceName("service")
 	cs.resourceNameHeadlessService = cs.getResourceName("service-endpoints")
 	cs.resourceNameConfigMap = cs.getResourceName("configmap")
@@ -355,13 +374,14 @@ func newControllerStack(
 }
 
 func isLocalControllerCharmPath(charmPath string) bool {
-	// Mirrors refresher.IsLocalURL (cmd/juju/application/refresher/refresher.go).
-	return strings.HasPrefix(charmPath, "/") || strings.HasPrefix(charmPath, "./") ||
-		strings.HasPrefix(charmPath, "../")
+	return corecharm.IsLocalCharmPath(charmPath)
 }
 
 func (c *controllerStack) localControllerCharmArchivePath() string {
-	return path.Join(c.pcfg.DataDir, "charms", environsbootstrap.ControllerCharmArchive)
+	// The local controller charm is consumed by the bootstrap worker which
+	// runs with DataDir set to the controller subdirectory, so the archive
+	// must live under that directory.
+	return path.Join(c.pcfg.DataDir, "controller", "charms", environsbootstrap.ControllerCharmArchive)
 }
 
 func (c *controllerStack) uploadLocalControllerCharm(ctx context.Context, podName string) error {
@@ -440,12 +460,119 @@ func (c *controllerStack) uploadLocalControllerCharmWithRetry(ctx context.Contex
 	})
 }
 
-func (c *controllerStack) controllerExecClient() (k8sexec.Executor, error) {
-	restConfig := c.broker.restConfig()
+// uploadRecoveryArchive copies the verified recovery archive into the
+// replacement controller pod. The digest is checked inside the pod before
+// the archive is moved into the place recover-state reads.
+func (c *controllerStack) uploadRecoveryArchive(ctx context.Context, podName string) error {
+	sourcePath := c.pcfg.Bootstrap.RecoveryArchivePath
+	if sourcePath == "" {
+		return nil
+	}
+
+	execClient, err := c.controllerExecClientFactory()
+	if err != nil {
+		return errors.Trace(err)
+	}
+
+	archive, err := os.Open(sourcePath)
+	if err != nil {
+		return errors.NewNotValid(err, "opening local recovery archive")
+	}
+	defer archive.Close()
+
+	// Only the receiving script can confirm that a failure preceded the rename.
+	const archiveRejectedExitStatus = 42
+	const receiveArchive = `set -eu
+umask 077
+mkdir -p -- "${archive%/*}" || exit "$rejected"
+partial=$(mktemp -- "$archive.partial.XXXXXX") || exit "$rejected"
+failure_status=$rejected
+cleanup() {
+    status=$?
+    rm -f -- "$partial" || status=1
+    if [ "$status" -ne 0 ]; then exit "$failure_status"; fi
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+cat > "$partial"
+digest=$(sha256sum < "$partial")
+if [ "${digest%% *}" != "$expected" ]; then
+    echo "recovery archive checksum does not match the archive assertion" >&2
+    exit 1
+fi
+# Once mv starts, an error can reach the client after the archive is in place.
+failure_status=1
+mv -fT -- "$partial" "$archive"`
+	var stderr bytes.Buffer
+	err = execClient.Exec(ctx, k8sexec.ExecParams{
+		PodName:       podName,
+		ContainerName: apiServerContainerName,
+		Commands:      []string{receiveArchive},
+		Env: []string{
+			"rejected=" + strconv.Itoa(archiveRejectedExitStatus),
+			"archive=" + path.Join(c.pcfg.DataDir, internalrecovery.ArchiveFile),
+			"expected=" + strings.ToLower(strings.TrimPrefix(c.pcfg.Bootstrap.RecoveryArchiveSHA256, "sha256-")),
+		},
+		Stdin:  archive,
+		Stderr: &stderr,
+	}, nil)
+	if err == nil {
+		return nil
+	}
+	if stderr.Len() > 0 {
+		err = errors.Annotate(err, strings.TrimSpace(stderr.String()))
+	}
+	if exitErr, ok := errors.AsType[k8sexec.ExitError](err); ok && exitErr.ExitStatus() == archiveRejectedExitStatus {
+		return errors.Trace(err)
+	}
+	// Requests rejected before the container ran the script leave the pod
+	// waiting for the archive. Other failures can hide a successful rename.
+	if errors.HasType[*k8sexec.ContainerNotRunningError](err) ||
+		errors.Is(err, errors.NotFound) || errors.Is(err, errors.NotValid) ||
+		k8serrors.IsForbidden(err) || k8serrors.IsUnauthorized(err) {
+		return errors.Trace(err)
+	}
+	return internalerrors.Errorf("%w", err).Add(environs.ErrRecoveryAgentMayBeRunning)
+}
+
+func (c *controllerStack) uploadRecoveryArchiveWithRetry(ctx context.Context, podName string) error {
+	if c.pcfg.Bootstrap.RecoveryArchivePath == "" {
+		return nil
+	}
+	var uncertainUpload error
+	err := retry.Call(retry.CallArgs{
+		Attempts: localControllerCharmUploadRetryAttempts,
+		Delay:    localControllerCharmUploadRetryDelay,
+		Stop:     ctx.Done(),
+		Clock:    c.broker.clock,
+		Func: func() error {
+			err := c.uploadRecoveryArchive(ctx, podName)
+			if errors.Is(err, environs.ErrRecoveryAgentMayBeRunning) {
+				uncertainUpload = err
+			}
+			return err
+		},
+		IsFatalError: func(err error) bool {
+			return errors.Is(err, errors.NotValid)
+		},
+		NotifyFunc: func(err error, attempt int) {
+			logger.Debugf(ctx, "uploading recovery archive, attempt %d/%d failed: %v", attempt, localControllerCharmUploadRetryAttempts, err)
+		},
+	})
+	// A later failed retry cannot establish whether an earlier attempt
+	// installed the archive. Keep that attempt's error for the caller.
+	if err != nil && uncertainUpload != nil {
+		return internalerrors.Errorf("%w", err).Add(uncertainUpload)
+	}
+	return err
+}
+
+func (k *kubernetesClient) controllerExecClient() (k8sexec.Executor, error) {
+	restConfig := k.restConfig()
 	if restConfig == nil {
 		return nil, errors.NotValidf("empty kubernetes rest config")
 	}
-	return k8sexec.New(c.broker.Namespace(), c.broker.client(), restConfig), nil
+	return k8sexec.New(k.Namespace(), k.client(), restConfig), nil
 }
 
 func (c *controllerStack) isPrivateRepo() bool {
@@ -592,6 +719,9 @@ func (c *controllerStack) Deploy(ctx context.Context) (err error) {
 		return errors.Annotate(err, "creating statefulset for controller")
 	}
 	if environsbootstrap.IsContextDone(ctx) {
+		if c.pcfg.Bootstrap.RecoveryMode {
+			return internalerrors.Errorf("%w", environsbootstrap.Cancelled()).Add(environs.ErrRecoveryAgentMayBeRunning)
+		}
 		return environsbootstrap.Cancelled()
 	}
 
@@ -706,7 +836,7 @@ func (c *controllerStack) createControllerService(ctx context.Context) error {
 					Port:       int32(c.portAPIServer),
 				},
 				{
-					Name:       "ssh-server",
+					Name:       controllerServiceSSHPortName,
 					TargetPort: intstr.FromInt(c.portSSHServer),
 					Port:       int32(c.portSSHServer),
 				},
@@ -895,6 +1025,51 @@ func (c *controllerStack) ensureControllerConfigmapAgentConf(ctx context.Context
 	}
 	logger.Tracef(context.TODO(), "rendered controller unit agent config: %d bytes", len(unitAgentConfigFileContent))
 
+	// Build and render the controller runtime config for the CAAS controller
+	// pod. This file provides Dqlite startup values before the database is
+	// available, without requiring access to machine-agent config.
+	logSinkBurst, logSinkRefill, err := controllerruntimeconfig.ParseLogSinkRateLimits(c.pcfg.AgentEnvironment)
+	if err != nil {
+		return errors.Annotate(err, "parsing log-sink rate limits")
+	}
+	runtimeCfg := controllerruntimeconfig.ControllerRuntimeConfig{
+		ControllerID:                c.pcfg.ControllerId,
+		ControllerUUID:              c.pcfg.ControllerTag.Id(),
+		ControllerModelUUID:         c.pcfg.APIInfo.ModelTag.Id(),
+		DataDir:                     c.pcfg.DataDir + "/controller",
+		IsK8SController:             true,
+		SocketDir:                   c.pcfg.DataDir + "/controller/sockets",
+		SharedAgentDir:              c.pcfg.DataDir + "/controller",
+		LogDir:                      c.pcfg.LogDir,
+		APIPort:                     c.pcfg.Bootstrap.ControllerAgentInfo.APIPort,
+		AgentPassword:               c.pcfg.APIInfo.Password,
+		ControllerNodePassword:      c.controllerNodePassword,
+		LoggingConfig:               c.pcfg.Bootstrap.ControllerModelConfig.LoggingConfig(),
+		LoggingOverride:             c.pcfg.AgentEnvironment[agent.LoggingOverride],
+		LokiEndpoint:                c.agentConfig.LokiEndpoint(),
+		LokiCACert:                  c.agentConfig.LokiCACert(),
+		LokiInsecureSkipVerify:      c.agentConfig.LokiInsecureSkipVerify(),
+		LokiOrgID:                   c.agentConfig.LokiOrgID(),
+		QueryTracingEnabled:         c.pcfg.Controller.QueryTracingEnabled(),
+		QueryTracingThreshold:       c.pcfg.Controller.QueryTracingThreshold(),
+		DqliteBusyTimeout:           c.pcfg.Controller.DqliteBusyTimeout(),
+		CACert:                      c.pcfg.APIInfo.CACert,
+		CAPrivateKey:                c.pcfg.Bootstrap.ControllerAgentInfo.CAPrivateKey,
+		ControllerCert:              c.pcfg.Bootstrap.ControllerAgentInfo.Cert,
+		ControllerPrivateKey:        c.pcfg.Bootstrap.ControllerAgentInfo.PrivateKey,
+		SystemIdentity:              c.pcfg.Bootstrap.ControllerAgentInfo.SystemIdentity,
+		LogSinkRateLimitBurst:       logSinkBurst,
+		LogSinkRateLimitRefill:      logSinkRefill,
+		APIAddresses:                c.pcfg.APIHostAddrs(),
+		AgentLogfileMaxSizeMB:       c.pcfg.Controller.AgentLogfileMaxSizeMB(),
+		AgentLogfileMaxBackups:      c.pcfg.Controller.AgentLogfileMaxBackups(),
+		CharmRevisionUpdateInterval: c.pcfg.AgentEnvironment[agent.CharmRevisionUpdateInterval],
+	}
+	runtimeCfgContent, err := controllerruntimeconfig.RenderControllerRuntimeConfig(runtimeCfg)
+	if err != nil {
+		return errors.Annotate(err, "rendering controller runtime config")
+	}
+
 	cm, err := c.getControllerConfigMap(ctx)
 	if err != nil {
 		return errors.Trace(err)
@@ -902,6 +1077,32 @@ func (c *controllerStack) ensureControllerConfigmapAgentConf(ctx context.Context
 	cm.Data[constants.ControllerAgentConfigFilename] = string(agentConfigFileContent)
 	cm.Data[constants.ControllerUnitAgentConfigFilename] = string(unitAgentConfigFileContent)
 	cm.Data[constants.ControllerNonceConfigMapKey(0)] = c.nonce
+	cm.Data[controllerruntimeconfig.Filename] = string(runtimeCfgContent)
+	if c.pcfg.Bootstrap.RecoveryMode {
+		if c.pcfg.Bootstrap.RecoveryArchivePath == "" {
+			return errors.NotValidf("recovery mode without recovery archive path")
+		}
+		if c.pcfg.Bootstrap.RecoveryArchiveSHA256 == "" {
+			return errors.NotValidf("recovery mode without recovery archive checksum")
+		}
+		if c.pcfg.Bootstrap.AgentVersion == semversion.Zero {
+			return errors.NotValidf("recovery mode without agent version")
+		}
+		controllerID := c.pcfg.ControllerId
+		if controllerID == "" {
+			controllerID = agent.BootstrapControllerId
+		}
+		paramsData, err := (internalrecovery.Params{
+			ArchivePath:  path.Join(c.pcfg.DataDir, internalrecovery.ArchiveFile),
+			SHA256:       c.pcfg.Bootstrap.RecoveryArchiveSHA256,
+			AgentVersion: c.pcfg.Bootstrap.AgentVersion,
+			ControllerID: controllerID,
+		}).MarshalWithoutNode()
+		if err != nil {
+			return errors.Annotate(err, "marshalling recovery params")
+		}
+		cm.Data["recovery-params"] = string(paramsData)
+	}
 
 	logger.Tracef(context.TODO(), "ensuring agent.conf configmap %q", cm.Name)
 	cleanUp, err := c.broker.ensureConfigMap(ctx, cm)
@@ -1075,12 +1276,16 @@ func (c *controllerStack) createControllerStatefulset(ctx context.Context) error
 		if err = c.uploadLocalControllerCharmWithRetry(ctx, podName); err != nil {
 			return errors.Annotate(err, "uploading local controller charm")
 		}
+		if err = c.uploadRecoveryArchiveWithRetry(ctx, podName); err != nil {
+			return errors.Annotate(err, "uploading recovery archive")
+		}
 	}
 	return nil
 }
 
 func (c *controllerStack) waitForPod(ctx context.Context, podWatcher watcher.NotifyWatcher, podName string) error {
 	timeout := c.broker.clock.NewTimer(c.timeout)
+	defer timeout.Stop()
 
 	podEventWatcher, err := c.broker.watchEvents(podName, "Pod")
 	if err != nil {
@@ -1181,7 +1386,12 @@ func (c *controllerStack) waitForPod(ctx context.Context, podWatcher watcher.Not
 
 	_ = printPodEvents()
 	for {
+		if environsbootstrap.IsContextDone(ctx) {
+			return environsbootstrap.Cancelled()
+		}
 		select {
+		case <-ctx.Done():
+			return environsbootstrap.Cancelled()
 		case <-podWatcher.Changes():
 			_ = printPodEvents()
 			pod, err := c.broker.getPod(ctx, podName)
@@ -1280,11 +1490,11 @@ func (c *controllerStack) appSecretName() string {
 	return c.stackName + "-application-config"
 }
 
-func (c *controllerStack) controllerContainers(setupCmd, machineCmd, controllerImage string, jujudEnv map[string]string) ([]core.Container, error) {
+func (c *controllerStack) controllerContainers(setupCmd, controllerCmd, machineCmd, controllerImage string, jujudEnv map[string]string) ([]core.Container, error) {
 	var containerSpec []core.Container
 
 	// add container API server.
-	pebbleLayer, err := jujudPebbleLayer(machineCmd, jujudEnv)
+	pebbleLayer, err := splitControllerPebbleLayer(controllerCmd, machineCmd, jujudEnv)
 	if err != nil {
 		return nil, errors.Annotate(err, "writing jujud pebble layer")
 	}
@@ -1326,7 +1536,7 @@ func (c *controllerStack) controllerContainers(setupCmd, machineCmd, controllerI
 			TimeoutSeconds:      apiServerStartupProbeTimeout,
 			PeriodSeconds:       apiServerStartupProbePeriod,
 			SuccessThreshold:    apiServerStartupProbeSuccess,
-			FailureThreshold:    apiServerStartupProbeFailure,
+			FailureThreshold:    c.startupProbeFailureThreshold(),
 		},
 		LivenessProbe: &core.Probe{
 			ProbeHandler:        pebble.LivenessHandler(pebble.ApiServerHealthCheckPort),
@@ -1441,21 +1651,28 @@ func proxyEnvironment(settings proxy.Settings) []core.EnvVar {
 	return env
 }
 
-// jujudPebbleLayer returns the Pebble layer yaml for running the jujud
+// splitControllerPebbleLayer returns the Pebble layer yaml for running the jujud
 // service. This will be written to a file in the Pebble layers directory.
-func jujudPebbleLayer(machineCmd string, env map[string]string) ([]byte, error) {
+func splitControllerPebbleLayer(controllerCmd, machineCmd string, env map[string]string) ([]byte, error) {
 	layer := plan.Layer{
-		Summary: "jujuagentd service",
+		Summary: "split controller services",
 		Services: map[string]*plan.Service{
+			"jujud": {
+				Override: plan.ReplaceOverride,
+				Summary:  "Juju controller",
+				Command:  controllerCmd,
+				Startup:  plan.StartupEnabled,
+			},
 			"jujuagentd": {
 				Override: plan.ReplaceOverride,
-				Summary:  "Juju controller agent",
+				Summary:  "Juju machine agent",
 				Command:  machineCmd,
 				Startup:  plan.StartupEnabled,
 			},
 		},
 	}
 	if env != nil {
+		layer.Services["jujud"].Environment = env
 		layer.Services["jujuagentd"].Environment = env
 	}
 
@@ -1470,12 +1687,6 @@ func (c *controllerStack) buildContainerSpecForController() (*core.PodSpec, erro
 		loggingOption = "--debug"
 	}
 
-	agentConfigRelativePath := path.Join(
-		"agents",
-		fmt.Sprintf("controller-%s", c.pcfg.ControllerId),
-		agentconstants.AgentConfigFilename,
-	)
-
 	var jujudEnv map[string]string = nil
 	featureFlags := featureflag.AsEnvironmentValue()
 	if featureFlags != "" {
@@ -1484,53 +1695,64 @@ func (c *controllerStack) buildContainerSpecForController() (*core.PodSpec, erro
 
 	// The StatefulSet pod template is shared by every replica. Derive the
 	// controller ID from the pod ordinal and reserve bootstrap-state for
-	// controller-0. Later replicas have their agent config seeded by the charm
-	// init container before this container starts.
+	// controller-0. Later replicas have their runtime.conf seeded by the
+	// charm before this container starts.
 	bootstrapStateCmd := fmt.Sprintf(
-		"%s bootstrap-state --data-dir $JUJU_DATA_DIR %s --timeout %s",
-		path.Join("$JUJU_TOOLS_DIR", "jujuagentd"),
+		"%s bootstrap-state --data-dir $JUJU_CONTROLLER_DIR %s --timeout %s",
+		path.Join("$JUJU_TOOLS_DIR", "jujud"),
 		loggingOption,
 		c.timeout.String(),
 	)
 	if featureFlags != "" {
 		bootstrapStateCmd = fmt.Sprintf("%s=%s %s", osenv.JujuFeatureFlagEnvKey, featureFlags, bootstrapStateCmd)
 	}
-	agentConfigPath := path.Join("$JUJU_DATA_DIR", agentConfigRelativePath)
+	// Use the system-identity file as the "bootstrap done" marker. It is
+	// written by runFromRuntimeConf after bootstrap-state completes, and
+	// is not pre-staged by the seed container (unlike runtime.conf).
+	systemIdentityPath := path.Join("$JUJU_CONTROLLER_DIR", agent.SystemIdentity)
 	var bootstrapSetup string
 	if isLocalControllerCharmPath(c.pcfg.Bootstrap.ControllerCharmPath) {
-		charmArchivePath := path.Join("$JUJU_DATA_DIR", "charms", environsbootstrap.ControllerCharmArchive)
+		charmArchivePath := path.Join("$JUJU_CONTROLLER_DIR", "charms", environsbootstrap.ControllerCharmArchive)
 		bootstrapSetup = fmt.Sprintf(
 			"if ! test -e %s; then mkdir -p %s; until test -e %s; do sleep 1; done; %s; fi",
-			agentConfigPath,
+			systemIdentityPath,
 			path.Dir(charmArchivePath),
 			charmArchivePath,
 			bootstrapStateCmd,
 		)
 	} else {
-		bootstrapSetup = fmt.Sprintf("test -e %s || %s", agentConfigPath, bootstrapStateCmd)
+		bootstrapSetup = fmt.Sprintf("test -e %s || %s", systemIdentityPath, bootstrapStateCmd)
 	}
+	// The StatefulSet pod template is kept across controller reconciliations,
+	// so non-zero HA replicas added after recovery still wait here for their
+	// introduced agent.conf.
 	setupCmd := fmt.Sprintf(
-		`controller_id="${HOSTNAME##*-}"; if [ "${controller_id}" = "0" ]; then %s; else until test -e "$JUJU_DATA_DIR/agents/controller-${controller_id}/%s"; do sleep 1; done; fi`,
+		`export JUJU_BOOTSTRAP_PARAMS_PATH="$JUJU_DATA_DIR/bootstrap-params"; controller_id="${HOSTNAME##*-}"; if [ "${controller_id}" = "0" ]; then %s; else until test -e "$JUJU_CONTROLLER_DIR/%s"; do sleep 1; done; fi`,
 		bootstrapSetup,
-		agentconstants.AgentConfigFilename,
+		controllerruntimeconfig.Filename,
 	)
 
+	controllerCmd := fmt.Sprintf(
+		`/bin/sh -c 'controller_id="${HOSTNAME##*-}"; exec %s controller --data-dir "$JUJU_CONTROLLER_DIR" --controller-id "${controller_id}" --log-to-stderr %s'`,
+		path.Join("$JUJU_TOOLS_DIR", "jujud"),
+		loggingOption,
+	)
 	machineCmd := fmt.Sprintf(
-		`/bin/sh -c 'controller_id="${HOSTNAME##*-}"; exec %s machine --data-dir "$JUJU_DATA_DIR" --controller-id "${controller_id}" --log-to-stderr %s'`,
+		`/bin/sh -c 'machine_id="${HOSTNAME##*-}"; exec %s machine --data-dir "$JUJU_DATA_DIR" --machine-id "${machine_id}" --log-to-stderr %s'`,
 		path.Join("$JUJU_TOOLS_DIR", "jujuagentd"),
 		loggingOption,
 	)
 
-	return c.buildContainerSpecForCommands(setupCmd, machineCmd, jujudEnv)
+	return c.buildContainerSpecForCommands(setupCmd, controllerCmd, machineCmd, jujudEnv)
 }
 
-func (c *controllerStack) buildContainerSpecForCommands(setupCmd, machineCmd string, jujudEnv map[string]string) (*core.PodSpec, error) {
+func (c *controllerStack) buildContainerSpecForCommands(setupCmd, controllerCmd, machineCmd string, jujudEnv map[string]string) (*core.PodSpec, error) {
 	controllerImage, err := c.pcfg.GetControllerImagePath()
 	if err != nil {
 		return nil, errors.Trace(err)
 	}
 
-	containers, err := c.controllerContainers(setupCmd, machineCmd, controllerImage, jujudEnv)
+	containers, err := c.controllerContainers(setupCmd, controllerCmd, machineCmd, controllerImage, jujudEnv)
 	if err != nil {
 		return nil, errors.Trace(err)
 	}
@@ -1613,12 +1835,25 @@ if [ "${controller_id}" = "0" ]; then
     if [ ! -e "%s/%s" ]; then
         cp "%s/%s" "%s/%s"
     fi
-    controller_dir="%s/agents/controller-0"
-    controller_template="${controller_dir}/%s"
-    if [ ! -e "${controller_template}" ]; then
-        mkdir -p "${controller_dir}"
-        cp "%s/%s" "${controller_template}"
-        chmod 600 "${controller_template}"
+    machine_conf_dir="%s/agents/machine-0"
+    controller_conf_dir="%s/controller"
+    mkdir -p "${machine_conf_dir}"
+    mkdir -p "${controller_conf_dir}"
+    if [ ! -e "${machine_conf_dir}/%s" ]; then
+        cp "%s/%s" "${machine_conf_dir}/%s"
+        chmod 600 "${machine_conf_dir}/%s"
+    fi
+    if [ ! -e "${controller_conf_dir}/%s" ]; then
+        cp "%s/%s" "${controller_conf_dir}/%s"
+    fi
+    if [ -e "%s/bootstrap-params" ]; then
+        cp "%s/bootstrap-params" "${controller_conf_dir}/bootstrap-params"
+    fi
+    recovery_params="%s/%s"
+    if [ -e "%s/recovery-params" ] && [ ! -e "${recovery_params}" ]; then
+        mkdir -p "%s"
+        install -m 600 "%s/recovery-params" "${recovery_params}.tmp"
+        mv -f "${recovery_params}.tmp" "${recovery_params}"
     fi
 fi
 seed_nonce="%s-${controller_id}"
@@ -1634,9 +1869,23 @@ fi
 			c.pcfg.DataDir,
 			constants.TemplateFileNameAgentConf,
 			c.pcfg.DataDir,
-			constants.TemplateFileNameAgentConf,
+			c.pcfg.DataDir,
+			agentconstants.AgentConfigFilename,
 			controllerConfigSeedDir,
 			constants.ControllerAgentConfigFilename,
+			agentconstants.AgentConfigFilename,
+			agentconstants.AgentConfigFilename,
+			controllerruntimeconfig.Filename,
+			controllerConfigSeedDir,
+			controllerruntimeconfig.Filename,
+			controllerruntimeconfig.Filename,
+			c.pcfg.DataDir,
+			c.pcfg.DataDir,
+			c.pcfg.DataDir,
+			internalrecovery.ParamsFile,
+			controllerConfigSeedDir,
+			path.Join(c.pcfg.DataDir, path.Dir(internalrecovery.ParamsFile)),
+			controllerConfigSeedDir,
 			controllerConfigSeedDir+"/"+constants.ControllerNonceFilename,
 			constants.ControllerNonceFilePath,
 		)},
@@ -1694,4 +1943,18 @@ fi
 		spec.Containers[i] = ct
 	}
 	return spec, nil
+}
+
+// startupProbeFailureThreshold allows recovery to import the archive before
+// Pebble starts, followed by the normal grace period for API startup.
+func (c *controllerStack) startupProbeFailureThreshold() int32 {
+	if c.pcfg.Bootstrap == nil || !c.pcfg.Bootstrap.RecoveryMode || c.pcfg.Bootstrap.Timeout <= 0 {
+		return apiServerStartupProbeFailure
+	}
+	period := time.Duration(apiServerStartupProbePeriod) * time.Second
+	recoveryAttempts := c.pcfg.Bootstrap.Timeout / period
+	if c.pcfg.Bootstrap.Timeout%period != 0 {
+		recoveryAttempts++
+	}
+	return apiServerStartupProbeFailure + int32(recoveryAttempts)
 }

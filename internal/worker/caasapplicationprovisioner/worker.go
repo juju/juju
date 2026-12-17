@@ -126,8 +126,9 @@ type ApplicationService interface {
 	// finished managing k8s resources for the given application.
 	ClearApplicationHasK8sResources(ctx context.Context, appUUID coreapplication.UUID) error
 
-	// IsControllerApplication returns true when the application is the controller.
-	IsControllerApplication(ctx context.Context, id coreapplication.UUID) (bool, error)
+	// IsControllerApplication returns true when the application with the
+	// given name is the controller application.
+	IsControllerApplication(ctx context.Context, appName string) (bool, error)
 
 	// UpdateCAASUnit updates the specified CAAS unit
 	UpdateCAASUnit(context.Context, unit.Name, applicationservice.UpdateCAASUnitParams) error

@@ -15,18 +15,29 @@ RUN useradd --system --no-create-home --shell /usr/sbin/nologin syslog \
     && rm -rf /root/.cache
 
 WORKDIR /var/lib/juju
-COPY ${TARGETOS}_${TARGETARCH}/bin/jujuagentd \
+COPY ${TARGETOS}_${TARGETARCH}/bin/jujud \
+     ${TARGETOS}_${TARGETARCH}/bin/jujuagentd \
      ${TARGETOS}_${TARGETARCH}/bin/jujuc \
      ${TARGETOS}_${TARGETARCH}/bin/containeragent \
      ${TARGETOS}_${TARGETARCH}/bin/pebble /opt/
+# juju-dynamic-image-layout: staged jujud native runtime closure.
+COPY ${TARGETOS}_${TARGETARCH}/lib/ /opt/lib/
+COPY controller-wrappers/ /usr/bin/
 
-# Compatibility shim for upgrades from controllers bootstrapped before the
-# agent binary was renamed from `jujud` to `jujuagentd`. The pre-rename
-# StatefulSet pod template bakes Args that reference `/opt/jujud` and
-# `<tools-dir>/jujud`. Kubernetes upgrade only swaps the container image,
-# leaving those Args intact, so without this symlink the old `cp /opt/jujud`
-# in the Args fails on the new image and the old binary on the PVC keeps
-# running. With the symlink, the legacy paths resolve to the new binary.
-RUN ln -s jujuagentd /opt/jujud
+# jujud dispatches on argv[0] to run the introspect command when
+# invoked as "juju-introspect" (see cmd/jujud/run.go). The CAAS
+# controller wrappers rely on this symlink, mirroring the IAAS snap
+# which creates the same link in snapcraft.yaml.
+RUN ln -s jujud /opt/juju-introspect
 
-ENTRYPOINT ["sh", "-c"]
+# juju-dynamic-image-layout: jujud is linked dynamically and needs the
+# shared libraries staged into /opt/lib (see the COPY above), because the
+# Ubuntu base image does not ship Dqlite. jujud finds /opt/lib through an
+# rpath embedded when it was linked (CGO_RPATH in the Makefile, and the
+# matching rpath in the snapcraft.yaml jujud part, so the snap-built binary
+# extracted into release images resolves it too), which works no matter how
+# the container is started - including the Kubernetes launch paths that
+# replace the image command. The LD_LIBRARY_PATH export below is only a
+# fallback for bare `docker run <image> <cmd>` calls; with no command it
+# runs nothing and exits 0.
+ENTRYPOINT ["sh", "-c", "export LD_LIBRARY_PATH=/opt/lib; exec \"$@\"", "--"]

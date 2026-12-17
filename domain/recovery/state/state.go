@@ -3,17 +3,14 @@
 
 package state
 
-import (
-	"github.com/juju/juju/core/database"
-	"github.com/juju/juju/domain"
-)
+import coredatabase "github.com/juju/juju/core/database"
 
 // State supplies persistence for one exclusively owned recovery database.
 type State struct {
-	*domain.StateBase
+	runner coredatabase.TxnRunner
 }
 
-// NewState constructs persistence using the supplied database factory.
-func NewState(factory database.TxnRunnerFactory) *State {
-	return &State{StateBase: domain.NewStateBase(factory)}
+// NewState constructs persistence for the supplied recovery transaction runner.
+func NewState(runner coredatabase.TxnRunner) *State {
+	return &State{runner: runner}
 }

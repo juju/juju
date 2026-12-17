@@ -11,15 +11,20 @@ import (
 	"math"
 	"net"
 	"strconv"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/canonical/sqlair"
+	"github.com/juju/clock"
 	"github.com/juju/tc"
+	"github.com/mattn/go-sqlite3"
 
 	"github.com/juju/juju/core/database"
 	coremodel "github.com/juju/juju/core/model"
-	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/internal/database/app"
 	"github.com/juju/juju/internal/database/client"
+	"github.com/juju/juju/internal/database/txn"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	"github.com/juju/juju/internal/testhelpers"
 	jujutesting "github.com/juju/juju/internal/testing"
@@ -35,9 +40,6 @@ func TestBootstrapSuite(t *testing.T) {
 
 func (s *bootstrapSuite) TestBootstrapSuccess(c *tc.C) {
 	const bootstrapAddress = "10.0.0.1"
-	addresses := network.NewMachineAddresses(
-		[]string{bootstrapAddress}, network.WithScope(network.ScopeCloudLocal),
-	).AsProviderAddresses()
 	mgr := &testNodeManager{c: c}
 
 	// check tests the variadic operation functionality
@@ -90,7 +92,7 @@ func (s *bootstrapSuite) TestBootstrapSuccess(c *tc.C) {
 	}
 
 	err := BootstrapDqlite(
-		c.Context(), mgr, addresses, tc.Must0(c, coremodel.NewUUID),
+		c.Context(), mgr, bootstrapAddress, tc.Must0(c, coremodel.NewUUID),
 		loggertesting.WrapCheckLog(c), check,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -102,16 +104,13 @@ func (s *bootstrapSuite) TestBootstrapNoAddress(c *tc.C) {
 	mgr := &testNodeManager{c: c}
 
 	err := BootstrapDqlite(
-		c.Context(), mgr, nil, tc.Must0(c, coremodel.NewUUID),
+		c.Context(), mgr, "", tc.Must0(c, coremodel.NewUUID),
 		loggertesting.WrapCheckLog(c),
 	)
 	c.Check(err, tc.ErrorMatches, "Dqlite bootstrap address not found")
 }
 
 func (s *bootstrapSuite) TestBootstrapOperationsStopOnFailure(c *tc.C) {
-	addresses := network.NewMachineAddresses(
-		[]string{"10.0.0.1"}, network.WithScope(network.ScopeCloudLocal),
-	).AsProviderAddresses()
 	mgr := &testNodeManager{c: c}
 	expected := errors.New("seed failed")
 	var modelRunner database.TxnRunner
@@ -137,7 +136,7 @@ func (s *bootstrapSuite) TestBootstrapOperationsStopOnFailure(c *tc.C) {
 	}
 
 	err := BootstrapDqlite(
-		c.Context(), mgr, addresses, tc.Must0(c, coremodel.NewUUID),
+		c.Context(), mgr, "10.0.0.1", tc.Must0(c, coremodel.NewUUID),
 		loggertesting.WrapCheckLog(c), seed, fail, notRun,
 	)
 	c.Check(err, tc.ErrorIs, expected)
@@ -260,4 +259,167 @@ func (s *bootstrapSuite) TestInsertControllerNodeIDUnsignedRange(c *tc.C) {
 		c.Check(storedType, tc.Equals, "text")
 		c.Assert(db.Close(), tc.ErrorIsNil)
 	}
+}
+
+func (s *bootstrapSuite) TestRecoveryModelDatabaseScope(c *tc.C) {
+	ctx := c.Context()
+	app := &testInitialisationApp{c: c}
+	session := &DqliteSession{app: app, logger: loggertesting.WrapCheckLog(c)}
+	defer session.close(ctx)
+
+	for i, replayErr := range []error{nil, errors.New("replay failed")} {
+		modelUUID := tc.Must0(c, coremodel.NewUUID).String()
+		var dying <-chan struct{}
+		err := session.WithModelDatabase(ctx, modelUUID, func(runner database.TxnRunner) error {
+			dying = runner.Dying()
+			select {
+			case <-dying:
+				c.Fatal("recovery database closed inside the callback")
+			default:
+			}
+			return runner.StdTxn(ctx, func(context.Context, *sql.Tx) error {
+				return replayErr
+			})
+		})
+		c.Check(err, tc.ErrorIs, replayErr)
+		c.Assert(app.databases, tc.HasLen, i+1)
+		c.Check(app.databases[i].PingContext(ctx), tc.ErrorMatches, "sql: database is closed")
+		select {
+		case <-dying:
+		default:
+			c.Fatal("recovery database lifetime outlasted the callback")
+		}
+	}
+}
+
+func (s *bootstrapSuite) TestRecoveryModelDatabaseRetriesAndUsesCallerDeadline(c *tc.C) {
+	ctx, cancel := context.WithTimeout(c.Context(), time.Hour)
+	defer cancel()
+	wantDeadline, _ := ctx.Deadline()
+
+	app := &testInitialisationApp{c: c}
+	session := &DqliteSession{app: app, logger: loggertesting.WrapCheckLog(c)}
+	defer session.close(ctx)
+
+	modelUUID := tc.Must0(c, coremodel.NewUUID).String()
+	var txnAttempts, stdTxnAttempts atomic.Int64
+	var gotDeadline time.Time
+	var hasDeadline bool
+
+	err := session.WithModelDatabase(ctx, modelUUID, func(runner database.TxnRunner) error {
+		err := runner.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+			gotDeadline, hasDeadline = ctx.Deadline()
+			if txnAttempts.Add(1) < 3 {
+				return sqlite3.ErrBusy
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		return runner.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
+			if stdTxnAttempts.Add(1) < 2 {
+				return sqlite3.ErrBusy
+			}
+			return nil
+		})
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(txnAttempts.Load(), tc.Equals, int64(3))
+	c.Check(stdTxnAttempts.Load(), tc.Equals, int64(2))
+	c.Check(hasDeadline, tc.IsTrue)
+	c.Check(gotDeadline, tc.Equals, wantDeadline)
+}
+
+func (s *bootstrapSuite) TestRecoveryModelDatabaseRetryCapAndRollback(c *tc.C) {
+	ctx := c.Context()
+	app := &testInitialisationApp{c: c}
+	session := &DqliteSession{app: app, logger: loggertesting.WrapCheckLog(c)}
+	defer session.close(ctx)
+
+	modelUUID := tc.Must0(c, coremodel.NewUUID).String()
+	err := session.WithModelDatabase(ctx, modelUUID, func(runner database.TxnRunner) error {
+		var retryAttempts atomic.Int64
+		err := runner.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO model_config (key, value) VALUES ('k', 'v')`); err != nil {
+				return err
+			}
+			if retryAttempts.Add(1) < 3 {
+				return sqlite3.ErrBusy
+			}
+			return nil
+		})
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(retryAttempts.Load(), tc.Equals, int64(3))
+
+		var rows int
+		err = runner.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
+			return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM model_config WHERE key = 'k'`).Scan(&rows)
+		})
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(rows, tc.Equals, 1)
+
+		var persistentAttempts atomic.Int64
+		err = runner.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+			persistentAttempts.Add(1)
+			return sqlite3.ErrBusy
+		})
+		c.Check(err, tc.ErrorMatches, "attempt count exceeded: .*")
+		c.Check(persistentAttempts.Load(), tc.Equals, int64(txn.DefaultMaxAttempts))
+
+		fatalErr := errors.New("fatal replay failure")
+		var fatalAttempts atomic.Int64
+		err = runner.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+			fatalAttempts.Add(1)
+			return fatalErr
+		})
+		c.Check(err, tc.ErrorIs, fatalErr)
+		c.Check(fatalAttempts.Load(), tc.Equals, int64(1))
+		return nil
+	})
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *bootstrapSuite) TestRetryingDBRunnerCancelledDuringBackoffReturnsContextError(c *tc.C) {
+	ctx, cancel := context.WithCancel(c.Context())
+	defer cancel()
+
+	db, err := sql.Open("sqlite3", ":memory:")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Cleanup(func() { c.Check(db.Close(), tc.ErrorIsNil) })
+
+	runner := &retryingDBRunner{
+		db: sqlair.NewDB(db),
+		runner: txn.NewRetryingTxnRunner(
+			txn.WithTimeout(0),
+			txn.WithRetryStrategy(txn.NewRetryStrategy(
+				&cancelOnAfterClock{cancel: cancel},
+				loggertesting.WrapCheckLog(c),
+				txn.RetryOptions{MaxDuration: 0},
+			)),
+		),
+		dying: c.Context().Done(),
+	}
+
+	var attempts atomic.Int64
+	err = runner.Txn(ctx, func(context.Context, *sqlair.TX) error {
+		attempts.Add(1)
+		return sqlite3.ErrBusy
+	})
+	c.Assert(err, tc.ErrorIs, context.Canceled)
+	c.Check(attempts.Load(), tc.Equals, int64(1))
+}
+
+type cancelOnAfterClock struct {
+	clock.Clock
+	cancel context.CancelFunc
+}
+
+func (c *cancelOnAfterClock) Now() time.Time {
+	return time.Now()
+}
+
+func (c *cancelOnAfterClock) After(time.Duration) <-chan time.Time {
+	c.cancel()
+	return make(chan time.Time)
 }

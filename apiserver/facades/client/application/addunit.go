@@ -57,23 +57,6 @@ func (api *APIBase) addApplicationUnits(
 		).Add(coreerrors.NotValid)
 	}
 
-	if api.modelType == coremodel.CAAS {
-		// In a CAAS model, there are no machines for units to be assigned to.
-		if len(args.AttachStorage) > 0 {
-			return nil, errors.Errorf(
-				"AttachStorage may not be specified for %s models",
-				api.modelType,
-			).Add(coreerrors.NotSupported)
-		}
-		if len(args.Placement) > 1 {
-			return nil, errors.Errorf(
-				"only 1 placement directive is supported for %s models, got %d",
-				api.modelType,
-				len(args.Placement),
-			).Add(coreerrors.NotSupported)
-		}
-	}
-
 	attachStorageIDs := make([]string, 0, len(args.AttachStorage))
 	seenAttachStorageIDs := make(map[string]struct{}, len(args.AttachStorage))
 	for _, tagString := range args.AttachStorage {
@@ -117,24 +100,13 @@ func (api *APIBase) addApplicationUnits(
 		storageUUIDsToAttach,
 	}
 
-	var unitNames []coreunit.Name
-	if api.modelType == coremodel.CAAS {
-		addUnitArgs := makeCAASAddUnitArgs(
-			args.NumUnits,
-			args.Placement,
-			storageInstancesToAttach,
-		)
-		unitNames, err = api.applicationService.AddCAASUnits(
-			ctx, args.ApplicationName, addUnitArgs...)
-	} else {
-		addUnitArgs := makeIAASAddUnitArgs(
-			args.NumUnits,
-			args.Placement,
-			storageInstancesToAttach,
-		)
-		unitNames, _, err = api.applicationService.AddIAASUnits(
-			ctx, args.ApplicationName, addUnitArgs...)
-	}
+	addUnitArgs := makeIAASAddUnitArgs(
+		args.NumUnits,
+		args.Placement,
+		storageInstancesToAttach,
+	)
+	unitNames, _, err := api.applicationService.AddIAASUnits(
+		ctx, args.ApplicationName, addUnitArgs...)
 	if errors.Is(err, domainapplicationerrors.ApplicationNotFound) {
 		return nil, errors.Errorf(
 			"application %q not found", args.ApplicationName,
@@ -167,18 +139,6 @@ func makeIAASAddUnitArgs(
 		retVal = append(retVal, val)
 	}
 	return retVal
-}
-
-// makeCAASAddUnitArgs creates [n] add caas unit args taking placement and
-// existing storage instances to attach to each unit. Both [placement] and
-// [storageInstancesToAttach] are position dependent, as in, the zeroth unit to
-// be added takes the zeroth placement and storage.
-func makeCAASAddUnitArgs(
-	n int,
-	placement []*coreinstance.Placement,
-	storageInstancesToAttach [][]domainstorage.StorageInstanceUUID,
-) []domainapplicationservice.AddUnitArg {
-	return makeAddUnitArgs(n, placement, storageInstancesToAttach)
 }
 
 // makeAddUnitArgs creates [n] add unit args taking placement and existing

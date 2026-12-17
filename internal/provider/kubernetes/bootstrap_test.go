@@ -5,7 +5,13 @@ package kubernetes_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,9 +19,11 @@ import (
 	jujuclock "github.com/juju/clock"
 	"github.com/juju/clock/testclock"
 	"github.com/juju/errors"
+	"github.com/juju/names/v6"
 	"github.com/juju/proxy"
 	"github.com/juju/tc"
 	"github.com/juju/worker/v5/workertest"
+	goyaml "gopkg.in/yaml.v2"
 	apps "k8s.io/api/apps/v1"
 	core "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -27,17 +35,26 @@ import (
 	clientkubernetes "k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/tools/cache"
+	k8sclientexec "k8s.io/client-go/util/exec"
 	"k8s.io/utils/pointer"
 
 	"github.com/juju/juju/agent"
 	"github.com/juju/juju/api"
+	"github.com/juju/juju/caas"
+	"github.com/juju/juju/cloud"
 	"github.com/juju/juju/controller"
 	k8sannotations "github.com/juju/juju/core/annotations"
 	"github.com/juju/juju/core/constraints"
+	"github.com/juju/juju/core/semversion"
 	jujuversion "github.com/juju/juju/core/version"
+	"github.com/juju/juju/environs"
+	"github.com/juju/juju/environs/bootstrap"
 	"github.com/juju/juju/environs/config"
 	envtesting "github.com/juju/juju/environs/testing"
+	"github.com/juju/juju/internal/cloudconfig"
+	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	"github.com/juju/juju/internal/cloudconfig/podcfg"
+	"github.com/juju/juju/internal/controllerruntimeconfig"
 	"github.com/juju/juju/internal/docker"
 	"github.com/juju/juju/internal/featureflag"
 	"github.com/juju/juju/internal/provider/kubernetes"
@@ -45,6 +62,7 @@ import (
 	"github.com/juju/juju/internal/provider/kubernetes/mocks"
 	k8swatcher "github.com/juju/juju/internal/provider/kubernetes/watcher"
 	k8swatchertest "github.com/juju/juju/internal/provider/kubernetes/watcher/test"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 	coretesting "github.com/juju/juju/internal/testing"
 	"github.com/juju/juju/juju/osenv"
 )
@@ -120,6 +138,71 @@ func (s *bootstrapSuite) SetUpTest(c *tc.C) {
 		c.Assert(err, tc.ErrorIsNil)
 		return controllerStacker
 	}
+}
+
+func (s *bootstrapSuite) TestControllerRuntimeConfigContainsLoggingSettings(c *tc.C) {
+	controllerStacker := s.controllerStackerGetter()
+	content := controllerStacker.GetControllerRuntimeConfigContent(c)
+	c.Check(strings.Contains(content, "logging-config: <root>=WARNING;juju.bootstrap=INFO"), tc.IsTrue)
+	c.Check(strings.Contains(content, "logging-override: juju.bootstrap=TRACE"), tc.IsTrue)
+}
+
+// TestControllerStackMachineAgentConfig proves the configuration-ownership
+// boundary for the K8s bootstrap controller pod: the pod machine agent's
+// config is a plain agent config carrying only connectivity state (the
+// controller tag, addresses, trust anchor, and the pre-generated
+// controller-node credential), with no controller serving information,
+// and the same credential is persisted in runtime.conf's
+// controller-node-password field for the K8s bootstrap finalizer.
+func (s *bootstrapSuite) TestControllerStackMachineAgentConfig(c *tc.C) {
+	controllerStacker := s.controllerStackerGetter()
+
+	content := controllerStacker.GetControllerAgentConfigContent(c)
+	conf, err := agent.ParseConfigData([]byte(content))
+	c.Assert(err, tc.ErrorIsNil)
+
+	// The machine agent keeps its controller-<id> identity.
+	c.Check(conf.Tag(), tc.DeepEquals, names.NewControllerAgentTag("0"))
+
+	// No serving info is rendered into the machine agent config: the
+	// controller material is delivered separately through runtime.conf.
+	_, isController := conf.ControllerAgentInfo()
+	c.Check(isController, tc.IsFalse)
+	c.Check(content, tc.Not(tc.Contains), "controllercert")
+	c.Check(content, tc.Not(tc.Contains), "controllerkey")
+	c.Check(content, tc.Not(tc.Contains), "caprivatekey")
+	c.Check(content, tc.Not(tc.Contains), "statepassword")
+
+	// The explicit localhost API address is carried, and the trust anchor
+	// is retained.
+	apiInfo, ok := conf.APIInfo()
+	c.Assert(ok, tc.IsTrue)
+	c.Check(apiInfo.Addrs, tc.DeepEquals, []string{"localhost:456"})
+	c.Check(conf.CACert(), tc.Equals, coretesting.CACert)
+
+	// The machine agent credential is the pre-generated controller-node
+	// password, not the bootstrap admin secret...
+	controllerNodePassword := controllerStacker.GetControllerNodePassword()
+	c.Check(conf.OldPassword(), tc.Equals, controllerNodePassword)
+	c.Check(conf.OldPassword(), tc.Not(tc.Equals), s.pcfg.APIInfo.Password)
+
+	// ...and the same value is persisted in runtime.conf for the K8s
+	// bootstrap finalizer to hash into controller_node_password.
+	runtimeContent := controllerStacker.GetControllerRuntimeConfigContent(c)
+	c.Check(strings.Contains(runtimeContent,
+		"controller-node-password: "+controllerNodePassword), tc.IsTrue)
+}
+
+func (s *bootstrapSuite) TestControllerRuntimeConfigContainsLokiSettings(c *tc.C) {
+	insecure := true
+	controllerStacker := s.controllerStackerGetter()
+	controllerStacker.SetControllerAgentLokiConfig("https://loki.example.com/loki/api/v1/push", pointer.String("loki-ca-cert"), &insecure, "test-org")
+
+	content := controllerStacker.GetControllerRuntimeConfigContent(c)
+	c.Check(strings.Contains(content, "lokiendpoint: https://loki.example.com/loki/api/v1/push"), tc.IsTrue)
+	c.Check(strings.Contains(content, "lokicacert: loki-ca-cert"), tc.IsTrue)
+	c.Check(strings.Contains(content, "lokiinsecureskipverify: true"), tc.IsTrue)
+	c.Check(strings.Contains(content, "lokiorgid: test-org"), tc.IsTrue)
 }
 
 func (s *bootstrapSuite) TearDownTest(c *tc.C) {
@@ -322,10 +405,53 @@ func (s *bootstrapSuite) TestControllerSpecWaitsForLocalControllerCharm(c *tc.C)
 	c.Assert(apiServer.Args, tc.HasLen, 2)
 
 	startup := apiServer.Args[1]
-	c.Check(startup, tc.Contains, "mkdir -p $JUJU_DATA_DIR/charms")
-	c.Check(startup, tc.Contains, "until test -e $JUJU_DATA_DIR/charms/controller.charm; do sleep 1; done")
-	c.Check(startup, tc.Contains, "$JUJU_TOOLS_DIR/jujuagentd bootstrap-state --data-dir $JUJU_DATA_DIR --debug --timeout 10m0s")
-	c.Check(startup, tc.Not(tc.Contains), "test -e $JUJU_DATA_DIR/agents/controller-0/agent.conf ||")
+	c.Check(startup, tc.Contains, "mkdir -p $JUJU_CONTROLLER_DIR/charms")
+	c.Check(startup, tc.Contains, "until test -e $JUJU_CONTROLLER_DIR/charms/controller.charm; do sleep 1; done")
+	c.Check(startup, tc.Contains, "$JUJU_TOOLS_DIR/jujud bootstrap-state --data-dir $JUJU_CONTROLLER_DIR --debug --timeout 10m0s")
+	c.Check(startup, tc.Not(tc.Contains), "$JUJU_TOOLS_DIR/jujuagentd bootstrap-state")
+	c.Check(startup, tc.Not(tc.Contains), "test -e $JUJU_CONTROLLER_DIR/agents/controller-0/agent.conf ||")
+	c.Check(startup, tc.Contains, "test -e $JUJU_CONTROLLER_DIR/system-identity")
+	c.Check(startup, tc.Not(tc.Contains), "agents/controller-")
+}
+
+// TestBootstrapParamsControllerService checks that the Kubernetes controller
+// Service bootstrap configuration is carried in the bootstrap-params content
+// the agent reads.
+func (s *bootstrapSuite) TestBootstrapParamsControllerService(c *tc.C) {
+	s.pcfg.Bootstrap.ControllerServiceType = "external"
+	s.pcfg.Bootstrap.ControllerExternalName = "controller.example.com"
+	s.pcfg.Bootstrap.ControllerExternalIPs = []string{"1.2.3.4", "5.6.7.8"}
+
+	paramsData, err := s.pcfg.Bootstrap.StateInitializationParams.Marshal()
+	c.Assert(err, tc.ErrorIsNil)
+	var params instancecfg.StateInitializationParams
+	c.Assert(params.Unmarshal(paramsData), tc.ErrorIsNil)
+	c.Check(params.ControllerServiceType, tc.Equals, "external")
+	c.Check(params.ControllerExternalName, tc.Equals, "controller.example.com")
+	c.Check(params.ControllerExternalIPs, tc.DeepEquals, []string{"1.2.3.4", "5.6.7.8"})
+}
+
+// TestCreateControllerServiceRecoveryMode checks that the controller Service
+// created for a replacement controller keeps the exposure recovered from the
+// archive: recovery mode does not alter the service spec.
+func (s *bootstrapSuite) TestCreateControllerServiceRecoveryMode(c *tc.C) {
+	s.pcfg.Bootstrap.RecoveryMode = true
+	s.pcfg.Bootstrap.ControllerServiceType = "external"
+	s.pcfg.Bootstrap.ControllerExternalName = "controller.example.com"
+	s.pcfg.Bootstrap.ControllerExternalIPs = []string{"1.2.3.4", "5.6.7.8"}
+
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, nil)
+
+	err := s.controllerStackerGetter().CreateControllerService(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+
+	svc, err := s.mockServices.Get(c.Context(), "juju-controller-test-service", v1.GetOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(svc.Spec.Type, tc.Equals, core.ServiceTypeExternalName)
+	c.Check(svc.Spec.ExternalName, tc.Equals, "controller.example.com")
+	c.Check(svc.Spec.ExternalIPs, tc.DeepEquals, []string{"1.2.3.4", "5.6.7.8"})
+	c.Check(svc.Spec.LoadBalancerIP, tc.Equals, "")
 }
 
 func (s *bootstrapSuite) TestIsLocalControllerCharmPath(c *tc.C) {
@@ -373,13 +499,13 @@ func (s *bootstrapSuite) TestUploadLocalControllerCharm(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	c.Assert(execClient.execCommands, tc.DeepEquals, [][]string{
-		{"mkdir", "-p", "/var/lib/juju/charms"},
-		{"chmod", "0644", "/var/lib/juju/charms/controller.charm.uploading"},
-		{"mv", "-f", "/var/lib/juju/charms/controller.charm.uploading", "/var/lib/juju/charms/controller.charm"},
+		{"mkdir", "-p", "/var/lib/juju/controller/charms"},
+		{"chmod", "0644", "/var/lib/juju/controller/charms/controller.charm.uploading"},
+		{"mv", "-f", "/var/lib/juju/controller/charms/controller.charm.uploading", "/var/lib/juju/controller/charms/controller.charm"},
 	})
 	c.Assert(execClient.copyParams, tc.HasLen, 1)
 	c.Check(execClient.copyParams[0].Src.Path, tc.Equals, "/tmp/controller.charm")
-	c.Check(execClient.copyParams[0].Dest.Path, tc.Equals, "/var/lib/juju/charms/controller.charm.uploading")
+	c.Check(execClient.copyParams[0].Dest.Path, tc.Equals, "/var/lib/juju/controller/charms/controller.charm.uploading")
 	c.Check(execClient.copyParams[0].Dest.PodName, tc.Equals, s.pcfg.GetPodName())
 	c.Check(execClient.copyParams[0].Dest.ContainerName, tc.Equals, "api-server")
 }
@@ -557,6 +683,394 @@ func (s *bootstrapSuite) TestUploadLocalControllerCharmWithRetryDoesNotRetryNotV
 	err := stack.UploadLocalControllerCharmWithRetry(c.Context(), s.pcfg.GetPodName())
 	c.Assert(err, tc.ErrorIs, errors.NotValid)
 	c.Check(attempts, tc.Equals, 1)
+}
+
+func (s *bootstrapSuite) TestUploadRecoveryArchiveVerifiesPrefixedDigestAndRetriesMismatch(c *tc.C) {
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	payload := []byte("complete archive")
+	s.setRecoveryArchive(c, payload)
+	s.pcfg.DataDir = c.MkDir()
+	source := s.pcfg.Bootstrap.RecoveryArchivePath
+	c.Assert(os.WriteFile(source, []byte("short archive"), 0600), tc.ErrorIsNil)
+
+	stack := s.controllerStackerGetter()
+	attempts := 0
+	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+		attempts++
+		return &hostExec{}, nil
+	})
+
+	err := stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName())
+	c.Assert(err, tc.ErrorMatches, "recovery archive checksum does not match the archive assertion: exit status 42")
+	c.Check(err, tc.Not(tc.ErrorIs), environs.ErrRecoveryAgentMayBeRunning)
+	attempts = 0
+	done := make(chan error, 1)
+	go func() {
+		done <- stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName())
+	}()
+	// The first attempt has rejected the bytes and is waiting to retry.
+	c.Assert(s.clock.WaitAdvance(0, coretesting.LongWait, 1), tc.ErrorIsNil)
+	installed := filepath.Join(s.pcfg.DataDir, internalrecovery.ArchiveFile)
+	entries, err := os.ReadDir(filepath.Dir(installed))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(entries, tc.HasLen, 0)
+	c.Assert(os.WriteFile(source, payload, 0600), tc.ErrorIsNil)
+	s.clock.Advance(time.Second)
+
+	c.Assert(<-done, tc.ErrorIsNil)
+	c.Check(attempts, tc.Equals, 2)
+	got, err := os.ReadFile(installed)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, payload)
+}
+
+func (s *bootstrapSuite) TestUploadRecoveryArchiveLostAcknowledgement(c *tc.C) {
+	newClient, newRestClient := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var watchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newClient, newRestClient, &watchers)
+	payload := []byte("complete archive")
+	s.setRecoveryArchive(c, payload)
+	for _, handoffErr := range []error{
+		io.ErrUnexpectedEOF,
+		k8sclientexec.CodeExitError{Code: 137, Err: errors.New("remote command killed")},
+	} {
+		s.pcfg.DataDir = c.MkDir()
+		stack := s.controllerStackerGetter()
+		attempts := 0
+		stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+			attempts++
+			if attempts == 1 {
+				return &hostExec{replyErr: handoffErr}, nil
+			}
+			return nil, errors.NotValidf("unavailable exec client")
+		})
+		done := make(chan error, 1)
+		go func() {
+			done <- stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName())
+		}()
+		c.Assert(s.clock.WaitAdvance(time.Second, coretesting.LongWait, 1), tc.ErrorIsNil)
+		err := <-done
+		c.Check(err, tc.ErrorIs, environs.ErrRecoveryAgentMayBeRunning)
+		c.Check(err, tc.ErrorIs, handoffErr)
+		c.Check(err, tc.ErrorIs, errors.NotValid)
+		got, err := os.ReadFile(filepath.Join(s.pcfg.DataDir, internalrecovery.ArchiveFile))
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(got, tc.DeepEquals, payload)
+	}
+}
+
+func (s *bootstrapSuite) TestUploadRecoveryArchiveSkipsEmptyPath(c *tc.C) {
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	stack := s.controllerStackerGetter()
+	called := false
+	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+		called = true
+		return &localControllerCharmExec{}, nil
+	})
+
+	c.Assert(stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName()), tc.ErrorIsNil)
+	c.Assert(stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName()), tc.ErrorIsNil)
+	c.Check(called, tc.IsFalse)
+}
+
+func (s *bootstrapSuite) TestUploadRecoveryArchiveFailurePaths(c *tc.C) {
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	s.setRecoveryArchive(c, []byte("candidate archive"))
+	s.pcfg.DataDir = c.MkDir()
+	stack := s.controllerStackerGetter()
+
+	attempts := 0
+	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+		attempts++
+		return nil, errors.NotValidf("empty kubernetes rest config")
+	})
+	err := stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName())
+	c.Assert(err, tc.ErrorIs, errors.NotValid)
+	c.Check(attempts, tc.Equals, 1)
+
+	installed := filepath.Join(s.pcfg.DataDir, internalrecovery.ArchiveFile)
+	dir := filepath.Dir(installed)
+	c.Assert(os.MkdirAll(dir, 0700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(installed, []byte("previous archive"), 0600), tc.ErrorIsNil)
+	for _, command := range []string{"mkdir", "mktemp", "cat", "sha256sum", "mv"} {
+		binDir := c.MkDir()
+		// When cat fails, some of the stream has already reached the file.
+		// Even if mv returns the reserved status, it ran after handoff began.
+		script := "#!/bin/sh\nprintf partial\necho '" + command + " failed' >&2\nexit 42\n"
+		c.Assert(os.WriteFile(filepath.Join(binDir, command), []byte(script), 0700), tc.ErrorIsNil)
+		stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+			return &hostExec{binDir: binDir}, nil
+		})
+		err := stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName())
+		if command == "mv" {
+			c.Check(err, tc.ErrorMatches, "mv failed: exit status 1")
+			c.Check(err, tc.ErrorIs, environs.ErrRecoveryAgentMayBeRunning)
+		} else {
+			c.Check(err, tc.ErrorMatches, command+" failed: exit status 42")
+			c.Check(err, tc.Not(tc.ErrorIs), environs.ErrRecoveryAgentMayBeRunning)
+		}
+		entries, err := os.ReadDir(dir)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(entries, tc.HasLen, 1, tc.Commentf("after %s failed", command))
+		got, err := os.ReadFile(installed)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(string(got), tc.Equals, "previous archive")
+	}
+
+	c.Assert(os.Remove(s.pcfg.Bootstrap.RecoveryArchivePath), tc.ErrorIsNil)
+	err = stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName())
+	c.Assert(err, tc.ErrorIs, errors.NotValid)
+	c.Check(err, tc.ErrorIs, os.ErrNotExist)
+}
+
+// TestUploadRecoveryArchiveInstallsPayload exercises the upload sequence
+// against a temporary data directory standing in for the pod filesystem:
+// real archive bytes are copied in, checksummed against the digest derived
+// from them, and installed with the partial upload cleaned up.
+func (s *bootstrapSuite) TestUploadRecoveryArchiveInstallsPayload(c *tc.C) {
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	s.pcfg.DataDir = filepath.Join(c.MkDir(), "pod's data")
+	archive := make([]byte, 8192)
+	for i := range archive {
+		archive[i] = byte(i)
+	}
+	s.setRecoveryArchive(c, archive)
+	// A bare, uppercase digest is also accepted by recovery preflight.
+	s.pcfg.Bootstrap.RecoveryArchiveSHA256 = strings.ToUpper(strings.TrimPrefix(s.pcfg.Bootstrap.RecoveryArchiveSHA256, "sha256-"))
+	plain := s.pcfg.Bootstrap.RecoveryArchivePath
+	dir := filepath.Dir(plain)
+	link := filepath.Join(dir, "latest.tar.gz")
+	c.Assert(os.Symlink(filepath.Base(plain), link), tc.ErrorIsNil)
+	brackets := filepath.Join(dir, "backup[1].tar.gz")
+	c.Assert(os.WriteFile(brackets, archive, 0644), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(filepath.Join(dir, "backup1.tar.gz"), []byte("other archive"), 0644), tc.ErrorIsNil)
+
+	stack := s.controllerStackerGetter()
+	stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+		return &hostExec{}, nil
+	})
+
+	installed := filepath.Join(s.pcfg.DataDir, internalrecovery.ArchiveFile)
+	for _, source := range []string{plain, link, brackets} {
+		c.Logf("uploading %s", source)
+		s.pcfg.Bootstrap.RecoveryArchivePath = source
+		c.Assert(stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName()), tc.ErrorIsNil)
+		got, err := os.ReadFile(installed)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(got, tc.DeepEquals, archive)
+		info, err := os.Stat(installed)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(info.Mode().Perm(), tc.Equals, os.FileMode(0600))
+		c.Assert(os.Remove(installed), tc.ErrorIsNil)
+		entries, err := os.ReadDir(filepath.Dir(installed))
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(entries, tc.HasLen, 0)
+	}
+}
+
+func (s *bootstrapSuite) setRecoveryArchive(c *tc.C, payload []byte) {
+	source := filepath.Join(c.MkDir(), "backup.tar.gz")
+	c.Assert(os.WriteFile(source, payload, 0644), tc.ErrorIsNil)
+	sum := sha256.Sum256(payload)
+	s.pcfg.Bootstrap.RecoveryArchivePath = source
+	s.pcfg.Bootstrap.RecoveryArchiveSHA256 = "sha256-" + hex.EncodeToString(sum[:])
+}
+
+func (s *bootstrapSuite) TestEnsureControllerConfigmapAgentConfRecoveryParams(c *tc.C) {
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	// Fresh bootstrap omits the recovery-params key.
+	stack := s.controllerStackerGetter()
+	c.Assert(stack.EnsureControllerConfigmapAgentConf(c.Context()), tc.ErrorIsNil)
+	cm, err := s.mockConfigMaps.Get(c.Context(), "juju-controller-test-configmap", v1.GetOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+	_, hasRecovery := cm.Data["recovery-params"]
+	c.Check(hasRecovery, tc.IsFalse)
+
+	// Recovery mode marshals slim recovery-params without embedding
+	// StateInitializationParams (which carries live credentials and SSH host
+	// keys), leaving Node to bootstrap-params on api-server's read-only mount.
+	const digest = "a93ed2e75c922864dddbce6857353e4394ec60fd50c6a0cb1f2f131f0a10f449"
+	cred := cloud.NewCredential(cloud.OAuth2AuthType, map[string]string{
+		"Token": "live-cloud-secret-token",
+	})
+	s.pcfg.Bootstrap.RecoveryMode = true
+	s.pcfg.Bootstrap.RecoveryArchivePath = "/tmp/backup.tar.gz"
+	s.pcfg.Bootstrap.RecoveryArchiveSHA256 = "sha256-" + digest
+	s.pcfg.Bootstrap.StateInitializationParams.AgentVersion = s.pcfg.JujuVersion
+	s.pcfg.Bootstrap.StateInitializationParams.ControllerCloudCredential = &cred
+	s.pcfg.Bootstrap.StateInitializationParams.SSHServerHostKey = "live-ssh-host-key"
+	recoveryStack := s.controllerStackerGetter()
+	s.pcfg.Bootstrap.StateInitializationParams.ControllerCloudRegion = "finalised-region"
+
+	c.Assert(recoveryStack.EnsureControllerConfigmapBootstrapParams(c.Context()), tc.ErrorIsNil)
+	c.Assert(recoveryStack.EnsureControllerConfigmapAgentConf(c.Context()), tc.ErrorIsNil)
+	cm, err = s.mockConfigMaps.Get(c.Context(), "juju-controller-test-configmap", v1.GetOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+	rawParams, hasRecovery := cm.Data["recovery-params"]
+	c.Assert(hasRecovery, tc.IsTrue)
+	c.Check(rawParams, tc.Not(tc.Contains), "node-config")
+	c.Check(rawParams, tc.Not(tc.Contains), "live-cloud-secret-token")
+	c.Check(rawParams, tc.Not(tc.Contains), "live-ssh-host-key")
+
+	rawBootstrapParams, hasBootstrap := cm.Data[cloudconfig.FileNameBootstrapParams]
+	c.Assert(hasBootstrap, tc.IsTrue)
+
+	paramsDir := c.MkDir()
+	paramsPath := filepath.Join(paramsDir, internalrecovery.ParamsFile)
+	c.Assert(os.MkdirAll(filepath.Dir(paramsPath), 0o700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(paramsPath, []byte(rawParams), 0o600), tc.ErrorIsNil)
+	c.Assert(
+		os.WriteFile(filepath.Join(paramsDir, cloudconfig.FileNameBootstrapParams), []byte(rawBootstrapParams), 0o600),
+		tc.ErrorIsNil,
+	)
+	readBack, err := internalrecovery.ReadParams(paramsDir)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(readBack.ArchivePath, tc.Equals, "/var/lib/juju/recovery/archive.tar.gz")
+	c.Check(readBack.SHA256, tc.Equals, "sha256-"+digest)
+	c.Check(readBack.AgentVersion, tc.Equals, s.pcfg.JujuVersion)
+	c.Check(readBack.ControllerID, tc.Equals, "0")
+	c.Check(readBack.Node.RecoveryMode, tc.IsTrue)
+	c.Check(readBack.Node.ControllerCloudRegion, tc.Equals, "finalised-region")
+	c.Assert(readBack.Node.ControllerCloudCredential, tc.NotNil)
+	c.Check(readBack.Node.ControllerCloudCredential.Attributes()["Token"], tc.Equals, "live-cloud-secret-token")
+	// Incomplete recovery inputs fail validation rather than writing invalid
+	// recovery parameters to the ConfigMap.
+	for _, tcInvalid := range []struct {
+		name   string
+		mutate func(*podcfg.ControllerPodConfig)
+		match  string
+	}{{
+		name:   "missing archive path",
+		mutate: func(p *podcfg.ControllerPodConfig) { p.Bootstrap.RecoveryArchivePath = "" },
+		match:  "recovery mode without recovery archive path not valid",
+	}, {
+		name:   "missing archive checksum",
+		mutate: func(p *podcfg.ControllerPodConfig) { p.Bootstrap.RecoveryArchiveSHA256 = "" },
+		match:  "recovery mode without recovery archive checksum not valid",
+	}, {
+		name:   "missing agent version",
+		mutate: func(p *podcfg.ControllerPodConfig) { p.Bootstrap.AgentVersion = semversion.Zero },
+		match:  "recovery mode without agent version not valid",
+	}} {
+		c.Logf("case: %s", tcInvalid.name)
+		savedPath := s.pcfg.Bootstrap.RecoveryArchivePath
+		savedSHA := s.pcfg.Bootstrap.RecoveryArchiveSHA256
+		savedVer := s.pcfg.Bootstrap.AgentVersion
+		tcInvalid.mutate(s.pcfg)
+		err := recoveryStack.EnsureControllerConfigmapAgentConf(c.Context())
+		c.Check(err, tc.ErrorIs, errors.NotValid)
+		c.Check(err, tc.ErrorMatches, tcInvalid.match)
+		s.pcfg.Bootstrap.RecoveryArchivePath = savedPath
+		s.pcfg.Bootstrap.RecoveryArchiveSHA256 = savedSHA
+		s.pcfg.Bootstrap.AgentVersion = savedVer
+	}
+}
+
+func (s *bootstrapSuite) TestCreateControllerStatefulsetRecoveryUpload(c *tc.C) {
+	execClient := &localControllerCharmExec{}
+	err := s.runCreateControllerStatefulsetRecovery(c, func() (k8sexec.Executor, error) {
+		return execClient, nil
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(execClient.execCommands, tc.HasLen, 1)
+	c.Check(execClient.execPod, tc.Equals, s.pcfg.GetPodName())
+	c.Check(execClient.execContainer, tc.Equals, "api-server")
+}
+
+func (s *bootstrapSuite) TestCreateControllerStatefulsetRecoveryUploadError(c *tc.C) {
+	err := s.runCreateControllerStatefulsetRecovery(c, func() (k8sexec.Executor, error) {
+		return nil, errors.NotValidf("empty kubernetes rest config")
+	})
+	c.Assert(err, tc.ErrorIs, errors.NotValid)
+	c.Check(err, tc.ErrorMatches, "uploading recovery archive: empty kubernetes rest config not valid")
+	c.Check(err, tc.Not(tc.ErrorIs), environs.ErrRecoveryAgentMayBeRunning)
+}
+
+func (s *bootstrapSuite) runCreateControllerStatefulsetRecovery(
+	c *tc.C,
+	execFactory func() (k8sexec.Executor, error),
+) error {
+	podWatcher, podFirer := k8swatchertest.NewKubernetesTestWatcher()
+	eventWatcher, _ := k8swatchertest.NewKubernetesTestWatcher()
+	<-podWatcher.Changes()
+	<-eventWatcher.Changes()
+	watchers := []k8swatcher.KubernetesNotifyWatcher{podWatcher, eventWatcher}
+	watchCallCount := 0
+	s.k8sWatcherFn = func(_ cache.SharedIndexInformer, _ string, _ jujuclock.Clock) (k8swatcher.KubernetesNotifyWatcher, error) {
+		if watchCallCount >= len(watchers) {
+			return nil, errors.NotFoundf("no watcher available for index %d", watchCallCount)
+		}
+		w := watchers[watchCallCount]
+		watchCallCount++
+		return w, nil
+	}
+
+	newK8sClientFunc, newK8sRestClientFunc := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var bootstrapWatchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newK8sClientFunc, newK8sRestClientFunc, &bootstrapWatchers)
+
+	s.pcfg.Bootstrap.Timeout = 10 * time.Minute
+	s.pcfg.Bootstrap.RecoveryMode = true
+	s.setRecoveryArchive(c, []byte("recovery archive"))
+	s.pcfg.Bootstrap.StateInitializationParams.AgentVersion = s.pcfg.JujuVersion
+
+	_, err := s.mockStorageClass.Create(c.Context(), &k8sstorage.StorageClass{
+		ObjectMeta: v1.ObjectMeta{Name: "some-storage"},
+	}, v1.CreateOptions{})
+	c.Assert(err, tc.ErrorIsNil)
+
+	statefulsetWatcher, err := s.mockStatefulSets.Watch(c.Context(), v1.ListOptions{
+		LabelSelector: "app.kubernetes.io/name=juju-controller-test",
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	defer statefulsetWatcher.Stop()
+
+	stack := s.controllerStackerGetter()
+	stack.SetControllerExecClientFactory(execFactory)
+
+	done := make(chan struct{})
+	podCreated := make(chan error, 1)
+	go func() {
+		defer close(podCreated)
+		select {
+		case <-done:
+			return
+		case <-c.Context().Done():
+			return
+		case <-statefulsetWatcher.ResultChan():
+			podName := s.pcfg.GetPodName()
+			_, err := s.mockPods.Create(c.Context(), &core.Pod{
+				ObjectMeta: v1.ObjectMeta{Name: podName},
+				Status:     core.PodStatus{Phase: core.PodRunning},
+			}, v1.CreateOptions{})
+			podCreated <- err
+			if err == nil {
+				podFirer()
+			}
+		}
+	}()
+
+	err = stack.CreateControllerStatefulset(c.Context())
+	close(done)
+	if createErr, ok := <-podCreated; ok {
+		c.Assert(createErr, tc.ErrorIsNil)
+	}
+	return err
 }
 
 func (s *bootstrapSuite) TestBootstrap(c *tc.C) {
@@ -766,10 +1280,11 @@ func (s *bootstrapSuite) testBootstrap(c *tc.C, enableServiceLinks bool) {
 			Annotations: map[string]string{"controller.juju.is/id": coretesting.ControllerTag.Id()},
 		},
 		Data: map[string]string{
-			"bootstrap-params":           string(bootstrapParamsContent),
-			"controller-agent.conf":      controllerStacker.GetControllerAgentConfigContent(c),
-			"controller-unit-agent.conf": controllerStacker.GetControllerUnitAgentConfigContent(c),
-			"controller-nonce-0":         controllerStacker.GetControllerNonce(),
+			"bootstrap-params":               string(bootstrapParamsContent),
+			"controller-agent.conf":          controllerStacker.GetControllerAgentConfigContent(c),
+			"controller-unit-agent.conf":     controllerStacker.GetControllerUnitAgentConfigContent(c),
+			"controller-nonce-0":             controllerStacker.GetControllerNonce(),
+			controllerruntimeconfig.Filename: controllerStacker.GetControllerRuntimeConfigContent(c),
 		},
 	}
 
@@ -980,27 +1495,52 @@ func (s *bootstrapSuite) testBootstrap(c *tc.C, enableServiceLinks bool) {
 				`
 export JUJU_DATA_DIR=/var/lib/juju
 export JUJU_TOOLS_DIR=$JUJU_DATA_DIR/tools
+export JUJU_CONTROLLER_DIR=/var/lib/juju/controller
+export JUJU_BOOTSTRAP_PARAMS_PATH=/var/lib/juju/bootstrap-params
+
+# Temporary fallbacks (jujud, jujuagentd and pebble) to keep Docker image
+# working, will be removed together with the Docker image.
+jujud=/usr/bin/jujud
+if [ ! -x "$jujud" ]; then
+    jujud=/opt/jujud
+fi
+jujuagentd=/usr/bin/jujuagentd
+if [ ! -x "$jujuagentd" ]; then
+    jujuagentd=/opt/jujuagentd
+fi
+pebble=/usr/lib/juju/pebble
+if [ ! -x "$pebble" ]; then
+    pebble=/opt/pebble
+fi
 
 mkdir -p $JUJU_TOOLS_DIR
-cp /opt/jujuagentd $JUJU_TOOLS_DIR/jujuagentd
+cp "$jujud" $JUJU_TOOLS_DIR/jujud
+cp "$jujuagentd" $JUJU_TOOLS_DIR/jujuagentd
 
-controller_id="${HOSTNAME##*-}"; if [ "${controller_id}" = "0" ]; then if ! test -e $JUJU_DATA_DIR/agents/controller-0/agent.conf; then mkdir -p $JUJU_DATA_DIR/charms; until test -e $JUJU_DATA_DIR/charms/controller.charm; do sleep 1; done; JUJU_DEV_FEATURE_FLAGS=developer-mode $JUJU_TOOLS_DIR/jujuagentd bootstrap-state --data-dir $JUJU_DATA_DIR --debug --timeout 10m0s; fi; else until test -e "$JUJU_DATA_DIR/agents/controller-${controller_id}/agent.conf"; do sleep 1; done; fi
+export JUJU_BOOTSTRAP_PARAMS_PATH="$JUJU_DATA_DIR/bootstrap-params"; controller_id="${HOSTNAME##*-}"; if [ "${controller_id}" = "0" ]; then if ! test -e $JUJU_CONTROLLER_DIR/system-identity; then mkdir -p $JUJU_CONTROLLER_DIR/charms; until test -e $JUJU_CONTROLLER_DIR/charms/controller.charm; do sleep 1; done; JUJU_DEV_FEATURE_FLAGS=developer-mode $JUJU_TOOLS_DIR/jujud bootstrap-state --data-dir $JUJU_CONTROLLER_DIR --debug --timeout 10m0s; fi; else until test -e "$JUJU_CONTROLLER_DIR/runtime.conf"; do sleep 1; done; fi
 
 mkdir -p /var/lib/pebble/default/layers
-cat > /var/lib/pebble/default/layers/001-jujuagentd.yaml <<EOF
-summary: jujuagentd service
+cat > /var/lib/pebble/default/layers/001-controller.yaml <<'EOF'
+summary: split controller services
 services:
     jujuagentd:
-        summary: Juju controller agent
+        summary: Juju machine agent
         startup: enabled
         override: replace
-        command: /bin/sh -c 'controller_id="${HOSTNAME##*-}"; exec $JUJU_TOOLS_DIR/jujuagentd machine --data-dir "$JUJU_DATA_DIR" --controller-id "${controller_id}" --log-to-stderr --debug'
+        command: /bin/sh -c 'machine_id="${HOSTNAME##*-}"; exec $JUJU_TOOLS_DIR/jujuagentd machine --data-dir "$JUJU_DATA_DIR" --machine-id "${machine_id}" --log-to-stderr --debug'
+        environment:
+            JUJU_DEV_FEATURE_FLAGS: developer-mode
+    jujud:
+        summary: Juju controller
+        startup: enabled
+        override: replace
+        command: /bin/sh -c 'controller_id="${HOSTNAME##*-}"; exec $JUJU_TOOLS_DIR/jujud controller --data-dir "$JUJU_CONTROLLER_DIR" --controller-id "${controller_id}" --log-to-stderr --debug'
         environment:
             JUJU_DEV_FEATURE_FLAGS: developer-mode
 
 EOF
 
-exec /opt/pebble run --http :38811 --verbose
+exec "$pebble" run --http :38811 --verbose
 `[1:],
 			},
 			WorkingDir: "/var/lib/juju",
@@ -1126,17 +1666,30 @@ if [ "${controller_id}" = "0" ]; then
     if [ ! -e "/var/lib/juju/template-agent.conf" ]; then
         cp "/var/lib/juju-controller-bootstrap/controller-unit-agent.conf" "/var/lib/juju/template-agent.conf"
     fi
-    controller_dir="/var/lib/juju/agents/controller-0"
-    controller_template="${controller_dir}/template-agent.conf"
-    if [ ! -e "${controller_template}" ]; then
-        mkdir -p "${controller_dir}"
-        cp "/var/lib/juju-controller-bootstrap/controller-agent.conf" "${controller_template}"
-        chmod 600 "${controller_template}"
+    machine_conf_dir="/var/lib/juju/agents/machine-0"
+    controller_conf_dir="/var/lib/juju/controller"
+    mkdir -p "${machine_conf_dir}"
+    mkdir -p "${controller_conf_dir}"
+    if [ ! -e "${machine_conf_dir}/agent.conf" ]; then
+        cp "/var/lib/juju-controller-bootstrap/controller-agent.conf" "${machine_conf_dir}/agent.conf"
+        chmod 600 "${machine_conf_dir}/agent.conf"
+    fi
+    if [ ! -e "${controller_conf_dir}/runtime.conf" ]; then
+        cp "/var/lib/juju-controller-bootstrap/runtime.conf" "${controller_conf_dir}/runtime.conf"
+    fi
+    if [ -e "/var/lib/juju/bootstrap-params" ]; then
+        cp "/var/lib/juju/bootstrap-params" "${controller_conf_dir}/bootstrap-params"
+    fi
+    recovery_params="/var/lib/juju/recovery/params"
+    if [ -e "/var/lib/juju-controller-bootstrap/recovery-params" ] && [ ! -e "${recovery_params}" ]; then
+        mkdir -p "/var/lib/juju/recovery"
+        install -m 600 "/var/lib/juju-controller-bootstrap/recovery-params" "${recovery_params}.tmp"
+        mv -f "${recovery_params}.tmp" "${recovery_params}"
     fi
 fi
 seed_nonce="/var/lib/juju-controller-bootstrap/controller-nonce-${controller_id}"
 if [ -e "${seed_nonce}" ]; then
-    cp "${seed_nonce}" "/var/lib/juju/nonce.txt"
+    cp "${seed_nonce}" "/var/lib/juju/controller/nonce.txt"
 fi
 `},
 		Env: []core.EnvVar{
@@ -1167,7 +1720,7 @@ fi
 		ImagePullPolicy: core.PullIfNotPresent,
 		Image:           "ghcr.io/juju/jujud-operator:" + expectedVersion.String(),
 		WorkingDir:      "/var/lib/juju",
-		Command:         []string{"/opt/containeragent"},
+		Command:         []string{"/bin/sh", "-ec", caas.ContainerAgentStartUpSh, "containeragent"},
 		Args: []string{
 			"init",
 			"--containeragent-pebble-dir", "/containeragent/pebble",
@@ -1397,6 +1950,14 @@ fi
 		c.Assert(err, tc.ErrorIsNil)
 		c.Assert(configmap, tc.DeepEquals, configMapWithAgentConfAdded)
 
+		machineConfig, err := agent.ParseConfigData([]byte(configmap.Data["controller-agent.conf"]))
+		c.Assert(err, tc.ErrorIsNil)
+		var runtimeConfig controllerruntimeconfig.ControllerRuntimeConfig
+		err = goyaml.Unmarshal([]byte(configmap.Data[controllerruntimeconfig.Filename]), &runtimeConfig)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(runtimeConfig.ControllerNodePassword, tc.Not(tc.Equals), "")
+		c.Check(machineConfig.OldPassword(), tc.Equals, runtimeConfig.ControllerNodePassword)
+
 		crb, err := s.mockClusterRoleBindings.Get(c.Context(), `controller-1`, v1.GetOptions{})
 		c.Assert(err, tc.ErrorIsNil)
 		c.Assert(crb, tc.DeepEquals, controllerServiceCRB)
@@ -1409,6 +1970,35 @@ fi
 	case <-time.After(coretesting.LongWait):
 		c.Fatalf("timed out waiting for deploy return")
 	}
+}
+
+func (s *bootstrapSuite) TestSplitControllerPebbleLayer(c *tc.C) {
+	controllerCmd := "$JUJU_TOOLS_DIR/jujud controller --data-dir $JUJU_DATA_DIR --controller-id 0 --log-to-stderr"
+	machineCmd := "$JUJU_TOOLS_DIR/jujuagentd machine --data-dir $JUJU_DATA_DIR --machine-id 0 --log-to-stderr"
+	env := map[string]string{"JUJU_DEV_FEATURE_FLAGS": "developer-mode"}
+
+	layer, err := kubernetes.SplitControllerPebbleLayer(controllerCmd, machineCmd, env)
+	c.Assert(err, tc.ErrorIsNil)
+
+	content := string(layer)
+	c.Check(strings.Contains(content, "summary: split controller services"), tc.IsTrue)
+	c.Check(strings.Contains(content, "jujud controller"), tc.IsTrue)
+	c.Check(strings.Contains(content, "jujuagentd machine"), tc.IsTrue)
+	c.Check(strings.Contains(content, "machine-agent-only"), tc.IsFalse)
+	c.Check(strings.Contains(content, "startup: enabled"), tc.IsTrue)
+	c.Check(strings.Contains(content, "override: replace"), tc.IsTrue)
+	c.Check(strings.Contains(content, "JUJU_DEV_FEATURE_FLAGS: developer-mode"), tc.IsTrue)
+}
+
+func (s *bootstrapSuite) TestSplitControllerPebbleLayerNoEnv(c *tc.C) {
+	controllerCmd := "$JUJU_TOOLS_DIR/jujud controller --data-dir $JUJU_DATA_DIR --controller-id 0 --log-to-stderr"
+	machineCmd := "$JUJU_TOOLS_DIR/jujuagentd machine --data-dir $JUJU_DATA_DIR --machine-id 0 --log-to-stderr"
+
+	layer, err := kubernetes.SplitControllerPebbleLayer(controllerCmd, machineCmd, nil)
+	c.Assert(err, tc.ErrorIsNil)
+
+	content := string(layer)
+	c.Check(strings.Contains(content, "environment:"), tc.IsFalse)
 }
 
 func (s *bootstrapSuite) TestBootstrapFailedTimeout(c *tc.C) {
@@ -1482,14 +2072,42 @@ func (s *bootstrapSuite) TestBootstrapFailedTimeout(c *tc.C) {
 	}
 }
 
+// hostExec runs the same shell commands as the pod exec client, with the
+// test's temporary data directory standing in for the pod's filesystem.
+type hostExec struct {
+	k8sexec.Executor
+	binDir   string
+	replyErr error
+}
+
+func (e *hostExec) Exec(ctx context.Context, params k8sexec.ExecParams, _ <-chan struct{}) error {
+	searchPath := "/usr/bin:/bin"
+	if e.binDir != "" {
+		searchPath = e.binDir + ":" + searchPath
+	}
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", strings.Join(params.Commands, " "))
+	cmd.Env = append(cmd.Environ(), "PATH="+searchPath)
+	cmd.Env = append(cmd.Env, params.Env...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = params.Stdin, params.Stdout, params.Stderr
+	if err := cmd.Run(); err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			return k8sclientexec.CodeExitError{Code: exitErr.ExitCode(), Err: err}
+		}
+		return err
+	}
+	return e.replyErr
+}
+
 type localControllerCharmExec struct {
 	execErrAt int
 	execErr   error
 	stderr    string
 	copyErr   error
 
-	execCommands [][]string
-	copyParams   []k8sexec.CopyParams
+	execCommands  [][]string
+	execPod       string
+	execContainer string
+	copyParams    []k8sexec.CopyParams
 }
 
 func (e *localControllerCharmExec) Status(context.Context, k8sexec.StatusParams) (*k8sexec.Status, error) {
@@ -1497,6 +2115,7 @@ func (e *localControllerCharmExec) Status(context.Context, k8sexec.StatusParams)
 }
 
 func (e *localControllerCharmExec) Exec(_ context.Context, params k8sexec.ExecParams, _ <-chan struct{}) error {
+	e.execPod, e.execContainer = params.PodName, params.ContainerName
 	e.execCommands = append(e.execCommands, params.Commands)
 	if e.execErrAt != len(e.execCommands) {
 		return nil
@@ -1518,4 +2137,72 @@ func (e *localControllerCharmExec) RawClient() clientkubernetes.Interface {
 
 func (e *localControllerCharmExec) NameSpace() string {
 	return "controller-1"
+}
+
+func (s *bootstrapSuite) TestWaitForPodCanCancelWithoutWatcherChanges(c *tc.C) {
+	pods, _ := k8swatchertest.NewKubernetesTestWatcher()
+	defer pods.Kill()
+	events, _ := k8swatchertest.NewKubernetesTestWatcher()
+	<-pods.Changes()
+	<-events.Changes()
+	s.k8sWatcherFn = k8swatchertest.NewKubernetesTestWatcherFunc(events)
+	client, rest := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	s.setupBroker(c, client, rest, nil)
+	s.pcfg.Bootstrap.Timeout = time.Minute
+
+	ctx, cancel := context.WithCancel(c.Context())
+	cancel()
+	err := s.controllerStackerGetter().WaitForPod(ctx, pods, s.pcfg.GetPodName())
+	c.Check(err, tc.ErrorIs, bootstrap.Cancelled())
+}
+func (s *bootstrapSuite) TestWaitForRecoveryAgent(c *tc.C) {
+	s.pcfg.Bootstrap.Timeout = time.Minute
+	client := &localControllerCharmExec{
+		execErrAt: 1,
+		execErr:   errors.Trace(k8sclientexec.CodeExitError{Err: errors.New("marker absent"), Code: 1}),
+	}
+	err := kubernetes.WaitForRecoveryAgent(c.Context(), client, s.pcfg)
+	c.Assert(err, tc.ErrorIsNil)
+	probe := []string{"test", "-f", "/var/lib/juju/recovery/params",
+		"&&", "test", "-f", "/var/lib/juju/recovery/agent-waiting"}
+	c.Check(client.execCommands, tc.DeepEquals, [][]string{probe, probe})
+	c.Check(client.execPod, tc.Equals, "controller-0")
+	c.Check(client.execContainer, tc.Equals, "api-server")
+}
+func (s *bootstrapSuite) TestWaitForRecoveryAgentRetriesContainerNotRunning(c *tc.C) {
+	s.pcfg.Bootstrap.Timeout = time.Minute
+	client := &localControllerCharmExec{
+		execErrAt: 1,
+		execErr:   errors.Trace(&k8sexec.ContainerNotRunningError{}),
+	}
+	err := kubernetes.WaitForRecoveryAgent(c.Context(), client, s.pcfg)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(client.execCommands, tc.HasLen, 2)
+}
+func (s *bootstrapSuite) TestWaitForRecoveryAgentReportsExecFailure(c *tc.C) {
+	s.pcfg.Bootstrap.Timeout = time.Minute
+	client := &localControllerCharmExec{execErrAt: 1, execErr: errors.New("forbidden")}
+	err := kubernetes.WaitForRecoveryAgent(c.Context(), client, s.pcfg)
+	c.Check(err, tc.ErrorIs, client.execErr)
+	c.Check(client.execCommands, tc.HasLen, 1)
+}
+func (s *bootstrapSuite) TestWaitForRecoveryAgentDeadline(c *tc.C) {
+	s.pcfg.Bootstrap.Timeout = 0
+	client := &localControllerCharmExec{
+		execErrAt: 1,
+		execErr:   k8sclientexec.CodeExitError{Err: errors.New("marker absent"), Code: 1},
+	}
+	err := kubernetes.WaitForRecoveryAgent(c.Context(), client, s.pcfg)
+	c.Check(err, tc.ErrorIs, context.DeadlineExceeded)
+}
+func (s *bootstrapSuite) TestWaitForRecoveryAgentCancelled(c *tc.C) {
+	s.pcfg.Bootstrap.Timeout = time.Minute
+	ctx, cancel := context.WithCancel(c.Context())
+	cancel()
+	client := &localControllerCharmExec{
+		execErrAt: 1,
+		execErr:   k8sclientexec.CodeExitError{Err: errors.New("marker absent"), Code: 1},
+	}
+	err := kubernetes.WaitForRecoveryAgent(ctx, client, s.pcfg)
+	c.Check(err, tc.ErrorIs, context.Canceled)
 }

@@ -144,6 +144,63 @@ INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size) VALUES (?, 'foo
 	c.Assert(err, tc.NotNil)
 }
 
+func (s *charmStateSuite) TestAddCharmScriptlet(c *tc.C) {
+	st := NewState(s.TxnRunnerFactory(), s.modelUUID, clock.WallClock,
+		loggertesting.WrapCheckLog(c))
+
+	id, _, err := st.AddCharm(c.Context(), charm.Charm{
+		Metadata: charm.Metadata{
+			Name:     "foo",
+			RunAs:    charm.RunAsRoot,
+			Unitless: true,
+		},
+		Manifest:      s.minimalManifest(c),
+		Source:        charm.LocalSource,
+		Revision:      42,
+		ReferenceName: "foo",
+		Hash:          "hash",
+		Scriptlet: []charm.ScriptletSource{{
+			Path:    "hook.star",
+			Content: []byte("load hook"),
+		}, {
+			Path:    "status.star",
+			Content: []byte("set status"),
+		}},
+	}, nil, false)
+	c.Assert(err, tc.ErrorIsNil)
+
+	metadata, err := st.GetCharmMetadata(c.Context(), id)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(metadata.Unitless, tc.IsTrue)
+
+	var sources []charmScriptlet
+	err = s.TxnRunner().Txn(c.Context(), func(ctx context.Context, tx *sqlair.TX) error {
+		query := `
+SELECT charm_uuid AS &charmScriptlet.charm_uuid,
+       path AS &charmScriptlet.path,
+       content AS &charmScriptlet.content
+FROM charm_scriptlet
+WHERE charm_uuid = $entityUUID.uuid
+ORDER BY path;
+`
+		stmt, err := st.Prepare(query, charmScriptlet{}, entityUUID{})
+		if err != nil {
+			return err
+		}
+		return tx.Query(ctx, stmt, entityUUID{UUID: id.String()}).GetAll(&sources)
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(sources, tc.DeepEquals, []charmScriptlet{{
+		CharmUUID: id.String(),
+		Path:      "hook.star",
+		Content:   []byte("load hook"),
+	}, {
+		CharmUUID: id.String(),
+		Path:      "status.star",
+		Content:   []byte("set status"),
+	}})
+}
+
 func (s *charmStateSuite) TestAddCharmObjectStoreUUID(c *tc.C) {
 	st := NewState(s.TxnRunnerFactory(), s.modelUUID, clock.WallClock,
 		loggertesting.WrapCheckLog(c))
@@ -314,63 +371,6 @@ func (s *charmStateSuite) TestGetCharmIDWithNoCharm(c *tc.C) {
 
 	_, err := st.GetCharmID(c.Context(), "foo", 0, charm.CharmHubSource) // default source
 	c.Assert(err, tc.ErrorIs, applicationerrors.CharmNotFound)
-}
-
-func (s *charmStateSuite) TestIsControllerCharmWithNoCharm(c *tc.C) {
-	st := NewState(s.TxnRunnerFactory(), s.modelUUID, clock.WallClock, loggertesting.WrapCheckLog(c))
-
-	id := charmtesting.GenCharmID(c)
-
-	_, err := st.IsControllerCharm(c.Context(), id)
-	c.Assert(err, tc.ErrorIs, applicationerrors.CharmNotFound)
-}
-
-func (s *charmStateSuite) TestIsControllerCharmWithControllerCharm(c *tc.C) {
-	st := NewState(s.TxnRunnerFactory(), s.modelUUID, clock.WallClock, loggertesting.WrapCheckLog(c))
-
-	id := charmtesting.GenCharmID(c)
-
-	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, 'ubuntu', 0)`, id.String())
-		if err != nil {
-			return errors.Capture(err)
-		}
-
-		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name) VALUES (?, 'juju-controller')`, id.String())
-		if err != nil {
-			return errors.Capture(err)
-		}
-		return nil
-	})
-	c.Assert(err, tc.ErrorIsNil)
-
-	result, err := st.IsControllerCharm(c.Context(), id)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(result, tc.IsTrue)
-}
-
-func (s *charmStateSuite) TestIsControllerCharmWithNoControllerCharm(c *tc.C) {
-	st := NewState(s.TxnRunnerFactory(), s.modelUUID, clock.WallClock, loggertesting.WrapCheckLog(c))
-
-	id := charmtesting.GenCharmID(c)
-
-	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO charm (uuid, reference_name, architecture_id) VALUES (?, 'ubuntu', 0)`, id.String())
-		if err != nil {
-			return errors.Capture(err)
-		}
-
-		_, err = tx.ExecContext(ctx, `INSERT INTO charm_metadata (charm_uuid, name) VALUES (?, 'ubuntu')`, id.String())
-		if err != nil {
-			return errors.Capture(err)
-		}
-		return nil
-	})
-	c.Assert(err, tc.ErrorIsNil)
-
-	result, err := st.IsControllerCharm(c.Context(), id)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(result, tc.IsFalse)
 }
 
 func (s *charmStateSuite) TestIsSubordinateCharmWithNoCharm(c *tc.C) {
@@ -627,32 +627,6 @@ func (s *charmStateSuite) TestGetCharmMetadata(c *tc.C) {
 		MinJujuVersion: semversion.MustParse("4.0.0"),
 		Assumes:        []byte("null"),
 	})
-}
-
-func (s *charmStateSuite) TestGetCharmMetadataName(c *tc.C) {
-	st := NewState(s.TxnRunnerFactory(), s.modelUUID, clock.WallClock, loggertesting.WrapCheckLog(c))
-
-	id := charmtesting.GenCharmID(c)
-	uuid := id.String()
-
-	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := insertCharmMetadata(ctx, c, tx, uuid)
-		return err
-	})
-	c.Assert(err, tc.ErrorIsNil)
-
-	name, err := st.GetCharmMetadataName(c.Context(), id)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(name, tc.DeepEquals, "ubuntu")
-}
-
-func (s *charmStateSuite) TestGetCharmMetadataNameNotFound(c *tc.C) {
-	st := NewState(s.TxnRunnerFactory(), s.modelUUID, clock.WallClock, loggertesting.WrapCheckLog(c))
-
-	id := charmtesting.GenCharmID(c)
-
-	_, err := st.GetCharmMetadataName(c.Context(), id)
-	c.Assert(err, tc.ErrorIs, applicationerrors.CharmNotFound)
 }
 
 func (s *charmStateSuite) TestGetCharmMetadataDescription(c *tc.C) {

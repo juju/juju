@@ -1,0 +1,7 @@
+name: unitless
+summary: Unitless charm
+description: Example of a unitless charm used for integration tests
+unitless: true
+assumes:
+  - unitless >= 1.0
+  - unitless < 2.0

@@ -1,13 +1,6 @@
 (list-of-controller-configuration-keys)=
 # List of controller configuration keys
 
-```{toctree}
-:hidden:
-
-controller-config-audit-log-exclude-methods
-controller-config-juju-mgmt-space
-```
-
 This document gives a list of all the configuration keys that can be applied to a Juju controller.
 (controller-config-agent-logfile-max-backups)=
 ## `agent-logfile-max-backups`
@@ -78,7 +71,10 @@ they don't have any access rights to the controller itself.
 (controller-config-api-port)=
 ## `api-port`
 
-`api-port` is the port used for api connections.
+`api-port` is the port used for Juju API connections. Juju defaults to
+17070, or uses 443 when autocert-dns-name is set at bootstrap.
+You cannot set or change this key directly.
+See {ref}`controller-api-addresses`.
 
 **Type:** integer
 
@@ -121,7 +117,12 @@ contain the arguments passed to API methods.
 aren't interesting for audit logging purposes. A conversation
 with only calls to these will be excluded from the
 log. (They'll still appear in conversations that have other
-interesting calls though.).
+interesting calls though.) A conversation is one client API
+connection, typically a single top-level CLI command. Names are
+given as a comma-separated list, for example
+"ReadOnlyMethods,Pinger.Ping". The default, "ReadOnlyMethods",
+stands for the fixed set of read-only methods listed in
+apiserver/observer/auditfilter.go.
 
 **Type:** string
 
@@ -205,8 +206,8 @@ testing is
 (controller-config-caas-image-repo)=
 ## `caas-image-repo`
 
-`caas-image-repo` sets the docker repo to use
-for the jujud operator and mongo images.
+`caas-image-repo` sets the docker repo to use for the Juju operator
+(jujud-operator) and charm-base images.
 Note: the repository itself is read-only after bootstrap; only
 authentication credentials (for a private registry) can be updated.
 
@@ -353,26 +354,16 @@ created locally on the controller.
 (controller-config-juju-mgmt-space)=
 ## `juju-mgmt-space`
 
-`juju-mgmt-space` is the network space that agents should use to
-communicate with controllers.
+`juju-mgmt-space` selects preferred API addresses for agents and
+controller peers on machine clouds. If an instance has no eligible
+address in the selected space, Juju uses its other eligible addresses.
+It does not filter client addresses. When bootstrapping a machine, the
+space is added to the fallback spaces constraint; an explicit bootstrap
+spaces constraint takes precedence. See {ref}`controller-api-addresses`.
 
 **Type:** string
 
 **Can be changed after bootstrap:** yes
-
-
-(controller-config-jujud-controller-snap-source)=
-## `jujud-controller-snap-source`
-
-`jujud-controller-snap-source` returns the source for the controller snap.
-Can be set to "legacy", "snapstore", "local" or "local-dangerous".
-Cannot be changed.
-
-**Type:** string
-
-**Default value:** legacy
-
-**Can be changed after bootstrap:** no
 
 
 (controller-config-login-token-refresh-url)=
@@ -392,9 +383,10 @@ permissions model.
 ## `max-agent-state-size`
 
 `max-agent-state-size` is the maximum allowed size of internal state
-data that agents can store to the controller in bytes. A value of 0
-disables the quota checks although in principle, mongo imposes a
-hard (but configurable) limit of 16M.
+data that agents can store to the controller in bytes.
+NOTE: In Juju 4.1 this limit is not currently implemented, so
+setting this key has no effect: It was not carried over when unit
+state moved to the controller's Dqlite database.
 
 **Type:** integer
 
@@ -408,8 +400,10 @@ hard (but configurable) limit of 16M.
 
 `max-charm-state-size` is the maximum allowed size of charm-specific
 per-unit state data that charms can store to the controller in
-bytes. A value of 0 disables the quota checks although in
-principle, mongo imposes a hard (but configurable) limit of 16M.
+bytes.
+NOTE: In Juju 4.1 this limit is not currently implemented, so
+setting this key has no effect: It was not carried over when unit
+state moved to the controller's Dqlite database.
 
 **Type:** integer
 

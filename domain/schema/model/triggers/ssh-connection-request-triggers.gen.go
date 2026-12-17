@@ -22,7 +22,7 @@ CREATE TRIGGER trg_log_ssh_connection_request_insert
 AFTER INSERT ON ssh_connection_request FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now', 'utc'));
+    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now'));
 END;
 
 -- update trigger for SshConnectionRequest
@@ -37,14 +37,14 @@ WHEN
 	NEW.ephemeral_public_key != OLD.ephemeral_public_key
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;
 -- delete trigger for SshConnectionRequest
 CREATE TRIGGER trg_log_ssh_connection_request_delete
 AFTER DELETE ON ssh_connection_request FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;`, columnName, namespaceID))
 	}
 }

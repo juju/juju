@@ -4,6 +4,7 @@
 package service
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -198,6 +199,72 @@ func (s *serviceSuite) TestSetApplicationStatusInvalidStatus(c *tc.C) {
 		Status: corestatus.Allocating,
 	})
 	c.Assert(err, tc.ErrorMatches, `.*unknown workload status "allocating"`)
+}
+
+func (s *serviceSuite) TestSetApplicationStatusByUUID(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	now := time.Now()
+
+	applicationUUID := tc.Must(c, application.NewUUID)
+	s.modelState.EXPECT().GetApplicationNameByUUID(gomock.Any(), applicationUUID.String()).Return("gitlab", nil)
+	s.modelState.EXPECT().SetApplicationStatus(gomock.Any(), applicationUUID, status.StatusInfo[status.WorkloadStatusType]{
+		Status:  status.WorkloadStatusBlocked,
+		Message: "doink",
+		Data:    []byte(`{"foo":"bar"}`),
+		Since:   &now,
+	})
+
+	err := s.modelService.SetApplicationStatusByUUID(c.Context(), applicationUUID, corestatus.StatusInfo{
+		Status:  corestatus.Blocked,
+		Message: "doink",
+		Data:    map[string]any{"foo": "bar"},
+		Since:   &now,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	c.Check(s.statusHistory.records, tc.DeepEquals, []statusHistoryRecord{{
+		ns: statushistory.Namespace{Kind: corestatus.KindApplication, ID: "gitlab"},
+		s: corestatus.StatusInfo{
+			Status:  corestatus.Blocked,
+			Message: "doink",
+			Data:    map[string]any{"foo": "bar"},
+			Since:   &now,
+		},
+	}})
+}
+
+func (s *serviceSuite) TestSetApplicationStatusByUUIDInvalidUUID(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	err := s.modelService.SetApplicationStatusByUUID(c.Context(), "invalid", corestatus.StatusInfo{
+		Status: corestatus.Blocked,
+	})
+	c.Assert(err, tc.ErrorMatches, `validating application UUID.*`)
+}
+
+func (s *serviceSuite) TestSetApplicationStatusByUUIDNotFound(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	applicationUUID := tc.Must(c, application.NewUUID)
+	s.modelState.EXPECT().GetApplicationNameByUUID(gomock.Any(), applicationUUID.String()).Return(
+		"", applicationerrors.ApplicationNotFound,
+	)
+
+	err := s.modelService.SetApplicationStatusByUUID(c.Context(), applicationUUID, corestatus.StatusInfo{
+		Status: corestatus.Blocked,
+	})
+	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
+}
+
+func (s *serviceSuite) TestSetApplicationStatusByUUIDInvalidStatus(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	applicationUUID := tc.Must(c, application.NewUUID)
+	err := s.modelService.SetApplicationStatusByUUID(c.Context(), applicationUUID, corestatus.StatusInfo{
+		Status: corestatus.Status("invalid"),
+	})
+	c.Assert(err, tc.ErrorMatches, `.*unknown workload status "invalid"`)
 }
 
 func (s *serviceSuite) TestSetOperatorStatus(c *tc.C) {
@@ -947,16 +1014,23 @@ func (s *serviceSuite) TestSetUnitAgentStatusInvalidStatus(c *tc.C) {
 func (s *serviceSuite) TestSetUnitPresence(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
-	s.modelState.EXPECT().SetUnitPresence(gomock.Any(), coreunit.Name("foo/666"))
+	var recorded string
+	s.modelState.EXPECT().SetUnitPresence(gomock.Any(), coreunit.Name("foo/666"), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ coreunit.Name, token string) error {
+			recorded = token
+			return nil
+		})
 
-	err := s.modelService.SetUnitPresence(c.Context(), coreunit.Name("foo/666"))
+	token, err := s.modelService.SetUnitPresence(c.Context(), coreunit.Name("foo/666"))
 	c.Assert(err, tc.ErrorIsNil)
+	c.Check(token.Validate(), tc.ErrorIsNil)
+	c.Check(token.String(), tc.Equals, recorded)
 }
 
 func (s *serviceSuite) TestSetUnitPresenceInvalidName(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
-	err := s.modelService.SetUnitPresence(c.Context(), coreunit.Name("!!!"))
+	_, err := s.modelService.SetUnitPresence(c.Context(), coreunit.Name("!!!"))
 	c.Assert(err, tc.ErrorIs, coreunit.InvalidUnitName)
 }
 
@@ -976,19 +1050,50 @@ func (s *serviceSuite) TestDeleteUnitPresenceInvalidName(c *tc.C) {
 	c.Assert(err, tc.ErrorIs, coreunit.InvalidUnitName)
 }
 
+func (s *serviceSuite) TestDeleteUnitPresenceWithToken(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	token := tc.Must0(c, status.NewPresenceToken)
+	s.modelState.EXPECT().DeleteUnitPresenceWithToken(gomock.Any(), coreunit.Name("foo/666"), token.String())
+
+	err := s.modelService.DeleteUnitPresenceWithToken(c.Context(), coreunit.Name("foo/666"), token)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *serviceSuite) TestDeleteUnitPresenceWithTokenInvalidToken(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	err := s.modelService.DeleteUnitPresenceWithToken(c.Context(), coreunit.Name("foo/666"), "")
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+}
+
+func (s *serviceSuite) TestDeleteUnitPresenceWithTokenInvalidName(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	err := s.modelService.DeleteUnitPresenceWithToken(c.Context(), coreunit.Name("!!!"), "token")
+	c.Assert(err, tc.ErrorIs, coreunit.InvalidUnitName)
+}
+
 func (s *serviceSuite) TestSetMachinePresence(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
-	s.modelState.EXPECT().SetMachinePresence(gomock.Any(), machine.Name("666"))
+	var recorded string
+	s.modelState.EXPECT().SetMachinePresence(gomock.Any(), machine.Name("666"), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ machine.Name, token string) error {
+			recorded = token
+			return nil
+		})
 
-	err := s.modelService.SetMachinePresence(c.Context(), machine.Name("666"))
+	token, err := s.modelService.SetMachinePresence(c.Context(), machine.Name("666"))
 	c.Assert(err, tc.ErrorIsNil)
+	c.Check(token.Validate(), tc.ErrorIsNil)
+	c.Check(token.String(), tc.Equals, recorded)
 }
 
 func (s *serviceSuite) TestSetMachinePresenceInvalidName(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
-	err := s.modelService.SetMachinePresence(c.Context(), machine.Name("!!!"))
+	_, err := s.modelService.SetMachinePresence(c.Context(), machine.Name("!!!"))
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 }
 
@@ -1005,6 +1110,30 @@ func (s *serviceSuite) TestDeleteMachinePresenceInvalidName(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	err := s.modelService.DeleteMachinePresence(c.Context(), machine.Name("!!!"))
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+}
+
+func (s *serviceSuite) TestDeleteMachinePresenceWithToken(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	token := tc.Must0(c, status.NewPresenceToken)
+	s.modelState.EXPECT().DeleteMachinePresenceWithToken(gomock.Any(), machine.Name("666"), token.String())
+
+	err := s.modelService.DeleteMachinePresenceWithToken(c.Context(), machine.Name("666"), token)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *serviceSuite) TestDeleteMachinePresenceWithTokenInvalidToken(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	err := s.modelService.DeleteMachinePresenceWithToken(c.Context(), machine.Name("666"), "")
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+}
+
+func (s *serviceSuite) TestDeleteMachinePresenceWithTokenInvalidName(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	err := s.modelService.DeleteMachinePresenceWithToken(c.Context(), machine.Name("!!!"), "token")
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 }
 

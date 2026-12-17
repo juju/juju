@@ -129,6 +129,63 @@ assumes:
 	c.Assert(err, tc.ErrorIsNil, tc.Commentf("expected assumes expression tree to be satisfied"))
 }
 
+func (s *SatCheckerSuite) TestUnitlessAssumeSatisfied(c *tc.C) {
+	var fs FeatureSet
+	fs.Add(UnitlessFeature())
+
+	exprTree := mustParseAssumesExpr(c, `
+assumes:
+  - unitless
+`)
+
+	err := fs.Satisfies(exprTree)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *SatCheckerSuite) TestVersionedUnitlessAssumesSatisfied(c *tc.C) {
+	var fs FeatureSet
+	fs.Add(UnitlessFeature())
+
+	exprTree := mustParseAssumesExpr(c, `
+assumes:
+  - unitless >= 1.0
+  - unitless < 2.0
+`)
+
+	err := fs.Satisfies(exprTree)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *SatCheckerSuite) TestUnitlessAssumeNotSatisfied(c *tc.C) {
+	exprTree := mustParseAssumesExpr(c, `
+assumes:
+  - unitless
+`)
+
+	err := (FeatureSet{}).Satisfies(exprTree)
+	c.Check(err, tc.ErrorMatches, `(?s).*charm requires support for unitless charms.*`)
+}
+
+func (s *SatCheckerSuite) TestUnitlessAssumeVersionNotSatisfied(c *tc.C) {
+	var fs FeatureSet
+	fs.Add(UnitlessFeature())
+
+	for _, expression := range []string{"unitless >= 1.0.1", "unitless >= 1.1", "unitless < 1.0"} {
+		exprTree := mustParseAssumesExpr(c, "assumes:\n  - "+expression)
+		err := fs.Satisfies(exprTree)
+		c.Check(err, tc.Satisfies, IsRequirementsNotSatisfiedError)
+		c.Check(err, tc.ErrorMatches, `(?s).*charm requires feature "unitless".*model currently supports version 1.0.0.*`)
+	}
+}
+
+func (s *SatCheckerSuite) TestVirtualCharmIsNotASupportedFeature(c *tc.C) {
+	var fs FeatureSet
+	fs.Add(UnitlessFeature())
+
+	err := fs.Satisfies(mustParseAssumesExpr(c, "assumes:\n  - virtual-charm"))
+	c.Check(err, tc.Satisfies, IsRequirementsNotSatisfiedError)
+}
+
 func genFeatureSet(c *tc.C) FeatureSet {
 	var fs FeatureSet
 	fs.Add(

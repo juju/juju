@@ -130,6 +130,9 @@ func (s *controllerSchemaSuite) TestControllerTables(c *tc.C) {
 		"controller",
 		"controller_config",
 
+		// Kubernetes controller service bootstrap configuration
+		"controller_k8s_service",
+
 		// Password hash algorithm for controller nodes
 		"password_hash_algorithm",
 
@@ -197,6 +200,12 @@ func (s *controllerSchemaSuite) TestControllerTables(c *tc.C) {
 		"permission_object_type",
 		"permission",
 
+		// OpenFGA
+		"openfga_assertion",
+		"openfga_authorization_model",
+		"openfga_store",
+		"openfga_tuple",
+
 		// Secret backends
 		"secret_backend",
 		"secret_backend_config",
@@ -209,6 +218,7 @@ func (s *controllerSchemaSuite) TestControllerTables(c *tc.C) {
 		// macaroon bakery
 		"bakery_config",
 		"macaroon_root_key",
+		"user_macaroon_root_key",
 
 		// cloud image metadata
 		"architecture",

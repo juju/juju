@@ -1,7 +1,11 @@
 _build/
 _build
+# _deps is no longer produced on this branch (the static musl/dqlite
+# machinery is gone); kept ignored so checkouts of older branches that
+# still create it don't show it as untracked files.
 _deps*/
 _deps
+_jujud-snap-patch/
 cmd/juju/juju
 cmd/jujud/jujud
 cmd/builddb/builddb
@@ -16,6 +20,7 @@ parts/
 prime/
 stage/
 vendor/
+snap/
 *.snap
 .emacs.desktop
 .emacs.desktop.lock
@@ -39,6 +44,8 @@ dqlite-deps.tar.bz2
 .direnv/
 .codex
 .workshop.lock
+.spread-reuse*
+.spread-bin/
 *.bin
 .cache
 .hermes

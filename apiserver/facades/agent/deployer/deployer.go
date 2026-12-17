@@ -116,10 +116,11 @@ type StatusService interface {
 
 // RemovalService defines operations for removing juju entities.
 type RemovalService interface {
-	// MarkUnitAsDead marks the unit as dead. It will not remove the unit as
-	// that is a separate operation. This will advance the unit's life to dead
-	// and will not allow it to be transitioned back to alive.
-	MarkUnitAsDead(context.Context, coreunit.UUID) error
+	// UndeployedUnitScheduleRemovals schedules jobs to mark
+	// storage attachments dead for a unit whose unit agent was never deployed.
+	// The existing removal jobs handle the subsequent attachment and unit
+	// deletion.
+	UndeployedUnitScheduleRemovals(context.Context, coreunit.UUID) error
 }
 
 // DeployerAPI provides access to the Deployer API facade.
@@ -340,13 +341,13 @@ func (d *DeployerAPI) Remove(ctx context.Context, args params.Entities) (params.
 			continue
 		}
 
-		// Mark the unit as dead. This is because we know that the deployer
-		// ensures that the unit is not alive before calling unit.Remove, so
-		// we can just mark it as dead here.
+		// The unit is not alive and was never deployed, so no uniter will mark
+		// its storage attachments dead. Schedule that transition in the removal
+		// domain; the existing removal jobs handle the subsequent unit deletion.
 		// The deployer also guards against the uniter existing and attempting
 		// to call remove on the unit, preventing the race between the deployer
 		// and the uniter calling ensure dead.
-		err = d.removalService.MarkUnitAsDead(ctx, unitUUID)
+		err = d.removalService.UndeployedUnitScheduleRemovals(ctx, unitUUID)
 		if errors.Is(err, applicationerrors.UnitNotFound) {
 			continue
 		} else if err != nil {

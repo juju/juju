@@ -32,7 +32,6 @@ import (
 	"github.com/juju/juju/domain/deployment/charm/assumes"
 	domainstorage "github.com/juju/juju/domain/storage"
 	storageerrors "github.com/juju/juju/domain/storage/errors"
-	"github.com/juju/juju/environs/bootstrap"
 	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/rpc/params"
 )
@@ -88,10 +87,6 @@ type DeployApplicationParams struct {
 
 // Deploy takes a charm and various parameters and deploys it.
 func (d deployApplicationLocalRepo) Deploy(ctx context.Context, args DeployApplicationParams) error {
-	if args.Charm.Meta().Name == bootstrap.ControllerCharmName {
-		return errors.New("manual deploy of the controller charm not supported").
-			Add(coreerrors.NotSupported)
-	}
 	if args.Charm.Meta().Subordinate {
 		if args.NumUnits != 0 {
 			return errors.New("subordinate application must be deployed without units")

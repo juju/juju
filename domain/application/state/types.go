@@ -37,6 +37,19 @@ type resourceRemovalJob struct {
 	RemovalTypeID uint64    `db:"removal_type_id"`
 }
 
+type charmRemovalJob struct {
+	UUID          string    `db:"uuid"`
+	CharmUUID     string    `db:"charm_uuid"`
+	ScheduledFor  time.Time `db:"scheduled_for"`
+	RemovalTypeID uint64    `db:"removal_type_id"`
+}
+
+type charmScriptlet struct {
+	CharmUUID string `db:"charm_uuid"`
+	Path      string `db:"path"`
+	Content   []byte `db:"content"`
+}
+
 // entityUUIDLife represents a UUID and life ID pair.
 type entityUUIDLife struct {
 	UUID   string `db:"uuid"`
@@ -289,11 +302,6 @@ type charmUUID struct {
 	UUID string `db:"charm_uuid"`
 }
 
-// charmName is used to pass the name to the query.
-type charmName struct {
-	Name string `db:"name"`
-}
-
 // charmReferenceNameRevisionSource is used to pass the reference name,
 // revision and source to the query.
 type charmReferenceNameRevisionSource struct {
@@ -310,6 +318,10 @@ type charmAvailable struct {
 // charmSubordinate is used to get the subordinate application.UnitWorkloadStatusType a charm.
 type charmSubordinate struct {
 	Subordinate bool `db:"subordinate"`
+}
+
+type charmUnitless struct {
+	Unitless bool `db:"unitless"`
 }
 
 // charmHash is used to get the hash of a charm.
@@ -384,6 +396,7 @@ type charmMetadata struct {
 	Summary        string `db:"summary"`
 	Description    string `db:"description"`
 	Subordinate    bool   `db:"subordinate"`
+	Unitless       bool   `db:"unitless"`
 	MinJujuVersion string `db:"min_juju_version"`
 	Assumes        []byte `db:"assumes"`
 	RunAs          string `db:"run_as"`
@@ -396,6 +409,7 @@ type setCharmMetadata struct {
 	Summary        string `db:"summary"`
 	Description    string `db:"description"`
 	Subordinate    bool   `db:"subordinate"`
+	Unitless       bool   `db:"unitless"`
 	MinJujuVersion string `db:"min_juju_version"`
 	Assumes        []byte `db:"assumes"`
 	RunAsID        int    `db:"run_as_id"`
@@ -1187,6 +1201,15 @@ type applicationOrigin struct {
 	Revision           sql.Null[int64] `db:"revision"`
 	CharmhubIdentifier sql.NullString  `db:"charmhub_identifier"`
 	Hash               sql.NullString  `db:"hash"`
+}
+
+// applicationInfo is a result row of the application info query. The
+// channel columns are nullable for channel-less charms.
+type applicationInfo struct {
+	Name         string         `db:"name"`
+	Revision     int            `db:"revision"`
+	ChannelTrack sql.NullString `db:"channel_track"`
+	ChannelRisk  sql.NullString `db:"channel_risk"`
 }
 
 // peerEndpoint represents a structure for defining a peer application endpoint

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -58,6 +59,70 @@ func (s *deltasSuite) TestRelationUnitSettingDropsEmptyValues(c *tc.C) {
 	c.Check(got, tc.DeepEquals, []v4_1_0.RelationUnitSetting{
 		{RelationUnitUUID: "ru-uuid", Key: "set", Value: "v"},
 	})
+}
+
+func (s *deltasSuite) TestRelationSettingsHashesPreserveLegacyVersions(c *tc.C) {
+	const (
+		applicationHash          = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+		unitHash                 = "89abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234567"
+		applicationVersion int64 = 0x3736353433323130
+		unitVersion        int64 = 0x6665646362613938
+	)
+	src := v4_0_12.ModelExport{
+		RelationApplicationSettingsHash: []v4_0_12.RelationApplicationSettingsHash{
+			{RelationEndpointUUID: "endpoint-a", Sha256: applicationHash},
+			{RelationEndpointUUID: "endpoint-b", Sha256: ""},
+		},
+		RelationUnitSettingsHash: []v4_0_12.RelationUnitSettingsHash{
+			{RelationUnitUUID: "unit-a", Sha256: unitHash},
+			{RelationUnitUUID: "unit-b", Sha256: ""},
+		},
+		Sequence: []v4_0_12.Sequence{
+			{Namespace: "machine", Value: 7},
+			{Namespace: "relation-settings_relation-a", Value: 10000},
+		},
+	}
+	originalSequences := slices.Clone(src.Sequence)
+
+	transform := NewTransform(NewDeltas())
+	got, err := transform(c.Context(), src)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got.RelationApplicationSettingsHash, tc.DeepEquals, []v4_1_0.RelationApplicationSettingsHash{
+		{RelationEndpointUUID: "endpoint-a", Sha256: applicationHash, Revision: applicationVersion},
+		{RelationEndpointUUID: "endpoint-b", Sha256: "", Revision: 0},
+	})
+	c.Check(got.RelationUnitSettingsHash, tc.DeepEquals, []v4_1_0.RelationUnitSettingsHash{
+		{RelationUnitUUID: "unit-a", Sha256: unitHash, Revision: unitVersion},
+		{RelationUnitUUID: "unit-b", Sha256: "", Revision: 0},
+	})
+	c.Check(got.Sequence, tc.SameContents, []v4_1_0.Sequence{
+		{Namespace: "machine", Value: 7},
+		{Namespace: "relation-settings_relation-a", Value: 10000},
+	})
+	c.Check(src.Sequence, tc.DeepEquals, originalSequences)
+	repeated, err := transform(c.Context(), src)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(repeated.Sequence, tc.DeepEquals, got.Sequence)
+
+	empty, err := transform(c.Context(), v4_0_12.ModelExport{})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(empty.RelationApplicationSettingsHash, tc.HasLen, 0)
+	c.Check(empty.RelationUnitSettingsHash, tc.HasLen, 0)
+	c.Check(empty.Sequence, tc.HasLen, 0)
+}
+
+func (s *deltasSuite) TestLegacyHashToInt(c *tc.C) {
+	for _, test := range []struct {
+		hash    string
+		version int64
+	}{
+		{hash: "", version: 0},
+		{hash: "42", version: 0x3234},
+		{hash: "01234567", version: 0x3736353433323130},
+		{hash: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", version: 0x6666666666666666},
+	} {
+		c.Check(hashToInt(test.hash), tc.Equals, test.version, tc.Commentf("hash %q", test.hash))
+	}
 }
 
 func (s *deltasSuite) TestApplicationScale(c *tc.C) {
@@ -449,6 +514,29 @@ func (s *deltasSuite) TestRelationStatusRejectsInvalidIDs(c *tc.C) {
 	}
 }
 
+func (s *deltasSuite) TestUnitStateRelationKeys(c *tc.C) {
+	transform := NewTransform(deltas{})
+	got, err := transform(c.Context(), v4_0_12.ModelExport{
+		UnitStateRelation: []v4_0_12.UnitStateRelation{
+			{UnitUUID: "unit-0", Key: "0", Value: "zero"},
+			{UnitUUID: "unit-1", Key: "42", Value: "checkpoint"},
+		},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got.UnitStateRelation, tc.DeepEquals, []v4_1_0.UnitStateRelation{
+		{UnitUUID: "unit-0", Key: 0, Value: "zero"},
+		{UnitUUID: "unit-1", Key: 42, Value: "checkpoint"},
+	})
+
+	for _, key := range []string{"", "bad", "1.5", "9223372036854775808"} {
+		_, err := transform(c.Context(), v4_0_12.ModelExport{
+			UnitStateRelation: []v4_0_12.UnitStateRelation{{UnitUUID: "unit-0", Key: key}},
+		})
+		c.Check(err, tc.ErrorMatches, `UnitStateRelation delta: unit state relation for "unit-0": invalid unit_state_relation.key .*`)
+		c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+	}
+}
+
 // TestRemovalConvertsForceToBoolean verifies that the legacy integer flag maps
 // 0 to false and 1 to true, and that every other field is carried unchanged.
 func (s *deltasSuite) TestRemovalConvertsForceToBoolean(c *tc.C) {
@@ -488,6 +576,88 @@ func (s *deltasSuite) TestRemovalRejectsInvalidForce(c *tc.C) {
 // empty, non-nil slice, as the generated copy of other tables does.
 func (s *deltasSuite) TestRemovalEmpty(c *tc.C) {
 	got, err := deltas{}.Removal(c.Context(), nil, nil)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.NotNil)
+	c.Check(got, tc.HasLen, 0)
+}
+
+// TestCharmContainerMountCopiesKey verifies that every field is carried through
+// and the container key, now NOT NULL, is dereferenced.
+func (s *deltasSuite) TestCharmContainerMountCopiesKey(c *tc.C) {
+	src := []v4_0_12.CharmContainerMount{
+		{ArrayIndex: 0, CharmUUID: "charm-uuid", CharmContainerKey: new("c1"),
+			Storage: new("data"), Location: new("/data")},
+		{ArrayIndex: 1, CharmUUID: "charm-uuid", CharmContainerKey: new("c1")},
+	}
+
+	got, err := deltas{}.CharmContainerMount(c.Context(), src, nil)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, []v4_1_0.CharmContainerMount{
+		{ArrayIndex: 0, CharmUUID: "charm-uuid", CharmContainerKey: "c1",
+			Storage: new("data"), Location: new("/data")},
+		{ArrayIndex: 1, CharmUUID: "charm-uuid", CharmContainerKey: "c1"},
+	})
+}
+
+// TestCharmContainerMountRejectsNullKey verifies that a mount without a
+// container key is rejected and that no partial result is returned.
+func (s *deltasSuite) TestCharmContainerMountRejectsNullKey(c *tc.C) {
+	src := []v4_0_12.CharmContainerMount{
+		{ArrayIndex: 0, CharmUUID: "charm-uuid", CharmContainerKey: new("c1")},
+		{ArrayIndex: 1, CharmUUID: "charm-uuid"},
+	}
+
+	got, err := deltas{}.CharmContainerMount(c.Context(), src, nil)
+	c.Check(err, tc.ErrorMatches,
+		`charm container mount 1 for charm "charm-uuid" has no container key`)
+	c.Check(got, tc.IsNil)
+}
+
+// TestCharmManifestBasePreservesRows covers nullable attributes and positions
+// distinguished by either index or the charm UUID.
+func (s *deltasSuite) TestCharmManifestBasePreservesRows(c *tc.C) {
+	src := []v4_0_12.CharmManifestBase{
+		{CharmUUID: "charm-a", ArrayIndex: 0, NestedArrayIndex: 0, Risk: "stable"},
+		{CharmUUID: "charm-a", ArrayIndex: 0, NestedArrayIndex: 1, OsID: new(int64(0)),
+			Track: new("22.04"), Risk: "edge", Branch: new("test"), ArchitectureID: new(int64(0))},
+		{CharmUUID: "charm-a", ArrayIndex: 1, NestedArrayIndex: 0, Risk: "stable"},
+		{CharmUUID: "charm-b", ArrayIndex: 0, NestedArrayIndex: 0, Risk: "stable"},
+	}
+	got, err := deltas{}.CharmManifestBase(c.Context(), src, nil)
+	c.Assert(err, tc.ErrorIsNil)
+	want := make([]v4_1_0.CharmManifestBase, len(src))
+	for i, base := range src {
+		want[i] = v4_1_0.CharmManifestBase(base)
+	}
+	c.Check(got, tc.DeepEquals, want)
+}
+
+// TestCharmManifestBaseRejectsDuplicatePosition checks both identical rows and
+// rows whose descriptive attributes differed under the legacy key.
+func (s *deltasSuite) TestCharmManifestBaseRejectsDuplicatePosition(c *tc.C) {
+	base := v4_0_12.CharmManifestBase{
+		CharmUUID: "charm-a", ArrayIndex: 2, NestedArrayIndex: 3, Risk: "stable",
+	}
+	for _, track := range []*string{nil, new("24.04")} {
+		duplicate := base
+		duplicate.Track = track
+		got, err := deltas{}.CharmManifestBase(c.Context(), []v4_0_12.CharmManifestBase{base, duplicate}, nil)
+		c.Check(err, tc.ErrorMatches, `duplicate charm manifest base position \(2, 3\) for charm "charm-a"`)
+		c.Check(got, tc.IsNil)
+	}
+}
+
+func (s *deltasSuite) TestCharmManifestBaseEmpty(c *tc.C) {
+	got, err := deltas{}.CharmManifestBase(c.Context(), nil, nil)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.NotNil)
+	c.Check(got, tc.HasLen, 0)
+}
+
+// TestCharmContainerMountEmpty verifies that a model without container mounts
+// produces an empty, non-nil slice, as the generated copy of other tables does.
+func (s *deltasSuite) TestCharmContainerMountEmpty(c *tc.C) {
+	got, err := deltas{}.CharmContainerMount(c.Context(), nil, nil)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(got, tc.NotNil)
 	c.Check(got, tc.HasLen, 0)

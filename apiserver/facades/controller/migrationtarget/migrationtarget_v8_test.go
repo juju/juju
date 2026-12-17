@@ -138,8 +138,11 @@ func (s *v8Suite) validPayload() v4_0_12.ModelExport {
 	passwordHash := "hash"
 	passwordHashAlgorithmID := int64(0)
 	return v4_0_12.ModelExport{
+		AgentStream: []v4_0_12.AgentStream{{
+			ID: new(int64(0)), Name: "released",
+		}},
 		AgentVersion: []v4_0_12.AgentVersion{{
-			TargetVersion: "4.0.12",
+			TargetVersion: "4.0.17",
 		}},
 		ModelAgent: []v4_0_12.ModelAgent{{
 			ModelUUID:               s.modelUUID,
@@ -342,12 +345,12 @@ func (s *v8Suite) TestPrechecksPayloadVersionNewerPatchOnKnownLine(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
 	envelope := s.makeEnvelope(c, s.validPayload())
-	envelope.PayloadVersion = semversion.MustParse("4.0.13")
+	envelope.PayloadVersion = semversion.MustParse("4.0.99")
 
 	err := s.mustNewAPIV8(c).Prechecks(c.Context(), envelope)
 	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
 	c.Check(err, tc.ErrorMatches,
-		`source payload version "4.0.13" is newer than the 4.0 export format this controller imports \("4.0.12"\); upgrade the target controller first.*`)
+		`source payload version "4.0.99" is newer than the 4.0 export format this controller imports \("4.0.12"\); upgrade the target controller first.*`)
 }
 
 // TestPrechecksPayloadVersionBelowFloor verifies that a payload below the
@@ -456,7 +459,13 @@ func (s *v8Suite) TestCreateMigrationMacaroonRemoteUserPermissionDenied(c *tc.C)
 func (s *v8Suite) TestImportRunsGuardsThenDelegatesToImportModel(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
-	envelope := s.makeEnvelope(c, s.validPayload())
+	payload := s.validPayload()
+	payload.AgentVersion[0].StreamID = 1
+	payload.AgentStream = append(payload.AgentStream, v4_0_12.AgentStream{
+		ID: new(int64(1)), Name: "proposed",
+	})
+	payload.ModelConfig = []v4_0_12.ModelConfig{{Key: "agent-stream", Value: "devel"}}
+	envelope := s.makeEnvelope(c, payload)
 	createdAt := time.Now().UTC().Truncate(time.Second)
 	lastLogin := createdAt.Add(time.Minute)
 	rootStorageSize := uint64(42)
@@ -574,8 +583,10 @@ func (s *v8Suite) TestImportRunsGuardsThenDelegatesToImportModel(c *tc.C) {
 	}
 	var got migration.ImportModelArgs
 	s.modelImporter.EXPECT().ImportModel(gomock.Any(), gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, args migration.ImportModelArgs, _ export.ProjectionView) error {
+		DoAndReturn(func(_ context.Context, args migration.ImportModelArgs, view export.ProjectionView) error {
 			got = args
+			c.Check(view.AgentTargetVersion, tc.Equals, semversion.MustParse("4.0.17"))
+			c.Check(view.AgentStream, tc.Equals, "proposed")
 			return nil
 		})
 

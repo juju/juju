@@ -10,6 +10,7 @@ import (
 	coreapplication "github.com/juju/juju/core/application"
 	coreerrors "github.com/juju/juju/core/errors"
 	corestorage "github.com/juju/juju/core/storage"
+	"github.com/juju/juju/core/trace"
 	coreunit "github.com/juju/juju/core/unit"
 	"github.com/juju/juju/domain/application"
 	"github.com/juju/juju/domain/application/charm"
@@ -30,9 +31,10 @@ const (
 // StorageDirectiveOverride is a type alias for the domain type.
 type StorageDirectiveOverride = application.ApplicationStorageDirectiveOverride
 
-// GetApplicationStorageDirectives returns the storage directives that are
-// set for an application. If the application does not have any storage
-// directives set then an empty result is returned.
+// GetApplicationStorageDirectives returns the storage directives and
+// associated charm storage metadata set for an application's current charm. If
+// the application does not have any storage directives set then an empty result
+// is returned.
 //
 // The following error types can be expected:
 // - [github.com/juju/juju/domain/application/errors.ApplicationNotFound]
@@ -41,6 +43,9 @@ func (s *Service) GetApplicationStorageDirectives(
 	ctx context.Context,
 	uuid coreapplication.UUID,
 ) ([]internal.StorageDirective, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
 	if uuid.Validate() != nil {
 		return nil, errors.New("application uuid is not valid").Add(coreerrors.NotValid)
 	}
@@ -56,6 +61,9 @@ func (s *Service) GetUnitStorageDirectiveByName(
 	uuid coreunit.UUID,
 	storageName corestorage.Name,
 ) (internal.StorageDirective, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
 	if uuid.Validate() != nil {
 		return internal.StorageDirective{}, errors.New("unit uuid is not valid").Add(coreerrors.NotValid)
 	}
@@ -66,21 +74,93 @@ func (s *Service) GetUnitStorageDirectiveByName(
 	return s.st.GetUnitStorageDirectiveByName(ctx, uuid, storageName.String())
 }
 
-// GetApplicationStorageDirectivesInfo returns the storage directives set for an application,
-// keyed to the storage name. If the application does not have any storage
-// directives set then an empty result is returned.
+// GetApplicationStorageDirectivesInfo returns the persisted storage directives
+// for an application's current charm, ordered by storage name. If the
+// application has no storage directives, an empty slice is returned.
 //
 // The following errors may be expected:
-// - [coreerrors.NotValid] when the supplied application uuid is not valid.
-// - [applicationerrors.ApplicationNotFound] if the application does not exist.
+// - [coreerrors.NotValid] when the supplied application UUID is not valid.
+// - [applicationerrors.ApplicationNotFound] when the application does not
+// exist.
 func (s *Service) GetApplicationStorageDirectivesInfo(
 	ctx context.Context,
-	uuid coreapplication.UUID,
-) (map[string]application.ApplicationStorageInfo, error) {
-	if uuid.Validate() != nil {
-		return nil, errors.New("application uuid is not valid").Add(coreerrors.NotValid)
+	appUUID coreapplication.UUID,
+) ([]application.ApplicationStorageDirective, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	if err := appUUID.Validate(); err != nil {
+		return nil, errors.Errorf("application UUID: %w", err)
 	}
-	return s.st.GetApplicationStorageDirectivesInfo(ctx, uuid)
+
+	directives, err := s.st.GetApplicationStorageDirectivesInfo(
+		ctx, appUUID.String(),
+	)
+	if err != nil {
+		return nil, errors.Errorf(
+			"getting storage directives for application %q: %w", appUUID, err,
+		)
+	}
+
+	rval := make([]application.ApplicationStorageDirective, 0, len(directives))
+	for _, directive := range directives {
+		rval = append(rval, makeApplicationStorageDirective(directive))
+	}
+	return rval, nil
+}
+
+// GetApplicationStorageDirectiveInfoByName returns the persisted storage
+// directive for a single named storage on an application's current charm.
+//
+// The following errors may be expected:
+// - [coreerrors.NotValid] when the supplied application UUID is not valid.
+// - [corestorage.InvalidStorageName] when the supplied storage name is not
+// valid.
+// - [applicationerrors.ApplicationNotFound] when the application does not
+// exist.
+// - [applicationerrors.StorageNameNotSupported] when no storage directive
+// exists for the named storage on the application.
+func (s *Service) GetApplicationStorageDirectiveInfoByName(
+	ctx context.Context,
+	appUUID coreapplication.UUID,
+	storageName corestorage.Name,
+) (application.ApplicationStorageDirective, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	if err := appUUID.Validate(); err != nil {
+		return application.ApplicationStorageDirective{},
+			errors.Errorf("application UUID: %w", err)
+	}
+	if err := storageName.Validate(); err != nil {
+		return application.ApplicationStorageDirective{}, errors.Capture(err)
+	}
+
+	directive, err := s.st.GetApplicationStorageDirectiveInfoByName(
+		ctx, appUUID.String(), storageName.String(),
+	)
+	if err != nil {
+		return application.ApplicationStorageDirective{}, errors.Errorf(
+			"getting storage directive %q for application %q: %w",
+			storageName, appUUID, err,
+		)
+	}
+
+	return makeApplicationStorageDirective(directive), nil
+}
+
+// makeApplicationStorageDirective converts a storage directive read from state
+// into its domain representation.
+func makeApplicationStorageDirective(
+	directive internal.ApplicationStorageDirective,
+) application.ApplicationStorageDirective {
+	return application.ApplicationStorageDirective{
+		Name:     corestorage.Name(directive.Name),
+		PoolUUID: domainstorage.StoragePoolUUID(directive.PoolUUID),
+		PoolName: directive.PoolName,
+		SizeMiB:  directive.SizeMiB,
+		Count:    directive.Count,
+	}
 }
 
 // MakeApplicationStorageDirectiveArgs creates a slice of
@@ -95,6 +175,9 @@ func (s *Service) MakeApplicationStorageDirectiveArgs(
 	directiveOverrides map[string]StorageDirectiveOverride,
 	charmMetaStorage map[string]internalcharm.Storage,
 ) ([]domainstorage.DirectiveArg, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
 	if len(charmMetaStorage) == 0 {
 		return nil, nil
 	}
@@ -216,6 +299,9 @@ func (s *Service) ValidateApplicationStorageDirectiveOverrides(
 	charmStorageDefs map[string]internal.CharmStorageDefinitionForValidation,
 	overrides map[string]StorageDirectiveOverride,
 ) error {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
 	for name, override := range overrides {
 		storageDef, exists := charmStorageDefs[name]
 		if !exists {
@@ -329,6 +415,9 @@ func (s *Service) ReconcileStorageDirectivesAgainstCharmStorage(
 	toUpdate []domainstorage.DirectiveArg,
 	err error,
 ) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
 	// To check later on which new storage should be created.
 	processedNewCharmStorage := make(map[string]bool)
 

@@ -4,6 +4,8 @@
 package instancecfg_test
 
 import (
+	"os"
+	"path/filepath"
 	stdtesting "testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/juju/juju/agent"
 	"github.com/juju/juju/api"
 	"github.com/juju/juju/controller"
+	"github.com/juju/juju/core/constraints"
 	"github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/semversion"
 	"github.com/juju/juju/environs/config"
@@ -34,6 +37,21 @@ func (*instancecfgSuite) TestIsController(c *tc.C) {
 	c.Assert(cfg.IsController(), tc.IsFalse)
 	cfg.Jobs = []model.MachineJob{model.JobManageModel}
 	c.Assert(cfg.IsController(), tc.IsTrue)
+}
+
+func (*instancecfgSuite) TestStateInitializationParamsKeepBootstrapSSHKeys(c *tc.C) {
+	cfg := testing.CustomModelConfig(c, testing.Attrs{})
+	params := instancecfg.StateInitializationParams{
+		ControllerModelConfig:       cfg,
+		BootstrapMachineConstraints: constraints.MustParse("mem=1G"),
+		KeepBootstrapSSHKeys:        true,
+	}
+	data, err := params.Marshal()
+	c.Assert(err, tc.ErrorIsNil)
+
+	var unmarshalled instancecfg.StateInitializationParams
+	c.Assert(unmarshalled.Unmarshal(data), tc.ErrorIsNil)
+	c.Check(unmarshalled.KeepBootstrapSSHKeys, tc.IsTrue)
 }
 
 func (*instancecfgSuite) TestInstanceTagsController(c *tc.C) {
@@ -125,6 +143,65 @@ func (*instancecfgSuite) TestCharmDir(c *tc.C) {
 	c.Assert(icfg.CharmDir(), tc.Equals, "/path/to/datadir/charms")
 }
 
+func (*instancecfgSuite) TestSetControllerSnapEmpty(c *tc.C) {
+	icfg := &instancecfg.InstanceConfig{
+		Bootstrap: &instancecfg.BootstrapConfig{},
+	}
+	err := icfg.SetControllerSnap("", "")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(icfg.Bootstrap.ControllerSnapPath, tc.Equals, "")
+	c.Check(icfg.Bootstrap.ControllerSnapAssertPath, tc.Equals, "")
+}
+
+func (*instancecfgSuite) TestSetControllerSnapSnapOnly(c *tc.C) {
+	snapPath := filepath.Join(c.MkDir(), "jujud.snap")
+	err := os.WriteFile(snapPath, []byte("snap"), 0644)
+	c.Assert(err, tc.ErrorIsNil)
+
+	icfg := &instancecfg.InstanceConfig{
+		Bootstrap: &instancecfg.BootstrapConfig{},
+	}
+	err = icfg.SetControllerSnap(snapPath, "")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(icfg.Bootstrap.ControllerSnapPath, tc.Equals, snapPath)
+	c.Check(icfg.Bootstrap.ControllerSnapAssertPath, tc.Equals, "")
+}
+
+func (*instancecfgSuite) TestSetControllerSnapWithAssert(c *tc.C) {
+	dir := c.MkDir()
+	snapPath := filepath.Join(dir, "jujud.snap")
+	assertPath := filepath.Join(dir, "jujud.assert")
+	c.Assert(os.WriteFile(snapPath, []byte("snap"), 0644), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(assertPath, []byte("assert"), 0644), tc.ErrorIsNil)
+
+	icfg := &instancecfg.InstanceConfig{
+		Bootstrap: &instancecfg.BootstrapConfig{},
+	}
+	err := icfg.SetControllerSnap(snapPath, assertPath)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(icfg.Bootstrap.ControllerSnapPath, tc.Equals, snapPath)
+	c.Check(icfg.Bootstrap.ControllerSnapAssertPath, tc.Equals, assertPath)
+}
+
+func (*instancecfgSuite) TestSetControllerSnapMissingSnapFile(c *tc.C) {
+	icfg := &instancecfg.InstanceConfig{
+		Bootstrap: &instancecfg.BootstrapConfig{},
+	}
+	err := icfg.SetControllerSnap("/nonexistent/jujud.snap", "")
+	c.Assert(err, tc.ErrorMatches, `unable to set local controller snap \(at /nonexistent/jujud.snap\):.*`)
+}
+
+func (*instancecfgSuite) TestSetControllerSnapMissingAssertFile(c *tc.C) {
+	snapPath := filepath.Join(c.MkDir(), "jujud.snap")
+	c.Assert(os.WriteFile(snapPath, []byte("snap"), 0644), tc.ErrorIsNil)
+
+	icfg := &instancecfg.InstanceConfig{
+		Bootstrap: &instancecfg.BootstrapConfig{},
+	}
+	err := icfg.SetControllerSnap(snapPath, "/nonexistent/jujud.assert")
+	c.Assert(err, tc.ErrorMatches, `unable to set local controller snap assert \(at /nonexistent/jujud.assert\):.*`)
+}
+
 func (*instancecfgSuite) TestAgentConfigLogParams(c *tc.C) {
 	icfg := instancecfg.InstanceConfig{
 		APIInfo: &api.Info{
@@ -140,10 +217,10 @@ func (*instancecfgSuite) TestAgentConfigLogParams(c *tc.C) {
 		ControllerTag: names.NewControllerTag(testing.ControllerTag.Id()),
 		DataDir:       "/path/to/datadir/",
 	}
-	config, err := icfg.AgentConfig(names.NewMachineTag("foo"), semversion.MustParse("1.2.3"))
+	cfg, err := icfg.AgentConfig(names.NewMachineTag("foo"), semversion.MustParse("1.2.3"))
 	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(config.AgentLogfileMaxSizeMB(), tc.Equals, 123)
-	c.Assert(config.AgentLogfileMaxBackups(), tc.Equals, 7)
+	c.Assert(cfg.AgentLogfileMaxSizeMB(), tc.Equals, 123)
+	c.Assert(cfg.AgentLogfileMaxBackups(), tc.Equals, 7)
 }
 
 // TestAgentConfigLokiConfig verifies that the Loki endpoint and CA cert set on
@@ -251,4 +328,57 @@ func (*instancecfgSuite) TestAgentConfigTracingConfigHTTPFallback(c *tc.C) {
 	c.Check(config.OpenTelemetryEnabled(), tc.IsTrue)
 	c.Check(config.OpenTelemetryHTTPEndpoint(), tc.Equals, "http://otel.example.com:4318")
 	c.Check(config.OpenTelemetryGRPCEndpoint(), tc.Equals, "")
+}
+
+// TestAgentConfigBootstrapMachineOmitsControllerState proves the machine-0
+// bootstrap render carries only connectivity state: even with bootstrap
+// serving info present on the InstanceConfig (for the separately rendered
+// runtime.conf), the machine agent config has no serving info, no Dqlite
+// settings, and no state password, while the local API address is
+// explicit in apiaddresses.
+func (*instancecfgSuite) TestAgentConfigBootstrapMachineOmitsControllerState(c *tc.C) {
+	icfg := instancecfg.InstanceConfig{
+		APIInfo: &api.Info{
+			Addrs:    []string{"1.2.3.4:4321"},
+			CACert:   "cert",
+			ModelTag: names.NewModelTag(testing.ModelTag.Id()),
+			Password: "secret123",
+		},
+		ControllerConfig: controller.Config{
+			controller.APIPort:               4321,
+			controller.QueryTracingEnabled:   true,
+			controller.QueryTracingThreshold: "10s",
+			controller.DqliteBusyTimeout:     "2s",
+		},
+		ControllerTag: names.NewControllerTag(testing.ControllerTag.Id()),
+		DataDir:       "/path/to/datadir/",
+		Bootstrap: &instancecfg.BootstrapConfig{
+			ControllerAgentInfo: controller.ControllerAgentInfo{
+				APIPort:      4321,
+				Cert:         "cert",
+				PrivateKey:   "key",
+				CAPrivateKey: "cakey",
+			},
+		},
+	}
+	cfg, err := icfg.AgentConfig(names.NewMachineTag("0"), semversion.MustParse("1.2.3"))
+	c.Assert(err, tc.ErrorIsNil)
+
+	// The local API address is explicit; no serving info is present.
+	apiInfo, ok := cfg.APIInfo()
+	c.Assert(ok, tc.IsTrue)
+	c.Check(apiInfo.Addrs, tc.DeepEquals, []string{"localhost:4321", "1.2.3.4:4321"})
+	_, isController := cfg.ControllerAgentInfo()
+	c.Check(isController, tc.IsFalse)
+
+	rendered, err := cfg.(agent.ConfigRenderer).Render()
+	c.Assert(err, tc.ErrorIsNil)
+	content := string(rendered)
+	c.Check(content, tc.Not(tc.Contains), "controllercert")
+	c.Check(content, tc.Not(tc.Contains), "controllerkey")
+	c.Check(content, tc.Not(tc.Contains), "caprivatekey")
+	c.Check(content, tc.Not(tc.Contains), "statepassword")
+	c.Check(content, tc.Not(tc.Contains), "querytracing")
+	c.Check(content, tc.Not(tc.Contains), "dqlitebusytimeout")
+	c.Check(content, tc.Not(tc.Contains), "dqlite-port")
 }

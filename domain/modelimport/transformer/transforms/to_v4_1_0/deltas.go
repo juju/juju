@@ -5,6 +5,7 @@ package to_v4_1_0
 
 import (
 	"context"
+	"encoding/binary"
 	"strconv"
 
 	coreerrors "github.com/juju/juju/core/errors"
@@ -31,9 +32,8 @@ func NewDeltas() Deltas {
 	return deltas{logger: logger.GetLogger("juju.domain.modelimport.transformer")}
 }
 
-// Offer copies all v4_0_12 fields and leaves Description nil. Offers exported
-// from a 4.0.12 model carry no offer description; on import the offer falls
-// back to the charm metadata description.
+// Offer leaves Description nil. Source payloads carry no offer description
+// and the imported offer falls back to the charm metadata description.
 func (d deltas) Offer(_ context.Context, src []v4_0_12.Offer, _ *v4_0_12.ModelExport) ([]v4_1_0.Offer, error) {
 	result := make([]v4_1_0.Offer, len(src))
 	for i := range src {
@@ -93,8 +93,8 @@ func (d deltas) Removal(_ context.Context, src []v4_0_12.Removal, _ *v4_0_12.Mod
 	return result, nil
 }
 
-// Constraint copies all v4_0_12 fields and leaves IpFamily nil. Constraints
-// exported from a 4.0.12 model carry no IP family information.
+// Constraint leaves IpFamily nil because the source format carries no IP
+// family information.
 func (d deltas) Constraint(_ context.Context, src []v4_0_12.Constraint, _ *v4_0_12.ModelExport) ([]v4_1_0.Constraint, error) {
 	result := make([]v4_1_0.Constraint, len(src))
 	for i, c := range src {
@@ -138,6 +138,19 @@ func (d deltas) RelationApplicationSetting(_ context.Context, src []v4_0_12.Rela
 	return result, nil
 }
 
+// RelationApplicationSettingsHash preserves each legacy hash-derived version.
+func (d deltas) RelationApplicationSettingsHash(_ context.Context, src []v4_0_12.RelationApplicationSettingsHash, _ *v4_0_12.ModelExport) ([]v4_1_0.RelationApplicationSettingsHash, error) {
+	result := make([]v4_1_0.RelationApplicationSettingsHash, len(src))
+	for i, hash := range src {
+		result[i] = v4_1_0.RelationApplicationSettingsHash{
+			RelationEndpointUUID: hash.RelationEndpointUUID,
+			Sha256:               hash.Sha256,
+			Revision:             hashToInt(hash.Sha256),
+		}
+	}
+	return result, nil
+}
+
 // RelationUnitSetting copies all v4_0_12 fields into the 4.1.0 schema, where the
 // relation_unit_setting.value column is NOT NULL and disallows the empty string.
 // A 4.0.12 row whose value is NULL (or empty) has no valid representation in
@@ -157,6 +170,27 @@ func (d deltas) RelationUnitSetting(_ context.Context, src []v4_0_12.RelationUni
 		})
 	}
 	return result, nil
+}
+
+// RelationUnitSettingsHash preserves each legacy hash-derived version.
+func (d deltas) RelationUnitSettingsHash(_ context.Context, src []v4_0_12.RelationUnitSettingsHash, _ *v4_0_12.ModelExport) ([]v4_1_0.RelationUnitSettingsHash, error) {
+	result := make([]v4_1_0.RelationUnitSettingsHash, len(src))
+	for i, hash := range src {
+		result[i] = v4_1_0.RelationUnitSettingsHash{
+			RelationUnitUUID: hash.RelationUnitUUID,
+			Sha256:           hash.Sha256,
+			Revision:         hashToInt(hash.Sha256),
+		}
+	}
+	return result, nil
+}
+
+// hashToInt matches the legacy watcher version: the first eight bytes of the
+// hash text in little-endian order, padded with zeros for short or empty hashes.
+func hashToInt(hash string) int64 {
+	var prefix [8]byte
+	copy(prefix[:], hash)
+	return int64(binary.LittleEndian.Uint64(prefix[:]))
 }
 
 // ApplicationScale: struct shape changed in 4.1.0. We always default to 0,
@@ -318,6 +352,52 @@ func (d deltas) UnitResource(
 	return result, nil
 }
 
+// CharmContainerMount converts v4_0_12 CharmContainerMount rows to v4_1_0. The
+// charm_container_key column is part of the primary key and became NOT NULL in
+// 4.1.0. Juju always writes the key, so a NULL key indicates data corruption
+// and the transform halts with an error rather than inventing a container.
+func (d deltas) CharmContainerMount(_ context.Context, src []v4_0_12.CharmContainerMount, _ *v4_0_12.ModelExport) ([]v4_1_0.CharmContainerMount, error) {
+	result := make([]v4_1_0.CharmContainerMount, 0, len(src))
+	for _, m := range src {
+		if m.CharmContainerKey == nil {
+			return nil, errors.Errorf("charm container mount %d for charm %q has no container key",
+				m.ArrayIndex, m.CharmUUID)
+		}
+		result = append(result, v4_1_0.CharmContainerMount{
+			ArrayIndex:        m.ArrayIndex,
+			CharmUUID:         m.CharmUUID,
+			CharmContainerKey: *m.CharmContainerKey,
+			Storage:           m.Storage,
+			Location:          m.Location,
+		})
+	}
+	return result, nil
+}
+
+// CharmManifestBase preserves each row's descriptive attributes, but rejects
+// duplicate positions. The legacy key included nullable descriptive columns,
+// allowing multiple rows where the 4.1.0 position-only key permits just one.
+// There is no lossless representation of these duplicates in 4.1.0.
+func (d deltas) CharmManifestBase(_ context.Context, src []v4_0_12.CharmManifestBase, _ *v4_0_12.ModelExport) ([]v4_1_0.CharmManifestBase, error) {
+	type position struct {
+		charmUUID        string
+		arrayIndex       int64
+		nestedArrayIndex int64
+	}
+	seen := make(map[position]struct{}, len(src))
+	result := make([]v4_1_0.CharmManifestBase, 0, len(src))
+	for _, base := range src {
+		key := position{base.CharmUUID, base.ArrayIndex, base.NestedArrayIndex}
+		if _, exists := seen[key]; exists {
+			return nil, errors.Errorf("duplicate charm manifest base position (%d, %d) for charm %q",
+				base.ArrayIndex, base.NestedArrayIndex, base.CharmUUID)
+		}
+		seen[key] = struct{}{}
+		result = append(result, v4_1_0.CharmManifestBase(base))
+	}
+	return result, nil
+}
+
 // MachineReprovision returns no rows for 4.0.12 payloads. The source schema has
 // no machine reprovision table.
 func (d deltas) MachineReprovision(_ context.Context, _ *v4_0_12.ModelExport) ([]v4_1_0.MachineReprovision, error) {
@@ -356,6 +436,14 @@ func (d deltas) SshConnectionRequest(_ context.Context, _ *v4_0_12.ModelExport) 
 	return nil, nil
 }
 
+// SecretBackendIssuedToken returns no rows for 4.0.12 payloads. The source
+// schema has no secret backend issued token table.
+func (d deltas) SecretBackendIssuedToken(_ context.Context, _ *v4_0_12.ModelExport) ([]v4_1_0.SecretBackendIssuedToken, error) {
+	// The secret_backend_issued_token table was added in 4.1.0, so there are
+	// no rows to transform from 4.0.12.
+	return nil, nil
+}
+
 // SshKeyAlgorithmType synthesises the static lookup table introduced in
 // 4.1.0. The table is schema-owned data, so it is produced unconditionally.
 func (d deltas) SshKeyAlgorithmType(_ context.Context, _ *v4_0_12.ModelExport) ([]v4_1_0.SshKeyAlgorithmType, error) {
@@ -390,6 +478,25 @@ func parseOptionalID(column string, value *string) (*int64, error) {
 	return &id, nil
 }
 
+// UnitStateRelation converts legacy text relation keys to integer IDs.
+// The 4.0 schema stored the writer's integer IDs as text. Invalid keys
+// cannot be converted without inventing an ID, so the import fails.
+func (d deltas) UnitStateRelation(_ context.Context, src []v4_0_12.UnitStateRelation, _ *v4_0_12.ModelExport) ([]v4_1_0.UnitStateRelation, error) {
+	result := make([]v4_1_0.UnitStateRelation, len(src))
+	for i, row := range src {
+		id, err := parseID("unit_state_relation.key", row.Key)
+		if err != nil {
+			return nil, errors.Errorf("unit state relation for %q: %w", row.UnitUUID, err)
+		}
+		result[i] = v4_1_0.UnitStateRelation{
+			UnitUUID: row.UnitUUID,
+			Key:      id,
+			Value:    row.Value,
+		}
+	}
+	return result, nil
+}
+
 // ApplicationAgent parses the password_hash_algorithm_id column, which
 // changed from TEXT to INTEGER in 4.1.0.
 func (d deltas) ApplicationAgent(_ context.Context, src []v4_0_12.ApplicationAgent, _ *v4_0_12.ModelExport) ([]v4_1_0.ApplicationAgent, error) {
@@ -422,6 +529,36 @@ func (d deltas) ApplicationPlatform(_ context.Context, src []v4_0_12.Application
 			OsID:            os,
 			Channel:         p.Channel,
 			ArchitectureID:  p.ArchitectureID,
+		}
+	}
+	return result, nil
+}
+
+// MachineAgentPresence preserves each machine's last-seen time. The old
+// format has no presence token, so the target column stays NULL.
+func (d deltas) MachineAgentPresence(
+	_ context.Context, src []v4_0_12.MachineAgentPresence, _ *v4_0_12.ModelExport,
+) ([]v4_1_0.MachineAgentPresence, error) {
+	result := make([]v4_1_0.MachineAgentPresence, len(src))
+	for i, row := range src {
+		result[i] = v4_1_0.MachineAgentPresence{
+			MachineUUID: row.MachineUUID,
+			LastSeen:    row.LastSeen,
+		}
+	}
+	return result, nil
+}
+
+// UnitAgentPresence preserves each unit's last-seen time. The old format
+// has no presence token, so the target column stays NULL.
+func (d deltas) UnitAgentPresence(
+	_ context.Context, src []v4_0_12.UnitAgentPresence, _ *v4_0_12.ModelExport,
+) ([]v4_1_0.UnitAgentPresence, error) {
+	result := make([]v4_1_0.UnitAgentPresence, len(src))
+	for i, row := range src {
+		result[i] = v4_1_0.UnitAgentPresence{
+			UnitUUID: row.UnitUUID,
+			LastSeen: row.LastSeen,
 		}
 	}
 	return result, nil

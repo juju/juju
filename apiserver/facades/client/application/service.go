@@ -180,9 +180,6 @@ type ApplicationService interface {
 	// AddIAASUnits adds IAAS units to the application.
 	AddIAASUnits(ctx context.Context, name string, units ...applicationservice.AddIAASUnitArg) ([]unit.Name, []machine.Name, error)
 
-	// AddCAASUnits adds CAAS units to the application.
-	AddCAASUnits(ctx context.Context, name string, units ...applicationservice.AddUnitArg) ([]unit.Name, error)
-
 	// SetApplicationCharm sets a new charm for the application, validating that
 	// aspects such as storage are still viable with the new charm.
 	SetApplicationCharm(ctx context.Context, appName string, locator applicationcharm.CharmLocator, params application.SetCharmParams) error
@@ -198,13 +195,16 @@ type ApplicationService interface {
 	// GetApplicationLife looks up the life of the specified application.
 	GetApplicationLife(context.Context, coreapplication.UUID) (life.Value, error)
 
-	// GetApplicationStorageDirectivesInfo returns the storage directives set for an application,
-	// keyed to the storage name. If the application does not have any storage
-	// directives set then an empty result is returned.
+	// GetApplicationStorageDirectives returns the persisted storage directives
+	// set for an application, ordered by storage name. If the application does
+	// not have any storage directives set then an empty result is returned.
 	//
-	// If the application does not exist, then a [applicationerrors.ApplicationNotFound]
-	// error is returned.
-	GetApplicationStorageDirectivesInfo(ctx context.Context, uuid coreapplication.UUID) (map[string]application.ApplicationStorageInfo, error)
+	// If the application does not exist, then a
+	// [applicationerrors.ApplicationNotFound] error is returned.
+	GetApplicationStorageDirectives(
+		ctx context.Context,
+		appUUID coreapplication.UUID,
+	) ([]application.ApplicationStorageDirective, error)
 
 	// GetUnitLife looks up the life of the specified unit.
 	GetUnitLife(context.Context, unit.Name) (life.Value, error)
@@ -262,10 +262,6 @@ type ApplicationService interface {
 	// source and revision.
 	GetCharmMetadata(ctx context.Context, locator applicationcharm.CharmLocator) (internalcharm.Meta, error)
 
-	// GetCharmMetadataName returns the name for the charm using the
-	// charm name, source and revision.
-	GetCharmMetadataName(ctx context.Context, locator applicationcharm.CharmLocator) (string, error)
-
 	// GetCharmDownloadInfo returns the download info for the charm using the
 	// charm name, source and revision.
 	GetCharmDownloadInfo(ctx context.Context, locator applicationcharm.CharmLocator) (*applicationcharm.DownloadInfo, error)
@@ -282,6 +278,16 @@ type ApplicationService interface {
 	// valid, and [applicationerrors.ApplicationNotFound] if the application is
 	// not found.
 	GetApplicationUUIDByName(ctx context.Context, name string) (coreapplication.UUID, error)
+
+	// IsControllerApplication returns true when the application with the
+	// given name is the controller application.
+	//
+	// Only the application named "controller" is a plausible candidate;
+	// the durable controller-application marker arbitrates.
+	//
+	// Returns [applicationerrors.ApplicationNotFound] if the application
+	// does not exist.
+	IsControllerApplication(ctx context.Context, appName string) (bool, error)
 
 	// GetApplicationDetailsByName returns the application details for the given
 	// application name. This includes the UUID, life status, name, and whether

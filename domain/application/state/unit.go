@@ -513,48 +513,6 @@ func (st *State) AddIAASUnits(
 	return unitNames, machineNames, errors.Capture(err)
 }
 
-// AddCAASUnits adds the specified units to the application.
-//   - If any of the units already exists [applicationerrors.UnitAlreadyExists] is returned.
-//   - If the application is not alive, [applicationerrors.ApplicationNotAlive] is returned.
-//   - If the application is not found, [applicationerrors.ApplicationNotFound] is returned.
-func (st *State) AddCAASUnits(
-	ctx context.Context,
-	appUUID coreapplication.UUID,
-	args ...application.AddCAASUnitArg,
-) ([]coreunit.Name, error) {
-	if len(args) == 0 {
-		return nil, nil
-	}
-
-	db, err := st.DB(ctx)
-	if err != nil {
-		return nil, errors.Capture(err)
-	}
-
-	var unitNames []coreunit.Name
-	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
-		var txnUnitNames []coreunit.Name
-
-		charmUUID, err := st.getCharmIDByApplicationUUID(ctx, tx, appUUID.String())
-		if err != nil {
-			return errors.Errorf("getting application %q charm uuid: %w", appUUID, err)
-		}
-
-		for _, arg := range args {
-			unitName, err := st.insertCAASUnit(ctx, tx, appUUID.String(), charmUUID, arg)
-			if err != nil {
-				return errors.Errorf("inserting unit %q: %w ", unitName, err)
-			}
-
-			txnUnitNames = append(txnUnitNames, coreunit.Name(unitName))
-		}
-
-		unitNames = txnUnitNames
-		return nil
-	})
-	return unitNames, errors.Capture(err)
-}
-
 // GetUnitPrincipal gets the subordinates principal unit. If no principal unit
 // is found, for example, when the unit is not a subordinate, then false is
 // returned.
@@ -1354,6 +1312,15 @@ WHERE  uuid = $unitUUID.uuid
 		return errors.Capture(err)
 	}
 
+	countUnitsOnCharmStmt, err := st.Prepare(`
+SELECT COUNT(*) AS &countResult.count
+FROM   unit
+WHERE  charm_uuid = $charmUUID.charm_uuid
+`, countResult{}, charmUUID{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+
 	deleteOldCharmUnitResourcesStmt, err := st.Prepare(`
 DELETE FROM unit_resource
 WHERE unit_resource.unit_uuid = $unitUUID.uuid
@@ -1408,6 +1375,19 @@ WHERE       unit_uuid = $unitUUID.uuid AND
 				"updating unit %q charm to %q: %w",
 				arg.UUID, arg.CharmUUID, err,
 			)
+		}
+
+		// Schedule the removal of the previous charm once no unit runs it
+		// any more; the application has already moved, so the last unit
+		// to converge orphans the charm.
+		var remainingOnOldCharm countResult
+		if err := tx.Query(ctx, countUnitsOnCharmStmt, charmUUID{UUID: unitLifeCharm.CharmUUID}).Get(&remainingOnOldCharm); err != nil {
+			return errors.Errorf("counting units on charm %q: %w", unitLifeCharm.CharmUUID, err)
+		}
+		if remainingOnOldCharm.Count == 0 {
+			if err := st.scheduleCharmRemoval(ctx, tx, unitLifeCharm.CharmUUID); err != nil {
+				return errors.Errorf("scheduling removal of previous charm %q: %w", unitLifeCharm.CharmUUID, err)
+			}
 		}
 
 		// Remove resources which do not belong to the unit's new charm.

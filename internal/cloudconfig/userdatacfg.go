@@ -7,8 +7,11 @@ package cloudconfig
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	stdos "os"
 	"path"
 	"path/filepath"
@@ -16,10 +19,10 @@ import (
 	"text/template"
 
 	"github.com/juju/errors"
-	"github.com/juju/loggo/v3"
 	"github.com/juju/names/v6"
 	"github.com/juju/proxy"
 	"github.com/juju/utils/v4"
+	"gopkg.in/yaml.v2"
 
 	"github.com/juju/juju/agent"
 	"github.com/juju/juju/core/os/ostype"
@@ -27,10 +30,9 @@ import (
 	"github.com/juju/juju/environs/simplestreams"
 	"github.com/juju/juju/internal/cloudconfig/cloudinit"
 	"github.com/juju/juju/internal/cloudconfig/instancecfg"
-	"github.com/juju/juju/internal/featureflag"
+	"github.com/juju/juju/internal/controllerruntimeconfig"
 	internallogger "github.com/juju/juju/internal/logger"
-	jujunames "github.com/juju/juju/juju/names"
-	"github.com/juju/juju/juju/osenv"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 )
 
 var logger = internallogger.GetLogger("juju.cloudconfig")
@@ -47,10 +49,16 @@ const (
 	NonceFile = "nonce.txt"
 
 	// FileNameBootstrapParams is the name of bootstrap params file.
-	FileNameBootstrapParams = "bootstrap-params"
+	//
+	// Deprecated: use controllerruntimeconfig.FileNameBootstrapParams.
+	FileNameBootstrapParams = controllerruntimeconfig.FileNameBootstrapParams
 
 	// curlCommand is the base curl command used to download tools.
 	curlCommand = "curl -sSf"
+
+	// Larger backups use the file-backed transporter rather than retaining
+	// their entire contents in the generated cloud-init configuration.
+	maxInlineRecoveryFileSize = 32 << 20
 
 	// toolsDownloadWaitTime is the number of seconds to wait between
 	// each iterations of download attempts.
@@ -126,12 +134,12 @@ fi
 `
 )
 
-var (
-	// UbuntuGroups is the set of unix groups to add the "ubuntu" user to
-	// when initializing an Ubuntu system.
-	UbuntuGroups = []string{"adm", "audio", "cdrom", "dialout", "dip",
-		"floppy", "netdev", "plugdev", "sudo", "video"}
-)
+// UbuntuGroups is the set of unix groups to add the "ubuntu" user to
+// when initializing an Ubuntu system.
+var UbuntuGroups = []string{
+	"adm", "audio", "cdrom", "dialout", "dip",
+	"floppy", "netdev", "plugdev", "sudo", "video",
+}
 
 // UserdataConfig is the bridge between instancecfg and cloudinit
 // It supports different levels of configuration for instances
@@ -247,7 +255,7 @@ func (w *userdataConfig) ConfigureBasic() error {
 	// the presence of the nonce file is used to gate the remainder
 	// of synchronous bootstrap.
 	noncefile := path.Join(w.icfg.DataDir, NonceFile)
-	w.conf.AddRunTextFile(noncefile, w.icfg.MachineNonce, 0644)
+	w.conf.AddRunTextFile(noncefile, w.icfg.MachineNonce, 0o644)
 	return nil
 }
 
@@ -264,12 +272,12 @@ func (w *userdataConfig) ConfigureJuju() error {
 	}
 
 	// To keep postruncmd at the end of any runcmd's that juju adds,
-	// this block must stay at the top.
+	// this block must stay at the top. The `set +xe` switch reverting the
+	// flags set after preruncmd (LP: #1978454) is appended with the user
+	// commands: only they run with tracing and exit-on-error disabled.
+	// Switching any earlier would mask a failed Juju setup command, such
+	// as state initialisation, behind a later successful one.
 	if postruncmds, ok := w.icfg.CloudInitUserData["postruncmd"].([]any); ok {
-
-		// revert the `set -xe` shell flag which was set after preruncmd
-		// LP: #1978454
-		w.conf.AddRunCmd("set +xe")
 		cmds := make([]string, len(postruncmds))
 		for i, v := range postruncmds {
 			cmd, err := runCmdToString(v)
@@ -278,7 +286,9 @@ func (w *userdataConfig) ConfigureJuju() error {
 			}
 			cmds[i] = cmd
 		}
-		defer w.conf.AddScripts(cmds...)
+		if len(cmds) > 0 {
+			defer w.conf.AddScripts(append([]string{"set +xe"}, cmds...)...)
+		}
 	}
 
 	// Initialise progress reporting. We need to do separately for runcmd
@@ -339,7 +349,9 @@ func (w *userdataConfig) ConfigureJuju() error {
 		w.conf.AddScripts(
 			fmt.Sprintf(
 				`(echo %s > /etc/juju-proxy.conf && chmod 0644 /etc/juju-proxy.conf)`,
-				shquote(w.icfg.LegacyProxySettings.AsScriptEnvironment())))
+				shquote(w.icfg.LegacyProxySettings.AsScriptEnvironment()),
+			),
+		)
 
 		// Write out systemd proxy settings
 		w.conf.AddScripts(fmt.Sprintf(`echo %[1]s > /etc/juju-proxy-systemd.conf`,
@@ -348,7 +360,7 @@ func (w *userdataConfig) ConfigureJuju() error {
 
 	if w.icfg.PublicImageSigningKey != "" {
 		keyFile := filepath.Join(agent.DefaultPaths.ConfDir, simplestreams.SimplestreamsPublicKeyFile)
-		w.conf.AddRunTextFile(keyFile, w.icfg.PublicImageSigningKey, 0644)
+		w.conf.AddRunTextFile(keyFile, w.icfg.PublicImageSigningKey, 0o644)
 	}
 
 	// Make the lock dir and change the ownership of the lock dir itself to
@@ -391,7 +403,13 @@ func (w *userdataConfig) ConfigureJuju() error {
 		if err = w.addLocalControllerCharmsUpload(); err != nil {
 			return errors.Trace(err)
 		}
-		if err := w.configureBootstrap(); err != nil {
+		if err = w.addControllerSnapUpload(); err != nil {
+			return errors.Trace(err)
+		}
+		if err = w.addControllerSnapInstall(); err != nil {
+			return errors.Trace(err)
+		}
+		if err := w.configureSnapBootstrap(); err != nil {
 			return errors.Trace(err)
 		}
 	}
@@ -405,7 +423,7 @@ func (w *userdataConfig) ConfigureJuju() error {
 		}
 	}
 
-	w.conf.AddRunTextFile("/sbin/remove-juju-services", removeServicesScript, 0755)
+	w.conf.AddRunTextFile("/sbin/remove-juju-services", removeServicesScript, 0o755)
 
 	return w.addMachineAgentToBoot()
 }
@@ -476,35 +494,275 @@ func (w *userdataConfig) ConfigureCustomOverrides() error {
 	return nil
 }
 
-func (w *userdataConfig) configureBootstrap() error {
-	bootstrapParamsFile := path.Join(w.icfg.DataDir, FileNameBootstrapParams)
+// snapInitStagingDir is the host-visible staging directory used by cloud-init
+// to stage runtime.conf and bootstrap-params before jujud.init runs. This path
+// is stable under /var/snap/jujud/common because cloud-init runs outside the
+// snap context and cannot use $SNAP_COMMON shell variables.
+const snapInitStagingDir = "/var/snap/jujud/common/.snap-init"
+
+// SnapInitStagingDir is the exported form of snapInitStagingDir for use in
+// tests.
+const SnapInitStagingDir = snapInitStagingDir
+
+// configureSnapBootstrap generates the complete ordered local-dangerous
+// cloud-init handoff for a snap-managed IAAS bootstrap controller:
+//
+//  1. The snap was already uploaded and installed (--dangerous) by
+//     addControllerSnapUpload / addControllerSnapInstall.
+//  2. Connect plugs for all pre-daemon apps.
+//  3. Stop and disable the auto-started service.
+//  4. Stage agent tools, the controller charm, and controller snap archive
+//     into snap data, then remove staged host sources.
+//  5. Configure the controller: write staged files, copy host os-release,
+//     run jujud.init and jujud.bootstrap-state within a trap-protected
+//     script that guarantees cleanup of the staging directory regardless
+//     of exit status.
+//  6. Start and enable jujud.
+func (w *userdataConfig) configureSnapBootstrap() error {
 	bootstrapParams, err := w.icfg.Bootstrap.StateInitializationParams.Marshal()
 	if err != nil {
 		return errors.Annotate(err, "marshalling bootstrap params")
 	}
-	w.conf.AddRunTextFile(bootstrapParamsFile, string(bootstrapParams), 0600)
 
-	loggingOption := "--show-log"
-	if loggo.GetLogger("").LogLevel() == loggo.DEBUG {
-		// If the bootstrap command was requested with --debug, then the root
-		// logger will be set to DEBUG. If it is, then we use --debug here too.
-		loggingOption = "--debug"
+	logSinkBurst, logSinkRefill, err := controllerruntimeconfig.ParseLogSinkRateLimits(w.icfg.AgentEnvironment)
+	if err != nil {
+		return errors.Annotate(err, "parsing log-sink rate limits")
 	}
-	featureFlags := featureflag.AsEnvironmentValue()
-	if featureFlags != "" {
-		featureFlags = fmt.Sprintf("%s=%s ", osenv.JujuFeatureFlagEnvKey, featureFlags)
+
+	// Build the runtime config with token placeholders for the snap-private
+	// path fields. The init command resolves these inside the snap context.
+	runtimeCfg := controllerruntimeconfig.ControllerRuntimeConfig{
+		ControllerID:                agent.BootstrapControllerId,
+		ControllerUUID:              w.icfg.ControllerTag.Id(),
+		ControllerModelUUID:         w.icfg.APIInfo.ModelTag.Id(),
+		DataDir:                     w.icfg.DataDir, // will be replaced by token
+		LogDir:                      w.icfg.LogDir,  // will be replaced by token
+		APIPort:                     w.icfg.Bootstrap.ControllerAgentInfo.APIPort,
+		AgentPassword:               w.icfg.APIInfo.Password,
+		LoggingConfig:               w.icfg.Bootstrap.ControllerModelConfig.LoggingConfig(),
+		LoggingOverride:             w.icfg.AgentEnvironment[agent.LoggingOverride],
+		LokiEndpoint:                w.icfg.LokiEndpoint,
+		LokiCACert:                  w.icfg.LokiCACert,
+		LokiInsecureSkipVerify:      w.icfg.LokiInsecureSkipVerify,
+		LokiOrgID:                   w.icfg.LokiOrgID,
+		QueryTracingEnabled:         w.icfg.ControllerConfig.QueryTracingEnabled(),
+		QueryTracingThreshold:       w.icfg.ControllerConfig.QueryTracingThreshold(),
+		DqliteBusyTimeout:           w.icfg.ControllerConfig.DqliteBusyTimeout(),
+		CACert:                      w.icfg.APIInfo.CACert,
+		CAPrivateKey:                w.icfg.Bootstrap.ControllerAgentInfo.CAPrivateKey,
+		ControllerCert:              w.icfg.Bootstrap.ControllerAgentInfo.Cert,
+		ControllerPrivateKey:        w.icfg.Bootstrap.ControllerAgentInfo.PrivateKey,
+		SystemIdentity:              w.icfg.Bootstrap.ControllerAgentInfo.SystemIdentity,
+		LogSinkRateLimitBurst:       logSinkBurst,
+		LogSinkRateLimitRefill:      logSinkRefill,
+		APIAddresses:                w.icfg.APIHostAddrs(),
+		AgentLogfileMaxSizeMB:       w.icfg.ControllerConfig.AgentLogfileMaxSizeMB(),
+		AgentLogfileMaxBackups:      w.icfg.ControllerConfig.AgentLogfileMaxBackups(),
+		CharmRevisionUpdateInterval: w.icfg.AgentEnvironment[agent.CharmRevisionUpdateInterval],
+		// SocketDir and SharedAgentDir are intentionally left empty here;
+		// RenderStagedControllerRuntimeConfig will set the token values.
 	}
-	bootstrapAgentArgs := []string{
-		featureFlags + w.icfg.JujuTools() + "/" + jujunames.JujuAgentd,
-		"bootstrap-state",
-		"--timeout", w.icfg.Bootstrap.Timeout.String(),
-		"--data-dir", shquote(w.icfg.DataDir),
-		loggingOption,
+	stagedRuntimeCfg := controllerruntimeconfig.RenderStagedControllerRuntimeConfig(runtimeCfg)
+	stagedRuntimeCfgContent, err := yaml.Marshal(stagedRuntimeCfg)
+	if err != nil {
+		return errors.Annotate(err, "rendering staged controller runtime config")
 	}
-	w.conf.AddRunCmd(cloudinit.LogProgressCmd("Installing Juju machine agent"))
-	w.conf.AddScripts(strings.Join(bootstrapAgentArgs, " "))
+
+	// Step 3: Connect plugs required by all pre-daemon snap apps used in the
+	// cloud-init flow. Both apps.jujud (daemon) and apps.bootstrap-state declare
+	// "network", and apps.jujud also declares "network-bind". Snapd shares plugs
+	// with the same name across all apps within a snap, so connecting
+	// jujud:network covers both the daemon and bootstrap-state.
+	w.conf.AddRunCmd(cloudinit.LogProgressCmd("Connecting snap interfaces for controller snap"))
+	w.conf.AddRunCmd(fmt.Sprintf("snap connect %s:network", bootstrap.ControllerSnapPackageName))
+	w.conf.AddRunCmd(fmt.Sprintf("snap connect %s:network-bind", bootstrap.ControllerSnapPackageName))
+
+	// Step 4: Stop the auto-started snap service and prevent retry until
+	// snap-private files are in place.
+	w.conf.AddRunCmd(fmt.Sprintf("snap stop %s --disable", bootstrap.ControllerSnapPackageName))
+
+	if w.icfg.Bootstrap.RecoveryMode && w.icfg.Bootstrap.RecoveryArchivePath != "" {
+		// The snap owns the destination. Stage the archive only after snapd
+		// has created its common directory and before jujud.init consumes it.
+		if err := w.addRecoveryArchive(); err != nil {
+			return errors.Trace(err)
+		}
+	}
+
+	// Stage host-written agent tools into snap-private storage so the confined
+	// controller can seed the agent-binary store. Host cloud-init writes tools
+	// under /var/lib/juju/tools (ubuntu series); the snap base is core26 and
+	// cannot read /var/lib/juju.
+	w.conf.AddRunCmd(cloudinit.LogProgressCmd("Staging agent tools into snap data"))
+	w.conf.AddRunCmd(fmt.Sprintf(
+		`set -e
+tools_src=%s
+snap_data=$(readlink -f /var/snap/%s/current)
+mkdir -p "$snap_data/tools"
+tools_base=$(basename "$tools_src")
+rm -rf "$snap_data/tools/$tools_base"
+cp -a "$tools_src" "$snap_data/tools/"
+# Also alias genericlinux series for HostOSTypeName under core bases before
+# host-os-release is consulted, and as a safety net.
+arch="${tools_base##*-}"
+rest="${tools_base%%%%-$arch}"
+release="${rest##*-}"
+number="${rest%%-*}"
+if [ "$release" != "genericlinux" ]; then
+  alias="${number}-genericlinux-${arch}"
+  rm -rf "$snap_data/tools/$alias"
+  cp -a "$snap_data/tools/$tools_base" "$snap_data/tools/$alias"
+fi
+ls -la "$snap_data/tools"
+`,
+		shquote(w.icfg.JujuTools()),
+		bootstrap.ControllerSnapPackageName,
+	))
+
+	if w.icfg.Bootstrap.ControllerCharm != "" {
+		w.conf.AddRunCmd(cloudinit.LogProgressCmd("Staging controller charm into snap data"))
+		w.conf.AddRunCmd(fmt.Sprintf(
+			`set -e
+charm_src=%s
+snap_data=$(readlink -f /var/snap/%s/current)
+install -D -m 0644 "$charm_src" "$snap_data/charms/%s"
+ls -la "$snap_data/charms"
+	`,
+			shquote(path.Join(w.icfg.CharmDir(), bootstrap.ControllerCharmArchive)),
+			bootstrap.ControllerSnapPackageName,
+			bootstrap.ControllerCharmArchive,
+		))
+	}
+
+	// Stage controller snap archive into snap-private storage so the confined
+	// bootstrap worker can create the controller charm's one paired-material
+	// resource. Every supported source mode leaves the snap at
+	// SnapDir()/ControllerSnapArchive; asserted-local and store modes also leave
+	// ControllerSnapAssertArchive there. Do not remove either host source until
+	// every required private copy succeeds.
+	hasControllerSnap := w.icfg.Bootstrap.ControllerSnapPath != "" ||
+		w.icfg.Bootstrap.ControllerSnapRevision != 0
+	if hasControllerSnap {
+		snapSource := path.Join(w.icfg.SnapDir(), bootstrap.ControllerSnapArchive)
+		assertSource := path.Join(w.icfg.SnapDir(), bootstrap.ControllerSnapAssertArchive)
+		snapDataDir := path.Join("/var/snap", bootstrap.ControllerSnapPackageName, "current")
+		snapDestination := bootstrap.ControllerSnapStagingPath(snapDataDir)
+		// Unasserted local material has no host assertion, and its hand-off must
+		// not mention a private assertion destination at all; asserted-local and
+		// store modes have assertion material to stage.
+		var assertDestination string
+		if w.icfg.Bootstrap.ControllerSnapAssertPath != "" ||
+			w.icfg.Bootstrap.ControllerSnapRevision != 0 {
+			assertDestination = bootstrap.ControllerSnapAssertStagingPath(snapDataDir)
+		}
+		w.conf.AddRunCmd(cloudinit.LogProgressCmd("Staging controller snap archive into snap data"))
+		// Render one `sh -ec` transaction: install snap; conditionally install
+		// assertion; then rm -f both host sources. Quote every source and
+		// destination with shquote. Do not split cleanup into a later runcmd.
+		w.conf.AddRunCmd(renderSnapMaterialHandoff(
+			snapSource, snapDestination, assertSource, assertDestination))
+	}
+
+	// Step 5: Write the staged files with owner-only permissions, stage host OS
+	// identity, run jujud.init and the state command (bootstrap-state, or
+	// recover-state for recovery allocations) within a single
+	// trap-protected script. The trap guarantees the staging directory is
+	// removed regardless of exit status, preventing credentials from persisting
+	// on disk on failure. Cloud-init must never write directly into the
+	// revision-specific snap data directory, so we use the stable staging path.
+	//
+	// Bootstrap invokes "snap run" via SSH as ubuntu then sudo. Snapd often
+	// leaves the confined process cwd at /home/ubuntu, which strict AppArmor
+	// cannot getcwd/stat. The jujud-init wrapper and jujud Main both chdir to
+	// SNAP_COMMON before DefaultContext. Do not wrap snap run in a host-side
+	// file redirect: confined stdio to redirected files is dropped.
+	stagedRuntimeConfPath := path.Join(snapInitStagingDir, controllerruntimeconfig.Filename)
+	stagedBootstrapParamsPath := path.Join(snapInitStagingDir, controllerruntimeconfig.FileNameBootstrapParams)
+	stagedRecoveryParamsPath := path.Join(snapInitStagingDir, agent.RecoveryParamsFile)
+
+	// Recovery allocations stage recovery/params alongside the bootstrap
+	// params so jujud init delivers it into $SNAP_COMMON. Its presence makes
+	// the data directory a recovery target. The state command is recover-state
+	// instead of bootstrap-state, and carries no timeout.
+	stateCmd := "bootstrap-state"
+	timeoutArg := fmt.Sprintf(" --timeout %s", shquote(w.icfg.Bootstrap.Timeout.String()))
+	recoveryStaging := ""
+	if w.icfg.Bootstrap.StateInitializationParams.RecoveryMode {
+		stateCmd = "recover-state"
+		timeoutArg = ""
+		if w.icfg.Bootstrap.RecoveryArchivePath == "" {
+			recoveryStaging = fmt.Sprintf(`
+install -D -m 600 /dev/null %[1]s
+echo '' > %[1]s`, shquote(stagedRecoveryParamsPath))
+		} else {
+			paramsData, err := (internalrecovery.Params{
+				ArchivePath: path.Join(
+					"/var/snap", bootstrap.ControllerSnapPackageName, "common", internalrecovery.ArchiveFile,
+				),
+				SHA256:       w.icfg.Bootstrap.RecoveryArchiveSHA256,
+				AgentVersion: w.icfg.Bootstrap.AgentVersion,
+				ControllerID: w.icfg.MachineId,
+				Node:         w.icfg.Bootstrap.StateInitializationParams,
+			}).Marshal()
+			if err != nil {
+				return errors.Annotate(err, "marshalling recovery params")
+			}
+			recoveryStaging = fmt.Sprintf(`
+install -D -m 600 /dev/null %[1]s
+echo %[2]s > %[1]s`, shquote(stagedRecoveryParamsPath), shquote(string(paramsData)))
+		}
+	}
+
+	w.conf.AddRunCmd(cloudinit.LogProgressCmd("Configuring snap controller"))
+	w.conf.AddRunCmd(fmt.Sprintf(
+		`set -e
+mkdir -p -m 700 %[1]s
+trap 'rm -rf %[1]s' EXIT
+install -D -m 600 /dev/null %[2]s
+echo %[3]s > %[2]s
+install -D -m 600 /dev/null %[4]s
+echo %[5]s > %[4]s
+%[6]s
+cp -L /etc/os-release /var/snap/%[7]s/common/host-os-release
+snap run %[7]s.init %[1]s
+snap run %[7]s.%[8]s%[9]s`,
+		shquote(snapInitStagingDir),
+		shquote(stagedRuntimeConfPath),
+		shquote(string(stagedRuntimeCfgContent)),
+		shquote(stagedBootstrapParamsPath),
+		shquote(string(bootstrapParams)),
+		recoveryStaging,
+		bootstrap.ControllerSnapPackageName,
+		stateCmd,
+		timeoutArg,
+	))
+
+	// Step 6: Start and enable the initialized snap controller daemon.
+	w.conf.AddRunCmd(cloudinit.LogProgressCmd("Starting snap controller"))
+	w.conf.AddRunCmd(fmt.Sprintf("snap start %s --enable", bootstrap.ControllerSnapPackageName))
 
 	return nil
+}
+
+// renderSnapMaterialHandoff renders the single fail-fast shell transaction
+// that stages the controller snap archive into snap-private storage and then
+// removes both host sources. When assertDestination is non-empty the host
+// assertion is copied too, guarded by its existence at run time; the cleanup
+// always names both host source paths, so removing an absent assertion is
+// harmless. Any failed copy aborts the transaction before the cleanup, so a
+// partial hand-off never deletes host material it failed to stage.
+func renderSnapMaterialHandoff(snapSource, snapDestination, assertSource, assertDestination string) string {
+	script := fmt.Sprintf("install -D -m 0644 %[1]s %[2]s\n", shquote(snapSource), shquote(snapDestination))
+	if assertDestination != "" {
+		script += fmt.Sprintf(`
+if [ -e %[1]s ]; then
+	install -D -m 0644 %[1]s %[2]s
+fi
+`,
+			shquote(assertSource), shquote(assertDestination))
+	}
+	script += fmt.Sprintf("rm -f %[1]s %[2]s", shquote(snapSource), shquote(assertSource))
+	return "sh -ec " + shquote(script)
 }
 
 func (w *userdataConfig) addLocalControllerCharmsUpload() error {
@@ -523,19 +781,208 @@ func (w *userdataConfig) addLocalControllerCharmsUpload() error {
 	if err != nil {
 		return errors.Trace(err)
 	}
-	w.conf.AddRunBinaryFile(path.Join(w.icfg.CharmDir(), bootstrap.ControllerCharmArchive), charmData, 0644)
+	w.conf.AddRunBinaryFile(path.Join(w.icfg.CharmDir(), bootstrap.ControllerCharmArchive), charmData, 0o644)
 
 	return nil
+}
+
+// addControllerSnapUpload embeds the controller snap (and optional assertion
+// file) from the local filesystem into the cloud-init payload so that they are
+// available in the instance's snap directory at boot time.
+// The install mode (normal vs dangerous) is determined by the presence of the
+// assertion file: if no assertion is provided the snap is installed in
+// dangerous mode.
+func (w *userdataConfig) addControllerSnapUpload() error {
+	if w.icfg.Bootstrap == nil {
+		return nil
+	}
+
+	snapPath := w.icfg.Bootstrap.ControllerSnapPath
+	if snapPath == "" {
+		return nil
+	}
+
+	snapData, err := stdos.ReadFile(snapPath)
+	if err != nil {
+		return errors.Trace(err)
+	}
+
+	f := path.Join(w.icfg.SnapDir(), bootstrap.ControllerSnapArchive)
+	w.conf.AddRunBinaryFile(f, snapData, 0o644)
+	logger.Debugf(context.TODO(), "added controller snap archive to cloud-init with path %q", f)
+
+	assertPath := w.icfg.Bootstrap.ControllerSnapAssertPath
+	if assertPath == "" {
+		return nil
+	}
+
+	assertData, err := stdos.ReadFile(assertPath)
+	if err != nil {
+		return errors.Trace(err)
+	}
+	f = path.Join(w.icfg.SnapDir(), bootstrap.ControllerSnapAssertArchive)
+	w.conf.AddRunBinaryFile(f, assertData, 0o644)
+	logger.Debugf(context.TODO(), "added controller snap assert to cloud-init with path %q", f)
+
+	return nil
+}
+
+// addControllerSnapInstall appends cloud-init run commands that install the
+// controller snap that was previously uploaded by addControllerSnapUpload.
+// The machine only ever installs from the file the client uploaded; it never
+// contacts the store. A file install tracks no channel, so snapd never
+// auto-refreshes a running controller, for every source mode. When an
+// assertion file is present the snap is acknowledged before installation;
+// otherwise --dangerous is used to allow sideloading from a local path without
+// an assertion.
+func (w *userdataConfig) addControllerSnapInstall() error {
+	if w.icfg.Bootstrap == nil {
+		return nil
+	}
+
+	// A store-based source mode pins an exact revision that the machine
+	// downloads itself during provisioning.
+	if w.icfg.Bootstrap.ControllerSnapRevision != 0 {
+		return w.addControllerSnapStoreInstall()
+	}
+
+	if w.icfg.Bootstrap.ControllerSnapPath == "" {
+		return nil
+	}
+
+	snapFile := path.Join(w.icfg.SnapDir(), bootstrap.ControllerSnapArchive)
+	assertPath := w.icfg.Bootstrap.ControllerSnapAssertPath
+
+	w.conf.AddRunCmd(cloudinit.LogProgressCmd("Installing controller snap from local path %q", snapFile))
+	if assertPath != "" {
+		assertFile := path.Join(w.icfg.SnapDir(), bootstrap.ControllerSnapAssertArchive)
+		w.conf.AddRunCmd(fmt.Sprintf("snap ack %s", assertFile))
+		w.conf.AddRunCmd(fmt.Sprintf("snap install %s", snapFile))
+		logger.Debugf(context.TODO(), "added snap install commands (with assertion) for %q", snapFile)
+		w.addSnapVersionCheck(bootstrap.ControllerSnapPackageName, w.icfg.Bootstrap.ControllerSnapExpectedVersion)
+	} else {
+		w.conf.AddRunCmd(fmt.Sprintf("snap install --dangerous %s", snapFile))
+		logger.Debugf(context.TODO(), "added snap install --dangerous command for %q", snapFile)
+		w.addSnapVersionCheck(bootstrap.ControllerSnapPackageName, w.icfg.Bootstrap.ControllerSnapExpectedVersion)
+	}
+
+	return nil
+}
+
+// addControllerSnapStoreInstall appends cloud-init run commands that download
+// the exact controller snap revision the client resolved, then acknowledge and
+// install it from the downloaded file. Downloading a pinned revision means the
+// machine cannot receive a different revision than the one the client validated
+// (an edge channel that moves between resolution and provisioning cannot drift).
+// A file install tracks no channel, so snapd never auto-refreshes a running
+// controller.
+func (w *userdataConfig) addControllerSnapStoreInstall() error {
+	packageName := bootstrap.ControllerSnapPackageName
+	revision := w.icfg.Bootstrap.ControllerSnapRevision
+
+	snapDir := w.icfg.SnapDir()
+	snapFile := path.Join(snapDir, packageName+".snap")
+	assertFile := path.Join(snapDir, packageName+".assert")
+
+	w.conf.AddRunCmd(fmt.Sprintf("mkdir -p %s", shquote(snapDir)))
+	w.conf.AddRunCmd(cloudinit.LogProgressCmd(
+		"Downloading controller snap %q revision %d", packageName, revision,
+	))
+	w.conf.AddRunCmd(fmt.Sprintf(
+		"(cd %s && snap download %s --revision=%d --basename=%s)",
+		shquote(snapDir), shquote(packageName), revision, shquote(packageName),
+	))
+	w.conf.AddRunCmd(fmt.Sprintf("snap ack %s", shquote(assertFile)))
+	w.conf.AddRunCmd(fmt.Sprintf("snap install %s", shquote(snapFile)))
+	w.addSnapVersionCheck(packageName, w.icfg.Bootstrap.ControllerSnapExpectedVersion)
+
+	return nil
+}
+
+func (w *userdataConfig) addSnapVersionCheck(packageName, expected string) {
+	if expected == "" {
+		return
+	}
+	w.conf.AddRunCmd(cloudinit.LogProgressCmd(
+		"Validating installed controller snap version matches %q", expected,
+	))
+	w.conf.AddRunCmd(fmt.Sprintf(
+		`installed_version=$(snap list %s | awk 'NR>1 {print $2; exit}'); test "$installed_version" = %s || (echo "controller snap version mismatch: expected %s, got $installed_version"; exit 1)`,
+		shquote(packageName), shquote(expected), shquote(expected),
+	))
+}
+
+// addLocalBinaryFile uses the ordinary binary-file API for small files and
+// the same transporter with a file-backed source for larger ones.
+// addRecoveryArchive stages the archive for jujud.init to copy into snap
+// confinement. The destination is published only after its expected digest is
+// verified. This handoff is distinct from recover-state's temporary dump
+// staging while it replays the archive.
+func (w *userdataConfig) addRecoveryArchive() error {
+	checksum := strings.TrimPrefix(w.icfg.Bootstrap.RecoveryArchiveSHA256, "sha256-")
+	if len(checksum) != sha256.Size*2 {
+		return errors.New("invalid recovery archive checksum")
+	}
+	if _, err := hex.DecodeString(checksum); err != nil {
+		return errors.Annotate(err, "invalid recovery archive checksum")
+	}
+	checksum = strings.ToLower(checksum)
+	destination := path.Join(snapInitStagingDir, internalrecovery.ArchiveFile)
+	partial := destination + ".partial"
+	if err := w.addLocalBinaryFile(partial, w.icfg.Bootstrap.RecoveryArchivePath, 0o600); err != nil {
+		return errors.Annotate(err, "staging recovery archive")
+	}
+
+	w.conf.AddScripts(
+		fmt.Sprintf("recovery_sha256=$(sha256sum %s) || exit 1", shquote(partial)),
+		fmt.Sprintf(`[ "${recovery_sha256%%%% *}" = %s ] || { echo "recovery archive checksum mismatch" >&2; exit 1; }`, shquote(checksum)),
+		fmt.Sprintf("mv -f %s %s", shquote(partial), shquote(destination)),
+	)
+	return nil
+}
+
+func (w *userdataConfig) addLocalBinaryFile(destination, source string, mode uint) error {
+	file, err := stdos.Open(source)
+	if err != nil {
+		return errors.Annotate(err, "opening local file")
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return errors.Annotate(err, "reading local file metadata")
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("local file is not a regular file")
+	}
+	if info.Size() <= maxInlineRecoveryFileSize {
+		data, err := io.ReadAll(io.LimitReader(file, maxInlineRecoveryFileSize+1))
+		if err != nil {
+			return errors.Annotate(err, "reading local file")
+		}
+		if len(data) <= maxInlineRecoveryFileSize {
+			w.conf.AddRunBinaryFile(destination, data, mode)
+			return nil
+		}
+	}
+	return errors.Trace(w.conf.AddRunBinaryFileFromPath(destination, source, mode))
 }
 
 func (w *userdataConfig) addDownloadToolsCmds() error {
 	tools := w.icfg.ToolsList()[0]
 	if strings.HasPrefix(tools.URL, fileSchemePrefix) {
-		toolsData, err := stdos.ReadFile(tools.URL[len(fileSchemePrefix):])
-		if err != nil {
-			return err
+		source := tools.URL[len(fileSchemePrefix):]
+		destination := path.Join(w.icfg.JujuTools(), "tools.tar.gz")
+		if w.icfg.Bootstrap != nil && w.icfg.Bootstrap.RecoveryMode {
+			if err := w.addLocalBinaryFile(destination, source, 0o644); err != nil {
+				return errors.Annotate(err, "staging recovery agent")
+			}
+		} else {
+			toolsData, err := stdos.ReadFile(source)
+			if err != nil {
+				return err
+			}
+			w.conf.AddRunBinaryFile(destination, toolsData, 0o644)
 		}
-		w.conf.AddRunBinaryFile(path.Join(w.icfg.JujuTools(), "tools.tar.gz"), toolsData, 0644)
 	} else {
 		curlCommand := curlCommand
 		var urls []string
@@ -579,7 +1026,7 @@ func (w *userdataConfig) addDownloadToolsCmds() error {
 		fmt.Sprintf("sha256sum $bin/tools.tar.gz > $bin/juju%s.sha256", tools.Version),
 		fmt.Sprintf(`grep '%s' $bin/juju%s.sha256 || (echo "Tools checksum mismatch"; exit 1)`,
 			tools.SHA256, tools.Version),
-		"tar zxf $bin/tools.tar.gz -C $bin",
+		"tar zxf $bin/tools.tar.gz -C $bin --no-same-owner",
 	)
 
 	toolsJson, err := json.Marshal(tools)
@@ -649,14 +1096,21 @@ func (c *userdataConfig) addMachineAgentToBoot() error {
 	if err != nil {
 		return errors.Annotatef(err, "cannot make cloud-init init script for the %s agent", name)
 	}
-	startCmds, err := svc.StartCommands()
-	if err != nil {
-		return errors.Annotatef(err, "cannot make cloud-init init script for the %s agent", name)
-	}
-	cmds = append(cmds, startCmds...)
-
 	svcName := c.icfg.MachineAgentServiceName
-	c.conf.AddRunCmd(cloudinit.LogProgressCmd("Starting Juju machine agent (service %s)", svcName))
+	if c.icfg.Bootstrap != nil && c.icfg.Bootstrap.StateInitializationParams.RecoveryMode {
+		// Recovery: install the machine agent service but do not start
+		// it. Until the recovery import completes there is no controller
+		// database or API for it to connect to, so starting it would only
+		// produce error loops. A later recovery stage enables the service.
+		c.conf.AddRunCmd(cloudinit.LogProgressCmd("Installing Juju machine agent (service %s) without starting it (recovery)", svcName))
+	} else {
+		startCmds, err := svc.StartCommands()
+		if err != nil {
+			return errors.Annotatef(err, "cannot make cloud-init init script for the %s agent", name)
+		}
+		cmds = append(cmds, startCmds...)
+		c.conf.AddRunCmd(cloudinit.LogProgressCmd("Starting Juju machine agent (service %s)", svcName))
+	}
 	c.conf.AddScripts(cmds...)
 	return nil
 }
@@ -678,7 +1132,6 @@ func SetUbuntuUser(conf cloudinit.CloudConfig, authorizedKeys string) {
 		Sudo:              "ALL=(ALL) NOPASSWD:ALL",
 		SSHAuthorizedKeys: authorizedKeys,
 	})
-
 }
 
 // TODO(ericsnow) toolsSymlinkCommand should just be replaced with a

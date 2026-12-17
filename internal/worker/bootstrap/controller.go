@@ -14,6 +14,7 @@ import (
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/domain/controllernode"
+	machineerrors "github.com/juju/juju/domain/machine/errors"
 	networkerrors "github.com/juju/juju/domain/network/errors"
 	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	"github.com/juju/juju/internal/errors"
@@ -49,7 +50,7 @@ func FinaliseIAASAgent(
 		bootstrapParams.BootstrapMachineDisplayName,
 		machineNonce,
 		bootstrapParams.BootstrapMachineHardwareCharacteristics,
-	); err != nil {
+	); err != nil && !errors.Is(err, machineerrors.MachineCloudInstanceAlreadyExists) {
 		return errors.Capture(err)
 	}
 

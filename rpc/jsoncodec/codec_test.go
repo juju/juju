@@ -4,10 +4,13 @@
 package jsoncodec_test
 
 import (
-	"encoding/json"
+	"bytes"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"reflect"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/juju/tc"
@@ -290,11 +293,58 @@ func (*suite) TestWrite(c *tc.C) {
 	}
 }
 
+func (*suite) TestNetJSONConnConcurrentSend(c *tc.C) {
+	var out bytes.Buffer
+	conn := jsoncodec.NetJSONConn(&readerWriterCloser{
+		Reader: strings.NewReader(""),
+		Writer: &out,
+	})
+
+	const goroutines = 16
+	const sendsPerGoroutine = 32
+
+	start := make(chan struct{})
+	errs := make(chan error, goroutines*sendsPerGoroutine)
+	var wg sync.WaitGroup
+	for i := range goroutines {
+		wg.Go(func() {
+			<-start
+			for j := range sendsPerGoroutine {
+				errs <- conn.Send(struct {
+					G int `json:"g"`
+					S int `json:"s"`
+				}{
+					G: i,
+					S: j,
+				})
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		c.Assert(err, tc.ErrorIsNil)
+	}
+
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	c.Assert(lines, tc.HasLen, goroutines*sendsPerGoroutine)
+	for _, line := range lines {
+		var msg map[string]int
+		err := json.Unmarshal([]byte(line), &msg)
+		c.Assert(err, tc.ErrorIsNil)
+	}
+}
+
 func (*suite) TestDumpRequest(c *tc.C) {
 	for i, test := range []struct {
 		hdr    rpc.Header
 		body   any
 		expect string
+		// expectPattern is a regular expression matched against the
+		// output when the exact text is not stable.
+		expectPattern string
 	}{{
 		hdr: rpc.Header{
 			RequestId: 1,
@@ -380,8 +430,10 @@ func (*suite) TestDumpRequest(c *tc.C) {
 			RequestId: 5,
 			Version:   1,
 		},
-		body:   make(chan int),
-		expect: `"marshal error: json: unsupported type: chan int"`,
+		body: make(chan int),
+		// encoding/json/v2 deliberately varies the wording of its
+		// error messages between processes.
+		expectPattern: `"marshal error: json: (cannot|unable to) marshal from Go chan int within \\"/response\\""`,
 	}, {
 		hdr: rpc.Header{
 			RequestId: 1,
@@ -398,6 +450,10 @@ func (*suite) TestDumpRequest(c *tc.C) {
 	}} {
 		c.Logf("test %d; %#v", i, test.hdr)
 		data := jsoncodec.DumpRequest(&test.hdr, test.body)
+		if test.expectPattern != "" {
+			c.Check(string(data), tc.Matches, test.expectPattern)
+			continue
+		}
 		c.Check(string(data), tc.Equals, test.expect)
 	}
 }
@@ -410,9 +466,9 @@ func assertJSONEqual(c *tc.C, v0, v1 string) {
 	c.Assert(err, tc.ErrorIsNil)
 	err = json.Unmarshal([]byte(v1), &m1)
 	c.Assert(err, tc.ErrorIsNil)
-	data0, err := json.Marshal(m0)
+	data0, err := json.Marshal(m0, json.Deterministic(true))
 	c.Assert(err, tc.ErrorIsNil)
-	data1, err := json.Marshal(m1)
+	data1, err := json.Marshal(m1, json.Deterministic(true))
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(string(data0), tc.Equals, string(data1))
 }
@@ -447,5 +503,14 @@ func (c *testConn) Send(msg any) error {
 
 func (c *testConn) Close() error {
 	c.closed = true
+	return nil
+}
+
+type readerWriterCloser struct {
+	io.Reader
+	io.Writer
+}
+
+func (*readerWriterCloser) Close() error {
 	return nil
 }

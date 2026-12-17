@@ -47,12 +47,19 @@ type removeSaasCommand struct {
 var helpSummaryRmSaas = `
 Remove consumed applications (SAAS) from the model.`[1:]
 
-var helpDetailsRmSaas = `
+var helpDetailsRmSaas = (`
 Removing a consumed (SAAS) application will terminate any relations that
 application has, potentially leaving any related local applications
 in a non-functional state.
 
-`[1:]
+Give each SAAS application's local name from the SAAS section of
+` + "`juju status`" + `. Any name that does not match a SAAS application in the
+model is skipped without an error.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/saas-application/
+`)[1:]
 
 const helpExamplesRmSaas = `
     juju remove-saas hosted-mysql
@@ -89,8 +96,8 @@ func (c *removeSaasCommand) Init(args []string) error {
 
 func (c *removeSaasCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.ModelCommandBase.SetFlags(f)
-	f.BoolVar(&c.Force, "force", false, "Completely remove a SAAS and all its dependencies")
-	f.BoolVar(&c.NoWait, "no-wait", false, "Rush through SAAS removal without waiting for each individual step to complete")
+	f.BoolVar(&c.Force, "force", false, "Force the removal of the SAAS applications' relations")
+	f.BoolVar(&c.NoWait, "no-wait", false, "Has no effect; accepted for compatibility, requires --force")
 	c.fs = f
 }
 

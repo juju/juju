@@ -18,6 +18,20 @@ import (
 	"github.com/juju/juju/internal/errors"
 )
 
+// CharmKind identifies whether a charm belongs to the controller application
+// or to a workload application.
+type CharmKind int
+
+const (
+	// CharmKindWorkload identifies a charm that does not belong to the
+	// controller application.
+	CharmKindWorkload CharmKind = iota
+
+	// CharmKindController identifies a charm that belongs to the controller
+	// application.
+	CharmKindController
+)
+
 // Conversion code is used to decode charm.Metadata code to non-domain
 // charm.Metadata code. The domain charm.Metadata code is used as the
 // normalisation layer for charm metadata. The persistence layer will ensure
@@ -74,6 +88,7 @@ func decodeMetadata(metadata charm.Metadata) (internalcharm.Meta, error) {
 		Summary:        metadata.Summary,
 		Description:    metadata.Description,
 		Subordinate:    metadata.Subordinate,
+		Unitless:       metadata.Unitless,
 		Categories:     metadata.Categories,
 		Tags:           metadata.Tags,
 		MinJujuVersion: metadata.MinJujuVersion,
@@ -321,7 +336,7 @@ func decodeMetadataAssumes(bytes []byte) (*assumes.ExpressionTree, error) {
 	return dst.Assumes, nil
 }
 
-func encodeMetadata(metadata *internalcharm.Meta) (charm.Metadata, error) {
+func encodeMetadata(metadata *internalcharm.Meta, charmKind CharmKind) (charm.Metadata, error) {
 	if metadata == nil {
 		return charm.Metadata{}, applicationerrors.CharmMetadataNotValid
 	}
@@ -341,7 +356,7 @@ func encodeMetadata(metadata *internalcharm.Meta) (charm.Metadata, error) {
 		return charm.Metadata{}, errors.Errorf("encode peers relation: %w", err)
 	}
 
-	err = verifyRelations(metadata, provides, requires, peers)
+	err = verifyRelations(metadata, provides, requires, peers, charmKind)
 	if err != nil {
 		return charm.Metadata{}, errors.Errorf("verifying charm relations: %w", err)
 	}
@@ -381,6 +396,7 @@ func encodeMetadata(metadata *internalcharm.Meta) (charm.Metadata, error) {
 		Summary:        metadata.Summary,
 		Description:    metadata.Description,
 		Subordinate:    metadata.Subordinate,
+		Unitless:       metadata.Unitless,
 		Categories:     metadata.Categories,
 		Tags:           metadata.Tags,
 		MinJujuVersion: metadata.MinJujuVersion,
@@ -455,14 +471,14 @@ func encodeMetadataScope(scope internalcharm.RelationScope) (charm.RelationScope
 	}
 }
 
-func verifyRelations(metadata *internalcharm.Meta, provides, requires, peers map[string]charm.Relation) error {
+func verifyRelations(metadata *internalcharm.Meta, provides, requires, peers map[string]charm.Relation, charmKind CharmKind) error {
 	if err := verifyRelationRoles(provides, requires, peers); err != nil {
 		return err
 	}
 	if err := verifyRelationNamesAreUnique(provides, requires, peers); err != nil {
 		return err
 	}
-	if err := verifyNoReservedNameMisuses(metadata, provides, requires, peers); err != nil {
+	if err := verifyNoReservedNameMisuses(metadata, provides, requires, peers, charmKind); err != nil {
 		return err
 	}
 
@@ -515,7 +531,19 @@ func verifyRelationRoles(provides, requires, peers map[string]charm.Relation) er
 	return nil
 }
 
-func verifyNoReservedNameMisuses(metadata *internalcharm.Meta, provides, requires, peers map[string]charm.Relation) error {
+func verifyNoReservedNameMisuses(
+	metadata *internalcharm.Meta, provides, requires, peers map[string]charm.Relation, charmKind CharmKind,
+) error {
+	// The controller application is allowed to provide the reserved
+	// interfaces; the controller charm's dashboard relation provides the
+	// "juju-dashboard" interface. Since the controller charm was split into
+	// the juju-controller and juju-controller-k8s Charmhub packages, its
+	// metadata name is "controller", so the "juju-" prefix exemption below
+	// no longer matches it.
+	if charmKind == CharmKindController {
+		return nil
+	}
+
 	// 'special' charms starting with "juju-" are allowed to use the reserved
 	// interface names.
 	if strings.HasPrefix(metadata.Name, "juju-") {

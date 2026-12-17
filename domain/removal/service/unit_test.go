@@ -4,12 +4,15 @@
 package service
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/canonical/gomock/gomock"
 	"github.com/juju/tc"
 
+	corecharmtesting "github.com/juju/juju/core/charm/testing"
+	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/leadership"
 	unit "github.com/juju/juju/core/unit"
 	unittesting "github.com/juju/juju/core/unit/testing"
@@ -19,6 +22,7 @@ import (
 	removalerrors "github.com/juju/juju/domain/removal/errors"
 	"github.com/juju/juju/domain/removal/internal"
 	"github.com/juju/juju/domain/storage"
+	storageerrors "github.com/juju/juju/domain/storage/errors"
 	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/secrets/provider"
 	"github.com/juju/juju/internal/secrets/provider/juju"
@@ -122,6 +126,31 @@ func (s *unitSuite) TestRemoveUnitForceWaitSchedulesMachineJobImmediatelyAndAfte
 	c.Assert(jobUUID.Validate(), tc.ErrorIsNil)
 }
 
+func (s *unitSuite) TestRemoveUnitForceWaitSchedulesCharmRemovalOnce(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	uUUID := unittesting.GenUnitUUID(c)
+	charmUUID := corecharmtesting.GenCharmID(c).String()
+
+	when := time.Now()
+	s.clock.EXPECT().Now().Return(when).Times(3)
+
+	exp := s.modelState.EXPECT()
+	exp.UnitExists(gomock.Any(), uUUID.String()).Return(true, nil)
+	exp.EnsureUnitNotAliveCascade(gomock.Any(), uUUID.String(), false).Return(internal.CascadedUnitLives{
+		CharmUUID: &charmUUID,
+	}, nil)
+	gomock.InOrder(
+		exp.UnitScheduleRemoval(gomock.Any(), gomock.Any(), uUUID.String(), false, when.UTC()).Return(nil),
+		exp.UnitScheduleRemoval(gomock.Any(), gomock.Any(), uUUID.String(), true, when.UTC().Add(time.Minute)).Return(nil),
+		exp.CharmScheduleRemoval(gomock.Any(), tc.Bind(tc.IsNonZeroUUID), charmUUID, when.UTC()).Return(nil),
+	)
+
+	jobUUID, err := s.newService(c).RemoveUnit(c.Context(), uUUID, false, true, time.Minute)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(jobUUID.Validate(), tc.ErrorIsNil)
+}
+
 func (s *unitSuite) TestRemoveUnitForceNoWaitSuccess(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
@@ -167,11 +196,13 @@ func (s *unitSuite) TestRemoveUnitRetrySchedulesRemovalJobs(c *tc.C) {
 
 	uUUID := unittesting.GenUnitUUID(c)
 	mUUID := "machine-1"
+	charmUUID := corecharmtesting.GenCharmID(c).String()
 	when := time.Now()
 	s.clock.EXPECT().Now().Return(when).AnyTimes()
 
 	cascaded := internal.CascadedUnitLives{
 		MachineUUID: &mUUID,
+		CharmUUID:   &charmUUID,
 		CascadedStorageLives: internal.CascadedStorageLives{
 			CascadedStorageAttachmentLives: internal.CascadedStorageAttachmentLives{
 				StorageAttachmentUUIDs:    []string{"storage-attachment-1"},
@@ -199,6 +230,7 @@ func (s *unitSuite) TestRemoveUnitRetrySchedulesRemovalJobs(c *tc.C) {
 	exp.FilesystemScheduleRemoval(gomock.Any(), gomock.Any(), "filesystem-1", false, when.UTC()).Return(nil).Times(2)
 	exp.VolumeScheduleRemoval(gomock.Any(), gomock.Any(), "volume-1", false, when.UTC()).Return(nil).Times(2)
 	exp.StorageInstanceScheduleRemoval(gomock.Any(), gomock.Any(), "storage-instance-1", false, when.UTC()).Return(nil).Times(2)
+	exp.CharmScheduleRemoval(gomock.Any(), tc.Bind(tc.IsNonZeroUUID), charmUUID, when.UTC()).Return(nil).Times(2)
 
 	jobUUID1, err := s.newService(c).RemoveUnit(c.Context(), uUUID, false, false, 0)
 	c.Assert(err, tc.ErrorIsNil)
@@ -418,11 +450,9 @@ func (s *unitSuite) TestExecuteJobForUnitDeadDeleteUnit(c *tc.C) {
 	exp.GetRelationUnitsForUnit(gomock.Any(), j.EntityUUID).Return(nil, nil)
 	exp.GetApplicationNameAndUnitNameByUnitUUID(gomock.Any(), j.EntityUUID).Return("foo", "foo/0", nil)
 	s.revoker.EXPECT().RevokeLeadership("foo", unit.Name("foo/0")).Return(nil)
-	exp.GetCharmForUnit(gomock.Any(), j.EntityUUID).Return(tc.Must(c, unit.NewUUID).String(), nil)
 	exp.GetUnitOwnedSecretRevisionRefs(gomock.Any(), j.EntityUUID).Return(nil, nil)
 	exp.DeleteUnitOwnedSecrets(gomock.Any(), j.EntityUUID).Return(nil)
 	exp.DeleteUnit(gomock.Any(), j.EntityUUID, false).Return(nil)
-	exp.DeleteCharmIfUnused(gomock.Any(), gomock.Any()).Return(nil)
 	exp.DeleteJob(gomock.Any(), j.UUID.String()).Return(nil)
 
 	sbCfg := &provider.ModelBackendConfig{
@@ -430,7 +460,7 @@ func (s *unitSuite) TestExecuteJobForUnitDeadDeleteUnit(c *tc.C) {
 			BackendType: vault.BackendType,
 		},
 	}
-	s.controllerState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelUUID.String()).Return("", sbCfg, nil)
+	s.controllerState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelUUID.String()).Return(sbCfg, nil)
 	s.secretBackendProvider.EXPECT().Initialise(sbCfg).Return(nil)
 	s.secretBackendProvider.EXPECT().NewBackend(sbCfg).Return(s.secretBackend, nil)
 
@@ -449,11 +479,9 @@ func (s *unitSuite) TestExecuteJobForUnitDeadDyingUnitWithNoEntities(c *tc.C) {
 	exp.GetRelationUnitsForUnit(gomock.Any(), j.EntityUUID).Return(nil, nil)
 	exp.GetApplicationNameAndUnitNameByUnitUUID(gomock.Any(), j.EntityUUID).Return("foo", "foo/0", nil)
 	s.revoker.EXPECT().RevokeLeadership("foo", unit.Name("foo/0")).Return(nil)
-	exp.GetCharmForUnit(gomock.Any(), j.EntityUUID).Return(tc.Must(c, unit.NewUUID).String(), nil)
 	exp.GetUnitOwnedSecretRevisionRefs(gomock.Any(), j.EntityUUID).Return(nil, nil)
 	exp.DeleteUnitOwnedSecrets(gomock.Any(), j.EntityUUID).Return(nil)
 	exp.DeleteUnit(gomock.Any(), j.EntityUUID, false).Return(nil)
-	exp.DeleteCharmIfUnused(gomock.Any(), gomock.Any()).Return(nil)
 	exp.DeleteJob(gomock.Any(), j.UUID.String()).Return(nil)
 
 	sbCfg := &provider.ModelBackendConfig{
@@ -461,7 +489,7 @@ func (s *unitSuite) TestExecuteJobForUnitDeadDyingUnitWithNoEntities(c *tc.C) {
 			BackendType: vault.BackendType,
 		},
 	}
-	s.controllerState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelUUID.String()).Return("", sbCfg, nil)
+	s.controllerState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelUUID.String()).Return(sbCfg, nil)
 	s.secretBackendProvider.EXPECT().Initialise(sbCfg).Return(nil)
 	s.secretBackendProvider.EXPECT().NewBackend(sbCfg).Return(s.secretBackend, nil)
 
@@ -479,11 +507,9 @@ func (s *unitSuite) TestExecuteJobForUnitDeadJujuSecretsDeleteUnit(c *tc.C) {
 	exp.GetRelationUnitsForUnit(gomock.Any(), j.EntityUUID).Return(nil, nil)
 	exp.GetApplicationNameAndUnitNameByUnitUUID(gomock.Any(), j.EntityUUID).Return("foo", "foo/0", nil)
 	s.revoker.EXPECT().RevokeLeadership("foo", unit.Name("foo/0")).Return(nil)
-	exp.GetCharmForUnit(gomock.Any(), j.EntityUUID).Return(tc.Must(c, unit.NewUUID).String(), nil)
 	exp.DeleteUnitOwnedSecretContent(gomock.Any(), j.EntityUUID).Return(nil)
 	exp.DeleteUnitOwnedSecrets(gomock.Any(), j.EntityUUID).Return(nil)
 	exp.DeleteUnit(gomock.Any(), j.EntityUUID, false).Return(nil)
-	exp.DeleteCharmIfUnused(gomock.Any(), gomock.Any()).Return(nil)
 	exp.DeleteJob(gomock.Any(), j.UUID.String()).Return(nil)
 
 	sbCfg := &provider.ModelBackendConfig{
@@ -491,7 +517,7 @@ func (s *unitSuite) TestExecuteJobForUnitDeadJujuSecretsDeleteUnit(c *tc.C) {
 			BackendType: juju.BackendType,
 		},
 	}
-	s.controllerState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelUUID.String()).Return("", sbCfg, nil)
+	s.controllerState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelUUID.String()).Return(sbCfg, nil)
 
 	err := s.newService(c).ExecuteJob(c.Context(), j)
 	c.Assert(err, tc.ErrorIsNil)
@@ -509,11 +535,9 @@ func (s *unitSuite) TestExecuteJobForUnitDeadExternalSecretsDeleteUnit(c *tc.C) 
 	exp.GetRelationUnitsForUnit(gomock.Any(), j.EntityUUID).Return(nil, nil)
 	exp.GetApplicationNameAndUnitNameByUnitUUID(gomock.Any(), j.EntityUUID).Return("foo", "foo/0", nil)
 	s.revoker.EXPECT().RevokeLeadership("foo", unit.Name("foo/0")).Return(nil)
-	exp.GetCharmForUnit(gomock.Any(), j.EntityUUID).Return(tc.Must(c, unit.NewUUID).String(), nil)
 	exp.GetUnitOwnedSecretRevisionRefs(gomock.Any(), j.EntityUUID).Return(secretExternalRefs, nil)
 	exp.DeleteUnitOwnedSecrets(gomock.Any(), j.EntityUUID).Return(nil)
 	exp.DeleteUnit(gomock.Any(), j.EntityUUID, false).Return(nil)
-	exp.DeleteCharmIfUnused(gomock.Any(), gomock.Any()).Return(nil)
 	exp.DeleteJob(gomock.Any(), j.UUID.String()).Return(nil)
 
 	sbCfg := &provider.ModelBackendConfig{
@@ -521,7 +545,7 @@ func (s *unitSuite) TestExecuteJobForUnitDeadExternalSecretsDeleteUnit(c *tc.C) 
 			BackendType: vault.BackendType,
 		},
 	}
-	s.controllerState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelUUID.String()).Return("", sbCfg, nil)
+	s.controllerState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelUUID.String()).Return(sbCfg, nil)
 
 	s.secretBackendProvider.EXPECT().Initialise(sbCfg).Return(nil)
 	s.secretBackendProvider.EXPECT().NewBackend(sbCfg).Return(s.secretBackend, nil)
@@ -553,11 +577,9 @@ func (s *unitSuite) TestExecuteJobWithForceRevokesLeadershipAfterLeavingScopes(c
 		exp.GetApplicationNameAndUnitNameByUnitUUID(gomock.Any(), j.EntityUUID).Return("foo", "foo/0", nil),
 		s.revoker.EXPECT().RevokeLeadership("foo", unit.Name("foo/0")).Return(nil),
 	)
-	exp.GetCharmForUnit(gomock.Any(), j.EntityUUID).Return(tc.Must(c, unit.NewUUID).String(), nil)
 	exp.GetUnitOwnedSecretRevisionRefs(gomock.Any(), j.EntityUUID).Return(nil, nil)
 	exp.DeleteUnitOwnedSecrets(gomock.Any(), j.EntityUUID).Return(nil)
 	exp.DeleteUnit(gomock.Any(), j.EntityUUID, true).Return(nil)
-	exp.DeleteCharmIfUnused(gomock.Any(), gomock.Any()).Return(nil)
 	exp.DeleteJob(gomock.Any(), j.UUID.String()).Return(nil)
 
 	sbCfg := &provider.ModelBackendConfig{
@@ -565,7 +587,7 @@ func (s *unitSuite) TestExecuteJobWithForceRevokesLeadershipAfterLeavingScopes(c
 			BackendType: vault.BackendType,
 		},
 	}
-	s.controllerState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelUUID.String()).Return("", sbCfg, nil)
+	s.controllerState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelUUID.String()).Return(sbCfg, nil)
 	s.secretBackendProvider.EXPECT().Initialise(sbCfg).Return(nil)
 	s.secretBackendProvider.EXPECT().NewBackend(sbCfg).Return(s.secretBackend, nil)
 
@@ -597,7 +619,6 @@ func (s *unitSuite) TestExecuteJobForUnitDeadDeleteUnitError(c *tc.C) {
 	exp := s.modelState.EXPECT()
 	exp.GetUnitLife(gomock.Any(), j.EntityUUID).Return(life.Dead, nil)
 	exp.GetRelationUnitsForUnit(gomock.Any(), j.EntityUUID).Return(nil, nil)
-	exp.GetCharmForUnit(gomock.Any(), j.EntityUUID).Return(tc.Must(c, unit.NewUUID).String(), nil)
 	exp.GetApplicationNameAndUnitNameByUnitUUID(gomock.Any(), j.EntityUUID).Return("foo", "foo/0", nil)
 	s.revoker.EXPECT().RevokeLeadership("foo", unit.Name("foo/0")).Return(nil)
 	exp.GetUnitOwnedSecretRevisionRefs(gomock.Any(), j.EntityUUID).Return(nil, nil)
@@ -609,42 +630,12 @@ func (s *unitSuite) TestExecuteJobForUnitDeadDeleteUnitError(c *tc.C) {
 			BackendType: vault.BackendType,
 		},
 	}
-	s.controllerState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelUUID.String()).Return("", sbCfg, nil)
+	s.controllerState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelUUID.String()).Return(sbCfg, nil)
 	s.secretBackendProvider.EXPECT().Initialise(sbCfg).Return(nil)
 	s.secretBackendProvider.EXPECT().NewBackend(sbCfg).Return(s.secretBackend, nil)
 
 	err := s.newService(c).ExecuteJob(c.Context(), j)
 	c.Assert(err, tc.ErrorMatches, ".*the front fell off")
-}
-
-func (s *unitSuite) TestDeleteCharmForUnitFails(c *tc.C) {
-	defer s.setupMocks(c).Finish()
-
-	j := newUnitJob(c)
-
-	exp := s.modelState.EXPECT()
-	exp.GetUnitLife(gomock.Any(), j.EntityUUID).Return(life.Dead, nil)
-	exp.GetRelationUnitsForUnit(gomock.Any(), j.EntityUUID).Return(nil, nil)
-	exp.GetApplicationNameAndUnitNameByUnitUUID(gomock.Any(), j.EntityUUID).Return("foo", "foo/0", nil)
-	s.revoker.EXPECT().RevokeLeadership("foo", unit.Name("foo/0")).Return(nil)
-	exp.GetCharmForUnit(gomock.Any(), j.EntityUUID).Return(tc.Must(c, unit.NewUUID).String(), nil)
-	exp.GetUnitOwnedSecretRevisionRefs(gomock.Any(), j.EntityUUID).Return(nil, nil)
-	exp.DeleteUnitOwnedSecrets(gomock.Any(), j.EntityUUID).Return(nil)
-	exp.DeleteUnit(gomock.Any(), j.EntityUUID, false).Return(nil)
-	exp.DeleteCharmIfUnused(gomock.Any(), gomock.Any()).Return(errors.Errorf("the charm is still in use"))
-	exp.DeleteJob(gomock.Any(), j.UUID.String()).Return(nil)
-
-	sbCfg := &provider.ModelBackendConfig{
-		BackendConfig: provider.BackendConfig{
-			BackendType: vault.BackendType,
-		},
-	}
-	s.controllerState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelUUID.String()).Return("", sbCfg, nil)
-	s.secretBackendProvider.EXPECT().Initialise(sbCfg).Return(nil)
-	s.secretBackendProvider.EXPECT().NewBackend(sbCfg).Return(s.secretBackend, nil)
-
-	err := s.newService(c).ExecuteJob(c.Context(), j)
-	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *unitSuite) TestExecuteJobForDyingUnitWithLiveEntitiesDoesNotRevokeLeadership(c *tc.C) {
@@ -686,11 +677,9 @@ func (s *unitSuite) TestExecuteJobForUnitDeadDeleteUnitClaimNotHeld(c *tc.C) {
 	exp.GetRelationUnitsForUnit(gomock.Any(), j.EntityUUID).Return(nil, nil)
 	exp.GetApplicationNameAndUnitNameByUnitUUID(gomock.Any(), j.EntityUUID).Return("foo", "foo/0", nil)
 	s.revoker.EXPECT().RevokeLeadership("foo", unit.Name("foo/0")).Return(leadership.ErrClaimNotHeld)
-	exp.GetCharmForUnit(gomock.Any(), j.EntityUUID).Return(tc.Must(c, unit.NewUUID).String(), nil)
 	exp.GetUnitOwnedSecretRevisionRefs(gomock.Any(), j.EntityUUID).Return(nil, nil)
 	exp.DeleteUnitOwnedSecrets(gomock.Any(), j.EntityUUID).Return(nil)
 	exp.DeleteUnit(gomock.Any(), j.EntityUUID, false).Return(nil)
-	exp.DeleteCharmIfUnused(gomock.Any(), gomock.Any()).Return(nil)
 	exp.DeleteJob(gomock.Any(), j.UUID.String()).Return(nil)
 
 	sbCfg := &provider.ModelBackendConfig{
@@ -698,7 +687,7 @@ func (s *unitSuite) TestExecuteJobForUnitDeadDeleteUnitClaimNotHeld(c *tc.C) {
 			BackendType: vault.BackendType,
 		},
 	}
-	s.controllerState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelUUID.String()).Return("", sbCfg, nil)
+	s.controllerState.EXPECT().GetActiveModelSecretBackend(gomock.Any(), s.modelUUID.String()).Return(sbCfg, nil)
 	s.secretBackendProvider.EXPECT().Initialise(sbCfg).Return(nil)
 	s.secretBackendProvider.EXPECT().NewBackend(sbCfg).Return(s.secretBackend, nil)
 
@@ -741,6 +730,352 @@ func (s *unitSuite) TestMarkUnitAsDeadError(c *tc.C) {
 
 	err := s.newService(c).MarkUnitAsDead(c.Context(), uUUID)
 	c.Assert(err, tc.ErrorMatches, ".*the front fell off")
+}
+
+func (s *unitSuite) TestUndeployedUnitScheduleRemovalsInvalidUUID(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	err := s.newService(c).UndeployedUnitScheduleRemovals(
+		c.Context(), unit.UUID(""),
+	)
+	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+}
+
+func (s *unitSuite) TestUndeployedUnitScheduleRemovalsUnitNotFound(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	unitUUID := tc.Must(c, unit.NewUUID)
+	s.modelState.EXPECT().GetUnitLife(
+		gomock.Any(), unitUUID.String(),
+	).Return(-1, applicationerrors.UnitNotFound)
+
+	err := s.newService(c).UndeployedUnitScheduleRemovals(
+		c.Context(), unitUUID,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *unitSuite) TestUndeployedUnitScheduleRemovalsUnitAlive(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	unitUUID := tc.Must(c, unit.NewUUID)
+	s.modelState.EXPECT().GetUnitLife(
+		gomock.Any(), unitUUID.String(),
+	).Return(life.Alive, nil)
+
+	err := s.newService(c).UndeployedUnitScheduleRemovals(
+		c.Context(), unitUUID,
+	)
+	c.Assert(err, tc.ErrorIs, removalerrors.EntityStillAlive)
+}
+
+func (s *unitSuite) TestUndeployedUnitScheduleRemovalsUnitDead(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	unitUUID := tc.Must(c, unit.NewUUID)
+	s.modelState.EXPECT().GetUnitLife(
+		gomock.Any(), unitUUID.String(),
+	).Return(life.Dead, nil)
+
+	err := s.newService(c).UndeployedUnitScheduleRemovals(
+		c.Context(), unitUUID,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *unitSuite) TestUndeployedUnitScheduleRemovalsUnitLifeError(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	unitUUID := tc.Must(c, unit.NewUUID)
+	s.modelState.EXPECT().GetUnitLife(
+		gomock.Any(), unitUUID.String(),
+	).Return(-1, errors.New("the front fell off"))
+
+	err := s.newService(c).UndeployedUnitScheduleRemovals(
+		c.Context(), unitUUID,
+	)
+	c.Assert(err, tc.ErrorMatches, ".*the front fell off")
+}
+
+func (s *unitSuite) TestUndeployedUnitScheduleRemovalsGetterError(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	unitUUID := tc.Must(c, unit.NewUUID)
+	s.modelState.EXPECT().GetUnitLife(
+		gomock.Any(), unitUUID.String(),
+	).Return(life.Dying, nil)
+	s.modelState.EXPECT().GetStorageAttachmentUUIDsForUnit(
+		gomock.Any(), unitUUID.String(),
+	).Return(nil, errors.New("the front fell off"))
+
+	err := s.newService(c).UndeployedUnitScheduleRemovals(
+		c.Context(), unitUUID,
+	)
+	c.Assert(err, tc.ErrorMatches, ".*the front fell off")
+}
+
+func (s *unitSuite) TestUndeployedUnitScheduleRemovalsNoAttachments(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	unitUUID := tc.Must(c, unit.NewUUID)
+	s.modelState.EXPECT().GetUnitLife(
+		gomock.Any(), unitUUID.String(),
+	).Return(life.Dying, nil)
+	s.modelState.EXPECT().GetStorageAttachmentUUIDsForUnit(
+		gomock.Any(), unitUUID.String(),
+	).Return(nil, nil)
+
+	err := s.newService(c).UndeployedUnitScheduleRemovals(
+		c.Context(), unitUUID,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *unitSuite) TestUndeployedUnitScheduleRemovalsOneAttachment(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	unitUUID := tc.Must(c, unit.NewUUID)
+	saUUID := tc.Must(c, storage.NewStorageAttachmentUUID)
+	when := time.Now().UTC()
+	s.clock.EXPECT().Now().Return(when)
+	s.modelState.EXPECT().GetUnitLife(
+		gomock.Any(), unitUUID.String(),
+	).Return(life.Dying, nil)
+	s.modelState.EXPECT().GetStorageAttachmentUUIDsForUnit(
+		gomock.Any(), unitUUID.String(),
+	).Return([]string{saUUID.String()}, nil)
+	s.modelState.EXPECT().UndeployedUnitScheduleRemoval(
+		gomock.Any(), tc.Bind(tc.IsNonZeroUUID), saUUID.String(), false, when,
+	).Return(nil)
+
+	err := s.newService(c).UndeployedUnitScheduleRemovals(
+		c.Context(), unitUUID,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *unitSuite) TestUndeployedUnitScheduleRemovalsMultipleAttachments(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	unitUUID := tc.Must(c, unit.NewUUID)
+	saUUIDs := []string{
+		tc.Must(c, storage.NewStorageAttachmentUUID).String(),
+		tc.Must(c, storage.NewStorageAttachmentUUID).String(),
+	}
+	s.clock.EXPECT().Now().Return(time.Now().UTC()).AnyTimes()
+	s.modelState.EXPECT().GetUnitLife(
+		gomock.Any(), unitUUID.String(),
+	).Return(life.Dying, nil)
+	s.modelState.EXPECT().GetStorageAttachmentUUIDsForUnit(
+		gomock.Any(), unitUUID.String(),
+	).Return(saUUIDs, nil)
+
+	var jobUUIDs []string
+	s.modelState.EXPECT().UndeployedUnitScheduleRemoval(
+		gomock.Any(), gomock.Any(), gomock.Any(), false, gomock.Any(),
+	).DoAndReturn(func(
+		_ context.Context, jobUUID, _ string, _ bool, _ time.Time,
+	) error {
+		jobUUIDs = append(jobUUIDs, jobUUID)
+		return nil
+	}).Times(2)
+
+	err := s.newService(c).UndeployedUnitScheduleRemovals(
+		c.Context(), unitUUID,
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(jobUUIDs, tc.HasLen, 2)
+	c.Check(jobUUIDs[0] != jobUUIDs[1], tc.IsTrue)
+	for _, jobUUID := range jobUUIDs {
+		c.Check(removal.UUID(jobUUID).Validate(), tc.ErrorIsNil)
+	}
+}
+
+func (s *unitSuite) TestUndeployedUnitScheduleRemovalsScheduleError(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	unitUUID := tc.Must(c, unit.NewUUID)
+	saUUID := tc.Must(c, storage.NewStorageAttachmentUUID)
+	s.clock.EXPECT().Now().Return(time.Now().UTC())
+	s.modelState.EXPECT().GetUnitLife(
+		gomock.Any(), unitUUID.String(),
+	).Return(life.Dying, nil)
+	s.modelState.EXPECT().GetStorageAttachmentUUIDsForUnit(
+		gomock.Any(), unitUUID.String(),
+	).Return([]string{saUUID.String()}, nil)
+	s.modelState.EXPECT().UndeployedUnitScheduleRemoval(
+		gomock.Any(), gomock.Any(), saUUID.String(), false, gomock.Any(),
+	).Return(errors.New("the front fell off"))
+
+	err := s.newService(c).UndeployedUnitScheduleRemovals(
+		c.Context(), unitUUID,
+	)
+	c.Assert(err, tc.ErrorMatches, ".*the front fell off")
+}
+
+func (s *unitSuite) TestUndeployedUnitScheduleRemovalsPartialError(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	unitUUID := tc.Must(c, unit.NewUUID)
+	saUUIDs := []string{
+		tc.Must(c, storage.NewStorageAttachmentUUID).String(),
+		tc.Must(c, storage.NewStorageAttachmentUUID).String(),
+	}
+	s.clock.EXPECT().Now().Return(time.Now().UTC()).AnyTimes()
+	s.modelState.EXPECT().GetUnitLife(
+		gomock.Any(), unitUUID.String(),
+	).Return(life.Dying, nil)
+	s.modelState.EXPECT().GetStorageAttachmentUUIDsForUnit(
+		gomock.Any(), unitUUID.String(),
+	).Return(saUUIDs, nil)
+	s.modelState.EXPECT().UndeployedUnitScheduleRemoval(
+		gomock.Any(), gomock.Any(), saUUIDs[0], false, gomock.Any(),
+	).Return(nil)
+	s.modelState.EXPECT().UndeployedUnitScheduleRemoval(
+		gomock.Any(), gomock.Any(), saUUIDs[1], false, gomock.Any(),
+	).Return(errors.New("the front fell off"))
+
+	err := s.newService(c).UndeployedUnitScheduleRemovals(
+		c.Context(), unitUUID,
+	)
+	c.Assert(err, tc.ErrorMatches, ".*the front fell off")
+}
+
+func (s *unitSuite) TestProcessUndeployedUnitRemovalJobWrongType(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	err := s.newService(c).processUndeployedUnitRemovalJob(
+		c.Context(), newStorageAttachmentJob(c),
+	)
+	c.Assert(err, tc.ErrorIs, removalerrors.RemovalJobTypeNotValid)
+}
+
+func (s *unitSuite) TestExecuteJobForUndeployedUnitSuccess(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	j := newUndeployedUnitJob(c)
+	cascaded := internal.CascadedStorageProvisionedAttachmentLives{
+		FileSystemAttachmentUUIDs: []string{
+			tc.Must(c, storage.NewFilesystemAttachmentUUID).String(),
+		},
+		VolumeAttachmentUUIDs: []string{
+			tc.Must(c, storage.NewVolumeAttachmentUUID).String(),
+		},
+		VolumeAttachmentPlanUUIDs: []string{
+			tc.Must(c, storage.NewVolumeAttachmentPlanUUID).String(),
+		},
+	}
+	s.modelState.EXPECT().GetStorageAttachmentLife(
+		gomock.Any(), j.EntityUUID,
+	).Return(life.Dying, nil)
+	s.modelState.EXPECT().EnsureStorageAttachmentDeadCascade(
+		gomock.Any(), j.EntityUUID,
+	).Return(cascaded, nil)
+	s.modelState.EXPECT().DeleteJob(gomock.Any(), j.UUID.String()).Return(nil)
+
+	err := s.newService(c).ExecuteJob(c.Context(), j)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *unitSuite) TestExecuteJobForUndeployedUnitNotFound(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	j := newUndeployedUnitJob(c)
+	s.modelState.EXPECT().GetStorageAttachmentLife(
+		gomock.Any(), j.EntityUUID,
+	).Return(-1, storageerrors.StorageAttachmentNotFound)
+	s.modelState.EXPECT().DeleteJob(gomock.Any(), j.UUID.String()).Return(nil)
+
+	err := s.newService(c).ExecuteJob(c.Context(), j)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *unitSuite) TestExecuteJobForUndeployedUnitAlive(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	j := newUndeployedUnitJob(c)
+	s.modelState.EXPECT().GetStorageAttachmentLife(
+		gomock.Any(), j.EntityUUID,
+	).Return(life.Alive, nil)
+
+	err := s.newService(c).ExecuteJob(c.Context(), j)
+	c.Assert(err, tc.ErrorIs, removalerrors.EntityStillAlive)
+}
+
+func (s *unitSuite) TestExecuteJobForUndeployedUnitDead(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	j := newUndeployedUnitJob(c)
+	s.modelState.EXPECT().GetStorageAttachmentLife(
+		gomock.Any(), j.EntityUUID,
+	).Return(life.Dead, nil)
+	s.modelState.EXPECT().EnsureStorageAttachmentDeadCascade(
+		gomock.Any(), j.EntityUUID,
+	).Return(internal.CascadedStorageProvisionedAttachmentLives{}, nil)
+	s.modelState.EXPECT().DeleteJob(gomock.Any(), j.UUID.String()).Return(nil)
+
+	err := s.newService(c).ExecuteJob(c.Context(), j)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *unitSuite) TestExecuteJobForUndeployedUnitCascadeNotFound(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	j := newUndeployedUnitJob(c)
+	s.modelState.EXPECT().GetStorageAttachmentLife(
+		gomock.Any(), j.EntityUUID,
+	).Return(life.Dying, nil)
+	s.modelState.EXPECT().EnsureStorageAttachmentDeadCascade(
+		gomock.Any(), j.EntityUUID,
+	).Return(
+		internal.CascadedStorageProvisionedAttachmentLives{},
+		storageerrors.StorageAttachmentNotFound,
+	)
+	s.modelState.EXPECT().DeleteJob(gomock.Any(), j.UUID.String()).Return(nil)
+
+	err := s.newService(c).ExecuteJob(c.Context(), j)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *unitSuite) TestExecuteJobForUndeployedUnitLifeError(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	j := newUndeployedUnitJob(c)
+	s.modelState.EXPECT().GetStorageAttachmentLife(
+		gomock.Any(), j.EntityUUID,
+	).Return(-1, errors.New("the front fell off"))
+
+	err := s.newService(c).ExecuteJob(c.Context(), j)
+	c.Assert(err, tc.ErrorMatches, ".*the front fell off")
+}
+
+func (s *unitSuite) TestExecuteJobForUndeployedUnitCascadeError(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	j := newUndeployedUnitJob(c)
+	s.modelState.EXPECT().GetStorageAttachmentLife(
+		gomock.Any(), j.EntityUUID,
+	).Return(life.Dying, nil)
+	s.modelState.EXPECT().EnsureStorageAttachmentDeadCascade(
+		gomock.Any(), j.EntityUUID,
+	).Return(
+		internal.CascadedStorageProvisionedAttachmentLives{},
+		errors.New("the front fell off"),
+	)
+
+	err := s.newService(c).ExecuteJob(c.Context(), j)
+	c.Assert(err, tc.ErrorMatches, ".*the front fell off")
+}
+
+func newUndeployedUnitJob(c *tc.C) removal.Job {
+	jUUID, err := removal.NewUUID()
+	c.Assert(err, tc.ErrorIsNil)
+
+	return removal.Job{
+		UUID:        jUUID,
+		RemovalType: removal.UndeployedUnitJob,
+		EntityUUID:  tc.Must(c, storage.NewStorageAttachmentUUID).String(),
+	}
 }
 
 func newUnitJob(c *tc.C) removal.Job {

@@ -1018,6 +1018,71 @@ func (s *applicationStateSuite) TestIsControllerApplicationFalse(c *tc.C) {
 	c.Check(isController, tc.IsFalse)
 }
 
+func (s *applicationStateSuite) TestIsUnitlessApplication(c *tc.C) {
+	regularAppUUID := s.createIAASApplication(c, "regular", life.Alive)
+	unitlessAppUUID, _, err := s.state.CreateIAASApplication(c.Context(), "scriptlet-app", application.AddIAASApplicationArg{
+		BaseAddApplicationArg: application.BaseAddApplicationArg{
+			Platform: deployment.Platform{
+				Channel:      "24.04",
+				OSType:       deployment.Ubuntu,
+				Architecture: architecture.ARM64,
+			},
+			Charm: charm.Charm{
+				Metadata:      charm.Metadata{Name: "unitless", Unitless: true},
+				Manifest:      s.minimalManifest(c),
+				Source:        charm.LocalSource,
+				ReferenceName: "unitless",
+				Architecture:  architecture.ARM64,
+			},
+		},
+	}, nil)
+	c.Assert(err, tc.ErrorIsNil)
+
+	unitless, err := s.state.IsUnitlessApplication(c.Context(), unitlessAppUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unitless, tc.IsTrue)
+	unitless, err = s.state.IsUnitlessApplicationByName(c.Context(), "scriptlet-app")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unitless, tc.IsTrue)
+
+	// A regular charm with no deployed units is still not unitless.
+	unitless, err = s.state.IsUnitlessApplication(c.Context(), regularAppUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unitless, tc.IsFalse)
+	unitless, err = s.state.IsUnitlessApplicationByName(c.Context(), "regular")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unitless, tc.IsFalse)
+}
+
+func (s *applicationStateSuite) TestIsUnitlessApplicationWithoutCharmMetadata(c *tc.C) {
+	appUUID := s.createIAASApplication(c, "foo", life.Alive)
+
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+DELETE FROM charm_metadata
+WHERE charm_uuid = (SELECT charm_uuid FROM application WHERE uuid = ?)
+`, appUUID.String())
+		return err
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	unitless, err := s.state.IsUnitlessApplication(c.Context(), appUUID.String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unitless, tc.IsFalse)
+	unitless, err = s.state.IsUnitlessApplicationByName(c.Context(), "foo")
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unitless, tc.IsFalse)
+}
+
+func (s *applicationStateSuite) TestIsUnitlessApplicationNotFound(c *tc.C) {
+	appUUID := tc.Must(c, coreapplication.NewUUID)
+
+	_, err := s.state.IsUnitlessApplication(c.Context(), appUUID.String())
+	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
+	_, err = s.state.IsUnitlessApplicationByName(c.Context(), "missing")
+	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
+}
+
 func (s *applicationStateSuite) TestGetApplicationLifeByName(c *tc.C) {
 	appUUID := s.createIAASApplication(c, "foo", life.Dying)
 	gotID, appLife, err := s.state.GetApplicationLifeByName(c.Context(), "foo")
@@ -3149,6 +3214,58 @@ func (s *applicationStateSuite) TestUnsetApplicationConfigKeys(c *tc.C) {
 	c.Check(settings, tc.DeepEquals, application.ApplicationSettings{})
 }
 
+func (s *applicationStateSuite) TestUnsetApplicationConfigKeysUpdatesHash(c *tc.C) {
+	id := s.createIAASApplication(c, "foo", life.Alive)
+
+	initialHash, err := s.state.GetApplicationConfigHash(c.Context(), id)
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = s.state.UpdateApplicationConfigAndSettings(c.Context(), id, map[string]application.AddApplicationConfig{
+		"a": {
+			Type:  charm.OptionString,
+			Value: "b",
+		},
+	}, application.UpdateApplicationSettingsArg{})
+	c.Assert(err, tc.ErrorIsNil)
+
+	setHash, err := s.state.GetApplicationConfigHash(c.Context(), id)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(setHash, tc.Not(tc.Equals), initialHash)
+
+	// Removing the key must take the hash back to the one for no config,
+	// otherwise the units are never told that the config changed.
+	err = s.state.UnsetApplicationConfigKeys(c.Context(), id, []string{"a"})
+	c.Assert(err, tc.ErrorIsNil)
+
+	unsetHash, err := s.state.GetApplicationConfigHash(c.Context(), id)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unsetHash, tc.Equals, initialHash)
+}
+
+func (s *applicationStateSuite) TestUnsetApplicationConfigKeysTrustUpdatesHash(c *tc.C) {
+	id := s.createIAASApplication(c, "foo", life.Alive)
+
+	initialHash, err := s.state.GetApplicationConfigHash(c.Context(), id)
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = s.state.UpdateApplicationConfigAndSettings(c.Context(), id,
+		map[string]application.AddApplicationConfig{},
+		application.UpdateApplicationSettingsArg{Trust: new(true)},
+	)
+	c.Assert(err, tc.ErrorIsNil)
+
+	trustHash, err := s.state.GetApplicationConfigHash(c.Context(), id)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(trustHash, tc.Not(tc.Equals), initialHash)
+
+	err = s.state.UnsetApplicationConfigKeys(c.Context(), id, []string{"trust"})
+	c.Assert(err, tc.ErrorIsNil)
+
+	unsetHash, err := s.state.GetApplicationConfigHash(c.Context(), id)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unsetHash, tc.Equals, initialHash)
+}
+
 func (s *applicationStateSuite) TestUnsetApplicationConfigKeysApplicationNotFound(c *tc.C) {
 	// If the application is not found, it should return application not found.
 	id := tc.Must(c, coreapplication.NewUUID)
@@ -3942,6 +4059,80 @@ func (s *applicationStateSuite) TestGetApplicationCharmOriginNoRevision(c *tc.C)
 		Hash:               "hash",
 		CharmhubIdentifier: "ident",
 	})
+}
+
+func (s *applicationStateSuite) TestGetApplicationInfo(c *tc.C) {
+	id := s.createIAASApplication(c, "foo", life.Alive)
+
+	info, err := s.state.GetApplicationInfo(c.Context(), id)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.Name, tc.Equals, "foo")
+	c.Assert(info.Revision, tc.NotNil)
+	c.Check(*info.Revision, tc.Equals, 42)
+	// The branch is not part of the "<track>/<risk>" channel.
+	c.Check(info.Channel, tc.Equals, "track/stable")
+}
+
+func (s *applicationStateSuite) TestGetApplicationInfoNotFound(c *tc.C) {
+	id := tc.Must(c, coreapplication.NewUUID)
+
+	_, err := s.state.GetApplicationInfo(c.Context(), id)
+	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
+}
+
+func (s *applicationStateSuite) TestGetApplicationInfoNoChannel(c *tc.C) {
+	id := s.createIAASApplication(c, "foo", life.Alive)
+
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "DELETE FROM application_channel WHERE application_uuid=?", id.String())
+		return err
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	info, err := s.state.GetApplicationInfo(c.Context(), id)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.Name, tc.Equals, "foo")
+	c.Assert(info.Revision, tc.NotNil)
+	c.Check(*info.Revision, tc.Equals, 42)
+	c.Check(info.Channel, tc.Equals, "")
+}
+
+func (s *applicationStateSuite) TestGetApplicationInfoRiskOnlyChannel(c *tc.C) {
+	id := s.createIAASApplication(c, "foo", life.Alive)
+
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE application_channel SET track = '' WHERE application_uuid=?", id.String())
+		return err
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	info, err := s.state.GetApplicationInfo(c.Context(), id)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.Name, tc.Equals, "foo")
+	c.Assert(info.Revision, tc.NotNil)
+	c.Check(*info.Revision, tc.Equals, 42)
+	// A risk-only channel is formatted as "<track>/<risk>" with an
+	// empty track.
+	c.Check(info.Channel, tc.Equals, "/stable")
+}
+
+func (s *applicationStateSuite) TestGetApplicationInfoNoRevision(c *tc.C) {
+	id := s.createIAASApplication(c, "foo", life.Alive)
+
+	charmUUID, err := s.state.GetCharmIDByApplicationName(c.Context(), "foo")
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE charm SET revision = -1 WHERE uuid=?", charmUUID.String())
+		return err
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	info, err := s.state.GetApplicationInfo(c.Context(), id)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.Name, tc.Equals, "foo")
+	c.Check(info.Revision, tc.IsNil)
+	c.Check(info.Channel, tc.Equals, "track/stable")
 }
 
 func (s *applicationStateSuite) TestGetApplicationCharmOriginNoCharmhubIdentifier(c *tc.C) {

@@ -186,7 +186,7 @@ ON machine_filesystem (filesystem_uuid, machine_uuid);
 
 CREATE TABLE machine_requires_reboot (
     machine_uuid TEXT NOT NULL PRIMARY KEY,
-    created_at DATETIME NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW', 'utc')),
+    created_at DATETIME NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')),
     CONSTRAINT fk_machine_requires_reboot_machine
     FOREIGN KEY (machine_uuid)
     REFERENCES machine (uuid)
@@ -284,6 +284,12 @@ CREATE TABLE machine_container_type (
 CREATE TABLE machine_agent_presence (
     machine_uuid TEXT NOT NULL PRIMARY KEY,
     last_seen DATETIME,
+    -- token identifies which agent login recorded the presence. An agent can
+    -- log in again, on any controller, before the API server sees its old
+    -- connection close. The old connection must then not remove the presence
+    -- recorded by the new login. Each login writes a new token, and a
+    -- connection only removes the presence if it still holds its token.
+    token TEXT,
     CONSTRAINT fk_machine_agent_presence_machine
     FOREIGN KEY (machine_uuid)
     REFERENCES machine (uuid)

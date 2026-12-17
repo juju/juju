@@ -41,13 +41,16 @@ type MoveCommand struct {
 }
 
 const moveCommandDoc = `
-Replaces the list of associated subnets of the space. Since subnets
-can only be part of a single space, all specified subnets (using their
-CIDRs) "leave" their current space and "enter" the one we're updating.
+Give the name of an existing destination space and the CIDRs of the subnets
+to move. The command does not replace the destination's existing membership.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/space/
 `
 
 const moveCommandExamples = `
-Move a list of CIDRs from their space to a new space:
+Move subnets by CIDR into an existing space:
 
 	juju move-to-space db-space 172.31.1.0/28 172.31.16.0/20
 `
@@ -57,7 +60,7 @@ func (c *MoveCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "move-to-space",
 		Args:     "[--format yaml|json] <name> <CIDR1> [ <CIDR2> ...]",
-		Purpose:  "Update a network space's CIDR.",
+		Purpose:  "Move existing subnets into a network space.",
 		Doc:      strings.TrimSpace(moveCommandDoc),
 		Examples: moveCommandExamples,
 		SeeAlso: []string{
@@ -73,7 +76,7 @@ func (c *MoveCommand) Info() *cmd.Info {
 
 // SetFlags defines the move command flags it wants to offer.
 func (c *MoveCommand) SetFlags(f *gnuflag.FlagSet) {
-	f.BoolVar(&c.Force, "force", false, "Allow to force a move of subnets to a space even if they are in use on another machine.")
+	f.BoolVar(&c.Force, "force", false, "Move subnets despite conflicts with machine space constraints or application bindings.")
 	c.out.AddFlags(f, "human", map[string]cmd.Formatter{
 		"yaml":    cmd.FormatYaml,
 		"json":    cmd.FormatJson,

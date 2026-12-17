@@ -253,6 +253,7 @@ func (s *modelSchemaSuite) TestModelTables(c *tc.C) {
 		"charm_resource_kind",
 		"charm_resource",
 		"charm_run_as_kind",
+		"charm_scriptlet",
 		"charm_source",
 		"charm_storage_kind",
 		"charm_storage_property",
@@ -339,6 +340,7 @@ func (s *modelSchemaSuite) TestModelTables(c *tc.C) {
 		"secret_permission",
 		"secret_role",
 		"secret_reservation",
+		"secret_backend_issued_token",
 		"secret_grant_subject_type",
 		"secret_grant_scope_type",
 
@@ -395,6 +397,17 @@ func (s *modelSchemaSuite) TestModelTables(c *tc.C) {
 		"operation_task_status_value",
 		"operation_unit_task",
 		"operation_parameter",
+
+		// Generation
+		"committed_generation",
+		"committed_generation_application",
+		"committed_generation_charm",
+		"committed_generation_config",
+		"committed_generation_resource",
+		"generation",
+		"generation_tracking_mode",
+		"generation_application",
+		"generation_unit",
 	)
 	got := readEntityNames(c, s.DB(), "table")
 	wanted := expected.Union(internalTableNames)
@@ -434,6 +447,7 @@ func (s *modelSchemaSuite) TestModelViews(c *tc.C) {
 		"v_endpoint",
 		"v_hardware_characteristics",
 		"v_ip_address_with_names",
+		"v_ip_address_selection",
 		"v_machine_agent_version",
 		"v_machine_cloud_instance_status",
 		"v_machine_constraint",
@@ -744,6 +758,7 @@ func (s *modelSchemaSuite) TestModelTriggers(c *tc.C) {
 		"trg_log_custom_machine_uuid_lifecycle_with_dependants_machine_parent_delete",
 		"trg_log_custom_machine_uuid_lifecycle_with_dependants_machine_parent_update",
 
+		"trg_log_custom_secret_backend_issued_token_insert",
 		"trg_log_custom_secret_revision_delete",
 
 		"trg_log_custom_storage_attachment_unit_uuid_lifecycle_delete",
@@ -796,6 +811,18 @@ func (s *modelSchemaSuite) TestModelTriggers(c *tc.C) {
 		"trg_log_relation_network_egress_delete",
 		"trg_log_relation_network_egress_insert",
 		"trg_log_relation_network_egress_update",
+
+		"trg_log_generation_delete",
+		"trg_log_generation_insert",
+		"trg_log_generation_update",
+
+		"trg_log_generation_application_delete",
+		"trg_log_generation_application_insert",
+		"trg_log_generation_application_update",
+
+		"trg_log_generation_unit_delete",
+		"trg_log_generation_unit_insert",
+		"trg_log_generation_unit_update",
 	)
 
 	// These are additional triggers that are not change log triggers, but
@@ -803,6 +830,16 @@ func (s *modelSchemaSuite) TestModelTriggers(c *tc.C) {
 	additional := set.NewStrings(
 		"trg_model_immutable_delete",
 		"trg_model_immutable_update",
+		"trg_committed_generation_immutable_delete",
+		"trg_committed_generation_immutable_update",
+		"trg_committed_generation_application_immutable_delete",
+		"trg_committed_generation_application_immutable_update",
+		"trg_committed_generation_config_immutable_delete",
+		"trg_committed_generation_config_immutable_update",
+		"trg_committed_generation_charm_immutable_delete",
+		"trg_committed_generation_charm_immutable_update",
+		"trg_committed_generation_resource_immutable_delete",
+		"trg_committed_generation_resource_immutable_update",
 		"trg_application_controller_immutable_update",
 
 		"trg_secret_permission_guard_update",

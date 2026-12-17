@@ -10,17 +10,17 @@ import (
 
 	"github.com/canonical/sqlair"
 
-	exporttypes "github.com/juju/juju/domain/export/types/controller/v4_1_0"
+	exporttypes "github.com/juju/juju/domain/export/types/controller/v4_2_0"
 	"github.com/juju/juju/domain/recovery"
 )
 
 // LoadControllerDump replaces the selected tables in one transaction.
 // The target must have its schema applied but no normal bootstrap data:
 // immutable tables must be empty so their row-level delete guards do not fire.
-// Runtime tables are excluded by the generated recovery policy. The caller
-// supplies the target node ID where the archived blobs have been restored.
+// Runtime tables are excluded by the generated recovery policy. Blob metadata
+// is restored here. Placements are recorded when the blobs are restored.
 // Replay must complete before starting watchers and workers.
-func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.ControllerDump, nodeID string) error {
+func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.ControllerDump) error {
 	var tables []replayTable
 	if dump.Present["agent_binary_store"] {
 		tables = append(tables, replayTable{
@@ -52,17 +52,6 @@ func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.Controll
 			sample:    exporttypes.AuthType{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.AuthType, nil)
-			},
-		})
-	}
-	if dump.Present["autocert_cache"] {
-		tables = append(tables, replayTable{
-			name:      "autocert_cache",
-			deleteSQL: `DELETE FROM "autocert_cache" AS t`,
-			insertSQL: `INSERT INTO "autocert_cache" ("uuid", "name", "data", "encoding") SELECT $AutocertCache.uuid AS "uuid", $AutocertCache.name AS "name", $AutocertCache.data AS "data", $AutocertCache.encoding AS "encoding"`,
-			sample:    exporttypes.AutocertCache{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.AutocertCache, nil)
 			},
 		})
 	}
@@ -242,6 +231,17 @@ func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.Controll
 			},
 		})
 	}
+	if dump.Present["controller_k8s_service"] {
+		tables = append(tables, replayTable{
+			name:      "controller_k8s_service",
+			deleteSQL: `DELETE FROM "controller_k8s_service" AS t`,
+			insertSQL: `INSERT INTO "controller_k8s_service" ("controller_uuid", "service_type", "external_name", "external_ips") SELECT $ControllerK8sService.controller_uuid AS "controller_uuid", $ControllerK8sService.service_type AS "service_type", $ControllerK8sService.external_name AS "external_name", $ControllerK8sService.external_ips AS "external_ips"`,
+			sample:    exporttypes.ControllerK8sService{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.ControllerK8sService, nil)
+			},
+		})
+	}
 	if dump.Present["controller_ssh_host_key"] {
 		tables = append(tables, replayTable{
 			name:      "controller_ssh_host_key",
@@ -301,17 +301,6 @@ func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.Controll
 			sample:    exporttypes.ExternalModel{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.ExternalModel, nil)
-			},
-		})
-	}
-	if dump.Present["flag"] {
-		tables = append(tables, replayTable{
-			name:      "flag",
-			deleteSQL: `DELETE FROM "flag" AS t`,
-			insertSQL: `INSERT INTO "flag" ("name", "value", "description") SELECT $Flag.name AS "name", $Flag.value AS "value", $Flag.description AS "description"`,
-			sample:    exporttypes.Flag{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.Flag, nil)
 			},
 		})
 	}
@@ -597,28 +586,6 @@ func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.Controll
 			},
 		})
 	}
-	if dump.Present["object_store_backend"] {
-		tables = append(tables, replayTable{
-			name:      "object_store_backend",
-			deleteSQL: `DELETE FROM "object_store_backend" AS t`,
-			insertSQL: `INSERT INTO "object_store_backend" ("uuid", "life_id", "type_id", "updated_at") SELECT $ObjectStoreBackend.uuid AS "uuid", $ObjectStoreBackend.life_id AS "life_id", $ObjectStoreBackend.type_id AS "type_id", $ObjectStoreBackend.updated_at AS "updated_at"`,
-			sample:    exporttypes.ObjectStoreBackend{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.ObjectStoreBackend, nil)
-			},
-		})
-	}
-	if dump.Present["object_store_backend_s3_config"] {
-		tables = append(tables, replayTable{
-			name:      "object_store_backend_s3_config",
-			deleteSQL: `DELETE FROM "object_store_backend_s3_config" AS t`,
-			insertSQL: `INSERT INTO "object_store_backend_s3_config" ("object_store_backend_uuid", "bucket", "region", "endpoint", "static_key", "static_secret") SELECT $ObjectStoreBackendS3Config.object_store_backend_uuid AS "object_store_backend_uuid", $ObjectStoreBackendS3Config.bucket AS "bucket", $ObjectStoreBackendS3Config.region AS "region", $ObjectStoreBackendS3Config.endpoint AS "endpoint", $ObjectStoreBackendS3Config.static_key AS "static_key", $ObjectStoreBackendS3Config.static_secret AS "static_secret"`,
-			sample:    exporttypes.ObjectStoreBackendS3Config{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.ObjectStoreBackendS3Config, nil)
-			},
-		})
-	}
 	if dump.Present["object_store_backend_type"] {
 		tables = append(tables, replayTable{
 			name:      "object_store_backend_type",
@@ -627,17 +594,6 @@ func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.Controll
 			sample:    exporttypes.ObjectStoreBackendType{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.ObjectStoreBackendType, nil)
-			},
-		})
-	}
-	if dump.Present["object_store_drain_info"] {
-		tables = append(tables, replayTable{
-			name:      "object_store_drain_info",
-			deleteSQL: `DELETE FROM "object_store_drain_info" AS t`,
-			insertSQL: `INSERT INTO "object_store_drain_info" ("uuid", "phase_type_id", "from_backend_uuid", "to_backend_uuid") SELECT $ObjectStoreDrainInfo.uuid AS "uuid", $ObjectStoreDrainInfo.phase_type_id AS "phase_type_id", $ObjectStoreDrainInfo.from_backend_uuid AS "from_backend_uuid", $ObjectStoreDrainInfo.to_backend_uuid AS "to_backend_uuid"`,
-			sample:    exporttypes.ObjectStoreDrainInfo{},
-			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.ObjectStoreDrainInfo, nil)
 			},
 		})
 	}
@@ -671,6 +627,71 @@ func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.Controll
 			sample:    exporttypes.ObjectStoreMetadataPath{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.ObjectStoreMetadataPath, nil)
+			},
+		})
+	}
+	if dump.Present["openfga_assertion"] {
+		tables = append(tables, replayTable{
+			name:      "openfga_assertion",
+			deleteSQL: `DELETE FROM "openfga_assertion" AS t`,
+			insertSQL: `INSERT INTO "openfga_assertion" ("store_id", "model_id", "assertions") SELECT $M.store_id AS "store_id", $M.model_id AS "model_id", $M.assertions AS "assertions"`,
+			sample:    sqlair.M{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.OpenfgaAssertion, func(row exporttypes.OpenfgaAssertion) any {
+					return sqlair.M{
+						"store_id":   row.StoreID,
+						"model_id":   row.ModelID,
+						"assertions": binaryValue(row.Assertions),
+					}
+				})
+			},
+		})
+	}
+	if dump.Present["openfga_authorization_model"] {
+		tables = append(tables, replayTable{
+			name:      "openfga_authorization_model",
+			deleteSQL: `DELETE FROM "openfga_authorization_model" AS t`,
+			insertSQL: `INSERT INTO "openfga_authorization_model" ("store_id", "model_id", "model") SELECT $OpenfgaAuthorizationModel.store_id AS "store_id", $OpenfgaAuthorizationModel.model_id AS "model_id", $OpenfgaAuthorizationModel.model AS "model"`,
+			sample:    exporttypes.OpenfgaAuthorizationModel{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.OpenfgaAuthorizationModel, nil)
+			},
+		})
+	}
+	if dump.Present["openfga_store"] {
+		tables = append(tables, replayTable{
+			name:      "openfga_store",
+			deleteSQL: `DELETE FROM "openfga_store" AS t`,
+			insertSQL: `INSERT INTO "openfga_store" ("id", "name", "created_at", "updated_at", "deleted_at") SELECT $OpenfgaStore.id AS "id", $OpenfgaStore.name AS "name", $OpenfgaStore.created_at AS "created_at", $OpenfgaStore.updated_at AS "updated_at", $OpenfgaStore.deleted_at AS "deleted_at"`,
+			sample:    exporttypes.OpenfgaStore{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.OpenfgaStore, nil)
+			},
+		})
+	}
+	if dump.Present["openfga_tuple"] {
+		tables = append(tables, replayTable{
+			name:      "openfga_tuple",
+			deleteSQL: `DELETE FROM "openfga_tuple" AS t`,
+			insertSQL: `INSERT INTO "openfga_tuple" ("store_id", "object_type", "object_id", "relation", "user_object_type", "user_object_id", "user_relation", "user_type", "condition_name", "condition_context", "ulid", "inserted_at") SELECT $M.store_id AS "store_id", $M.object_type AS "object_type", $M.object_id AS "object_id", $M.relation AS "relation", $M.user_object_type AS "user_object_type", $M.user_object_id AS "user_object_id", $M.user_relation AS "user_relation", $M.user_type AS "user_type", $M.condition_name AS "condition_name", $M.condition_context AS "condition_context", $M.ulid AS "ulid", $M.inserted_at AS "inserted_at"`,
+			sample:    sqlair.M{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.OpenfgaTuple, func(row exporttypes.OpenfgaTuple) any {
+					return sqlair.M{
+						"store_id":          row.StoreID,
+						"object_type":       row.ObjectType,
+						"object_id":         row.ObjectID,
+						"relation":          row.Relation,
+						"user_object_type":  row.UserObjectType,
+						"user_object_id":    row.UserObjectID,
+						"user_relation":     row.UserRelation,
+						"user_type":         row.UserType,
+						"condition_name":    row.ConditionName,
+						"condition_context": nullableBinaryValue(row.ConditionContext),
+						"ulid":              row.Ulid,
+						"inserted_at":       row.InsertedAt,
+					}
+				})
 			},
 		})
 	}
@@ -866,6 +887,17 @@ func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.Controll
 			},
 		})
 	}
+	if dump.Present["user_macaroon_root_key"] {
+		tables = append(tables, replayTable{
+			name:      "user_macaroon_root_key",
+			deleteSQL: `DELETE FROM "user_macaroon_root_key" AS t`,
+			insertSQL: `INSERT INTO "user_macaroon_root_key" ("id", "created_at", "expires_at", "root_key") SELECT $UserMacaroonRootKey.id AS "id", $UserMacaroonRootKey.created_at AS "created_at", $UserMacaroonRootKey.expires_at AS "expires_at", $UserMacaroonRootKey.root_key AS "root_key"`,
+			sample:    exporttypes.UserMacaroonRootKey{},
+			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
+				return insertRows(ctx, tx, stmt, dump.UserMacaroonRootKey, nil)
+			},
+		})
+	}
 	if dump.Present["user_password"] {
 		tables = append(tables, replayTable{
 			name:      "user_password",
@@ -905,5 +937,5 @@ func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.Controll
 			},
 		})
 	}
-	return st.loadTables(ctx, tables, nodeID)
+	return st.loadTables(ctx, tables)
 }

@@ -866,55 +866,6 @@ func (s *unitStateSuite) TestAddIAASUnitWithSpaceConstraint(c *tc.C) {
 		u.WorkloadStatus.Since, u.WorkloadStatus.Data)
 }
 
-func (s *unitStateSuite) TestAddCAASUnits(c *tc.C) {
-	appID := s.createIAASApplication(c, "foo", life.Alive)
-
-	now := new(time.Now())
-	u := application.AddCAASUnitArg{
-		AddUnitArg: application.AddUnitArg{
-			NetNodeUUID: tc.Must(c, domainnetwork.NewNetNodeUUID),
-			UnitStatusArg: application.UnitStatusArg{
-				AgentStatus: &status.StatusInfo[status.UnitAgentStatusType]{
-					Status:  status.UnitAgentStatusExecuting,
-					Message: "test",
-					Data:    []byte(`{"foo": "bar"}`),
-					Since:   now,
-				},
-				WorkloadStatus: &status.StatusInfo[status.WorkloadStatusType]{
-					Status:  status.WorkloadStatusActive,
-					Message: "test",
-					Data:    []byte(`{"foo": "bar"}`),
-					Since:   now,
-				},
-			},
-		},
-	}
-
-	unitNames, err := s.state.AddCAASUnits(c.Context(), appID, u)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Assert(unitNames, tc.HasLen, 1)
-	unitName := unitNames[0]
-	c.Check(unitName, tc.Equals, coreunit.Name("foo/0"))
-
-	var unitUUID string
-	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT uuid FROM unit WHERE name=?", unitName).Scan(&unitUUID)
-		if err != nil {
-			return err
-		}
-		return nil
-	})
-	c.Assert(err, tc.ErrorIsNil)
-	s.assertUnitStatus(
-		c, "unit_agent", coreunit.UUID(unitUUID),
-		int(u.AgentStatus.Status), u.AgentStatus.Message,
-		u.AgentStatus.Since, u.AgentStatus.Data)
-	s.assertUnitStatus(
-		c, "unit_workload", coreunit.UUID(unitUUID),
-		int(u.WorkloadStatus.Status), u.WorkloadStatus.Message,
-		u.WorkloadStatus.Since, u.WorkloadStatus.Data)
-}
-
 func (s *unitStateSuite) TestAddIAASUnitsToSyntheticCMRApplication(c *tc.C) {
 	appID := s.createIAASApplication(c, "foo", life.Alive)
 
@@ -953,44 +904,6 @@ SELECT charm_uuid FROM application WHERE uuid = ?
 	}
 
 	_, _, err = s.state.AddIAASUnits(c.Context(), appID, u)
-	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
-}
-
-func (s *unitStateSuite) TestAddCAASUnitsToSyntheticCMRApplication(c *tc.C) {
-	appID := s.createIAASApplication(c, "foo", life.Alive)
-
-	// Switch the source_id of a charm to a synthetic CMR charm.
-	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `
-UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = (
-SELECT charm_uuid FROM application WHERE uuid = ?
-)`, appID)
-		return err
-	})
-	c.Assert(err, tc.ErrorIsNil)
-
-	now := new(time.Now())
-	u := application.AddCAASUnitArg{
-		AddUnitArg: application.AddUnitArg{
-			NetNodeUUID: tc.Must(c, domainnetwork.NewNetNodeUUID),
-			UnitStatusArg: application.UnitStatusArg{
-				AgentStatus: &status.StatusInfo[status.UnitAgentStatusType]{
-					Status:  status.UnitAgentStatusExecuting,
-					Message: "test",
-					Data:    []byte(`{"foo": "bar"}`),
-					Since:   now,
-				},
-				WorkloadStatus: &status.StatusInfo[status.WorkloadStatusType]{
-					Status:  status.WorkloadStatusActive,
-					Message: "test",
-					Data:    []byte(`{"foo": "bar"}`),
-					Since:   now,
-				},
-			},
-		},
-	}
-
-	_, err = s.state.AddCAASUnits(c.Context(), appID, u)
 	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
 }
 
@@ -1081,6 +994,133 @@ func (s *unitStateSuite) TestUpdateUnitCharm(c *tc.C) {
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(gotUUID, tc.Equals, id.String())
+}
+
+func (s *unitStateSuite) TestUpdateUnitCharmSchedulesRemovalOfPreviousCharm(c *tc.C) {
+	_, unitUUID := s.createNamedIAASUnit(c)
+
+	var oldCharmUUID string
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, "SELECT charm_uuid FROM unit WHERE uuid = ?", unitUUID).Scan(&oldCharmUUID)
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	id, _, err := s.state.AddCharm(c.Context(), charm.Charm{
+		Metadata: charm.Metadata{
+			Name: "bar",
+		},
+		Manifest:      s.minimalManifest(c),
+		Source:        charm.LocalSource,
+		Revision:      42,
+		ReferenceName: "ubuntu",
+		Hash:          "hash",
+		ArchivePath:   "archive",
+		Version:       "deadbeef",
+	}, nil, false)
+	c.Assert(err, tc.ErrorIsNil)
+
+	_, err = s.DB().ExecContext(
+		c.Context(),
+		`UPDATE application
+		 SET charm_uuid = ?
+		 WHERE uuid = (SELECT application_uuid FROM unit WHERE uuid = ?)`,
+		id.String(), unitUUID.String(),
+	)
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = s.state.UpdateUnitCharm(c.Context(), applicationinternal.UpdateUnitCharmArg{
+		UUID:        unitUUID,
+		CharmUUID:   id,
+		UnitStorage: domainstorage.CreateUnitStorageArg{},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	// Assert: a charm removal job was scheduled for the previous charm,
+	// atomically with the switch.
+	row := s.DB().QueryRow(`
+SELECT t.name, r.entity_uuid
+FROM   removal r JOIN removal_type t ON r.removal_type_id = t.id
+WHERE  r.entity_uuid = ?`, oldCharmUUID,
+	)
+	var (
+		removalType string
+		entityUUID  string
+	)
+	err = row.Scan(&removalType, &entityUUID)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(removalType, tc.Equals, "charm")
+	c.Check(entityUUID, tc.Equals, oldCharmUUID)
+}
+
+func (s *unitStateSuite) TestUpdateUnitCharmSchedulesCharmRemovalOnlyForLastUnit(c *tc.C) {
+	// Arrange: an application with two units, both running the application's
+	// charm.
+	appUUID, unitUUIDs := s.createIAASApplicationWithNUnits(c, "foo", life.Alive, 2)
+
+	var oldCharmUUID string
+	err := s.DB().QueryRowContext(c.Context(),
+		"SELECT charm_uuid FROM unit WHERE uuid = ?", unitUUIDs[0].String()).Scan(&oldCharmUUID)
+	c.Assert(err, tc.ErrorIsNil)
+
+	id, _, err := s.state.AddCharm(c.Context(), charm.Charm{
+		Metadata: charm.Metadata{
+			Name: "bar",
+		},
+		Manifest:      s.minimalManifest(c),
+		Source:        charm.LocalSource,
+		Revision:      42,
+		ReferenceName: "ubuntu",
+		Hash:          "hash",
+		ArchivePath:   "archive",
+		Version:       "deadbeef",
+	}, nil, false)
+	c.Assert(err, tc.ErrorIsNil)
+
+	// Move the application to the new charm, as a refresh would.
+	_, err = s.DB().ExecContext(
+		c.Context(),
+		`UPDATE application SET charm_uuid = ? WHERE uuid = ?`,
+		id.String(), appUUID.String(),
+	)
+	c.Assert(err, tc.ErrorIsNil)
+
+	// Act: converge the first unit; the other still runs the old charm.
+	err = s.state.UpdateUnitCharm(c.Context(), applicationinternal.UpdateUnitCharmArg{
+		UUID:        unitUUIDs[0],
+		CharmUUID:   id,
+		UnitStorage: domainstorage.CreateUnitStorageArg{},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	// Assert: the old charm is still run by a unit, so no charm removal job
+	// is scheduled.
+	var count int
+	err = s.DB().QueryRow("SELECT COUNT(*) FROM removal").Scan(&count)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(count, tc.Equals, 0)
+
+	// Act: converge the last unit running the old charm.
+	err = s.state.UpdateUnitCharm(c.Context(), applicationinternal.UpdateUnitCharmArg{
+		UUID:        unitUUIDs[1],
+		CharmUUID:   id,
+		UnitStorage: domainstorage.CreateUnitStorageArg{},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	// Assert: the charm removal job is scheduled for the old charm.
+	row := s.DB().QueryRow(`
+SELECT t.name, r.entity_uuid
+FROM   removal r JOIN removal_type t ON r.removal_type_id = t.id
+WHERE  r.entity_uuid = ?`, oldCharmUUID,
+	)
+	var (
+		removalType string
+		entityUUID  string
+	)
+	err = row.Scan(&removalType, &entityUUID)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(removalType, tc.Equals, "charm")
+	c.Check(entityUUID, tc.Equals, oldCharmUUID)
 }
 
 func (s *unitStateSuite) TestUpdateUnitCharmRemovesResourceNotFoundInNewCharm(c *tc.C) {

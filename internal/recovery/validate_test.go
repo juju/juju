@@ -21,10 +21,13 @@ import (
 	"github.com/juju/tc"
 
 	corebackups "github.com/juju/juju/core/backups"
+	"github.com/juju/juju/core/constraints"
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/semversion"
+	corestorage "github.com/juju/juju/core/storage"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	"github.com/juju/juju/internal/recovery"
+	"github.com/juju/juju/internal/storage"
 	"github.com/juju/juju/internal/testhelpers"
 )
 
@@ -39,12 +42,16 @@ func (s *validateSuite) TestValidateArchive(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	c.Check(info.AgentVersion, tc.Equals, semversion.MustParse("4.1.0"))
+	c.Check(info.SourceBase, tc.Equals, "ubuntu@24.04/stable")
+	c.Check(info.SourceArch, tc.Equals, "amd64")
+	c.Check(info.ControllerID, tc.Equals, "0")
 	c.Check(info.ControllerUUID, tc.Equals, testControllerUUID)
 	c.Check(info.ControllerName, tc.Equals, "source-ctrl")
 	c.Check(info.ControllerModelUUID, tc.Equals, testControllerModelUUID)
 	c.Check(info.HANodes, tc.Equals, int64(3))
 	c.Check(info.CACert, tc.Equals, "source-ca-cert")
 	c.Check(info.CAPrivateKey, tc.Equals, "source-ca-key")
+	c.Check(info.SystemIdentity, tc.Equals, "source-system-identity")
 	c.Check(info.CloudName, tc.Equals, "lxd")
 	c.Check(info.CloudType, tc.Equals, "lxd")
 	c.Check(info.Checksum, tc.Equals, sum)
@@ -56,11 +63,232 @@ func (s *validateSuite) TestValidateArchive(c *tc.C) {
 	c.Check(info.Models[1].CloudType, tc.Equals, "lxd")
 }
 
+// TestValidateArchiveProvisioningInputs checks that the archived inputs a
+// replacement controller must reuse are extracted from both dumps: the cloud
+// region, the controller and model config, the constraints and the storage
+// pools.
+func (s *validateSuite) TestValidateArchiveProvisioningInputs(c *tc.C) {
+	path, sum := writeArchive(c, provisioningFiles())
+
+	info, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Assert(err, tc.ErrorIsNil)
+
+	c.Check(info.CloudRegion, tc.Equals, "north")
+
+	// controller_config rows, plus the derived api and ssh server ports. The
+	// NULL row records no setting and must not arrive as an empty string.
+	c.Check(info.ControllerConfig, tc.DeepEquals, map[string]string{
+		"controller-name":  "source-ctrl",
+		"auditing-enabled": "true",
+		"api-port":         "17171",
+		"ssh-server-port":  "17172",
+	})
+	c.Check(info.ControllerName, tc.Equals, "source-ctrl")
+
+	// model_config rows, plus the derived agent stream.
+	c.Check(info.ControllerModelConfig, tc.DeepEquals, map[string]string{
+		"project":      "tenant-a",
+		"image-stream": "daily",
+		"agent-stream": "proposed",
+	})
+
+	c.Assert(info.ModelConstraints.Arch, tc.NotNil)
+	c.Check(*info.ModelConstraints.Arch, tc.Equals, "amd64")
+	c.Assert(info.ModelConstraints.CpuCores, tc.NotNil)
+	c.Check(*info.ModelConstraints.CpuCores, tc.Equals, uint64(2))
+	c.Assert(info.ModelConstraints.Mem, tc.NotNil)
+	c.Check(*info.ModelConstraints.Mem, tc.Equals, uint64(4096))
+	c.Assert(info.ModelConstraints.RootDiskSource, tc.NotNil)
+	c.Check(*info.ModelConstraints.RootDiskSource, tc.Equals, "pool-a")
+	c.Assert(info.ModelConstraints.VirtType, tc.NotNil)
+	c.Check(*info.ModelConstraints.VirtType, tc.Equals, "virtual-machine")
+	c.Assert(info.ModelConstraints.AllocatePublicIP, tc.NotNil)
+	c.Check(*info.ModelConstraints.AllocatePublicIP, tc.IsFalse)
+	c.Assert(info.ModelConstraints.Tags, tc.NotNil)
+	c.Check(*info.ModelConstraints.Tags, tc.DeepEquals, []string{"tag-a", "tag-b"})
+	c.Check(info.ModelConstraints.Spaces, tc.IsNil)
+
+	c.Assert(info.ControllerConstraints.Mem, tc.NotNil)
+	c.Check(*info.ControllerConstraints.Mem, tc.Equals, uint64(8192))
+	c.Assert(info.ControllerConstraints.RootDisk, tc.NotNil)
+	c.Check(*info.ControllerConstraints.RootDisk, tc.Equals, uint64(20480))
+	c.Assert(info.ControllerConstraints.VirtType, tc.NotNil)
+	c.Check(*info.ControllerConstraints.VirtType, tc.Equals, "virtual-machine")
+	c.Assert(info.ControllerConstraints.Spaces, tc.NotNil)
+	c.Check(*info.ControllerConstraints.Spaces, tc.DeepEquals,
+		[]string{"space-a", "^space-b"})
+	c.Assert(info.ControllerConstraints.Zones, tc.NotNil)
+	c.Check(*info.ControllerConstraints.Zones, tc.DeepEquals, []string{"zone-a"})
+
+	// Storage pools are in the bootstrap representation: the name and type
+	// under their bootstrap keys, alongside the pool's attributes.
+	c.Check(info.StoragePools, tc.DeepEquals, map[string]storage.Attrs{
+		"pool-a": {
+			corestorage.BootstrapStoragePoolNameKey: "pool-a",
+			corestorage.BootstrapStoragePoolTypeKey: "lxd",
+			"source":                                "/dev/sda1",
+		},
+		"pool-b": {
+			corestorage.BootstrapStoragePoolNameKey: "pool-b",
+			corestorage.BootstrapStoragePoolTypeKey: "tmpfs",
+			"size":                                  "1G",
+		},
+	})
+}
+
+// TestValidateArchiveControllerK8sService checks that the archived Kubernetes
+// controller Service bootstrap configuration is extracted so recovery can
+// provision a replacement Service with the same exposure.
+func (s *validateSuite) TestValidateArchiveControllerK8sService(c *tc.C) {
+	files := provisioningFiles()
+	files["juju-backup/dump/controller.yaml"] = []byte(provisioningK8sControllerDump())
+	path, sum := writeArchive(c, files)
+
+	info, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.ControllerServiceType, tc.Equals, "external")
+	c.Check(info.ControllerExternalName, tc.Equals, "controller.example.com")
+	c.Check(info.ControllerExternalIPs, tc.DeepEquals, []string{"1.2.3.4", "5.6.7.8"})
+}
+
+// TestValidateArchiveControllerK8sServiceNoExternalIPs checks that an empty
+// external_ips encoding yields no addresses rather than one empty one.
+func (s *validateSuite) TestValidateArchiveControllerK8sServiceNoExternalIPs(c *tc.C) {
+	files := provisioningFiles()
+	files["juju-backup/dump/controller.yaml"] = []byte(strings.Replace(
+		provisioningK8sControllerDump(), "external_ips: 1.2.3.4,5.6.7.8", "external_ips: ''", 1))
+	path, sum := writeArchive(c, files)
+
+	info, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.ControllerServiceType, tc.Equals, "external")
+	c.Check(info.ControllerExternalName, tc.Equals, "controller.example.com")
+	c.Check(info.ControllerExternalIPs, tc.IsNil)
+}
+
+// TestValidateArchiveControllerK8sServiceDefaults checks that both a
+// Kubernetes archive with an all-empty service row (provider defaults) and an
+// archive without the table (machine controllers or older archives) yield
+// empty values so recovery keeps the cloud default.
+func (s *validateSuite) TestValidateArchiveControllerK8sServiceDefaults(c *tc.C) {
+	defaultK8sFiles := provisioningFiles()
+	defaultK8sFiles["juju-backup/dump/controller.yaml"] = []byte(strings.NewReplacer(
+		"service_type: external", "service_type: ''",
+		"external_name: controller.example.com", "external_name: ''",
+		"external_ips: 1.2.3.4,5.6.7.8", "external_ips: ''",
+	).Replace(provisioningK8sControllerDump()))
+
+	for _, files := range []map[string][]byte{defaultK8sFiles, validFiles()} {
+		path, sum := writeArchive(c, files)
+		info, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(info.ControllerServiceType, tc.Equals, "")
+		c.Check(info.ControllerExternalName, tc.Equals, "")
+		c.Check(info.ControllerExternalIPs, tc.IsNil)
+	}
+}
+
+// TestValidateArchiveRejectsControllerK8sServiceUUIDMismatch checks that a
+// service row naming a foreign controller is rejected instead of silently
+// adopted, mirroring the controller row identity check.
+func (s *validateSuite) TestValidateArchiveRejectsControllerK8sServiceUUIDMismatch(c *tc.C) {
+	files := provisioningFiles()
+	files["juju-backup/dump/controller.yaml"] = []byte(strings.Replace(
+		provisioningK8sControllerDump(),
+		"- controller_uuid: "+testControllerUUID,
+		"- controller_uuid: c0ffee00-9999-2222-3333-444455556666", 1))
+	path, sum := writeArchive(c, files)
+
+	_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Assert(err, tc.ErrorMatches,
+		`controller uuid mismatch: metadata records ".*", controller k8s service row records ".*"`)
+}
+
+// TestValidateArchiveControllerK8sServiceInvalidCombination pins where an
+// archived invalid service combination fails: the archived values are
+// adopted as-is, so a combination fresh bootstrap rejects (an external name
+// with a loadbalancer service type) passes validation and fails later, when
+// the provider builds the replacement Service.
+func (s *validateSuite) TestValidateArchiveControllerK8sServiceInvalidCombination(c *tc.C) {
+	files := provisioningFiles()
+	files["juju-backup/dump/controller.yaml"] = []byte(strings.Replace(
+		provisioningK8sControllerDump(),
+		"service_type: external", "service_type: loadbalancer", 1))
+	path, sum := writeArchive(c, files)
+
+	info, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.ControllerServiceType, tc.Equals, "loadbalancer")
+	c.Check(info.ControllerExternalName, tc.Equals, "controller.example.com")
+	c.Check(info.ControllerExternalIPs, tc.DeepEquals, []string{"1.2.3.4", "5.6.7.8"})
+}
+
+// A minimal controller model dump records no provisioning inputs; validation
+// stays permissive so archives written without them remain recoverable.
+func (s *validateSuite) TestValidateArchiveNoProvisioningInputs(c *tc.C) {
+	path, sum := writeArchive(c, validFiles())
+
+	info, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.CloudRegion, tc.Equals, "")
+	c.Check(info.ControllerModelConfig, tc.HasLen, 0)
+	c.Check(info.StoragePools, tc.HasLen, 0)
+	c.Check(info.ModelConstraints, tc.DeepEquals, constraints.Value{})
+	c.Check(info.ControllerConstraints, tc.DeepEquals, constraints.Value{})
+}
+
+func (s *validateSuite) TestValidateArchiveUnknownCloudRegion(c *tc.C) {
+	files := provisioningFiles()
+	files["juju-backup/dump/controller.yaml"] = []byte(strings.Replace(
+		provisioningControllerDump(), "cloud_region_uuid: region-north",
+		"cloud_region_uuid: region-gone", 1))
+	path, sum := writeArchive(c, files)
+
+	_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Assert(err, tc.ErrorMatches,
+		`controller model "controller" references unknown cloud region "region-gone"`)
+}
+
+func (s *validateSuite) TestValidateArchiveNegativeConstraint(c *tc.C) {
+	files := provisioningFiles()
+	files["juju-backup/dump/models/"+testControllerModelUUID+".yaml"] = []byte(
+		strings.Replace(provisioningModelDump(), "mem: 4096", "mem: -1", 1))
+	path, sum := writeArchive(c, files)
+
+	_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Assert(err, tc.ErrorMatches,
+		`controller model ".*": model constraints: constraint "cons-model" records a negative mem value -1`)
+}
+
+func (s *validateSuite) TestValidateArchiveMalformedControllerModelDump(c *tc.C) {
+	files := provisioningFiles()
+	files["juju-backup/dump/models/"+testControllerModelUUID+".yaml"] = []byte("payload: {\n")
+	path, sum := writeArchive(c, files)
+
+	_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Assert(err, tc.ErrorMatches, `controller model ".*": decoding dump: .*`)
+}
+
 func (s *validateSuite) TestValidateArchiveChecksumMismatch(c *tc.C) {
 	path, _ := writeArchive(c, validFiles())
 
 	_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, "deadbeef")
 	c.Assert(err, tc.ErrorMatches, "archive checksum mismatch: expected sha256 .deadbeef., archive is .*")
+}
+
+// TestValidateArchiveWithoutArch checks the behaviour on an archive whose
+// metadata does not record a source architecture, as produced before the
+// field existed: validation stays permissive and reports it empty, for
+// the recovery preflight to reject.
+func (s *validateSuite) TestValidateArchiveWithoutArch(c *tc.C) {
+	files := validFiles()
+	files["juju-backup/metadata.json"] = []byte(
+		strings.Replace(metadataJSON("4.1.0"), `"Arch":"amd64",`, "", 1))
+	path, sum := writeArchive(c, files)
+
+	info, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.SourceArch, tc.Equals, "")
 }
 
 func (s *validateSuite) TestValidateArchiveMissingMetadata(c *tc.C) {
@@ -79,6 +307,15 @@ func (s *validateSuite) TestValidateArchiveMissingControllerDump(c *tc.C) {
 
 	_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
 	c.Assert(err, tc.ErrorMatches, "archive is missing juju-backup/dump/controller.yaml")
+}
+
+func (s *validateSuite) TestValidateArchiveMissingFilesArchive(c *tc.C) {
+	files := validFiles()
+	delete(files, "juju-backup/root.tar")
+	path, sum := writeArchive(c, withManifest(c, files))
+
+	_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Check(err, tc.ErrorMatches, "archive is missing juju-backup/root.tar")
 }
 
 func (s *validateSuite) TestValidateArchiveMissingModelDump(c *tc.C) {
@@ -258,6 +495,9 @@ func (s *validateSuite) TestValidateArchiveCreatedByBackup(c *tc.C) {
 		Machine:  "0",
 		Hostname: "myhost",
 		Version:  semversion.MustParse("4.1.0"),
+		// The channel spelling the producer records: the machine
+		// service base rendered as a string.
+		Base: "ubuntu@24.04/stable",
 	}
 	meta.Controller = corebackups.ControllerMetadata{
 		UUID:    testControllerUUID,
@@ -322,6 +562,38 @@ func (s *validateSuite) TestValidateArchiveMissingCAMaterial(c *tc.C) {
 	_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
 	c.Assert(err, tc.ErrorMatches,
 		"juju-backup/dump/controller.yaml records no controller CA material")
+}
+
+func (s *validateSuite) TestValidateArchiveMissingSystemIdentity(c *tc.C) {
+	for _, replacement := range []string{"", `    system_identity: ""` + "\n"} {
+		files := validFiles()
+		files["juju-backup/dump/controller.yaml"] = []byte(strings.Replace(
+			controllerDump(
+				modelRow(testControllerModelUUID, "controller", "cloud-lxd"),
+				modelRow(testModelAUUID, "workload-a", "cloud-lxd"),
+				modelRow(testModelBUUID, "workload-b", "cloud-lxd"),
+			),
+			"    system_identity: source-system-identity\n", replacement, 1))
+		path, sum := writeArchive(c, files)
+
+		_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+		c.Check(err, tc.ErrorMatches,
+			"juju-backup/dump/controller.yaml records no controller SSH identity")
+	}
+}
+
+func (s *validateSuite) TestValidateArchiveAllowsMissingKubernetesSystemIdentity(c *tc.C) {
+	files := k8sFiles("payload: {}\n")
+	controller := strings.Replace(
+		string(files["juju-backup/dump/controller.yaml"]),
+		"uuid: "+testControllerModelUUID+"\n    name: controller\n    cloud_uuid: cloud-lxd\n    model_type_id: 0",
+		"uuid: "+testControllerModelUUID+"\n    name: controller\n    cloud_uuid: cloud-k8s\n    model_type_id: 1", 1)
+	files["juju-backup/dump/controller.yaml"] = []byte(strings.Replace(
+		controller, "    system_identity: source-system-identity\n", "", 1))
+	path, sum := writeArchive(c, files)
+
+	_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Assert(err, tc.ErrorIsNil)
 }
 
 func (s *validateSuite) TestValidateArchiveControllerModelUUIDMismatch(c *tc.C) {
@@ -518,6 +790,21 @@ func (s *validateSuite) TestValidateArchiveMetadataMissingAgentVersion(c *tc.C) 
 	_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
 	c.Assert(err, tc.ErrorMatches,
 		"juju-backup/metadata.json does not record the source agent version")
+}
+
+// ValidateArchive leaves absent or empty bases for the provisioner to handle.
+func (s *validateSuite) TestValidateArchiveWithoutMachineBase(c *tc.C) {
+	for _, field := range []string{``, `"Base":"",`} {
+		c.Logf("base field: %q", field)
+		files := validFiles()
+		files["juju-backup/metadata.json"] = []byte(strings.Replace(
+			metadataJSON("4.1.0"), `"Base":"ubuntu@24.04/stable",`, field, 1))
+		path, sum := writeArchive(c, files)
+
+		info, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(info.SourceBase, tc.Equals, "")
+	}
 }
 
 func (s *validateSuite) TestValidateArchiveMetadataMalformedJSON(c *tc.C) {

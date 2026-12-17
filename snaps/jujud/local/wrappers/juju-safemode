@@ -1,0 +1,10 @@
+#!/bin/sh
+
+set -e
+
+runtime_conf="$SNAP_DATA/runtime.conf"
+if [ ! -f "$runtime_conf" ]; then
+  echo "controller not yet initialized (runtime.conf not found); run jujud init first" >&2
+  exit 1
+fi
+exec "$SNAP/bin/jujud" safe-mode --data-dir "$SNAP_DATA" "$@"

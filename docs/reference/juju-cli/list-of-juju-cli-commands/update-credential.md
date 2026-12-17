@@ -5,7 +5,7 @@
 **Aliases:** update-credentials
 
 ## Summary
-Updates a controller credential for a cloud.
+Updates cloud credentials on this client or on a controller.
 
 ## Usage
 ```text
@@ -19,8 +19,8 @@ juju update-credential [options] [<cloud-name> [<credential-name>]]
 | `-c`, `--controller` |  | Controller to operate in |
 | `--client` | false | Client operation |
 | `-f`, `--file` |  | The YAML file containing credential details to update |
-| `--force` | false | Force update controller side credential, ignore validation errors |
-| `--region` |  | Cloud region that credential is valid for |
+| `--force` | false | Request a forced controller update (controller superuser only) |
+| `--region` |  | Cloud region to use when preparing the credential |
 
 ## Examples
 
@@ -33,31 +33,19 @@ juju update-credential [options] [<cloud-name> [<credential-name>]]
 
 
 ## Details
+Read replacement material from the client cache or a credentials YAML
+file supplied with `--file`. Supply a cloud name when reading the
+cache.
 
-Cloud credentials are used for model operations and manipulations.
-Since it is common to have long-running models, it is also common to
-have these cloud credentials become invalid during a model's lifetime.
-When this happens, a user must update the cloud credential that
-a model was created with to the new and valid details on the controller.
+Use the `--controller` option to update a credential definition on
+a controller. Use the `--client` option to update the definition on this
+client, not on other clients.
 
-This command allows to update an existing, already-stored, named,
-cloud-specific credential on a controller as well as the one from this client.
+Use `--region` to select the region for credential preparation.
+To switch just one model to a different credential, use `juju set-credential`
+instead. Before requesting a forced controller update, see the Credential
+reference for its limits.
 
-Use the `--controller `option to update a credential definition on a controller.
+Further reading:
 
-When updating cloud credential on a controller, Juju performs additional
-checks to ensure that the models that use this credential can still
-access cloud instances after the update. Occasionally, these checks may not be desired
-by the user and can be by-passed using the `--force` option.
-Force update may leave some models with unreachable machines.
-Consequently, it is not recommended as a default update action.
-Models with unreachable machines are most commonly fixed by using another cloud credential,
-see `juju set-credential` for more information.
-
-Use `--client` to update a credential definition on this client.
-If a user will use a different client, say a different laptop,
-the update will not affect that client's (laptop's) copy.
-
-Before credential is updated, the new content is validated. For some providers,
-cloud credentials are region specific. To validate the credential for a non-default region,
-use `--region`
+- https://canonical.com/juju/docs/juju-cli/latest/reference/credential/

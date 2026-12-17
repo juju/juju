@@ -14,6 +14,7 @@ import (
 	jujucmd "github.com/juju/juju/cmd"
 	"github.com/juju/juju/cmd/cmd"
 	"github.com/juju/juju/cmd/juju/block"
+	"github.com/juju/juju/cmd/juju/common"
 	"github.com/juju/juju/cmd/modelcmd"
 	"github.com/juju/juju/core/permission"
 )
@@ -25,7 +26,16 @@ Valid access levels are:
 var usageGrantCloudSummary = `
 Grants access level to a Juju user for a cloud.`[1:]
 
-var usageGrantCloudDetails = validCloudAccessLevels
+var usageGrantCloudDetails = `
+When multiple clouds are given, each cloud is updated independently; a
+failure on one cloud does not roll back changes on the others.
+
+`[1:] + validCloudAccessLevels + `
+
+Further reading:
+
+- ` + common.CloudReferenceURL + `
+`
 
 const usageGrantCloudExamples = `
 Grant user ` + "`joe`" + ` ` + "`add-model`" + ` access to cloud ` + "`fluffy`" + `:
@@ -37,14 +47,18 @@ var usageRevokeCloudSummary = `
 Revokes access from a Juju user for a cloud.`[1:]
 
 var usageRevokeCloudDetails = `
-Revoking admin access, from a user who has that permission, will leave
-that user with ` + "`add-model`" + ` access. Revoking ` + "`add-model`" + ` access, however, also revokes
-admin access.
+When multiple clouds are given, each cloud is updated independently; a
+failure on one cloud does not roll back changes on the others.
 
-`[1:] + validCloudAccessLevels
+`[1:] + validCloudAccessLevels + `
+
+Further reading:
+
+- ` + common.CloudReferenceURL + `
+`
 
 const usageRevokeCloudExamples = `
-Revoke ` + "`add-model`" + ` (and 'admin') access from user ` + "`joe`" + ` for cloud ` + "`fluffy`" + `:
+Remove the direct cloud grant from user ` + "`joe`" + ` for cloud ` + "`fluffy`" + `:
 
     juju revoke-cloud joe add-model fluffy
 

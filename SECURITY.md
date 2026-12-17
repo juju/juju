@@ -55,4 +55,3 @@ made aware of the issue, the fix, and what they need to do to get the fix
 through the release notes in the [documentation](https://canonical.com/juju/docs/) which
 also point to the official CVE record on the [CVE
 website](https://www.cve.org/).
-

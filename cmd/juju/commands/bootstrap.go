@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	jujuclock "github.com/juju/clock"
@@ -53,11 +54,9 @@ import (
 	_ "github.com/juju/juju/internal/provider/all" // Import all the providers for bootstrap.
 	k8sconstants "github.com/juju/juju/internal/provider/kubernetes/constants"
 	"github.com/juju/juju/internal/provider/lxd/lxdnames"
-	"github.com/juju/juju/internal/proxy"
 	"github.com/juju/juju/internal/ssh"
 	"github.com/juju/juju/internal/storage"
 	"github.com/juju/juju/internal/uuid"
-	"github.com/juju/juju/juju"
 	"github.com/juju/juju/juju/osenv"
 )
 
@@ -66,115 +65,63 @@ import (
 var provisionalProviders = map[string]string{}
 
 var usageBootstrapSummary = `
-Initializes a cloud environment.`[1:]
+Creates a Juju controller on a cloud.`[1:]
 
-var usageBootstrapDetailsPartOne = `
-Used without arguments, bootstrap will step you through the process of
-initializing a Juju cloud environment. Initialization consists of creating
-a 'controller' model and provisioning a machine to act as controller.
-
+var usageBootstrapDetails = `
+Without arguments, the command prompts for a cloud and controller name.
 Controller names may only contain lowercase letters, digits and hyphens, and
 may not start with a hyphen.
 We recommend you call your controller ‘username-region’ e.g. ‘fred-us-east-1’.
 See ` + "`--clouds`" + ` for a list of clouds and credentials.
 See ` + "`--regions <cloud>`" + ` for a list of available regions for a given cloud.
+Supply credentials if the cloud requires them and the client cannot detect
+them (see ` + "`juju add-credential`" + `).
 
-Credentials are set beforehand and are distinct from any other
-configuration (see `[1:] + "`juju add-credential`" + `).
+Use ` + "`--config`" + ` for bootstrap keys, controller configuration and
+configuration for the controller model. Use ` + "`--model-default`" + ` for defaults
+for new models. A pool supplied with ` + "`--storage-pool`" + ` is created in the controller model.
+Set that model's default filesystem source to a Kubernetes pool with a
+storage class to request that class for the controller's persistent storage.
 
-The 'controller' model typically does not run workloads. It should remain
-pristine to run and manage Juju's own infrastructure for the corresponding
-cloud. Additional models should be created with ` + "`juju add-model`" + ` for workload purposes.
+Juju combines ` + "`--constraints`" + ` and ` + "`--bootstrap-constraints`" + `
+to provision the controller and seed the controller application's constraints.
+On machine clouds, new replicas use the application constraints, and Juju
+saves ` + "`--constraints`" + ` as model defaults, as with ` + "`juju set-model-constraints`" + `.
+On Kubernetes, new replicas use the controller StatefulSet's pod template.
+` + "`--constraints`" + ` does not set model defaults on Kubernetes.
 
-If ` + "`--bootstrap-constraints`" + ` is used, its values will also apply to any
-future controllers provisioned for high availability (HA).
+Use ` + "`--to`" + ` to specify where to provision the controller, for example
+` + "`--to <host>.maas`" + ` on MAAS.
 
-If ` + "`--constraints`" + ` is used, its values will be set as the default
-constraints for all future workload machines in the model, exactly as if
-the constraints were set with ` + "`juju set-model-constraints`" + `.
+Use ` + "`--force`" + ` only if you intend to bypass the supported-base check.
+On a machine cloud, choose a supported base with ` + "`--bootstrap-base`" + `:
 
-It is possible to override constraints and the automatic machine selection
-algorithm by assigning a "placement directive" via the '--to' option. This
-dictates what machine to use for the controller. This would typically be
-used with the MAAS provider (` + "`--to <host>.maas`" + `).
+    juju bootstrap --bootstrap-base=ubuntu@22.04
 
-You can change the default timeout and retry delays used during the
-bootstrap by changing the following settings in your configuration
-(all values represent number of seconds):
+On machine clouds, use ` + "`--metadata-source`" + ` for a local directory with
+custom image or agent metadata. To supply SSH authorized keys at bootstrap,
+pass ` + "`--config authorized-keys=...`" + ` or ` + "`--config authorized-keys-path=...`" + `.
 
-    # How long to wait for a connection to the controller
-    bootstrap-timeout: 1200  # default: 20 minutes
-    # How long to wait between connection attempts to a controller address.
-    bootstrap-retry-delay: 5  # default: 5 seconds
-    # How often to refresh controller addresses from the API server.
-    bootstrap-addresses-delay: 10  # default: 10 seconds
+The default machine tools request uses the client version, with a possible
+fallback to a local build. Use ` + "`--auto-upgrade`" + ` to allow discovery of a
+newer patch on a machine cloud. On Kubernetes, the default is the client
+version. An explicit ` + "`--agent-version`" + ` must match the client's major
+and minor version and cannot be combined with ` + "`--build-agent`" + `.
 
-It is possible to override the base e.g. ` + "`ubuntu@22.04`" + `, Juju attempts
-to bootstrap on to, by supplying a base argument to ` + "`--bootstrap-base`" + `.
+On Kubernetes, choose a Service reachable by the client. The
+` + "`controller-service-type`" + `, ` + "`controller-external-name`" + ` and
+` + "`controller-external-ips`" + ` bootstrap keys control Service exposure.
+Advertised addresses must also be reachable by other controllers if you
+use cross-controller relations.
 
-An error is emitted if the determined base is not supported. Using the
-` + "`--force`" + ` option to override this check:
+Further reading:
 
-    juju bootstrap --bootstrap-base=ubuntu@22.04 --force
-
-Private clouds may need to specify their own custom image metadata and
-tools/agent. Use ` + "`--metadata-source`" + ` whose value is a local directory.
-
-By default, the Juju version of the agent binary that is downloaded and
-installed on all models for the new controller will be the same as that
-of the Juju client used to perform the bootstrap.
-However, a user can specify a different agent version via the ` + "`--agent-version`" + `
-option to bootstrap command. Juju will use this version for models' agents
-as long as the client's version is from the same Juju release base.
-In other words, a 4.1.1 client can bootstrap any 4.1.x agents but cannot
-bootstrap any 4.0.x or 4.2.x agents.
-The agent version can be specified a simple numeric version, e.g. 4.1.1.
-
-For example, at the time when 3.6.0, 3.6.1 and 3.6.2 are released and your
-agent stream is 'released' (default), then a 3.6.1 client can bootstrap:
-   * a 3.6.0 controller by running ` + "`... bootstrap --agent-version=3.6.0 ...`" + `;
-   * a 3.6.1 controller by running ` + "`... bootstrap ...`" + `;
-   * a 3.6.2 controller by running ` + "`bootstrap --auto-upgrade`" + `.
-However, if this client has a copy of the codebase, then a local copy of Juju
-will be built and bootstrapped -- 3.6.1.1.
-
-Bootstrapping to a Kubernetes cluster requires that the service set up to handle
-requests to the controller be accessible outside the cluster. Typically this
-means a service type of LoadBalancer is needed, and Juju does create such a
-service if it knows it is supported by the cluster. This is performed by
-interrogating the cluster for a well known managed deployment such as microk8s,
-GKE or EKS.
-
-When bootstrapping to a Kubernetes cluster Juju does not recognise, there's no
-guarantee a load balancer is available, so Juju defaults to a controller
-service type of ClusterIP. This may not be suitable, so there are three bootstrap
-options available to tell Juju how to set up the controller service. Part of
-the solution may require a load balancer for the cluster to be set up manually
-first, or perhaps an external k8s service via a FQDN will be used
-(this is a cluster specific implementation decision which Juju needs to be
-informed about so it can set things up correctly). The three relevant bootstrap
-options are (see list of bootstrap config items below for a full explanation):
-
-- ` + "`controller-service-type`" + `
-- ` + "`controller-external-name`" + `
-- ` + "`controller-external-ips`" + `
-
-Juju advertises those addresses to other controllers, so they must be resolveable from
-other controllers for cross-model (cross-controller, actually) relations to work.
-
-If a storage pool is specified using ` + "`--storage-pool`" + `, this will be created
-in the controller model.
-
-Authorized keys can be set by using --config authorized-keys and or
---config authorized-keys-path.
+- https://canonical.com/juju/docs/juju-cli/latest/reference/controller/
 `
 
 var usageBootstrapConfigTxt = `
 
 Available keys for use with ` + "`--config`" + ` are:
-`
-
-var usageBootstrapDetailsPartTwo = `
 `
 
 const usageBootstrapExamples = `
@@ -185,7 +132,7 @@ const usageBootstrapExamples = `
     juju bootstrap aws/us-east-1
     juju bootstrap google joe-us-east1
     juju bootstrap --config=~/config-rs.yaml google joe-syd
-    juju bootstrap --agent-version=2.2.4 aws joe-us-east-1
+    juju bootstrap --agent-version=4.1.0 aws joe-us-east-1
     juju bootstrap --config bootstrap-timeout=1200 azure joe-eastus
     juju bootstrap aws --storage-pool name=secret --storage-pool type=ebs --storage-pool encrypted=true
 	juju bootstrap lxd --bootstrap-base=ubuntu@22.04
@@ -203,7 +150,8 @@ func newBootstrapCommand() cmd.Command {
 	command := &bootstrapCommand{}
 	command.clock = jujuclock.WallClock
 	command.CanClearCurrentModel = true
-	return modelcmd.Wrap(command,
+	return modelcmd.Wrap(
+		command,
 		modelcmd.WrapSkipModelFlags,
 		modelcmd.WrapSkipDefaultModel,
 	)
@@ -223,6 +171,7 @@ type bootstrapCommand struct {
 	BootstrapBase           string
 	BootstrapImage          string
 	BuildAgent              bool
+	BuildSnap               bool
 	MetadataSource          string
 	Placement               string
 	KeepBrokenEnvironment   bool
@@ -246,6 +195,14 @@ type bootstrapCommand struct {
 	ControllerCharmChannelStr string
 	ControllerCharmChannel    charm.Channel
 
+	ControllerSnapPath       string
+	ControllerSnapAssertPath string
+	ControllerSnapChannelStr string
+	ControllerSnapChannel    charm.Channel
+	ControllerSnapRevision   string
+	ControllerSnapStoreURL   string
+	ControllerSnapStoreMode  bool
+
 	// Force is used to allow a bootstrap to be run on unsupported series.
 	Force bool
 }
@@ -267,12 +224,10 @@ func (c *bootstrapCommand) Info() *cmd.Info {
 		Purpose: usageBootstrapSummary,
 	}
 	configKeys := c.configDetails()
-
-	info.Doc = fmt.Sprintf("%s%s\n%s%s",
-		usageBootstrapDetailsPartOne,
+	info.Doc = fmt.Sprintf("%s%s\n%s",
+		usageBootstrapDetails,
 		usageBootstrapConfigTxt,
-		configKeys.Format(),
-		usageBootstrapDetailsPartTwo)
+		configKeys.Format())
 	return jujucmd.Info(info)
 }
 
@@ -348,16 +303,17 @@ func (c *bootstrapCommand) setControllerName(controllerName string) {
 
 func (c *bootstrapCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.ModelCommandBase.SetFlags(f)
-	f.Var(&c.ConstraintsStr, "constraints", "Set model constraints")
-	f.Var(&c.BootstrapConstraintsStr, "bootstrap-constraints", "Specify bootstrap machine constraints")
-	f.StringVar(&c.BootstrapBase, "bootstrap-base", "", "Specify the base of the bootstrap machine")
-	f.StringVar(&c.BootstrapImage, "bootstrap-image", "", "Specify the image of the bootstrap machine (requires `--bootstrap-constraints` specifying architecture)")
-	f.BoolVar(&c.BuildAgent, "build-agent", false, "Build local version of agent binary before bootstrapping")
+	f.Var(&c.ConstraintsStr, "constraints", "Set model constraints at bootstrap; saved as model defaults only on machine clouds")
+	f.Var(&c.BootstrapConstraintsStr, "bootstrap-constraints", "Specify constraints for the controller at bootstrap, including initial settings for later replicas")
+	f.StringVar(&c.BootstrapBase, "bootstrap-base", "", "Specify the base of the bootstrap machine (machine clouds only)")
+	f.StringVar(&c.BootstrapImage, "bootstrap-image", "", "Specify the bootstrap machine image (machine clouds only; requires `--bootstrap-base` and an architecture in `--constraints` or `--bootstrap-constraints`)")
+	f.BoolVar(&c.BuildAgent, "build-agent", false, "Build a local agent binary before bootstrapping (machine clouds only)")
+	f.BoolVar(&c.BuildSnap, "build-snap", false, "Build local controller snap before bootstrapping")
 	f.StringVar(&c.MetadataSource, "metadata-source", "", "Local path to use as agent and/or image metadata source")
 	f.StringVar(&c.Placement, "to", "", "Placement directive indicating an instance to bootstrap")
 	f.BoolVar(&c.KeepBrokenEnvironment, "keep-broken", false,
-		"Do not destroy the provisioned controller instance if bootstrap fails")
-	f.BoolVar(&c.AutoUpgrade, "auto-upgrade", false, "After bootstrap, upgrade to the latest patch release")
+		"Skip the client's attempt to destroy a provisioned controller after bootstrap fails")
+	f.BoolVar(&c.AutoUpgrade, "auto-upgrade", false, "Allow discovery of a newer agent patch at machine bootstrap")
 	f.StringVar(&c.AgentVersionParam, "agent-version", "", "Version of agent binaries to use for Juju agents")
 	f.StringVar(&c.CredentialName, "credential", "", "Credentials to use when bootstrapping")
 	f.Var(&c.config, "config",
@@ -375,6 +331,16 @@ func (c *bootstrapCommand) SetFlags(f *gnuflag.FlagSet) {
 	f.StringVar(&c.ControllerCharmChannelStr, "controller-charm-channel",
 		fmt.Sprintf("%d.%d/stable", jujuversion.Current.Major, jujuversion.Current.Minor),
 		"The Charmhub channel to download the controller charm from (if not using a local charm)")
+
+	f.StringVar(&c.ControllerSnapPath, "controller-snap-path", "", "Path to a locally built controller snap")
+	f.StringVar(&c.ControllerSnapAssertPath, "controller-snap-assert-path", "", "Path to a snap assertion file for the controller snap")
+	f.StringVar(&c.ControllerSnapChannelStr, "controller-snap-channel",
+		"",
+		"The channel to install the controller snap from"+
+			" (store installs; not used in local-snap mode; defaults to <major>.<minor>/edge)")
+	f.StringVar(&c.ControllerSnapRevision, "controller-snap-revision", "", "Controller snap revision (store installs; not used in local-snap mode)")
+	f.StringVar(&c.ControllerSnapStoreURL, "controller-snap-store-url", "",
+		"URL of the snap store the client uses to resolve the controller snap channel/revision (overrides the default)")
 }
 
 func (c *bootstrapCommand) Init(args []string) (err error) {
@@ -395,9 +361,13 @@ func (c *bootstrapCommand) Init(args []string) (err error) {
 			if err != nil {
 				return errors.Annotatef(err, "--controller-charm-path %q is not a valid charm", c.ControllerCharmPath)
 			}
-			if ch.Meta().Name != bootstrap.ControllerCharmName {
+			// Both Charmhub controller charm packages (juju-controller for
+			// machines, juju-controller-k8s for Kubernetes) pack archives
+			// carrying the same charm metadata name as the controller
+			// application.
+			if ch.Meta().Name != bootstrap.ControllerApplicationName {
 				return errors.Errorf("--controller-charm-path %q is not a %q charm", c.ControllerCharmPath,
-					bootstrap.ControllerCharmName)
+					bootstrap.ControllerApplicationName)
 			}
 		}
 	}
@@ -405,6 +375,41 @@ func (c *bootstrapCommand) Init(args []string) (err error) {
 	c.ControllerCharmChannel, err = parseControllerCharmChannel(c.ControllerCharmChannelStr)
 	if err != nil {
 		return errors.NotValidf("controller charm channel %q", c.ControllerCharmChannelStr)
+	}
+
+	if c.ControllerSnapAssertPath != "" {
+		// --controller-snap-assert-path requires --controller-snap-path. When only
+		// --build-snap is set without an explicit path, this combination is
+		// rejected because there is no snap path to associate the assertion with.
+		// When both --build-snap and --controller-snap-path are set, the
+		// combination is rejected in Run().
+		if c.BuildSnap && c.ControllerSnapPath == "" {
+			return errors.New("--controller-snap-assert-path requires --controller-snap-path; " +
+				"it cannot be used with --build-snap")
+		}
+
+		_, err := c.Filesystem().Stat(c.ControllerSnapAssertPath)
+		if err != nil {
+			return errors.Annotatef(err, "--controller-snap-assert-path %q cannot be read", c.ControllerSnapAssertPath)
+		}
+	}
+
+	if c.ControllerSnapChannelStr != "" {
+		c.ControllerSnapChannel, err = parseControllerCharmChannel(c.ControllerSnapChannelStr)
+		if err != nil {
+			return errors.NotValidf("controller snap channel %q", c.ControllerSnapChannelStr)
+		}
+	}
+
+	// Verify ControllerSnapRevision is an integer greater than 0
+	if c.ControllerSnapRevision != "" {
+		rev, err := strconv.Atoi(c.ControllerSnapRevision)
+		if err != nil {
+			return errors.NotValidf("controller snap revision %q is not a number", c.ControllerSnapRevision)
+		}
+		if rev <= 0 {
+			return errors.NotValidf("controller snap revision %q is not a positive integer", c.ControllerSnapRevision)
+		}
 	}
 
 	if c.showClouds && c.showRegionsForCloud != "" {
@@ -416,15 +421,44 @@ func (c *bootstrapCommand) Init(args []string) (err error) {
 	if c.showRegionsForCloud != "" {
 		return cmd.CheckEmpty(args)
 	}
+	if c.AgentVersionParam != "" && c.BuildSnap {
+		return errors.New("--agent-version and --build-snap can't be used together")
+	}
 	if c.AgentVersionParam != "" && c.BuildAgent {
 		return errors.New("--agent-version and --build-agent can't be used together")
+	}
+
+	// Controller-snap source-mode contract: a store mode (channel or revision)
+	// is mutually exclusive with a local snap path, and channel and revision
+	// are mutually exclusive. Store modes no longer force --build-agent;
+	// the snap version is the authoritative anchor for tool selection.
+	isStoreMode := !c.ControllerSnapChannel.Empty() || c.ControllerSnapRevision != ""
+	if isStoreMode {
+		if c.ControllerSnapPath != "" {
+			return errors.New("--controller-snap-path cannot be used with --controller-snap-channel" +
+				" or --controller-snap-revision")
+		}
+		if c.BuildSnap {
+			return errors.New("--build-snap cannot be used with --controller-snap-channel or --controller-snap-revision")
+		}
+		if c.ControllerSnapRevision != "" && !c.ControllerSnapChannel.Empty() {
+			return errors.New("--controller-snap-channel and --controller-snap-revision cannot be used together")
+		}
+		if c.ControllerSnapAssertPath != "" {
+			return errors.New("--controller-snap-assert-path cannot be used with --controller-snap-channel" +
+				" or --controller-snap-revision")
+		}
+		if c.AgentVersionParam != "" || c.AutoUpgrade {
+			return errors.New("--agent-version and --auto-upgrade cannot be used with a store-based controller snap;" +
+				" the snap version is the authoritative bootstrap version")
+		}
 	}
 
 	// Parse the placement directive. Bootstrap currently only
 	// supports provider-specific placement directives.
 	if c.Placement != "" {
 		_, err = instance.ParsePlacement(c.Placement)
-		if err != instance.ErrPlacementScopeMissing {
+		if !errors.Is(err, instance.ErrPlacementScopeMissing) {
 			// We only support unscoped placement directives for bootstrap.
 			return errors.Errorf("unsupported bootstrap placement directive %q", c.Placement)
 		}
@@ -505,7 +539,8 @@ type BootstrapInterface interface {
 type bootstrapFuncs struct{}
 
 func (b bootstrapFuncs) Bootstrap(ctx environs.BootstrapContext, env environs.BootstrapEnviron,
-	args bootstrap.BootstrapParams) error {
+	args bootstrap.BootstrapParams,
+) error {
 	return bootstrap.Bootstrap(ctx, env, args)
 }
 
@@ -534,12 +569,14 @@ var (
 	waitForAgentInitialisation = common.WaitForAgentInitialisation
 )
 
-var ambiguousDetectedCredentialError = errors.New(`
+var ambiguousDetectedCredentialError = errors.New(
+	`
 more than one credential detected
 run juju autoload-credentials and specify a credential using the --credential argument`[1:],
 )
 
-var ambiguousCredentialError = errors.New(`
+var ambiguousCredentialError = errors.New(
+	`
 more than one credential is available
 specify a credential using the --credential argument`[1:],
 )
@@ -595,6 +632,11 @@ func (c *bootstrapCommand) Run(ctx *cmd.Context) (resultErr error) {
 	cloud, provider, err := c.cloud(ctx)
 	if err != nil {
 		return errors.Trace(err)
+	}
+
+	isCAASController = jujucloud.CloudIsCAAS(cloud)
+	if isCAASController && c.BuildSnap {
+		return errors.NotSupportedf("--build-snap when bootstrapping a k8s controller")
 	}
 
 	// If region is specified by the user, validate it here.
@@ -659,13 +701,70 @@ func (c *bootstrapCommand) Run(ctx *cmd.Context) (resultErr error) {
 		return errors.Trace(err)
 	}
 
-	isCAASController = jujucloud.CloudIsCAAS(cloud)
+	if isCAASController && (c.ControllerSnapPath != "" ||
+		c.ControllerSnapAssertPath != "" ||
+		!c.ControllerSnapChannel.Empty() ||
+		c.ControllerSnapRevision != "" ||
+		c.ControllerSnapStoreURL != "" ||
+		c.BuildSnap) {
+		return errors.NotSupportedf("controller-snap flags when bootstrapping a Kubernetes controller")
+	}
+
+	if err := validateControllerServiceArgs(isCAASController, bootstrapCfg.bootstrap); err != nil {
+		return err
+	}
+
 	if !isCAASController {
-		if bootstrapCfg.bootstrap.ControllerServiceType != "" ||
-			bootstrapCfg.bootstrap.ControllerExternalName != "" ||
-			len(bootstrapCfg.bootstrap.ControllerExternalIPs) > 0 {
-			return errors.Errorf("%q, %q and %q\nare only allowed for kubernetes controllers",
-				bootstrap.ControllerServiceType, bootstrap.ControllerExternalName, bootstrap.ControllerExternalIPs)
+		// --build-snap and --controller-snap-path are mutually exclusive
+		// local source modes; the artifact source must be unambiguous.
+		if c.BuildSnap && c.ControllerSnapPath != "" {
+			return errors.New("--build-snap and --controller-snap-path cannot be used together")
+		}
+
+		// All snap source modes use the snap as the version anchor;
+		// --agent-version would silently detach the agent tools from the
+		// selected snap and is rejected for every mode that supplies a
+		// controller snap.
+		if (c.ControllerSnapPath != "" || c.BuildSnap) && c.AgentVersionParam != "" {
+			return errors.New("--agent-version cannot be used with a controller snap;" +
+				" the snap version is the authoritative bootstrap version")
+		}
+
+		// Determine the controller-snap source mode:
+		//   - local path:   --controller-snap-path
+		//   - local build:  --build-snap
+		//   - channel:      --controller-snap-channel
+		//   - pinned rev:   --controller-snap-revision
+		//   - default:      no snap source flag -> store channel mode,
+		//                    resolving the default latest/edge channel
+		isStoreMode := !c.ControllerSnapChannel.Empty() || c.ControllerSnapRevision != ""
+		isLocalBuild := c.BuildSnap
+		if !isStoreMode && !isLocalBuild && c.ControllerSnapPath == "" {
+			// No snap source flag was given: default to resolving the snap
+			// from the store's default channel.
+			isStoreMode = true
+		}
+
+		if isStoreMode {
+			// The default-store case (no explicit snap flags) is
+			// determined here; Init only rejects --agent-version and
+			// --auto-upgrade for explicit channel/revision inputs.
+			if c.AgentVersionParam != "" || c.AutoUpgrade {
+				return errors.New("--agent-version and --auto-upgrade cannot be used with a store-based controller snap;" +
+					" the snap version is the authoritative bootstrap version")
+			}
+			c.ControllerSnapStoreMode = true
+		} else if isLocalBuild {
+			ctx.Infof("Building controller snap from local source...")
+			builtPath, err := bootstrap.BuildControllerSnap(ctx, ctx.Stdout, ctx.Stderr)
+			if err != nil {
+				return errors.Trace(err)
+			}
+			c.ControllerSnapPath = builtPath
+		} else if c.ControllerSnapPath != "" {
+			if _, err := c.Filesystem().Stat(c.ControllerSnapPath); err != nil {
+				return errors.Annotatef(err, "--controller-snap-path %q cannot be read", c.ControllerSnapPath)
+			}
 		}
 	}
 
@@ -689,14 +788,16 @@ func (c *bootstrapCommand) Run(ctx *cmd.Context) (resultErr error) {
 		}
 		if oldCurrentController != "" {
 			if err := store.SetCurrentController(oldCurrentController); err != nil {
-				logger.Errorf(context.TODO(),
+				logger.Errorf(
+					context.TODO(),
 					"cannot reset current controller to %q: %v",
 					oldCurrentController, err,
 				)
 			}
 		}
 		if err := store.RemoveController(c.controllerName); err != nil {
-			logger.Errorf(context.TODO(),
+			logger.Errorf(
+				context.TODO(),
 				"cannot destroy newly created controller %q details: %v",
 				c.controllerName, err,
 			)
@@ -840,6 +941,7 @@ to create a new model to deploy %sworkloads.
 		ControllerInheritedConfig:     bootstrapCfg.inheritedControllerAttrs,
 		ControllerModelAuthorizedKeys: bootstrapCfg.bootstrap.AuthorizedKeys,
 		BootstrapSSHAuthorizedKeys:    bootstrapSSHAuthorizedKeys,
+		KeepBootstrapSSHKeys:          bootstrapCfg.bootstrap.KeepBootstrapSSHKeys,
 		RegionInheritedConfig:         cloud.RegionConfig,
 		AdminSecret:                   bootstrapCfg.bootstrap.AdminSecret,
 		CAPrivateKey:                  bootstrapCfg.bootstrap.CAPrivateKey,
@@ -850,6 +952,12 @@ to create a new model to deploy %sworkloads.
 		StoragePools:                  bootstrapCfg.storagePools,
 		ControllerCharmPath:           c.ControllerCharmPath,
 		ControllerCharmChannel:        c.ControllerCharmChannel,
+		ControllerSnapPath:            c.ControllerSnapPath,
+		ControllerSnapAssertPath:      c.ControllerSnapAssertPath,
+		ControllerSnapChannel:         c.ControllerSnapChannel,
+		ControllerSnapRevision:        c.ControllerSnapRevision,
+		ControllerSnapStoreURL:        c.ControllerSnapStoreURL,
+		ControllerSnapStoreMode:       c.ControllerSnapStoreMode,
 		DialOpts: environs.BootstrapDialOpts{
 			IdentityFiles:  bootstrapSSHKeyFiles,
 			Timeout:        bootstrapCfg.bootstrap.BootstrapTimeout,
@@ -971,7 +1079,9 @@ See %s.`[1:], "`juju kill-controller`")
 	if len(testingOptionsStr) > 0 {
 		opts, err := keyvalues.Parse(
 			strings.Split(
-				strings.ReplaceAll(testingOptionsStr, " ", ""), ","), false)
+				strings.ReplaceAll(testingOptionsStr, " ", ""), ",",
+			), false,
+		)
 		if err != nil {
 			return errors.Annotatef(err, "invalid JUJU_AGENT_TESTING_OPTIONS env value %q", testingOptionsStr)
 		}
@@ -990,7 +1100,6 @@ See %s.`[1:], "`juju kill-controller`")
 			ctx.Infof("Bootstrap to Kubernetes cluster identified as %s",
 				cloud.HostCloudRegion)
 		}
-
 	}
 
 	bootstrapFuncs := getBootstrapFuncs()
@@ -1013,12 +1122,16 @@ See %s.`[1:], "`juju kill-controller`")
 	// To avoid race conditions when running scripted bootstraps, wait
 	// for the controller's machine agent to be ready to accept commands
 	// before exiting this bootstrap command.
+	tryAPIFunc := common.TryAPI
+	if !isCAASController {
+		tryAPIFunc = common.TryAPIAndCheckAgents
+	}
 	return waitForAgentInitialisation(
 		bootstrapCtx,
 		&c.ModelCommandBase,
 		isCAASController,
 		c.controllerName,
-		common.TryAPI,
+		tryAPIFunc,
 	)
 }
 
@@ -1056,40 +1169,18 @@ func (c *bootstrapCommand) controllerDataRefresher(
 	} else {
 		// This should never happen.
 		return errors.New(
-			"supplied BootstrapEnviron implements neither environs.InstanceBroker nor caas.ServiceGetterSetter")
+			"supplied BootstrapEnviron implements neither environs.InstanceBroker nor caas.ServiceGetterSetter",
+		)
 	}
 
-	var proxier proxy.Proxier
-	if conInfo, ok := environ.(environs.ConnectorInfo); ok {
-		proxier, err = conInfo.ConnectionProxyInfo(ctx)
-		if err != nil && !errors.Is(err, errors.NotFound) {
-			return errors.Trace(err)
-		}
-	}
-
-	// Use the retrieved bootstrap machine/service addresses to create
-	// host/port endpoints for local storage.
-	hps := make([]network.MachineHostPort, len(addrs))
-	for i, addr := range addrs {
-		hps[i] = network.MachineHostPort{
-			MachineAddress: addr.MachineAddress,
-			NetPort:        network.NetPort(bootstrapCfg.controller.APIPort()),
-		}
-	}
-	return errors.Annotate(
-		juju.UpdateControllerDetailsFromLogin(
-			c.ClientStore(),
-			c.controllerName,
-			juju.UpdateControllerParams{
-				AgentVersion:           agentVersion.String(),
-				CurrentHostPorts:       []network.MachineHostPorts{hps},
-				PublicDNSName:          newStringIfNonEmpty(bootstrapCfg.controller.AutocertDNSName()),
-				MachineCount:           new(1),
-				Proxier:                proxier,
-				ControllerMachineCount: new(1),
-			},
-		),
-		"saving bootstrap endpoint address",
+	return saveControllerConnection(
+		ctx,
+		c.ClientStore(),
+		c.controllerName,
+		environ,
+		bootstrapCfg.controller,
+		agentVersion.String(),
+		addrs,
 	)
 }
 
@@ -1232,7 +1323,8 @@ func (c *bootstrapCommand) detectCloud(
 			c.Region = ""
 		}
 	} else if err != nil {
-		return fail(errors.Annotatef(err,
+		return fail(errors.Annotatef(
+			err,
 			"detecting regions for %q cloud provider",
 			c.Cloud,
 		))
@@ -1321,7 +1413,8 @@ func (c *bootstrapCommand) credentialsAndRegionName(
 	default:
 		return bootstrapCredentials{}, "", errors.Trace(err)
 	}
-	logger.Debugf(context.TODO(),
+	logger.Debugf(
+		context.TODO(),
 		"authenticating with region %q and credential %q (%v)",
 		regionName, creds.name, creds.credential.Label,
 	)
@@ -1351,7 +1444,6 @@ func (c *bootstrapCommand) bootstrapConfigs(
 	bootstrapConfigs,
 	error,
 ) {
-
 	controllerModelUUID, err := uuid.NewUUID()
 	if err != nil {
 		return bootstrapConfigs{}, errors.Trace(err)
@@ -1425,6 +1517,55 @@ func (c *bootstrapCommand) bootstrapConfigs(
 		}
 		storagePools = make(map[string]storage.Attrs)
 		storagePools[poolName] = storagePoolAttrs
+	}
+
+	// The "workload-storage" Kubernetes cloud attribute and its
+	// --config override were removed in Juju 4.0: workload storage is
+	// nominated by scheduling a storage pool for the controller model
+	// and setting the storage-default-filesystem-source model config.
+	// The key remains accepted (and bootstrap-only) so existing cloud
+	// definitions do not leak into model config, but warn so users can
+	// migrate to the supported mechanism.
+	if cloud.Type == jujucloud.CloudTypeKubernetes {
+		// The origins are checked in decreasing order of precedence --
+		// command line, cloud, then region -- and the first one carrying a
+		// key names it, once.
+		origins := []struct {
+			description string
+			attrs       map[string]any
+		}{
+			{"the --config workload-storage attribute", userConfigAttrs},
+			{fmt.Sprintf("cloud %q", cloud.Name), cloud.Config},
+			{fmt.Sprintf("region %q of cloud %q", c.Region, cloud.Name), cloud.RegionConfig[c.Region]},
+		}
+		for _, origin := range origins {
+			if source, ok := origin.attrs[bootstrap.WorkloadStorageKey].(string); ok && source != "" {
+				logger.Warningf(context.TODO(),
+					"ignoring workload-storage=%q set by %s: the key was removed in Juju 4.0."+
+						" Nominate workload storage by scheduling a storage pool and making it the"+
+						" default filesystem source, e.g."+
+						" --storage-pool name=<pool> --storage-pool type=kubernetes"+
+						" --storage-pool storage-class=<class>"+
+						" --config storage-default-filesystem-source=<pool>",
+					source, origin.description)
+				break
+			}
+		}
+		for _, origin := range origins {
+			if source, ok := origin.attrs[bootstrap.OperatorStorageKey].(string); ok && source != "" {
+				logger.Warningf(context.TODO(),
+					"ignoring operator-storage=%q set by %s: the key was removed in Juju 4.0 with"+
+						" podspec charms and no longer affects storage provisioning."+
+						" Nominate storage for the controller's persistent volume claim and charm"+
+						" storage by scheduling a storage pool and making it the default filesystem"+
+						" source, e.g."+
+						" --storage-pool name=<pool> --storage-pool type=kubernetes"+
+						" --storage-pool storage-class=<class>"+
+						" --config storage-default-filesystem-source=<pool>",
+					source, origin.description)
+				break
+			}
+		}
 	}
 
 	bootstrapConfigAttrs := make(map[string]any)
@@ -1602,6 +1743,24 @@ func (c *bootstrapCommand) runInteractive(ctx *cmd.Context) error {
 	return nil
 }
 
+// validateControllerServiceArgs rejects the Kubernetes-only controller
+// service configuration on non-Kubernetes controllers. The service type,
+// external name and external IPs describe how the controller service is
+// exposed on a Kubernetes cluster; they have no meaning for IAAS
+// controllers.
+func validateControllerServiceArgs(isCAASController bool, cfg bootstrap.Config) error {
+	if isCAASController {
+		return nil
+	}
+	if cfg.ControllerServiceType != "" ||
+		cfg.ControllerExternalName != "" ||
+		len(cfg.ControllerExternalIPs) > 0 {
+		return errors.Errorf("%q, %q and %q\nare only allowed for kubernetes controllers",
+			bootstrap.ControllerServiceType, bootstrap.ControllerExternalName, bootstrap.ControllerExternalIPs)
+	}
+	return nil
+}
+
 // checkProviderType ensures the provider type is okay.
 func checkProviderType(envType string) error {
 	featureflag.SetFlagsFromEnvironment(osenv.JujuFeatureFlagEnvKey)
@@ -1636,7 +1795,8 @@ func handleChooseCloudRegionError(ctx *cmd.Context, err error) error {
 	if !common.IsChooseCloudRegionError(err) {
 		return err
 	}
-	_, _ = fmt.Fprintf(ctx.GetStderr(),
+	_, _ = fmt.Fprintf(
+		ctx.GetStderr(),
 		"%s\n\nSpecify an alternative region, or try %q.\n",
 		err, "juju update-public-clouds",
 	)

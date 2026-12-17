@@ -365,7 +365,6 @@ type MockState struct {
 // MockStateMockRecorder is the mock recorder for MockState.
 type MockStateMockRecorder struct {
 	mock                                                      *MockState
-	addCAASUnitsExpects                                       []*gomock.Call2V_2[context.Context, application.UUID, application0.AddCAASUnitArg, []unit.Name, error]
 	addCharmExpects                                           []*gomock.Call4_3[context.Context, charm0.Charm, *charm0.DownloadInfo, bool, charm.ID, charm0.CharmLocator, error]
 	addIAASUnitsExpects                                       []*gomock.Call2V_3[context.Context, application.UUID, application0.AddIAASUnitArg, []unit.Name, []machine.Name, error]
 	addStorageForCAASUnitExpects                              []*gomock.Call4_2[context.Context, unit.UUID, storage.Name, storage0.UnitAddStorageArg, []storage.ID, error]
@@ -392,6 +391,7 @@ type MockStateMockRecorder struct {
 	getApplicationDetailsByNameExpects                        []*gomock.Call2_2[context.Context, string, application0.ApplicationDetails, error]
 	getApplicationEndpointBindingsExpects                     []*gomock.Call2_2[context.Context, application.UUID, map[string]string, error]
 	getApplicationEndpointNamesExpects                        []*gomock.Call2_2[context.Context, application.UUID, []string, error]
+	getApplicationInfoExpects                                 []*gomock.Call2_2[context.Context, application.UUID, application0.ApplicationInfo, error]
 	getApplicationLifeExpects                                 []*gomock.Call2_2[context.Context, application.UUID, life.Life, error]
 	getApplicationLifeByNameExpects                           []*gomock.Call2_3[context.Context, string, application.UUID, life.Life, error]
 	getApplicationNameExpects                                 []*gomock.Call2_2[context.Context, application.UUID, string, error]
@@ -423,7 +423,6 @@ type MockStateMockRecorder struct {
 	getCharmManifestExpects                                   []*gomock.Call2_2[context.Context, charm.ID, charm0.Manifest, error]
 	getCharmMetadataExpects                                   []*gomock.Call2_2[context.Context, charm.ID, charm0.Metadata, error]
 	getCharmMetadataDescriptionExpects                        []*gomock.Call2_2[context.Context, charm.ID, string, error]
-	getCharmMetadataNameExpects                               []*gomock.Call2_2[context.Context, charm.ID, string, error]
 	getCharmMetadataResourcesExpects                          []*gomock.Call2_2[context.Context, charm.ID, map[string]charm0.Resource, error]
 	getCharmMetadataStorageExpects                            []*gomock.Call2_2[context.Context, charm.ID, map[string]charm0.Storage, error]
 	getCharmModifiedVersionExpects                            []*gomock.Call2_2[context.Context, application.UUID, int, error]
@@ -474,11 +473,12 @@ type MockStateMockRecorder struct {
 	isApplicationExposedExpects                               []*gomock.Call2_2[context.Context, application.UUID, bool, error]
 	isCharmAvailableExpects                                   []*gomock.Call2_2[context.Context, charm.ID, bool, error]
 	isControllerApplicationExpects                            []*gomock.Call2_2[context.Context, application.UUID, bool, error]
-	isControllerCharmExpects                                  []*gomock.Call2_2[context.Context, charm.ID, bool, error]
 	isImportingModelExpects                                   []*gomock.Call1_2[context.Context, bool, error]
 	isMachineControllerExpects                                []*gomock.Call2_2[context.Context, string, bool, error]
 	isSubordinateApplicationExpects                           []*gomock.Call2_2[context.Context, application.UUID, bool, error]
 	isSubordinateCharmExpects                                 []*gomock.Call2_2[context.Context, charm.ID, bool, error]
+	isUnitlessApplicationExpects                              []*gomock.Call2_2[context.Context, string, bool, error]
+	isUnitlessApplicationByNameExpects                        []*gomock.Call2_2[context.Context, string, bool, error]
 	listCharmLocatorsExpects                                  []*gomock.Call1_2[context.Context, []charm0.CharmLocator, error]
 	listCharmLocatorsByNamesExpects                           []*gomock.Call2_2[context.Context, []string, []charm0.CharmLocator, error]
 	mergeApplicationEndpointBindingsExpects                   []*gomock.Call4_1[context.Context, string, map[string]string, bool, error]
@@ -500,6 +500,7 @@ type MockStateMockRecorder struct {
 	setApplicationScalingStateExpects                         []*gomock.Call4_1[context.Context, string, int, bool, error]
 	setApplicationScalingStateWithStartExpects                []*gomock.Call5_1[context.Context, string, int, int, bool, error]
 	setCharmAvailableExpects                                  []*gomock.Call2_1[context.Context, charm.ID, error]
+	setControllerUnitFQDNExpects                              []*gomock.Call5_1[context.Context, string, string, string, string, error]
 	setDesiredApplicationScaleExpects                         []*gomock.Call3_1[context.Context, application.UUID, int, error]
 	setUnitWorkloadVersionExpects                             []*gomock.Call3_1[context.Context, unit.Name, string, error]
 	shouldAllowCharmUpgradeOnErrorExpects                     []*gomock.Call2_2[context.Context, string, bool, error]
@@ -525,25 +526,6 @@ func NewMockState(ctrl *gomock.Controller) *MockState {
 func (m *MockState) EXPECT() *MockStateMockRecorder {
 	return m.recorder
 }
-
-// AddCAASUnits mocks base method.
-func (m *MockState) AddCAASUnits(arg0 context.Context, arg1 application.UUID, arg2 ...application0.AddCAASUnitArg) ([]unit.Name, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch2V_2(&m.recorder.addCAASUnitsExpects, m.ctrl, m, "AddCAASUnits", arg0, arg1, arg2...)
-}
-
-// AddCAASUnits indicates an expected call of AddCAASUnits.
-func (mr *MockStateMockRecorder) AddCAASUnits(arg0, arg1 any, arg2 ...any) *MockStateAddCAASUnitsCall {
-	mr.mock.ctrl.T.Helper()
-	varArgs := gomock.EnsureVariadicMatcher(arg2)
-	call := gomock.NewCall2V_2[context.Context, application.UUID, application0.AddCAASUnitArg, []unit.Name, error](mr.mock.ctrl.T, mr.mock, "AddCAASUnits", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1), varArgs)
-	mr.addCAASUnitsExpects = append(mr.addCAASUnitsExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockStateAddCAASUnitsCall is the typed call wrapper for AddCAASUnits.
-type MockStateAddCAASUnitsCall = gomock.Call2V_2[context.Context, application.UUID, application0.AddCAASUnitArg, []unit.Name, error]
 
 // AddCharm mocks base method.
 func (m *MockState) AddCharm(ctx context.Context, ch charm0.Charm, downloadInfo *charm0.DownloadInfo, requiresSequencing bool) (charm.ID, charm0.CharmLocator, error) {
@@ -1013,6 +995,24 @@ func (mr *MockStateMockRecorder) GetApplicationEndpointNames(arg0, arg1 any) *Mo
 
 // MockStateGetApplicationEndpointNamesCall is the typed call wrapper for GetApplicationEndpointNames.
 type MockStateGetApplicationEndpointNamesCall = gomock.Call2_2[context.Context, application.UUID, []string, error]
+
+// GetApplicationInfo mocks base method.
+func (m *MockState) GetApplicationInfo(arg0 context.Context, arg1 application.UUID) (application0.ApplicationInfo, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_2(&m.recorder.getApplicationInfoExpects, m.ctrl, m, "GetApplicationInfo", arg0, arg1)
+}
+
+// GetApplicationInfo indicates an expected call of GetApplicationInfo.
+func (mr *MockStateMockRecorder) GetApplicationInfo(arg0, arg1 any) *MockStateGetApplicationInfoCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_2[context.Context, application.UUID, application0.ApplicationInfo, error](mr.mock.ctrl.T, mr.mock, "GetApplicationInfo", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1))
+	mr.getApplicationInfoExpects = append(mr.getApplicationInfoExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateGetApplicationInfoCall is the typed call wrapper for GetApplicationInfo.
+type MockStateGetApplicationInfoCall = gomock.Call2_2[context.Context, application.UUID, application0.ApplicationInfo, error]
 
 // GetApplicationLife mocks base method.
 func (m *MockState) GetApplicationLife(ctx context.Context, appUUID application.UUID) (life.Life, error) {
@@ -1572,24 +1572,6 @@ func (mr *MockStateMockRecorder) GetCharmMetadataDescription(arg0, arg1 any) *Mo
 
 // MockStateGetCharmMetadataDescriptionCall is the typed call wrapper for GetCharmMetadataDescription.
 type MockStateGetCharmMetadataDescriptionCall = gomock.Call2_2[context.Context, charm.ID, string, error]
-
-// GetCharmMetadataName mocks base method.
-func (m *MockState) GetCharmMetadataName(arg0 context.Context, arg1 charm.ID) (string, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch2_2(&m.recorder.getCharmMetadataNameExpects, m.ctrl, m, "GetCharmMetadataName", arg0, arg1)
-}
-
-// GetCharmMetadataName indicates an expected call of GetCharmMetadataName.
-func (mr *MockStateMockRecorder) GetCharmMetadataName(arg0, arg1 any) *MockStateGetCharmMetadataNameCall {
-	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, charm.ID, string, error](mr.mock.ctrl.T, mr.mock, "GetCharmMetadataName", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1))
-	mr.getCharmMetadataNameExpects = append(mr.getCharmMetadataNameExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockStateGetCharmMetadataNameCall is the typed call wrapper for GetCharmMetadataName.
-type MockStateGetCharmMetadataNameCall = gomock.Call2_2[context.Context, charm.ID, string, error]
 
 // GetCharmMetadataResources mocks base method.
 func (m *MockState) GetCharmMetadataResources(ctx context.Context, id charm.ID) (map[string]charm0.Resource, error) {
@@ -2493,24 +2475,6 @@ func (mr *MockStateMockRecorder) IsControllerApplication(ctx, appUUID any) *Mock
 // MockStateIsControllerApplicationCall is the typed call wrapper for IsControllerApplication.
 type MockStateIsControllerApplicationCall = gomock.Call2_2[context.Context, application.UUID, bool, error]
 
-// IsControllerCharm mocks base method.
-func (m *MockState) IsControllerCharm(ctx context.Context, id charm.ID) (bool, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch2_2(&m.recorder.isControllerCharmExpects, m.ctrl, m, "IsControllerCharm", ctx, id)
-}
-
-// IsControllerCharm indicates an expected call of IsControllerCharm.
-func (mr *MockStateMockRecorder) IsControllerCharm(ctx, id any) *MockStateIsControllerCharmCall {
-	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, charm.ID, bool, error](mr.mock.ctrl.T, mr.mock, "IsControllerCharm", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(id))
-	mr.isControllerCharmExpects = append(mr.isControllerCharmExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockStateIsControllerCharmCall is the typed call wrapper for IsControllerCharm.
-type MockStateIsControllerCharmCall = gomock.Call2_2[context.Context, charm.ID, bool, error]
-
 // IsImportingModel mocks base method.
 func (m *MockState) IsImportingModel(ctx context.Context) (bool, error) {
 	m.ctrl.T.Helper()
@@ -2582,6 +2546,42 @@ func (mr *MockStateMockRecorder) IsSubordinateCharm(ctx, charmID any) *MockState
 
 // MockStateIsSubordinateCharmCall is the typed call wrapper for IsSubordinateCharm.
 type MockStateIsSubordinateCharmCall = gomock.Call2_2[context.Context, charm.ID, bool, error]
+
+// IsUnitlessApplication mocks base method.
+func (m *MockState) IsUnitlessApplication(ctx context.Context, appUUID string) (bool, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_2(&m.recorder.isUnitlessApplicationExpects, m.ctrl, m, "IsUnitlessApplication", ctx, appUUID)
+}
+
+// IsUnitlessApplication indicates an expected call of IsUnitlessApplication.
+func (mr *MockStateMockRecorder) IsUnitlessApplication(ctx, appUUID any) *MockStateIsUnitlessApplicationCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_2[context.Context, string, bool, error](mr.mock.ctrl.T, mr.mock, "IsUnitlessApplication", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appUUID))
+	mr.isUnitlessApplicationExpects = append(mr.isUnitlessApplicationExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateIsUnitlessApplicationCall is the typed call wrapper for IsUnitlessApplication.
+type MockStateIsUnitlessApplicationCall = gomock.Call2_2[context.Context, string, bool, error]
+
+// IsUnitlessApplicationByName mocks base method.
+func (m *MockState) IsUnitlessApplicationByName(ctx context.Context, appName string) (bool, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_2(&m.recorder.isUnitlessApplicationByNameExpects, m.ctrl, m, "IsUnitlessApplicationByName", ctx, appName)
+}
+
+// IsUnitlessApplicationByName indicates an expected call of IsUnitlessApplicationByName.
+func (mr *MockStateMockRecorder) IsUnitlessApplicationByName(ctx, appName any) *MockStateIsUnitlessApplicationByNameCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_2[context.Context, string, bool, error](mr.mock.ctrl.T, mr.mock, "IsUnitlessApplicationByName", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appName))
+	mr.isUnitlessApplicationByNameExpects = append(mr.isUnitlessApplicationByNameExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateIsUnitlessApplicationByNameCall is the typed call wrapper for IsUnitlessApplicationByName.
+type MockStateIsUnitlessApplicationByNameCall = gomock.Call2_2[context.Context, string, bool, error]
 
 // ListCharmLocators mocks base method.
 func (m *MockState) ListCharmLocators(ctx context.Context) ([]charm0.CharmLocator, error) {
@@ -2960,6 +2960,24 @@ func (mr *MockStateMockRecorder) SetCharmAvailable(ctx, charmID any) *MockStateS
 
 // MockStateSetCharmAvailableCall is the typed call wrapper for SetCharmAvailable.
 type MockStateSetCharmAvailableCall = gomock.Call2_1[context.Context, charm.ID, error]
+
+// SetControllerUnitFQDN mocks base method.
+func (m *MockState) SetControllerUnitFQDN(ctx context.Context, unitName, podProviderID, fqdn, addressUUID string) error {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch5_1(&m.recorder.setControllerUnitFQDNExpects, m.ctrl, m, "SetControllerUnitFQDN", ctx, unitName, podProviderID, fqdn, addressUUID)
+}
+
+// SetControllerUnitFQDN indicates an expected call of SetControllerUnitFQDN.
+func (mr *MockStateMockRecorder) SetControllerUnitFQDN(ctx, unitName, podProviderID, fqdn, addressUUID any) *MockStateSetControllerUnitFQDNCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall5_1[context.Context, string, string, string, string, error](mr.mock.ctrl.T, mr.mock, "SetControllerUnitFQDN", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(unitName), gomock.EnsureMatcher(podProviderID), gomock.EnsureMatcher(fqdn), gomock.EnsureMatcher(addressUUID))
+	mr.setControllerUnitFQDNExpects = append(mr.setControllerUnitFQDNExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateSetControllerUnitFQDNCall is the typed call wrapper for SetControllerUnitFQDN.
+type MockStateSetControllerUnitFQDNCall = gomock.Call5_1[context.Context, string, string, string, string, error]
 
 // SetDesiredApplicationScale mocks base method.
 func (m *MockState) SetDesiredApplicationScale(arg0 context.Context, arg1 application.UUID, arg2 int) error {

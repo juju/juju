@@ -17,17 +17,29 @@ var usageRemoveSSHKeySummary = `
 Removes a public SSH key (or keys) from a model.`[1:]
 
 var usageRemoveSSHKeyDetails = `
-Juju maintains a per-model cache of public SSH keys which it copies to
-each unit. This command will remove a specified key (or space-separated
-list of keys) from the model cache and all current units deployed in that
-model. The keys to be removed may be specified by the key's fingerprint
-using a SHA256 sum or by the text label associated with them. Keys may also be
-removed by specifying the key verbatim.
+Pass each SHA256 fingerprint, key comment, or full public key as a separate
+argument, quoting arguments that contain spaces. A comment removes every key of
+yours in the model with that comment; to select a single key, use its
+fingerprint from ` + "`juju ssh-keys`" + `. Unmatched identifiers are ignored without
+error, and any reported error is written to standard error without a nonzero
+exit status.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/ssh-key/
 `[1:]
 
 const usageRemoveSSHKeyExamples = `
+Remove keys matching the comment ` + "`ubuntu@ubuntu`" + `:
+
     juju remove-ssh-key ubuntu@ubuntu
-    juju remove-ssh-key 45:7f:33:2c:10:4e:6c:14:e3:a1:a4:c8:b2:e1:34:b4
+
+Remove a key by its SHA256 fingerprint:
+
+    juju remove-ssh-key SHA256:KN5wJI+9sAnLyyZWwbfQzjr/EfcrTpsXHc/OSqkYFog
+
+Remove keys matching either of two comments:
+
     juju remove-ssh-key bob@ubuntu carol@ubuntu
 `
 

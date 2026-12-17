@@ -21,12 +21,14 @@ import (
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/objectstore"
 	objectstoretesting "github.com/juju/juju/core/objectstore/testing"
+	"github.com/juju/juju/core/semversion"
 	"github.com/juju/juju/core/watcher/watchertest"
 	"github.com/juju/juju/domain/application/architecture"
 	"github.com/juju/juju/domain/application/charm"
 	"github.com/juju/juju/domain/application/charm/store"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
 	internalcharm "github.com/juju/juju/domain/deployment/charm"
+	charmassumes "github.com/juju/juju/domain/deployment/charm/assumes"
 	"github.com/juju/juju/domain/deployment/charm/resource"
 	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/testcharms"
@@ -34,6 +36,35 @@ import (
 
 type charmServiceSuite struct {
 	baseSuite
+}
+
+type charmWithScriptletSources struct {
+	internalcharm.Charm
+	sources            []internalcharm.ScriptletSource
+	hasHooksOrDispatch bool
+}
+
+func (c charmWithScriptletSources) ScriptletSources() []internalcharm.ScriptletSource {
+	return c.sources
+}
+
+func (c charmWithScriptletSources) HasHooksOrDispatchFile() bool {
+	return c.hasHooksOrDispatch
+}
+
+func unitlessAssumes() *charmassumes.ExpressionTree {
+	return &charmassumes.ExpressionTree{
+		Expression: charmassumes.CompositeExpression{
+			ExprType: charmassumes.AllOfExpression,
+			SubExpressions: []charmassumes.Expression{
+				charmassumes.FeatureExpression{
+					Name:       "unitless",
+					Constraint: charmassumes.VersionGTE,
+					Version:    &semversion.Number{Major: 1},
+				},
+			},
+		},
+	}
 }
 
 func TestCharmServiceSuite(t *testing.T) {
@@ -96,41 +127,6 @@ func (s *charmServiceSuite) TestGetCharmID(c *tc.C) {
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(result, tc.Equals, id)
-}
-
-func (s *charmServiceSuite) TestIsControllerCharm(c *tc.C) {
-	defer s.setupMocks(c).Finish()
-
-	id := charmtesting.GenCharmID(c)
-
-	locator := charm.CharmLocator{
-		Name:     "foo",
-		Revision: 42,
-		Source:   charm.CharmHubSource,
-	}
-	s.state.EXPECT().GetCharmID(gomock.Any(), locator.Name, locator.Revision, locator.Source).Return(id, nil)
-	s.state.EXPECT().IsControllerCharm(gomock.Any(), id).Return(true, nil)
-
-	result, err := s.service.IsControllerCharm(c.Context(), locator)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(result, tc.IsTrue)
-}
-
-func (s *charmServiceSuite) TestIsControllerCharmCharmNotFound(c *tc.C) {
-	defer s.setupMocks(c).Finish()
-
-	id := charmtesting.GenCharmID(c)
-
-	locator := charm.CharmLocator{
-		Name:     "foo",
-		Revision: 42,
-		Source:   charm.CharmHubSource,
-	}
-	s.state.EXPECT().GetCharmID(gomock.Any(), locator.Name, locator.Revision, locator.Source).Return(id, nil)
-	s.state.EXPECT().IsControllerCharm(gomock.Any(), id).Return(false, applicationerrors.CharmNotFound)
-
-	_, err := s.service.IsControllerCharm(c.Context(), locator)
-	c.Assert(err, tc.ErrorIs, applicationerrors.CharmNotFound)
 }
 
 func (s *charmServiceSuite) TestIsCharmAvailable(c *tc.C) {
@@ -302,41 +298,6 @@ func (s *charmServiceSuite) TestGetCharmMetadataCharmNotFound(c *tc.C) {
 	s.state.EXPECT().GetCharmMetadata(gomock.Any(), id).Return(charm.Metadata{}, applicationerrors.CharmNotFound)
 
 	_, err := s.service.GetCharmMetadata(c.Context(), locator)
-	c.Assert(err, tc.ErrorIs, applicationerrors.CharmNotFound)
-}
-
-func (s *charmServiceSuite) TestGetCharmMetadataName(c *tc.C) {
-	defer s.setupMocks(c).Finish()
-
-	id := charmtesting.GenCharmID(c)
-
-	locator := charm.CharmLocator{
-		Name:     "foo",
-		Revision: 42,
-		Source:   charm.CharmHubSource,
-	}
-	s.state.EXPECT().GetCharmID(gomock.Any(), locator.Name, locator.Revision, locator.Source).Return(id, nil)
-	s.state.EXPECT().GetCharmMetadataName(gomock.Any(), id).Return("name for a charm", nil)
-
-	name, err := s.service.GetCharmMetadataName(c.Context(), locator)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(name, tc.Equals, "name for a charm")
-}
-
-func (s *charmServiceSuite) TestGetCharmMetadataNameCharmNotFound(c *tc.C) {
-	defer s.setupMocks(c).Finish()
-
-	id := charmtesting.GenCharmID(c)
-
-	locator := charm.CharmLocator{
-		Name:     "foo",
-		Revision: 42,
-		Source:   charm.CharmHubSource,
-	}
-	s.state.EXPECT().GetCharmID(gomock.Any(), locator.Name, locator.Revision, locator.Source).Return(id, nil)
-	s.state.EXPECT().GetCharmMetadataName(gomock.Any(), id).Return("", applicationerrors.CharmNotFound)
-
-	_, err := s.service.GetCharmMetadataName(c.Context(), locator)
 	c.Assert(err, tc.ErrorIs, applicationerrors.CharmNotFound)
 }
 
@@ -757,6 +718,255 @@ func (s *charmServiceSuite) TestAddCharm(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(warnings, tc.HasLen, 0)
 	c.Check(got, tc.DeepEquals, id)
+}
+
+// TestAddControllerCharm persists the controller charm before the controller
+// application exists, with the reserved relation name checks exempted.
+func (s *charmServiceSuite) TestAddControllerCharm(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	id := charmtesting.GenCharmID(c)
+
+	s.charm.EXPECT().Actions().Return(&internalcharm.Actions{})
+	s.charm.EXPECT().Config().Return(&internalcharm.ConfigSpec{})
+
+	// The controller charm declares the reserved juju-dashboard interface.
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "controller",
+		Provides: map[string]internalcharm.Relation{
+			"dashboard": {
+				Name:      "dashboard",
+				Role:      internalcharm.RoleProvider,
+				Scope:     internalcharm.ScopeGlobal,
+				Interface: "juju-dashboard",
+			},
+		},
+	}).Times(2)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{Bases: []internalcharm.Base{{
+		Name:          "ubuntu",
+		Channel:       internalcharm.Channel{Risk: internalcharm.Stable},
+		Architectures: []string{"amd64"},
+	}}}).MinTimes(1)
+
+	s.state.EXPECT().AddCharm(gomock.Any(), gomock.Any(), nil, false).
+		Return(id, charm.CharmLocator{
+			Name:         "controller",
+			Revision:     1,
+			Source:       charm.LocalSource,
+			Architecture: architecture.AMD64,
+		}, nil)
+
+	got, warnings, err := s.service.AddControllerCharm(c.Context(), charm.AddCharmArgs{
+		Charm:         s.charm,
+		Source:        corecharm.Local,
+		ReferenceName: "controller",
+		Revision:      1,
+		Architecture:  arch.AMD64,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(warnings, tc.HasLen, 0)
+	c.Check(got, tc.DeepEquals, id)
+}
+
+// TestAddCharmRejectsControllerCharmReservedRelationNames proves the facade
+// path keeps the reserved relation name checks in full: only
+// AddControllerCharm is exempt. The rejection happens while encoding the
+// metadata, so the charm's manifest, actions, and config are never read.
+func (s *charmServiceSuite) TestAddCharmRejectsControllerCharmReservedRelationNames(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "controller",
+		Provides: map[string]internalcharm.Relation{
+			"dashboard": {
+				Name:      "dashboard",
+				Role:      internalcharm.RoleProvider,
+				Scope:     internalcharm.ScopeGlobal,
+				Interface: "juju-dashboard",
+			},
+		},
+	}).Times(2)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{Bases: []internalcharm.Base{{
+		Name:          "ubuntu",
+		Channel:       internalcharm.Channel{Risk: internalcharm.Stable},
+		Architectures: []string{"amd64"},
+	}}}).MinTimes(1)
+
+	_, _, err := s.service.AddCharm(c.Context(), charm.AddCharmArgs{
+		Charm:         s.charm,
+		Source:        corecharm.Local,
+		ReferenceName: "controller",
+		Revision:      1,
+		Architecture:  arch.AMD64,
+	})
+	c.Assert(err, tc.ErrorIs, applicationerrors.CharmRelationReservedNameMisuse)
+	c.Assert(err, tc.ErrorMatches, `.*provides relation "dashboard" has reserved interface name "juju-dashboard".*`)
+}
+
+func (s *charmServiceSuite) TestAddCharmWithScriptletsRequiresUnitlessMetadata(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name:    "foo",
+		Assumes: unitlessAssumes(),
+	})
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{Bases: []internalcharm.Base{{
+		Name:          "ubuntu",
+		Channel:       internalcharm.Channel{Risk: internalcharm.Stable},
+		Architectures: []string{"amd64"},
+	}}})
+
+	_, _, err := s.service.AddCharm(c.Context(), charm.AddCharmArgs{
+		Charm: charmWithScriptletSources{
+			Charm: s.charm,
+			sources: []internalcharm.ScriptletSource{{
+				Path:    "hook.star",
+				Content: []byte("def init(): pass"),
+			}},
+		},
+		Source:        corecharm.Local,
+		ReferenceName: "foo",
+		Revision:      1,
+		Architecture:  arch.AMD64,
+	})
+	c.Assert(err, tc.ErrorIs, applicationerrors.CharmMetadataNotValid)
+	c.Check(err, tc.ErrorMatches, "charm has scriptlets but does not set unitless: true: charm metadata not valid")
+}
+
+func (s *charmServiceSuite) TestScriptletValidationIndependentOfAssumes(c *tc.C) {
+	for _, test := range []struct {
+		name      string
+		unitless  bool
+		assumes   *charmassumes.ExpressionTree
+		scriptlet bool
+		valid     bool
+	}{
+		{name: "ordinary charm", valid: true},
+		{name: "unitless feature check only", assumes: unitlessAssumes(), valid: true},
+		{name: "unitless metadata without assume", unitless: true, scriptlet: true, valid: true},
+		{name: "unitless metadata with unitless assume", unitless: true, assumes: unitlessAssumes(), scriptlet: true, valid: true},
+		{name: "scriptlets without unitless", scriptlet: true},
+		{name: "unitless feature check does not enable scriptlets", assumes: unitlessAssumes(), scriptlet: true},
+		{name: "unitless without scriptlets", unitless: true},
+	} {
+		c.Logf("%s", test.name)
+		meta := &internalcharm.Meta{Unitless: test.unitless, Assumes: test.assumes}
+		ch := charmWithScriptletSources{
+			Charm: internalcharm.NewCharmBase(meta, nil, nil, nil),
+		}
+		if test.scriptlet {
+			ch.sources = []internalcharm.ScriptletSource{{Path: "hook.star", Content: []byte("def init(): pass")}}
+		}
+		sources, err := validateScriptletSources(ch, meta)
+		if test.valid {
+			c.Assert(err, tc.ErrorIsNil)
+			c.Check(sources, tc.DeepEquals, ch.sources)
+		} else {
+			c.Check(err, tc.ErrorIs, applicationerrors.CharmMetadataNotValid)
+		}
+	}
+}
+
+func (s *charmServiceSuite) TestAddCharmRejectsHooksOrDispatchAndScriptlets(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name:     "foo",
+		Unitless: true,
+		Assumes:  unitlessAssumes(),
+	})
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{Bases: []internalcharm.Base{{
+		Name:          "ubuntu",
+		Channel:       internalcharm.Channel{Risk: internalcharm.Stable},
+		Architectures: []string{"amd64"},
+	}}})
+
+	_, _, err := s.service.AddCharm(c.Context(), charm.AddCharmArgs{
+		Charm: charmWithScriptletSources{
+			Charm:              s.charm,
+			hasHooksOrDispatch: true,
+			sources: []internalcharm.ScriptletSource{{
+				Path:    "hook.star",
+				Content: []byte("def init(): pass"),
+			}},
+		},
+		Source:        corecharm.Local,
+		ReferenceName: "foo",
+		Revision:      1,
+		Architecture:  arch.AMD64,
+	})
+	c.Assert(err, tc.ErrorIs, applicationerrors.CharmMetadataNotValid)
+	c.Check(err, tc.ErrorMatches, "charm has scriptlets alongside hooks or a dispatch file: charm metadata not valid")
+}
+
+func (s *charmServiceSuite) TestAddCharmUnitlessMetadataRequiresScriptlets(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name:     "foo",
+		Unitless: true,
+	})
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{Bases: []internalcharm.Base{{
+		Name:          "ubuntu",
+		Channel:       internalcharm.Channel{Risk: internalcharm.Stable},
+		Architectures: []string{"amd64"},
+	}}})
+
+	_, _, err := s.service.AddCharm(c.Context(), charm.AddCharmArgs{
+		Charm:         s.charm,
+		Source:        corecharm.Local,
+		ReferenceName: "foo",
+		Revision:      1,
+		Architecture:  arch.AMD64,
+	})
+	c.Assert(err, tc.ErrorIs, applicationerrors.CharmMetadataNotValid)
+	c.Check(err, tc.ErrorMatches, "charm sets unitless: true but has no scriptlets: charm metadata not valid")
+}
+
+func (s *charmServiceSuite) TestAddCharmUnitlessWithScriptlets(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	id := charmtesting.GenCharmID(c)
+	meta := &internalcharm.Meta{
+		Name:     "foo",
+		Unitless: true,
+		Assumes:  unitlessAssumes(),
+	}
+	s.charm.EXPECT().Meta().Return(meta).Times(2)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{Bases: []internalcharm.Base{{
+		Name:          "ubuntu",
+		Channel:       internalcharm.Channel{Risk: internalcharm.Stable},
+		Architectures: []string{"amd64"},
+	}}}).MinTimes(1)
+	s.charm.EXPECT().Actions().Return(&internalcharm.Actions{})
+	s.charm.EXPECT().Config().Return(&internalcharm.ConfigSpec{})
+
+	s.state.EXPECT().AddCharm(gomock.Any(), gomock.Any(), nil, false).
+		DoAndReturn(func(_ context.Context, ch charm.Charm, _ *charm.DownloadInfo, _ bool) (corecharm.ID, charm.CharmLocator, error) {
+			c.Check(ch.Metadata.Unitless, tc.IsTrue)
+			c.Check(ch.Scriptlet, tc.DeepEquals, []charm.ScriptletSource{{
+				Path:    "hook.star",
+				Content: []byte("def init(): pass"),
+			}})
+			return id, charm.CharmLocator{}, nil
+		})
+
+	got, warnings, err := s.service.AddCharm(c.Context(), charm.AddCharmArgs{
+		Charm: charmWithScriptletSources{
+			Charm: s.charm,
+			sources: []internalcharm.ScriptletSource{{
+				Path:    "hook.star",
+				Content: []byte("def init(): pass"),
+			}},
+		},
+		Source:        corecharm.Local,
+		ReferenceName: "foo",
+		Revision:      1,
+		Architecture:  arch.AMD64,
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(warnings, tc.HasLen, 0)
+	c.Check(got, tc.Equals, id)
 }
 
 func (s *charmServiceSuite) TestAddCharmCharmhubWithNoDownloadInfo(c *tc.C) {
@@ -1729,7 +1939,7 @@ func (s *charmServiceSuite) TestReserveCharmRevision(c *tc.C) {
 	}
 
 	charmBase := internalcharm.NewCharmBase(metadata, manifest, config, actions)
-	ch, _, err := encodeCharm(charmBase)
+	ch, _, err := encodeCharm(charmBase, CharmKindWorkload)
 	c.Assert(err, tc.ErrorIsNil)
 
 	ch.Source = charm.CharmHubSource

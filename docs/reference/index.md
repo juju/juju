@@ -27,9 +27,10 @@ You interact with Juju through a client -- a command-line or web interface for m
 
 ### Controller
 
-Clients connect to a controller -- the central management service that coordinates between clouds, [Charmhub](https://charmhub.io/), and your deployed resources. The controller records what you declare in its database and is itself deployed through the [`juju-controller` charm](https://charmhub.io/juju-controller).
+Clients connect to a controller -- the central management service that coordinates between clouds, [Charmhub](https://charmhub.io/), and your deployed resources. The controller records what you declare in its database and is itself deployed through a controller charm, published on Charmhub as [`juju-controller`](https://charmhub.io/juju-controller) for machine clouds and [`juju-controller-k8s`](https://charmhub.io/juju-controller-k8s) for Kubernetes.
 
 - {ref}`controller`
+- {ref}`ssh-server`
 - {ref}`database`
 
 ### Agents and charm runtime
@@ -42,6 +43,7 @@ On each machine, agents (`jujuagentd` on machines, `containeragent` on Kubernete
 - {ref}`hook`
 - {ref}`hook-command`
 - {ref}`jujuc`
+- {ref}`jujud`
 - {ref}`pebble`
 
 ## Users
@@ -60,7 +62,7 @@ Clouds provide the compute resources for your infrastructure, and Juju needs cre
 
 ## Models and applications
 
-Within a controller, deployments are organized into models -- logical containers for applications, infrastructure, and their supporting components. Each model draws resources from a single cloud. Models contain applications deployed from charms or bundles and composed of units. Applications connect to each other through relations, and offers enable cross-model relations. Applications are configured through configuration, secrets, actions, and scripts, and charms may require resources.
+Within a controller, deployments are organized into models -- logical containers for applications, infrastructure, and their supporting components. Each model draws resources from a single cloud. Models contain applications deployed from charms or bundles and composed of units. Applications connect to each other through relations. To form a cross-model relation, applications in the consuming model integrate with the SAAS application for an offer. Applications are configured through configuration, secrets, actions, and scripts, and charms may require resources.
 
 - {ref}`model`
 - {ref}`charm`
@@ -69,9 +71,11 @@ Within a controller, deployments are organized into models -- logical containers
 - {ref}`unit`
 - {ref}`relation`
 - {ref}`offer`
+- {ref}`saas-application`
 - {ref}`configuration`
 - {ref}`charm-resource`
 - {ref}`secret`
+- {ref}`secret-backend`
 - {ref}`action`
 - {ref}`script`
 
@@ -82,6 +86,7 @@ Supporting infrastructure -- machines and other compute resources, storage volum
 - {ref}`machine`
 - {ref}`resource-compute`
 - {ref}`storage`
+- {ref}`storage-pool`
 - {ref}`space`
 - {ref}`subnet`
 - {ref}`zone`

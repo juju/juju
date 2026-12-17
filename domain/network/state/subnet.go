@@ -42,8 +42,11 @@ FROM   subnet`, subnet{})
 	return transform.Slice(subnets, func(s subnet) string { return s.UUID }), nil
 }
 
-// UpsertSubnets updates or adds each one of the provided subnets in one
-// transaction.
+// UpsertSubnets reconciles and adds subnets in one transaction. Existing
+// subnets are matched by provider ID or CIDR and provider network.
+// SubnetInfo.ID is used for inserts; use UpdateSubnet for direct UUID-based
+// space updates. An empty SpaceID preserves an existing subnet's space and
+// defaults a new subnet to the alpha space.
 func (st *State) UpsertSubnets(ctx context.Context, subnets []network.SubnetInfo) error {
 	db, err := st.DB(ctx)
 	if err != nil {
@@ -52,30 +55,222 @@ func (st *State) UpsertSubnets(ctx context.Context, subnets []network.SubnetInfo
 
 	return db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
 		for _, sub := range subnets {
-			err := st.updateSubnetSpaceID(
-				ctx,
-				tx,
-				subnet{
-					UUID:      string(sub.ID),
-					SpaceUUID: sub.SpaceID,
-				},
-			)
-			if err != nil && !errors.Is(err, coreerrors.NotFound) {
+			if err := st.upsertSubnet(ctx, tx, sub); err != nil {
 				return errors.Capture(err)
-			}
-			// If the subnet does not yet exist then we need to create it.
-			if errors.Is(err, coreerrors.NotFound) {
-				if err := st.addSubnet(
-					ctx,
-					tx,
-					sub,
-				); err != nil {
-					return errors.Capture(err)
-				}
 			}
 		}
 		return nil
 	})
+}
+
+func (st *State) upsertSubnet(ctx context.Context, tx *sqlair.TX, sub network.SubnetInfo) error {
+	if sub.ProviderId != "" {
+		existing, err := st.getSubnetByProviderID(ctx, tx, sub.ProviderId.String())
+		if err != nil && !errors.Is(err, networkerrors.SubnetNotFound) {
+			return errors.Capture(err)
+		}
+		if err == nil {
+			if existing.CIDR != sub.CIDR {
+				st.logger.Warningf(ctx,
+					"provider id %q is associated with subnet %q with CIDR %q, "+
+						"but was rediscovered with CIDR %q; skipping subnet",
+					sub.ProviderId, existing.ID, existing.CIDR, sub.CIDR,
+				)
+				return nil
+			}
+			if err := st.reconcileAvailabilityZones(ctx, tx, existing, sub); err != nil {
+				return errors.Capture(err)
+			}
+			if sub.SpaceID == "" {
+				return nil
+			}
+			return errors.Capture(st.updateSubnetSpaceID(ctx, tx, subnet{
+				UUID:      existing.ID.String(),
+				SpaceUUID: sub.SpaceID,
+			}))
+		}
+	}
+
+	existingSubnetRows, err := st.getSubnetsByCIDR(ctx, tx, sub.CIDR)
+	if err != nil {
+		return errors.Capture(err)
+	}
+	existingSubnets := existingSubnetRows.ToSubnetInfos()
+	var existing *network.SubnetInfo
+	for i := range existingSubnets {
+		candidate := &existingSubnets[i]
+
+		if candidate.ProviderNetworkId != "" && sub.ProviderNetworkId != "" &&
+			candidate.ProviderNetworkId != sub.ProviderNetworkId {
+			continue
+		}
+
+		if candidate.ProviderId != "" && sub.ProviderId != "" {
+			// By this point, the IDs are expected to differ.
+			if sub.SpaceID == "" {
+				sub.SpaceID = candidate.SpaceID
+			}
+			if err := st.addSubnet(ctx, tx, sub); err != nil {
+				return errors.Capture(err)
+			}
+			return st.deleteSubnetIfUnused(ctx, tx, candidate)
+		}
+		if existing != nil {
+			return errors.Errorf(
+				"multiple subnets found for CIDR %q and provider network id %q",
+				sub.CIDR, sub.ProviderNetworkId,
+			).Add(coreerrors.NotValid)
+		}
+		existing = candidate
+	}
+
+	if existing != nil {
+		if existing.ProviderNetworkId == "" && sub.ProviderNetworkId != "" {
+			if err := st.addProviderNetworkIDForSubnet(ctx, tx, existing.ID.String(), sub); err != nil {
+				return errors.Capture(err)
+			}
+		}
+		if existing.ProviderId == "" && sub.ProviderId != "" {
+			if err := st.addProviderIDForSubnet(ctx, tx, existing.ID.String(), sub); err != nil {
+				return errors.Capture(err)
+			}
+		}
+		if err := st.reconcileAvailabilityZones(ctx, tx, existing, sub); err != nil {
+			return errors.Capture(err)
+		}
+		if sub.SpaceID == "" {
+			return nil
+		}
+		return errors.Capture(st.updateSubnetSpaceID(ctx, tx, subnet{
+			UUID:      existing.ID.String(),
+			SpaceUUID: sub.SpaceID,
+		}))
+	}
+
+	return errors.Capture(st.addSubnet(ctx, tx, sub))
+}
+
+func (st *State) reconcileAvailabilityZones(
+	ctx context.Context,
+	tx *sqlair.TX,
+	existing *network.SubnetInfo,
+	sub network.SubnetInfo,
+) error {
+	if len(sub.AvailabilityZones) == 0 ||
+		availabilityZonesEqual(existing.AvailabilityZones, sub.AvailabilityZones) {
+		return nil
+	}
+
+	deleteAssociationsStmt, err := st.Prepare(`
+DELETE FROM availability_zone_subnet AS azs
+WHERE  azs.subnet_uuid = $subnet.uuid`, subnet{})
+	if err != nil {
+		return errors.Capture(err)
+	}
+	if err := tx.Query(ctx, deleteAssociationsStmt, subnet{UUID: existing.ID.String()}).Run(); err != nil {
+		return errors.Capture(err)
+	}
+	return errors.Capture(st.addAvailabilityZones(ctx, tx, existing.ID.String(), sub))
+}
+
+func availabilityZonesEqual(a, b []string) bool {
+	aSet := make(map[string]struct{}, len(a))
+	for _, zone := range a {
+		aSet[zone] = struct{}{}
+	}
+	bSet := make(map[string]struct{}, len(b))
+	for _, zone := range b {
+		bSet[zone] = struct{}{}
+	}
+	if len(aSet) != len(bSet) {
+		return false
+	}
+	for zone := range aSet {
+		if _, ok := bSet[zone]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func (st *State) deleteSubnetIfUnused(
+	ctx context.Context,
+	tx *sqlair.TX,
+	existing *network.SubnetInfo) error {
+	hasAddresses, err := st.subnetHasAddresses(ctx, tx, existing.ID.String())
+	if err != nil {
+		return errors.Capture(err)
+	}
+	if hasAddresses {
+		return nil
+	}
+	return errors.Capture(st.deleteSubnet(ctx, tx, existing.ID.String()))
+}
+
+func (st *State) subnetHasAddresses(
+	ctx context.Context,
+	tx *sqlair.TX,
+	subnetUUID string,
+) (bool, error) {
+	type countResult struct {
+		Count int `db:"count"`
+	}
+
+	stmt, err := st.Prepare(`
+SELECT COUNT(*) AS &countResult.count
+FROM   ip_address AS a
+WHERE  a.subnet_uuid = $subnet.uuid`, countResult{}, subnet{})
+	if err != nil {
+		return false, errors.Capture(err)
+	}
+
+	var result countResult
+	if err := tx.Query(ctx, stmt, subnet{UUID: subnetUUID}).Get(&result); err != nil {
+		return false, errors.Capture(err)
+	}
+	return result.Count > 0, nil
+}
+
+// deleteSubnet removes a subnet and its associations without removing the
+// parent provider network, which may be shared with other subnets.
+func (st *State) deleteSubnet(ctx context.Context, tx *sqlair.TX, uuid string) error {
+	sub := subnet{UUID: uuid}
+	deleteProviderSubnetStmt, err := st.Prepare(`
+DELETE FROM provider_subnet AS ps
+WHERE  ps.subnet_uuid = $subnet.uuid`, sub)
+	if err != nil {
+		return errors.Capture(err)
+	}
+	deleteProviderNetworkSubnetStmt, err := st.Prepare(`
+DELETE FROM provider_network_subnet AS pns
+WHERE  pns.subnet_uuid = $subnet.uuid`, sub)
+	if err != nil {
+		return errors.Capture(err)
+	}
+	deleteAvailabilityZoneSubnetStmt, err := st.Prepare(`
+DELETE FROM availability_zone_subnet AS azs
+WHERE  azs.subnet_uuid = $subnet.uuid`, sub)
+	if err != nil {
+		return errors.Capture(err)
+	}
+	deleteSubnetStmt, err := st.Prepare(`
+DELETE FROM subnet AS s
+WHERE  s.uuid = $subnet.uuid`, sub)
+	if err != nil {
+		return errors.Capture(err)
+	}
+
+	for _, stmt := range []*sqlair.Statement{
+		deleteProviderSubnetStmt,
+		deleteProviderNetworkSubnetStmt,
+		deleteAvailabilityZoneSubnetStmt,
+		deleteSubnetStmt,
+	} {
+		if err := tx.Query(ctx, stmt, sub).Run(); err != nil {
+			return errors.Capture(err)
+		}
+	}
+	return nil
 }
 
 // NamespaceForWatchSubnet returns the namespace identifier used for
@@ -384,27 +579,13 @@ func (st *State) GetSubnetsByCIDR(
 		return nil, errors.Capture(err)
 	}
 
-	// Append the where clause to the query.
-	q := `
-SELECT &SubnetRow.*
-FROM   v_space_subnet
-WHERE  subnet_cidr = $M.cidr`
-
-	s, err := st.Prepare(q, SubnetRow{}, sqlair.M{})
-	if err != nil {
-		return nil, errors.Errorf("preparing %q: %w", q, err)
-	}
-
 	var resultSubnets subnetRows
 	if err := db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
 		var txnResultSubnets subnetRows
 
 		for _, cidr := range cidrs {
-			var rows subnetRows
-			if err := tx.Query(ctx, s, sqlair.M{"cidr": cidr}).GetAll(&rows); err != nil {
-				if errors.Is(err, sqlair.ErrNoRows) {
-					continue
-				}
+			rows, err := st.getSubnetsByCIDR(ctx, tx, cidr)
+			if err != nil {
 				return errors.Errorf("retrieving subnets by CIDR %v: %w", cidr, err)
 			}
 			txnResultSubnets = append(txnResultSubnets, rows...)
@@ -417,6 +598,30 @@ WHERE  subnet_cidr = $M.cidr`
 	}
 
 	return resultSubnets.ToSubnetInfos(), nil
+}
+
+func (st *State) getSubnetsByCIDR(
+	ctx context.Context,
+	tx *sqlair.TX,
+	cidr string,
+) (subnetRows, error) {
+	row := SubnetRow{CIDR: cidr}
+	stmt, err := st.Prepare(`
+SELECT &SubnetRow.*
+FROM   v_space_subnet
+WHERE  subnet_cidr = $SubnetRow.subnet_cidr`, row)
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
+
+	var rows subnetRows
+	if err := tx.Query(ctx, stmt, row).GetAll(&rows); err != nil {
+		if errors.Is(err, sqlair.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, errors.Capture(err)
+	}
+	return rows, nil
 }
 
 // getSubnetByProviderID retrieves subnet information for a

@@ -26,7 +26,10 @@ import (
 
 // docs:controller-config-keys
 const (
-	// APIPort is the port used for api connections.
+	// APIPort is the port used for Juju API connections. Juju defaults to
+	// 17070, or uses 443 when autocert-dns-name is set at bootstrap.
+	// You cannot set or change this key directly.
+	// See {ref}`controller-api-addresses`.
 	APIPort = "api-port"
 
 	// ControllerName is the canonical name for the controller.
@@ -71,7 +74,12 @@ const (
 	// aren't interesting for audit logging purposes. A conversation
 	// with only calls to these will be excluded from the
 	// log. (They'll still appear in conversations that have other
-	// interesting calls though.)
+	// interesting calls though.) A conversation is one client API
+	// connection, typically a single top-level CLI command. Names are
+	// given as a comma-separated list, for example
+	// "ReadOnlyMethods,Pinger.Ping". The default, "ReadOnlyMethods",
+	// stands for the fixed set of read-only methods listed in
+	// apiserver/observer/auditfilter.go.
 	AuditLogExcludeMethods = "audit-log-exclude-methods"
 
 	// ReadOnlyMethodsWildcard is the special value that can be added
@@ -182,14 +190,17 @@ const (
 
 	// MaxCharmStateSize is the maximum allowed size of charm-specific
 	// per-unit state data that charms can store to the controller in
-	// bytes. A value of 0 disables the quota checks although in
-	// principle, mongo imposes a hard (but configurable) limit of 16M.
+	// bytes.
+	// NOTE: In Juju 4.1 this limit is not currently implemented, so
+	// setting this key has no effect: It was not carried over when unit
+	// state moved to the controller's Dqlite database.
 	MaxCharmStateSize = "max-charm-state-size"
 
 	// MaxAgentStateSize is the maximum allowed size of internal state
-	// data that agents can store to the controller in bytes. A value of 0
-	// disables the quota checks although in principle, mongo imposes a
-	// hard (but configurable) limit of 16M.
+	// data that agents can store to the controller in bytes.
+	// NOTE: In Juju 4.1 this limit is not currently implemented, so
+	// setting this key has no effect: It was not carried over when unit
+	// state moved to the controller's Dqlite database.
 	MaxAgentStateSize = "max-agent-state-size"
 
 	// MigrationMinionWaitMax is the maximum time that the migration-master
@@ -197,8 +208,12 @@ const (
 	// executing a model migration.
 	MigrationMinionWaitMax = "migration-agent-wait-time"
 
-	// JujuManagementSpace is the network space that agents should use to
-	// communicate with controllers.
+	// JujuManagementSpace selects preferred API addresses for agents and
+	// controller peers on machine clouds. If an instance has no eligible
+	// address in the selected space, Juju uses its other eligible addresses.
+	// It does not filter client addresses. When bootstrapping a machine, the
+	// space is added to the fallback spaces constraint; an explicit bootstrap
+	// spaces constraint takes precedence. See {ref}`controller-api-addresses`.
 	JujuManagementSpace = "juju-mgmt-space"
 
 	// CAASOperatorImagePath sets the URL of the docker image
@@ -207,8 +222,8 @@ const (
 	// Deprecated: use CAASImageRepo
 	CAASOperatorImagePath = "caas-operator-image-path"
 
-	// CAASImageRepo sets the docker repo to use
-	// for the jujud operator and mongo images.
+	// CAASImageRepo sets the docker repo to use for the Juju operator
+	// (jujud-operator) and charm-base images.
 	// Note: the repository itself is read-only after bootstrap; only
 	// authentication credentials (for a private registry) can be updated.
 	CAASImageRepo = "caas-image-repo"
@@ -238,11 +253,6 @@ const (
 	// SystemSSHKeys returns the set of ssh keys that should be trusted by
 	// agents of this controller regardless of the model.
 	SystemSSHKeys = "system-ssh-keys"
-
-	// JujudControllerSnapSource returns the source for the controller snap.
-	// Can be set to "legacy", "snapstore", "local" or "local-dangerous".
-	// Cannot be changed.
-	JujudControllerSnapSource = "jujud-controller-snap-source"
 
 	// SSHServerPort is the port used for the embedded SSH server.
 	SSHServerPort = "ssh-server-port"
@@ -395,11 +405,6 @@ const (
 	// listed in apiserver/observer/auditfilter.go
 	DefaultAuditLogExcludeMethods = ReadOnlyMethodsWildcard
 
-	// DefaultJujudControllerSnapSource is the default value for the jujud controller
-	// snap source, which is the snapstore.
-	// TODO(jujud-controller-snap): change this to "snapstore" once it is implemented.
-	DefaultJujudControllerSnapSource = "legacy"
-
 	// DefaultObjectStoreType is the default type of object store to use for
 	// storing blobs.
 	DefaultObjectStoreType = objectstore.FileBackend
@@ -466,7 +471,6 @@ var (
 		DqliteBusyTimeout,
 
 		SystemSSHKeys,
-		JujudControllerSnapSource,
 		SSHMaxConcurrentConnections,
 		SSHServerPort,
 	}
@@ -828,14 +832,6 @@ func (c Config) LoginTokenRefreshURL() string {
 	return c.asString(LoginTokenRefreshURL)
 }
 
-// JujudControllerSnapSource returns the source of the jujud-controller snap.
-func (c Config) JujudControllerSnapSource() string {
-	if src, ok := c[JujudControllerSnapSource]; ok {
-		return src.(string)
-	}
-	return DefaultJujudControllerSnapSource
-}
-
 // NUMACtlPreference returns if numactl is preferred.
 func (c Config) NUMACtlPreference() bool {
 	if numa, ok := c[SetNUMAControlPolicyKey]; ok {
@@ -931,8 +927,8 @@ func (c Config) CAASOperatorImagePath() string {
 	return c.asString(CAASOperatorImagePath)
 }
 
-// CAASImageRepo sets the URL of the docker repo
-// used for the jujud operator and mongo images.
+// CAASImageRepo sets the URL of the docker repo used for the Juju
+// operator (jujud-operator) and charm-base images.
 func (c Config) CAASImageRepo() string {
 	return c.asString(CAASImageRepo)
 }
@@ -1211,15 +1207,6 @@ func Validate(c Config) error {
 	} else if err == nil {
 		if v < 0 {
 			return errors.Errorf("%s value %q must be a positive duration", DqliteBusyTimeout, v)
-		}
-	}
-
-	if v, ok := c[JujudControllerSnapSource].(string); ok {
-		switch v {
-		case "legacy": // TODO(jujud-controller-snap): remove once jujud-controller snap is fully implemented.
-		case "snapstore", "local", "local-dangerous":
-		default:
-			return errors.Errorf("%s value %q must be one of legacy, snapstore, local or local-dangerous.", JujudControllerSnapSource, v)
 		}
 	}
 

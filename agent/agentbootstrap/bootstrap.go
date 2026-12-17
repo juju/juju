@@ -45,16 +45,15 @@ import (
 	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	"github.com/juju/juju/internal/database"
 	"github.com/juju/juju/internal/errors"
-	"github.com/juju/juju/internal/password"
 	"github.com/juju/juju/internal/uuid"
 )
 
-// DqliteInitialiserFunc is a function that initialises the Dqlite database
-// for the controller.
+// DqliteInitialiserFunc initialises the controller's Dqlite database using the
+// supplied local bind identity.
 type DqliteInitialiserFunc func(
 	ctx context.Context,
 	mgr database.BootstrapNodeManager,
-	bootstrapAddresses corenetwork.ProviderAddresses,
+	bindAddress string,
 	modelUUID coremodel.UUID,
 	logger logger.Logger,
 	options ...database.BootstrapOpt,
@@ -77,6 +76,7 @@ type AgentBootstrap struct {
 	agentConfig               agent.ConfigSetter
 	bootstrapDqlite           DqliteInitialiserFunc
 	bootstrapMachineAddresses corenetwork.ProviderAddresses
+	dqliteBindAddressResolver DqliteBindAddressResolverFunc
 
 	stateInitialisationParams instancecfg.StateInitializationParams
 
@@ -95,6 +95,7 @@ type AgentBootstrapArgs struct {
 	BootstrapMachineAddresses corenetwork.ProviderAddresses
 	StateInitialisationParams instancecfg.StateInitializationParams
 	BootstrapDqlite           DqliteInitialiserFunc
+	DqliteBindAddressResolver DqliteBindAddressResolverFunc
 	Logger                    logger.Logger
 }
 
@@ -111,6 +112,9 @@ func (a *AgentBootstrapArgs) validate() error {
 
 	if a.BootstrapDqlite == nil {
 		return jujuerrors.NotValidf("bootstrap dqlite")
+	}
+	if a.DqliteBindAddressResolver == nil {
+		return jujuerrors.NotValidf("Dqlite bind address resolver")
 	}
 	if a.Logger == nil {
 		return jujuerrors.NotValidf("logger")
@@ -130,6 +134,7 @@ func NewAgentBootstrap(args AgentBootstrapArgs) (*AgentBootstrap, error) {
 		agentConfig:               args.AgentConfig,
 		bootstrapDqlite:           args.BootstrapDqlite,
 		bootstrapMachineAddresses: args.BootstrapMachineAddresses,
+		dqliteBindAddressResolver: args.DqliteBindAddressResolver,
 		clock:                     clock.WallClock,
 		logger:                    args.Logger,
 		stateInitialisationParams: args.StateInitialisationParams,
@@ -162,13 +167,14 @@ func (b *AgentBootstrap) Initialise(ctx context.Context) error {
 
 	b.agentConfig.SetControllerAgentInfo(controllerAgentInfo)
 
-	// Generate the agent password only after its database state is ready.
-	newPassword, err := password.RandomPassword()
-	if err != nil {
-		return err
-	}
-
-	b.agentConfig.SetPassword(newPassword)
+	// No password rotation happens here on either topology. The K8s pod
+	// machine agent's credential is the pre-rendered controller-node
+	// password from runtime.conf (delivered through its agent.conf and
+	// hashed by the K8s bootstrap finalizer), so Initialize never produces
+	// or rotates a credential. The IAAS snap path skips rotation because
+	// the controller password lives in snap-private runtime.conf while the
+	// host machine agent reads agent.conf; rotating would desynchronise
+	// the two files and lock both out on the next restart.
 
 	return nil
 }
@@ -276,7 +282,16 @@ func (b *AgentBootstrap) prepareFreshState(
 		modelconfigbootstrap.SetModelConfig(
 			controllerModelUUID, stateParams.ControllerModelConfig.AllAttrs(), controllerModelDefaults),
 	}
-	if !isK8s {
+	if isK8s {
+		databaseBootstrapOptions = append(databaseBootstrapOptions,
+			controllerbootstrap.InsertInitialControllerService(
+				controllerUUID.String(),
+				stateParams.ControllerServiceType,
+				stateParams.ControllerExternalName,
+				stateParams.ControllerExternalIPs,
+			),
+		)
+	} else {
 		databaseBootstrapOptions = append(databaseBootstrapOptions,
 			cloudimagemetadatabootstrap.AddCustomImageMetadata(
 				b.clock, stateParams.ControllerModelConfig.ImageStream(), stateParams.CustomImageMetadata),
@@ -290,6 +305,14 @@ func (b *AgentBootstrap) initialiseDqlite(
 	ctx context.Context, controllerModelUUID coremodel.UUID,
 	options ...database.BootstrapOpt,
 ) error {
+	bindAddress, err := b.dqliteBindAddressResolver(
+		ctx, b.bootstrapMachineAddresses,
+	)
+	if err != nil {
+		return errors.Errorf("determining Dqlite bind address: %w", err)
+	}
+	b.logger.Infof(ctx, "using Dqlite bootstrap bind address %q", bindAddress)
+
 	agentInfo, _ := b.agentConfig.ControllerAgentInfo()
 	nodeManagerCfg := database.NodeManagerConfig{
 		DataDir:              b.agentConfig.DataDir(),
@@ -302,7 +325,7 @@ func (b *AgentBootstrap) initialiseDqlite(
 		database.NewNodeManager(
 			nodeManagerCfg, b.logger, coredatabase.NoopSlowQueryLogger{},
 		),
-		b.bootstrapMachineAddresses,
+		bindAddress,
 		controllerModelUUID,
 		b.logger,
 		options...,

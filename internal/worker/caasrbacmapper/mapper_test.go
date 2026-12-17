@@ -4,12 +4,12 @@
 package caasrbacmapper_test
 
 import (
-	"sync"
 	"testing"
 
 	"github.com/canonical/gomock/gomock"
 	"github.com/juju/errors"
 	"github.com/juju/tc"
+	"github.com/juju/worker/v5/workertest"
 	core "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	meta "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -50,19 +50,16 @@ func (m *MapperSuite) SetUpTest(c *tc.C) {
 
 func (m *MapperSuite) TestMapperAdditionSync(c *tc.C) {
 	defer m.ctrl.Finish()
-	waitGroup := sync.WaitGroup{}
-	waitGroup.Add(1)
 	var eventHandlers cache.ResourceEventHandler
 	m.mockSharedIndexInformer.EXPECT().AddEventHandler(gomock.Any()).
 		DoAndReturn(func(h cache.ResourceEventHandler) (cache.ResourceEventHandlerRegistration, error) {
 			eventHandlers = h
-			waitGroup.Done()
 			return m.mockSharedIndexInformer, nil
 		})
 
 	mapper, err := caasrbacmapper.NewMapper(loggertesting.WrapCheckLog(c), m.mockSAInformer)
 	c.Assert(err, tc.ErrorIsNil)
-	waitGroup.Wait()
+	defer workertest.CleanKill(c, mapper)
 
 	appName := "test"
 	name := "test-sa"
@@ -77,20 +74,12 @@ func (m *MapperSuite) TestMapperAdditionSync(c *tc.C) {
 		},
 	}
 
-	waitGroup.Add(1)
 	m.mockSALister.EXPECT().ServiceAccounts(gomock.Eq(namespace)).
 		Return(m.mockSANamespaceLister)
 	m.mockSANamespaceLister.EXPECT().Get(gomock.Eq(name)).
-		DoAndReturn(func(_ string) (*core.ServiceAccount, error) {
-			waitGroup.Done()
-			return sa, nil
-		})
+		Return(sa, nil)
 
 	eventHandlers.OnAdd(sa, false)
-	waitGroup.Wait()
-
-	mapper.Kill()
-	mapper.Wait()
 
 	for a := coretesting.LongAttempt.Start(); a.Next(); {
 		rAppName, err := mapper.AppNameForServiceAccount(uid)
@@ -106,19 +95,16 @@ func (m *MapperSuite) TestMapperAdditionSync(c *tc.C) {
 
 func (m *MapperSuite) TestRBACMapperUpdateSync(c *tc.C) {
 	defer m.ctrl.Finish()
-	waitGroup := sync.WaitGroup{}
-	waitGroup.Add(1)
 	var eventHandlers cache.ResourceEventHandler
 	m.mockSharedIndexInformer.EXPECT().AddEventHandler(gomock.Any()).
 		DoAndReturn(func(h cache.ResourceEventHandler) (cache.ResourceEventHandlerRegistration, error) {
 			eventHandlers = h
-			waitGroup.Done()
 			return m.mockSharedIndexInformer, nil
 		})
 
 	mapper, err := caasrbacmapper.NewMapper(loggertesting.WrapCheckLog(c), m.mockSAInformer)
 	c.Assert(err, tc.ErrorIsNil)
-	waitGroup.Wait()
+	defer workertest.CleanKill(c, mapper)
 
 	appName := "test"
 	name := "test-sa"
@@ -133,17 +119,12 @@ func (m *MapperSuite) TestRBACMapperUpdateSync(c *tc.C) {
 		},
 	}
 
-	waitGroup.Add(1)
 	m.mockSALister.EXPECT().ServiceAccounts(gomock.Eq(namespace)).
 		Return(m.mockSANamespaceLister).AnyTimes()
 	m.mockSANamespaceLister.EXPECT().Get(gomock.Eq(name)).
-		DoAndReturn(func(_ string) (*core.ServiceAccount, error) {
-			waitGroup.Done()
-			return sa, nil
-		})
+		Return(sa, nil)
 
 	eventHandlers.OnAdd(sa, false)
-	waitGroup.Wait()
 
 	for a := coretesting.LongAttempt.Start(); a.Next(); {
 		rAppName, err := mapper.AppNameForServiceAccount(uid)
@@ -160,47 +141,38 @@ func (m *MapperSuite) TestRBACMapperUpdateSync(c *tc.C) {
 	appName = "test-2"
 	sa2 := sa.DeepCopy()
 	sa2.ObjectMeta.Labels = kubernetes.RBACLabels(appName, "test-model", "deadbeef", "badf00d", false, constants.LabelVersion1)
-	waitGroup.Add(1)
 	m.mockSANamespaceLister.EXPECT().Get(gomock.Eq(name)).
-		DoAndReturn(func(_ string) (*core.ServiceAccount, error) {
-			waitGroup.Done()
-			return sa2, nil
-		})
+		Return(sa2, nil)
 
-	//Send the update event, oldObj, newObj
+	// Send the update event, oldObj, newObj.
 	eventHandlers.OnUpdate(sa, sa2)
-	waitGroup.Wait()
 
-	mapper.Kill()
-	mapper.Wait()
-
+	// A successful lookup can still return the old mapping while the update
+	// is queued. Wait for the new application name before stopping the worker.
 	for a := coretesting.LongAttempt.Start(); a.Next(); {
 		rAppName, err := mapper.AppNameForServiceAccount(uid)
-		if err == nil {
-			c.Assert(rAppName, tc.Equals, appName)
+		if err == nil && rAppName == appName {
 			break
 		}
 		if !a.HasNext() {
-			c.Fatal("timed out waiting for service account app")
+			c.Assert(err, tc.ErrorIsNil)
+			c.Check(rAppName, tc.Equals, appName)
 		}
 	}
 }
 
 func (m *MapperSuite) TestRBACMapperDeleteSync(c *tc.C) {
 	defer m.ctrl.Finish()
-	waitGroup := sync.WaitGroup{}
-	waitGroup.Add(1)
 	var eventHandlers cache.ResourceEventHandler
 	m.mockSharedIndexInformer.EXPECT().AddEventHandler(gomock.Any()).
 		DoAndReturn(func(h cache.ResourceEventHandler) (cache.ResourceEventHandlerRegistration, error) {
 			eventHandlers = h
-			waitGroup.Done()
 			return m.mockSharedIndexInformer, nil
 		})
 
 	mapper, err := caasrbacmapper.NewMapper(loggertesting.WrapCheckLog(c), m.mockSAInformer)
 	c.Assert(err, tc.ErrorIsNil)
-	waitGroup.Wait()
+	defer workertest.CleanKill(c, mapper)
 
 	appName := "test"
 	name := "test-sa"
@@ -231,15 +203,12 @@ func (m *MapperSuite) TestRBACMapperDeleteSync(c *tc.C) {
 		}
 	}
 
-	// Update SA with a new app name to check propagation
+	// Remove the service account to check propagation.
 	m.mockSANamespaceLister.EXPECT().Get(gomock.Eq(name)).Return(
 		nil, k8serrors.NewNotFound(core.Resource("serviceaccount"), name))
 
-	//Send the delete event for the service account
+	// Send the delete event for the service account.
 	eventHandlers.OnDelete(sa)
-
-	mapper.Kill()
-	mapper.Wait()
 
 	for a := coretesting.LongAttempt.Start(); a.Next(); {
 		_, err = mapper.AppNameForServiceAccount(uid)
@@ -259,6 +228,7 @@ func (m *MapperSuite) TestRBACMapperNotFound(c *tc.C) {
 
 	mapper, err := caasrbacmapper.NewMapper(loggertesting.WrapCheckLog(c), m.mockSAInformer)
 	c.Assert(err, tc.ErrorIsNil)
+	defer workertest.CleanKill(c, mapper)
 
 	_, err = mapper.AppNameForServiceAccount("testing")
 	c.Assert(err, tc.ErrorIs, errors.NotFound)

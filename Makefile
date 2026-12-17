@@ -3,10 +3,7 @@ help:
 	@echo "Usage: \n"
 	@sed -n 's/^## //p' ${MAKEFILE_LIST} | sort | column -t -s ':' |  sed -e 's/^/ /'
 
-# Export this first, incase we want to change it in the included makefiles.
 export CGO_ENABLED=0
-
-include scripts/dqlite/Makefile
 
 #
 # Makefile for juju-core.
@@ -75,6 +72,21 @@ AGENT_PACKAGE_PLATFORMS ?= $(GOOS)/$(GOARCH)
 # OS_ARCH.
 OCI_IMAGE_PLATFORMS ?= linux/$(GOARCH)
 
+# Multi-snap layout: source-of-truth under snaps/<name>/, staging at snap/
+SNAPS_DIR := snaps
+SNAP_STAGE_DIR := snap
+SNAP_BUILD_DIR := ${BUILD_DIR}/snap
+JUJUD_SNAP_PATCH_DIR := _jujud-snap-patch
+JUJUD_SNAP_PATCH_UNPACK := ${JUJUD_SNAP_PATCH_DIR}/squashfs-root
+JUJUD_SNAP_PATCH_LOG := ${JUJUD_SNAP_PATCH_DIR}/build.log
+# Map Go arch to snap arch. Must match snapArch in environs/bootstrap/snap_build.go.
+JUJUD_SNAP_ARCH := $(patsubst ppc64le,ppc64el,$(GOARCH))
+JUJUD_SNAP_VERSION = $(shell sed -n 's/^version: *//p' ${SNAPS_DIR}/jujud/snapcraft.yaml | tr -d '"')
+JUJUD_SNAP_NAME = jujud_$(JUJUD_SNAP_VERSION)_$(JUJUD_SNAP_ARCH).snap
+JUJUD_SNAP_PATH = ${SNAP_BUILD_DIR}/${JUJUD_SNAP_NAME}
+JUJU_SNAP_VERSION = $(shell sed -n 's/^version: *//p' ${SNAPS_DIR}/juju/snapcraft.yaml | tr -d '"')
+JUJU_SNAP_NAME = juju_$(JUJU_SNAP_VERSION)_$(JUJUD_SNAP_ARCH).snap
+
 # Build tags passed to go install/build.
 # Passing no-dqlite will disable building with dqlite.
 # Example: BUILD_TAGS="minimal provider_kubernetes"
@@ -107,6 +119,15 @@ JUJU_GOMOD_MODE ?= readonly
 # Extra linker flags passed to CGO builds.
 CGO_LDFLAGS ?=
 
+# The dynamically linked jujud resolves its runtime shared-library closure
+# from the operator image's /opt/lib (see caas/Dockerfile). The rpath is
+# absolute because the K8s startup scripts copy jujud from /opt into
+# $JUJU_TOOLS_DIR before launch, so $ORIGIN-relative paths do not resolve.
+# It must produce DT_RPATH (--disable-new-dtags), not DT_RUNPATH: RUNPATH
+# on the executable is not searched when resolving the staged libraries'
+# own dependencies, while RPATH is consulted for the whole process.
+CGO_RPATH = -extldflags '-Wl,--disable-new-dtags,-rpath,/opt/lib,-rpath,$$ORIGIN/../lib'
+
 # If .git directory is missing, we are building out of an archive, otherwise report
 # if the tree that is checked out is dirty (modified) or clean.
 GIT_TREE_STATE = $(if $(shell git -C $(PROJECT_DIR) rev-parse --is-inside-work-tree 2>/dev/null | grep -e 'true'),$(if $(shell git -C $(PROJECT_DIR) status --porcelain),dirty,clean),archive)
@@ -120,18 +141,23 @@ GIT_TREE_STATE = $(if $(shell git -C $(PROJECT_DIR) rev-parse --is-inside-work-t
 define BUILD_AGENT_TARGETS
 	$(call tool_platform_paths,jujuc,$(filter-out windows%,${AGENT_PACKAGE_PLATFORMS})) \
 	$(call tool_platform_paths,containeragent,$(filter-out windows%,${AGENT_PACKAGE_PLATFORMS})) \
+	$(call tool_platform_paths,jujuagentd,$(filter linux%,${AGENT_PACKAGE_PLATFORMS})) \
 	$(call tool_platform_paths,pebble,$(filter linux%,${AGENT_PACKAGE_PLATFORMS}))
 endef
 
 # BUILD_CGO_AGENT_TARGETS is a list of make targets that get built, that fall
-# under the category of Juju agents, that are CGO. These targets are also the
-# ones we are more then likely wanting to cross compile.
+# under the category of Juju agents, that are CGO. CGO targets are native
+# builds only: cross-architecture controller binaries are snapcraft's job
+# (the controller snap and its remote-build), so a foreign
+# AGENT_PACKAGE_PLATFORMS member never cross-links a CGO binary here.
 define BUILD_CGO_AGENT_TARGETS
-	$(call tool_platform_paths,jujuagentd,$(filter linux%,${AGENT_PACKAGE_PLATFORMS}))
+	$(call tool_platform_paths,jujud,$(filter $(GOOS)/$(GOARCH),$(filter linux%,${AGENT_PACKAGE_PLATFORMS})))
 endef
 
+# BUILD_CGO_BENCH_TARGETS lists the dqlite-bench targets to build. Like the
+# CGO agent targets, dqlite-bench is a native build.
 define BUILD_CGO_BENCH_TARGETS
-	$(call tool_platform_paths,dqlite-bench,$(filter linux%,${AGENT_PACKAGE_PLATFORMS}))
+	$(call tool_platform_paths,dqlite-bench,$(filter $(GOOS)/$(GOARCH),$(filter linux%,${AGENT_PACKAGE_PLATFORMS})))
 endef
 
 # BUILD_CLIENT_TARGETS is a list of make targets that get built that fall under
@@ -168,6 +194,7 @@ endif
 # We only add pebble to the list of install targets if we are building for linux
 ifeq ($(GOOS), linux)
     INSTALL_TARGETS += jujuagentd
+    INSTALL_TARGETS += jujud
     INSTALL_TARGETS += pebble
 endif
 
@@ -204,11 +231,11 @@ endif
 ifdef DEBUG_JUJU
     COMPILE_FLAGS = $(COVER_COMPILE_FLAGS) -gcflags "all=-N -l"
     LINK_FLAGS = $(COVER_LINK_FLAGS) "$(link_flags_version)"
-    CGO_LINK_FLAGS = $(COVER_CGO_LINK_FLAGS) "-linkmode 'external' -extldflags '-static' $(link_flags_version)"
+    CGO_LINK_FLAGS = "$(COVER_CGO_LINK_FLAGS) $(CGO_RPATH) $(link_flags_version)"
 else
     COMPILE_FLAGS = $(COVER_COMPILE_FLAGS)
     LINK_FLAGS = "$(COVER_LINK_FLAGS) -s -w -extldflags '-static' $(link_flags_version)"
-    CGO_LINK_FLAGS = "$(COVER_CGO_LINK_FLAGS) -s -w -linkmode 'external' -extldflags '-static' $(link_flags_version)"
+    CGO_LINK_FLAGS = "$(COVER_CGO_LINK_FLAGS) -s -w $(CGO_RPATH) $(link_flags_version)"
 endif
 
 # run_go_build is a canned command sequence for the steps required to build a
@@ -240,6 +267,23 @@ define run_go_build
 			-v ${PACKAGE}
 endef
 
+define run_go_install
+	@echo "Installing ${PACKAGE}"
+	@env CGO_ENABLED=0 \
+		go install \
+			-mod=$(JUJU_GOMOD_MODE) \
+			-tags=$(FINAL_BUILD_TAGS) \
+			$(COMPILE_FLAGS) \
+			-ldflags $(LINK_FLAGS) \
+			-v ${PACKAGE}
+endef
+
+# run_cgo_build builds a CGO package using the default system C compiler and
+# the Dqlite/SQLite shared libraries installed on the host (see
+# install-dqlite-dependencies). It applies no musl toolchain, no static Dqlite
+# archive paths, and no static external link mode: the resulting binary links
+# dynamically against the host's glibc and libdqlite. The ambient CC is
+# respected so a native non-default compiler can be selected.
 define run_cgo_build
 	$(eval OS = $(word 1,$(subst _, ,$*)))
 	$(eval ARCH = $(word 2,$(subst _, ,$*)))
@@ -247,12 +291,7 @@ define run_cgo_build
 	$(eval BUILD_ARCH = $(subst ppc64el,ppc64le,${ARCH}))
 	@@mkdir -p ${BBIN_DIR}
 	@echo "Building ${PACKAGE} for ${OS}/${ARCH}"
-	@env PATH="${MUSL_BIN_PATH}:${PATH}" \
-		CC="musl-gcc" \
-		CGO_CFLAGS="-I${DQLITE_EXTRACTED_DEPS_ARCHIVE_PATH}/include" \
-		CGO_LDFLAGS="$(CGO_LDFLAGS) -L${DQLITE_EXTRACTED_DEPS_ARCHIVE_PATH} -luv -ldqlite -llz4 -lsqlite3 -Wl,-z,stack-size=1048576" \
-		CGO_LDFLAGS_ALLOW="(-Wl,-wrap,pthread_create)|(-Wl,-z,now)" \
-		LD_LIBRARY_PATH="${DQLITE_EXTRACTED_DEPS_ARCHIVE_PATH}" \
+	@env CGO_LDFLAGS_ALLOW="(-Wl,-wrap,pthread_create)|(-Wl,-z,now)" \
 		CGO_ENABLED=1 \
 		GOOS=${OS} \
 		GOARCH=${BUILD_ARCH} \
@@ -265,25 +304,11 @@ define run_cgo_build
 			-v ${PACKAGE}
 endef
 
-define run_go_install
-	@echo "Installing ${PACKAGE}"
-	@env CGO_ENABLED=0 \
-		go install \
-		-mod=$(JUJU_GOMOD_MODE) \
-		-tags=$(FINAL_BUILD_TAGS) \
-		$(COMPILE_FLAGS) \
-		-ldflags $(LINK_FLAGS) \
-		-v ${PACKAGE}
-endef
-
+# run_cgo_install is the install-target form of run_cgo_build, for the host OS
+# and architecture.
 define run_cgo_install
 	@echo "Installing ${PACKAGE}"
-	@env PATH="${MUSL_BIN_PATH}:${PATH}" \
-		CC="musl-gcc" \
-		CGO_CFLAGS="-I${DQLITE_EXTRACTED_DEPS_ARCHIVE_PATH}/include" \
-		CGO_LDFLAGS="$(CGO_LDFLAGS) -L${DQLITE_EXTRACTED_DEPS_ARCHIVE_PATH} -luv -ldqlite -llz4 -lsqlite3 -Wl,-z,stack-size=1048576" \
-		CGO_LDFLAGS_ALLOW="(-Wl,-wrap,pthread_create)|(-Wl,-z,now)" \
-		LD_LIBRARY_PATH="${DQLITE_EXTRACTED_DEPS_ARCHIVE_PATH}" \
+	@env CGO_LDFLAGS_ALLOW="(-Wl,-wrap,pthread_create)|(-Wl,-z,now)" \
 		CGO_ENABLED=1 \
 		GOOS=${GOOS} \
 		GOARCH=${GOARCH} \
@@ -314,18 +339,23 @@ jujuc:
 
 .PHONY: jujuagentd
 jujuagentd: PACKAGE = github.com/juju/juju/cmd/jujuagentd
-jujuagentd: EXTRA_BUILD_TAGS += dqlite libsqlite3
-jujuagentd: musl-install-if-missing dqlite-install-if-missing
+jujuagentd:
 ## jujuagentd: Install jujuagentd without updating dependencies
+	${run_go_install}
+
+.PHONY: jujud
+jujud: PACKAGE = github.com/juju/juju/cmd/jujud
+jujud: EXTRA_BUILD_TAGS += dqlite libsqlite3
+jujud:
+## jujud: Install jujud controller binary (dynamically linked against host Dqlite libraries; requires make install-dqlite-dependencies)
 	${run_cgo_install}
 
 .PHONY: dqlite-repl
-dqlite-repl: PACKAGE = github.com/juju/juju/scripts/dqlite/cmd
+dqlite-repl: PACKAGE = github.com/juju/juju/scripts/dqlite-repl
 dqlite-repl: EXTRA_BUILD_TAGS += dqlite libsqlite3
-dqlite-repl: musl-install-if-missing dqlite-install-if-missing
-## jujuagentd: Install jujuagentd without updating dependencies
+dqlite-repl:
+## dqlite-repl: Install the dqlite-repl developer tool (requires install-dqlite-dependencies)
 	${run_cgo_install}
-		mv $(GO_INSTALL_PATH)/cmd $(GO_INSTALL_PATH)/dqlite-repl
 
 .PHONY: containeragent
 containeragent: PACKAGE = github.com/juju/juju/cmd/containeragent
@@ -351,8 +381,8 @@ phony_explicit:
 
 ${BUILD_DIR}/%/bin/dqlite-bench: PACKAGE = github.com/juju/juju/scripts/dqlite-bench
 ${BUILD_DIR}/%/bin/dqlite-bench: EXTRA_BUILD_TAGS += dqlite libsqlite3
-${BUILD_DIR}/%/bin/dqlite-bench: phony_explicit musl-install-if-missing dqlite-install-if-missing
-# build for dqlite-bench
+${BUILD_DIR}/%/bin/dqlite-bench: phony_explicit
+# build for dqlite-bench (dynamic, host Dqlite libraries)
 	$(run_cgo_build)
 
 ${BUILD_DIR}/%/bin/juju: PACKAGE = github.com/juju/juju/cmd/juju
@@ -366,13 +396,15 @@ ${BUILD_DIR}/%/bin/jujuc: phony_explicit
 	$(run_go_build)
 
 ${BUILD_DIR}/%/bin/jujuagentd: PACKAGE = github.com/juju/juju/cmd/jujuagentd
-${BUILD_DIR}/%/bin/jujuagentd: EXTRA_BUILD_TAGS += dqlite libsqlite3
-${BUILD_DIR}/%/bin/jujuagentd: phony_explicit musl-install-if-missing dqlite-install-if-missing
+${BUILD_DIR}/%/bin/jujuagentd: phony_explicit
 # build for jujuagentd
+	$(run_go_build)
+
+${BUILD_DIR}/%/bin/jujud: PACKAGE = github.com/juju/juju/cmd/jujud
+${BUILD_DIR}/%/bin/jujud: EXTRA_BUILD_TAGS += dqlite libsqlite3
+${BUILD_DIR}/%/bin/jujud: phony_explicit
+# build for jujud controller binary (dynamic, host Dqlite libraries)
 	$(run_cgo_build)
-	$(eval OS = $(word 1,$(subst _, ,$*)))
-	$(eval ARCH = $(word 2,$(subst _, ,$*)))
-	$(eval BBIN_DIR = ${BUILD_DIR}/${OS}_${ARCH}/bin)
 
 ${BUILD_DIR}/%/bin/containeragent: PACKAGE = github.com/juju/juju/cmd/containeragent
 ${BUILD_DIR}/%/bin/containeragent: phony_explicit
@@ -389,7 +421,7 @@ ${BUILD_DIR}/%/bin/pebble: phony_explicit
 # build for pebble
 	$(run_go_build)
 
-${JUJU_METADATA_SOURCE}/tools/${JUJU_PUBLISH_STREAM}/juju-${JUJU_VERSION}-%.tgz: phony_explicit juju $(BUILD_AGENT_TARGETS) $(BUILD_CGO_AGENT_TARGETS)
+${JUJU_METADATA_SOURCE}/tools/${JUJU_PUBLISH_STREAM}/juju-${JUJU_VERSION}-%.tgz: phony_explicit juju $(BUILD_AGENT_TARGETS)
 	@echo "Packaging simplestream tools for juju ${JUJU_VERSION} on $*"
 	@mkdir -p ${JUJU_METADATA_SOURCE}/tools/${JUJU_PUBLISH_STREAM}
 	@cp $(PROJECT_DIR)/environs/tools/jujud-shim.sh $(call bin_platform_paths,$(subst -,/,$*))/jujud
@@ -462,8 +494,8 @@ cover-test:
 
 .PHONY: run-tests run-go-tests go-test-alias
 # Can't make the length of the TMP dir too long or it hits socket name length issues.
-run-tests: musl-install-if-missing dqlite-install-if-missing
-## run-tests: Run the unit tests
+run-tests:
+## run-tests: Run the unit tests (requires make install-dqlite-dependencies)
 	$(eval OS = $(shell go env GOOS))
 	$(eval ARCH = $(shell go env GOARCH))
 	$(eval BUILD_ARCH = $(subst ppc64el,ppc64le,${ARCH}))
@@ -480,14 +512,10 @@ run-tests: musl-install-if-missing dqlite-install-if-missing
 	$(eval TEST_PACKAGES := $(shell make -s test-packages))
 	@echo 'go test -mod=$(JUJU_GOMOD_MODE) -tags=$(TEST_BUILD_TAGS) $(TEST_ARGS) $$TEST_PACKAGES $(TEST_EXTRA_ARGS)'
 	@TMPDIR=$(TMP) \
-		PATH="${MUSL_BIN_PATH}:${PATH}" \
-		CC="musl-gcc" \
-		CGO_CFLAGS="-I${DQLITE_EXTRACTED_DEPS_ARCHIVE_PATH}/include" \
-		CGO_LDFLAGS="$(CGO_LDFLAGS) -L${DQLITE_EXTRACTED_DEPS_ARCHIVE_PATH} -luv -ldqlite -llz4 -lsqlite3 -Wl,-z,stack-size=1048576" \
 		CGO_LDFLAGS_ALLOW="(-Wl,-wrap,pthread_create)|(-Wl,-z,now)" \
-		LD_LIBRARY_PATH="${DQLITE_EXTRACTED_DEPS_ARCHIVE_PATH}" \
 		CGO_ENABLED=1 \
-		go test -mod=$(JUJU_GOMOD_MODE) -tags=$(TEST_BUILD_TAGS) $(TEST_ARGS) -ldflags ${CGO_LINK_FLAGS} $(TEST_PACKAGES) $(TEST_EXTRA_ARGS)
+		go test -mod=$(JUJU_GOMOD_MODE) -tags=$(TEST_BUILD_TAGS) $(TEST_ARGS) \
+		  -ldflags ${CGO_LINK_FLAGS} $(TEST_PACKAGES) $(TEST_EXTRA_ARGS)
 	@rm -r $(TMP)
 
 .PHONY: test-packages
@@ -506,35 +534,31 @@ test-packages:
 
 .PHONY: run-go-tests
 run-go-tests: EXTRA_BUILD_TAGS += dqlite libsqlite3
-run-go-tests: musl-install-if-missing dqlite-install-if-missing
-## run-go-tests: Run the unit tests
+run-go-tests:
+## run-go-tests: Run the unit tests (requires make install-dqlite-dependencies)
 	$(eval OS = $(shell go env GOOS))
 	$(eval ARCH = $(shell go env GOARCH))
 	$(eval BUILD_ARCH = $(subst ppc64el,ppc64le,${ARCH}))
 	$(eval TEST_PACKAGES ?= "./...")
 	$(eval TEST_FILTER ?= "")
 	@echo 'go test -mod=$(JUJU_GOMOD_MODE) -tags=$(TEST_BUILD_TAGS) $(TEST_ARGS) $$TEST_PACKAGES -test.run $(TEST_FILTER) $(TEST_EXTRA_ARGS)'
-	@PATH="${MUSL_BIN_PATH}:${PATH}" \
-		CC="musl-gcc" \
-		CGO_CFLAGS="-I${DQLITE_EXTRACTED_DEPS_ARCHIVE_PATH}/include" \
-		CGO_LDFLAGS="$(CGO_LDFLAGS) -L${DQLITE_EXTRACTED_DEPS_ARCHIVE_PATH} -luv -ldqlite -llz4 -lsqlite3 -Wl,-z,stack-size=1048576" \
-		CGO_LDFLAGS_ALLOW="(-Wl,-wrap,pthread_create)|(-Wl,-z,now)" \
-		LD_LIBRARY_PATH="${DQLITE_EXTRACTED_DEPS_ARCHIVE_PATH}" \
+	@CGO_LDFLAGS_ALLOW="(-Wl,-wrap,pthread_create)|(-Wl,-z,now)" \
 		CGO_ENABLED=1 \
-		go test -mod=$(JUJU_GOMOD_MODE) -tags=$(TEST_BUILD_TAGS) $(TEST_ARGS) -ldflags ${CGO_LINK_FLAGS} ${TEST_PACKAGES} -test.run $(TEST_FILTER) $(TEST_EXTRA_ARGS)
+		go test -mod=$(JUJU_GOMOD_MODE) -tags=$(TEST_BUILD_TAGS) $(TEST_ARGS) \
+		  -ldflags ${CGO_LINK_FLAGS} ${TEST_PACKAGES} \
+			-test.run $(TEST_FILTER) $(TEST_EXTRA_ARGS)
 
 .PHONY: go-test-alias
 go-test-alias: EXTRA_BUILD_TAGS += dqlite libsqlite3
-go-test-alias: musl-install-if-missing dqlite-install-if-missing
+go-test-alias:
 ## go-test-alias: Prints out an alias command for easy running of tests.
-	@echo alias jt=\'PATH=\"${MUSL_BIN_PATH}:\$$PATH\" \
-		CC=\"musl-gcc\" \
-		CGO_CFLAGS=\"-I${DQLITE_EXTRACTED_DEPS_ARCHIVE_PATH}/include\" \
-		CGO_LDFLAGS=\"$(CGO_LDFLAGS) -L${DQLITE_EXTRACTED_DEPS_ARCHIVE_PATH} -luv -ldqlite -llz4 -lsqlite3 -Wl,-z,stack-size=1048576\" \
+# CGO_LINK_FLAGS contains single quotes (CGO_RPATH's -extldflags argument),
+# so embedding it inside a single-quoted alias would close the quoting early.
+# $(subst ','\'',...) rewrites every ' as '\'' so the printed alias can be
+# evaluated by a shell.
+	@echo alias jt=\'CGO_ENABLED=\"1\" \
 		CGO_LDFLAGS_ALLOW=\""(-Wl,-wrap,pthread_create)|(-Wl,-z,now)"\" \
-		LD_LIBRARY_PATH=\"${DQLITE_EXTRACTED_DEPS_ARCHIVE_PATH}\" \
-		CGO_ENABLED=\"1\" \
-		go test -mod=\"$(JUJU_GOMOD_MODE)\" -tags=\"$(TEST_BUILD_TAGS)\" -ldflags \"${CGO_LINK_FLAGS}\"\'
+		go test -mod=\"$(JUJU_GOMOD_MODE)\" -tags=\"$(TEST_BUILD_TAGS)\" -ldflags \"$(subst ','\'',$(CGO_LINK_FLAGS))\"\'
 
 .PHONY: install
 install: rebuild-schema go-install
@@ -580,6 +604,164 @@ rebuild-export:
 	@env GOOS= GOARCH= CGO_ENABLED=1 go run -tags="libsqlite3" $(PROJECT)/generate/modelimport
 	@env GOOS= GOARCH= CGO_ENABLED=1 go run -tags="libsqlite3" $(PROJECT)/generate/recovery
 
+# snap_stage copies a named snap definition from snaps/<name>/ into the
+# generated staging directory snap/ that snapcraft expects at the repo root.
+# Usage: $(call snap_stage,<snap-name>)
+define snap_stage
+	@rm -rf ${SNAP_STAGE_DIR}
+	@mkdir -p ${SNAP_STAGE_DIR}
+	@cp -a ${SNAPS_DIR}/${1}/. ${SNAP_STAGE_DIR}/
+endef
+
+# The wrappers, jujuagentd and juju parts copy local sources into the LXD build
+# instance (the repo tree and the staged snap/local), which syncs by mtime and
+# never prunes files deleted from the host tree: deleted files would keep being
+# compiled and shipped silently. Cleaning them before every pack forces the
+# snap to be built from the current tree.
+.PHONY: juju-snap
+juju-snap:
+## juju-snap: Build the juju snap from snaps/juju/
+	$(call snap_stage,juju)
+	snapcraft clean wrappers jujuagentd juju --use-lxd
+	mkdir -p ${SNAP_BUILD_DIR}
+	snapcraft pack --use-lxd
+	mv ${JUJU_SNAP_NAME} ${SNAP_BUILD_DIR}/
+
+# snapcraft keeps an incremental copy of the source in the LXD build instance
+# (parts/jujud/src) that updates by file mtime and never prunes files deleted
+# from the host tree, so deleted files keep being compiled and can ship
+# silently in the snap. Cleaning the part before every pack forces the snap to
+# be built from the current tree.
+#
+# Impact: about 20-30s extra per full pack; the build instance, its Go module
+# cache and its Go build cache survive the clean, and the dqlite part is not
+# rebuilt. The fast patch path (make jujud-snap-build) builds the binary on the
+# host and never reaches this target.
+.PHONY: jujud-snap
+jujud-snap:
+## jujud-snap: Build the jujud controller snap from snaps/jujud/
+	$(call snap_stage,jujud)
+	snapcraft clean jujud --use-lxd
+	mkdir -p ${SNAP_BUILD_DIR}
+	snapcraft pack --use-lxd
+	mv ${JUJUD_SNAP_NAME} ${SNAP_BUILD_DIR}/
+
+.PHONY: jujud-snap-build
+jujud-snap-build:
+## jujud-snap-build: Build the jujud controller snap; fast-patch when possible, else full rebuild.
+# The full-build branch pipes snapcraft output through tee rather than
+# redirecting to a plain file: snapcraft's LXD provider spawns snap-confine,
+# which refuses to run ("elevated permissions ... permission escalation", exit
+# 120) when the build's stdout is a regular file. A pipe keeps stdout valid
+# while still capturing output to the log for display on failure.
+#
+# The smart target fast-patches whenever the base snap exists and no file under
+# snaps/jujud/ is newer, so rerunning it alone only patches bin/jujud into the
+# existing base snap. When the snap's bundled libraries must change, run 'make
+# jujud-snap-clean' first to remove the base snap and force the full snapcraft
+# build.
+	@set -e; \
+	BASE_SNAP="${JUJUD_SNAP_PATH}"; \
+	if [ -f "$$BASE_SNAP" ] && [ -z "$$(find ${SNAPS_DIR}/jujud -newer "$$BASE_SNAP" -print -quit 2>/dev/null)" ]; then \
+		echo "Patching controller snap..."; \
+		$(MAKE) --no-print-directory jujud-snap-patch; \
+	else \
+		echo "Building controller snap from source. This may take a while..."; \
+		rm -rf ${JUJUD_SNAP_PATCH_DIR}; \
+		mkdir -p ${JUJUD_SNAP_PATCH_DIR}; \
+		set +e; \
+		{ $(MAKE) --no-print-directory jujud-snap 2>&1; echo $$? >${JUJUD_SNAP_PATCH_DIR}/.rc; } \
+			| tee ${JUJUD_SNAP_PATCH_LOG} >/dev/null; \
+		set -e; \
+		if [ "$$(cat ${JUJUD_SNAP_PATCH_DIR}/.rc 2>/dev/null)" != 0 ]; then \
+			cat ${JUJUD_SNAP_PATCH_LOG}; exit 1; \
+		fi; \
+		$(MAKE) --no-print-directory jujud >> ${JUJUD_SNAP_PATCH_LOG} 2>&1 \
+			|| { cat ${JUJUD_SNAP_PATCH_LOG}; exit 1; }; \
+		if [ ! -f "$$BASE_SNAP" ]; then \
+			echo "ERROR: expected snap artifact not found at $$BASE_SNAP."; \
+			exit 1; \
+		fi; \
+		sha256sum "${GO_INSTALL_PATH}/jujud" | cut -d' ' -f1 \
+			> ${JUJUD_SNAP_PATCH_DIR}/.jujud.sha256; \
+		echo "Built snap: $$BASE_SNAP"; \
+	fi
+
+.PHONY: jujud-snap-patch
+jujud-snap-patch:
+## jujud-snap-patch: Patch a freshly built jujud into the controller snap
+#
+# Only the jujud binary inside the snap is replaced; the snap keeps its own
+# bundled Dqlite libraries (built and staged by snaps/jujud/snapcraft.yaml).
+# The freshly built jujud was linked against the host's Dqlite development
+# libraries (installed by 'make install-dqlite-dependencies' from
+# ppa:dqlite/dev), so the host's Dqlite version must match the version
+# bundled in the snap; install-dqlite-dependencies verifies this match by
+# installing the PPA series package pinned to the snap's dqlite
+# source-commit version. When the snap moves to a newer Dqlite, raise the
+# snap pin and rerun install-dqlite-dependencies; a mismatch surfaces as a
+# loader or symbol error when the patched snap's jujud service starts
+# (check with a --build-snap bootstrap and 'snap logs jujud').
+#
+# When the snap's bundled libraries change, rerunning jujud-snap-build
+# alone does not pick that up: it fast-patches the existing base snap
+# unless a file under snaps/jujud/ changed. Run 'make jujud-snap-clean'
+# first to delete the base snap and force the full snapcraft rebuild.
+	@set -e; \
+	mkdir -p ${JUJUD_SNAP_PATCH_DIR}; \
+	$(MAKE) --no-print-directory jujud > ${JUJUD_SNAP_PATCH_LOG} 2>&1 \
+		|| { cat ${JUJUD_SNAP_PATCH_LOG}; exit 1; }; \
+	BASE_SNAP="${JUJUD_SNAP_PATH}"; \
+	if [ ! -f "$$BASE_SNAP" ]; then \
+		echo "ERROR: no base snap found. Run 'make jujud-snap-build' first to create the base snap artifact."; \
+		exit 1; \
+	fi; \
+	JUJUD_BIN="${GO_INSTALL_PATH}/jujud"; \
+	if [ ! -f "$$JUJUD_BIN" ]; then \
+		echo "ERROR: jujud binary not found at $$JUJUD_BIN."; \
+		exit 1; \
+	fi; \
+	JUJUD_SHA="$$(sha256sum "$$JUJUD_BIN" | cut -d' ' -f1)"; \
+	STORED_SHA="$$(cat ${JUJUD_SNAP_PATCH_DIR}/.jujud.sha256 2>/dev/null || true)"; \
+	if [ "$$JUJUD_SHA" = "$$STORED_SHA" ]; then \
+		echo "jujud binary unchanged; snap is up to date."; \
+		exit 0; \
+	fi; \
+	CACHE_SNAP="${JUJUD_SNAP_PATCH_DIR}/base.snap"; \
+	if [ ! -f "$$CACHE_SNAP" ]; then \
+		cp "$$BASE_SNAP" "$$CACHE_SNAP"; \
+	fi; \
+	if [ ! -d ${JUJUD_SNAP_PATCH_UNPACK} ]; then \
+		unsquashfs -d ${JUJUD_SNAP_PATCH_UNPACK} "$$CACHE_SNAP" >> ${JUJUD_SNAP_PATCH_LOG} 2>&1 \
+			|| { cat ${JUJUD_SNAP_PATCH_LOG}; exit 1; }; \
+	fi; \
+	cp "$$JUJUD_BIN" ${JUJUD_SNAP_PATCH_UNPACK}/bin/jujud; \
+	test -L ${JUJUD_SNAP_PATCH_UNPACK}/bin/juju-introspect || \
+		ln -sf jujud ${JUJUD_SNAP_PATCH_UNPACK}/bin/juju-introspect; \
+	if [ ! -x ${JUJUD_SNAP_PATCH_UNPACK}/bin/jujud ]; then \
+		echo "ERROR: jujud binary is not executable."; \
+		exit 1; \
+	fi; \
+	if ! file ${JUJUD_SNAP_PATCH_UNPACK}/bin/jujud | grep -q 'ELF'; then \
+		echo "ERROR: jujud is not a valid ELF binary."; \
+		exit 1; \
+	fi; \
+	snap pack ${JUJUD_SNAP_PATCH_UNPACK} --filename="$$BASE_SNAP" >> ${JUJUD_SNAP_PATCH_LOG} 2>&1 \
+		|| { cat ${JUJUD_SNAP_PATCH_LOG}; exit 1; }; \
+	echo "$$JUJUD_SHA" > ${JUJUD_SNAP_PATCH_DIR}/.jujud.sha256; \
+	echo "Patched snap: $$BASE_SNAP"
+
+.PHONY: jujud-snap-clean
+jujud-snap-clean:
+## jujud-snap-clean: Remove the built controller snap and the fast-patch cache
+# Deletes the snap built by jujud-snap-build (_build/snap/jujud_*.snap) and
+# the fast-patch cache under _jujud-snap-patch/, so the next
+# jujud-snap-build cannot fast-patch and runs a full snapcraft build
+# instead. Run this when the snap's bundled libraries change:
+# fast-patching only replaces the jujud binary, so a changed library set
+# never reaches an existing base snap.
+	@rm -rf ${JUJUD_SNAP_PATCH_DIR} ${SNAP_BUILD_DIR}/jujud_*.snap
+
 .PHONY: install-snap-dependencies
 # Install packages required to develop Juju and run tests. The stable
 # PPA includes the required mongodb-server binaries.
@@ -598,20 +780,56 @@ ifeq ($(shell if [ "$(GO_INSTALLED_VERSION)" \< "$(GO_MOD_VERSION)" ]; then echo
 endif
 endif
 
+# snapcraft packs the locally built controller snap used by bootstrap's
+# --build-snap mode and its fallback for dev clients newer than any
+# published controller snap.
+ifeq ("$(shell snap list snapcraft 2>/dev/null)","")
+	@echo 'Installing snapcraft snap'
+	@sudo snap install snapcraft --classic
+else
+	@echo 'Using installed snapcraft snap'
+endif
+
 WAIT_FOR_DPKG=bash -c '. "${PROJECT_DIR}/make_functions.sh"; wait_for_dpkg "$$@"' wait_for_dpkg
+APT_UPDATE=bash -c '. "${PROJECT_DIR}/make_functions.sh"; apt_update "$$@"' apt_update
 
 .PHONY: install-sqlite3-dependencies
 install-sqlite3-dependencies:
 ## install-sqlite3-dependencies: Install libsqlite3-dev
 	@echo Installing libsqlite3-dev
 	@$(WAIT_FOR_DPKG)
-	@sudo apt-get update
+	@$(APT_UPDATE)
 	@sudo apt-get --yes install libsqlite3-dev
 
+# install-dqlite-dependencies provisions the native Dqlite development
+# libraries the dynamic jujud build contract links against. The distro
+# archive's libdqlite-dev is older than the versions Juju and the jujud
+# snap use, so the packages come from the Dqlite team's PPA. The version
+# is pinned to the snap's dqlite source-commit pin (see
+# install_dqlite_dev_packages in make_functions.sh): local builds link
+# against the same upstream Dqlite the snap bundles, so the fast-patch
+# library-pairing rule holds by construction. CGO builds are native:
+# cross-architecture controller binaries come from the controller snap
+# (snapcraft), not from a cross-linked build here.
+.PHONY: install-dqlite-dependencies
+install-dqlite-dependencies: install-sqlite3-dependencies
+## install-dqlite-dependencies: Install the snap-pinned libdqlite-dev from ppa:dqlite/dev (required to build jujud)
+	@echo Installing Dqlite development packages from ppa:dqlite/dev
+	@sudo apt-get --yes install software-properties-common
+	@sudo add-apt-repository -y ppa:dqlite/dev
+	@$(WAIT_FOR_DPKG)
+	@$(APT_UPDATE)
+	@$(INSTALL_DQLITE_DEV_PACKAGES)
+
 .PHONY: install-dependencies
-install-dependencies: install-snap-dependencies install-sqlite3-dependencies
+install-dependencies: install-snap-dependencies install-dqlite-dependencies
 ## install-dependencies: Install all the dependencies
+# squashfs-tools provides the unsquashfs helper that reads the version of
+# a locally built controller snap during bootstrap. The apt lists are
+# already refreshed by install-sqlite3-dependencies.
 	@echo "Installing dependencies"
+	@$(WAIT_FOR_DPKG)
+	@sudo apt-get --yes install squashfs-tools
 
 .PHONY: install-etc
 # Install bash_completion
@@ -652,33 +870,24 @@ export OCI_BUILDER         ?= $(shell (which podman 2>&1 > /dev/null && echo pod
 PULL_OCI_REGISTRY          ?= ghcr.io/juju
 DOCKER_BUILDX_CONTEXT      ?= juju-make
 DOCKER_STAGING_DIR         ?= ${BUILD_DIR}/docker-staging
-JUJUAGENTD_STAGING_DIR          ?= ${DOCKER_STAGING_DIR}/jujud-operator
-JUJUAGENTD_BIN_DIR              ?= ${BIN_DIR}
+# OPERATOR_IMAGE_BUILD_SRC selects the local operator-image producer:
+# true (the default, local development) packs the native chiselled rock from
+# the checked-out source and imports it under operator_image_path; false (the
+# CI contract set by the QA and release Jenkins jobs) trusts the payload
+# pre-staged by the QA payload unpack or the release snap extraction and
+# builds the retained Dockerfile image. Either way the push targets use the
+# Docker path.
 OPERATOR_IMAGE_BUILD_SRC   ?= true
 
 # Import shell functions from make_functions.sh
 # For the k8s operator.
 BUILD_OPERATOR_IMAGE=bash -c '. "${PROJECT_DIR}/make_functions.sh"; build_push_operator_image "$$@"' build_push_operator_image
+PACK_OPERATOR_ROCK=bash -c '. "${PROJECT_DIR}/make_functions.sh"; pack_operator_rock "$$@"' pack_operator_rock
+IMPORT_OPERATOR_ROCK_IMAGE=bash -c '. "${PROJECT_DIR}/make_functions.sh"; import_operator_rock_image "$$@"' import_operator_rock_image
 OPERATOR_IMAGE_PATH=bash -c '. "${PROJECT_DIR}/make_functions.sh"; operator_image_path "$$@"' operator_image_path
-OPERATOR_IMAGE_RELEASE_PATH=bash -c '. "${PROJECT_DIR}/make_functions.sh"; operator_image_release_path "$$@"' operator_image_release_path
 UPDATE_MICROK8S_OPERATOR=bash -c '. "${PROJECT_DIR}/make_functions.sh"; microk8s_operator_update "$$@"' microk8s_operator_update
 SEED_REPOSITORY=bash -c '. "${PROJECT_DIR}/make_functions.sh"; seed_repository "$$@"' seed_repository
-
-image_check_prereq=image-check-build
-ifneq ($(OPERATOR_IMAGE_BUILD_SRC),true)
-	image_check_prereq=image-check-build-skip
-endif
-
-.PHONY: image-check
-image-check: $(image_check_prereq)
-
-.PHONY: image-check-build
-image-check-build:
-	CLIENT_PACKAGE_PLATFORMS="$(OCI_IMAGE_PLATFORMS)" AGENT_PACKAGE_PLATFORMS="$(OCI_IMAGE_PLATFORMS)" make go-build
-
-.PHONY: image-check-build-skip
-image-check-build-skip:
-	@echo "skipping to build jujuagentd bin, use existing one at ${JUJUAGENTD_BIN_DIR}/."
+INSTALL_DQLITE_DEV_PACKAGES=bash -c '. "${PROJECT_DIR}/make_functions.sh"; install_dqlite_dev_packages "$$@"' install_dqlite_dev_packages
 
 .PHONY: docker-builder
 docker-builder:
@@ -687,9 +896,29 @@ ifeq ($(OCI_BUILDER),docker)
 	-@docker buildx create --name ${DOCKER_BUILDX_CONTEXT}
 endif
 
-.PHONY: image-check
-operator-image: image-check docker-builder
-## operator-image: Build operator image via docker
+# The prerequisite and recipe selection must be defined before the
+# operator-image rule: make expands prerequisite lists immediately when
+# a rule is parsed, so a later assignment would leave the list empty.
+operator_image_prereq=operator-rock
+operator_image_command=$(IMPORT_OPERATOR_ROCK_IMAGE)
+ifneq ($(OPERATOR_IMAGE_BUILD_SRC),true)
+	operator_image_prereq=docker-builder
+	operator_image_command=${BUILD_OPERATOR_IMAGE} "$(OCI_IMAGE_PLATFORMS)" "$(PUSH_IMAGE)"
+endif
+
+.PHONY: operator-image
+operator-image: $(operator_image_prereq)
+## operator-image: Build the local operator image (native rock, or the Docker path when OPERATOR_IMAGE_BUILD_SRC=false)
+	$(operator_image_command)
+
+.PHONY: operator-rock
+operator-rock:
+## operator-rock: Pack the native chiselled operator rock from the checked-out source
+	$(PACK_OPERATOR_ROCK) "$(OCI_IMAGE_PLATFORMS)"
+
+.PHONY: docker-operator-image
+docker-operator-image: docker-builder
+## docker-operator-image: Build the operator image via docker (retained Dockerfile path)
 	${BUILD_OPERATOR_IMAGE} "$(OCI_IMAGE_PLATFORMS)" "$(PUSH_IMAGE)"
 
 push_operator_image_prereq=push-operator-image-defined
@@ -699,7 +928,7 @@ endif
 
 .PHONY: push-operator-image-defined
 push-operator-image-defined: PUSH_IMAGE=true
-push-operator-image-defined: operator-image
+push-operator-image-defined: docker-operator-image
 
 .PHONY: push-operator-image-undefined
 push-operator-image-undefined:
@@ -711,7 +940,7 @@ push-operator-image: $(push_operator_image_prereq)
 
 .PHONY: push-release-operator-image
 push-release-operator-image: PUSH_IMAGE=true
-push-release-operator-image: operator-image
+push-release-operator-image: docker-operator-image
 ## push-release-operator-image: Push up the newly built release operator image via docker
 
 .PHONY: seed-repository
@@ -763,7 +992,7 @@ local-operator-update: check-k8s-model operator-image
 STATIC_ANALYSIS_JOB ?=
 
 .PHONY: static-analysis
-static-analysis: dqlite-install-if-missing
+static-analysis:
 ## static-analysis: Check the go code using static-analysis
 	@cd tests && CGO_ENABLED=1 \
 		CGO_LDFLAGS_ALLOW="(-Wl,-wrap,pthread_create)|(-Wl,-z,now)" \

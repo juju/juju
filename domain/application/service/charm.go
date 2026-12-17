@@ -22,17 +22,20 @@ import (
 	"github.com/juju/juju/internal/errors"
 )
 
+type scriptletSourcesCharm interface {
+	ScriptletSources() []internalcharm.ScriptletSource
+}
+
+type hooksOrDispatchCharm interface {
+	HasHooksOrDispatchFile() bool
+}
+
 // CharmState describes retrieval and persistence methods for charms.
 type CharmState interface {
 	// GetCharmID returns the charm ID by the natural key, for a
 	// specific revision and source. If the charm does not exist, a
 	// [applicationerrors.CharmNotFound] error is returned.
 	GetCharmID(ctx context.Context, name string, revision int, source charm.CharmSource) (corecharm.ID, error)
-
-	// IsControllerCharm returns whether the charm is a controller charm. If the
-	// charm does not exist, a [applicationerrors.CharmNotFound] error is
-	// returned.
-	IsControllerCharm(ctx context.Context, id corecharm.ID) (bool, error)
 
 	// IsSubordinateCharm returns whether the charm is a subordinate charm. If
 	// the charm does not exist, a [applicationerrors.CharmNotFound] error is
@@ -48,9 +51,6 @@ type CharmState interface {
 	// If the charm does not exist, a [applicationerrors.CharmNotFound] error is
 	// returned.
 	GetCharmMetadata(context.Context, corecharm.ID) (charm.Metadata, error)
-
-	// GetCharmMetadataName returns the name for the charm using the charm ID.
-	GetCharmMetadataName(context.Context, corecharm.ID) (string, error)
 
 	// GetCharmMetadataDescription returns the description for the charm using
 	// the charm ID.
@@ -199,27 +199,6 @@ func (s *Service) getCharmID(ctx context.Context, args charm.GetCharmArgs) (core
 	return "", applicationerrors.CharmNotFound
 }
 
-// IsControllerCharm returns whether the charm is a controller charm. This will
-// return true if the charm is a controller charm, and false otherwise.
-//
-// If the charm does not exist, a [applicationerrors.CharmNotFound] error is
-// returned.
-func (s *Service) IsControllerCharm(ctx context.Context, locator charm.CharmLocator) (bool, error) {
-	ctx, span := trace.Start(ctx, trace.NameFromFunc())
-	defer span.End()
-
-	args := argsFromLocator(locator)
-	id, err := s.getCharmID(ctx, args)
-	if err != nil {
-		return false, errors.Capture(err)
-	}
-	b, err := s.st.IsControllerCharm(ctx, id)
-	if err != nil {
-		return false, errors.Capture(err)
-	}
-	return b, nil
-}
-
 // SupportsContainers returns whether the charm supports containers. This
 // currently means that the charm is a kubernetes charm. This will return true
 // if the charm is a controller charm, and false otherwise.
@@ -364,27 +343,6 @@ func (s *Service) GetCharmMetadata(ctx context.Context, locator charm.CharmLocat
 		return internalcharm.Meta{}, errors.Capture(err)
 	}
 	return decoded, nil
-}
-
-// GetCharmMetadataName returns the name for the charm using the
-// charm name, source and revision.
-//
-// If the charm does not exist, a [applicationerrors.CharmNotFound] error is
-// returned.
-func (s *Service) GetCharmMetadataName(ctx context.Context, locator charm.CharmLocator) (string, error) {
-	ctx, span := trace.Start(ctx, trace.NameFromFunc())
-	defer span.End()
-
-	args := argsFromLocator(locator)
-	id, err := s.getCharmID(ctx, args)
-	if err != nil {
-		return "", errors.Capture(err)
-	}
-	name, err := s.st.GetCharmMetadataName(ctx, id)
-	if err != nil {
-		return "", errors.Capture(err)
-	}
-	return name, nil
 }
 
 // GetCharmMetadataDescription returns the description for the charm using the
@@ -653,7 +611,22 @@ func (s *Service) AddCharm(ctx context.Context, args charm.AddCharmArgs) (corech
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
-	result, warnings, err := s.addCharm(ctx, args)
+	result, warnings, err := s.addCharm(ctx, args, CharmKindWorkload)
+	if err != nil {
+		return "", nil, errors.Capture(err)
+	}
+	return result.ID, warnings, nil
+}
+
+// AddControllerCharm persists the controller application's charm during
+// bootstrap, before the controller application exists. Unlike AddCharm it
+// encodes the charm with the controller exemption from the reserved relation
+// name checks; see verifyNoReservedNameMisuses.
+func (s *Service) AddControllerCharm(ctx context.Context, args charm.AddCharmArgs) (corecharm.ID, []string, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	result, warnings, err := s.addCharm(ctx, args, CharmKindController)
 	if err != nil {
 		return "", nil, errors.Capture(err)
 	}
@@ -795,7 +768,7 @@ func (s *Service) resolveLocalUploadedCharm(ctx context.Context, args charm.Reso
 		// as the archive path. Once every blob is storing the UUID, we can
 		// remove the archive path, until, just use the unique name.
 		ArchivePath: result.UniqueName,
-	})
+	}, CharmKindWorkload)
 	if err != nil {
 		return charm.CharmLocator{}, errors.Errorf("setting charm: %w", err)
 	} else if len(warnings) > 0 {
@@ -873,39 +846,14 @@ func (s *Service) resolveMigratingUploadedCharm(ctx context.Context, args charm.
 	})
 }
 
-func (s *Service) addCharm(ctx context.Context, args charm.AddCharmArgs) (addCharmResult, []string, error) {
-	// We require a valid charm metadata.
-	if meta := args.Charm.Meta(); meta == nil {
-		return addCharmResult{}, nil, applicationerrors.CharmMetadataNotValid
-	} else if !application.IsValidCharmName(meta.Name) {
-		return addCharmResult{}, nil, applicationerrors.CharmNameNotValid
-	}
-
-	// We require a valid charm manifest.
-	if manifest := args.Charm.Manifest(); manifest == nil {
-		return addCharmResult{}, nil, applicationerrors.CharmManifestNotFound
-	} else if len(manifest.Bases) == 0 {
-		return addCharmResult{}, nil, applicationerrors.CharmManifestNotValid
-	}
-
-	// If the reference name is provided, it must be valid.
-	if !application.IsValidReferenceName(args.ReferenceName) {
-		return addCharmResult{}, nil, errors.Errorf("reference name: %w", applicationerrors.CharmNameNotValid)
-	}
-
-	// If the origin is from charmhub, then we require the download info.
-	if args.Source == corecharm.CharmHub {
-		if args.DownloadInfo == nil {
-			return addCharmResult{}, nil, applicationerrors.CharmDownloadInfoNotFound
-		}
-		if err := args.DownloadInfo.Validate(); err != nil {
-			return addCharmResult{}, nil, errors.Errorf("download info: %w", err)
-		}
-	}
-
-	// Charm sequence validation.
-	if args.RequiresSequencing && args.Revision != -1 {
-		return addCharmResult{}, nil, applicationerrors.CharmRevisionNotValid
+// addCharm validates, encodes, and persists a charm. The charm kind determines
+// whether reserved relation name checks apply while encoding its metadata.
+func (s *Service) addCharm(
+	ctx context.Context, args charm.AddCharmArgs, kind CharmKind,
+) (addCharmResult, []string, error) {
+	meta, err := validateAddCharmArgs(args)
+	if err != nil {
+		return addCharmResult{}, nil, errors.Capture(err)
 	}
 
 	source, err := encodeCharmSource(args.Source)
@@ -913,10 +861,23 @@ func (s *Service) addCharm(ctx context.Context, args charm.AddCharmArgs) (addCha
 		return addCharmResult{}, nil, errors.Errorf("encoding charm source: %w", err)
 	}
 
-	architecture := encodeArchitecture(args.Architecture)
-	ch, warnings, err := encodeCharm(args.Charm)
+	scriptletSources, err := validateScriptletSources(args.Charm, meta)
+	if err != nil {
+		return addCharmResult{}, nil, errors.Capture(err)
+	}
+
+	ch, warnings, err := encodeCharm(args.Charm, kind)
 	if err != nil {
 		return addCharmResult{}, warnings, errors.Errorf("encoding charm: %w", err)
+	}
+	if len(scriptletSources) > 0 {
+		ch.Scriptlet = make([]charm.ScriptletSource, len(scriptletSources))
+		for i, source := range scriptletSources {
+			ch.Scriptlet[i] = charm.ScriptletSource{
+				Path:    source.Path,
+				Content: source.Content,
+			}
+		}
 	}
 
 	ch.Source = source
@@ -926,13 +887,102 @@ func (s *Service) addCharm(ctx context.Context, args charm.AddCharmArgs) (addCha
 	ch.ArchivePath = args.ArchivePath
 	ch.ObjectStoreUUID = args.ObjectStoreUUID
 	ch.Available = args.ArchivePath != ""
-	ch.Architecture = architecture
+	ch.Architecture = encodeArchitecture(args.Architecture)
 
 	charmID, locator, err := s.st.AddCharm(ctx, ch, args.DownloadInfo, args.RequiresSequencing)
 	return addCharmResult{
 		ID:      charmID,
 		Locator: locator,
 	}, warnings, errors.Capture(err)
+}
+
+// validateAddCharmArgs validates that the charm and arguments can be added,
+// returning the validated charm metadata. The following errors may be
+// returned:
+// - [applicationerrors.CharmMetadataNotValid] if the charm metadata is not
+// valid.
+// - [applicationerrors.CharmNameNotValid] if the charm name or reference
+// name is not valid.
+// - [applicationerrors.CharmManifestNotFound] if the charm manifest is
+// missing.
+// - [applicationerrors.CharmManifestNotValid] if the charm manifest is not
+// valid.
+// - [applicationerrors.CharmDownloadInfoNotFound] if the charmhub charm has
+// no download info.
+// - [applicationerrors.CharmRevisionNotValid] if the charm requires
+// sequencing but the revision is not -1.
+func validateAddCharmArgs(args charm.AddCharmArgs) (*internalcharm.Meta, error) {
+	// We require a valid charm metadata.
+	meta := args.Charm.Meta()
+	if meta == nil {
+		return nil, applicationerrors.CharmMetadataNotValid
+	} else if !application.IsValidCharmName(meta.Name) {
+		return nil, applicationerrors.CharmNameNotValid
+	}
+
+	// We require a valid charm manifest.
+	if manifest := args.Charm.Manifest(); manifest == nil {
+		return nil, applicationerrors.CharmManifestNotFound
+	} else if len(manifest.Bases) == 0 {
+		return nil, applicationerrors.CharmManifestNotValid
+	}
+
+	// If the reference name is provided, it must be valid.
+	if !application.IsValidReferenceName(args.ReferenceName) {
+		return nil, errors.Errorf("reference name: %w", applicationerrors.CharmNameNotValid)
+	}
+
+	// If the origin is from charmhub, then we require the download info.
+	if args.Source == corecharm.CharmHub {
+		if args.DownloadInfo == nil {
+			return nil, applicationerrors.CharmDownloadInfoNotFound
+		}
+		if err := args.DownloadInfo.Validate(); err != nil {
+			return nil, errors.Errorf("download info: %w", err)
+		}
+	}
+
+	// Charm sequence validation.
+	if args.RequiresSequencing && args.Revision != -1 {
+		return nil, applicationerrors.CharmRevisionNotValid
+	}
+	return meta, nil
+}
+
+// validateScriptletSources returns the scriptlet sources of the charm, if
+// the charm exposes any. The charm metadata must be valid, see
+// [validateAddCharmArgs]. A charm must not mix scriptlets with hooks or a
+// dispatch file, and it must have scriptlets if and only if it requires a
+// unitless environment.
+func validateScriptletSources(ch internalcharm.Charm, meta *internalcharm.Meta) ([]internalcharm.ScriptletSource, error) {
+	var scriptletSources []internalcharm.ScriptletSource
+	if scriptletCharm, ok := ch.(scriptletSourcesCharm); ok {
+		scriptletSources = scriptletCharm.ScriptletSources()
+	}
+	hasScriptlets := len(scriptletSources) > 0
+	hasHooksOrDispatch := false
+	if charmWithHooks, ok := ch.(hooksOrDispatchCharm); ok {
+		hasHooksOrDispatch = charmWithHooks.HasHooksOrDispatchFile()
+	}
+	if hasScriptlets && hasHooksOrDispatch {
+		return nil, errors.Errorf(
+			"charm has scriptlets alongside hooks or a dispatch file: %w",
+			applicationerrors.CharmMetadataNotValid,
+		)
+	}
+
+	if hasScriptlets && !meta.Unitless {
+		return nil, errors.Errorf(
+			"charm has scriptlets but does not set unitless: true: %w",
+			applicationerrors.CharmMetadataNotValid,
+		)
+	} else if meta.Unitless && !hasScriptlets {
+		return nil, errors.Errorf(
+			"charm sets unitless: true but has no scriptlets: %w",
+			applicationerrors.CharmMetadataNotValid,
+		)
+	}
+	return scriptletSources, nil
 }
 
 // ReserveCharmRevision creates a new charm revision placeholder in state. This
@@ -959,7 +1009,7 @@ func (s *Service) ReserveCharmRevision(ctx context.Context, args charm.ReserveCh
 		Revision:      args.Revision,
 		Architecture:  args.Architecture,
 		DownloadInfo:  args.DownloadInfo,
-	})
+	}, CharmKindWorkload)
 	if errors.Is(err, applicationerrors.CharmAlreadyExists) {
 		var charmSource charm.CharmSource
 		switch args.Source {
@@ -1013,12 +1063,16 @@ type addCharmResult struct {
 
 // encodeCharm encodes a charm to the service representation.
 // Returns an error if the charm metadata cannot be encoded.
-func encodeCharm(ch internalcharm.Charm) (charm.Charm, []string, error) {
+//
+// charmKind identifies whether the charm belongs to the controller
+// application, which is exempt from the reserved relation name checks
+// performed while encoding the metadata; see verifyNoReservedNameMisuses.
+func encodeCharm(ch internalcharm.Charm, charmKind CharmKind) (charm.Charm, []string, error) {
 	if ch == nil {
 		return charm.Charm{}, nil, applicationerrors.CharmNotValid
 	}
 
-	metadata, err := encodeMetadata(ch.Meta())
+	metadata, err := encodeMetadata(ch.Meta(), charmKind)
 	if err != nil {
 		return charm.Charm{}, nil, errors.Errorf("encoding metadata: %w", err)
 	}

@@ -204,6 +204,8 @@ WHERE relation_uuid = $relationStatus.relation_uuid
 // unit settings for a remote relation. If the unit has not yet entered
 // scope, it will force the unit to enter scope. All settings will be
 // replaced with the provided settings.
+// Nil application settings leave existing settings unchanged; a non-nil
+// empty map clears them.
 // This will ensure that the application, relation and units exist and that
 // they are alive.
 //

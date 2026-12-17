@@ -116,14 +116,58 @@ func NewProviderService(
 	}
 }
 
-// GetApplicationStorageDirectivesInfo returns the storage directives set for an application,
-// keyed to the storage name. If the application does not have any storage
-// directives set then an empty result is returned.
+// GetApplicationStorageDirectives returns the persisted storage directives for
+// an application's current charm, ordered by storage name. If the application
+// has no storage directives, an empty slice is returned.
 //
-// If the application does not exist, then a [applicationerrors.ApplicationNotFound]
-// error is returned.
-func (s *ProviderService) GetApplicationStorageDirectivesInfo(ctx context.Context, uuid coreapplication.UUID) (map[string]application.ApplicationStorageInfo, error) {
-	return s.storageService.GetApplicationStorageDirectivesInfo(ctx, uuid)
+// The following errors may be expected:
+// - [coreerrors.NotValid] when the supplied application UUID is not valid.
+// - [applicationerrors.ApplicationNotFound] when the application does not
+// exist.
+func (s *ProviderService) GetApplicationStorageDirectives(
+	ctx context.Context,
+	appUUID coreapplication.UUID,
+) ([]application.ApplicationStorageDirective, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	if err := appUUID.Validate(); err != nil {
+		return nil, errors.Errorf("application UUID: %w", err)
+	}
+
+	return s.storageService.GetApplicationStorageDirectivesInfo(ctx, appUUID)
+}
+
+// GetApplicationStorageDirectiveByName returns the persisted storage directive
+// for a single named storage on an application's current charm.
+//
+// The following errors may be expected:
+// - [coreerrors.NotValid] when the supplied application UUID is not valid.
+// - [corestorage.InvalidStorageName] when the supplied storage name is not
+// valid.
+// - [applicationerrors.ApplicationNotFound] when the application does not
+// exist.
+// - [applicationerrors.StorageNameNotSupported] when no storage directive
+// exists for the named storage on the application.
+func (s *ProviderService) GetApplicationStorageDirectiveByName(
+	ctx context.Context,
+	appUUID coreapplication.UUID,
+	storageName corestorage.Name,
+) (application.ApplicationStorageDirective, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	if err := appUUID.Validate(); err != nil {
+		return application.ApplicationStorageDirective{},
+			errors.Errorf("application UUID: %w", err)
+	}
+	if err := storageName.Validate(); err != nil {
+		return application.ApplicationStorageDirective{}, errors.Capture(err)
+	}
+
+	return s.storageService.GetApplicationStorageDirectiveInfoByName(
+		ctx, appUUID, storageName,
+	)
 }
 
 // CreateIAASApplication creates the specified IAAS application and units if
@@ -237,7 +281,7 @@ func (s *ProviderService) GetSupportedFeatures(ctx context.Context) (assumes.Fea
 		Name:        "juju",
 		Description: assumes.UserFriendlyFeatureDescriptions["juju"],
 		Version:     &agentVersion,
-	})
+	}, assumes.UnitlessFeature())
 
 	supportedFeatureProvider, err := s.caasApplicationProvider(ctx)
 	if errors.Is(err, coreerrors.NotSupported) {
@@ -281,8 +325,9 @@ func (s *ProviderService) SetApplicationConstraints(
 }
 
 // AddIAASUnits adds the specified units to the IAAS application, returning an
-// error satisfying [applicationerrors.ApplicationNotFound] if the
-// application doesn't exist. If no units are provided, it will return nil.
+// error satisfying [applicationerrors.ApplicationNotFound] if the application
+// doesn't exist, or [applicationerrors.UnitlessApplicationCannotHaveUnits] if
+// it is unitless. If no units are provided, it will return nil.
 func (s *ProviderService) AddIAASUnits(
 	ctx context.Context, appName string, units ...AddIAASUnitArg,
 ) ([]coreunit.Name, []coremachine.Name, error) {
@@ -300,6 +345,9 @@ func (s *ProviderService) AddIAASUnits(
 	appUUID, err := s.st.GetApplicationUUIDByName(ctx, appName)
 	if err != nil {
 		return nil, nil, errors.Errorf("getting application %q id: %w", appName, err)
+	}
+	if err := s.checkApplicationSupportsUnits(ctx, appUUID); err != nil {
+		return nil, nil, err
 	}
 
 	cons, err := s.makeApplicationConstraints(ctx, appUUID)
@@ -349,74 +397,6 @@ func (s *ProviderService) AddIAASUnits(
 	s.recordInitMachinesStatusHistory(ctx, machineNames)
 
 	return unitNames, machineNames, nil
-}
-
-// AddCAASUnits adds the specified units to the CAAS application, returning an
-// error satisfying [applicationerrors.ApplicationNotFound] if the
-// application doesn't exist. If no units are provided, it will return nil.
-func (s *ProviderService) AddCAASUnits(
-	ctx context.Context, appName string, units ...AddUnitArg,
-) ([]coreunit.Name, error) {
-	ctx, span := trace.Start(ctx, trace.NameFromFunc())
-	defer span.End()
-
-	if len(units) == 0 {
-		return []coreunit.Name{}, nil
-	}
-
-	if !application.IsValidApplicationName(appName) {
-		return nil, applicationerrors.ApplicationNameNotValid
-	}
-
-	appUUID, err := s.st.GetApplicationUUIDByName(ctx, appName)
-	if err != nil {
-		return nil, errors.Errorf("getting application %q id: %w", appName, err)
-	}
-
-	cons, err := s.makeApplicationConstraints(ctx, appUUID)
-	if err != nil {
-		return nil, errors.Errorf("making application %q constraints: %w", appName, err)
-	}
-
-	storageDirectives, err := s.storageService.GetApplicationStorageDirectives(ctx, appUUID)
-	if err != nil {
-		return nil, errors.Errorf(
-			"getting application %q storage directives: %w",
-			appName, err,
-		)
-	}
-
-	args, err := s.makeCAASUnitArgs(
-		ctx, units, storageDirectives, cons,
-	)
-	if err != nil {
-		return nil, errors.Errorf("making CAAS unit args: %w", err)
-	}
-
-	origin, err := s.st.GetApplicationCharmOrigin(ctx, appUUID)
-	if err != nil {
-		return nil, errors.Errorf("getting application platform: %w", err)
-	}
-	preCheckArgs := transform.Slice(args, func(arg application.AddCAASUnitArg) application.AddUnitArg {
-		return arg.AddUnitArg
-	})
-	if err := s.precheckInstances(ctx, origin.Platform, preCheckArgs); err != nil {
-		return nil, errors.Errorf("pre-checking instances: %w", err)
-	}
-
-	unitNames, err := s.st.AddCAASUnits(ctx, appUUID, args...)
-	if err != nil {
-		return nil, errors.Errorf("adding CAAS units to application %q: %w", appName, err)
-	}
-
-	for i, name := range unitNames {
-		arg := args[i]
-		if err := s.recordUnitStatusHistory(ctx, name, arg.UnitStatusArg); err != nil {
-			return nil, errors.Errorf("recording status history: %w", err)
-		}
-	}
-
-	return unitNames, nil
 }
 
 // CAASUnitTerminating should be called by the CAASUnitTerminationWorker when
@@ -471,12 +451,12 @@ func (s *ProviderService) CAASUnitTerminating(ctx context.Context, unitNameStr s
 	return restart, nil
 }
 
-// RegisterCAASUnit creates or updates the specified application unit in a caas
-// model, returning an error satisfying
+// RegisterCAASUnit creates or updates the specified application unit in a
+// Kubernetes model.
 //
 // The following errors may occur:
-// - [applicationerrors.ApplicationNotFound] if the application doesn't
-// exist. If the unit life is Dead, an error satisfying
+// - [applicationerrors.ApplicationNotFound] if the application doesn't exist
+// - [applicationerrors.UnitlessApplicationCannotHaveUnits] if it is unitless
 func (s *ProviderService) RegisterCAASUnit(
 	ctx context.Context,
 	params application.RegisterCAASUnitParams,
@@ -491,6 +471,9 @@ func (s *ProviderService) RegisterCAASUnit(
 	appUUID, err := s.st.GetApplicationUUIDByName(ctx, params.ApplicationName)
 	if err != nil {
 		return "", "", errors.Capture(err)
+	}
+	if err := s.checkApplicationSupportsUnits(ctx, appUUID); err != nil {
+		return "", "", err
 	}
 
 	pass, err := password.RandomPassword()
@@ -674,7 +657,7 @@ func (s *ProviderService) makeIAASApplicationArg(ctx context.Context,
 	units ...AddIAASUnitArg,
 ) (string, application.AddIAASApplicationArg, []application.AddIAASUnitArg, error) {
 	var err error
-	if args, err = s.validateCreateApplicationArgs(ctx, name, charm, origin, args); err != nil {
+	if args, err = s.validateCreateApplicationArgs(ctx, name, charm, origin, args, len(units)); err != nil {
 		return "", application.AddIAASApplicationArg{}, nil,
 			errors.Errorf("validating create application args: %w", err)
 	}
@@ -749,7 +732,7 @@ func (s *ProviderService) makeCAASApplicationArg(
 	units ...AddUnitArg,
 ) (string, application.AddCAASApplicationArg, []application.AddCAASUnitArg, error) {
 	var err error
-	if args, err = s.validateCreateApplicationArgs(ctx, name, charm, origin, args); err != nil {
+	if args, err = s.validateCreateApplicationArgs(ctx, name, charm, origin, args, len(units)); err != nil {
 		return "", application.AddCAASApplicationArg{}, nil,
 			errors.Errorf("validating create application args: %w", err)
 	}
@@ -808,6 +791,7 @@ func (s *ProviderService) validateCreateApplicationArgs(
 	charm internalcharm.Charm,
 	origin corecharm.Origin,
 	args AddApplicationArgs,
+	numUnits int,
 ) (AddApplicationArgs, error) {
 	if err := validateCharmAndApplicationParams(
 		name,
@@ -816,6 +800,12 @@ func (s *ProviderService) validateCreateApplicationArgs(
 		origin,
 	); err != nil {
 		return AddApplicationArgs{}, errors.Errorf("invalid application args: %w", err)
+	}
+
+	// A unitless charm runs controller-side scriptlets instead of unit
+	// hooks, so its application is deployed without units.
+	if numUnits > 0 && isUnitlessCharm(charm) {
+		return AddApplicationArgs{}, applicationerrors.UnitlessApplicationWithUnitsNotSupported
 	}
 
 	err := s.storageService.ValidateCharmStorage(ctx, charm.Meta().Storage)
@@ -855,6 +845,11 @@ func (s *ProviderService) validateCreateApplicationArgs(
 	}
 
 	return args, nil
+}
+
+// isUnitlessCharm reports whether the charm requires a unitless environment.
+func isUnitlessCharm(ch internalcharm.Charm) bool {
+	return ch.Meta().Unitless
 }
 
 func (s *ProviderService) makeApplicationArg(
@@ -1028,8 +1023,9 @@ func makeCreateApplicationArgs(
 	}
 
 	// When encoding the charm, this will also validate the charm metadata,
-	// when parsing it.
-	ch, _, err := encodeCharm(charm)
+	// when parsing it. The controller application is exempt from the
+	// reserved relation name checks; see verifyNoReservedNameMisuses.
+	ch, _, err := encodeCharm(charm, args.CharmKind)
 	if err != nil {
 		return application.BaseAddApplicationArg{}, errors.Errorf("encoding charm: %w", err)
 	}
@@ -1086,7 +1082,7 @@ func makeCreateApplicationArgs(
 		Settings:          args.ApplicationSettings,
 		Status:            applicationStatus,
 		Devices:           args.Devices,
-		IsController:      args.IsController,
+		IsController:      args.CharmKind == CharmKindController,
 	}, nil
 }
 

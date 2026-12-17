@@ -6,7 +6,7 @@
 package service
 
 import (
-	exporttypes "github.com/juju/juju/domain/export/types/v4_1_0"
+	exporttypes "github.com/juju/juju/domain/export/types/v4_2_0"
 	"github.com/juju/juju/domain/recovery"
 	"github.com/juju/juju/internal/errors"
 )
@@ -411,6 +411,12 @@ func decodeModelDump(dump *dump) (*recovery.ModelDump, error) {
 				return nil, errors.Errorf("table %q: %w", table, err)
 			}
 			out.CharmRunAsKind = decoded
+		case "charm_scriptlet":
+			decoded, err := decodeRows[exporttypes.CharmScriptlet](rows, "content")
+			if err != nil {
+				return nil, errors.Errorf("table %q: %w", table, err)
+			}
+			out.CharmScriptlet = decoded
 		case "charm_source":
 			decoded, err := decodeRows[exporttypes.CharmSource](rows)
 			if err != nil {
@@ -447,6 +453,36 @@ func decodeModelDump(dump *dump) (*recovery.ModelDump, error) {
 				return nil, errors.Errorf("table %q: %w", table, err)
 			}
 			out.CharmTerm = decoded
+		case "committed_generation":
+			decoded, err := decodeRows[exporttypes.CommittedGeneration](rows)
+			if err != nil {
+				return nil, errors.Errorf("table %q: %w", table, err)
+			}
+			out.CommittedGeneration = decoded
+		case "committed_generation_application":
+			decoded, err := decodeRows[exporttypes.CommittedGenerationApplication](rows)
+			if err != nil {
+				return nil, errors.Errorf("table %q: %w", table, err)
+			}
+			out.CommittedGenerationApplication = decoded
+		case "committed_generation_charm":
+			decoded, err := decodeRows[exporttypes.CommittedGenerationCharm](rows)
+			if err != nil {
+				return nil, errors.Errorf("table %q: %w", table, err)
+			}
+			out.CommittedGenerationCharm = decoded
+		case "committed_generation_config":
+			decoded, err := decodeRows[exporttypes.CommittedGenerationConfig](rows)
+			if err != nil {
+				return nil, errors.Errorf("table %q: %w", table, err)
+			}
+			out.CommittedGenerationConfig = decoded
+		case "committed_generation_resource":
+			decoded, err := decodeRows[exporttypes.CommittedGenerationResource](rows)
+			if err != nil {
+				return nil, errors.Errorf("table %q: %w", table, err)
+			}
+			out.CommittedGenerationResource = decoded
 		case "constraint":
 			decoded, err := decodeRows[exporttypes.Constraint](rows)
 			if err != nil {
@@ -495,6 +531,30 @@ func decodeModelDump(dump *dump) (*recovery.ModelDump, error) {
 				return nil, errors.Errorf("table %q: %w", table, err)
 			}
 			out.FqdnAddress = decoded
+		case "generation":
+			decoded, err := decodeRows[exporttypes.Generation](rows)
+			if err != nil {
+				return nil, errors.Errorf("table %q: %w", table, err)
+			}
+			out.Generation = decoded
+		case "generation_application":
+			decoded, err := decodeRows[exporttypes.GenerationApplication](rows)
+			if err != nil {
+				return nil, errors.Errorf("table %q: %w", table, err)
+			}
+			out.GenerationApplication = decoded
+		case "generation_tracking_mode":
+			decoded, err := decodeRows[exporttypes.GenerationTrackingMode](rows)
+			if err != nil {
+				return nil, errors.Errorf("table %q: %w", table, err)
+			}
+			out.GenerationTrackingMode = decoded
+		case "generation_unit":
+			decoded, err := decodeRows[exporttypes.GenerationUnit](rows)
+			if err != nil {
+				return nil, errors.Errorf("table %q: %w", table, err)
+			}
+			out.GenerationUnit = decoded
 		case "hash_kind":
 			decoded, err := decodeRows[exporttypes.HashKind](rows)
 			if err != nil {
@@ -550,17 +610,11 @@ func decodeModelDump(dump *dump) (*recovery.ModelDump, error) {
 			}
 			out.K8sPod = decoded
 		case "k8s_pod_port":
-			decoded, err := decodeRows[exporttypes.K8sPodPort](rows)
-			if err != nil {
-				return nil, errors.Errorf("table %q: %w", table, err)
-			}
-			out.K8sPodPort = decoded
+			// The replacement observes pod ports.
+			continue
 		case "k8s_pod_status":
-			decoded, err := decodeRows[exporttypes.K8sPodStatus](rows, "data")
-			if err != nil {
-				return nil, errors.Errorf("table %q: %w", table, err)
-			}
-			out.K8sPodStatus = decoded
+			// The replacement observes pod status.
+			continue
 		case "k8s_pod_status_value":
 			decoded, err := decodeRows[exporttypes.K8sPodStatusValue](rows)
 			if err != nil {
@@ -625,11 +679,8 @@ func decodeModelDump(dump *dump) (*recovery.ModelDump, error) {
 			}
 			out.Machine = decoded
 		case "machine_agent_presence":
-			decoded, err := decodeRows[exporttypes.MachineAgentPresence](rows)
-			if err != nil {
-				return nil, errors.Errorf("table %q: %w", table, err)
-			}
-			out.MachineAgentPresence = decoded
+			// Machine agents establish presence when they reconnect.
+			continue
 		case "machine_agent_version":
 			decoded, err := decodeRows[exporttypes.MachineAgentVersion](rows)
 			if err != nil {
@@ -829,7 +880,7 @@ func decodeModelDump(dump *dump) (*recovery.ModelDump, error) {
 			}
 			out.ObjectStoreMetadataPath = decoded
 		case "object_store_placement":
-			// Rebuild placements using the supplied target node.
+			// Record target placements after the blobs are restored.
 			continue
 		case "offer":
 			decoded, err := decodeRows[exporttypes.Offer](rows)
@@ -1140,6 +1191,12 @@ func decodeModelDump(dump *dump) (*recovery.ModelDump, error) {
 				return nil, errors.Errorf("table %q: %w", table, err)
 			}
 			out.SecretApplicationOwner = decoded
+		case "secret_backend_issued_token":
+			decoded, err := decodeRows[exporttypes.SecretBackendIssuedToken](rows)
+			if err != nil {
+				return nil, errors.Errorf("table %q: %w", table, err)
+			}
+			out.SecretBackendIssuedToken = decoded
 		case "secret_content":
 			decoded, err := decodeRows[exporttypes.SecretContent](rows)
 			if err != nil {
@@ -1417,11 +1474,8 @@ func decodeModelDump(dump *dump) (*recovery.ModelDump, error) {
 			}
 			out.Unit = decoded
 		case "unit_agent_presence":
-			decoded, err := decodeRows[exporttypes.UnitAgentPresence](rows)
-			if err != nil {
-				return nil, errors.Errorf("table %q: %w", table, err)
-			}
-			out.UnitAgentPresence = decoded
+			// Unit agents establish presence when they reconnect.
+			continue
 		case "unit_agent_status":
 			decoded, err := decodeRows[exporttypes.UnitAgentStatus](rows, "data")
 			if err != nil {
