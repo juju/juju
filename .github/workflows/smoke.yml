@@ -67,6 +67,7 @@ jobs:
           cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/jujud-snap-cache"
           cache_dir="${cache_root}/${SNAP_CACHE_SCOPE:?SNAP_CACHE_SCOPE not set}"
           version="$(sed -n 's/^version: *//p' snaps/jujud/snapcraft.yaml | tr -d '"')"
+          [ -n "$version" ] || { echo "could not determine the controller snap version from snaps/jujud/snapcraft.yaml"; exit 1; }
           arch="$(go env GOARCH)"
           snap="${cache_dir}/jujud_${version}_${arch}.snap"
           fingerprint="${snap}.fingerprint"
@@ -97,6 +98,7 @@ jobs:
           cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/jujud-snap-cache"
           cache_dir="${cache_root}/${SNAP_CACHE_SCOPE:?SNAP_CACHE_SCOPE not set}"
           version="$(sed -n 's/^version: *//p' snaps/jujud/snapcraft.yaml | tr -d '"')"
+          [ -n "$version" ] || { echo "could not determine the controller snap version from snaps/jujud/snapcraft.yaml"; exit 1; }
           arch="$(go env GOARCH)"
           snap="${cache_dir}/jujud_${version}_${arch}.snap"
           built="_build/snap/jujud_${version}_${arch}.snap"
@@ -239,10 +241,11 @@ jobs:
         run: |
           cd tests
           export MODEL_ARCH=$(go env GOARCH)
-          # The controller snap is pre-built above, so bootstrap should be
-          # quick; the raised bootstrap-timeout is insurance against runner
-          # variance cancelling slow-but-healthy bootstraps.
-          export BOOTSTRAP_ADDITIONAL_ARGS="--model-default enable-os-upgrade=false --config bootstrap-timeout=3600"
+          # The controller snap is pre-built above, so bootstrap takes minutes.
+          # The bootstrap-timeout is kept at half the job's 60-minute budget so
+          # a genuinely hung bootstrap surfaces with a bootstrap error rather
+          # than the job-level timeout.
+          export BOOTSTRAP_ADDITIONAL_ARGS="--model-default enable-os-upgrade=false --config bootstrap-timeout=1800"
 
           ./main.sh -v -s 'test_build' smoke
 
@@ -328,9 +331,10 @@ jobs:
         run: |
           cd tests
           export MODEL_ARCH=$(go env GOARCH)
-          # The controller snap is pre-built above, so bootstrap should be
-          # quick; the raised bootstrap-timeout is insurance against runner
-          # variance cancelling slow-but-healthy bootstraps.
-          export BOOTSTRAP_ADDITIONAL_ARGS="--model-default enable-os-upgrade=false --model-default logging-config='<root>=INFO;juju.worker.asynccharmdownloader=TRACE' --config bootstrap-timeout=3600"
+          # The controller snap is pre-built above, so bootstrap takes minutes.
+          # The bootstrap-timeout is kept at half the job's 60-minute budget so
+          # a genuinely hung bootstrap surfaces with a bootstrap error rather
+          # than the job-level timeout.
+          export BOOTSTRAP_ADDITIONAL_ARGS="--model-default enable-os-upgrade=false --model-default logging-config='<root>=INFO;juju.worker.asynccharmdownloader=TRACE' --config bootstrap-timeout=1800"
 
           ./main.sh -v -s '${{ matrix.deploy_test.skip }}' deploy
