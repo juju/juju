@@ -922,19 +922,15 @@ func (s *watcherSuite) TestWatchSecretsRevisionExpiryChanges(c *tc.C) {
 	})
 
 	now := time.Now()
+	// The create and the update are performed in separate steps: writing
+	// both in a single step can split the changes across multiple change
+	// stream terms, and a watcher still delivering one term's results
+	// cannot receive the next, which stops the stream from becoming idle
+	// before the assertion runs.
 	harness.AddTest(c, func(c *tc.C) {
 		err = st.CreateCharmApplicationSecret(ctx, 1, uris[0], coreapplication.UUID(mysqlAppUUID), secret.UpsertSecretParams{
 			Data:         coresecrets.SecretData{"foo": "bar", "hello": "world"},
 			ExpireTime:   new(now.Add(1 * time.Hour)),
-			RevisionUUID: new(uuid.MustNewUUID().String()),
-			CreateTime:   time.Now(),
-			UpdateTime:   time.Now(),
-		})
-		c.Assert(err, tc.ErrorIsNil)
-
-		err = st.UpdateSecret(c.Context(), uris[1], secret.UpsertSecretParams{
-			Data:         coresecrets.SecretData{"foo-new": "bar-new"},
-			ExpireTime:   new(now.Add(2 * time.Hour)),
 			RevisionUUID: new(uuid.MustNewUUID().String()),
 			CreateTime:   time.Now(),
 			UpdateTime:   time.Now(),
@@ -948,6 +944,22 @@ func (s *watcherSuite) TestWatchSecretsRevisionExpiryChanges(c *tc.C) {
 					Revision:        1,
 					NextTriggerTime: now.Add(1 * time.Hour),
 				},
+			),
+		)
+	})
+
+	harness.AddTest(c, func(c *tc.C) {
+		err = st.UpdateSecret(c.Context(), uris[1], secret.UpsertSecretParams{
+			Data:         coresecrets.SecretData{"foo-new": "bar-new"},
+			ExpireTime:   new(now.Add(2 * time.Hour)),
+			RevisionUUID: new(uuid.MustNewUUID().String()),
+			CreateTime:   time.Now(),
+			UpdateTime:   time.Now(),
+		})
+		c.Assert(err, tc.ErrorIsNil)
+	}, func(w watchertest.WatcherC[[]corewatcher.SecretTriggerChange]) {
+		w.Check(
+			watchertest.SecretTriggerSliceAssert(
 				corewatcher.SecretTriggerChange{
 					URI:             uris[1],
 					Revision:        2,
