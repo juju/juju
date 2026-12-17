@@ -16,6 +16,7 @@ import (
 	"github.com/juju/juju/environs/imagemetadata"
 	"github.com/juju/juju/internal/cloudconfig/instancecfg"
 	"github.com/juju/juju/internal/cloudconfig/podcfg"
+	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/storage"
 	"github.com/juju/juju/internal/tools"
 )
@@ -88,12 +89,21 @@ type BootstrapParams struct {
 	MachineID string
 }
 
+// ErrRecoveryAgentMayBeRunning marks an error after the replacement agent
+// could have started using the generated admin password. Callers must retain
+// that password even when startup could not be acknowledged.
+const ErrRecoveryAgentMayBeRunning = errors.ConstError("recovery agent may be running")
+
 // CloudBootstrapFinalizer is a function returned from Environ.Bootstrap.
-// The caller must pass a InstanceConfig with the Tools field set.
+// The caller must pass an InstanceConfig with the Tools field set. During
+// recovery, errors after the agent may have started must match
+// [ErrRecoveryAgentMayBeRunning] so the client retains its credentials.
 type CloudBootstrapFinalizer func(BootstrapContext, *instancecfg.InstanceConfig, BootstrapDialOpts) error
 
 // CaasBootstrapFinalizer is a function returned from Environ.Bootstrap.
-// The caller must pass a ControllerPodConfig with the Tools field set.
+// The caller must pass a ControllerPodConfig with the Tools field set. During
+// recovery, errors after the agent may have started must match
+// [ErrRecoveryAgentMayBeRunning] so the client retains its credentials.
 type CaasBootstrapFinalizer func(BootstrapContext, *podcfg.ControllerPodConfig, BootstrapDialOpts) error
 
 // BootstrapDialOpts contains the options for the synchronous part of the

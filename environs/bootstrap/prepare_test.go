@@ -217,6 +217,27 @@ func (s *PrepareSuite) TestOpenControllerMissingConfig(c *tc.C) {
 	c.Check(err, tc.ErrorMatches, "nil model configuration not valid")
 }
 
+type failingAccountStore struct {
+	*jujuclient.MemStore
+	err error
+}
+
+func (s *failingAccountStore) UpdateAccount(string, jujuclient.AccountDetails) error { return s.err }
+
+func (s *PrepareSuite) TestPrepareRollsBackPartialRegistration(c *tc.C) {
+	cfg, err := config.New(config.NoDefaults, testing.FakeConfig().Merge(testing.Attrs{"name": "erewhemos"}).Delete("admin-secret"))
+	c.Assert(err, tc.ErrorIsNil)
+	memStore := jujuclient.NewMemStore()
+	_, err = bootstrap.PrepareController(false, envtesting.BootstrapTestContext(c),
+		&failingAccountStore{MemStore: memStore, err: errors.New("account write failed")},
+		bootstrap.PrepareParams{
+			ControllerConfig: controller.Config{controller.ControllerUUIDKey: testing.ControllerTag.Id(), controller.CACertKey: testing.CACert, controller.APIPort: 17777},
+			ControllerName:   cfg.Name(), ModelConfig: cfg.AllAttrs(), Cloud: testing.FakeCloudSpec(), AdminSecret: "admin-secret",
+		})
+	c.Assert(err, tc.ErrorMatches, ".*account write failed.*")
+	c.Check(memStore.Controllers, tc.HasLen, 0)
+}
+
 func (s *PrepareSuite) TestControllerSnapStagingPath(c *tc.C) {
 	for _, test := range []struct {
 		dataDir    string

@@ -48,6 +48,7 @@ import (
 	"github.com/juju/juju/internal/featureflag"
 	"github.com/juju/juju/internal/flightrecorder"
 	internallogger "github.com/juju/juju/internal/logger"
+	internalrecovery "github.com/juju/juju/internal/recovery"
 	"github.com/juju/juju/internal/service"
 	"github.com/juju/juju/internal/upgradesteps"
 	internalworker "github.com/juju/juju/internal/worker"
@@ -604,24 +605,44 @@ func (a *ControllerApplication) initStandaloneControllerLocks() {
 // the recovery marker exists: the allocation is waiting for its state import.
 var errRecoveryImportPending = errors.New("recovery import has not completed")
 
-// validateRecoveryEngineStart refuses to start the dependency engine while a
-// recovery allocation is waiting for its state import. The marker is staged
-// into $SNAP_COMMON before the daemon starts, and removed once the import
-// completes. Recovery allocations only exist for the snap controller, so a
-// missing $SNAP_COMMON means there is no marker to consult.
-func validateRecoveryEngineStart() error {
-	snapCommon := os.Getenv("SNAP_COMMON")
-	if snapCommon == "" {
-		return nil
-	}
-	isRecovery, err := agent.IsRecovery(snapCommon)
+// validateRecoveryEngineStart gates creation of the dependency engine on a
+// recovery allocation. Blocking before the engine starts keeps the normal
+// database accessor and controller workers out of Dqlite during early
+// starts while the external recovery import owns the state. Once the import
+// completion marker is verified, recovery startup proceeds with the
+// recovery finalisation worker enabled.
+func validateRecoveryEngineStart(dataDir string) (bool, error) {
+	recoveryDir := recoveryDataDir(dataDir)
+	isRecovery, err := agent.IsRecovery(recoveryDir)
 	if err != nil {
-		return errors.Annotate(err, "checking recovery marker")
+		return false, errors.Annotate(err, "checking recovery marker")
 	}
-	if isRecovery {
-		return errRecoveryImportPending
+	if !isRecovery {
+		return false, nil
 	}
-	return nil
+	complete, err := internalrecovery.ImportComplete(recoveryDir)
+	if err != nil {
+		return false, errors.Annotate(err, "checking recovery import")
+	}
+	// The provider waits for this acknowledgement even when the import
+	// finished before the controller reached its fence.
+	if err := agent.AcknowledgeRecoveryWait(recoveryDir); err != nil {
+		return false, errors.Annotate(err, "acknowledging waiting for recovery import")
+	}
+	if !complete {
+		return false, errRecoveryImportPending
+	}
+	return true, nil
+}
+
+// recoveryDataDir returns the directory the recovery markers are delivered
+// to: $SNAP_COMMON for the snap controller, the data directory for the
+// Kubernetes controller.
+func recoveryDataDir(dataDir string) string {
+	if snapCommon := os.Getenv("SNAP_COMMON"); snapCommon != "" {
+		return snapCommon
+	}
+	return dataDir
 }
 
 func (a *ControllerApplication) makeEngineCreator(
@@ -639,7 +660,8 @@ func (a *ControllerApplication) makeEngineCreator(
 		if err != nil {
 			return nil, errors.Trace(err)
 		}
-		if err := validateRecoveryEngineStart(); err != nil {
+		isRecovery, err := validateRecoveryEngineStart(controllerRuntimeConfig.DataDir)
+		if err != nil {
 			if errors.Is(err, errRecoveryImportPending) {
 				logRecoveryWait.Do(func() {
 					logger.Infof(ctx, "recovery import pending; not starting the dependency engine yet")
@@ -648,6 +670,9 @@ func (a *ControllerApplication) makeEngineCreator(
 				logger.Errorf(ctx, "%v", err)
 			}
 			return nil, errors.Trace(err)
+		}
+		if isRecovery {
+			logger.Infof(ctx, "recovery import complete; starting the dependency engine with recovery finalisation")
 		}
 		engineConfigFunc := agentengine.DependencyEngineConfig
 		metrics := agentengine.NewMetrics()
@@ -708,6 +733,8 @@ func (a *ControllerApplication) makeEngineCreator(
 			RuntimeConfigChanged:              runtimeConfigChanged,
 			ControlSocketPath:                 path.Join(controllerRuntimeConfig.SocketDir, "control.socket"),
 			DataDir:                           controllerRuntimeConfig.DataDir,
+			IsRecovery:                        isRecovery,
+			RecoveryDataDir:                   recoveryDataDir(controllerRuntimeConfig.DataDir),
 			APIPort:                           controllerRuntimeConfig.APIPort,
 			AgentPassword:                     controllerRuntimeConfig.AgentPassword,
 			ControllerNodePassword:            controllerRuntimeConfig.ControllerNodePassword,

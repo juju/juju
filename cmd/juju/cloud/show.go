@@ -37,12 +37,11 @@ type showCloudCommand struct {
 }
 
 var showCloudDoc = `
-Provided information includes ` + "`defined`" + ` (public, built-in), ` + "`type`" + `,
-` + "`auth-type`" + `, ` + "`regions`" + `, ` + "`endpoints`" + `, and cloud specific configuration
-options.
+The output includes the cloud type, authentication types, regions and endpoints.
+For a client definition, the ` + "`defined`" + ` field shows its source.
 
-If ` + "`--include-config`" + ` is used, additional configuration (key, type, and
-description) specific to the cloud are displayed if available.
+If ` + "`--include-config`" + ` is used, the output includes available option names,
+types and descriptions from the provider schema, not stored configuration values.
 
 Use the ` + "`--controller`" + ` option to show a cloud from a controller.
 

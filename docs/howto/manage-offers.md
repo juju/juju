@@ -210,7 +210,7 @@ See more: {ref}`command-juju-suspend-relation`, {ref}`command-juju-resume-relati
 (limit-ingress-on-the-offering-side)=
 ### Limit ingress on the offering side
 
-To limit the ingress that consumers can request, set {ref}`model-config-saas-ingress-allow` on the offering model. Changing this setting requires at least {ref}`model write access <user-access-model-write>` on that model.
+To limit the ingress that consumers can request, set {ref}`model-config-saas-ingress-allow` on the offering model. Changing this setting requires at least {ref}`model write access <model-write-access>` on that model.
 
 ```text
 juju model-config saas-ingress-allow=198.51.100.0/24

@@ -374,8 +374,9 @@ type RemoteRelationChangeEvent struct {
 	SuspendedReason string `json:"suspended-reason,omitempty"`
 
 	// ApplicationSettings represent the updated application-level settings in
-	// this relation.
-	ApplicationSettings map[string]any `json:"application-settings,omitempty"`
+	// this relation. A nil map means no update; a non-nil map replaces all
+	// settings, including clearing them when the map is empty.
+	ApplicationSettings map[string]any `json:"application-settings,omitzero"`
 
 	// ChangedUnits maps unit tokens to relation unit changes.
 	ChangedUnits []RemoteRelationUnitChange `json:"changed-units,omitempty"`

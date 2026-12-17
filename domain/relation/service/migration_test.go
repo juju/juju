@@ -535,8 +535,7 @@ func (s *migrationServiceSuite) TestImportConsumerProxyRelationSettingsAndUnitsU
 	}}
 
 	s.expectGetRelationEndpoints(relUUID, ep)
-	appID := s.expectGetApplicationUUIDByName(c, ep[1].ApplicationName)
-	s.expectSetRelationApplicationSettings(relUUID, appID, nil)
+	s.expectGetApplicationUUIDByName(c, ep[1].ApplicationName)
 	converted, _ := settingsMap(func(string) {}, unitSettings)
 	s.state.EXPECT().EnterScope(gomock.Any(), relUUID,
 		coreunittesting.GenNewName(c, "remote-13ea/0"), converted,
@@ -544,8 +543,7 @@ func (s *migrationServiceSuite) TestImportConsumerProxyRelationSettingsAndUnitsU
 		Return(internal.SubordinateUnitStatusHistoryData{},
 			relationerrors.RelationUnitAlreadyExists)
 
-	otherAppID := s.expectGetApplicationUUIDByName(c, ep[0].ApplicationName)
-	s.expectSetRelationApplicationSettings(relUUID, otherAppID, nil)
+	s.expectGetApplicationUUIDByName(c, ep[0].ApplicationName)
 
 	// Act
 	err := s.service.ImportConsumerProxyRelationSettingsAndUnits(c.Context(), args)
@@ -667,6 +665,33 @@ func (s *migrationServiceSuite) TestImportConsumerProxyRelationSettingsAndUnitsA
 
 	// Assert
 	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNotFound)
+}
+
+func (s *migrationServiceSuite) TestImportEndpointDataWithoutApplicationSettings(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	relUUID := corerelationtesting.GenRelationUUID(c)
+	appID := tc.Must(c, coreapplication.NewUUID)
+	unitSettings := map[string]map[string]any{
+		"ubuntu/0": {"key": "value"},
+		"ubuntu/1": {},
+	}
+
+	s.state.EXPECT().SetRelationApplicationSettings(
+		gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+	).Times(0)
+	for _, appSettings := range []map[string]any{
+		nil,
+		{},
+		{"deleted": ""},
+	} {
+		for unitName, settings := range unitSettings {
+			s.expectEnterScope(relUUID, coreunit.Name(unitName), settings)
+		}
+		err := s.service.importEndpointData(
+			c.Context(), relUUID, appID, "ubuntu", appSettings, unitSettings,
+		)
+		c.Assert(err, tc.ErrorIsNil)
+	}
 }
 
 func (s *migrationServiceSuite) TestExportRelations(c *tc.C) {

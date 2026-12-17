@@ -10,9 +10,16 @@ import (
 )
 
 const showMachineCommandDoc = `
-Show a specified machine on a model.  The default format is ` + "`yaml`" + `;
-other formats can be specified with the ` + "`--format`" + ` option.
-Available formats are ` + "`yaml`" + `, ` + "`tabular`" + `, and ` + "`json`" + `.
+Show details for the named machines in the model. With no IDs, show all
+machines. Unknown IDs are omitted. To see an LXD container, specify its
+host machine ID and look under ` + "`containers`" + ` in the host's details.
+
+The default format is ` + "`yaml`" + `. Use ` + "`--format`" + ` to choose
+` + "`yaml`" + `, ` + "`tabular`" + `, or ` + "`json`" + `.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/machine/
 `
 
 const showMachineExamples = `
@@ -41,7 +48,7 @@ type showMachineCommand struct {
 func (c *showMachineCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "show-machine",
-		Args:     "<machineID> ...",
+		Args:     "[<machine-id> ...]",
 		Purpose:  "Show a machine's status.",
 		Doc:      showMachineCommandDoc,
 		Examples: showMachineExamples,

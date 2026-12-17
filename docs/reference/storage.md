@@ -105,7 +105,7 @@ See also: {ref}`Juju CLI | Add storage to a unit <add-storage-to-a-unit>`
 
 Through the Storage API, a client can request additional instances of a storage name on an existing machine or Kubernetes unit. Juju uses the unit's requested size and source unless the caller overrides them. It counts existing attachments and requested instances against the charm's maximum. Success returns the new IDs. Provisioning and the {ref}`storage-attached hook <hook-storage-attached>` follow separately. A request for several names can succeed for some and fail for others.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` while model changes are enabled.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` while model changes are enabled.
 
 **Errors:** Adding storage can return these errors:
 
@@ -123,7 +123,7 @@ Importing adopts a provider's existing filesystem into the model under a charm s
 
 Import requires a provider that supports adoption and a model-scoped filesystem or backing volume. The provider acts before Juju records the instance. If that write fails, the provider object may already have changed.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>`.
 
 **Errors:** Importing a filesystem can return these errors:
 
@@ -140,7 +140,7 @@ See also: {ref}`Juju CLI | List storage instances <list-storage-instances>`
 
 The inventory lists storage instances across all applications in the model, including detached instances. The Storage API requires at least one filter record; each returns the same inventory. Use {ref}`exact inspection <inspecting-a-storage-instance>` for a known ID.
 
-**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>` or a {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>` or a {ref}`controller superuser <controller-superuser-access>`.
 
 **Errors:** Listing storage instances can return these errors:
 
@@ -158,7 +158,7 @@ An exact lookup returns one result for each requested ID, in order. **Life** des
 
 The `persistent` field comes from the backing volume. It is false when there is no backing volume, even if the provider could retain the filesystem. Before retiring a unit, machine or model, {ref}`identify the backing <identify-storage-backing>` and check whether it survives removal. The flag alone cannot answer that question.
 
-**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>` or a {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>` or a {ref}`controller superuser <controller-superuser-access>`.
 
 **Errors:** Inspecting storage can return these errors:
 
@@ -175,7 +175,7 @@ See also: {ref}`Juju CLI | Identify storage backing <identify-storage-backing>`
 
 A filesystem inventory can include its provider ID, mount point, backing volume ID and attachments. A filesystem need not have a volume. By default the API returns all filesystems; selecting machines returns filesystems attached to those machines, not every filesystem they own.
 
-**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>` or a {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>` or a {ref}`controller superuser <controller-superuser-access>`.
 
 **Errors:** Listing filesystems for a machine can return this error:
 
@@ -190,7 +190,7 @@ See also: {ref}`Juju CLI | Identify storage backing <identify-storage-backing>`
 
 With no machine selected, the volume inventory covers the whole model, including unattached volumes. To find an unattached volume, check its **attachments**, not whether it has a Juju storage instance ID: a detached instance can still have a volume. A machine selection returns volumes attached to that machine. The provider ID identifies the disk in the cloud.
 
-**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>` or a {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>` or a {ref}`controller superuser <controller-superuser-access>`.
 
 **Errors:** Listing volumes for a machine can return this error:
 
@@ -205,7 +205,7 @@ See also: {ref}`Juju CLI | Attach existing storage to a unit <attach-existing-st
 
 Attaching storage connects an existing instance to a unit. Both must still be in the `alive` stage of their lifecycle: removal must not have started for either. The storage name and kind must match the unit's charm definition. Juju checks the minimum size using the known filesystem or volume size when nonzero, otherwise the requested size. It also checks the charm's count and sharing limits and the instance's machine binding. If the instance has no recorded charm name, it can acquire one on first attachment. Success records the attachment; the unit's mount or device path becomes available separately.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>` while model changes are enabled.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>` while model changes are enabled.
 
 **Errors:** Attaching storage can return these errors:
 
@@ -230,7 +230,7 @@ See also: {ref}`Juju CLI | Detach storage <detach-storage>`
 
 Detachment schedules removal of the attachment. A client can target an instance and unit together, or request every attachment of an instance. With no unit specified, an already detached instance needs no work. On the ordinary path, committing the {ref}`storage-detaching hook <hook-storage-detaching>` initiates attachment cleanup. An attachment whose attached hook was never committed can disappear without a paired hook.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>`.
 
 **Errors:** Detaching storage can return these errors:
 
@@ -246,7 +246,7 @@ See also: {ref}`Juju CLI | Remove or release a storage instance <remove-or-relea
 
 Both removal and release retire the Juju instance ID. Removal requests destruction of the backing; release leaves it outside Juju's management. A provider failure can delay cleanup. Forced cleanup can discard Juju's records before the provider finishes. To establish what remains, the operator needs the provider's inventory.
 
-**Who can do this:** A user with at least {ref}`model write access <user-access-model-write>`.
+**Who can do this:** A user with at least {ref}`model write access <model-write-access>`.
 
 **Errors:** Removing or releasing storage can return this error:
 

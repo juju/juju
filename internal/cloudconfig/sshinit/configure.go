@@ -49,11 +49,20 @@ func RunConfigureScript(script string, params ConfigureParams) error {
 	return err
 }
 
-// RunConfigureScriptContext runs the configuration script synchronously. It
-// reports whether the remote shell confirmed that CleanupCommand succeeded,
-// even if configuration failed. The context is checked before and after the
-// SSH command because an in-flight command cannot be interrupted safely.
-func RunConfigureScriptContext(ctx context.Context, script string, params ConfigureParams) (stagingCleaned bool, err error) {
+// ConfigureResult reports the outcome of an attempt to run a configuration
+// script over SSH.
+type ConfigureResult struct {
+	// Attempted reports whether the SSH client was asked to run the command.
+	Attempted bool
+	// StagingCleaned reports whether the remote shell confirmed that
+	// CleanupCommand succeeded, even if the configuration script failed.
+	StagingCleaned bool
+}
+
+// RunConfigureScriptContext runs the configuration script synchronously.
+// The context is checked before and after the SSH command because an
+// in-flight command cannot be interrupted safely.
+func RunConfigureScriptContext(ctx context.Context, script string, params ConfigureParams) (ConfigureResult, error) {
 	logger.Tracef(ctx, "running %d byte configuration script on %s", len(script), params.Host)
 
 	const cleanupAck = "juju: staged files removed"
@@ -104,6 +113,9 @@ tmpfile=$(mktemp)
 	if params.CleanupCommand != "" {
 		cmd.Stdout = &ack
 	}
-	err = runCommand(ctx, cmd)
-	return ack.String() == cleanupAck+"\n", err
+	attempted, err := runCommand(ctx, cmd)
+	return ConfigureResult{
+		Attempted:      attempted,
+		StagingCleaned: ack.String() == cleanupAck+"\n",
+	}, err
 }

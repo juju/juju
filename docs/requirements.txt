@@ -37,6 +37,5 @@ sphinx-new-tab-link
 sphinxcontrib.lightbox2
 sphinx-structured-toc
 
-# Architecture diagrams (docs/*.ggarch), pinned to a known-good revision.
-# Bump the revision when a diagram needs a newer renderer.
-ggarch @ git+https://github.com/tmihoc/ggarch@668e1be9f600f519b3981462fbd8f21ee36c4acc
+# Architecture diagrams (docs/*.ggarch): 0.26.16 plus the container reveal fix.
+ggarch[sphinx] @ git+https://github.com/tmihoc/ggarch@aa08725d609aa92abe287b3c526f0de8900e82d8#subdirectory=tool

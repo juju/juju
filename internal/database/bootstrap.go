@@ -9,6 +9,8 @@ import (
 	"strconv"
 
 	"github.com/canonical/sqlair"
+	"github.com/juju/clock"
+	"github.com/juju/retry"
 
 	coredatabase "github.com/juju/juju/core/database"
 	"github.com/juju/juju/core/logger"
@@ -95,45 +97,59 @@ type ControllerNodeService interface {
 
 // ReplayFunc loads the controller and model databases in the recovery session.
 // The controller runner is valid only for the duration of the callback.
-type ReplayFunc func(context.Context, *DqliteSession, *txn.RecoveryRunner) error
+type ReplayFunc func(context.Context, *DqliteSession, coredatabase.TxnRunner) error
 
-// RecoverDqlite opens the replacement controller database, adds its
-// controller node row, then calls replay within the same Dqlite session.
-func RecoverDqlite(
-	ctx context.Context,
-	mgr BootstrapNodeManager,
+// DqliteRecoveryConfig identifies the replacement controller node and its
+// exclusive Dqlite session.
+type DqliteRecoveryConfig struct {
+	NodeManager  BootstrapNodeManager
+	BindAddress  string
+	ControllerID string
+	Logger       logger.Logger
+}
+
+// DqliteRecovery opens the replacement controller's database for replay.
+type DqliteRecovery struct {
+	config                   DqliteRecoveryConfig
+	newControllerNodeService func(coredatabase.TxnRunner) ControllerNodeService
+}
+
+// NewDqliteRecovery configures a runner for the replacement node.
+func NewDqliteRecovery(
+	config DqliteRecoveryConfig,
 	newControllerNodeService func(coredatabase.TxnRunner) ControllerNodeService,
-	bindAddress string,
-	machineName string,
-	logger logger.Logger,
-	replay ReplayFunc,
-) error {
-	return WithDqlite(ctx, mgr, bindAddress, logger, func(ctx context.Context, session *DqliteSession) error {
+) *DqliteRecovery {
+	return &DqliteRecovery{config: config, newControllerNodeService: newControllerNodeService}
+}
+
+// Run records the replacement node and replays the archive in the same session.
+func (r *DqliteRecovery) Run(ctx context.Context, replay ReplayFunc) error {
+	cfg := r.config
+	return WithDqlite(ctx, cfg.NodeManager, cfg.BindAddress, cfg.Logger, func(ctx context.Context, session *DqliteSession) error {
 		return session.withRecoveryDatabase(ctx, coredatabase.ControllerNS, schema.ControllerDDL(),
-			func(controller *recoveryDatabase) error {
-				nodes := newControllerNodeService(controller)
+			func(controller coredatabase.TxnRunner) error {
+				nodes := r.newControllerNodeService(controller)
 				if err := nodes.AddDqliteNode(
-					ctx, machineName, session.NodeID(), session.BindAddress(),
+					ctx, cfg.ControllerID, session.NodeID(), session.BindAddress(),
 				); err != nil {
 					return errors.Capture(err)
 				}
-				return replay(ctx, session, controller.RecoveryRunner)
+				return replay(ctx, session, controller)
 			})
 	})
 }
 
-// WithRecoveryModelDatabase applies the model schema and opens its database
-// for one replay. The runner is valid only during fn.
-func (s *DqliteSession) WithRecoveryModelDatabase(
-	ctx context.Context, modelUUID string, fn func(*txn.RecoveryRunner) error,
+// WithModelDatabase applies the model schema and opens a retrying transaction
+// runner scoped to fn. The runner uses the caller's context deadline and is
+// valid only during fn.
+func (s *DqliteSession) WithModelDatabase(
+	ctx context.Context, modelUUID string, fn func(coredatabase.TxnRunner) error,
 ) error {
-	return s.withRecoveryDatabase(ctx, modelUUID, schema.ModelDDL(), func(db *recoveryDatabase) error {
-		return fn(db.RecoveryRunner)
-	})
+	return s.withRecoveryDatabase(ctx, modelUUID, schema.ModelDDL(), fn)
 }
 
 func (s *DqliteSession) withRecoveryDatabase(
-	ctx context.Context, namespace string, schema Schema, fn func(*recoveryDatabase) error,
+	ctx context.Context, namespace string, schema Schema, fn func(coredatabase.TxnRunner) error,
 ) error {
 	db, err := s.openDatabase(ctx, namespace)
 	if err != nil {
@@ -141,23 +157,24 @@ func (s *DqliteSession) withRecoveryDatabase(
 	}
 	defer s.closeDatabase(ctx, db)
 
-	runner := &recoveryDatabase{RecoveryRunner: txn.NewRecoveryRunner(db), dying: make(chan struct{})}
-	defer close(runner.dying)
+	dying := make(chan struct{})
+	defer close(dying)
+	retrying := txn.NewRetryingTxnRunner(
+		txn.WithTimeout(0),
+		txn.WithLogger(s.logger),
+		txn.WithRetryStrategy(txn.NewRetryStrategy(
+			clock.WallClock, s.logger, txn.RetryOptions{MaxDuration: 0},
+		)),
+	)
+	runner := &retryingDBRunner{
+		db:     sqlair.NewDB(db),
+		runner: retrying,
+		dying:  dying,
+	}
 	if err := NewDBMigration(runner, s.logger, schema).Apply(ctx); err != nil {
 		return errors.Errorf("applying recovery schema: %w", err)
 	}
 	return fn(runner)
-}
-
-// recoveryDatabase supplies the session lifetime to schema and node services
-// that consume a core database.TxnRunner.
-type recoveryDatabase struct {
-	*txn.RecoveryRunner
-	dying chan struct{}
-}
-
-func (db *recoveryDatabase) Dying() <-chan struct{} {
-	return db.dying
 }
 
 // withControllerDatabase runs fn inside a Dqlite initialisation session,
@@ -228,4 +245,37 @@ func (r *txnRunner) StdTxn(ctx context.Context, f func(context.Context, *sql.Tx)
 
 func (r *txnRunner) Dying() <-chan struct{} {
 	return make(<-chan struct{})
+}
+
+// retryingDBRunner binds a database handle and lifetime channel to a
+// RetryingTxnRunner so callers use the standard core/database.TxnRunner API
+// with automatic retries on transient errors.
+type retryingDBRunner struct {
+	db     *sqlair.DB
+	runner *txn.RetryingTxnRunner
+	dying  <-chan struct{}
+}
+
+func (r *retryingDBRunner) Txn(ctx context.Context, fn func(context.Context, *sqlair.TX) error) error {
+	return r.retry(ctx, func() error {
+		return r.runner.Txn(ctx, r.db, fn)
+	})
+}
+
+func (r *retryingDBRunner) StdTxn(ctx context.Context, fn func(context.Context, *sql.Tx) error) error {
+	return r.retry(ctx, func() error {
+		return r.runner.StdTxn(ctx, r.db.PlainDB(), fn)
+	})
+}
+
+func (r *retryingDBRunner) retry(ctx context.Context, fn func() error) error {
+	err := r.runner.Retry(ctx, fn)
+	if retry.IsRetryStopped(err) && ctx.Err() != nil {
+		return errors.Capture(ctx.Err())
+	}
+	return errors.Capture(err)
+}
+
+func (r *retryingDBRunner) Dying() <-chan struct{} {
+	return r.dying
 }

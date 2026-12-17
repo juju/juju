@@ -35,6 +35,10 @@ const (
 	// archive. Subsequent restarts start the agent directly without replaying
 	// initialisation.
 	InitialisedFile = "recovery/initialisation-complete"
+
+	// CompletedFile records that the recovered controller was finalised
+	// and ordinary workers may start.
+	CompletedFile = "recovery/completed"
 )
 
 // Params holds the recovery inputs delivered with the replacement instance.
@@ -43,10 +47,11 @@ const (
 // api-server's read-only bootstrap-params mount rather than the shared
 // controller volume.
 type Params struct {
-	ArchivePath  string                                `yaml:"archive-path"`
-	SHA256       string                                `yaml:"sha256"`
-	AgentVersion semversion.Number                     `yaml:"agent-version"`
-	MachineName  string                                `yaml:"machine-name"`
+	ArchivePath  string            `yaml:"archive-path"`
+	SHA256       string            `yaml:"sha256"`
+	AgentVersion semversion.Number `yaml:"agent-version"`
+	// ControllerID retains the historical machine-name key on both substrates.
+	ControllerID string                                `yaml:"machine-name"`
 	Node         instancecfg.StateInitializationParams `yaml:"-"`
 	NodeConfig   string                                `yaml:"node-config,omitempty"`
 }
@@ -83,13 +88,13 @@ func (p *Params) Unmarshal(data []byte) error {
 	}
 	sum := strings.TrimPrefix(parsed.SHA256, "sha256-")
 	if parsed.ArchivePath == "" || len(sum) != 64 || parsed.AgentVersion == semversion.Zero ||
-		parsed.MachineName == "" {
+		parsed.ControllerID == "" {
 		return errors.New("incomplete recovery parameters")
 	}
 	if _, err := hex.DecodeString(sum); err != nil {
 		return errors.New("invalid recovery checksum")
 	}
-	if err := machine.Name(parsed.MachineName).Validate(); err != nil {
+	if err := machine.Name(parsed.ControllerID).Validate(); err != nil {
 		return errors.Capture(err)
 	}
 	if parsed.NodeConfig != "" {
@@ -108,12 +113,8 @@ func (p *Params) Unmarshal(data []byte) error {
 // NodeConfig is omitted, StateInitializationParams is loaded from dataDir's
 // bootstrap-params file.
 func ReadParams(dataDir string) (Params, error) {
-	data, err := os.ReadFile(filepath.Join(dataDir, ParamsFile))
+	p, err := readParamsFile(dataDir)
 	if err != nil {
-		return Params{}, errors.Errorf("reading recovery parameters: %w", err)
-	}
-	var p Params
-	if err := p.Unmarshal(data); err != nil {
 		return Params{}, err
 	}
 	if p.NodeConfig == "" {
@@ -129,6 +130,34 @@ func ReadParams(dataDir string) (Params, error) {
 		}
 	}
 	return p, nil
+}
+
+func readParamsFile(dataDir string) (Params, error) {
+	data, err := os.ReadFile(filepath.Join(dataDir, ParamsFile))
+	if err != nil {
+		return Params{}, errors.Errorf("reading recovery parameters: %w", err)
+	}
+	var p Params
+	if err := p.Unmarshal(data); err != nil {
+		return Params{}, err
+	}
+	return p, nil
+}
+
+// ImportComplete checks the completion marker against the archive named in
+// the recovery parameters. The agent can reach its wait before parameters
+// are populated. Kubernetes keeps the node credentials in a separate mount.
+func ImportComplete(dataDir string) (bool, error) {
+	if _, err := os.Stat(filepath.Join(dataDir, InitialisedFile)); errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, errors.Capture(err)
+	}
+	params, err := readParamsFile(dataDir)
+	if err != nil {
+		return false, errors.Capture(err)
+	}
+	return HasMarker(dataDir, InitialisedFile, params.SHA256)
 }
 
 // IsRecovery reports whether dataDir contains recovery parameters. A missing
@@ -151,7 +180,7 @@ func HasMarker(dataDir, name, checksum string) (bool, error) {
 	// must not be reported as another one when a marker or a parameter
 	// spells the checksum differently.
 	if canonicalChecksum(string(data)) != canonicalChecksum(checksum) {
-		return false, errors.New("recovery marker belongs to another archive")
+		return false, errors.Errorf("recovery state file %q records a different archive checksum", name)
 	}
 	return true, nil
 }

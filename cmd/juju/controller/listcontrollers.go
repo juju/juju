@@ -25,11 +25,12 @@ import (
 )
 
 var helpControllersSummary = `
-Lists all controllers.`[1:]
+Lists controllers registered with this Juju client.`[1:]
 
 var helpControllersDetails = `
 In the default tabular output, the current controller is marked with an asterisk.
-
+With ` + "`--refresh`" + `, the client tries to contact each controller. If refresh fails
+for a controller, its entry can still show cached data.
 `[1:]
 
 const helpControllersExamples = `

@@ -72,8 +72,9 @@ type ArchiveInfo struct {
 	// SourceArch is the source controller's architecture, or empty if unknown.
 	SourceArch string
 
-	// MachineName is the source agent identity recorded in metadata.json.
-	MachineName string
+	// ControllerID is the source machine name or Kubernetes controller ordinal
+	// recorded in the archive metadata.
+	ControllerID string
 
 	// AgentVersion is the exact agent version of the source controller,
 	// read from the archive metadata (the manifest).

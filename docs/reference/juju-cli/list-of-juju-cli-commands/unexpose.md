@@ -3,7 +3,7 @@
 > See also: [expose](#command-juju-expose)
 
 ## Summary
-Removes public availability over the network for an application.
+Removes exposure rules for an application.
 
 ## Usage
 ```text
@@ -14,14 +14,14 @@ juju unexpose [options] <application name>
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-B`, `--no-browser-login` | false | Do not use web browser for authentication |
-| `--endpoints` |  | Unexpose only the ports that charms have opened for this comma-delimited list of endpoints |
+| `--endpoints` |  | Remove rules for this comma-delimited list of endpoints |
 | `-m`, `--model` |  | Model to operate in. Accepts [&lt;controller name&gt;:]&lt;model name&gt;&#x7c;&lt;model UUID&gt; |
 
 ## Examples
 
     juju unexpose apache2
 
-To unexpose only the ports that charms have opened for the "www", or "www" and "logs" endpoints:
+To remove named rules while keeping any default rule:
 
     juju unexpose apache2 --endpoints www
 
@@ -30,19 +30,14 @@ To unexpose only the ports that charms have opened for the "www", or "www" and "
 
 ## Details
 
-Adjusts the firewall rules and any relevant security mechanisms of the
-cloud to deny public access to the application.
+With no options, this clears the application's saved exposure rules.
+On machine clouds, Juju uses these rules to manage access to open ports.
 
-Applications are unexposed by default when they get created. If exposed via
-the `juju expose` command, they can be unexposed by running the `juju unexpose`
-command.
+Use `--endpoints` to remove rules for a comma-delimited list of endpoints.
+This keeps any separate default rule, which may then cover those endpoints.
+Clear all rules and re-add the ones you want if you need to narrow the
+default rule. Juju does not unexpose the controller application.
 
-If no additional options are specified, the command will unexpose the
-application (if exposed).
+Further reading:
 
-The `--endpoints` option may be used to restrict the effect of this command to
-the list of ports opened for a comma-delimited list of endpoints.
-
-Note that when the `--endpoints`option is provided, the application will still
-remain exposed if any other of its endpoints are still exposed. However, if
-none of its endpoints remain exposed, the application will become unexposed.
+- https://canonical.com/juju/docs/juju-cli/latest/reference/application/

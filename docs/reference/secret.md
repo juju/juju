@@ -18,7 +18,7 @@ In Juju, a **secret** is a sensitive bit of information (e.g., account credentia
 (charm-secret)=
 ### Charm secret
 
-A **charm secret** is a secret created by a charm. A charm secret is shared with another charm (the secret 'observer') over relation data. The secret is tied to the lifecycle of the relation.
+A **charm secret** is a secret created by a charm. Its owner can grant another charm access over a relation and share the secret ID through {ref}`relation settings <relation-settings>`.
 
 (unit-secret)=
 #### Unit secret
@@ -28,12 +28,12 @@ A **unit secret** is a {ref}`charm secret <charm-secret>` created by a unit and 
 (application-secret)=
 #### Application secret
 
-An **application secret** is a {ref}`charm secret <charm-secret>` created by the leader unit and (because the leader unit does not have a fixed identity) owned by the application (i.e., when the leader unit changes, the secret is owned by the new leader).
+An application secret is a {ref}`charm secret <charm-secret>` created on behalf of the application by its leader. The application remains the owner when leadership moves to another unit.
 
 (user-secret)=
 ### User secret
 
-A **user secret** is a secret created by a {ref}`user <user>` with a {ref}`model admin access level <user-access-model-admin>` and (because this does not have a fixed identity) owned by the model. A user secret is shared with a charm (the secret 'observer') via a configuration option. The charm must support the configuration option.
+A **user secret** is a secret created by a {ref}`user <user>` with a {ref}`model admin access level <model-admin-access>` and (because this does not have a fixed identity) owned by the model. A user secret is shared with a charm (the secret 'observer') via a configuration option. The charm must support the configuration option.
 
 ## Secret identification
 
@@ -49,7 +49,7 @@ In short, the same secret may end up being associated with multiple identifiers.
 (secret-uri)=
 ### Secret URI
 
-In both {ref}`user secrets <user-secret>` and {ref}`charm secrets <charm-secret>`, a secret URI is automatically assigned by Juju when the secret is added, either by a user through a Juju client or by a charm via `secret-add`. The URI is returned to the caller so they can then use it in subsequent actions (for example, a charm might grant permission to that secret using the URI and then put the URI in relation data).
+In both {ref}`user secrets <user-secret>` and {ref}`charm secrets <charm-secret>`, a secret URI is automatically assigned by Juju when the secret is added, either by a user through a Juju client or by a charm via `secret-add`. The URI is returned to the caller so they can then use it in subsequent actions (for example, a charm might grant permission to that secret using the URI and then put the URI in relation settings).
 
 (secret-name)=
 ### Secret name
@@ -83,11 +83,14 @@ See also: {ref}`Juju CLI | Check which backend holds a revision <check-secret-ba
 
 The `backend` field of a revision identifies its recorded location, not the model's current selection. `internal` means Juju holds the value; `<model>-local` identifies the model's built-in Kubernetes store. A named external backend appears under its registration name. If Juju can no longer resolve the registration, the field is `<unknown>`. A model reader can inspect revision locations without revealing any values. This metadata does not test whether a remote copy still exists.
 
+(relation-granted-secret-access)=
 ## Permissions around secrets
 
 An entity -- unit/app or user -- that has created / owns the secret can **manage** it (call `secret-set, secret-grant, secret-revoke, secret-info-get`, etc.).
 
 An entity that does not own the secret can only **view** it (call `secret-get`), and only if it has been granted access to it -- except for peer units or a model admin user, who get view access automatically.
+
+When a {ref}`cross-model relation is suspended <suspending-and-resuming-a-relation>`, a consumer relying on a grant over that relation loses access to the secret. Resuming the connection restores access if the grant remains. An explicit revocation takes that access away; {ref}`deleting the relation <data-removed-with-a-relation>` removes its grants, not the secret.
 
 ## Secret lifecycle
 
@@ -95,9 +98,7 @@ An entity that does not own the secret can only **view** it (call `secret-get`),
 
 Charms can use relations to share secrets, such as API keys, a database's address, credentials and so on. Like a relation has a "provider" and a "requirer", so a secret has an "owner" and an "observer" -- though these need not coincide with the applications' roles in the relation.
 
-Every secret has a **scope**, and that is the relation its lifecycle is tied to. If the relation is removed, the secret access will be revoked.
-
-When a unit adds a secret, it becomes that secret's **owner**, and it will obtain from Juju a **secret ID**, which it can then pass to some remote application via relation data. Any remote unit with access to that ID can get the secret (that is, access its contents). Before that is possible, however, the owner needs to **grant** the secret to the whole application or a specific unit.
+When a charm adds a secret, Juju returns a **secret ID**. The charm can share the ID through relation settings, but the ID does not grant access. To let a remote unit read the secret, grant access to that unit or its application.
 
 Once the remote unit (the secret **observer**) gets its contents for the first time, it starts to track that secret in Juju -- more specifically, its *latest revision*, as we will see later. When the owner adds the secret, and when the observer gets it, they both have a chance to assign to the secret a **label**, a locally-unique string that will be associated with that secret and can be used by the charm to refer to the secret "by name".
 
@@ -136,3 +137,24 @@ The **only hook** a user-secret observer receives is `secret-changed`. There is 
 
 > See also: {ref}`hook-secret-changed`, {ref}`manage-secrets`, {ref}`Juju CLI | add-secret <command-juju-add-secret>`, {ref}`Juju CLI | grant-secret <command-juju-grant-secret>`, {ref}`Juju CLI | config <command-juju-config>`, {ref}`Juju CLI | update-secret <command-juju-update-secret>`
 
+(listing-secrets-by-owner)=
+## Listing secrets by owner
+
+```{ibnote}
+See also: {ref}`Juju CLI | List secrets owned by a unit <list-secrets-owned-by-a-unit>`
+```
+
+A unit-owner query selects secrets owned by that particular unit. It excludes application-owned secrets and secrets merely granted to the unit. Listing ownership does not require reading the contents.
+
+**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>` to list metadata.
+
+(removing-unit-owned-secrets)=
+## Removing unit-owned secrets
+
+```{ibnote}
+See also: {ref}`Juju CLI | Check whether a unit has gone <check-whether-a-unit-has-gone>`
+```
+
+When Juju {ref}`deletes the owner unit <deleting-a-unit>`, it removes that unit's secret metadata. It deletes internally stored content; for external backends it attempts content deletion and logs failures. Metadata disappearance therefore does not prove erasure at an external backend. Application-owned secrets do not belong to the retiring unit.
+
+**Who can do this:** The controller.

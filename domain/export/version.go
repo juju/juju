@@ -48,8 +48,8 @@ import (
 // vendor domain/export/types/v<prev>/ from the previous-minor branch and
 // delete the superseded types directory when a non-own entry moves.
 var exportVersionStrings = []string{
-	"4.0.18",
-	"4.1.0", // mutable, not released
+	"4.0.12", // Export format shipped by Juju 4.0.17.
+	"4.1.0",
 	"4.2.0", // mutable, not released
 }
 

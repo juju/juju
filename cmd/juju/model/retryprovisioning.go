@@ -50,17 +50,30 @@ const retryProvisioningCommandExamples = `
 	juju retry-provisioning --all
 `
 
+const retryProvisioningCommandDoc = `
+Ask Juju to try again when it failed to provision a machine's initial
+cloud instance. Check machine status to follow the new attempt.
+
+Pass one or more top-level machine IDs or use ` + "`--all`" + ` without IDs.
+Neither form retries failed LXD container provisioning.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/machine/
+`
+
 func (c *retryProvisioningCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "retry-provisioning",
-		Args:     "<machine> [...]",
+		Args:     "[<machine-id> ...]",
 		Purpose:  "Retries provisioning for failed machines.",
+		Doc:      retryProvisioningCommandDoc,
 		Examples: retryProvisioningCommandExamples,
 	})
 }
 
 func (c *retryProvisioningCommand) SetFlags(f *gnuflag.FlagSet) {
-	f.BoolVar(&c.all, "all", false, "Retry provisioning all failed machines")
+	f.BoolVar(&c.all, "all", false, "Request a provisioning retry without naming individual machines")
 }
 
 func (c *retryProvisioningCommand) Init(args []string) error {
