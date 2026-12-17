@@ -14,6 +14,13 @@ jobs:
       - ${{ (github.repository_owner == 'juju' && 'xxlarge') || (github.repository_owner == 'canonical' && 'xlarge') }}
     timeout-minutes: 60
     if: github.event.pull_request.draft == false
+    env:
+      # Scope the per-runner snap cache to this PR: re-runs and retries of
+      # the same PR fast-patch a base snap saved by an earlier attempt, while
+      # any other PR always builds from scratch. Non-PR runs (merge queue,
+      # push, dispatch) fall back to the commit sha, so each ref is scoped
+      # uniquely as well.
+      SNAP_CACHE_SCOPE: ${{ github.event.pull_request.number || github.sha }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,9 +53,10 @@ jobs:
       - name: Install controller snap prerequisites
         run: make install-dependencies
 
-      # Restore a base snap built by an earlier run of this job on the same
-      # runner so the build below can fast-patch the freshly built jujud
-      # into it instead of paying for a full snapcraft build. The
+      # Restore a base snap saved by an earlier run of this PR on the same
+      # runner, so re-runs and retries of this PR fast-patch it instead of
+      # paying for a full snapcraft build. The cache directory is scoped by
+      # SNAP_CACHE_SCOPE (the PR number), so other PRs never reuse it. The
       # version-embedded filename guards against version bumps, and the
       # fingerprint of snaps/jujud/ guards against a changed snap definition
       # (different bundled libraries); on any mismatch the build below falls
@@ -56,7 +64,8 @@ jobs:
       - name: Restore controller snap cache
         shell: bash
         run: |
-          cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/jujud-snap-cache"
+          cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/jujud-snap-cache"
+          cache_dir="${cache_root}/${SNAP_CACHE_SCOPE:?SNAP_CACHE_SCOPE not set}"
           version="$(sed -n 's/^version: *//p' snaps/jujud/snapcraft.yaml | tr -d '"')"
           arch="$(go env GOARCH)"
           snap="${cache_dir}/jujud_${version}_${arch}.snap"
@@ -85,7 +94,8 @@ jobs:
         continue-on-error: true
         shell: bash
         run: |
-          cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/jujud-snap-cache"
+          cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/jujud-snap-cache"
+          cache_dir="${cache_root}/${SNAP_CACHE_SCOPE:?SNAP_CACHE_SCOPE not set}"
           version="$(sed -n 's/^version: *//p' snaps/jujud/snapcraft.yaml | tr -d '"')"
           arch="$(go env GOARCH)"
           snap="${cache_dir}/jujud_${version}_${arch}.snap"
@@ -104,6 +114,9 @@ jobs:
           fi
           # Keep the cache bounded to the current version's files.
           find "$cache_dir" -maxdepth 1 -type f ! -name "jujud_${version}_${arch}*" -delete
+          # Drop other PRs'/refs' scopes and leftovers from the old flat
+          # layout, so the cache only ever holds this PR's snap.
+          find "$cache_root" -mindepth 1 -maxdepth 1 ! -name "$SNAP_CACHE_SCOPE" -exec rm -rf -- {} +
           echo "Cached controller snap for future runs on this runner"
 
       - name: Upload controller snap
