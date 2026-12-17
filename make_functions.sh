@@ -469,19 +469,25 @@ require_native_operator_rock_platform() {
     fi
 }
 
-# materialise_operator_rock_build_info is needed only for local packs: a
-# publisher always materialises the build-info record itself, but the
-# managed Rockcraft build of a local checkout never sees host variables,
-# so without a record the pack would silently lose its build identity.
-# A local Git checkout therefore derives the record from itself, while a
-# packaged source tree without a record still fails the pack.
+# materialise_operator_rock_build_info supplies the identity needed by a
+# managed local rock build. Publisher records are left untouched; locally
+# generated records are refreshed from the checkout on every pack.
 materialise_operator_rock_build_info() {
-    record="${PROJECT_DIR}/.juju-build-info"
-    if [ -f "${record}" ]; then
+    local record="${PROJECT_DIR}/.juju-build-info"
+    if { [ -e "${record}" ] || [ -L "${record}" ]; } && [ ! -f "${record}" ]; then
+        echo "operator rock: ${record} is not a regular file" >&2
+        exit 1
+    fi
+    # Leave user-provided build info untouched.
+    if [ -f "${record}" ] && ! operator_rock_build_info_is_generated "${record}"; then
         return 0
     fi
-    if ! git -C "${PROJECT_DIR}" rev-parse HEAD >/dev/null 2>&1; then
-        echo "operator rock: ${record} is missing and the checkout has no Git history to derive it from" >&2
+
+    local git_root git_commit
+    if ! git_root=$(git -C "${PROJECT_DIR}" rev-parse --show-toplevel 2>/dev/null) ||
+        [ "$(realpath "${git_root}")" != "$(realpath "${PROJECT_DIR}")" ] ||
+        ! git_commit=$(git -C "${PROJECT_DIR}" rev-parse --verify HEAD 2>/dev/null); then
+        echo "operator rock: ${PROJECT_DIR} has no Git history to derive ${record} from" >&2
         echo "a packaged-source rock needs the publisher to materialise the build-info record first" >&2
         exit 1
     fi
@@ -491,6 +497,7 @@ materialise_operator_rock_build_info() {
             exit 1
             ;;
     esac
+    local payload_tar payload_digest
     payload_tar=$(mktemp)
     if ! git -C "${PROJECT_DIR}" archive HEAD >"${payload_tar}"; then
         rm -f "${payload_tar}"
@@ -499,17 +506,32 @@ materialise_operator_rock_build_info() {
     fi
     payload_digest=$(sha256sum "${payload_tar}" | cut -d' ' -f1)
     rm -f "${payload_tar}"
-    cat >"${record}" <<EOF
+
+    local rock_version temporary_record
+    rock_version=$(operator_rock_version)
+    temporary_record=$(mktemp "${PROJECT_DIR}/.juju-build-info.XXXXXX")
+    if ! cat >"${temporary_record}" <<EOF
+# generated-file
 FORMAT_VERSION=1
-GIT_COMMIT=$(git -C "${PROJECT_DIR}" rev-parse HEAD)
-SHORT_GIT_COMMIT=$(git -C "${PROJECT_DIR}" rev-parse --short=7 HEAD)
+GIT_COMMIT=${git_commit}
+SHORT_GIT_COMMIT=${git_commit:0:7}
 JUJU_BUILD_NUMBER=${JUJU_BUILD_NUMBER:-0}
-JUJU_VERSION=$(operator_rock_version)
+JUJU_VERSION=${rock_version}
 JUJU_GOMOD_MODE=${JUJU_GOMOD_MODE:-readonly}
 PULL_OCI_REGISTRY=${PULL_OCI_REGISTRY:-ghcr.io/juju}
 GIT_TREE_STATE=archive
 SOURCE_PAYLOAD_SHA256=${payload_digest}
 EOF
+    then
+        rm -f "${temporary_record}"
+        echo "operator rock: could not write ${record}" >&2
+        exit 1
+    fi
+    if ! chmod 0644 "${temporary_record}" || ! mv -f "${temporary_record}" "${record}"; then
+        rm -f "${temporary_record}"
+        echo "operator rock: could not install ${record}" >&2
+        exit 1
+    fi
 }
 
 # pack_operator_rock packs the native rock from the repository root, where
@@ -542,7 +564,14 @@ pack_operator_rock() {
         exit 1
     fi
     mv -f "${archive}" "${output_archive}"
+    if operator_rock_build_info_is_generated "${PROJECT_DIR}/.juju-build-info"; then
+        rm -f "${PROJECT_DIR}/.juju-build-info"
+    fi
     echo "Packed ${output_archive}"
+}
+
+operator_rock_build_info_is_generated() {
+    [ -f "$1" ] && [ "$(head -n 1 "$1")" = "# generated-file" ]
 }
 
 # import_operator_rock_image imports the packed OCI archive into the local
