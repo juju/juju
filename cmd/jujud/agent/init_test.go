@@ -10,9 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/juju/gnuflag"
 	"github.com/juju/tc"
 	"gopkg.in/yaml.v2"
 
+	"github.com/juju/juju/agent"
 	"github.com/juju/juju/cmd/cmd"
 	"github.com/juju/juju/internal/controllerruntimeconfig"
 	internalrecovery "github.com/juju/juju/internal/recovery"
@@ -55,6 +57,66 @@ func validStagedRuntimeConf(c *tc.C) []byte {
 	data, err := yaml.Marshal(controllerruntimeconfig.RenderStagedControllerRuntimeConfig(cfg))
 	c.Assert(err, tc.ErrorIsNil)
 	return data
+}
+
+// initTestEnv holds the staged and snap directories for one init command
+// run. initTestEnv patches the snap environment so the command resolves
+// tokens against the test directories.
+type initTestEnv struct {
+	stagedDir  string
+	snapData   string
+	snapCommon string
+}
+
+func (s *InitCommandSuite) initTestEnv(c *tc.C) initTestEnv {
+	env := initTestEnv{
+		stagedDir:  c.MkDir(),
+		snapData:   c.MkDir(),
+		snapCommon: c.MkDir(),
+	}
+	s.PatchValue(&osGetenv, func(key string) string {
+		switch key {
+		case "SNAP_DATA":
+			return env.snapData
+		case "SNAP_COMMON":
+			return env.snapCommon
+		}
+		return ""
+	})
+	return env
+}
+
+// parseInitFlags returns an init command whose flags have been parsed
+// from args, mirroring the command-line contract used by cloud-init and
+// the machine controller charm.
+func parseInitFlags(c *tc.C, args ...string) *initCommand {
+	ic := NewInitCommand()
+	f := gnuflag.NewFlagSet("init", gnuflag.ContinueOnError)
+	ic.SetFlags(f)
+	c.Assert(f.Parse(false, args), tc.ErrorIsNil)
+	return ic
+}
+
+// stagedRuntimeConfWithTokenInCACert returns staged runtime.conf content
+// with a snap-path token deliberately placed in the ca-cert credential
+// field, which the bounded token contract must reject.
+func stagedRuntimeConfWithTokenInCACert() []byte {
+	return []byte(`
+controller-id: "0"
+controller-uuid: deadbeef-0bad-400d-8000-4b1d0d06f00d
+controller-model-uuid: feedface-dead-beef-cafe-c0ffee000000
+data-dir: "@SNAP_DATA@"
+log-dir: "@SNAP_COMMON@/logs"
+socket-dir: "@SNAP_COMMON@/sockets"
+shared-agent-dir: "@SNAP_COMMON@"
+api-port: 17070
+agent-password: agent-password
+ca-cert: "ca-cert-pem with @SNAP_DATA@ embedded"
+ca-private-key: ca-private-key-pem
+controller-cert: controller-cert-pem
+controller-private-key: controller-private-key-pem
+api-addresses:
+  - 10.0.0.1:17070`)
 }
 
 func (s *InitCommandSuite) TestInfo(c *tc.C) {
@@ -151,6 +213,90 @@ func (s *InitCommandSuite) TestMissingBootstrapParams(c *tc.C) {
 	ctx := newTestContext()
 	err = ic.Run(ctx)
 	c.Check(err, tc.ErrorMatches, `.*bootstrap-params.*does not exist.*`)
+}
+
+// TestModeFlagParsing verifies the --mode flag contract: an omitted flag
+// defaults to bootstrap, and both allowed values parse in either flag
+// spelling.
+func (s *InitCommandSuite) TestModeFlagParsing(c *tc.C) {
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{args: nil, want: initModeBootstrap},
+		{args: []string{"--mode=bootstrap"}, want: initModeBootstrap},
+		{args: []string{"--mode", "bootstrap"}, want: initModeBootstrap},
+		{args: []string{"--mode=controller-join"}, want: initModeControllerJoin},
+		{args: []string{"--mode", "controller-join"}, want: initModeControllerJoin},
+	} {
+		c.Logf("testing %q", test.args)
+		ic := parseInitFlags(c, test.args...)
+		c.Check(ic.mode, tc.Equals, test.want)
+	}
+}
+
+// TestUnknownModeRejected verifies that an unknown mode fails in Init
+// before any staged directory is accepted or inspected.
+func (s *InitCommandSuite) TestUnknownModeRejected(c *tc.C) {
+	// A directly constructed command rejects an unknown mode before the
+	// positional contract is even evaluated.
+	ic := &initCommand{mode: "upgrade"}
+	err := ic.Init(nil)
+	c.Check(err, tc.ErrorMatches,
+		`invalid init mode "upgrade": expected "bootstrap" or "controller-join"`)
+
+	// A flag-parsed unknown mode is rejected the same way, before the
+	// staged directory is accessed.
+	ic = parseInitFlags(c, "--mode=no-such-mode")
+	err = ic.Init([]string{c.MkDir()})
+	c.Check(err, tc.ErrorMatches,
+		`invalid init mode "no-such-mode": expected "bootstrap" or "controller-join"`)
+}
+
+// TestModeFlagDefaultRequiresBootstrapParams verifies that a flag-parsed
+// command with no --mode value follows bootstrap mode, so the missing
+// bootstrap-params still fails the run.
+func (s *InitCommandSuite) TestModeFlagDefaultRequiresBootstrapParams(c *tc.C) {
+	env := s.initTestEnv(c)
+	c.Assert(os.WriteFile(
+		filepath.Join(env.stagedDir, controllerruntimeconfig.Filename),
+		validStagedRuntimeConf(c), 0o644,
+	), tc.ErrorIsNil)
+
+	ic := parseInitFlags(c)
+	c.Assert(ic.Init([]string{env.stagedDir}), tc.ErrorIsNil)
+	err := ic.Run(newTestContext())
+	c.Check(err, tc.ErrorMatches, `.*bootstrap-params.*does not exist.*`)
+}
+
+// TestExplicitBootstrapModeFlag verifies that an explicit --mode=bootstrap
+// run retains the current bootstrap contract.
+func (s *InitCommandSuite) TestExplicitBootstrapModeFlag(c *tc.C) {
+	env := s.initTestEnv(c)
+	bootstrapContent := `{"controller-config":{}}`
+	c.Assert(os.WriteFile(
+		filepath.Join(env.stagedDir, controllerruntimeconfig.Filename),
+		validStagedRuntimeConf(c), 0o644,
+	), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(
+		filepath.Join(env.stagedDir, controllerruntimeconfig.FileNameBootstrapParams),
+		[]byte(bootstrapContent), 0o644,
+	), tc.ErrorIsNil)
+
+	ic := parseInitFlags(c, "--mode=bootstrap")
+	c.Assert(ic.Init([]string{env.stagedDir}), tc.ErrorIsNil)
+	c.Assert(ic.Run(newTestContext()), tc.ErrorIsNil)
+
+	// The final runtime config is resolved and the params file is
+	// byte-identical, exactly as in the default-mode success path.
+	runtimeDst := filepath.Join(env.snapData, controllerruntimeconfig.Filename)
+	resolved, err := controllerruntimeconfig.ReadControllerRuntimeConfig(runtimeDst)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(resolved.DataDir, tc.Equals, env.snapData)
+
+	data, err := os.ReadFile(filepath.Join(env.snapCommon, controllerruntimeconfig.FileNameBootstrapParams))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(string(data), tc.Equals, bootstrapContent)
 }
 
 func (s *InitCommandSuite) TestSuccessfulInit(c *tc.C) {
@@ -316,25 +462,7 @@ func (s *InitCommandSuite) TestTokenInCredentialFieldRejected(c *tc.C) {
 	snapData := c.MkDir()
 	snapCommon := c.MkDir()
 
-	// Craft a config that has a token in the CACert field.
-	stagedYAML := `
-controller-id: "0"
-controller-uuid: deadbeef-0bad-400d-8000-4b1d0d06f00d
-controller-model-uuid: feedface-dead-beef-cafe-c0ffee000000
-data-dir: "@SNAP_DATA@"
-log-dir: "@SNAP_COMMON@/logs"
-socket-dir: "@SNAP_COMMON@/sockets"
-shared-agent-dir: "@SNAP_COMMON@"
-api-port: 17070
-agent-password: agent-password
-ca-cert: "ca-cert-pem with @SNAP_DATA@ embedded"
-ca-private-key: ca-private-key-pem
-controller-cert: controller-cert-pem
-controller-private-key: controller-private-key-pem
-api-addresses:
-  - 10.0.0.1:17070`
-
-	err := os.WriteFile(filepath.Join(stagedDir, controllerruntimeconfig.Filename), []byte(stagedYAML), 0o644)
+	err := os.WriteFile(filepath.Join(stagedDir, controllerruntimeconfig.Filename), stagedRuntimeConfWithTokenInCACert(), 0o644)
 	c.Assert(err, tc.ErrorIsNil)
 	err = os.WriteFile(filepath.Join(stagedDir, controllerruntimeconfig.FileNameBootstrapParams), []byte(`{}`), 0o644)
 	c.Assert(err, tc.ErrorIsNil)
@@ -394,6 +522,215 @@ func (s *InitCommandSuite) TestCredentialLikeStringPreserved(c *tc.C) {
 	// Path fields are resolved.
 	c.Check(resolved.DataDir, tc.Equals, snapData)
 	c.Check(strings.Contains(resolved.LogDir, snapCommon), tc.IsTrue)
+}
+
+// TestControllerJoinSuccess verifies the full controller-join hand-off: a
+// staged runtime.conf alone resolves to a final owner-only config with no
+// bootstrap or recovery companion written.
+func (s *InitCommandSuite) TestControllerJoinSuccess(c *tc.C) {
+	env := s.initTestEnv(c)
+	c.Assert(os.WriteFile(
+		filepath.Join(env.stagedDir, controllerruntimeconfig.Filename),
+		validStagedRuntimeConf(c), 0o644,
+	), tc.ErrorIsNil)
+
+	ic := parseInitFlags(c, "--mode=controller-join")
+	c.Assert(ic.Init([]string{env.stagedDir}), tc.ErrorIsNil)
+	ctx := newTestContext()
+	c.Assert(ic.Run(ctx), tc.ErrorIsNil)
+
+	runtimeDst := filepath.Join(env.snapData, controllerruntimeconfig.Filename)
+
+	// The four snap-path fields are resolved with no token remaining.
+	resolved, err := controllerruntimeconfig.ReadControllerRuntimeConfig(runtimeDst)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(resolved.DataDir, tc.Equals, env.snapData)
+	c.Check(resolved.LogDir, tc.Equals, env.snapCommon+"/logs")
+	c.Check(resolved.SocketDir, tc.Equals, env.snapCommon+"/sockets")
+	c.Check(resolved.SharedAgentDir, tc.Equals, env.snapCommon)
+	data, err := os.ReadFile(runtimeDst)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(string(data), tc.Not(tc.Contains), controllerruntimeconfig.TokenSnapData)
+	c.Check(string(data), tc.Not(tc.Contains), controllerruntimeconfig.TokenSnapCommon)
+
+	// The final file is owner-only.
+	info, err := os.Stat(runtimeDst)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.Mode().Perm(), tc.Equals, os.FileMode(0o600))
+
+	// Neither bootstrap nor recovery companion is created.
+	_, err = os.Stat(filepath.Join(env.snapCommon, controllerruntimeconfig.FileNameBootstrapParams))
+	c.Check(os.IsNotExist(err), tc.IsTrue)
+	_, err = os.Stat(filepath.Join(env.snapCommon, agent.RecoveryParamsFile))
+	c.Check(os.IsNotExist(err), tc.IsTrue)
+
+	// Output reports only the runtime.conf path; no bootstrap-params
+	// completion message is emitted.
+	c.Check(ctx.Stdout.(*bytes.Buffer).String(), tc.Equals, "Wrote "+runtimeDst+"\n")
+}
+
+// TestControllerJoinRejectsBootstrapParams verifies that a staged
+// bootstrap-params file fails the join hand-off without creating a
+// bootstrap destination.
+func (s *InitCommandSuite) TestControllerJoinRejectsBootstrapParams(c *tc.C) {
+	env := s.initTestEnv(c)
+	c.Assert(os.WriteFile(
+		filepath.Join(env.stagedDir, controllerruntimeconfig.Filename),
+		validStagedRuntimeConf(c), 0o644,
+	), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(
+		filepath.Join(env.stagedDir, controllerruntimeconfig.FileNameBootstrapParams),
+		[]byte(`{"controller-config":{}}`), 0o644,
+	), tc.ErrorIsNil)
+
+	ic := &initCommand{mode: initModeControllerJoin}
+	c.Assert(ic.Init([]string{env.stagedDir}), tc.ErrorIsNil)
+	err := ic.Run(newTestContext())
+	c.Check(err, tc.ErrorMatches,
+		`.*bootstrap-params.*is not accepted in "controller-join" mode`)
+
+	// No bootstrap destination was created.
+	_, statErr := os.Stat(filepath.Join(env.snapCommon, controllerruntimeconfig.FileNameBootstrapParams))
+	c.Check(os.IsNotExist(statErr), tc.IsTrue)
+}
+
+// TestControllerJoinRejectsRecoveryParams verifies that staged recovery
+// parameters fail the join hand-off without creating a recovery
+// destination.
+func (s *InitCommandSuite) TestControllerJoinRejectsRecoveryParams(c *tc.C) {
+	env := s.initTestEnv(c)
+	c.Assert(os.WriteFile(
+		filepath.Join(env.stagedDir, controllerruntimeconfig.Filename),
+		validStagedRuntimeConf(c), 0o644,
+	), tc.ErrorIsNil)
+	recoverySrc := filepath.Join(env.stagedDir, agent.RecoveryParamsFile)
+	c.Assert(os.MkdirAll(filepath.Dir(recoverySrc), 0o700), tc.ErrorIsNil)
+	c.Assert(os.WriteFile(recoverySrc, []byte(`{}`), 0o600), tc.ErrorIsNil)
+
+	ic := &initCommand{mode: initModeControllerJoin}
+	c.Assert(ic.Init([]string{env.stagedDir}), tc.ErrorIsNil)
+	err := ic.Run(newTestContext())
+	c.Check(err, tc.ErrorMatches,
+		`.*recovery/params.*is not accepted in "controller-join" mode`)
+
+	// No recovery destination was created.
+	_, statErr := os.Stat(filepath.Join(env.snapCommon, agent.RecoveryParamsFile))
+	c.Check(os.IsNotExist(statErr), tc.IsTrue)
+}
+
+// TestControllerJoinMalformedStagedConfig verifies that join mode retains
+// the bootstrap-mode staged-config validation failure.
+func (s *InitCommandSuite) TestControllerJoinMalformedStagedConfig(c *tc.C) {
+	env := s.initTestEnv(c)
+	c.Assert(os.WriteFile(
+		filepath.Join(env.stagedDir, controllerruntimeconfig.Filename),
+		[]byte("controller-id: \"0\n"), 0o644,
+	), tc.ErrorIsNil)
+
+	ic := &initCommand{mode: initModeControllerJoin}
+	c.Assert(ic.Init([]string{env.stagedDir}), tc.ErrorIsNil)
+	err := ic.Run(newTestContext())
+	c.Check(err, tc.ErrorMatches, `.*parsing staged runtime.conf.*`)
+
+	// No final runtime config was published for the invalid input.
+	_, statErr := os.Stat(filepath.Join(env.snapData, controllerruntimeconfig.Filename))
+	c.Check(os.IsNotExist(statErr), tc.IsTrue)
+}
+
+// TestControllerJoinTokenInCredentialFieldRejected verifies that join
+// mode retains the bounded token contract of bootstrap mode.
+func (s *InitCommandSuite) TestControllerJoinTokenInCredentialFieldRejected(c *tc.C) {
+	env := s.initTestEnv(c)
+	c.Assert(os.WriteFile(
+		filepath.Join(env.stagedDir, controllerruntimeconfig.Filename),
+		stagedRuntimeConfWithTokenInCACert(), 0o644,
+	), tc.ErrorIsNil)
+
+	ic := &initCommand{mode: initModeControllerJoin}
+	c.Assert(ic.Init([]string{env.stagedDir}), tc.ErrorIsNil)
+	err := ic.Run(newTestContext())
+	c.Check(err, tc.ErrorMatches, `.*token found in non-path field.*`)
+
+	// No final runtime config was published for the invalid input.
+	_, statErr := os.Stat(filepath.Join(env.snapData, controllerruntimeconfig.Filename))
+	c.Check(os.IsNotExist(statErr), tc.IsTrue)
+}
+
+// TestControllerJoinReplay verifies that an identical join invocation
+// atomically replaces the same valid final config without ever requiring
+// bootstrap input.
+func (s *InitCommandSuite) TestControllerJoinReplay(c *tc.C) {
+	env := s.initTestEnv(c)
+	c.Assert(os.WriteFile(
+		filepath.Join(env.stagedDir, controllerruntimeconfig.Filename),
+		validStagedRuntimeConf(c), 0o644,
+	), tc.ErrorIsNil)
+
+	runJoin := func() {
+		ic := &initCommand{mode: initModeControllerJoin}
+		c.Assert(ic.Init([]string{env.stagedDir}), tc.ErrorIsNil)
+		c.Assert(ic.Run(newTestContext()), tc.ErrorIsNil)
+	}
+
+	runJoin()
+	runtimeDst := filepath.Join(env.snapData, controllerruntimeconfig.Filename)
+	first, err := os.ReadFile(runtimeDst)
+	c.Assert(err, tc.ErrorIsNil)
+
+	runJoin()
+	second, err := os.ReadFile(runtimeDst)
+	c.Assert(err, tc.ErrorIsNil)
+
+	// The replay published identical valid content with no bootstrap
+	// input in either invocation.
+	c.Check(string(second), tc.Equals, string(first))
+	_, err = os.Stat(filepath.Join(env.snapCommon, controllerruntimeconfig.FileNameBootstrapParams))
+	c.Check(os.IsNotExist(err), tc.IsTrue)
+}
+
+// TestControllerJoinOutputOmitsCredentials verifies that sentinel
+// credential and key values never appear in command output.
+func (s *InitCommandSuite) TestControllerJoinOutputOmitsCredentials(c *tc.C) {
+	env := s.initTestEnv(c)
+	cfg := controllerruntimeconfig.ControllerRuntimeConfig{
+		ControllerID:         "1",
+		ControllerUUID:       "deadbeef-0bad-400d-8000-4b1d0d06f00d",
+		ControllerModelUUID:  "feedface-dead-beef-cafe-c0ffee000000",
+		DataDir:              controllerruntimeconfig.TokenSnapData,
+		LogDir:               controllerruntimeconfig.TokenSnapCommon + "/logs",
+		SocketDir:            controllerruntimeconfig.TokenSnapCommon + "/sockets",
+		SharedAgentDir:       controllerruntimeconfig.TokenSnapCommon,
+		APIPort:              17070,
+		AgentPassword:        "sentinel-join-agent-password",
+		CACert:               "sentinel-ca-cert",
+		CAPrivateKey:         "sentinel-ca-private-key",
+		ControllerCert:       "sentinel-controller-cert",
+		ControllerPrivateKey: "sentinel-controller-private-key",
+	}
+	data, err := yaml.Marshal(controllerruntimeconfig.RenderStagedControllerRuntimeConfig(cfg))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(os.WriteFile(
+		filepath.Join(env.stagedDir, controllerruntimeconfig.Filename),
+		data, 0o644,
+	), tc.ErrorIsNil)
+
+	ic := &initCommand{mode: initModeControllerJoin}
+	c.Assert(ic.Init([]string{env.stagedDir}), tc.ErrorIsNil)
+	ctx := newTestContext()
+	c.Assert(ic.Run(ctx), tc.ErrorIsNil)
+
+	out := ctx.Stdout.(*bytes.Buffer).String()
+	errOut := ctx.Stderr.(*bytes.Buffer).String()
+	for _, sentinel := range []string{
+		"sentinel-join-agent-password",
+		"sentinel-ca-cert",
+		"sentinel-ca-private-key",
+		"sentinel-controller-cert",
+		"sentinel-controller-private-key",
+	} {
+		c.Check(out, tc.Not(tc.Contains), sentinel)
+		c.Check(errOut, tc.Not(tc.Contains), sentinel)
+	}
 }
 
 func (s *InitCommandSuite) TestInitWithExtraArgs(c *tc.C) {
