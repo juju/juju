@@ -22,6 +22,7 @@ import (
 	"github.com/juju/juju/domain/export/types/latest"
 	"github.com/juju/juju/domain/export/types/v4_0_12"
 	"github.com/juju/juju/domain/export/types/v4_1_0"
+	"github.com/juju/juju/domain/export/types/v4_2_0"
 	modelconfigstate "github.com/juju/juju/domain/modelconfig/state"
 	"github.com/juju/juju/domain/modelimport"
 	"github.com/juju/juju/domain/removal"
@@ -420,16 +421,16 @@ func (s *importSuite) TestImportLegacyApplicationExposed(c *tc.C) {
 
 	exported, err := exportstate.NewState(s.TxnRunnerFactory()).Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(exported.ApplicationExposedSpace, tc.DeepEquals, []latest.ApplicationExposedSpace{
+	c.Check(exported.ApplicationExposedSpace, tc.DeepEquals, []v4_2_0.ApplicationExposedSpace{
 		{ApplicationUUID: "app-uuid", SpaceUUID: alpha},
 	})
-	c.Check(exported.ApplicationExposedCidr, tc.DeepEquals, []latest.ApplicationExposedCidr{
+	c.Check(exported.ApplicationExposedCidr, tc.DeepEquals, []v4_2_0.ApplicationExposedCidr{
 		{ApplicationUUID: "app-uuid", Cidr: "10.0.0.0/24"},
 	})
-	c.Check(exported.ApplicationExposedEndpointSpace, tc.DeepEquals, []latest.ApplicationExposedEndpointSpace{
+	c.Check(exported.ApplicationExposedEndpointSpace, tc.DeepEquals, []v4_2_0.ApplicationExposedEndpointSpace{
 		{ApplicationUUID: "app-uuid", ApplicationEndpointUUID: "endpoint-uuid", SpaceUUID: alpha},
 	})
-	c.Check(exported.ApplicationExposedEndpointCidr, tc.DeepEquals, []latest.ApplicationExposedEndpointCidr{
+	c.Check(exported.ApplicationExposedEndpointCidr, tc.DeepEquals, []v4_2_0.ApplicationExposedEndpointCidr{
 		{ApplicationUUID: "app-uuid", ApplicationEndpointUUID: "endpoint-uuid", Cidr: "10.0.1.0/24"},
 	})
 
@@ -499,17 +500,17 @@ func (s *importSuite) TestTransform41ApplicationExposed(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	got, ok := transformed.(latest.ModelExport)
 	c.Assert(ok, tc.IsTrue)
-	c.Check(got.ApplicationExposedSpace, tc.SameContents, []latest.ApplicationExposedSpace{
+	c.Check(got.ApplicationExposedSpace, tc.SameContents, []v4_2_0.ApplicationExposedSpace{
 		{ApplicationUUID: "app", SpaceUUID: "space"},
 		{ApplicationUUID: "other", SpaceUUID: "space"},
 	})
-	c.Check(got.ApplicationExposedCidr, tc.DeepEquals, []latest.ApplicationExposedCidr{
+	c.Check(got.ApplicationExposedCidr, tc.DeepEquals, []v4_2_0.ApplicationExposedCidr{
 		{ApplicationUUID: "app", Cidr: "10.0.0.0/24"},
 	})
-	c.Check(got.ApplicationExposedEndpointSpace, tc.DeepEquals, []latest.ApplicationExposedEndpointSpace{
+	c.Check(got.ApplicationExposedEndpointSpace, tc.DeepEquals, []v4_2_0.ApplicationExposedEndpointSpace{
 		{ApplicationUUID: "app", ApplicationEndpointUUID: "endpoint", SpaceUUID: "space"},
 	})
-	c.Check(got.ApplicationExposedEndpointCidr, tc.DeepEquals, []latest.ApplicationExposedEndpointCidr{
+	c.Check(got.ApplicationExposedEndpointCidr, tc.DeepEquals, []v4_2_0.ApplicationExposedEndpointCidr{
 		{ApplicationUUID: "app", ApplicationEndpointUUID: "endpoint", Cidr: "10.0.1.0/24"},
 	})
 }

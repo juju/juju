@@ -290,6 +290,7 @@ VALUES ('charm1', 0, 0, 0, '24.04', 'stable', NULL, 0), ('charm1', 0, 1, NULL, N
 }
 
 func (s *modelSuite) TestRoundTripPreservesApplicationExposure(c *tc.C) {
+	execSQL(c, s.DB(), `INSERT INTO space (uuid, name) VALUES ('space', 'test-space')`)
 	execSQL(c, s.DB(), `INSERT INTO charm (uuid, reference_name) VALUES ('charm1', 'foo')`)
 	execSQL(c, s.DB(), `INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, scope_id) VALUES ('relation1', 'charm1', 'db', 0, 0)`)
 	execSQL(c, s.DB(), `INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ('app1', 'foo', 0, 'charm1', 'space')`)
