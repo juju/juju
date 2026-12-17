@@ -211,6 +211,7 @@ func (fc facadeCaller) FacadeCall(ctx context.Context, request string, params, r
 	ctx = coretrace.InjectTracerIfRequired(ctx, fc.tracer)
 
 	// The following trace is used to track the call to the facade.
+	// It is an internal operation; APICall creates the outgoing client span.
 	// The span name uses the facade and request names (e.g.
 	// "Uniter.WatchRelationUnits") rather than the function name, so that
 	// spans are distinguishable in traces.

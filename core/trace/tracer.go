@@ -37,6 +37,7 @@ type Option func(*TracerOption)
 type TracerOption struct {
 	attributes []Attribute
 	stackTrace bool
+	spanKind   SpanKind
 }
 
 // Attributes returns a slice of attributes for creating a span.
@@ -47,6 +48,35 @@ func (t *TracerOption) Attributes() []Attribute {
 // StackTrace returns if the stack trace is enabled on the span on errors.
 func (t *TracerOption) StackTrace() bool {
 	return t.stackTrace
+}
+
+// SpanKind returns the relationship of the span to a service boundary.
+func (t *TracerOption) SpanKind() SpanKind {
+	return t.spanKind
+}
+
+// SpanKind describes the relationship of a span to a service boundary. Its
+// zero value represents an internal operation.
+type SpanKind int
+
+const (
+	// SpanKindInternal represents an operation within a service.
+	SpanKindInternal SpanKind = iota
+	// SpanKindServer represents an incoming request.
+	SpanKindServer
+	// SpanKindClient represents an outgoing request.
+	SpanKindClient
+	// SpanKindProducer represents the publication of a message.
+	SpanKindProducer
+	// SpanKindConsumer represents the processing of a message.
+	SpanKindConsumer
+)
+
+// WithSpanKind sets the relationship of the span to a service boundary.
+func WithSpanKind(kind SpanKind) Option {
+	return func(o *TracerOption) {
+		o.spanKind = kind
+	}
 }
 
 // WithAttributes returns a Option that sets the attributes on the span.

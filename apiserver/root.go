@@ -577,7 +577,12 @@ func startRequestTrace(ctx context.Context, tr trace.Tracer, req rpc.Request) (c
 	if req.Type != "" && req.Action != "" {
 		name = trace.Name(req.Type + "." + req.Action)
 	}
-	return trace.Start(ctx, name)
+	return trace.Start(ctx, name, trace.WithSpanKind(trace.SpanKindServer),
+		trace.WithAttributes(
+			trace.StringAttr("rpc.system", "juju"),
+			trace.StringAttr("rpc.service", req.Type),
+			trace.StringAttr("rpc.method", req.Action),
+		))
 }
 
 // StartTrace starts a trace based on the underlying given context, that

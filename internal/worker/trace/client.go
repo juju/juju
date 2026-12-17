@@ -9,9 +9,11 @@ import (
 	"crypto/x509"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/juju/errors"
+	"github.com/juju/names/v6"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace"
@@ -147,17 +149,20 @@ func NewClient(
 		sdktrace.WithMaxQueueSize(2048),
 	)
 
-	serviceName := fmt.Sprintf("juju-%s", namespace.Kind)
-	tp := sdktrace.NewTracerProvider(
-		sdktrace.WithSampler(sdktrace.TraceIDRatioBased(sampleRatio)),
-		sdktrace.WithSpanProcessor(&tailSamplingProcessor{
-			bsp:       bsp,
-			logger:    logger,
-			threshold: tailSamplingThreshold,
-		}),
-		sdktrace.WithResource(newResource(serviceName, namespace.Namespace)),
-	)
+	tp := newTracerProvider(namespace, sampleRatio, &tailSamplingProcessor{
+		bsp:       bsp,
+		logger:    logger,
+		threshold: tailSamplingThreshold,
+	})
 	return client, tp, clientTracerShim{tracer: tp.Tracer(namespace.String())}, nil
+}
+
+func newTracerProvider(namespace coretrace.TaggedTracerNamespace, sampleRatio float64, processor sdktrace.SpanProcessor) *sdktrace.TracerProvider {
+	return sdktrace.NewTracerProvider(
+		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.TraceIDRatioBased(sampleRatio))),
+		sdktrace.WithSpanProcessor(processor),
+		sdktrace.WithResource(newResource(namespace)),
+	)
 }
 
 // newOTLPClient creates an OTLP trace client using the protocol that matches
@@ -252,13 +257,27 @@ func (s clientTracerShim) Start(ctx context.Context, spanName string, opts ...tr
 	return s.tracer.Start(ctx, spanName, opts...)
 }
 
-func newResource(serviceName, serviceID string) *resource.Resource {
-	return resource.NewWithAttributes(
-		semconv.SchemaURL,
-		semconv.ServiceName(serviceName),
+func newResource(namespace coretrace.TaggedTracerNamespace) *resource.Resource {
+	instanceID := namespace.Namespace
+	attrs := []attribute.KeyValue{
+		semconv.ServiceName(fmt.Sprintf("juju-%s", namespace.Kind)),
 		semconv.ServiceVersion(version.Current.String()),
-		semconv.ServiceInstanceID(serviceID),
-	)
+		attribute.String("juju.namespace", namespace.Namespace),
+	}
+	if namespace.Tag != nil {
+		instanceID += ":" + namespace.Tag.String()
+		attrs = append(attrs, attribute.String("juju.agent.tag", namespace.Tag.String()))
+	}
+	if unit, ok := namespace.Tag.(names.UnitTag); ok {
+		application, _, _ := strings.Cut(unit.Id(), "/")
+		attrs = append(attrs,
+			attribute.String("juju.model.uuid", namespace.Namespace),
+			attribute.String("juju.application.name", application),
+			attribute.String("juju.unit.name", unit.Id()),
+		)
+	}
+	attrs = append(attrs, semconv.ServiceInstanceID(instanceID))
+	return resource.NewWithAttributes(semconv.SchemaURL, attrs...)
 }
 
 type tailSamplingProcessor struct {
@@ -278,6 +297,15 @@ func (p *tailSamplingProcessor) OnStart(parent context.Context, s sdktrace.ReadW
 // OnEnd is called when span is finished. It is called synchronously and hence
 // should not block.
 func (p *tailSamplingProcessor) OnEnd(s sdktrace.ReadOnlySpan) {
+	// Service graphs need both sides of a request, including fast requests.
+	// Filtering these spans independently can discard one side of an edge.
+	switch s.SpanKind() {
+	case trace.SpanKindClient, trace.SpanKindServer,
+		trace.SpanKindProducer, trace.SpanKindConsumer:
+		p.bsp.OnEnd(s)
+		return
+	}
+
 	// If the span has an error status, we want to export it regardless of the
 	// sampling rate.
 	if status := s.Status(); status.Code == codes.Error {

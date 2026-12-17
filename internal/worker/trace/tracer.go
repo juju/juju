@@ -121,7 +121,8 @@ func (t *tracer) Start(ctx context.Context, name string, opts ...coretrace.Optio
 	)
 
 	var span ClientSpan
-	tracerCtx, span = t.clientTracer.Start(tracerCtx, name, trace.WithAttributes(attrs...))
+	tracerCtx, span = t.clientTracer.Start(tracerCtx, name,
+		trace.WithAttributes(attrs...), trace.WithSpanKind(spanKind(o.SpanKind())))
 	if t.isDyingContext(originalCtx) {
 		span.End()
 		return originalCtx, coretrace.NoopSpan{}
@@ -143,6 +144,21 @@ func (t *tracer) Start(ctx context.Context, name string, opts ...coretrace.Optio
 		Span:   managed,
 		logger: t.logger,
 	}), managed
+}
+
+func spanKind(kind coretrace.SpanKind) trace.SpanKind {
+	switch kind {
+	case coretrace.SpanKindServer:
+		return trace.SpanKindServer
+	case coretrace.SpanKindClient:
+		return trace.SpanKindClient
+	case coretrace.SpanKindProducer:
+		return trace.SpanKindProducer
+	case coretrace.SpanKindConsumer:
+		return trace.SpanKindConsumer
+	default:
+		return trace.SpanKindInternal
+	}
 }
 
 // Enabled returns if the tracer is enabled.
