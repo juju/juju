@@ -46,7 +46,7 @@ type State interface {
 	) (unitless.Event, error)
 
 	// GetApplicationInfo returns the application's name, charm revision
-	// and followed channel from tx, or [applicationerrors.ApplicationNotFound].
+	// and followed channel from tx, or an ApplicationNotFound error.
 	GetApplicationInfo(
 		ctx context.Context,
 		tx *sqlair.TX,
@@ -176,7 +176,7 @@ func (s *Service) GetScriptletEvent(
 }
 
 // GetApplicationInfo reads the application's name, charm revision and
-// followed channel from tx, or returns [applicationerrors.ApplicationNotFound].
+// followed channel from tx, or returns an ApplicationNotFound error.
 func (s *Service) GetApplicationInfo(
 	ctx context.Context,
 	tx *sqlair.TX,

@@ -50,7 +50,6 @@ func (config ManifoldConfig) Validate() error {
 	if config.GetApplicationStatusService == nil {
 		return errors.New("nil GetApplicationStatusService not valid").Add(coreerrors.NotValid)
 	}
-
 	if config.NewWorker == nil {
 		return errors.New("nil NewWorker not valid").Add(coreerrors.NotValid)
 	}

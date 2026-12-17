@@ -252,6 +252,14 @@ def on_config_changed(event):
 	// juju.app was called once, so the info was resolved once.
 	waitFor(c, resolutions)
 	c.Check(len(resolutions), tc.Equals, 0)
+
+	// The resolver is cleared before the collectors escape Handle, so
+	// a post-transaction Value call cannot re-run the query.
+	appCollector := collectors.Get[scriptlet.ApplicationInfoCollector]()
+	c.Check(appCollector.Resolve, tc.IsNil)
+	info, err := appCollector.Value(c.Context(), testTxn())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(info.Name, tc.Equals, "app")
 }
 
 func (s *starformSuite) TestHandleScriptErrorDiscardsIntents(c *tc.C) {

@@ -229,13 +229,8 @@ func (r *applicationRunner) handleEvent(ctx context.Context, eventName string) e
 	applicationUUID := r.config.ApplicationUUID
 	eventType := domainunitless.EventType(eventName)
 
-	// The scriptlet executes within a single read-only transaction,
-	// opened for this Handle call. The event snapshot is read at
-	// dispatch and the application info is resolved lazily by the
-	// scriptlet, on its first juju.app call, both through the
-	// transaction. Intents are applied after the transaction closes,
-	// so scriptlet reads never observe the event's own intent
-	// writes.
+	// The scriptlet executes within one read-only transaction per
+	// Handle call; intents are applied once it has closed.
 	var collectors *scriptlet.IntentCollectors
 	err := r.config.ScriptletService.ReadTxn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
 		event, err := r.config.ScriptletService.GetScriptletEvent(ctx, tx, applicationUUID, eventType)

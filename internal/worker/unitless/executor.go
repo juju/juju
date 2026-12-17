@@ -136,6 +136,11 @@ func (e *starformExecutor) Handle(
 	collectors := registry.IntentCollectors()
 	state := &scriptlet.EventState{Txn: tx, Collectors: collectors}
 	collectors.Get[scriptlet.ApplicationInfoCollector]().Resolve = resolve
+	// The resolver is bound to the caller's transaction, so clear
+	// it before the collectors escape Handle.
+	defer func() {
+		collectors.Get[scriptlet.ApplicationInfoCollector]().Resolve = nil
+	}()
 	eo := starform.EventObject{
 		Name:  event.Name.String(),
 		Attrs: attrs,

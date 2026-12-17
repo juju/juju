@@ -91,9 +91,10 @@ func (s *stateSuite) TestGetScriptletEvent(c *tc.C) {
 	applicationID := tc.Must(c, coreapplication.NewUUID)
 	s.insertApplication(c, charmID.String(), applicationID.String(), false)
 
-	err := unitlessstate.NewState(s.TxnRunnerFactory()).ReadTxn(
+	st := unitlessstate.NewState(s.TxnRunnerFactory())
+	err := st.ReadTxn(
 		c.Context(), func(ctx context.Context, tx *sqlair.TX) error {
-			event, err := unitlessstate.NewState(s.TxnRunnerFactory()).GetScriptletEvent(
+			event, err := st.GetScriptletEvent(
 				ctx, tx, applicationID.String(), "config_changed",
 			)
 			c.Assert(err, tc.ErrorIsNil)
@@ -112,10 +113,11 @@ func (s *stateSuite) TestGetApplicationInfo(c *tc.C) {
 	s.insertApplicationChannel(c, applicationID.String(), "latest", "stable")
 
 	var info unitless.ApplicationInfo
-	err := unitlessstate.NewState(s.TxnRunnerFactory()).ReadTxn(
+	st := unitlessstate.NewState(s.TxnRunnerFactory())
+	err := st.ReadTxn(
 		c.Context(), func(ctx context.Context, tx *sqlair.TX) error {
 			var err error
-			info, err = unitlessstate.NewState(s.TxnRunnerFactory()).GetApplicationInfo(
+			info, err = st.GetApplicationInfo(
 				ctx, tx, applicationID.String(),
 			)
 			return errors.Capture(err)
@@ -132,9 +134,10 @@ func (s *stateSuite) TestGetApplicationInfo(c *tc.C) {
 
 func (s *stateSuite) TestGetApplicationInfoNotFound(c *tc.C) {
 	var err error
-	readErr := unitlessstate.NewState(s.TxnRunnerFactory()).ReadTxn(
+	st := unitlessstate.NewState(s.TxnRunnerFactory())
+	readErr := st.ReadTxn(
 		c.Context(), func(ctx context.Context, tx *sqlair.TX) error {
-			_, err = unitlessstate.NewState(s.TxnRunnerFactory()).GetApplicationInfo(
+			_, err = st.GetApplicationInfo(
 				ctx, tx, tc.Must(c, coreapplication.NewUUID).String(),
 			)
 			return nil

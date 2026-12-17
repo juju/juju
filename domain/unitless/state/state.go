@@ -263,7 +263,7 @@ WHERE  a.uuid = $applicationUUID.uuid;
 	var row applicationInfo
 	if err := tx.Query(ctx, stmt, ident).Get(&row); err != nil {
 		if errors.Is(err, sqlair.ErrNoRows) {
-			return unitless.ApplicationInfo{}, errors.Errorf("application %q not found", applicationID).Add(applicationerrors.ApplicationNotFound)
+			return unitless.ApplicationInfo{}, errors.New("application not found").Add(applicationerrors.ApplicationNotFound)
 		}
 		return unitless.ApplicationInfo{}, errors.Errorf("querying application info: %w", err)
 	}
@@ -315,10 +315,8 @@ func (st *State) ReadTxn(
 		}
 
 		defer func() {
-			// query_only persists on the connection beyond the
-			// transaction, so it must be reset before the connection
-			// is released to the pool. WithoutCancel: fn's context is
-			// often cancelled exactly when this reset is most needed.
+			// query_only persists past the transaction, so reset it
+			// before the pool reuses the connection.
 			if resetErr := tx.Query(context.WithoutCancel(ctx), resetQueryOnly).Run(); resetErr != nil && err == nil {
 				err = errors.Errorf("re-enabling writes: %w", resetErr)
 			}

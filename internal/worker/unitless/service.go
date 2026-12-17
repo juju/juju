@@ -34,8 +34,8 @@ type ScriptletService interface {
 	// the application.
 	WatchApplicationEvents(ctx context.Context, applicationUUID coreapplication.UUID) (watcher.StringsWatcher, error)
 
-	// ReadTxn opens a new read-only transaction, in which writes are
-	// prevented, and calls fn with it. fn must not retain either.
+	// ReadTxn calls fn with a new read-only transaction, in which
+	// writes are prevented. fn must not retain it or its context.
 	ReadTxn(ctx context.Context, fn func(context.Context, *sqlair.TX) error) error
 
 	// GetScriptletEvent returns the event snapshot for the dispatch,

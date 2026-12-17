@@ -580,8 +580,7 @@ def on_config_changed(event):
 }
 
 // TestEventSnapshotErrorSetsErrorStatus asserts that an event whose
-// snapshot cannot be read sets the application's error status, and
-// processing continues.
+// snapshot cannot be read sets the error status and continues.
 func (s *applicationRunnerSuite) TestEventSnapshotErrorSetsErrorStatus(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
@@ -612,8 +611,7 @@ func (s *applicationRunnerSuite) TestEventSnapshotErrorSetsErrorStatus(c *tc.C) 
 }
 
 // TestEventSnapshotCancelledWithoutShutdown asserts that a snapshot
-// read cancelled without runner shutdown is treated as a scriptlet
-// failure, and processing continues.
+// read cancelled without shutdown is a scriptlet failure.
 func (s *applicationRunnerSuite) TestEventSnapshotCancelledWithoutShutdown(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
@@ -904,9 +902,8 @@ func (s *applicationRunnerSuite) TestSetStatusIntentFailureContinues(c *tc.C) {
 	fixture.assertWatchersStopped(c)
 }
 
-// TestEventUsesApplicationInfo asserts that the scriptlet's juju.app
-// resolves the deployed application's info lazily, from the event's
-// read-only transaction, and at most once per event.
+// TestEventUsesApplicationInfo asserts that juju.app resolves the
+// application info lazily from the read-only transaction, once.
 func (s *applicationRunnerSuite) TestEventUsesApplicationInfo(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
@@ -1104,8 +1101,7 @@ func (s *applicationRunnerSuite) TestShutdownCancelsEventLookup(c *tc.C) {
 	ctx := waitFor(c, contexts)
 	workertest.DirtyKill(c, runner)
 	// The runner is dying, so the cancellation is treated as an
-	// interruption rather than a failure, and the runner stops
-	// cleanly without handling the events.
+	// interruption rather than a failure, stopping cleanly.
 	c.Assert(runner.Wait(), tc.ErrorIsNil)
 	c.Check(ctx.Err(), tc.ErrorIs, context.Canceled)
 	s.logger.waitFor(c, "interrupted by shutdown")
@@ -1121,9 +1117,7 @@ func (s *applicationRunnerSuite) TestShutdownCancelsEventExecutionAndStopsBatch(
 	contexts := make(chan context.Context, 1)
 	s.config.NewExecutor = func(_ context.Context, config ExecutorConfig) (Executor, error) {
 		fixture.executorConfigs <- config
-		return applicationExecutorFunc(func(ctx context.Context, event domainunitless.Event, tx *sqlair.TX, _ scriptlet.ApplicationInfoResolver) (*scriptlet.IntentCollectors, error) {
-			_ = event
-			_ = tx
+		return applicationExecutorFunc(func(ctx context.Context, _ domainunitless.Event, _ *sqlair.TX, _ scriptlet.ApplicationInfoResolver) (*scriptlet.IntentCollectors, error) {
 			contexts <- ctx
 			<-ctx.Done()
 			return nil, ctx.Err()
