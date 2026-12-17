@@ -246,7 +246,7 @@ func (o *mergeMachineLinkLayerOp) processExistingDeviceAddress(
 	// If one of the incoming addresses matches the existing one,
 	// return ops for setting the incoming provider IDs.
 	for _, incomingAddr := range incomingAddrs {
-		if network.CIDRAddressMatchesIP(incomingAddr.CIDRAddress, addrIP){
+		if network.CIDRAddressMatchesIP(incomingAddr.CIDRAddress, addrIP) {
 			if o.IsAddrProcessed(name, addrValue) {
 				continue
 			}
