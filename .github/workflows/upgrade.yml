@@ -261,6 +261,13 @@ jobs:
           sudo snap remove juju --purge
           make go-install
 
+      - name: Authorise controller SSH key
+        shell: bash
+        run: |
+          set -euxo pipefail
+          source tests/includes/juju.sh
+          add_client_ssh_key_to_juju_model controller
+
       - name: Build jujud image
         if: matrix.cloud == 'microk8s'
         env:

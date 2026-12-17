@@ -5,12 +5,13 @@ set -euxo pipefail
 model_type="$1"
 target_version="$2"
 attempt=0
+# Check completed upgrade steps, rather than the running binary's version.
 while true; do
-  STATUS_JSON=$(juju status -m controller --format json || echo "{}")
   if [[ "$model_type" == "iaas" ]]; then
-    UPDATED=$(echo "$STATUS_JSON" | jq -r '.machines["0"]["juju-status"].version')
+    UPDATED=$( (juju ssh -m controller 0 sudo cat /var/lib/juju/agents/machine-0/agent.conf || echo "") | yq -r '.upgradedToVersion' )
   elif [[ "$model_type" == "caas" ]]; then
-    UPDATED=$(echo "$STATUS_JSON" | jq -r '.applications.controller.units["controller/0"]["juju-status"].version')
+    # Controller pods require the direct route to the api-server container.
+    UPDATED=$( (juju ssh --direct -m controller 0 cat /var/lib/juju/agents/controller-0/agent.conf || echo "") | yq -r '.upgradedToVersion' )
   fi
 
   if [[ $UPDATED == $target_version* ]]; then
