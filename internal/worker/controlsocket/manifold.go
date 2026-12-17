@@ -12,7 +12,9 @@ import (
 	"github.com/juju/worker/v5/dependency"
 	"github.com/prometheus/client_golang/prometheus"
 
+	coredependency "github.com/juju/juju/core/dependency"
 	"github.com/juju/juju/core/logger"
+	"github.com/juju/juju/core/model"
 	domainobjectstore "github.com/juju/juju/domain/objectstore"
 	"github.com/juju/juju/internal/services"
 	"github.com/juju/juju/internal/socketlistener"
@@ -28,9 +30,49 @@ type ControllerObjectStoreService interface {
 	TransitionBackendToS3(ctx context.Context, credential domainobjectstore.S3Credentials) error
 }
 
-// GetControllerDomainServicesFunc is a function that retrieves the controller
+// ControllerServices is the narrow interface over the controller domain
+// services consumed by the controlsocket manifold and worker.
+type ControllerServices interface {
+	// Access returns the access service used by the metrics-users
+	// endpoints.
+	Access() AccessService
+
+	// Tracing returns the tracing service used by the tracing-config
+	// endpoints.
+	Tracing() TracingService
+
+	// Logging returns the logging service used by the loki-endpoint
+	// endpoint.
+	Logging() LoggingService
+
+	// ControllerSSH returns the SSH server service used by the
+	// ssh-server-port endpoint.
+	ControllerSSH() SSHServerService
+
+	// Controller returns the controller info service used by the
+	// controller-bootstrap-info endpoint.
+	Controller() ControllerInfoService
+
+	// ControllerNode returns the controller node service used by the
+	// controller-node-admission endpoint.
+	ControllerNode() ControllerNodeService
+}
+
+// ModelServices is the narrow interface over the controller model's
+// domain services consumed by the controlsocket manifold.
+type ModelServices interface {
+	// AgentPassword returns the agent password service used by the
+	// controller-node-admission endpoint.
+	AgentPassword() AgentPasswordService
+}
+
+// GetControllerDomainServicesFunc is a function that retrieves the
+// controller domain services from the dependency getter.
+type GetControllerDomainServicesFunc func(dependency.Getter, string) (ControllerServices, error)
+
+// GetModelServicesFunc is a function that retrieves the controller model's
 // domain services from the dependency getter.
-type GetControllerDomainServicesFunc func(dependency.Getter, string) (services.ControllerDomainServices, error)
+type GetModelServicesFunc func(ctx context.Context, getter dependency.Getter, name string, controllerModelUUID model.UUID) (ModelServices, error)
 
 // GetControllerObjectStoreServiceFunc is a function that retrieves the
 // controller object store service from the dependency getter.
@@ -50,6 +92,7 @@ type ManifoldConfig struct {
 	SocketFileMode os.FileMode
 
 	GetControllerDomainServices     GetControllerDomainServicesFunc
+	GetModelServices                GetModelServicesFunc
 	GetControllerObjectStoreService GetControllerObjectStoreServiceFunc
 	PrometheusRegisterer            prometheus.Registerer
 	NewMetricsCollector             func() *Collector
@@ -89,6 +132,9 @@ func (cfg ManifoldConfig) Validate() error {
 	if cfg.GetControllerDomainServices == nil {
 		return errors.NotValidf("nil GetControllerDomainServices func")
 	}
+	if cfg.GetModelServices == nil {
+		return errors.NotValidf("nil GetModelServices func")
+	}
 	if cfg.GetControllerObjectStoreService == nil {
 		return errors.NotValidf("nil GetControllerObjectStoreService func")
 	}
@@ -107,7 +153,7 @@ func (cfg ManifoldConfig) start(ctx context.Context, getter dependency.Getter) (
 		return nil, errors.Trace(err)
 	}
 
-	domainServices, err := cfg.GetControllerDomainServices(getter, cfg.DomainServicesName)
+	controllerServices, err := cfg.GetControllerDomainServices(getter, cfg.DomainServicesName)
 	if err != nil {
 		return nil, errors.Trace(err)
 	}
@@ -117,11 +163,21 @@ func (cfg ManifoldConfig) start(ctx context.Context, getter dependency.Getter) (
 		return nil, errors.Trace(err)
 	}
 
-	controllerSerivce := domainServices.Controller()
-	controllerModelUUID, err := controllerSerivce.ControllerModelUUID(ctx)
+	controllerInfoService := controllerServices.Controller()
+	controllerNodeService := controllerServices.ControllerNode()
+
+	// The controller model UUID selects the model-scoped domain services
+	// that own the controller-node credential hash.
+	controllerModelUUID, err := controllerInfoService.ControllerModelUUID(ctx)
 	if err != nil {
 		return nil, errors.Trace(err)
 	}
+
+	modelServices, err := cfg.GetModelServices(ctx, getter, cfg.DomainServicesName, controllerModelUUID)
+	if err != nil {
+		return nil, errors.Trace(err)
+	}
+	agentPasswordService := modelServices.AgentPassword()
 
 	metricsCollector := cfg.NewMetricsCollector()
 	if err := cfg.PrometheusRegisterer.Register(metricsCollector); err != nil {
@@ -130,17 +186,20 @@ func (cfg ManifoldConfig) start(ctx context.Context, getter dependency.Getter) (
 
 	var w worker.Worker
 	w, err = cfg.NewWorker(Config{
-		AccessService:       domainServices.Access(),
-		TracingService:      domainServices.Tracing(),
-		LoggingService:      domainServices.Logging(),
-		ObjectStoreService:  controllerObjectStoreService,
-		SSHServerService:    domainServices.ControllerSSH(),
-		Logger:              cfg.Logger,
-		SocketName:          cfg.SocketName,
-		SocketFileMode:      cfg.SocketFileMode,
-		NewSocketListener:   cfg.NewSocketListener,
-		ControllerModelUUID: controllerModelUUID,
-		MetricsCollector:    metricsCollector,
+		AccessService:         controllerServices.Access(),
+		TracingService:        controllerServices.Tracing(),
+		LoggingService:        controllerServices.Logging(),
+		ObjectStoreService:    controllerObjectStoreService,
+		SSHServerService:      controllerServices.ControllerSSH(),
+		ControllerInfoService: controllerInfoService,
+		ControllerNodeService: controllerNodeService,
+		AgentPasswordService:  agentPasswordService,
+		Logger:                cfg.Logger,
+		SocketName:            cfg.SocketName,
+		SocketFileMode:        cfg.SocketFileMode,
+		NewSocketListener:     cfg.NewSocketListener,
+		ControllerModelUUID:   controllerModelUUID,
+		MetricsCollector:      metricsCollector,
 	})
 	if err != nil {
 		cfg.PrometheusRegisterer.Unregister(metricsCollector)
@@ -161,14 +220,91 @@ func NewSocketListener(config socketlistener.Config) (SocketListener, error) {
 	return socketlistener.NewSocketListener(config)
 }
 
-// GetControllerDomainServices retrieves the controller domain services from the
-// dependency getter.
-func GetControllerDomainServices(getter dependency.Getter, name string) (services.ControllerDomainServices, error) {
-	var domainServices services.ControllerDomainServices
-	if err := getter.Get(name, &domainServices); err != nil {
+// GetControllerDomainServices retrieves the controller domain services from
+// the dependency getter, narrowed to the services this package consumes.
+func GetControllerDomainServices(getter dependency.Getter, name string) (ControllerServices, error) {
+	return coredependency.GetDependencyByName(getter, name, func(s services.ControllerDomainServices) ControllerServices {
+		return controllerServices{
+			accessService:         s.Access(),
+			tracingService:        s.Tracing(),
+			loggingService:        s.Logging(),
+			sshServerService:      s.ControllerSSH(),
+			controllerInfoService: s.Controller(),
+			controllerNodeService: s.ControllerNode(),
+		}
+	})
+}
+
+// controllerServices adapts the controller domain services to the narrow
+// ControllerServices interface consumed by this package.
+type controllerServices struct {
+	accessService         AccessService
+	tracingService        TracingService
+	loggingService        LoggingService
+	sshServerService      SSHServerService
+	controllerInfoService ControllerInfoService
+	controllerNodeService ControllerNodeService
+}
+
+// Access returns the access service.
+func (s controllerServices) Access() AccessService {
+	return s.accessService
+}
+
+// Tracing returns the tracing service.
+func (s controllerServices) Tracing() TracingService {
+	return s.tracingService
+}
+
+// Logging returns the logging service.
+func (s controllerServices) Logging() LoggingService {
+	return s.loggingService
+}
+
+// ControllerSSH returns the SSH server service.
+func (s controllerServices) ControllerSSH() SSHServerService {
+	return s.sshServerService
+}
+
+// Controller returns the controller info service.
+func (s controllerServices) Controller() ControllerInfoService {
+	return s.controllerInfoService
+}
+
+// ControllerNode returns the controller node service.
+func (s controllerServices) ControllerNode() ControllerNodeService {
+	return s.controllerNodeService
+}
+
+// GetModelServices retrieves the controller model's domain services from
+// the dependency getter, narrowed to the agent password service consumed
+// by this package. The controller model UUID selects the model-scoped
+// services that own the controller-node credential hash.
+func GetModelServices(ctx context.Context, getter dependency.Getter, name string, controllerModelUUID model.UUID) (ModelServices, error) {
+	domainServicesGetter, err := coredependency.GetDependencyByName(getter, name, func(s services.DomainServicesGetter) services.DomainServicesGetter {
+		return s
+	})
+	if err != nil {
 		return nil, errors.Trace(err)
 	}
-	return domainServices, nil
+	modelServices, err := domainServicesGetter.ServicesForModel(ctx, controllerModelUUID)
+	if err != nil {
+		return nil, errors.Trace(err)
+	}
+	return modelDomainServices{
+		agentPasswordService: modelServices.AgentPassword(),
+	}, nil
+}
+
+// modelDomainServices adapts the controller model's domain services to the
+// narrow ModelServices interface consumed by this package.
+type modelDomainServices struct {
+	agentPasswordService AgentPasswordService
+}
+
+// AgentPassword returns the agent password service.
+func (s modelDomainServices) AgentPassword() AgentPasswordService {
+	return s.agentPasswordService
 }
 
 // GetControllerObjectStoreService retrieves the controller object store service

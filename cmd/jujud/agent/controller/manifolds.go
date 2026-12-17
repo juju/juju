@@ -767,6 +767,7 @@ func commonManifolds(config ManifoldsConfig) dependency.Manifolds {
 			SocketName:                      config.ControlSocketPath,
 			SocketFileMode:                  0o660,
 			GetControllerDomainServices:     controlsocket.GetControllerDomainServices,
+			GetModelServices:                controlsocket.GetModelServices,
 			GetControllerObjectStoreService: controlsocket.GetControllerObjectStoreService,
 			PrometheusRegisterer:            config.PrometheusRegisterer,
 			NewMetricsCollector:             controlsocket.NewMetricsCollector,
