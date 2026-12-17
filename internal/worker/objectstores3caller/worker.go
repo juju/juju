@@ -167,7 +167,12 @@ func (w *s3Worker) loop() (err error) {
 	// barrier. This ensures the subscription is active before we read
 	// the current backend state.
 	if _, err := eventsource.ConsumeInitialEvent(ctx, osbWatcher); err != nil {
-		return errors.Trace(err)
+		select {
+		case <-w.catacomb.Dying():
+			return w.catacomb.ErrDying()
+		default:
+			return errors.Trace(err)
+		}
 	}
 
 	// Create the initial session now that the watcher subscription is
@@ -186,12 +191,17 @@ func (w *s3Worker) loop() (err error) {
 	// Report the initial started state.
 	w.reportInternalState(stateStarted)
 
+	changes := osbWatcher.Changes()
 	for {
 		select {
 		case <-w.catacomb.Dying():
 			return w.catacomb.ErrDying()
 
-		case <-osbWatcher.Changes():
+		case _, ok := <-changes:
+			if !ok {
+				changes = nil
+				continue
+			}
 			client, err := w.makeNewClient(ctx)
 			if err != nil {
 				return errors.Trace(err)
