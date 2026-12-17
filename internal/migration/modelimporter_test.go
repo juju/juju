@@ -66,7 +66,7 @@ func (s *modelImporterSuite) TestImportModel(c *tc.C) {
 	importer := migration.NewModelImporter(scope, s.ModelDomainServicesGetter(c), nil, "controller-uuid", loggertesting.WrapCheckLog(c), clock.WallClock)
 
 	payload := &latest.ModelExport{
-		AgentStream: []latest.AgentStream{{ID: new(int64(1)), Name: "proposed"}},
+		AgentStream: []latest.AgentStream{{ID: 1, Name: "proposed"}},
 		AgentVersion: []latest.AgentVersion{{
 			StreamID: 1, TargetVersion: jujuversion.Current.String(),
 		}},
