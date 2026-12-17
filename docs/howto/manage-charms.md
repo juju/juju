@@ -125,7 +125,7 @@ See more: {ref}`command-juju-deploy`
 
 ````{dropdown} Example: Deploy a local charm with a resource
 
-If your charm's `metadata.yaml` specifies a {ref}`resource <charm-resource>`, you must also explicitly pass the resource. For example:
+When you deploy a local charm on Kubernetes, supply its declared OCI image resources. For a local rock or a private registry, first {ref}`prepare the OCI image reference or descriptor <use-an-oci-image-for-a-charm-resource>`. For example:
 
 ```text
 juju deploy ./demo-api-charm_ubuntu-22.04-amd64.charm --resource \
