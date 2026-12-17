@@ -6,10 +6,11 @@ model_type="$1"
 target_version="$2"
 attempt=0
 while true; do
+  STATUS_JSON=$(juju status -m controller --format json || echo "{}")
   if [[ "$model_type" == "iaas" ]]; then
-    UPDATED=$( (juju ssh -mcontroller 0 sudo cat /var/lib/juju/agents/machine-0/agent.conf || echo "") | yq -r '.upgradedToVersion' )
+    UPDATED=$(echo "$STATUS_JSON" | jq -r '.machines["0"]["juju-status"].version')
   elif [[ "$model_type" == "caas" ]]; then
-    UPDATED=$( (juju ssh -mcontroller 0 cat /var/lib/juju/agents/controller-0/agent.conf || echo "") | yq -r '.upgradedToVersion' )
+    UPDATED=$(echo "$STATUS_JSON" | jq -r '.applications.controller.units["controller/0"]["juju-status"].version')
   fi
 
   if [[ $UPDATED == $target_version* ]]; then
