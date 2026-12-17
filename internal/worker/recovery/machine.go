@@ -69,7 +69,10 @@ func newMachineFinaliser(cfg MachineManifoldConfig, deps *manifoldDependencies) 
 }
 
 // Finalise rebinds the replacement machine's passwords, publishes its API host
-// ports and removes bootstrap-only SSH keys.
+// ports and requests bootstrap-only SSH key removal.
+// TODO(recovery): the production wiring is snap-confined, where
+// RemoveBootstrapSSHKeys is a no-op, so host-side key cleanup remains
+// pending; the completion marker must not claim the keys were removed.
 func (f *machineFinaliser) Finalise(ctx context.Context) error {
 	name := machine.Name(f.controllerID)
 	if err := f.verifyInstance(ctx, name); err != nil {

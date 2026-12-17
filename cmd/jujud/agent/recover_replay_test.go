@@ -81,7 +81,7 @@ func (s *recoverySuite) TestRecoverStateReplaysArchivedDatabases(c *tc.C) {
 	commonDir := s.writeRecoveryMarker(c)
 	// The replacement's bootstrap writes its nonce to the data directory.
 	c.Assert(os.WriteFile(
-		filepath.Join(dataDir, cloudconfig.NonceFile), []byte("replacement-machine-nonce"), 0600,
+		filepath.Join(dataDir, cloudconfig.NonceFile), []byte("replacement-machine-nonce"), 0o600,
 	), tc.ErrorIsNil)
 
 	alice := usertesting.GenNewName(c, "alice")
@@ -207,6 +207,18 @@ WHERE space.uuid = 'space'`).Scan(&gotUUID, &space)
 				c.Check(gotUUID, tc.Equals, uuid)
 				c.Check(space, tc.Equals, name+"-space")
 
+				// TODO(test): these assertions authenticate with the rotated
+				// runtime.conf password and a nonce written by this test, so they can
+				// pass even when the recovered machine agent cannot log in with the
+				// configuration it actually receives. Restore the deferred 4.1
+				// recovery contracts with the split-agent recovery work on main: agent
+				// login using the password and nonce read from the recovered agent's
+				// agent.conf, a password-write failure leaving the import incomplete,
+				// and the replacement keeping the archived controller SSH identity.
+				// See 4.1 cmd/jujuagentd/agent/recover_test.go at 4628a40da6b
+				// (checkRecoveredAgentLogin,
+				// TestPasswordWriteFailureLeavesImportIncomplete,
+				// TestRecoverMachineInitialisesReplacement).
 				passwords := recoveryAgentPasswords(controllerDB, modelDB)
 				if uuid == testControllerModelUUID {
 					// The controller machine authenticates with the rotated

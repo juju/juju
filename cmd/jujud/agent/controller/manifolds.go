@@ -1028,8 +1028,15 @@ func IAASManifolds(config ManifoldsConfig) dependency.Manifolds {
 
 		// Recovery worker finalises a recovered machine controller
 		// before ordinary controller workers start: it rebinds the
-		// replacement's credentials, publishes its API host ports,
-		// removes bootstrap-only SSH keys and unlocks the bootstrap gate.
+		// replacement's credentials, publishes its API host ports and
+		// unlocks the bootstrap gate.
+		// TODO(recovery): this finaliser wiring is provisional. The
+		// controller runs snap-confined, so DeleteBootstrapSSHKeys
+		// returns early and bootstrap-only SSH keys still grant access
+		// once the completion marker unlocks the gate. Host-side key
+		// cleanup is pending: a later recovery port must implement it
+		// and verify its outcome before the completion marker claims
+		// the keys are removed.
 		recoveryName: ifRecovery(ifControllerProxyReady(ifDatabaseUpgradeComplete(recovery.MachineManifold(recovery.MachineManifoldConfig{
 			ManifoldConfig: recovery.ManifoldConfig{
 				BootstrapGateName:   isBootstrapGateName,

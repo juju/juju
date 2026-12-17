@@ -112,6 +112,11 @@ func (w *recoveryWorker) loop() error {
 			w.logger.Errorf(ctx, "recording bootstrap flag: %v", err)
 			return errors.Capture(err)
 		}
+		// TODO(recovery): this marker records the finaliser returning
+		// nil; under snap confinement its wired SSH key removal is a
+		// no-op, so bootstrap-only SSH keys may still grant host
+		// access. Record the host-side key cleanup as pending until a
+		// later recovery port implements and verifies it.
 		if err := internalrecovery.WriteMarker(w.cfg.DataDir, internalrecovery.CompletedFile, w.cfg.Checksum); err != nil {
 			w.logger.Errorf(ctx, "writing recovery completion marker: %v", err)
 			return errors.Capture(err)
