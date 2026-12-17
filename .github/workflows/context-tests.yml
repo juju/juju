@@ -74,6 +74,10 @@ jobs:
             check-unit-tests:
               - '**.go'
               - 'go.mod'
+              - 'go.sum'
+              - 'domain/access/authorization/*.fga'
+              - 'domain/schema/controller/sql/*-openfga*.sql'
+              - 'domain/access/authorization/sqlite-migrations.tsv'
               - '.github/workflows/build.yml'
               - '.github/workflows/unit-tests.yml'
               - '.github/workflows/context-tests.yml'

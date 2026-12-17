@@ -1,0 +1,33 @@
+# Copyright 2026 Canonical Ltd.
+# Licensed under the AGPLv3, see LICENCE file for details.
+# Based on JIMM v3.6.4's parent relations, without groups or roles.
+
+model
+  schema 1.1
+
+type user
+
+type controller
+  relations
+    define login: [user, user:*] or administrator
+    define administrator: [user]
+
+type cloud
+  relations
+    define controller: [controller]
+    define add_model: [user, user:*] or administrator
+    define administrator: [user, user:*] or administrator from controller
+
+type model
+  relations
+    define controller: [controller]
+    define reader: [user, user:*] or writer
+    define writer: [user, user:*] or administrator
+    define administrator: [user, user:*] or administrator from controller
+
+type applicationoffer
+  relations
+    define model: [model]
+    define reader: [user, user:*] or consumer
+    define consumer: [user, user:*] or administrator
+    define administrator: [user, user:*] or administrator from model
