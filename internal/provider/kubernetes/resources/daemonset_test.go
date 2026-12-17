@@ -14,7 +14,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/client-go/kubernetes"
 	v1 "k8s.io/client-go/kubernetes/typed/apps/v1"
 
 	"github.com/juju/juju/internal/provider/kubernetes/constants"
@@ -62,63 +62,41 @@ func (s *daemonsetSuite) TestApply(c *gc.C) {
 	c.Assert(result.GetAnnotations(), gc.DeepEquals, map[string]string{"a": "b"})
 }
 
-func (s *daemonsetSuite) TestApplyReplaceProbeHandler(c *gc.C) {
-	httpProbe := func(path string) *corev1.Probe {
-		return &corev1.Probe{
-			ProbeHandler: corev1.ProbeHandler{
-				HTTPGet: &corev1.HTTPGetAction{
-					Path: path,
-					Port: intstr.FromInt(38812),
+func (s *daemonsetSuite) TestApplyEdgeCases(c *gc.C) {
+	assertWorkloadApplyBehaviors(c, workloadTestAdapter{
+		resourcePlural: "daemonsets",
+		name:           "ds1",
+		namespace:      "test",
+		newResource: func(client kubernetes.Interface, opts workloadSpecOpts) resources.Resource {
+			ds := &appsv1.DaemonSet{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:        "ds1",
+					Namespace:   "test",
+					Annotations: opts.annotations,
 				},
-			},
-		}
-	}
-	execProbe := func(level string) *corev1.Probe {
-		return &corev1.Probe{
-			ProbeHandler: corev1.ProbeHandler{
-				Exec: &corev1.ExecAction{
-					Command: []string{"/charm/bin/pebble", "health", "--level", level},
+				Spec: appsv1.DaemonSetSpec{
+					MinReadySeconds:      opts.minReadySeconds,
+					RevisionHistoryLimit: opts.revisionHistoryLimit,
+					Template: corev1.PodTemplateSpec{
+						Spec: corev1.PodSpec{Containers: opts.containers},
+					},
 				},
-			},
-		}
-	}
-
-	ds := &appsv1.DaemonSet{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "ds1",
-			Namespace: "test",
+			}
+			return resources.NewDaemonSet(client.AppsV1().DaemonSets("test"), "test", "ds1", ds)
 		},
-		Spec: appsv1.DaemonSetSpec{
-			Template: corev1.PodTemplateSpec{
-				Spec: corev1.PodSpec{
-					Containers: []corev1.Container{{
-						Name:           "charm",
-						LivenessProbe:  httpProbe("/v1/health?level=alive"),
-						ReadinessProbe: httpProbe("/v1/health?level=ready"),
-						StartupProbe:   httpProbe("/v1/health?level=alive"),
-					}},
-				},
-			},
+		get: func(ctx context.Context, client kubernetes.Interface) (workloadSpecState, error) {
+			res, err := client.AppsV1().DaemonSets("test").Get(ctx, "ds1", metav1.GetOptions{})
+			if err != nil {
+				return workloadSpecState{}, err
+			}
+			return workloadSpecState{
+				obj:                  res,
+				containers:           res.Spec.Template.Spec.Containers,
+				revisionHistoryLimit: res.Spec.RevisionHistoryLimit,
+				minReadySeconds:      res.Spec.MinReadySeconds,
+			}, nil
 		},
-	}
-	dsResource := resources.NewDaemonSet(s.client.AppsV1().DaemonSets(ds.Namespace), "test", "ds1", ds)
-	c.Assert(dsResource.Apply(context.TODO()), jc.ErrorIsNil)
-
-	ds.Spec.Template.Spec.Containers[0].LivenessProbe = execProbe("alive")
-	ds.Spec.Template.Spec.Containers[0].ReadinessProbe = execProbe("ready")
-	ds.Spec.Template.Spec.Containers[0].StartupProbe = execProbe("alive")
-	dsResource = resources.NewDaemonSet(s.client.AppsV1().DaemonSets(ds.Namespace), "test", "ds1", ds)
-	c.Assert(dsResource.Apply(context.TODO()), jc.ErrorIsNil)
-
-	result, err := s.client.AppsV1().DaemonSets("test").Get(context.TODO(), "ds1", metav1.GetOptions{})
-	c.Assert(err, jc.ErrorIsNil)
-	ctr := result.Spec.Template.Spec.Containers[0]
-	c.Check(ctr.LivenessProbe.HTTPGet, gc.IsNil)
-	c.Check(ctr.LivenessProbe.Exec, gc.NotNil)
-	c.Check(ctr.ReadinessProbe.HTTPGet, gc.IsNil)
-	c.Check(ctr.ReadinessProbe.Exec, gc.NotNil)
-	c.Check(ctr.StartupProbe.HTTPGet, gc.IsNil)
-	c.Check(ctr.StartupProbe.Exec, gc.NotNil)
+	})
 }
 
 func (s *daemonsetSuite) TestGet(c *gc.C) {

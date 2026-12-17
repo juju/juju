@@ -135,7 +135,10 @@ check_probes() {
 			echo "${cmd_out}" | check "^/charm/bin/pebble health --level ${expected_level}$"
 
 			mapfile -t probe_cmd < <(yq -r '.exec.command[]' <<<"${probe_json}")
-			probe_output=$(kubectl exec -n "${model_name}" "${pod_name}" -c "${ctr}" -- "${probe_cmd[@]}")
+			if ! probe_output=$(kubectl exec -n "${model_name}" "${pod_name}" -c "${ctr}" -- "${probe_cmd[@]}"); then
+				echo "Probe ${probe} exec failed for container ${ctr} in pod ${pod_name}: ${probe_output}" >&2
+				return 1
+			fi
 			echo "${probe_output}" | check "^healthy$"
 		done
 	done

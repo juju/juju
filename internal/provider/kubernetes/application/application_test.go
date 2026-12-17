@@ -4168,6 +4168,8 @@ func (s *applicationSuite) TestEnsureExecProbes(c *gc.C) {
 			c.Check(ctr.StartupProbe.TimeoutSeconds, gc.Equals, int32(5))
 
 			// The shared TCP health port must no longer be bound.
+			c.Check(slices.Contains(ctr.Args, "run"), jc.IsTrue)
+			c.Check(slices.Contains(ctr.Args, "--verbose"), jc.IsTrue)
 			for _, arg := range ctr.Args {
 				c.Check(arg, gc.Not(gc.Equals), "--http")
 				c.Check(arg, gc.Not(gc.Equals), ":38812")

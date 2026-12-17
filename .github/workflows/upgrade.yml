@@ -334,10 +334,12 @@ jobs:
           done
 
           if [[ ${{ matrix.cloud }} == 'microk8s' ]]; then
+            : "${TARGET_JUJU_VERSION:?TARGET_JUJU_VERSION must not be empty}"
+            : "${CHARM_microk8s:?CHARM_microk8s must not be empty}"
             attempt=0
             while true; do
               sts_version=$(sg snap_microk8s "microk8s kubectl -n m get statefulset/${CHARM_microk8s} -o jsonpath='{.metadata.annotations.juju\.is/version}'" || echo "")
-              if [[ $sts_version == $TARGET_JUJU_VERSION* ]]; then
+              if [[ "$sts_version" == "$TARGET_JUJU_VERSION"* ]]; then
                 break
               fi
               sleep 5

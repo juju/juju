@@ -103,18 +103,6 @@ var (
 // pebbleBinary is the path to the Pebble binary inside application containers.
 const pebbleBinary = "/charm/bin/pebble"
 
-// pebbleHealthHandler returns an exec probe handler when useExecProbe is set,
-// and otherwise the legacy HTTP probe handler for the given port and level.
-func pebbleHealthHandler(useExecProbe bool, level, port string) corev1.ProbeHandler {
-	if useExecProbe {
-		return pebble.HealthHandler(pebbleBinary, level)
-	}
-	if level == pebble.HealthLevelReady {
-		return pebble.ReadinessHandler(port)
-	}
-	return pebble.LivenessHandler(port)
-}
-
 type app struct {
 	name           string
 	namespace      string
@@ -1724,26 +1712,29 @@ func (a *app) ApplicationPodSpec(config caas.ApplicationConfig) (*corev1.PodSpec
 			Value: features,
 		})
 	}
-	// useExecProbe switches Pebble health checks from an HTTP listener bound to
-	// a TCP port to exec probes that query the Pebble daemon over its unix
-	// socket.
-	useExecProbe := agentVersionNoBuild.Compare(pebbleExecProbeVersion) >= 0
+	// execHealthChecks switches Pebble health checks from TCP HTTP listeners
+	// to unix-socket exec probes: omitting --http from Pebble args, adjusting
+	// probe timeout/period, and using exec probe handlers across containers.
+	execHealthChecks := agentVersionNoBuild.Compare(pebbleExecProbeVersion) >= 0
 
 	probeTimeout := int32(containerProbeTimeout)
 	probePeriod := int32(containerProbePeriod)
-	if useExecProbe {
+	if execHealthChecks {
 		probeTimeout = containerExecProbeTimeout
 		probePeriod = containerExecProbePeriod
 	}
 
 	charmContainerCommand := []string{pebbleBinary}
 	charmContainerArgs := []string{"run"}
-	if !useExecProbe {
+	if !execHealthChecks {
 		charmContainerArgs = append(charmContainerArgs, "--http", fmt.Sprintf(":%s", containerAgentPebblePort))
 	}
 	charmContainerArgs = append(charmContainerArgs, "--verbose")
+	charmLivenessHandler, charmReadinessHandler, charmStartupHandler := pebbleHandlers(
+		execHealthChecks, containerAgentPebblePort,
+	)
 	charmContainerLivenessProbe := &corev1.Probe{
-		ProbeHandler:        pebbleHealthHandler(useExecProbe, pebble.HealthLevelAlive, containerAgentPebblePort),
+		ProbeHandler:        charmLivenessHandler,
 		InitialDelaySeconds: containerProbeInitialDelay,
 		TimeoutSeconds:      probeTimeout,
 		PeriodSeconds:       probePeriod,
@@ -1751,7 +1742,7 @@ func (a *app) ApplicationPodSpec(config caas.ApplicationConfig) (*corev1.PodSpec
 		FailureThreshold:    containerLivenessProbeFailure,
 	}
 	charmContainerReadinessProbe := &corev1.Probe{
-		ProbeHandler:        pebbleHealthHandler(useExecProbe, pebble.HealthLevelReady, containerAgentPebblePort),
+		ProbeHandler:        charmReadinessHandler,
 		InitialDelaySeconds: containerProbeInitialDelay,
 		TimeoutSeconds:      probeTimeout,
 		PeriodSeconds:       probePeriod,
@@ -1759,7 +1750,7 @@ func (a *app) ApplicationPodSpec(config caas.ApplicationConfig) (*corev1.PodSpec
 		FailureThreshold:    containerReadinessProbeFailure,
 	}
 	charmContainerStartupProbe := &corev1.Probe{
-		ProbeHandler:        pebbleHealthHandler(useExecProbe, pebble.HealthLevelAlive, containerAgentPebblePort),
+		ProbeHandler:        charmStartupHandler,
 		InitialDelaySeconds: containerProbeInitialDelay,
 		TimeoutSeconds:      probeTimeout,
 		PeriodSeconds:       probePeriod,
@@ -1953,11 +1944,15 @@ func (a *app) ApplicationPodSpec(config caas.ApplicationConfig) (*corev1.PodSpec
 			"--create-dirs",
 			"--hold",
 		}
-		if !useExecProbe {
+		if !execHealthChecks {
 			workloadArgs = append(workloadArgs, "--http", fmt.Sprintf(":%s", pebble.WorkloadHealthCheckPort(i)))
 		}
 		workloadArgs = append(workloadArgs, "--verbose")
 		workloadArgs = append(workloadArgs, containerExtraArgs...)
+
+		workloadLivenessHandler, workloadReadinessHandler, workloadStartupHandler := pebbleHandlers(
+			execHealthChecks, pebble.WorkloadHealthCheckPort(i),
+		)
 
 		container := corev1.Container{
 			Name:            v.Name,
@@ -1970,7 +1965,7 @@ func (a *app) ApplicationPodSpec(config caas.ApplicationConfig) (*corev1.PodSpec
 				Value: v.Name,
 			}}, containerExtraEnv...),
 			LivenessProbe: &corev1.Probe{
-				ProbeHandler:        pebbleHealthHandler(useExecProbe, pebble.HealthLevelAlive, pebble.WorkloadHealthCheckPort(i)),
+				ProbeHandler:        workloadLivenessHandler,
 				InitialDelaySeconds: containerProbeInitialDelay,
 				TimeoutSeconds:      probeTimeout,
 				PeriodSeconds:       probePeriod,
@@ -1978,7 +1973,7 @@ func (a *app) ApplicationPodSpec(config caas.ApplicationConfig) (*corev1.PodSpec
 				FailureThreshold:    containerLivenessProbeFailure,
 			},
 			ReadinessProbe: &corev1.Probe{
-				ProbeHandler:        pebbleHealthHandler(useExecProbe, pebble.HealthLevelReady, pebble.WorkloadHealthCheckPort(i)),
+				ProbeHandler:        workloadReadinessHandler,
 				InitialDelaySeconds: containerProbeInitialDelay,
 				TimeoutSeconds:      probeTimeout,
 				PeriodSeconds:       probePeriod,
@@ -2003,7 +1998,7 @@ func (a *app) ApplicationPodSpec(config caas.ApplicationConfig) (*corev1.PodSpec
 			container.LivenessProbe.InitialDelaySeconds = 0
 			container.ReadinessProbe.InitialDelaySeconds = 0
 			container.StartupProbe = &corev1.Probe{
-				ProbeHandler:     pebbleHealthHandler(useExecProbe, pebble.HealthLevelAlive, pebble.WorkloadHealthCheckPort(i)),
+				ProbeHandler:     workloadStartupHandler,
 				TimeoutSeconds:   probeTimeout,
 				PeriodSeconds:    containerStartupProbePeriodV36,
 				SuccessThreshold: containerProbeSuccess,
@@ -2219,6 +2214,18 @@ func (a *app) ApplicationPodSpec(config caas.ApplicationConfig) (*corev1.PodSpec
 		}
 	}
 	return spec, nil
+}
+
+// pebbleHandlers returns the liveness, readiness, and startup probe handlers
+// for a Pebble container. When exec is true, probes query Pebble over its
+// unix socket and port is ignored; otherwise HTTP probes use port.
+func pebbleHandlers(exec bool, port string) (liveness, readiness, startup corev1.ProbeHandler) {
+	if exec {
+		return pebble.HealthHandler(pebbleBinary, pebble.HealthLevelAlive),
+			pebble.HealthHandler(pebbleBinary, pebble.HealthLevelReady),
+			pebble.HealthHandler(pebbleBinary, pebble.HealthLevelAlive)
+	}
+	return pebble.LivenessHandler(port), pebble.ReadinessHandler(port), pebble.LivenessHandler(port)
 }
 
 func (a *app) applyImagePullSecrets(applier resources.Applier, config caas.ApplicationConfig) error {
