@@ -23,7 +23,7 @@ ON generation (name);
 -- generation_unit, "application" tracks the whole application, including
 -- units added later, and keeps no per-unit rows.
 CREATE TABLE generation_tracking_mode (
-    id INT PRIMARY KEY,
+    id INT PRIMARY KEY NOT NULL,
     name TEXT NOT NULL
 );
 

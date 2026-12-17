@@ -55,6 +55,7 @@ charm_run_as_kind
 charm_source
 charm_storage_kind
 container_type
+generation_tracking_mode
 hash_kind
 ip_address_config_type
 ip_address_origin

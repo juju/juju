@@ -635,7 +635,7 @@ type GenerationApplication struct {
 }
 
 type GenerationTrackingMode struct {
-	ID   *int64 `db:"id" json:"id" yaml:"id"`
+	ID   int64  `db:"id" json:"id" yaml:"id"`
 	Name string `db:"name" json:"name" yaml:"name"`
 }
 

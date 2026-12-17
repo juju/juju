@@ -22,22 +22,26 @@ func (s *modelSuite) TestLookupKeyExportDecodeLoadRoundTrip(c *tc.C) {
 	// immutable bootstrap fixtures and cannot be deleted during replay.
 	data, err := yaml.Marshal(map[string]any{"payload": map[string]any{
 		"agent_stream": before.AgentStream, "life": before.Life,
+		"generation_tracking_mode": before.GenerationTrackingMode,
 	}})
 	c.Assert(err, tc.ErrorIsNil)
 	dump, err := service.DecodeModelDump(data)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(dump.AgentStream, tc.SameContents, before.AgentStream)
 	c.Check(dump.Life, tc.SameContents, before.Life)
+	c.Check(dump.GenerationTrackingMode, tc.SameContents, before.GenerationTrackingMode)
 	execSQL(c, s.DB(), `DELETE FROM agent_stream WHERE id = 7`)
 	c.Assert(state.NewState(s.TxnRunner()).LoadModelDump(c.Context(), dump), tc.ErrorIsNil)
 	after, err := exporter.Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(after.AgentStream, tc.SameContents, before.AgentStream)
 	c.Check(after.Life, tc.SameContents, before.Life)
+	c.Check(after.GenerationTrackingMode, tc.SameContents, before.GenerationTrackingMode)
 	checkString(c, s.DB(), `SELECT name FROM agent_stream WHERE id = 0`, "released")
 	checkString(c, s.DB(), `SELECT name FROM agent_stream WHERE id = 7`, "recovery-stream")
 	checkString(c, s.DB(), `SELECT group_concat(DISTINCT typeof(id)) FROM agent_stream`, "integer")
 	checkString(c, s.DB(), `SELECT value FROM life WHERE id = 0`, "alive")
+	checkString(c, s.DB(), `SELECT group_concat(DISTINCT typeof(id)) FROM generation_tracking_mode`, "integer")
 }
 
 func (s *controllerSuite) TestLookupKeyExportDecodeLoadRoundTrip(c *tc.C) {

@@ -29,18 +29,18 @@ func TestLookupPrimaryKeySchemaSuite(t *testing.T) {
 func (s *lookupPrimaryKeySchemaSuite) TestModelLookupPrimaryKeys(c *tc.C) {
 	s.checkLookupPrimaryKeys(c, ModelDDL(), modelLookupPrimaryKeyTables, []string{
 		"relation_status_type", "removal_type", "storage_pool_origin",
-	}, []string{"generation_tracking_mode"}, reflect.TypeFor[modelexport.ModelExport]())
+	}, reflect.TypeFor[modelexport.ModelExport]())
 }
 
 func (s *lookupPrimaryKeySchemaSuite) TestControllerLookupPrimaryKeys(c *tc.C) {
 	s.checkLookupPrimaryKeys(c, ControllerDDL(), controllerLookupPrimaryKeyTables, []string{
 		"model_migration_import_phase_type", "model_migration_phase",
 		"object_store_backend_type", "secret_backend_origin",
-	}, nil, reflect.TypeFor[controllerexport.ControllerExport]())
+	}, reflect.TypeFor[controllerexport.ControllerExport]())
 }
 
 func (s *lookupPrimaryKeySchemaSuite) checkLookupPrimaryKeys(
-	c *tc.C, ddl *controllerschema.Schema, changed, alreadyNotNull, unchangedNullable []string, payload reflect.Type,
+	c *tc.C, ddl *controllerschema.Schema, changed, alreadyNotNull []string, payload reflect.Type,
 ) {
 	s.applyDDL(c, ddl)
 	rows, err := s.DB().QueryContext(c.Context(), `
@@ -58,16 +58,11 @@ ORDER BY m.name`)
 		var notNull int
 		c.Assert(rows.Scan(&table, &column, &notNull), tc.ErrorIsNil)
 		c.Check(column, tc.Equals, "id", tc.Commentf("table %s", table))
-		if slices.Contains(unchangedNullable, table) {
-			c.Check(notNull, tc.Equals, 0, tc.Commentf("table %s", table))
-		} else {
-			c.Check(notNull, tc.Equals, 1, tc.Commentf("table %s", table))
-		}
+		c.Check(notNull, tc.Equals, 1, tc.Commentf("table %s", table))
 		tables = append(tables, table)
 	}
 	c.Assert(rows.Err(), tc.ErrorIsNil)
 	expected := append(slices.Clone(changed), alreadyNotNull...)
-	expected = append(expected, unchangedNullable...)
 	slices.Sort(expected)
 	c.Check(tables, tc.DeepEquals, expected)
 
@@ -134,7 +129,7 @@ var modelLookupPrimaryKeyTables = []string{
 	"agent_stream", "architecture", "block_command_type", "block_device_provenance",
 	"change_log_edit_type", "change_log_namespace", "charm_config_type", "charm_provenance",
 	"charm_relation_role", "charm_relation_scope", "charm_resource_kind", "charm_run_as_kind",
-	"charm_source", "charm_storage_kind", "container_type", "hash_kind",
+	"charm_source", "charm_storage_kind", "container_type", "generation_tracking_mode", "hash_kind",
 	"ip_address_config_type", "ip_address_origin", "ip_address_scope", "ip_address_type",
 	"k8s_pod_status_value", "life", "link_layer_device_type", "machine_cloud_instance_status_value",
 	"machine_placement_scope", "machine_status_value", "network_address_scope", "operation_task_status_value",

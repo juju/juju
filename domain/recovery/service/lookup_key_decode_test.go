@@ -22,12 +22,13 @@ type lookupKeyDecodeSuite struct{ coretesting.BaseSuite }
 func TestLookupKeyDecodeSuite(t *testing.T) { tc.Run(t, &lookupKeyDecodeSuite{}) }
 
 func (s *lookupKeyDecodeSuite) TestModelLookupKeys(c *tc.C) {
-	// The 48 affected model keys, excluding the two target-local change-log
+	// The 49 affected model keys, excluding the two target-local change-log
 	// lookups that recovery deliberately does not decode or replay.
 	tables := strings.Fields(`agent_stream architecture block_command_type
 		block_device_provenance charm_config_type charm_provenance
 		charm_relation_role charm_relation_scope charm_resource_kind
-		charm_run_as_kind charm_source charm_storage_kind container_type hash_kind
+		charm_run_as_kind charm_source charm_storage_kind container_type
+		generation_tracking_mode hash_kind
 		ip_address_config_type ip_address_origin ip_address_scope ip_address_type
 		k8s_pod_status_value life link_layer_device_type
 		machine_cloud_instance_status_value machine_placement_scope machine_status_value
@@ -38,7 +39,7 @@ func (s *lookupKeyDecodeSuite) TestModelLookupKeys(c *tc.C) {
 		storage_kind storage_provision_scope storage_volume_device_type
 		storage_volume_status_value unit_agent_status_value virtual_port_type
 		workload_status_value`)
-	c.Assert(tables, tc.HasLen, 46)
+	c.Assert(tables, tc.HasLen, 47)
 	checkLookupDumpKeys(c, reflect.TypeFor[modeltypes.ModelExport](), tables, func(data []byte) (reflect.Value, error) {
 		dump, err := DecodeModelDump(data)
 		if err != nil {

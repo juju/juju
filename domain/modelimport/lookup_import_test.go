@@ -57,6 +57,9 @@ func (s *importSuite) TestLegacyLookupPersistenceRoundTrip(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	payload, ok := transformed.(latest.ModelExport)
 	c.Assert(ok, tc.IsTrue)
+	c.Check(payload.GenerationTrackingMode, tc.SameContents, []v4_2_0.GenerationTrackingMode{
+		{ID: 0, Name: "unit"}, {ID: 1, Name: "application"},
+	})
 
 	for range 2 {
 		// Repeated imports must preserve seed rows and avoid duplicates.
@@ -68,6 +71,7 @@ func (s *importSuite) TestLegacyLookupPersistenceRoundTrip(c *tc.C) {
 	c.Check(got.AgentStream, tc.SameContents, seeded.AgentStream)
 	c.Check(got.ChangeLogEditType, tc.SameContents, seeded.ChangeLogEditType)
 	c.Check(got.ChangeLogNamespace, tc.SameContents, seeded.ChangeLogNamespace)
+	c.Check(got.GenerationTrackingMode, tc.SameContents, seeded.GenerationTrackingMode)
 	wantDevices := append(seeded.StorageVolumeDeviceType,
 		v4_2_0.StorageVolumeDeviceType{ID: 17, Name: "custom-null"},
 		v4_2_0.StorageVolumeDeviceType{ID: 18, Name: "custom-described", Description: new("custom device description")},
@@ -100,6 +104,7 @@ OR (id = 18 AND name = 'custom-described' AND description = 'custom device descr
 	c.Check(roundTrip.AgentStream, tc.SameContents, seeded.AgentStream)
 	c.Check(roundTrip.StorageVolumeDeviceType, tc.SameContents, wantDevices)
 	c.Check(roundTrip.SecretRole, tc.SameContents, wantRoles)
+	c.Check(roundTrip.GenerationTrackingMode, tc.SameContents, seeded.GenerationTrackingMode)
 }
 
 func (s *importSuite) TestLegacyLookupMissingWireID(c *tc.C) {
@@ -136,10 +141,14 @@ func (s *importSuite) TestReleased41LookupPersistence(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	payload, ok := converted.(latest.ModelExport)
 	c.Assert(ok, tc.IsTrue)
+	c.Check(payload.GenerationTrackingMode, tc.SameContents, []v4_2_0.GenerationTrackingMode{
+		{ID: 0, Name: "unit"}, {ID: 1, Name: "application"},
+	})
 	err = modelimport.NewImporter(s.TxnRunnerFactory()).Import(c.Context(), &payload)
 	c.Assert(err, tc.ErrorIsNil)
 	got, err := exportstate.NewState(s.TxnRunnerFactory()).Export(c.Context())
 	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got.GenerationTrackingMode, tc.SameContents, payload.GenerationTrackingMode)
 	var found []v4_2_0.StorageVolumeDeviceType
 	for _, row := range got.StorageVolumeDeviceType {
 		if row.ID == 17 {
