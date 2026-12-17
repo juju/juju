@@ -1,7 +1,7 @@
 // Copyright 2026 Canonical Ltd.
 // Licensed under the AGPLv3, see LICENCE file for details.
 
-package to_v4_1_0
+package to_v4_2_0
 
 import (
 	"fmt"
@@ -11,8 +11,8 @@ import (
 	"github.com/juju/tc"
 
 	coreerrors "github.com/juju/juju/core/errors"
-	"github.com/juju/juju/domain/export/types/v4_0_12"
 	"github.com/juju/juju/domain/export/types/v4_1_0"
+	"github.com/juju/juju/domain/export/types/v4_2_0"
 	coretesting "github.com/juju/juju/internal/testing"
 )
 
@@ -28,8 +28,8 @@ func TestLookupDeltasSuite(t *testing.T) {
 // lookup is checked, not just a representative ID/name pair. The fixed count
 // prevents a missing target type change from silently reducing coverage.
 func (s *lookupDeltasSuite) TestCompleteRows(c *tc.C) {
-	source := reflect.TypeFor[v4_0_12.ModelExport]()
-	target := reflect.TypeFor[v4_1_0.ModelExport]()
+	source := reflect.TypeFor[v4_1_0.ModelExport]()
+	target := reflect.TypeFor[v4_2_0.ModelExport]()
 	lookups := 0
 	for field := range source.Fields() {
 		if field.Name == "ChangeLog" || field.Name == "ChangeLogEditType" || field.Name == "ChangeLogNamespace" {
@@ -52,7 +52,7 @@ func (s *lookupDeltasSuite) TestCompleteRows(c *tc.C) {
 
 		call := func(rows reflect.Value) (reflect.Value, error) {
 			out := method.Call([]reflect.Value{
-				reflect.ValueOf(c.Context()), rows, reflect.ValueOf((*v4_0_12.ModelExport)(nil)),
+				reflect.ValueOf(c.Context()), rows, reflect.ValueOf((*v4_1_0.ModelExport)(nil)),
 			})
 			if !out[1].IsNil() {
 				return out[0], out[1].Interface().(error)
@@ -109,18 +109,23 @@ func (s *lookupDeltasSuite) TestCompleteRows(c *tc.C) {
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(got.Len(), tc.Equals, 0)
 	}
-	c.Check(lookups, tc.Equals, 45)
+	c.Check(lookups, tc.Equals, 46)
 }
 
 func (s *lookupDeltasSuite) TestTransformPreservesTargetLocalExclusions(c *tc.C) {
-	got, err := NewTransform(NewDeltas())(c.Context(), v4_0_12.ModelExport{
-		ChangeLogEditType:  []v4_0_12.ChangeLogEditType{{EditType: new("legacy")}},
-		ChangeLogNamespace: []v4_0_12.ChangeLogNamespace{{Namespace: new("legacy"), Description: new("legacy")}},
+	got, err := NewTransform(NewDeltas())(c.Context(), v4_1_0.ModelExport{
+		ChangeLogEditType:  []v4_1_0.ChangeLogEditType{{EditType: new("legacy")}},
+		ChangeLogNamespace: []v4_1_0.ChangeLogNamespace{{Namespace: new("legacy"), Description: new("legacy")}},
+		SshKeyAlgorithmType: []v4_1_0.SshKeyAlgorithmType{
+			{ID: new(int64(0)), Type: "ssh-rsa"},
+			{ID: new(int64(1)), Type: "ecdsa-sha2-nistp256"},
+			{ID: new(int64(2)), Type: "ssh-ed25519"},
+		},
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(got.ChangeLogEditType, tc.HasLen, 0)
 	c.Check(got.ChangeLogNamespace, tc.HasLen, 0)
-	c.Check(got.SshKeyAlgorithmType, tc.DeepEquals, []v4_1_0.SshKeyAlgorithmType{
+	c.Check(got.SshKeyAlgorithmType, tc.DeepEquals, []v4_2_0.SshKeyAlgorithmType{
 		{ID: 0, Type: "ssh-rsa"},
 		{ID: 1, Type: "ecdsa-sha2-nistp256"},
 		{ID: 2, Type: "ssh-ed25519"},

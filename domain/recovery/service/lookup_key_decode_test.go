@@ -12,8 +12,8 @@ import (
 	"github.com/juju/tc"
 	"gopkg.in/yaml.v3"
 
-	controllertypes "github.com/juju/juju/domain/export/types/controller/v4_1_0"
-	modeltypes "github.com/juju/juju/domain/export/types/v4_1_0"
+	controllertypes "github.com/juju/juju/domain/export/types/controller/v4_2_0"
+	modeltypes "github.com/juju/juju/domain/export/types/v4_2_0"
 	coretesting "github.com/juju/juju/internal/testing"
 )
 
@@ -82,6 +82,25 @@ func (s *lookupKeyDecodeSuite) TestExcludedLookupKeys(c *tc.C) {
 	c.Check(controller.Present, tc.HasLen, 0)
 	c.Check(controller.ChangeLogEditType, tc.HasLen, 0)
 	c.Check(controller.ChangeLogNamespace, tc.HasLen, 0)
+}
+
+func (s *lookupKeyDecodeSuite) TestPreflightLookupIDs(c *tc.C) {
+	for _, table := range []string{"agent_stream", "container_type", "cloud_type", "model_type"} {
+		for _, row := range []string{"{}", "{id: null}", "{id: 0}"} {
+			data := "payload:\n  " + table + ": [" + row + "]\n"
+			var err error
+			if table == "agent_stream" || table == "container_type" {
+				_, err = DecodeControllerModelProvisioning(strings.NewReader(data))
+			} else {
+				_, err = DecodeControllerPreflight(strings.NewReader(data))
+			}
+			if row == "{id: 0}" {
+				c.Check(err, tc.ErrorIsNil, tc.Commentf("%s", table))
+			} else {
+				c.Check(err, tc.ErrorMatches, `(?s).*id must be present and non-NULL.*`, tc.Commentf("%s %s", table, row))
+			}
+		}
+	}
 }
 
 func checkLookupDumpKeys(c *tc.C, exportType reflect.Type, tables []string, decode func([]byte) (reflect.Value, error)) {

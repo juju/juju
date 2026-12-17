@@ -35,13 +35,13 @@ type PayloadDecodeFunc func(data []byte) (any, error)
 var payloadDecoders = map[semversion.Number]PayloadDecodeFunc{
 	semversion.MustParse("4.0.12"): decodePayload[v4_0_12.ModelExport],
 	semversion.MustParse("4.1.0"):  decodePayload[v4_1_0.ModelExport],
-	semversion.MustParse("4.2.0"):  decodeLookupPayload[v4_2_0.ModelExport](modelLookupIDTablesV410),
+	semversion.MustParse("4.2.0"):  decodeLookupPayload[v4_2_0.ModelExport](modelLookupIDTablesV420),
 }
 
-// These are the single-column INT lookup keys made NOT NULL in 4.1.0.
+// These are the single-column INT lookup keys made NOT NULL in 4.2.0.
 // Model changestream lookups are target-local and not consumed by import.
 // Keep the lists version-specific: other scalar keys retain their wire contract.
-const modelLookupIDTablesV410 = `
+const modelLookupIDTablesV420 = `
 agent_stream
 architecture
 block_command_type
@@ -90,7 +90,7 @@ virtual_port_type
 workload_status_value
 `
 
-const controllerLookupIDTablesV410 = `
+const controllerLookupIDTablesV420 = `
 architecture
 auth_type
 change_log_edit_type
@@ -173,7 +173,7 @@ func decodeInto[T any](data []byte) (T, error) {
 // vX_Y_Z.ModelExport payload type for the given export version. It returns an
 // error satisfying [coreerrors.NotSupported] when the version is not a known
 // export payload version, and an error satisfying [coreerrors.NotValid] when
-// the bytes cannot be decoded as that version's payload. In 4.1.0, consumed
+// the bytes cannot be decoded as that version's payload. In 4.2.0, consumed
 // lookup rows must carry non-NULL IDs; zero is a valid ID. Target-local model
 // changestream lookups are not validated.
 //
@@ -204,18 +204,14 @@ func DecodePayload(version semversion.Number, data []byte) (any, error) {
 // [ControllerExportVersions] must have a decoder here; completeness is
 // asserted by tests.
 var controllerPayloadDecoders = map[semversion.Number]PayloadDecodeFunc{
-<<<<<<< HEAD
 	semversion.MustParse("4.1.0"): decodePayload[ctrlv4_1_0.ControllerExport],
-	semversion.MustParse("4.2.0"): decodePayload[ctrlv4_2_0.ControllerExport],
-=======
-	semversion.MustParse("4.1.0"): decodeLookupPayload[ctrlv4_1_0.ControllerExport](controllerLookupIDTablesV410),
->>>>>>> 3157cdb288 (fix(database): require non-null integer lookup keys)
+	semversion.MustParse("4.2.0"): decodeLookupPayload[ctrlv4_2_0.ControllerExport](controllerLookupIDTablesV420),
 }
 
 // DecodeControllerPayload decodes YAML into the concrete controller payload
 // type for the given version. Errors mirror DecodePayload semantics:
 // [coreerrors.NotSupported] for an unknown version and [coreerrors.NotValid]
-// for undecodable bytes or 4.1.0 lookup rows without non-NULL IDs. Zero is a
+// for undecodable bytes or 4.2.0 lookup rows without non-NULL IDs. Zero is a
 // valid lookup ID.
 func DecodeControllerPayload(version semversion.Number, data []byte) (any, error) {
 	decode, ok := controllerPayloadDecoders[version]
@@ -319,7 +315,7 @@ func setAgentStream(view *ProjectionView, payload latest.ModelExport) error {
 	}
 	streamID := payload.AgentVersion[0].StreamID
 	for _, stream := range payload.AgentStream {
-		if stream.ID == nil || *stream.ID != streamID {
+		if stream.ID != streamID {
 			continue
 		}
 		if stream.Name == "" {

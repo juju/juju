@@ -14,8 +14,8 @@ import (
 	"github.com/juju/tc"
 
 	controllerschema "github.com/juju/juju/core/database/schema"
-	controllerexport "github.com/juju/juju/domain/export/types/controller/v4_1_0"
-	modelexport "github.com/juju/juju/domain/export/types/v4_1_0"
+	controllerexport "github.com/juju/juju/domain/export/types/controller/v4_2_0"
+	modelexport "github.com/juju/juju/domain/export/types/v4_2_0"
 )
 
 type lookupPrimaryKeySchemaSuite struct {
@@ -29,18 +29,18 @@ func TestLookupPrimaryKeySchemaSuite(t *testing.T) {
 func (s *lookupPrimaryKeySchemaSuite) TestModelLookupPrimaryKeys(c *tc.C) {
 	s.checkLookupPrimaryKeys(c, ModelDDL(), modelLookupPrimaryKeyTables, []string{
 		"relation_status_type", "removal_type", "storage_pool_origin",
-	}, reflect.TypeFor[modelexport.ModelExport]())
+	}, []string{"generation_tracking_mode"}, reflect.TypeFor[modelexport.ModelExport]())
 }
 
 func (s *lookupPrimaryKeySchemaSuite) TestControllerLookupPrimaryKeys(c *tc.C) {
 	s.checkLookupPrimaryKeys(c, ControllerDDL(), controllerLookupPrimaryKeyTables, []string{
 		"model_migration_import_phase_type", "model_migration_phase",
 		"object_store_backend_type", "secret_backend_origin",
-	}, reflect.TypeFor[controllerexport.ControllerExport]())
+	}, nil, reflect.TypeFor[controllerexport.ControllerExport]())
 }
 
 func (s *lookupPrimaryKeySchemaSuite) checkLookupPrimaryKeys(
-	c *tc.C, ddl *controllerschema.Schema, changed, alreadyNotNull []string, payload reflect.Type,
+	c *tc.C, ddl *controllerschema.Schema, changed, alreadyNotNull, unchangedNullable []string, payload reflect.Type,
 ) {
 	s.applyDDL(c, ddl)
 	rows, err := s.DB().QueryContext(c.Context(), `
@@ -58,11 +58,16 @@ ORDER BY m.name`)
 		var notNull int
 		c.Assert(rows.Scan(&table, &column, &notNull), tc.ErrorIsNil)
 		c.Check(column, tc.Equals, "id", tc.Commentf("table %s", table))
-		c.Check(notNull, tc.Equals, 1, tc.Commentf("table %s", table))
+		if slices.Contains(unchangedNullable, table) {
+			c.Check(notNull, tc.Equals, 0, tc.Commentf("table %s", table))
+		} else {
+			c.Check(notNull, tc.Equals, 1, tc.Commentf("table %s", table))
+		}
 		tables = append(tables, table)
 	}
 	c.Assert(rows.Err(), tc.ErrorIsNil)
 	expected := append(slices.Clone(changed), alreadyNotNull...)
+	expected = append(expected, unchangedNullable...)
 	slices.Sort(expected)
 	c.Check(tables, tc.DeepEquals, expected)
 

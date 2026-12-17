@@ -18,6 +18,7 @@ import (
 	"github.com/juju/juju/domain/export/types/latest"
 	"github.com/juju/juju/domain/export/types/v4_0_12"
 	"github.com/juju/juju/domain/export/types/v4_1_0"
+	"github.com/juju/juju/domain/export/types/v4_2_0"
 	"github.com/juju/juju/domain/modelimport"
 )
 
@@ -68,12 +69,12 @@ func (s *importSuite) TestLegacyLookupPersistenceRoundTrip(c *tc.C) {
 	c.Check(got.ChangeLogEditType, tc.SameContents, seeded.ChangeLogEditType)
 	c.Check(got.ChangeLogNamespace, tc.SameContents, seeded.ChangeLogNamespace)
 	wantDevices := append(seeded.StorageVolumeDeviceType,
-		v4_1_0.StorageVolumeDeviceType{ID: 17, Name: "custom-null"},
-		v4_1_0.StorageVolumeDeviceType{ID: 18, Name: "custom-described", Description: new("custom device description")},
+		v4_2_0.StorageVolumeDeviceType{ID: 17, Name: "custom-null"},
+		v4_2_0.StorageVolumeDeviceType{ID: 18, Name: "custom-described", Description: new("custom device description")},
 	)
 	wantRoles := append(seeded.SecretRole,
-		v4_1_0.SecretRole{ID: 17},
-		v4_1_0.SecretRole{ID: 18, Role: new("custom-role")},
+		v4_2_0.SecretRole{ID: 17},
+		v4_2_0.SecretRole{ID: 18, Role: new("custom-role")},
 	)
 	c.Check(got.StorageVolumeDeviceType, tc.SameContents, wantDevices)
 	c.Check(got.SecretRole, tc.SameContents, wantRoles)
@@ -92,9 +93,9 @@ OR (id = 18 AND name = 'custom-described' AND description = 'custom device descr
 
 	data, err = yaml.Marshal(got)
 	c.Assert(err, tc.ErrorIsNil)
-	redecoded, err := export.DecodePayload(semversion.MustParse("4.1.0"), data)
+	redecoded, err := export.DecodePayload(semversion.MustParse("4.2.0"), data)
 	c.Assert(err, tc.ErrorIsNil)
-	roundTrip, ok := redecoded.(v4_1_0.ModelExport)
+	roundTrip, ok := redecoded.(v4_2_0.ModelExport)
 	c.Assert(ok, tc.IsTrue)
 	c.Check(roundTrip.AgentStream, tc.SameContents, seeded.AgentStream)
 	c.Check(roundTrip.StorageVolumeDeviceType, tc.SameContents, wantDevices)
@@ -102,14 +103,50 @@ OR (id = 18 AND name = 'custom-described' AND description = 'custom device descr
 }
 
 func (s *importSuite) TestLegacyLookupMissingWireID(c *tc.C) {
-	for _, missing := range []string{"", "    id: null\n"} {
-		data := []byte(fmt.Sprintf("agent_stream:\n  - id: 0\n    name: released\n  - name: invalid\n%s", missing))
-		decoded, err := export.DecodePayload(semversion.MustParse("4.0.12"), data)
-		c.Assert(err, tc.ErrorIsNil)
-		transform, err := modelimport.NewTransformer()
-		c.Assert(err, tc.ErrorIsNil)
-		_, err = transform.Transform(c.Context(), semversion.MustParse("4.0.12"), decoded)
-		c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
-		c.Check(err, tc.ErrorMatches, ".*agent_stream.*row 1.*id is NULL.*")
+	for _, version := range []string{"4.0.12", "4.1.0"} {
+		for _, missing := range []string{"", "    id: null\n"} {
+			data := []byte(fmt.Sprintf("agent_stream:\n  - id: 0\n    name: released\n  - name: invalid\n%s", missing))
+			decoded, err := export.DecodePayload(semversion.MustParse(version), data)
+			c.Assert(err, tc.ErrorIsNil)
+			transform, err := modelimport.NewTransformer()
+			c.Assert(err, tc.ErrorIsNil)
+			_, err = transform.Transform(c.Context(), semversion.MustParse(version), decoded)
+			c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
+			c.Check(err, tc.ErrorMatches, ".*agent_stream.*row 1.*id is NULL.*")
+		}
 	}
+}
+
+func (s *importSuite) TestReleased41LookupPersistence(c *tc.C) {
+	s.bootstrapModel(c)
+	source := v4_1_0.ModelExport{
+		ModelAgent: []v4_1_0.ModelAgent{{ModelUUID: s.ModelUUID()}},
+		StorageVolumeDeviceType: []v4_1_0.StorageVolumeDeviceType{
+			{ID: new(int64(0)), Name: "local"},
+			{ID: new(int64(17)), Name: "custom", Description: new("description")},
+		},
+	}
+	data, err := yaml.Marshal(source)
+	c.Assert(err, tc.ErrorIsNil)
+	decoded, err := export.DecodePayload(semversion.MustParse("4.1.0"), data)
+	c.Assert(err, tc.ErrorIsNil)
+	transform, err := modelimport.NewTransformer()
+	c.Assert(err, tc.ErrorIsNil)
+	converted, err := transform.Transform(c.Context(), semversion.MustParse("4.1.0"), decoded)
+	c.Assert(err, tc.ErrorIsNil)
+	payload, ok := converted.(latest.ModelExport)
+	c.Assert(ok, tc.IsTrue)
+	err = modelimport.NewImporter(s.TxnRunnerFactory()).Import(c.Context(), &payload)
+	c.Assert(err, tc.ErrorIsNil)
+	got, err := exportstate.NewState(s.TxnRunnerFactory()).Export(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	var found []v4_2_0.StorageVolumeDeviceType
+	for _, row := range got.StorageVolumeDeviceType {
+		if row.ID == 17 {
+			found = append(found, row)
+		}
+	}
+	c.Check(found, tc.DeepEquals, []v4_2_0.StorageVolumeDeviceType{{
+		ID: 17, Name: "custom", Description: new("description"),
+	}})
 }

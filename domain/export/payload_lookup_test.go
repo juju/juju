@@ -17,8 +17,10 @@ import (
 	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/core/semversion"
 	ctrlv4_1_0 "github.com/juju/juju/domain/export/types/controller/v4_1_0"
+	ctrlv4_2_0 "github.com/juju/juju/domain/export/types/controller/v4_2_0"
 	v4_0_12 "github.com/juju/juju/domain/export/types/v4_0_12"
 	v4_1_0 "github.com/juju/juju/domain/export/types/v4_1_0"
+	v4_2_0 "github.com/juju/juju/domain/export/types/v4_2_0"
 	"github.com/juju/juju/domain/schema"
 	databasetesting "github.com/juju/juju/internal/database/testing"
 	coretesting "github.com/juju/juju/internal/testing"
@@ -68,7 +70,7 @@ upgrade_state_type
 func (s *lookupPayloadSuite) checkLookupIDs(
 	c *tc.C, decode func(semversion.Number, []byte) (any, error), tables []string,
 ) {
-	version := semversion.MustParse("4.1.0")
+	version := semversion.MustParse("4.2.0")
 	for _, table := range tables {
 		for _, id := range []int64{0, 42} {
 			data := []byte(fmt.Sprintf("%s:\n- {id: %d}\n", table, id))
@@ -107,21 +109,21 @@ func (s *lookupPayloadSuite) TestLookupAliasesAndMerges(c *tc.C) {
 			"{id: &id 0}", "{id: *id}", "{<<: {id: 0}}",
 		} {
 			data := []byte("life:\n- {id: &id 42}\n- " + row + "\n")
-			_, err := decode(semversion.MustParse("4.1.0"), data)
+			_, err := decode(semversion.MustParse("4.2.0"), data)
 			c.Assert(err, tc.ErrorIsNil, tc.Commentf("%s", row))
 		}
 		for _, row := range []string{
 			"{<<: {id: null}}", "{<<: {id: 42}, id: null}", "{id: *id}",
 		} {
 			data := []byte("ignored: &id null\nlife:\n- {id: 0}\n- " + row + "\n")
-			_, err := decode(semversion.MustParse("4.1.0"), data)
+			_, err := decode(semversion.MustParse("4.2.0"), data)
 			c.Assert(err, tc.ErrorIs, coreerrors.NotValid, tc.Commentf("%s", row))
 			c.Check(err, tc.ErrorMatches, `.*table "life" row 1:.*`)
 		}
-		_, err := decode(semversion.MustParse("4.1.0"), []byte(
+		_, err := decode(semversion.MustParse("4.2.0"), []byte(
 			"lookups: &rows [{id: 0}]\n<<: {life: *rows}\n"))
 		c.Assert(err, tc.ErrorIsNil)
-		_, err = decode(semversion.MustParse("4.1.0"), []byte(
+		_, err = decode(semversion.MustParse("4.2.0"), []byte(
 			"lookups: &rows [{id: null}]\n<<: {life: *rows}\n"))
 		c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 	}
@@ -131,9 +133,9 @@ func (s *lookupPayloadSuite) TestModelLookupNullableFields(c *tc.C) {
 	for _, role := range []string{"null", "owner"} {
 		data := []byte("secret_role:\n- {id: 0, role: " + role + "}\n" +
 			"application_config:\n- {value: null}\n")
-		payload, err := DecodePayload(semversion.MustParse("4.1.0"), data)
+		payload, err := DecodePayload(semversion.MustParse("4.2.0"), data)
 		c.Assert(err, tc.ErrorIsNil)
-		out := payload.(v4_1_0.ModelExport)
+		out := payload.(v4_2_0.ModelExport)
 		c.Assert(len(out.SecretRole), tc.Equals, 1)
 		c.Check(out.SecretRole[0].ID, tc.Equals, int64(0))
 		if role == "null" {
@@ -146,7 +148,7 @@ func (s *lookupPayloadSuite) TestModelLookupNullableFields(c *tc.C) {
 		c.Check(out.ApplicationConfig[0].Value, tc.IsNil)
 		data, err = yaml.Marshal(out)
 		c.Assert(err, tc.ErrorIsNil)
-		decoded, err := DecodePayload(semversion.MustParse("4.1.0"), data)
+		decoded, err := DecodePayload(semversion.MustParse("4.2.0"), data)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(decoded, tc.DeepEquals, out)
 	}
@@ -156,9 +158,9 @@ func (s *lookupPayloadSuite) TestControllerLookupNullableFields(c *tc.C) {
 	for _, authType := range []string{"null", "oauth"} {
 		data := []byte("auth_type:\n- {id: 0, type: " + authType + "}\n" +
 			"cloud_credential_attribute:\n- {value: null}\n")
-		payload, err := DecodeControllerPayload(semversion.MustParse("4.1.0"), data)
+		payload, err := DecodeControllerPayload(semversion.MustParse("4.2.0"), data)
 		c.Assert(err, tc.ErrorIsNil)
-		out := payload.(ctrlv4_1_0.ControllerExport)
+		out := payload.(ctrlv4_2_0.ControllerExport)
 		c.Assert(len(out.AuthType), tc.Equals, 1)
 		c.Check(out.AuthType[0].ID, tc.Equals, int64(0))
 		if authType == "null" {
@@ -171,7 +173,7 @@ func (s *lookupPayloadSuite) TestControllerLookupNullableFields(c *tc.C) {
 		c.Check(out.CloudCredentialAttribute[0].Value, tc.IsNil)
 		data, err = yaml.Marshal(out)
 		c.Assert(err, tc.ErrorIsNil)
-		decoded, err := DecodeControllerPayload(semversion.MustParse("4.1.0"), data)
+		decoded, err := DecodeControllerPayload(semversion.MustParse("4.2.0"), data)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(decoded, tc.DeepEquals, out)
 	}
@@ -181,7 +183,7 @@ func (s *lookupPayloadSuite) TestModelTargetLocalLookupIDs(c *tc.C) {
 	for _, row := range []string{"{}", "{id: null}", "{id: 0}"} {
 		data := []byte("change_log_edit_type:\n- " + row +
 			"\nchange_log_namespace:\n- " + row + "\n")
-		_, err := DecodePayload(semversion.MustParse("4.1.0"), data)
+		_, err := DecodePayload(semversion.MustParse("4.2.0"), data)
 		c.Assert(err, tc.ErrorIsNil, tc.Commentf("%s", row))
 	}
 }
@@ -206,6 +208,31 @@ func (s *lookupPayloadSuite) TestLegacyLookupIDsUnchanged(c *tc.C) {
 	}
 }
 
+func (s *lookupPayloadSuite) TestReleased41LookupIDs(c *tc.C) {
+	for _, row := range []string{"{}", "{id: null}", "{id: 0}", "{id: 42}"} {
+		data := []byte("life:\n- " + row + "\n")
+		model, err := DecodePayload(semversion.MustParse("4.1.0"), data)
+		c.Assert(err, tc.ErrorIsNil)
+		controller, err := DecodeControllerPayload(semversion.MustParse("4.1.0"), data)
+		c.Assert(err, tc.ErrorIsNil)
+		modelID := model.(v4_1_0.ModelExport).Life[0].ID
+		controllerID := controller.(ctrlv4_1_0.ControllerExport).Life[0].ID
+		if row == "{}" || row == "{id: null}" {
+			c.Check(modelID, tc.IsNil)
+			c.Check(controllerID, tc.IsNil)
+		} else {
+			c.Assert(modelID, tc.NotNil)
+			c.Assert(controllerID, tc.NotNil)
+			want := int64(0)
+			if row == "{id: 42}" {
+				want = 42
+			}
+			c.Check(*modelID, tc.Equals, want)
+			c.Check(*controllerID, tc.Equals, want)
+		}
+	}
+}
+
 func (s *lookupPayloadSuite) TestUnrelatedIDsAndScalarsUnchanged(c *tc.C) {
 	for _, decode := range []func(semversion.Number, []byte) (any, error){
 		DecodePayload, DecodeControllerPayload,
@@ -214,7 +241,7 @@ func (s *lookupPayloadSuite) TestUnrelatedIDsAndScalarsUnchanged(c *tc.C) {
 			"change_log: [{id: null}]", "change_log: [{}]", "life: [{id: 0, value: null}]",
 			"", "{}", "null", "life: null", "life: []",
 		} {
-			_, err := decode(semversion.MustParse("4.1.0"), []byte(data))
+			_, err := decode(semversion.MustParse("4.2.0"), []byte(data))
 			c.Assert(err, tc.ErrorIsNil, tc.Commentf("%s", data))
 		}
 	}
@@ -222,8 +249,8 @@ func (s *lookupPayloadSuite) TestUnrelatedIDsAndScalarsUnchanged(c *tc.C) {
 
 func (s *lookupPayloadSuite) TestDecoderErrorsAreNotValidWithoutOuterWrapper(c *tc.C) {
 	for _, decode := range []PayloadDecodeFunc{
-		decodeLookupPayload[v4_1_0.ModelExport](modelLookupIDTablesV410),
-		decodeLookupPayload[ctrlv4_1_0.ControllerExport](controllerLookupIDTablesV410),
+		decodeLookupPayload[v4_2_0.ModelExport](modelLookupIDTablesV420),
+		decodeLookupPayload[ctrlv4_2_0.ControllerExport](controllerLookupIDTablesV420),
 	} {
 		for _, data := range []string{
 			"\t: invalid YAML",
@@ -268,16 +295,17 @@ func (s *lookupPayloadSchemaSuite) TearDownTest(c *tc.C) {
 	s.BaseSuite.TearDownTest(c)
 }
 
-// The decoder covers keys changed in 4.1.0, not previously non-NULL keys
-// or model changestream lookups excluded from import.
+// The decoder covers keys changed in 4.2.0, not previously non-NULL keys
+// model changestream lookups excluded from import, or the unchanged 4.2
+// generation lookup.
 func (s *lookupPayloadSchemaSuite) TestModelLookupIDInventory(c *tc.C) {
-	s.checkLookupIDInventory(c, schema.ModelDDL(), modelLookupIDTablesV410,
-		"change_log_edit_type", "change_log_namespace",
+	s.checkLookupIDInventory(c, schema.ModelDDL(), modelLookupIDTablesV420,
+		"change_log_edit_type", "change_log_namespace", "generation_tracking_mode",
 		"relation_status_type", "removal_type", "storage_pool_origin")
 }
 
 func (s *lookupPayloadSchemaSuite) TestControllerLookupIDInventory(c *tc.C) {
-	s.checkLookupIDInventory(c, schema.ControllerDDL(), controllerLookupIDTablesV410,
+	s.checkLookupIDInventory(c, schema.ControllerDDL(), controllerLookupIDTablesV420,
 		"model_migration_import_phase_type", "model_migration_phase",
 		"object_store_backend_type", "secret_backend_origin")
 }

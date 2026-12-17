@@ -42,8 +42,8 @@
 // cross-minor migration path does not justify rewriting an applied schema file
 // within a released major.minor series.
 //
-// Lookup IDs use INT PRIMARY KEY NOT NULL. In SQLite, INT PRIMARY KEY does
-// not alias the rowid and does not imply NOT NULL. INTEGER PRIMARY KEY does
+// Fixed lookup IDs can use INT PRIMARY KEY NOT NULL. In SQLite, INT PRIMARY
+// KEY does not alias the rowid and does not imply NOT NULL. INTEGER PRIMARY KEY
 // alias the rowid and allocates an ID when NULL is inserted; retain that type
 // only for keys that rely on this allocation, rather than fixed lookup IDs.
 //
