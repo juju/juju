@@ -21,9 +21,12 @@ import (
 	"github.com/juju/juju/core/permission"
 	"github.com/juju/juju/core/user"
 	coreusertesting "github.com/juju/juju/core/user/testing"
+	"github.com/juju/juju/domain/access"
 	usererrors "github.com/juju/juju/domain/access/errors"
+	accessinternal "github.com/juju/juju/domain/access/internal"
 	usertesting "github.com/juju/juju/domain/access/testing"
 	"github.com/juju/juju/internal/auth"
+	"github.com/juju/juju/internal/errors"
 	jujutesting "github.com/juju/juju/internal/testing"
 )
 
@@ -554,40 +557,114 @@ func FuzzGetUser(f *testing.F) {
 	})
 }
 
-// TestUpdateLastModelLogin tests the happy path for UpdateLastModelLogin.
 func (s *userServiceSuite) TestUpdateLastModelLogin(c *tc.C) {
 	defer s.setupMocks(c).Finish()
-	modelUUID := tc.Must0(c, coremodel.NewUUID)
-	s.state.EXPECT().UpdateLastModelLogin(gomock.Any(), coreusertesting.GenNewName(c, "name"), modelUUID, gomock.Any())
-
-	err := s.service().UpdateLastModelLogin(c.Context(), coreusertesting.GenNewName(c, "name"), modelUUID)
+	model1, model2 := tc.Must(c, coremodel.NewUUID), tc.Must(c, coremodel.NewUUID)
+	alice := coreusertesting.GenNewName(c, "alice")
+	bob := coreusertesting.GenNewName(c, "bob@external")
+	loginTime := time.Date(2026, time.December, 15, 12, 0, 0, 123456789, time.FixedZone("offset", 3600))
+	logins := map[coremodel.UUID]map[user.Name]time.Time{
+		model1: {alice: loginTime, bob: loginTime.Add(time.Second)},
+		model2: {alice: loginTime.Add(time.Minute)},
+	}
+	updates := []accessinternal.ModelLastLogin{
+		{ModelUUID: model1.String(), UserName: alice.Name(), Time: loginTime.UTC().Truncate(time.Second)},
+		{ModelUUID: model1.String(), UserName: bob.Name(), Time: loginTime.Add(time.Second).UTC().Truncate(time.Second)},
+		{ModelUUID: model2.String(), UserName: alice.Name(), Time: loginTime.Add(time.Minute).UTC().Truncate(time.Second)},
+	}
+	s.state.EXPECT().UpdateLastModelLogins(gomock.Any(), gomock.InAnyOrder(updates)).Return([]accessinternal.ModelLastLoginResult{
+		{ModelUUID: model1.String(), UserName: alice.Name()},
+		{ModelUUID: model1.String(), UserName: bob.Name()},
+		{ModelUUID: model2.String(), UserName: alice.Name()},
+	}, nil)
+	results, err := s.service().UpdateLastModelLogin(c.Context(), logins)
 	c.Assert(err, tc.ErrorIsNil)
+	c.Check(results, tc.SameContents, []access.ModelLastLoginResult{
+		{ModelUUID: model1, UserName: alice},
+		{ModelUUID: model1, UserName: bob},
+		{ModelUUID: model2, UserName: alice},
+	})
 }
 
-// TestUpdateLastModelLogin tests a bad username for UpdateLastModelLogin.
 func (s *userServiceSuite) TestUpdateLastModelLoginBadUsername(c *tc.C) {
 	defer s.setupMocks(c).Finish()
-	modelUUID := tc.Must0(c, coremodel.NewUUID)
-	err := s.service().UpdateLastModelLogin(c.Context(), user.Name{}, modelUUID)
+	_, err := s.service().UpdateLastModelLogin(c.Context(), map[coremodel.UUID]map[user.Name]time.Time{
+		tc.Must(c, coremodel.NewUUID): {user.Name{}: time.Now()},
+	})
 	c.Assert(err, tc.ErrorIs, usererrors.UserNameNotValid)
 }
 
-// TestSetLastModelLogin tests the happy path for SetLastModelLogin.
-func (s *userServiceSuite) TestSetLastModelLogin(c *tc.C) {
+func (s *userServiceSuite) TestUpdateLastModelLoginBadModelUUID(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	_, err := s.service().UpdateLastModelLogin(c.Context(), map[coremodel.UUID]map[user.Name]time.Time{
+		"invalid": {coreusertesting.GenNewName(c, "alice"): time.Now()},
+	})
+	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+}
+
+func (s *userServiceSuite) TestUpdateLastModelLoginEmptyBatch(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	for _, logins := range []map[coremodel.UUID]map[user.Name]time.Time{
+		nil,
+		{},
+		{tc.Must(c, coremodel.NewUUID): {}},
+	} {
+		results, err := s.service().UpdateLastModelLogin(c.Context(), logins)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(results, tc.HasLen, 0)
+	}
+}
+
+func (s *userServiceSuite) TestUpdateLastModelLoginCommittedAndDropped(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	modelUUID := tc.Must(c, coremodel.NewUUID)
+	alice, bob := coreusertesting.GenNewName(c, "alice"), coreusertesting.GenNewName(c, "bob")
+	loginTime := time.Date(2026, time.December, 15, 12, 0, 0, 123456789, time.FixedZone("offset", 3600))
+	logins := map[coremodel.UUID]map[user.Name]time.Time{
+		modelUUID: {alice: loginTime, bob: loginTime},
+	}
+	s.state.EXPECT().UpdateLastModelLogins(gomock.Any(), gomock.Any()).Return([]accessinternal.ModelLastLoginResult{
+		{ModelUUID: modelUUID.String(), UserName: alice.Name()},
+		{ModelUUID: modelUUID.String(), UserName: bob.Name(), Dropped: true},
+	}, nil)
+	results, err := s.service().UpdateLastModelLogin(c.Context(), logins)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(results, tc.SameContents, []access.ModelLastLoginResult{
+		{ModelUUID: modelUUID, UserName: alice},
+		{ModelUUID: modelUUID, UserName: bob, Dropped: true},
+	})
+}
+
+func (s *userServiceSuite) TestUpdateLastModelLoginTransactionError(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	modelUUID := tc.Must(c, coremodel.NewUUID)
+	logins := map[coremodel.UUID]map[user.Name]time.Time{
+		modelUUID: {coreusertesting.GenNewName(c, "alice"): time.Now()},
+	}
+	expected := errors.New("transaction failed")
+	s.state.EXPECT().UpdateLastModelLogins(gomock.Any(), gomock.Any()).Return(nil, expected)
+	results, err := s.service().UpdateLastModelLogin(c.Context(), logins)
+	c.Check(err, tc.ErrorIs, expected)
+	c.Check(results, tc.HasLen, 0)
+}
+
+// TestImportLastModelLogin tests the happy path for ImportLastModelLogin.
+func (s *userServiceSuite) TestImportLastModelLogin(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 	modelUUID := tc.Must0(c, coremodel.NewUUID)
 	lastLogin := time.Now()
 	s.state.EXPECT().UpdateLastModelLogin(gomock.Any(), coreusertesting.GenNewName(c, "name"), modelUUID, lastLogin)
 
-	err := s.service().SetLastModelLogin(c.Context(), coreusertesting.GenNewName(c, "name"), modelUUID, lastLogin)
+	err := s.service().ImportLastModelLogin(c.Context(), coreusertesting.GenNewName(c, "name"), modelUUID, lastLogin)
 	c.Assert(err, tc.ErrorIsNil)
 }
 
-// TestSetLastModelLogin tests a bad username for SetLastModelLogin.
-func (s *userServiceSuite) TestSetLastModelLoginBadUsername(c *tc.C) {
+// TestImportLastModelLoginBadUsername tests a bad username for
+// ImportLastModelLogin.
+func (s *userServiceSuite) TestImportLastModelLoginBadUsername(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 	modelUUID := tc.Must0(c, coremodel.NewUUID)
-	err := s.service().SetLastModelLogin(c.Context(), user.Name{}, modelUUID, time.Time{})
+	err := s.service().ImportLastModelLogin(c.Context(), user.Name{}, modelUUID, time.Time{})
 	c.Assert(err, tc.ErrorIs, usererrors.UserNameNotValid)
 }
 

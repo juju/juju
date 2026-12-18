@@ -41,6 +41,7 @@ func (s *workerConfigSuite) SetUpTest(c *tc.C) {
 	s.config = workerConfig{
 		controllerConfigService: &managedServices{},
 		accessService:           &managedServices{},
+		userTimeUpdater:         &managedServices{},
 		macaroonService:         &managedServices{},
 		domainServicesGetter:    &managedServices{},
 		mux:                     &apiserverhttp.Mux{},
@@ -63,11 +64,18 @@ func (s *workerConfigSuite) TestMissing(c *tc.C) {
 			return cfg
 		},
 		expected: "empty clock",
+	}, {
+		fn: func(cfg workerConfig) workerConfig {
+			cfg.userTimeUpdater = nil
+			return cfg
+		},
+		expected: "empty userTimeUpdater",
 	}}
 	for _, test := range tests {
 		cfg := test.fn(s.config)
 		err := cfg.Validate()
 		c.Assert(err, tc.ErrorIs, errors.NotValid)
+		c.Check(err, tc.ErrorMatches, test.expected+" not valid")
 	}
 }
 
@@ -75,6 +83,7 @@ type workerSuite struct {
 	domainServicesGetter    *MockDomainServicesGetter
 	controllerConfigService *MockControllerConfigService
 	accessService           *MockAccessService
+	userTimeUpdater         *MockUserTimeUpdater
 	modelService            *MockModelService
 
 	stateAuthFunc NewStateAuthenticatorFunc
@@ -90,6 +99,7 @@ func startedAuthFunc(started chan struct{}) NewStateAuthenticatorFunc {
 		controllerConfigService ControllerConfigService,
 		agentPasswordServiceGetter AgentPasswordServiceGetter,
 		accessService AccessService,
+		userTimeUpdater UserTimeUpdater,
 		modelService ModelService,
 		macaroonService MacaroonService,
 		mux *apiserverhttp.Mux,
@@ -225,7 +235,7 @@ func (s *workerSuite) TestWorkerServicesForModelContextDeadline(c *tc.C) {
 func (s *workerSuite) TestManagedRootKeyStoreUsesManagedServicesTomb(c *tc.C) {
 	cmrStore := &rootKeyStoreBacking{}
 	userStore := &rootKeyStoreBacking{}
-	services := newManagedServices(nil, nil, nil, rootKeyStoreService{
+	services := newManagedServices(nil, nil, nil, nil, rootKeyStoreService{
 		cmrStore:  cmrStore,
 		userStore: userStore,
 	}, nil)
@@ -268,12 +278,14 @@ func (s *workerSuite) newWorkerConfig(c *tc.C) workerConfig {
 		domainServicesGetter:    s.domainServicesGetter,
 		controllerConfigService: s.controllerConfigService,
 		accessService:           s.accessService,
+		userTimeUpdater:         s.userTimeUpdater,
 		modelService:            s.modelService,
 	}
 	return workerConfig{
 		domainServicesGetter:    services,
 		controllerConfigService: services,
 		accessService:           services,
+		userTimeUpdater:         services,
 		modelService:            services.modelService,
 		mux:                     &apiserverhttp.Mux{},
 		clock:                   clock.WallClock,
@@ -287,6 +299,7 @@ func (s *workerSuite) setupMocks(c *tc.C) *gomock.Controller {
 	s.domainServicesGetter = NewMockDomainServicesGetter(ctrl)
 	s.controllerConfigService = NewMockControllerConfigService(ctrl)
 	s.accessService = NewMockAccessService(ctrl)
+	s.userTimeUpdater = NewMockUserTimeUpdater(ctrl)
 	s.modelService = NewMockModelService(ctrl)
 
 	return ctrl

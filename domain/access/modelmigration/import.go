@@ -73,12 +73,12 @@ type ImportService interface {
 	// [accesserrors.PermissionAlreadyExists] is returned.
 	CreatePermission(ctx context.Context, spec corepermission.UserAccessSpec) (corepermission.UserAccess, error)
 
-	// SetLastModelLogin will set the last login time for the user to the given
-	// value. The following error types are possible from this function:
+	// ImportLastModelLogin imports the user's last login time for a model,
+	// replacing any existing time. The following error types are possible:
 	// [accesserrors.UserNameNotValid] when the username supplied is not valid.
 	// [accesserrors.UserNotFound] when the user cannot be found.
 	// [modelerrors.NotFound] if no model by the given modelUUID exists.
-	SetLastModelLogin(ctx context.Context, name user.Name, modelUUID coremodel.UUID, time time.Time) error
+	ImportLastModelLogin(ctx context.Context, name user.Name, modelUUID coremodel.UUID, time time.Time) error
 }
 
 // ImportOfferAccessService provides a subset of the access domain
@@ -262,7 +262,7 @@ func (i *importOperation) Execute(ctx context.Context, model description.Model) 
 		}
 
 		if !u.LastConnection.IsZero() {
-			if err := i.service.SetLastModelLogin(ctx, u.Name, coremodel.UUID(modelUUID), u.LastConnection); err != nil {
+			if err := i.service.ImportLastModelLogin(ctx, u.Name, coremodel.UUID(modelUUID), u.LastConnection); err != nil {
 				return errors.Errorf("setting model last login for user %q: %w", u.Name, err)
 			}
 		}

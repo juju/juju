@@ -97,6 +97,7 @@ func (s *macaroonAuthSuite) setupMocks(c *tc.C) *gomock.Controller {
 		s.controllerConfigService,
 		s.agentPasswordServiceGetter,
 		s.accessService,
+		NewMockUserTimeUpdater(ctrl),
 		s.macaroonService,
 		agentAuthGetter,
 		s.clock,

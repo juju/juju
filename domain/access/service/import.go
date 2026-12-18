@@ -174,7 +174,7 @@ func (s *UserService) ImportLastModelLogins(
 		if err != nil {
 			return errors.Errorf("invalid username %q: %w", u.Name, err)
 		}
-		if err := s.SetLastModelLogin(ctx, name, modelUUID, *u.LastLogin); err != nil {
+		if err := s.ImportLastModelLogin(ctx, name, modelUUID, *u.LastLogin); err != nil {
 			return errors.Errorf("setting last login for %q: %w", u.Name, err)
 		}
 	}

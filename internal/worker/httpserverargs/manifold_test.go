@@ -19,6 +19,8 @@ import (
 	"github.com/juju/juju/apiserver/apiserverhttp"
 	"github.com/juju/juju/apiserver/authentication"
 	"github.com/juju/juju/apiserver/authentication/macaroon"
+	"github.com/juju/juju/core/model"
+	"github.com/juju/juju/core/user"
 	accessservice "github.com/juju/juju/domain/access/service"
 	controllerconfigservice "github.com/juju/juju/domain/controllerconfig/service"
 	macaroonservice "github.com/juju/juju/domain/macaroon/service"
@@ -29,11 +31,12 @@ import (
 )
 
 type ManifoldSuite struct {
-	config         httpserverargs.ManifoldConfig
-	manifold       dependency.Manifold
-	getter         dependency.Getter
-	authenticator  mockLocalMacaroonAuthenticator
-	domainServices stubDomainServices
+	config          httpserverargs.ManifoldConfig
+	manifold        dependency.Manifold
+	getter          dependency.Getter
+	authenticator   mockLocalMacaroonAuthenticator
+	domainServices  stubDomainServices
+	userTimeUpdater *stubUserTimeUpdater
 
 	stub testhelpers.Stub
 }
@@ -44,12 +47,14 @@ func TestManifoldSuite(t *testing.T) {
 
 func (s *ManifoldSuite) SetUpTest(c *tc.C) {
 	s.domainServices = stubDomainServices{}
+	s.userTimeUpdater = &stubUserTimeUpdater{}
 	s.stub.ResetCalls()
 
 	s.getter = s.newGetter(nil)
 	s.config = httpserverargs.ManifoldConfig{
 		Clock:                 clock.WallClock,
 		DomainServicesName:    "domain-services",
+		UserTimeUpdaterName:   "user-time-updater",
 		NewStateAuthenticator: s.newStateAuthenticator,
 	}
 	s.manifold = httpserverargs.Manifold(s.config)
@@ -57,7 +62,8 @@ func (s *ManifoldSuite) SetUpTest(c *tc.C) {
 
 func (s *ManifoldSuite) newGetter(overlay map[string]any) dependency.Getter {
 	resources := map[string]any{
-		"domain-services": &s.domainServices,
+		"domain-services":   &s.domainServices,
+		"user-time-updater": s.userTimeUpdater,
 	}
 	maps.Copy(resources, overlay)
 	return dt.StubGetter(resources)
@@ -68,19 +74,20 @@ func (s *ManifoldSuite) newStateAuthenticator(
 	controllerConfig httpserverargs.ControllerConfigService,
 	agentPasswordServiceGetter httpserverargs.AgentPasswordServiceGetter,
 	accessService httpserverargs.AccessService,
+	userTimeUpdater httpserverargs.UserTimeUpdater,
 	modelService httpserverargs.ModelService,
 	macaroonService httpserverargs.MacaroonService,
 	mux *apiserverhttp.Mux,
 	clock clock.Clock,
 ) (macaroon.LocalMacaroonAuthenticator, error) {
-	s.stub.MethodCall(s, "NewStateAuthenticator", ctx, "")
+	s.stub.MethodCall(s, "NewStateAuthenticator", ctx, userTimeUpdater)
 	if err := s.stub.NextErr(); err != nil {
 		return nil, err
 	}
 	return &s.authenticator, nil
 }
 
-var expectedInputs = []string{"domain-services"}
+var expectedInputs = []string{"domain-services", "user-time-updater"}
 
 func (s *ManifoldSuite) TestInputs(c *tc.C) {
 	c.Assert(s.manifold.Inputs, tc.SameContents, expectedInputs)
@@ -118,6 +125,35 @@ func (s *ManifoldSuite) TestAuthenticatorOutput(c *tc.C) {
 	}
 	c.Assert(auth1, tc.NotNil)
 	c.Assert(auth1, tc.Equals, auth2)
+}
+
+func (s *ManifoldSuite) TestUserTimeUpdaterReachesAuthenticator(c *tc.C) {
+	name, err := user.NewName("alice")
+	c.Assert(err, tc.ErrorIsNil)
+	modelUUID := tc.Must(c, model.NewUUID)
+	expected := errors.New("update failed")
+	called := false
+	s.userTimeUpdater.update = func(ctx context.Context, actualName user.Name, actualModel model.UUID) error {
+		called = true
+		c.Check(ctx.Err(), tc.ErrorIsNil)
+		c.Check(actualName, tc.Equals, name)
+		c.Check(actualModel, tc.Equals, modelUUID)
+		return expected
+	}
+	w := s.startWorkerClean(c)
+	defer workertest.CleanKill(c, w)
+	args := s.stub.Calls()[0].Args
+	updater := args[1].(httpserverargs.UserTimeUpdater)
+	err = updater.UpdateLastModelLogin(c.Context(), name, modelUUID)
+	c.Check(err, tc.ErrorIs, expected)
+	c.Check(called, tc.IsTrue)
+
+	workertest.CleanKill(c, w)
+	s.userTimeUpdater.update = func(ctx context.Context, _ user.Name, _ model.UUID) error {
+		return ctx.Err()
+	}
+	err = updater.UpdateLastModelLogin(c.Context(), name, modelUUID)
+	c.Check(err, tc.ErrorIs, context.Canceled)
 }
 
 func (s *ManifoldSuite) startWorkerClean(c *tc.C) worker.Worker {
@@ -166,6 +202,9 @@ func (s *ManifoldSuite) TestValidate(c *tc.C) {
 		f:      func(cfg *httpserverargs.ManifoldConfig) { cfg.DomainServicesName = "" },
 		expect: "empty DomainServicesName not valid",
 	}, {
+		f:      func(cfg *httpserverargs.ManifoldConfig) { cfg.UserTimeUpdaterName = "" },
+		expect: "empty UserTimeUpdaterName not valid",
+	}, {
 		f:      func(cfg *httpserverargs.ManifoldConfig) { cfg.NewStateAuthenticator = nil },
 		expect: "nil NewStateAuthenticator not valid",
 	}}
@@ -187,6 +226,15 @@ func (s *ManifoldSuite) TestValidate(c *tc.C) {
 
 type mockLocalMacaroonAuthenticator struct {
 	macaroon.LocalMacaroonAuthenticator
+}
+
+type stubUserTimeUpdater struct {
+	httpserverargs.UserTimeUpdater
+	update func(context.Context, user.Name, model.UUID) error
+}
+
+func (s *stubUserTimeUpdater) UpdateLastModelLogin(ctx context.Context, name user.Name, modelUUID model.UUID) error {
+	return s.update(ctx, name, modelUUID)
 }
 
 type stubDomainServices struct {

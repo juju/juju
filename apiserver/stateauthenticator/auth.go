@@ -59,6 +59,7 @@ type Authenticator struct {
 	controllerModelAgentPasswordService authentication.AgentPasswordService
 
 	controllerModelUUID model.UUID
+	userTimeUpdater     UserTimeUpdater
 }
 
 // ControllerConfigService is an interface that can be implemented by
@@ -102,6 +103,7 @@ func NewAuthenticator(
 	controllerConfigService ControllerConfigService,
 	agentPasswordServiceGetter AgentPasswordServiceGetter,
 	accessService AccessService,
+	userTimeUpdater UserTimeUpdater,
 	macaroonService MacaroonService,
 	agentAuthGetter AgentAuthenticatorGetter,
 	clock clock.Clock,
@@ -132,6 +134,7 @@ func NewAuthenticator(
 		controllerModelAgentPasswordService: controllerModelAgentPasswordService,
 
 		controllerModelUUID: controllerModelUUID,
+		userTimeUpdater:     userTimeUpdater,
 	}, nil
 }
 
@@ -292,7 +295,7 @@ func (a *Authenticator) checkCreds(
 		// TODO (stickupkid): This is incorrect. We should only be updating the
 		// last login time if they've been authorized (not just authenticated).
 		// For now we'll leave it as is, but we should fix this.
-		err = a.authContext.accessService.UpdateLastModelLogin(ctx, user.NameFromTag(userTag), modelUUID)
+		err = a.userTimeUpdater.UpdateLastModelLogin(ctx, user.NameFromTag(userTag), modelUUID)
 		if err != nil {
 			logger.Warningf(ctx, "updating last login time for %v, %v", userTag, err)
 		}

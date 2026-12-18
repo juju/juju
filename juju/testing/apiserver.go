@@ -54,6 +54,7 @@ import (
 	"github.com/juju/juju/core/trace"
 	coreuser "github.com/juju/juju/core/user"
 	"github.com/juju/juju/core/virtualhostname"
+	accessservice "github.com/juju/juju/domain/access/service"
 	cloudstate "github.com/juju/juju/domain/cloud/state"
 	"github.com/juju/juju/domain/controllernode"
 	"github.com/juju/juju/domain/credential"
@@ -301,6 +302,7 @@ func (s *ApiServerSuite) setupAPIServer(c *tc.C, controllerCfg controller.Config
 			DomainServicesGetter: s.ModelDomainServicesGetter(c),
 		},
 		factory.Access(),
+		stubUserTimeUpdater{accessService: factory.Access(), clock: cfg.Clock},
 		factory.Macaroon(),
 		agentAuthGetter,
 		cfg.Clock,
@@ -321,6 +323,18 @@ func (s *ApiServerSuite) setupAPIServer(c *tc.C, controllerCfg controller.Config
 		Addrs:  []string{fmt.Sprintf("localhost:%d", s.httpServer.Listener.Addr().(*net.TCPAddr).Port)},
 		CACert: coretesting.CACert,
 	}
+}
+
+type stubUserTimeUpdater struct {
+	accessService *accessservice.Service
+	clock         clock.Clock
+}
+
+func (s stubUserTimeUpdater) UpdateLastModelLogin(ctx context.Context, name coreuser.Name, modelUUID coremodel.UUID) error {
+	_, err := s.accessService.UpdateLastModelLogin(ctx, map[coremodel.UUID]map[coreuser.Name]time.Time{
+		modelUUID: {name: s.clock.Now().UTC()},
+	})
+	return err
 }
 
 type noopEphemeralProviderFactory struct{}
