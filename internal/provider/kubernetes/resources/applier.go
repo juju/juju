@@ -11,7 +11,12 @@ import (
 	"github.com/juju/errors"
 	"github.com/juju/loggo"
 	"github.com/juju/retry"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/strategicpatch"
 )
 
 var logger = loggo.GetLogger("juju.kubernetes.provider.resources")
@@ -22,6 +27,92 @@ var (
 
 // preferedPatchStrategy is the default patch strategy used by Juju.
 const preferedPatchStrategy = types.StrategicMergePatchType
+
+// twoWayMergePatch computes a Kubernetes strategic merge patch between orig
+// and modified using dataStruct as the strategic merge schema.
+// We use this to ensure fields cleared in modified are explicitly nulled
+// in the patch rather than retained from the server.
+// This is needed for example when switching a Probe from HTTPGet to Exec.
+func twoWayMergePatch(orig, modified runtime.Object, dataStruct any) ([]byte, error) {
+	origData, err := runtime.Encode(unstructured.UnstructuredJSONScheme, orig)
+	if err != nil {
+		return nil, errors.Trace(err)
+	}
+	modData, err := runtime.Encode(unstructured.UnstructuredJSONScheme, modified)
+	if err != nil {
+		return nil, errors.Trace(err)
+	}
+	patchData, err := strategicpatch.CreateTwoWayMergePatch(origData, modData, dataStruct)
+	if err != nil {
+		return nil, errors.Trace(err)
+	}
+	return patchData, nil
+}
+
+// patchClient abstracts the typed Kubernetes client operations needed to
+// create or strategic-merge-patch a namespaced resource.
+type patchClient[PT runtime.Object] interface {
+	Get(ctx context.Context, name string, opts metav1.GetOptions) (PT, error)
+	Create(ctx context.Context, obj PT, opts metav1.CreateOptions) (PT, error)
+	Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions, subresources ...string) (PT, error)
+}
+
+// applyTwoWayMergePatch fetches an existing resource and applies a two-way
+// strategic merge patch using update to copy managed fields from desired onto
+// a clone of the existing object. If the resource does not exist during Get or
+// is deleted before Patch, it falls back to Create. On success (Create or
+// Patch), *desired is overwritten in place with the server's response.
+func applyTwoWayMergePatch[T any, PT interface {
+	*T
+	runtime.Object
+}](
+	ctx context.Context,
+	client patchClient[PT],
+	name string,
+	kind string,
+	desired PT,
+	update func(existing, desired PT) PT,
+) error {
+	create := func() error {
+		res, err := client.Create(ctx, desired, metav1.CreateOptions{
+			FieldManager: JujuFieldManager,
+		})
+		if err != nil {
+			return errors.Trace(err)
+		}
+		*desired = *res
+		return nil
+	}
+
+	existing, err := client.Get(ctx, name, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return create()
+	}
+	if err != nil {
+		return errors.Trace(err)
+	}
+
+	modified := update(existing, desired)
+	var schema T
+	data, err := twoWayMergePatch(existing, modified, schema)
+	if err != nil {
+		return errors.Trace(err)
+	}
+	res, err := client.Patch(ctx, name, types.StrategicMergePatchType, data, metav1.PatchOptions{
+		FieldManager: JujuFieldManager,
+	})
+	if k8serrors.IsNotFound(err) {
+		return create()
+	}
+	if k8serrors.IsConflict(err) {
+		return errors.Annotatef(errConflict, "%s %q", kind, name)
+	}
+	if err != nil {
+		return errors.Trace(err)
+	}
+	*desired = *res
+	return nil
+}
 
 type applier struct {
 	ops []operation

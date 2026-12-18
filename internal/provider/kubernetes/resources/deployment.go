@@ -11,9 +11,6 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
-	types "k8s.io/apimachinery/pkg/types"
 	v1 "k8s.io/client-go/kubernetes/typed/apps/v1"
 
 	"github.com/juju/juju/core/status"
@@ -49,26 +46,22 @@ func (d *Deployment) ID() ID {
 
 // Apply patches the resource change.
 func (d *Deployment) Apply(ctx context.Context) error {
-	data, err := runtime.Encode(unstructured.UnstructuredJSONScheme, &d.Deployment)
-	if err != nil {
-		return errors.Trace(err)
-	}
-	res, err := d.client.Patch(ctx, d.Name, types.StrategicMergePatchType, data, metav1.PatchOptions{
-		FieldManager: JujuFieldManager,
-	})
-	if k8serrors.IsNotFound(err) {
-		res, err = d.client.Create(ctx, &d.Deployment, metav1.CreateOptions{
-			FieldManager: JujuFieldManager,
+	return applyTwoWayMergePatch(ctx, d.client, d.Name, "deployment", &d.Deployment,
+		func(existing, desired *appsv1.Deployment) *appsv1.Deployment {
+			// Deployment updates only sync labels, annotations,
+			// Spec.Replicas (when non-nil), Spec.Selector, and
+			// Spec.Template; other Spec fields (such as strategy and
+			// minReadySeconds) are ignored.
+			modified := existing.DeepCopy()
+			modified.SetLabels(desired.GetLabels())
+			modified.SetAnnotations(desired.GetAnnotations())
+			if desired.Spec.Replicas != nil {
+				modified.Spec.Replicas = desired.Spec.Replicas
+			}
+			modified.Spec.Selector = desired.Spec.Selector
+			modified.Spec.Template = desired.Spec.Template
+			return modified
 		})
-	}
-	if k8serrors.IsConflict(err) {
-		return errors.Annotatef(errConflict, "deployment %q", d.Name)
-	}
-	if err != nil {
-		return errors.Trace(err)
-	}
-	d.Deployment = *res
-	return nil
 }
 
 // Get refreshes the resource.

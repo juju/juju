@@ -11,9 +11,6 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
-	types "k8s.io/apimachinery/pkg/types"
 	v1 "k8s.io/client-go/kubernetes/typed/apps/v1"
 
 	"github.com/juju/juju/core/status"
@@ -49,26 +46,18 @@ func (ds *DaemonSet) ID() ID {
 
 // Apply patches the resource change.
 func (ds *DaemonSet) Apply(ctx context.Context) error {
-	data, err := runtime.Encode(unstructured.UnstructuredJSONScheme, &ds.DaemonSet)
-	if err != nil {
-		return errors.Trace(err)
-	}
-	res, err := ds.client.Patch(ctx, ds.Name, types.StrategicMergePatchType, data, metav1.PatchOptions{
-		FieldManager: JujuFieldManager,
-	})
-	if k8serrors.IsNotFound(err) {
-		res, err = ds.client.Create(ctx, &ds.DaemonSet, metav1.CreateOptions{
-			FieldManager: JujuFieldManager,
+	return applyTwoWayMergePatch(ctx, ds.client, ds.Name, "daemon set", &ds.DaemonSet,
+		func(existing, desired *appsv1.DaemonSet) *appsv1.DaemonSet {
+			// DaemonSet updates only sync labels, annotations,
+			// Spec.Selector, and Spec.Template; other Spec fields
+			// (such as updateStrategy and minReadySeconds) are ignored.
+			modified := existing.DeepCopy()
+			modified.SetLabels(desired.GetLabels())
+			modified.SetAnnotations(desired.GetAnnotations())
+			modified.Spec.Selector = desired.Spec.Selector
+			modified.Spec.Template = desired.Spec.Template
+			return modified
 		})
-	}
-	if k8serrors.IsConflict(err) {
-		return errors.Annotatef(errConflict, "daemon set %q", ds.Name)
-	}
-	if err != nil {
-		return errors.Trace(err)
-	}
-	ds.DaemonSet = *res
-	return nil
 }
 
 // Get refreshes the resource.

@@ -5,16 +5,12 @@ package resources
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/juju/errors"
 	appsv1 "k8s.io/api/apps/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
-	types "k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	v1 "k8s.io/client-go/kubernetes/typed/apps/v1"
 
@@ -64,49 +60,22 @@ func (ss *StatefulSet) ID() ID {
 }
 
 // Apply patches the resource change.
-func (ss *StatefulSet) Apply(ctx context.Context) (err error) {
-	var result *appsv1.StatefulSet
-	defer func() {
-		if result != nil {
-			ss.StatefulSet = *result
-		}
-	}()
-
-	existing, err := ss.client.Get(ctx, ss.Name, metav1.GetOptions{})
-	if k8serrors.IsNotFound(err) {
-		result, err = ss.client.Create(ctx, &ss.StatefulSet, metav1.CreateOptions{
-			FieldManager: JujuFieldManager,
+func (ss *StatefulSet) Apply(ctx context.Context) error {
+	return applyTwoWayMergePatch(ctx, ss.client, ss.Name, "statefulset", &ss.StatefulSet,
+		func(existing, desired *appsv1.StatefulSet) *appsv1.StatefulSet {
+			// Statefulset only allows updates to the following fields under ".Spec":
+			// 'replicas', 'template', 'updateStrategy', 'persistentVolumeClaimRetentionPolicy' and 'minReadySeconds'.
+			modified := existing.DeepCopy()
+			modified.SetAnnotations(desired.GetAnnotations())
+			if desired.Spec.Replicas != nil {
+				modified.Spec.Replicas = desired.Spec.Replicas
+			}
+			modified.Spec.UpdateStrategy = desired.Spec.UpdateStrategy
+			modified.Spec.PersistentVolumeClaimRetentionPolicy = desired.Spec.PersistentVolumeClaimRetentionPolicy
+			modified.Spec.MinReadySeconds = desired.Spec.MinReadySeconds
+			modified.Spec.Template = desired.Spec.Template
+			return modified
 		})
-		return errors.Trace(err)
-	}
-	if err != nil {
-		return errors.Trace(err)
-	}
-
-	// Statefulset only allows updates to the following fields under ".Spec":
-	// 'replicas', 'template', 'updateStrategy', 'persistentVolumeClaimRetentionPolicy' and 'minReadySeconds'.
-	existing.SetAnnotations(ss.GetAnnotations())
-	existing.Spec.Replicas = ss.Spec.Replicas
-	existing.Spec.UpdateStrategy = ss.Spec.UpdateStrategy
-	existing.Spec.PersistentVolumeClaimRetentionPolicy = ss.Spec.PersistentVolumeClaimRetentionPolicy
-	existing.Spec.MinReadySeconds = ss.Spec.MinReadySeconds
-	existing.Spec.Template = ss.Spec.Template
-
-	data, err := runtime.Encode(unstructured.UnstructuredJSONScheme, existing)
-	if err != nil {
-		return errors.Trace(err)
-	}
-	result, err = ss.client.Patch(ctx, ss.Name, types.StrategicMergePatchType, data, metav1.PatchOptions{
-		FieldManager: JujuFieldManager,
-	})
-	if k8serrors.IsNotFound(err) {
-		// This should never happen.
-		return errors.NewNotFound(err, fmt.Sprintf("statefulset %q", ss.Name))
-	}
-	if k8serrors.IsConflict(err) {
-		return errors.Annotatef(errConflict, "statefulset %q", ss.Name)
-	}
-	return errors.Trace(err)
 }
 
 // Get refreshes the resource.
