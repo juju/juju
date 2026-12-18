@@ -4,7 +4,7 @@
 package instancepoller
 
 import (
-	"strings"
+	"net"
 
 	"github.com/juju/collections/set"
 	"github.com/juju/errors"
@@ -242,11 +242,11 @@ func (o *mergeMachineLinkLayerOp) processExistingDeviceAddress(
 ) ([]txn.Op, error) {
 	addrValue := addr.Value()
 	name := dev.Name()
-
+	addrIP := net.ParseIP(addrValue)
 	// If one of the incoming addresses matches the existing one,
 	// return ops for setting the incoming provider IDs.
 	for _, incomingAddr := range incomingAddrs {
-		if strings.HasPrefix(incomingAddr.CIDRAddress, addrValue) {
+		if network.CIDRAddressMatchesIP(incomingAddr.CIDRAddress, addrIP) {
 			if o.IsAddrProcessed(name, addrValue) {
 				continue
 			}

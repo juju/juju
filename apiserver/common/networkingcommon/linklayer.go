@@ -4,6 +4,8 @@
 package networkingcommon
 
 import (
+	"net"
+
 	"github.com/juju/collections/set"
 	"github.com/juju/errors"
 	"github.com/juju/mgo/v3/txn"
@@ -272,9 +274,20 @@ func (o *MachineLinkLayerOp) IsDevProcessed(dev network.InterfaceInfo) bool {
 	return o.processedDevs.Contains(dev.InterfaceName)
 }
 
+func normalizeProcessedAddr(ipAddr string) string {
+	if ip, _, err := net.ParseCIDR(ipAddr); err == nil {
+		return ip.String()
+	}
+	if ip := net.ParseIP(ipAddr); ip != nil {
+		return ip.String()
+	}
+	return ipAddr
+}
+
 // MarkAddrProcessed indicates that the input (known) IP address was present in
 // the incoming data for the device with input hardware address.
 func (o *MachineLinkLayerOp) MarkAddrProcessed(name, ipAddr string) {
+	ipAddr = normalizeProcessedAddr(ipAddr)
 	if _, ok := o.processedAddrs[name]; !ok {
 		o.processedAddrs[name] = set.NewStrings(ipAddr)
 	} else {
@@ -286,6 +299,7 @@ func (o *MachineLinkLayerOp) MarkAddrProcessed(name, ipAddr string) {
 // device/address pair matches an entry that was marked as processed by the
 // method above.
 func (o *MachineLinkLayerOp) IsAddrProcessed(name, ipAddr string) bool {
+	ipAddr = normalizeProcessedAddr(ipAddr)
 	if addrs, ok := o.processedAddrs[name]; ok {
 		return addrs.Contains(ipAddr)
 	}
