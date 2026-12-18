@@ -472,7 +472,11 @@ func (s *migrationServiceSuite) TestImportIAASApplication(c *tc.C) {
 	args := application.InsertApplicationArgs{
 		ApplicationUUID: id.String(),
 		Charm:           ch,
-		Platform:        platform,
+		CharmDownloadInfo: &domaincharm.DownloadInfo{
+			Provenance:         domaincharm.ProvenanceLegacyMigration,
+			CharmhubIdentifier: "charmhub-id",
+		},
+		Platform: platform,
 		Config: map[string]application.AddApplicationConfig{
 			"foo": {
 				Type:  domaincharm.OptionString,
@@ -521,6 +525,7 @@ func (s *migrationServiceSuite) TestImportIAASApplication(c *tc.C) {
 			Charm: s.charm,
 			CharmOrigin: corecharm.Origin{
 				Source:   corecharm.CharmHub,
+				ID:       "charmhub-id",
 				Platform: corecharm.MustParsePlatform("arm64/ubuntu/24.04"),
 				Revision: new(42),
 			},
@@ -628,8 +633,12 @@ func (s *migrationServiceSuite) TestImportCAASApplication(c *tc.C) {
 	args := application.InsertApplicationArgs{
 		ApplicationUUID: id.String(),
 		Charm:           ch,
-		Platform:        platform,
-		Scale:           1,
+		CharmDownloadInfo: &domaincharm.DownloadInfo{
+			Provenance:         domaincharm.ProvenanceLegacyMigration,
+			CharmhubIdentifier: "charmhub-id",
+		},
+		Platform: platform,
+		Scale:    1,
 		Config: map[string]application.AddApplicationConfig{
 			"foo": {
 				Type:  domaincharm.OptionString,
@@ -683,6 +692,7 @@ func (s *migrationServiceSuite) TestImportCAASApplication(c *tc.C) {
 			Charm: s.charm,
 			CharmOrigin: corecharm.Origin{
 				Source:   corecharm.CharmHub,
+				ID:       "charmhub-id",
 				Platform: corecharm.MustParsePlatform("arm64/ubuntu/24.04"),
 				Revision: new(42),
 			},
@@ -764,6 +774,54 @@ func (s *migrationServiceSuite) TestGetUnitUUIDByNameInvalidName(c *tc.C) {
 
 	_, err := s.service.GetUnitUUIDByName(c.Context(), unit.Name("!!!!!!!!!!"))
 	c.Assert(err, tc.ErrorIs, unit.InvalidUnitName)
+}
+
+func (s *migrationServiceSuite) TestImportLocalApplicationOmitsCharmhubIdentifier(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	id := tc.Must(c, coreapplication.NewUUID)
+	charmUUID := charmtesting.GenCharmID(c)
+
+	s.charm.EXPECT().Actions().Return(&charm.Actions{})
+	s.charm.EXPECT().Config().Return(&charm.ConfigSpec{})
+	s.charm.EXPECT().Meta().Return(&charm.Meta{Name: "localapp"}).MinTimes(1)
+	s.charm.EXPECT().Manifest().Return(&charm.Manifest{
+		Bases: []charm.Base{{
+			Name:          "ubuntu",
+			Channel:       charm.Channel{Risk: charm.Stable},
+			Architectures: []string{"amd64"},
+		}},
+	}).MinTimes(1)
+
+	var receivedArgs application.InsertApplicationArgs
+	s.state.EXPECT().InsertMigratingApplication(gomock.Any(), "localapp", gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ string, args application.InsertApplicationArgs) error {
+			receivedArgs = args
+			return nil
+		},
+	)
+	s.state.EXPECT().GetCharmIDByApplicationName(gomock.Any(), "localapp").Return(charmUUID, nil)
+	s.state.EXPECT().MergeExposeSettings(gomock.Any(), id, gomock.Any()).Return(nil)
+	s.state.EXPECT().SetApplicationConstraints(gomock.Any(), id, gomock.Any()).Return(nil)
+	s.state.EXPECT().InsertMigratingIAASUnits(gomock.Any(), id).Return(nil)
+
+	err := s.service.ImportIAASApplication(c.Context(), "localapp", ImportIAASApplicationArgs{
+		ImportApplicationArgs: ImportApplicationArgs{
+			UUID:          id,
+			Charm:         s.charm,
+			ReferenceName: "localapp",
+			CharmOrigin: corecharm.Origin{
+				Source:   corecharm.Local,
+				ID:       "should-be-ignored",
+				Platform: corecharm.MustParsePlatform("amd64/ubuntu/24.04"),
+				Revision: new(0),
+			},
+		},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(receivedArgs.CharmDownloadInfo, tc.DeepEquals, &domaincharm.DownloadInfo{
+		Provenance: domaincharm.ProvenanceLegacyMigration,
+	})
 }
 
 func (s *migrationServiceSuite) setupMocks(c *tc.C) *gomock.Controller {

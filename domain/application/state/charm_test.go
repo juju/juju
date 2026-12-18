@@ -3392,6 +3392,57 @@ func (s *charmStateSuite) TestResolveMigratingUploaded(c *tc.C) {
 	c.Check(hash, tc.Equals, "hash")
 }
 
+func (s *charmStateSuite) TestResolveMigratingUploadedPreservesCharmhubIdentifier(c *tc.C) {
+	st := NewState(s.TxnRunnerFactory(), s.modelUUID, clock.WallClock, loggertesting.WrapCheckLog(c))
+
+	appID := tc.Must(c, coreapplication.NewUUID)
+	err := st.InsertMigratingApplication(c.Context(), "foo", application.InsertApplicationArgs{
+		ApplicationUUID: appID.String(),
+		CharmDownloadInfo: &charm.DownloadInfo{
+			Provenance:         charm.ProvenanceLegacyMigration,
+			CharmhubIdentifier: "charmhub-id-123",
+		},
+		Platform: deployment.Platform{
+			Channel:      "24.04",
+			OSType:       deployment.Ubuntu,
+			Architecture: architecture.AMD64,
+		},
+		Channel: &deployment.Channel{
+			Track: "latest",
+			Risk:  "stable",
+		},
+		Charm: charm.Charm{
+			Metadata:      s.minimalMetadata(c, "foo"),
+			Manifest:      s.minimalManifest(c),
+			Source:        charm.CharmHubSource,
+			ReferenceName: "foo",
+			Revision:      42,
+			Architecture:  architecture.AMD64,
+		},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	charmID, err := st.GetCharmIDByApplicationName(c.Context(), "foo")
+	c.Assert(err, tc.ErrorIsNil)
+
+	objectStoreUUID := s.createObjectStoreBlob(c, "archive")
+
+	_, err = st.ResolveMigratingUploadedCharm(c.Context(), charmID, charm.ResolvedMigratingUploadedCharm{
+		ObjectStoreUUID: objectStoreUUID,
+		ArchivePath:     "archive",
+		Hash:            "recalculated-sha256",
+		DownloadInfo: &charm.DownloadInfo{
+			Provenance: charm.ProvenanceLegacyMigration,
+		},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	origin, err := st.GetApplicationCharmOrigin(c.Context(), appID)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(origin.CharmhubIdentifier, tc.Equals, "charmhub-id-123")
+	c.Check(origin.Hash, tc.Equals, "recalculated-sha256")
+}
+
 func (s *charmStateSuite) TestGetLatestPendingCharmhubCharmNotFound(c *tc.C) {
 	st := NewState(s.TxnRunnerFactory(), s.modelUUID, clock.WallClock, loggertesting.WrapCheckLog(c))
 

@@ -117,7 +117,10 @@ func (i *importOperation) Execute(ctx context.Context, model description.Model) 
 		return errors.Errorf("extracting application UUID from remote entities: %w", err)
 	}
 
-	for _, app := range append(principals, subordinates...) {
+	apps := append(principals, subordinates...)
+	charmhubIDs := collectCharmhubIDs(apps)
+
+	for _, app := range apps {
 		chURL, err := internalcharm.ParseURL(app.CharmURL())
 		if err != nil {
 			return errors.Errorf("parsing charm URL %q: %w", app.CharmURL(), err)
@@ -133,7 +136,7 @@ func (i *importOperation) Execute(ctx context.Context, model description.Model) 
 			return errors.Errorf("importing model application %q charm: %w", app.Name(), err)
 		}
 
-		origin, err := i.importCharmOrigin(app)
+		origin, err := i.importCharmOrigin(app, charmhubIDs)
 		if err != nil {
 			return errors.Errorf("parsing charm origin %v: %w", app.CharmOrigin(), err)
 		}
@@ -331,18 +334,27 @@ func (i *importOperation) importApplicationSettings(app description.Application)
 	}, nil
 }
 
-// importCharmOrigin returns the charm origin for an application
+// importCharmOrigin returns the charm origin for an application.
 //
 // Ensure ID, Hash and Channel are dropped from local charm.
-// Due to LP:1986547: where the track is missing from the effective channel it implicitly
-// resolves to 'latest' if the charm does not have a default channel defined. So if the
-// received channel has no track, we can be confident it should be 'latest'
-func (i *importOperation) importCharmOrigin(a description.Application) (corecharm.Origin, error) {
+// Due to LP:1986547: where the track is missing from the effective channel it
+// implicitly resolves to 'latest' if the charm does not have a default channel
+// defined. So if the received channel has no track, we can be confident it
+// should be 'latest'.
+//
+// For Charmhub charms, a missing ID is filled from charmhubIDs (keyed by
+// charm name) to repair datasets affected by LP#1999060, where N-1 of N
+// applications deployed from the same charm are missing the origin ID. The
+// hash is not repaired: it is recalculated when the charm archive is uploaded.
+func (i *importOperation) importCharmOrigin(
+	a description.Application,
+	charmhubIDs map[string]string,
+) (corecharm.Origin, error) {
 	sourceOrigin := a.CharmOrigin()
 	if sourceOrigin == nil {
 		return corecharm.Origin{}, errors.Errorf("nil charm origin importing application %q", a.Name())
 	}
-	_, err := internalcharm.ParseURL(a.CharmURL())
+	chURL, err := internalcharm.ParseURL(a.CharmURL())
 	if err != nil {
 		return corecharm.Origin{}, errors.Capture(err)
 	}
@@ -386,12 +398,16 @@ func (i *importOperation) importCharmOrigin(a description.Application) (corechar
 			Platform: platform,
 		}
 	} else if corecharm.CharmHub.Matches(sourceOrigin.Source()) {
+		id := sourceOrigin.ID()
+		if id == "" {
+			id = charmhubIDs[chURL.Name]
+		}
 		origin = corecharm.Origin{
 			Source:   corecharm.CharmHub,
 			Type:     "charm",
 			Revision: &rev,
 			Platform: platform,
-			ID:       sourceOrigin.ID(),
+			ID:       id,
 			Hash:     sourceOrigin.Hash(),
 			Channel:  channel,
 		}
@@ -399,6 +415,33 @@ func (i *importOperation) importCharmOrigin(a description.Application) (corechar
 		return corecharm.Origin{}, errors.Errorf("unrecognised charm origin %q", sourceOrigin.Source())
 	}
 	return origin, nil
+}
+
+// collectCharmhubIDs records the first non-empty Charmhub ID observed for
+// each charm name across the migrating model. A Charmhub ID identifies the
+// charm rather than a revision, so applications on different revisions of the
+// same charm share it. This repairs datasets affected by LP#1999060
+// regardless of application import order.
+func collectCharmhubIDs(apps []description.Application) map[string]string {
+	ids := make(map[string]string)
+	for _, app := range apps {
+		sourceOrigin := app.CharmOrigin()
+		if sourceOrigin == nil || !corecharm.CharmHub.Matches(sourceOrigin.Source()) {
+			continue
+		}
+		id := sourceOrigin.ID()
+		if id == "" {
+			continue
+		}
+		chURL, err := internalcharm.ParseURL(app.CharmURL())
+		if err != nil {
+			continue
+		}
+		if _, ok := ids[chURL.Name]; !ok {
+			ids[chURL.Name] = id
+		}
+	}
+	return ids
 }
 
 func (i *importOperation) makeAddress(addr description.Address) (*network.SpaceAddress, *network.Origin) {

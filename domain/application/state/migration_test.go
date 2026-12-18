@@ -54,6 +54,10 @@ func (s *migrationStateSuite) TestInsertMigratingApplication(c *tc.C) {
 	args := application.InsertApplicationArgs{
 		ApplicationUUID: id.String(),
 		Platform:        platform,
+		CharmDownloadInfo: &charm.DownloadInfo{
+			Provenance:         charm.ProvenanceLegacyMigration,
+			CharmhubIdentifier: "charmhub-id-1",
+		},
 		Charm: charm.Charm{
 			Metadata:      s.minimalMetadata(c, "666"),
 			Manifest:      s.minimalManifest(c),
@@ -79,6 +83,7 @@ func (s *migrationStateSuite) TestInsertMigratingApplication(c *tc.C) {
 	scale := application.ScaleState{Scale: 1}
 	s.assertApplication(c, "666", platform, channel, scale, false)
 	s.assertDownloadProvenance(c, id, charm.ProvenanceLegacyMigration)
+	s.assertCharmhubIdentifier(c, id, "charmhub-id-1")
 	s.assertCharmHashCount(c, id, 0)
 
 	// Ensure that config is empty and trust is false.
@@ -247,6 +252,19 @@ WHERE  v.application_uuid=?
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(obtainedProvenance, tc.Equals, string(expectedProvenance))
+}
+
+func (s *migrationStateSuite) assertCharmhubIdentifier(c *tc.C, appID coreapplication.UUID, expectedID string) {
+	var obtainedID sql.NullString
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `
+SELECT v.charmhub_identifier
+FROM   v_application_charm_download_info AS v
+WHERE  v.application_uuid = ?
+`, appID).Scan(&obtainedID)
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(obtainedID.String, tc.Equals, expectedID)
 }
 
 func (s *migrationStateSuite) assertCharmHashCount(c *tc.C, appID coreapplication.UUID, expected int) {

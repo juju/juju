@@ -435,6 +435,10 @@ type InsertApplicationArgs struct {
 	// Charm is the charm to add to the application. This is required to
 	// be able to add the application.
 	Charm domaincharm.Charm
+	// CharmDownloadInfo contains the download information for the migrating
+	// charm, including its provenance and Charmhub identifier when sourced
+	// from Charmhub.
+	CharmDownloadInfo *domaincharm.DownloadInfo
 	// Platform contains the platform information for the application. The
 	// operating system and architecture.
 	Platform deployment.Platform
