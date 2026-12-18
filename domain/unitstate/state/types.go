@@ -253,6 +253,22 @@ type unitState struct {
 	SecretState string `db:"secret_state"`
 }
 
+// unitScalarState holds nullable checkpoint values. NULL inputs omit a field;
+// valid empty strings clear it. Outputs retain NULL for stored or omitted fields.
+type unitScalarState struct {
+	UUID         string         `db:"unit_uuid"`
+	UniterState  sql.NullString `db:"uniter_state"`
+	StorageState sql.NullString `db:"storage_state"`
+	SecretState  sql.NullString `db:"secret_state"`
+}
+
+// unitScalarStateFields selects requested values without binding state blobs.
+type unitScalarStateFields struct {
+	UniterState  bool `db:"uniter_state"`
+	StorageState bool `db:"storage_state"`
+	SecretState  bool `db:"secret_state"`
+}
+
 // secretIDAndRevision holds a (secret_id, max_revision) pair returned by the
 // batch latest-revision GROUP BY query used in trackSecrets.
 type secretIDAndRevision struct {
@@ -308,16 +324,13 @@ type unitCharmStateKeyVal unitStateKeyVal[string]
 type unitRelationStateKeyVal unitStateKeyVal[int]
 type relationIDs []int
 
-func makeUnitCharmStateKeyVals(unitUUID entityUUID, kv map[string]string) []unitCharmStateKeyVal {
-	keyVals := make([]unitCharmStateKeyVal, 0, len(kv))
-	for k, v := range kv {
-		keyVals = append(keyVals, unitCharmStateKeyVal{
-			UUID:  unitUUID.UUID,
-			Key:   k,
-			Value: v,
-		})
-	}
-	return keyVals
+// unitRelationStateComparison includes persisted entries and new incoming
+// relations. A null value identifies an entry that has not been persisted.
+type unitRelationStateComparison struct {
+	Key   int            `db:"key"`
+	Value sql.NullString `db:"value"`
+	// Retain is true only for incoming relations that still exist.
+	Retain bool `db:"retain"`
 }
 
 func makeMapFromCharmUnitStateKeyVals(us []unitCharmStateKeyVal) map[string]string {

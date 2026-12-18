@@ -80,15 +80,32 @@ type SecretGrantAuthorizer interface {
 // UnitStateState defines a persistence layer interface for retrieving
 // and persisting unit agent state.
 type UnitStateState interface {
-	// GetUnitState returns the full unit agent state.
-	// If no unit with the uuid exists, a [unitstateerrors.UnitNotFound] error
-	// is returned.
-	// If the units state is empty [unitstateerrors.EmptyUnitState] error is
-	// returned.
+	// GetUnitState returns a consistent snapshot of the state persisted for the
+	// unit identified by name: charm and relation maps, and the uniter, storage
+	// and secret state strings.
+	//
+	// Missing state is represented by nil maps and empty strings. A unit that
+	// has never persisted state returns an empty result without an error.
+	//
+	// Returns an error satisfying [applicationerrors.UnitNotFound] if no unit
+	// with the given name exists.
 	GetUnitState(context.Context, string) (unitstate.RetrievedUnitState, error)
 
-	// SetUnitState persists the input unit state selectively,
-	// based on its populated values.
+	// SetUnitState atomically persists the supplied state for the unit
+	// identified by UnitState.Name. Nil field pointers leave that state
+	// unchanged; supplied strings and maps replace their previous contents.
+	// Empty strings and pointers to nil or empty maps clear that state.
+	// Map replacements read the current state first and mutate only changed
+	// entries; unchanged map-only requests remain read-only.
+	// Scalar checkpoints read the unit UUID and requested values together, then
+	// issue at most one upsert. Unchanged scalar-only requests remain read-only.
+	//
+	// Relation entries are retained only for relations that still exist,
+	// including dying and dead relations. Removed relations are silently
+	// discarded.
+	//
+	// Returns an error satisfying [applicationerrors.UnitNotFound] if no unit
+	// with the given name exists.
 	SetUnitState(context.Context, unitstate.UnitState) error
 }
 
