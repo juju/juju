@@ -9,10 +9,16 @@ import (
 	"time"
 
 	gomock "github.com/canonical/gomock/gomock"
+	"github.com/juju/names/v6"
 	"github.com/juju/tc"
+	"github.com/juju/worker/v5/workertest"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/juju/juju/core/logger"
+	coretrace "github.com/juju/juju/core/trace"
 )
 
 type clientSuite struct {
@@ -98,6 +104,29 @@ func (s *clientSuite) TestOnEndDropsShortSpans(c *tc.C) {
 
 	// bsp.OnEnd must NOT be called for short, non-error spans.
 	proc.OnEnd(span)
+}
+
+func (s *clientSuite) TestOnEndExportsServiceBoundarySpans(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	proc := &tailSamplingProcessor{
+		bsp:       s.bsp,
+		logger:    s.logger,
+		threshold: time.Second,
+	}
+	for _, kind := range []trace.SpanKind{
+		trace.SpanKindClient, trace.SpanKindServer,
+		trace.SpanKindProducer, trace.SpanKindConsumer,
+	} {
+		start := time.Now()
+		span := tracetest.SpanStub{
+			SpanKind:  kind,
+			StartTime: start,
+			EndTime:   start.Add(time.Microsecond),
+		}.Snapshot()
+		s.bsp.EXPECT().OnEnd(span)
+		proc.OnEnd(span)
+	}
 }
 
 // --- tailSamplingProcessor.Shutdown / ForceFlush ---
@@ -193,7 +222,8 @@ func (s *clientSuite) TestTailSamplingProcessorIntegration(c *tc.C) {
 func (s *clientSuite) TestNewResource(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
-	res := newResource("juju-controller", "agent/controller/machine-0")
+	res := newResource(coretrace.Namespace("agent", "controller").WithTagAndKind(
+		names.NewMachineTag("0"), coretrace.KindController))
 	c.Assert(res, tc.NotNil)
 
 	attrs := make(map[string]string, res.Len())
@@ -202,8 +232,173 @@ func (s *clientSuite) TestNewResource(c *tc.C) {
 		attrs[string(kv.Key)] = kv.Value.AsString()
 	}
 	c.Check(attrs["service.name"], tc.Equals, "juju-controller")
-	c.Check(attrs["service.instance.id"], tc.Equals, "agent/controller/machine-0")
+	c.Check(attrs["service.instance.id"], tc.Equals, "controller:machine-0")
 	c.Check(attrs["service.version"], tc.Not(tc.Equals), "")
+}
+
+func (s *clientSuite) TestUnitResourceIdentity(c *tc.C) {
+	for _, test := range []struct {
+		worker, model, unit string
+	}{
+		{"uniter", "model-1", "mysql/0"},
+		{"uniter", "model-1", "mysql/1"},
+		{"uniter", "model-2", "mysql/0"},
+		{"agentconfigupdater", "model-1", "mysql/0"},
+	} {
+		ns := coretrace.Namespace(test.worker, test.model).WithTagAndKind(
+			names.NewUnitTag(test.unit), coretrace.KindUnit)
+		res := newResource(ns)
+		attrs := make(map[string]string, res.Len())
+		for iter := res.Iter(); iter.Next(); {
+			kv := iter.Attribute()
+			attrs[string(kv.Key)] = kv.Value.AsString()
+		}
+		c.Check(attrs["service.name"], tc.Equals, "juju-unit")
+		c.Check(attrs["service.instance.id"], tc.Equals, test.model+":"+ns.Tag.String())
+		c.Check(attrs["juju.model.uuid"], tc.Equals, test.model)
+		c.Check(attrs["juju.application.name"], tc.Equals, "mysql")
+		c.Check(attrs["juju.unit.name"], tc.Equals, test.unit)
+		c.Check(attrs["juju.agent.tag"], tc.Equals, ns.Tag.String())
+	}
+}
+
+func (s *clientSuite) TestResourceWithoutTag(c *tc.C) {
+	res := newResource(coretrace.Namespace("client", "model").WithTagAndKind(
+		nil, coretrace.KindClient))
+	value, ok := res.Set().Value("service.instance.id")
+	c.Assert(ok, tc.IsTrue)
+	c.Check(value.AsString(), tc.Equals, "model")
+}
+
+func (s *clientSuite) TestSamplerHonoursParent(c *tc.C) {
+	traceID, err := trace.TraceIDFromHex("80f198ee56343ba864fe8b2a57d3eff7")
+	c.Assert(err, tc.ErrorIsNil)
+	spanID, err := trace.SpanIDFromHex("ff00000000000000")
+	c.Assert(err, tc.ErrorIsNil)
+	for _, test := range []struct {
+		name     string
+		ratio    float64
+		parent   bool
+		remote   bool
+		sampled  bool
+		expected bool
+	}{
+		{name: "sample root", ratio: 1, expected: true},
+		{name: "drop root"},
+		{name: "sample local parent", parent: true, sampled: true, expected: true},
+		{name: "sample remote parent", parent: true, remote: true, sampled: true, expected: true},
+		{name: "drop local parent", ratio: 1, parent: true},
+		{name: "drop remote parent", ratio: 1, parent: true, remote: true},
+	} {
+		c.Logf("%s", test.name)
+		ctx := c.Context()
+		if test.parent {
+			parent := trace.NewSpanContext(trace.SpanContextConfig{
+				TraceID:    traceID,
+				SpanID:     spanID,
+				TraceFlags: trace.TraceFlags(0).WithSampled(test.sampled),
+				Remote:     test.remote,
+			})
+			ctx = trace.ContextWithSpanContext(ctx, parent)
+		}
+		exporter := tracetest.NewInMemoryExporter()
+		tp := newTracerProvider(coretrace.TaggedTracerNamespace{}, test.ratio,
+			sdktrace.NewSimpleSpanProcessor(exporter))
+		_, span := tp.Tracer("test").Start(ctx, "request")
+		c.Check(span.SpanContext().IsSampled(), tc.Equals, test.expected)
+		span.End()
+		c.Assert(tp.Shutdown(c.Context()), tc.ErrorIsNil)
+	}
+}
+
+func (s *clientSuite) TestSpanKindsReachExporter(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	exporter := tracetest.NewInMemoryExporter()
+	ns := coretrace.Namespace("uniter", "model").WithTagAndKind(
+		names.NewUnitTag("mysql/0"), coretrace.KindUnit)
+	tr := s.newSDKTracer(c, ns, 1, sdktrace.NewSimpleSpanProcessor(exporter))
+	defer workertest.CleanKill(c, tr)
+
+	for _, test := range []struct {
+		kind     coretrace.SpanKind
+		expected trace.SpanKind
+	}{
+		{coretrace.SpanKindInternal, trace.SpanKindInternal},
+		{coretrace.SpanKindClient, trace.SpanKindClient},
+		{coretrace.SpanKindServer, trace.SpanKindServer},
+		{coretrace.SpanKindProducer, trace.SpanKindProducer},
+		{coretrace.SpanKindConsumer, trace.SpanKindConsumer},
+		{coretrace.SpanKind(-1), trace.SpanKindInternal},
+	} {
+		_, span := tr.Start(c.Context(), "request", coretrace.WithSpanKind(test.kind),
+			coretrace.WithAttributes(coretrace.StringAttr("rpc.service", "Uniter")))
+		span.End()
+		spans := exporter.GetSpans()
+		c.Assert(spans, tc.HasLen, 1)
+		c.Check(spans[0].SpanKind, tc.Equals, test.expected)
+		c.Check(spans[0].Attributes[0].Value.AsString(), tc.Equals, "Uniter")
+		exporter.Reset()
+	}
+	_, span := tr.Start(c.Context(), "internal")
+	span.End()
+	c.Check(exporter.GetSpans()[0].SpanKind, tc.Equals, trace.SpanKindInternal)
+}
+
+func (s *clientSuite) TestServiceGraphRequestPair(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	exporter := tracetest.NewInMemoryExporter()
+	processor := func() sdktrace.SpanProcessor {
+		return &tailSamplingProcessor{
+			bsp:       sdktrace.NewSimpleSpanProcessor(exporter),
+			logger:    s.logger,
+			threshold: time.Hour,
+		}
+	}
+	client := s.newSDKTracer(c, coretrace.Namespace("uniter", "model").WithTagAndKind(
+		names.NewUnitTag("mysql/0"), coretrace.KindUnit), 1, processor())
+	defer workertest.CleanKill(c, client)
+	// A zero root sampling ratio must still honour the sampled client parent.
+	server := s.newSDKTracer(c, coretrace.Namespace("apiserver", "model").WithTagAndKind(
+		names.NewMachineTag("0"), coretrace.KindController), 0, processor())
+	defer workertest.CleanKill(c, server)
+
+	ctx, clientSpan := client.Start(c.Context(), "Uniter.Request",
+		coretrace.WithSpanKind(coretrace.SpanKindClient))
+	_, internal := client.Start(ctx, "internal")
+	internal.End()
+	scope := clientSpan.Scope()
+	remoteCtx := coretrace.WithTraceScope(c.Context(), scope.TraceID(), scope.SpanID(), scope.TraceFlags())
+	_, serverSpan := server.Start(remoteCtx, "Uniter.Request",
+		coretrace.WithSpanKind(coretrace.SpanKindServer))
+	serverSpan.End()
+	clientSpan.End()
+
+	spans := exporter.GetSpans()
+	c.Assert(spans, tc.HasLen, 2)
+	c.Check(spans[0].SpanKind, tc.Equals, trace.SpanKindServer)
+	c.Check(spans[1].SpanKind, tc.Equals, trace.SpanKindClient)
+	c.Check(spans[0].SpanContext.TraceID(), tc.Equals, spans[1].SpanContext.TraceID())
+	c.Check(spans[0].Parent.SpanID(), tc.Equals, spans[1].SpanContext.SpanID())
+	c.Check(spans[0].Parent.IsRemote(), tc.IsTrue)
+	for i, name := range []string{"juju-controller", "juju-unit"} {
+		value, ok := spans[i].Resource.Set().Value("service.name")
+		c.Assert(ok, tc.IsTrue)
+		c.Check(value.AsString(), tc.Equals, name)
+	}
+}
+
+func (s *clientSuite) newSDKTracer(c *tc.C, namespace coretrace.TaggedTracerNamespace, ratio float64, processor sdktrace.SpanProcessor) TrackedTracer {
+	tp := newTracerProvider(namespace, ratio, processor)
+	s.client.EXPECT().Stop(gomock.Any()).Return(nil)
+	newClient := func(context.Context, coretrace.TaggedTracerNamespace, string, string, string, bool, float64, time.Duration, logger.Logger) (Client, ClientTracerProvider, ClientTracer, error) {
+		return s.client, tp, clientTracerShim{tracer: tp.Tracer(namespace.String())}, nil
+	}
+	tr, err := NewTracerWorker(c.Context(), namespace, "", "localhost:4317", "", false, false,
+		ratio, time.Hour, s.logger, newClient)
+	c.Assert(err, tc.ErrorIsNil)
+	return tr
 }
 
 // --- newOTLPClient protocol selection ---

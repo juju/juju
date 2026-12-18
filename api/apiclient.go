@@ -35,6 +35,7 @@ import (
 	proxy "github.com/juju/juju/api/proxy/config"
 	"github.com/juju/juju/core/facades"
 	"github.com/juju/juju/core/network"
+	coretrace "github.com/juju/juju/core/trace"
 	jujuversion "github.com/juju/juju/core/version"
 	internalerrors "github.com/juju/juju/internal/errors"
 	jujuhttp "github.com/juju/juju/internal/http"
@@ -1500,8 +1501,26 @@ func isX509Error(err error) bool {
 // This fills out the rpc.Request on the given facade, version for a given
 // object id, and the specific RPC method. It marshalls the Arguments, and will
 // unmarshall the result into the response object that is supplied.
-func (c *conn) APICall(ctx context.Context, facade string, vers int, id, method string, args, response any) error {
-	err := c.client.Call(ctx, rpc.Request{
+func (c *conn) APICall(ctx context.Context, facade string, vers int, id, method string, args, response any) (err error) {
+	ctx, span := coretrace.Start(ctx, coretrace.Name(facade+"."+method),
+		coretrace.WithSpanKind(coretrace.SpanKindClient),
+		coretrace.WithAttributes(
+			coretrace.StringAttr("rpc.system", "juju"),
+			coretrace.StringAttr("rpc.service", facade),
+			coretrace.StringAttr("rpc.method", method),
+		))
+	defer func() {
+		span.RecordError(err)
+		span.End()
+	}()
+
+	// Propagate the service-boundary span, including for direct APICall users.
+	// Preserve any existing RPC trace context when tracing is disabled.
+	scope := span.Scope()
+	if scope.TraceID() != "" && scope.SpanID() != "" {
+		ctx = rpc.WithTracing(ctx, scope.TraceID(), scope.SpanID(), scope.TraceFlags())
+	}
+	err = c.client.Call(ctx, rpc.Request{
 		Type:    facade,
 		Version: vers,
 		Id:      id,
