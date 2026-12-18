@@ -5,7 +5,7 @@ Gets the content of a secret.
 
 ## Usage
 ```text
-secret-get [options] <ID> [key[#base64]]
+secret-get [options] [<ID> [key[#base64]]]
 ```
 
 ### Options
@@ -14,7 +14,7 @@ secret-get [options] <ID> [key[#base64]]
 | `--format` | yaml | Specify output format (json&#x7c;yaml) |
 | `--label` |  | Specifies a label used to identify the secret in hooks. |
 | `-o`, `--output` |  | Specify an output file |
-| `--peek` | false | Gets the latest revision just this time. |
+| `--peek` | false | Gets the latest revision without requesting a tracking update. |
 | `--refresh` | false | Gets the latest revision and also gets this same revision for subsequent calls. |
 
 ## Examples
@@ -30,12 +30,12 @@ secret-get [options] <ID> [key[#base64]]
 
 ## Details
 
-Get the content of a secret with a given secret ID.
-The first time the value is fetched, the latest revision is used.
-Subsequent calls will always return this same revision unless
-`--peek` or `--refresh` are used.
-Using `--peek` will fetch the latest revision just this time.
-Using `--refresh` will fetch the latest revision and continue to
-return the same revision next time unless `--peek` or `--refresh` is used.
+Read a secret by URI or by an existing label. To print one key's value, supply
+the key after the ID; append `#base64` to print the encoded value.
 
-Either the ID or label can be used to identify the secret.
+Choose `--peek` or `--refresh` to read the latest revision. These options
+cannot be combined.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/

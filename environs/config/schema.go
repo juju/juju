@@ -75,12 +75,9 @@ The agent-version option specifies a “patch version” for the agent that is t
 installed on a new controller relative to the Juju client’s current major.minor
 version (Juju uses a major.minor.patch numbering scheme).
 
-For example, Juju 3.6.2 means major version 3, minor version 6, and patch
-version 2. On a client system with this release of Juju installed, the machine
-agent’s version for a newly-created controller would be the same. To specify a
-patch version of 1 (instead of 2), the following would be run:
-
-	juju bootstrap aws --agent-version='3.6.1'
+To choose the agents for a new controller, set ` + "`--agent-version`" + ` to the full
+version of an available patch on the Juju client's major and minor release
+line.
 
 If a patch version is available that is greater than that of the client then it
 can be targeted in this way:
@@ -501,13 +498,10 @@ user.
 However, in some circumstances, such as debugging charms, this behaviour can be
 distracting and unwelcome. For this reason, it is possible to set the
 automatically-retry-hooks option to ‘false’ to disable this behaviour. In this
-case, users will have to manually retry any hook which fails, using the command
-above, as with earlier versions of Juju.
+case, retry a failed hook manually. You can also retry a failed hook manually
+while automatic retry is enabled. For example, to retry the hook on ` + "`postgresql/0`" + `:
 
-Even with the automatic retry enabled, it is still possible to use retry
-manually using:
-
-	juju resolved unit-name/#
+	juju resolved postgresql/0
 `,
 		Type:  configschema.Tbool,
 		Group: configschema.EnvironGroup,

@@ -337,18 +337,28 @@ func (w *upgradeDBWorker) watchUpgrade(ctx context.Context) error {
 	}
 	w.logger.Infof(ctx, "marking the controller ready for upgrade")
 
+	completedChanges := completedWatcher.Changes()
+	failedChanges := failedWatcher.Changes()
 	for {
 		select {
 		case <-w.catacomb.Dying():
 			return w.catacomb.ErrDying()
 
-		case <-completedWatcher.Changes():
+		case _, ok := <-completedChanges:
+			if !ok {
+				completedChanges = nil
+				continue
+			}
 			// The upgrade is complete, so we can unlock the lock.
 			w.logger.Infof(ctx, "database upgrade completed")
 			w.dbUpgradeCompleteLock.Unlock()
 			return dependency.ErrUninstall
 
-		case <-failedWatcher.Changes():
+		case _, ok := <-failedChanges:
+			if !ok {
+				failedChanges = nil
+				continue
+			}
 			// If the upgrade failed, we can't do anything about it, we'll make
 			// a note about the failure to upgrade. We'll return
 			// dependency.ErrBounce, this will allow the workers to restart
@@ -416,6 +426,7 @@ func (w *upgradeDBWorker) runUpgrade(ctx context.Context, upgradeUUID domainupgr
 		return w.abortWithError(ctx, upgradeUUID, err)
 	}
 
+	changes := upgradeWatcher.Changes()
 	for {
 		select {
 		case <-w.catacomb.Dying():
@@ -429,7 +440,11 @@ func (w *upgradeDBWorker) runUpgrade(ctx context.Context, upgradeUUID domainupgr
 		case <-w.clock.After(defaultUpgradeTimeout):
 			return w.abort(ctx, upgradeUUID, errors.New("upgrade timed out"))
 
-		case <-upgradeWatcher.Changes():
+		case _, ok := <-changes:
+			if !ok {
+				changes = nil
+				continue
+			}
 			w.logger.Infof(ctx, "database upgrade starting")
 
 			// Any errors within this block will need to set the upgrade as
@@ -580,7 +595,12 @@ func (w *upgradeDBWorker) addWatcher(ctx context.Context, watcher eventsource.Wa
 	// dispatch an initial event when it is created, so we need to consume
 	// that event before we can start watching.
 	if _, err := eventsource.ConsumeInitialEvent[struct{}](ctx, watcher); err != nil {
-		return errors.Trace(err)
+		select {
+		case <-w.catacomb.Dying():
+			return w.catacomb.ErrDying()
+		default:
+			return errors.Trace(err)
+		}
 	}
 
 	return nil

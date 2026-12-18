@@ -55,9 +55,13 @@ prior to being stored.
 
 If a key has the ` + "`#file`" + ` suffix, the value is read from the corresponding file.
 
-By default, a secret is owned by the application, meaning only the unit
-leader can manage it. Use ` + "`--owner unit`" + ` to create a secret owned by the
-specific unit which created it.
+By default, the application owns the secret. Use ` + "`--owner unit`" + ` to make
+the current unit the owner instead.
+The command prints the new secret's URI.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/
 `
 	examples := `
     secret-add token=34ae35facd4
@@ -69,14 +73,14 @@ specific unit which created it.
     secret-add --expire 2025-01-01T06:06:06 token=s3cret 
     secret-add --label db-password \
         --description "my database password" \
-        data#base64=s3cret== 
+        data#base64=ZGVtbw==
     secret-add --label db-password \
         --description "my database password" \
         --file=/path/to/file
 `
 	return jujucmd.Info(&cmd.Info{
 		Name:     "secret-add",
-		Args:     "<key>[#base64]=<value> ...",
+		Args:     "[key[#base64|#file]=value...]",
 		Purpose:  "Adds a new secret.",
 		Doc:      doc,
 		Examples: examples,
@@ -84,13 +88,17 @@ specific unit which created it.
 }
 
 // SetFlags implements cmd.Command.
-func (c *secretUpsertCommand) SetFlags(f *gnuflag.FlagSet) {
+func (c *secretAddCommand) SetFlags(f *gnuflag.FlagSet) {
+	c.setFlags(f, "Selects the secret owner (application or unit).")
+}
+
+func (c *secretUpsertCommand) setFlags(f *gnuflag.FlagSet, ownerHelp string) {
 	f.StringVar(&c.expireSpec, "expire", "", "Specifies either a duration or time when the secret should expire.")
 	f.StringVar(&c.rotatePolicy, "rotate", "", "Specifies the secret rotation policy.")
 	f.StringVar(&c.description, "description", "", "Specifies the secret description.")
 	f.StringVar(&c.label, "label", "", "Specifies a label used to identify the secret in hooks.")
 	f.StringVar(&c.fileName, "file", "", "Specifies a YAML file containing secret key values.")
-	f.StringVar(&c.owner, "owner", "application", "Specifies the owner of the secret, either the application or unit.")
+	f.StringVar(&c.owner, "owner", "application", ownerHelp)
 }
 
 const rcf3339NoTZ = "2006-01-02T15:04:05"

@@ -12,7 +12,7 @@ secret-revoke [options] <ID>
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `--app`, `--application` |  | Specifies the application for which to revoke access. |
-| `-r`, `--relation` |  | Specifies the relation for which to revoke the grant. |
+| `-r`, `--relation` |  | Identifies the application by its relation. |
 | `--unit` |  | Specifies the unit for which to revoke access. |
 
 ## Examples
@@ -25,9 +25,15 @@ secret-revoke [options] <ID>
 
 ## Details
 
-Revoke access to view the value of a specified secret.
-Access may be revoked from an application (all units of
-that application lose access), or from a specified unit.
-If run in a relation hook, the related application's 
-access is revoked, unless a uni is specified, in which
-case just that unit's access is revoked.'
+Revoke a secret grant from a related application or unit. To identify the
+application, use the current relation hook or pass `--relation`. A relation
+identifies the application; it does not limit revocation to that relation.
+
+Use `--app` to name an application directly only outside a relation hook
+and without `--relation`. Use `--unit` to name a unit inside or outside
+a relation hook. With `--unit`, the named unit takes precedence over
+the application identified by a relation.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/

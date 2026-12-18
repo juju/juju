@@ -7,7 +7,7 @@ Shows information about the current or specified model.
 
 ## Usage
 ```text
-juju show-model [options] <model name>
+juju show-model [options] [<model name or UUID>]
 ```
 
 ### Options
@@ -18,4 +18,15 @@ juju show-model [options] <model name>
 | `-o`, `--output` |  | Specify an output file |
 
 ## Details
-Show information about the current or specified model.
+
+Shows details for the current model or the model you specify by name or UUID.
+To inspect a model on another controller, include the controller name:
+
+    juju show-model my-controller:alice/my-model
+
+If you can access a model only through a shared grant, you may need a
+direct grant to see its details.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/model/

@@ -5,7 +5,7 @@ Gets a secret's metadata info.
 
 ## Usage
 ```text
-secret-info-get [options] <ID>
+secret-info-get [options] [<ID>]
 ```
 
 ### Options
@@ -23,5 +23,8 @@ secret-info-get [options] <ID>
 
 ## Details
 
-Get the metadata of a secret with a given secret ID.
-Either the ID or label can be used to identify the secret.
+Get metadata for an owned secret. Specify either the secret ID or `--label`.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/
