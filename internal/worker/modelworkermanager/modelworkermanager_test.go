@@ -22,7 +22,10 @@ import (
 	corelogger "github.com/juju/juju/core/logger"
 	coremodel "github.com/juju/juju/core/model"
 	coretesting "github.com/juju/juju/core/testing"
+	"github.com/juju/juju/core/watcher"
+	"github.com/juju/juju/core/watcher/eventsource"
 	"github.com/juju/juju/core/watcher/watchertest"
+	modelerrors "github.com/juju/juju/domain/model/errors"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
 	"github.com/juju/juju/internal/pki"
 	pkitest "github.com/juju/juju/internal/pki/test"
@@ -43,6 +46,7 @@ type suite struct {
 
 	authority pki.Authority
 	workerC   chan *mockWorker
+	ctx       context.Context
 
 	providerServicesGetter modelworkermanager.ProviderServicesGetter
 
@@ -50,6 +54,8 @@ type suite struct {
 	domainServices       *MockDomainServices
 	modelService         *MockModelService
 	leaseManager         *MockManager
+	removalChanges       chan []string
+	removalWatcher       *watchertest.MockStringsWatcher
 }
 
 func (s *suite) SetUpTest(c *tc.C) {
@@ -60,6 +66,7 @@ func (s *suite) SetUpTest(c *tc.C) {
 	s.authority = authority
 
 	s.workerC = make(chan *mockWorker, 100)
+	s.ctx = c.Context()
 
 	s.providerServicesGetter = providerServicesGetter{}
 }
@@ -279,6 +286,257 @@ func (s *suite) TestRestartsFinishedWorker(c *tc.C) {
 	})
 }
 
+func (s *suite) TestRemovesDeletedModel(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	changes := make(chan []string, 1)
+	activatedWatcher := watchertest.NewMockStringsWatcher(changes)
+	s.modelService.EXPECT().WatchActivatedModels(gomock.Any()).Return(activatedWatcher, nil)
+
+	modelUUID := tc.Must(c, coremodel.NewUUID)
+	otherModelUUID := tc.Must(c, coremodel.NewUUID)
+	unknownModelUUID := tc.Must(c, coremodel.NewUUID)
+	barrierModelUUID := tc.Must(c, coremodel.NewUUID)
+	s.expectServicesForModel(modelUUID)
+	s.expectServicesForModel(otherModelUUID)
+	gomock.InOrder(
+		s.modelService.EXPECT().Model(gomock.Any(), modelUUID).Return(coremodel.Model{
+			UUID:      modelUUID,
+			ModelType: coremodel.IAAS,
+		}, nil),
+		s.modelService.EXPECT().Model(gomock.Any(), modelUUID).
+			Return(coremodel.Model{}, modelerrors.NotFound).Times(2),
+	)
+	s.expectGetModel(otherModelUUID)
+	s.modelService.EXPECT().Model(gomock.Any(), unknownModelUUID).
+		Return(coremodel.Model{}, modelerrors.NotFound)
+	processed := make(chan struct{})
+	s.modelService.EXPECT().Model(gomock.Any(), barrierModelUUID).DoAndReturn(func(context.Context, coremodel.UUID) (coremodel.Model, error) {
+		close(processed)
+		return coremodel.Model{}, modelerrors.NotFound
+	})
+
+	s.runTest(c, func(w worker.Worker) {
+		changes <- []string{modelUUID.String(), otherModelUUID.String()}
+		workers := s.waitWorkers(c, 2)
+
+		// No terminal activation event is delivered. Removal alone must stop
+		// the model, tolerate repeated/unknown UUIDs, and leave other models up.
+		s.removalChanges <- []string{modelUUID.String(), modelUUID.String(), unknownModelUUID.String()}
+		for _, modelWorker := range workers {
+			if modelWorker.config.ModelUUID == modelUUID.String() {
+				c.Assert(workertest.CheckKilled(c, modelWorker), tc.ErrorIsNil)
+			} else {
+				workertest.CheckAlive(c, modelWorker)
+			}
+		}
+		// Once the worker is killed, a subsequent activation event can only
+		// be processed after the entire removal batch has finished.
+		changes <- []string{barrierModelUUID.String()}
+		waitForEvent(c, processed)
+		report := w.(worker.Reporter).Report(c.Context())
+		c.Check(report["workers"].(map[string]any), tc.HasLen, 1)
+		workertest.CheckAlive(c, w)
+	})
+}
+
+func (s *suite) TestStaleRemovalKeepsActivatedModelWorker(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	changes := make(chan []string)
+	activatedWatcher := watchertest.NewMockStringsWatcher(changes)
+	s.modelService.EXPECT().WatchActivatedModels(gomock.Any()).Return(activatedWatcher, nil)
+
+	modelUUID := tc.Must(c, coremodel.NewUUID)
+	s.expectGetModelTimes(modelUUID, 2)
+	removalProcessed := make(chan struct{})
+	gomock.InOrder(
+		s.domainServicesGetter.EXPECT().ServicesForModel(gomock.Any(), modelUUID).
+			Return(s.domainServices, nil),
+		s.domainServicesGetter.EXPECT().ServicesForModel(gomock.Any(), modelUUID).
+			DoAndReturn(func(context.Context, coremodel.UUID) (services.DomainServices, error) {
+				close(removalProcessed)
+				return s.domainServices, nil
+			}),
+	)
+	barrierModelUUID := tc.Must(c, coremodel.NewUUID)
+	processed := make(chan struct{})
+	s.modelService.EXPECT().Model(gomock.Any(), barrierModelUUID).DoAndReturn(func(context.Context, coremodel.UUID) (coremodel.Model, error) {
+		close(processed)
+		return coremodel.Model{}, modelerrors.NotFound
+	})
+
+	s.runTest(c, func(w worker.Worker) {
+		changes <- []string{modelUUID.String()}
+		modelWorker := waitForEvent(c, s.workerC)
+
+		// A delayed removal can refer to a UUID that has since been imported
+		// and activated again. Reconcile its current state before stopping it.
+		s.removalChanges <- []string{modelUUID.String()}
+		waitForEvent(c, removalProcessed)
+		// The barrier is processed after removal reconciliation completes.
+		changes <- []string{barrierModelUUID.String()}
+		waitForEvent(c, processed)
+
+		workertest.CheckAlive(c, modelWorker)
+		workertest.CheckAlive(c, w)
+		c.Check(w.(worker.Reporter).Report(c.Context())["workers"].(map[string]any), tc.HasLen, 1)
+		c.Check(s.workerC, tc.HasLen, 0)
+	})
+}
+
+func (s *suite) TestRemovalDuringActivatedWatcherConstruction(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	modelUUID := tc.Must(c, coremodel.NewUUID)
+	changes := make(chan []string, 1)
+	changes <- []string{modelUUID.String()}
+	activatedWatcher := watchertest.NewMockStringsWatcher(changes)
+	s.modelService.EXPECT().WatchActivatedModels(gomock.Any()).DoAndReturn(func(context.Context) (watcher.StringsWatcher, error) {
+		// The initial removal event must have been consumed before the
+		// activation snapshot is taken, not just the watcher constructed.
+		c.Check(s.removalChanges, tc.HasLen, 0)
+		s.removalChanges <- []string{modelUUID.String()}
+		return activatedWatcher, nil
+	})
+
+	processed := make(chan struct{}, 2)
+	s.modelService.EXPECT().Model(gomock.Any(), modelUUID).DoAndReturn(func(context.Context, coremodel.UUID) (coremodel.Model, error) {
+		processed <- struct{}{}
+		return coremodel.Model{}, modelerrors.NotFound
+	}).Times(2)
+
+	s.runTest(c, func(w worker.Worker) {
+		waitForEvent(c, processed)
+		waitForEvent(c, processed)
+		// Either watcher can notify first. Wait for both lookups before
+		// stopping the manager.
+		workertest.CleanKill(c, w)
+		c.Check(w.(worker.Reporter).Report(c.Context())["workers"].(map[string]any), tc.HasLen, 0)
+	})
+}
+
+func (s *suite) TestRemovalDoesNotStartWorker(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	activatedWatcher := watchertest.NewMockStringsWatcher(make(chan []string))
+	s.modelService.EXPECT().WatchActivatedModels(gomock.Any()).Return(activatedWatcher, nil)
+	modelUUID := tc.Must(c, coremodel.NewUUID)
+	processed := make(chan struct{})
+	s.modelService.EXPECT().Model(gomock.Any(), modelUUID).DoAndReturn(func(context.Context, coremodel.UUID) (coremodel.Model, error) {
+		close(processed)
+		return coremodel.Model{}, modelerrors.NotFound
+	})
+
+	s.runTest(c, func(w worker.Worker) {
+		s.removalChanges <- []string{modelUUID.String()}
+		waitForEvent(c, processed)
+		workertest.CleanKill(c, w)
+		c.Check(w.(worker.Reporter).Report(c.Context())["workers"].(map[string]any), tc.HasLen, 0)
+		c.Check(s.workerC, tc.HasLen, 0)
+		c.Assert(workertest.CheckKilled(c, activatedWatcher), tc.ErrorIsNil)
+		c.Assert(workertest.CheckKilled(c, s.removalWatcher), tc.ErrorIsNil)
+	})
+}
+
+func (s *suite) TestRemovalWatcherFailure(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	changes := make(chan []string, 1)
+	activatedWatcher := watchertest.NewMockStringsWatcher(changes)
+	s.modelService.EXPECT().WatchActivatedModels(gomock.Any()).Return(activatedWatcher, nil)
+	modelUUID := tc.Must(c, coremodel.NewUUID)
+	s.expectServicesForModel(modelUUID)
+	s.expectGetModel(modelUUID)
+
+	s.runDirtyTest(c, func(w worker.Worker) {
+		changes <- []string{modelUUID.String()}
+		workers := s.waitWorkers(c, 1)
+		watcherErr := errors.New("removal watcher failed")
+		s.removalWatcher.KillErr(watcherErr)
+		c.Assert(workertest.CheckKilled(c, w), tc.ErrorIs, watcherErr)
+		c.Assert(workertest.CheckKilled(c, workers[0]), tc.ErrorIsNil)
+		c.Assert(workertest.CheckKilled(c, activatedWatcher), tc.ErrorIsNil)
+	})
+}
+
+func (s *suite) TestClosedRemovalChangesChannel(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	changes := make(chan []string, 1)
+	activatedWatcher := watchertest.NewMockStringsWatcher(changes)
+	s.modelService.EXPECT().WatchActivatedModels(gomock.Any()).Return(activatedWatcher, nil)
+	modelUUID := tc.Must(c, coremodel.NewUUID)
+	s.expectServicesForModel(modelUUID)
+	s.expectGetModel(modelUUID)
+
+	s.runDirtyTest(c, func(w worker.Worker) {
+		changes <- []string{modelUUID.String()}
+		workers := s.waitWorkers(c, 1)
+		close(s.removalChanges)
+		watcherErr := errors.New("removal watcher failed after closing changes")
+		s.removalWatcher.KillErr(watcherErr)
+		c.Assert(workertest.CheckKilled(c, w), tc.ErrorIs, watcherErr)
+		c.Assert(workertest.CheckKilled(c, workers[0]), tc.ErrorIsNil)
+		c.Assert(workertest.CheckKilled(c, activatedWatcher), tc.ErrorIsNil)
+	})
+}
+
+func (s *suite) TestClosedChangesChannelsDuringShutdown(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	changes := make(chan []string)
+	activatedWatcher := watchertest.NewMockStringsWatcher(changes)
+	s.modelService.EXPECT().WatchActivatedModels(gomock.Any()).Return(activatedWatcher, nil)
+	modelUUID := tc.Must(c, coremodel.NewUUID)
+	s.expectServicesForModel(modelUUID)
+	s.expectGetModel(modelUUID)
+
+	s.runTest(c, func(w worker.Worker) {
+		changes <- []string{modelUUID.String()}
+		modelWorker := waitForEvent(c, s.workerC)
+		close(changes)
+		close(s.removalChanges)
+		workertest.CleanKill(c, w)
+		c.Assert(workertest.CheckKilled(c, modelWorker), tc.ErrorIsNil)
+		c.Assert(workertest.CheckKilled(c, activatedWatcher), tc.ErrorIsNil)
+		c.Assert(workertest.CheckKilled(c, s.removalWatcher), tc.ErrorIsNil)
+	})
+}
+
+func (s *suite) TestRemovalWatcherClosesBeforeInitialEvent(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	waitForEvent(c, s.removalChanges)
+	close(s.removalChanges)
+	s.runDirtyTest(c, func(w worker.Worker) {
+		c.Assert(workertest.CheckKilled(c, w), tc.ErrorIs, eventsource.ErrWorkerStopped)
+		c.Assert(workertest.CheckKilled(c, s.removalWatcher), tc.ErrorIsNil)
+	})
+}
+
+func (s *suite) TestRemovalWatcherFailureBeforeInitialEvent(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	waitForEvent(c, s.removalChanges)
+	watcherErr := errors.New("removal watcher failed before initial event")
+	s.removalWatcher.KillErr(watcherErr)
+	close(s.removalChanges)
+	s.runDirtyTest(c, func(w worker.Worker) {
+		c.Assert(workertest.CheckKilled(c, w), tc.ErrorIs, watcherErr)
+	})
+}
+
+func (s *suite) TestKillBeforeRemovalInitialEvent(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	waitForEvent(c, s.removalChanges)
+	s.runTest(c, func(w worker.Worker) {
+		workertest.CleanKill(c, w)
+		c.Assert(workertest.CheckKilled(c, s.removalWatcher), tc.ErrorIsNil)
+	})
+}
+
 func (s *suite) TestKillsManagers(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 
@@ -346,8 +604,10 @@ func (s *suite) TestClosedChangesChannel(c *tc.C) {
 		workers := s.waitWorkers(c, 2)
 
 		close(changes)
+		watcherErr := errors.New("activation watcher failed after closing changes")
+		watcher.KillErr(watcherErr)
 		err := workertest.CheckKilled(c, w)
-		c.Check(err, tc.ErrorMatches, "changes stopped")
+		c.Check(err, tc.ErrorIs, watcherErr)
 		for _, worker := range workers {
 			err := workertest.CheckKilled(c, worker)
 			c.Assert(err, tc.ErrorIsNil)
@@ -433,6 +693,10 @@ func (s *suite) setupMocks(c *tc.C) *gomock.Controller {
 	s.domainServices = NewMockDomainServices(ctrl)
 	s.modelService = NewMockModelService(ctrl)
 	s.leaseManager = NewMockManager(ctrl)
+	s.removalChanges = make(chan []string, 1)
+	s.removalChanges <- nil
+	s.removalWatcher = watchertest.NewMockStringsWatcher(s.removalChanges)
+	s.modelService.EXPECT().WatchModelRemovals(gomock.Any()).Return(s.removalWatcher, nil)
 
 	return ctrl
 }
@@ -484,7 +748,7 @@ func (l dummyLogSinkGetter) GetLoggerContext(ctx context.Context, modelUUID core
 }
 
 func (s *suite) startModelWorker(config modelworkermanager.NewModelConfig) (worker.Worker, error) {
-	worker := newMockWorker(config)
+	worker := newMockWorker(s.ctx, config)
 	select {
 	case s.workerC <- worker:
 	case <-time.After(coretesting.LongWait):
@@ -531,10 +795,24 @@ func (s *suite) assertNoWorkers(c *tc.C) {
 	}
 }
 
-func newMockWorker(config modelworkermanager.NewModelConfig) *mockWorker {
+func waitForEvent[T any](c *tc.C, ch <-chan T) T {
+	c.Helper()
+	select {
+	case value := <-ch:
+		return value
+	case <-c.Context().Done():
+		c.Fatal("timed out waiting for event")
+		return *new(T)
+	}
+}
+
+func newMockWorker(ctx context.Context, config modelworkermanager.NewModelConfig) *mockWorker {
 	w := &mockWorker{config: config}
 	w.tomb.Go(func() error {
-		<-w.tomb.Dying()
+		select {
+		case <-w.tomb.Dying():
+		case <-ctx.Done():
+		}
 		return nil
 	})
 	return w

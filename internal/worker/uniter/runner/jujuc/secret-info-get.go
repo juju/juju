@@ -31,8 +31,11 @@ func NewSecretInfoGetCommand(ctx Context) (cmd.Command, error) {
 // Info implements cmd.Command.
 func (c *secretInfoGetCommand) Info() *cmd.Info {
 	doc := `
-Get the metadata of a secret with a given secret ID.
-Either the ID or label can be used to identify the secret.
+Get metadata for an owned secret. Specify either the secret ID or ` + "`--label`" + `.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/
 `
 	examples := `
     secret-info-get secret:9m4e2mr0ui3e8a215n4g
@@ -40,7 +43,7 @@ Either the ID or label can be used to identify the secret.
 `
 	return jujucmd.Info(&cmd.Info{
 		Name:     "secret-info-get",
-		Args:     "<ID>",
+		Args:     "[<ID>]",
 		Purpose:  "Gets a secret's metadata info.",
 		Doc:      doc,
 		Examples: examples,

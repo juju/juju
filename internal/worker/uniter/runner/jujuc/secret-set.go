@@ -5,6 +5,7 @@ package jujuc
 
 import (
 	"github.com/juju/errors"
+	"github.com/juju/gnuflag"
 
 	jujucmd "github.com/juju/juju/cmd"
 	"github.com/juju/juju/cmd/cmd"
@@ -27,11 +28,13 @@ func NewSecretSetCommand(ctx Context) (cmd.Command, error) {
 // Info implements cmd.Command.
 func (c *secretUpdateCommand) Info() *cmd.Info {
 	doc := `
-Update a secret with a list of key values, or set new metadata.
-If a value has the ` + "`#base64`" + ` suffix, it is already in base64 format and no
-encoding will be performed, otherwise the value will be base64 encoded
-prior to being stored.
-To just update selected metadata like rotate policy, do not specify any secret value.
+Supply the full set of keys for a content update. Use the ` + "`#base64`" + ` suffix
+on a key whose value is already base64 encoded, or the ` + "`#file`" + ` suffix to
+read a key's value from a file. To update metadata alone, omit the content.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/
 `
 	examples := `
     secret-set secret:9m4e2mr0ui3e8a215n4g token=34ae35facd4
@@ -42,7 +45,7 @@ To just update selected metadata like rotate policy, do not specify any secret v
     secret-set secret:9m4e2mr0ui3e8a215n4g --expire 2025-01-01T06:06:06 token=s3cret
     secret-set secret:9m4e2mr0ui3e8a215n4g --label db-password \
         --description "my database password" \
-        data#base64=s3cret==
+        data#base64=ZGVtbw==
     secret-set secret:9m4e2mr0ui3e8a215n4g --label db-password \
         --description "my database password"
     secret-set secret:9m4e2mr0ui3e8a215n4g --label db-password \
@@ -55,11 +58,16 @@ To just update selected metadata like rotate policy, do not specify any secret v
 `
 	return jujucmd.Info(&cmd.Info{
 		Name:     "secret-set",
-		Args:     "<ID> [key[#base64]=value...]",
+		Args:     "<ID> [key[#base64|#file]=value...]",
 		Purpose:  "Updates an existing secret.",
 		Doc:      doc,
 		Examples: examples,
 	})
+}
+
+// SetFlags implements cmd.Command.
+func (c *secretUpdateCommand) SetFlags(f *gnuflag.FlagSet) {
+	c.setFlags(f, "Ignored. Accepts application or unit but has no effect.")
 }
 
 // Init implements cmd.Command.

@@ -105,6 +105,15 @@ model "Juju" {
       ssh_production_ben [type: entity, label: "Ben's workstation key"]
     }
 
+    secret_model [type: entity, label: "Model", abstracts: "model"]
+    user_secret [type: entity, label: "Secret"] {
+      secret_revision_one [type: entity, label: "Revision 1"]
+      secret_revision_two [type: entity, label: "Revision 2\n(latest)"]
+    }
+    secret_consumer_app [type: entity, label: "Reporting application"]
+    secret_consumer_one [type: entity, label: "reporting/0"]
+    secret_consumer_two [type: entity, label: "reporting/1"]
+
     // Offer: an application in the offering model offers chosen endpoints in
     // an offer; a consuming model consumes the offer as a SAAS application,
     // and applications there integrate with it. The application's endpoints
@@ -224,6 +233,10 @@ model "Juju" {
     charm_archive_pending   [type: entity, label: "Archive pending"]
     charm_archive_available [type: entity, label: "Archive available"]
 
+    e24_charm_resource [type: entity, label: "Charm resource\nrules"]
+    e24_application [type: entity, label: "Application"]
+    e24_hook [type: charm, label: "Charm hook"]
+
     storage_attachment [type: entity, label: "Attachment"]
     storage_instance   [type: entity, label: "Storage instance"]
     storage_filesystem [type: entity, label: "Filesystem"]
@@ -320,6 +333,21 @@ model "Juju" {
         machine_ref_after_unit [type: entity, label: "Unit web/1", abstracts: "machine_ref_unit"]
       }
     }
+
+    e04_controller [type: entity, label: "Juju controller", abstracts: "controller"]
+    e04_controller_model [type: entity, label: "Controller model", abstracts: "model", padding: compact] {
+      e04_controller_application [type: entity, label: "controller application", abstracts: "application"]
+    }
+    e04_storefront_model [type: entity, label: "Storefront model", abstracts: "model", padding: compact] {
+      e04_workload_web [type: entity, label: "Web app", abstracts: "application"]
+      e04_workload_database [type: entity, label: "Database", abstracts: "application"]
+    }
+    e04_monitoring_model [type: entity, label: "Monitoring model", abstracts: "model", padding: compact] {
+      e04_prometheus [type: entity, label: "Prometheus", abstracts: "application"]
+    }
+    e04_model_setting [type: entity, label: "Model setting\n30 minutes"]
+    e04_region_default [type: entity, label: "Region default\n15 minutes"]
+    e04_cloud_default [type: entity, label: "Cloud-wide default\n5 minutes"]
   }
 
   edges {
@@ -331,6 +359,10 @@ model "Juju" {
     e18_reported_new -> e18_new_subnet [type: control, label: "is added as"]
     e18_ec2_subnet -> e18_ec2_zone [type: control, label: "requires"]
     e18_ec2_volume -> e18_ec2_zone [type: control, label: "requires"]
+
+    charm -> e24_charm_resource [type: control, label: "declares"]
+    e24_charm_resource -> e24_application [type: control, label: "is selected for"]
+    e24_hook -> unit_agent [type: control, label: "requests a resource from"]
 
     relation_frontend.db -> endpoint_relation [type: control, label: "is one end of"]
     endpoint_relation -> relation_database.server [type: control, label: "has its other end at"]
@@ -359,6 +391,12 @@ model "Juju" {
     drain_worker -> controller [type: api, label: "tracks revision locations"]
     drain_worker -> old_store [type: api, label: "reads old values"]
     drain_worker -> new_store [type: api, label: "writes moved values"]
+
+    secret_model -> user_secret [type: control, label: "owns"]
+    user_secret -> secret_consumer_app [type: control, label: "granted to"]
+    secret_consumer_one -> secret_revision_one [type: control, label: "tracks"]
+    secret_consumer_two -> secret_revision_two [type: control, label: "tracks"]
+
     principal_a -> subordinate_a [type: control, label: "has"]
     principal_b -> subordinate_b [type: control, label: "has"]
 
@@ -452,6 +490,11 @@ model "Juju" {
     credential_owner -> controller [type: api]
     machine_ref_before_id -> machine_ref_before_instance [type: control]
     machine_ref_after_id -> machine_ref_after_instance [type: control]
+
+    e04_controller -> e04_storefront_model [type: control, label: "manages"]
+    e04_controller -> e04_monitoring_model [type: control, label: "manages"]
+    e04_model_setting -> e04_region_default [type: control, label: "overrides"]
+    e04_region_default -> e04_cloud_default [type: control, label: "overrides"]
   }
 
   behaviours {
@@ -575,6 +618,15 @@ model "Juju" {
       controller -> controller: self "persist it in the database"
       controller -> client:     return "model ready"
     }
+
+    behaviour "e24-resource-read" {
+      e24_hook   -> unit_agent: call "request rules"
+      unit_agent -> controller: call "fetch selected resource"
+      controller -> unit_agent: return "file content"
+      unit_agent -> unit_agent: self "store the file on the unit"
+      unit_agent -> e24_hook:   return "local pathname"
+    }
+
     behaviour "deploy" {
       user       -> client:     call "juju deploy foo"
       client     -> controller: call "declare the application"
@@ -995,6 +1047,38 @@ sequence "Moving a secret revision" from "Juju" {
   select { behaviour: "move revision" }
 }
 
+diagram "secret-overview" from "Juju" {
+  select {
+    nodes: secret_model user_secret secret_consumer_app
+    collapse: user_secret
+    edges: type control
+    sizing: natural
+  }
+  positions {
+    secret_model left-of user_secret gap: 85
+    user_secret left-of secret_consumer_app gap: 95
+    secret_model align-middle user_secret
+    secret_consumer_app align-middle user_secret
+  }
+  emphasize { focus [user_secret] }
+}
+
+diagram "secret-revisions" from "Juju" {
+  select {
+    nodes: secret_consumer_one secret_consumer_two user_secret
+    edges: type control
+    sizing: natural
+  }
+  positions {
+    user_secret direction: down
+    secret_revision_two below secret_revision_one gap: 20
+    secret_consumer_one left-of user_secret gap: 100
+    secret_consumer_one align-middle secret_revision_one
+    secret_consumer_two align-middle secret_revision_two
+    secret_consumer_two align-centre secret_consumer_one
+  }
+}
+
 diagram "Subnet in a model" from "Juju" {
   select {
     nodes: e18_cloud_subnet e18_subnet_model
@@ -1183,6 +1267,25 @@ sequence "Recording an application deployment" from "Juju" {
   select { behaviour: "record application deployment" }
 }
 
+diagram "e24-resource-selection" from "Juju" {
+  select {
+    nodes: charm e24_charm_resource e24_application
+    edges: type control
+    sizing: natural
+  }
+  positions {
+    e24_charm_resource right-of charm gap: 65
+    e24_charm_resource align-middle charm
+    e24_application right-of e24_charm_resource gap: 100
+    e24_application align-middle e24_charm_resource
+  }
+  emphasize { focus [e24_charm_resource] }
+}
+
+sequence "e24-resource-read" from "Juju" {
+  select { behaviour: "e24-resource-read" }
+}
+
 diagram "A provisioned machine" from "Juju" {
   select {
     nodes: machine_ref_instance
@@ -1300,4 +1403,51 @@ diagram "controller-api-paths" from "Juju" {
 
 sequence "controller-teardown-storage" from "Juju" {
   select { behaviour: "controller-teardown-storage" }
+}
+
+diagram "Workload models under one controller" from "Juju" {
+  select {
+    nodes: e04_controller e04_storefront_model e04_monitoring_model
+    edges: type control
+    routing: orthogonal
+    sizing: natural
+    zoom: 1.15
+  }
+  emphasize { focus [e04_storefront_model e04_monitoring_model] }
+  positions {
+    e04_controller min-width: 154
+    e04_controller min-height: 48
+    e04_workload_web min-width: 94
+    e04_workload_web min-height: 48
+    e04_workload_database same-size e04_workload_web
+    e04_workload_database right-of e04_workload_web gap: 18
+    e04_workload_database align-middle e04_workload_web
+    e04_prometheus same-size e04_workload_web
+    e04_prometheus align-centre e04_monitoring_model
+    e04_monitoring_model same-size e04_storefront_model
+    fan [e04_storefront_model e04_monitoring_model] right-of e04_controller gap: 138 spacing: 42
+  }
+}
+
+diagram "The controller application in its model" from "Juju" {
+  select { nodes: e04_controller_model sizing: natural zoom: 1.15 }
+  emphasize { focus [e04_controller_model] }
+  positions {
+    e04_controller_application min-width: 154
+    e04_controller_application min-height: 48
+  }
+}
+
+diagram "New model setting precedence" from "Juju" {
+  select {
+    nodes: e04_model_setting e04_region_default e04_cloud_default
+    edges: type control
+  }
+  emphasize { focus [e04_model_setting] }
+  positions {
+    e04_region_default right-of e04_model_setting gap: 100
+    e04_region_default align-middle e04_model_setting
+    e04_cloud_default right-of e04_region_default gap: 100
+    e04_cloud_default align-middle e04_region_default
+  }
 }

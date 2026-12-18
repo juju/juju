@@ -1,0 +1,203 @@
+name: "Merge queue failure notification"
+on:
+  workflow_run:
+    workflows: ["Checks", "Static Analysis", "CLA check"]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: write
+
+jobs:
+  find-pull-requests:
+    if: >-
+      github.event.workflow_run.event == 'merge_group' &&
+      contains(fromJSON('["failure", "timed_out", "startup_failure", "action_required"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    outputs:
+      pull-requests: ${{ steps.pull-requests.outputs.result }}
+    steps:
+      - name: Find all pull requests in the merge group
+        id: pull-requests
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          # Use event metadata and API responses only; no checkout is needed.
+          script: |
+            const run = context.payload.workflow_run;
+            const repo = context.repo;
+
+            // The branch names the last PR and the group's original base SHA.
+            const match = /^gh-readonly-queue\/(.+)\/pr-(\d+)-([0-9a-f]{40})$/.exec(run.head_branch || '');
+            if (!match) {
+              core.setFailed(`Unrecognized merge-queue branch: ${run.head_branch}`);
+              return;
+            }
+
+            // Juju's queues use MERGE: each first-parent commit adds one PR.
+            // Walk that chain, stopping at the pinned base rather than today's
+            // branch tip. Do not follow PR parents into unrelated merge history.
+            const pullNumbers = new Set();
+            for (let sha = run.head_sha; sha !== match[3];) {
+              const { data: commit } = await github.rest.git.getCommit({
+                ...repo,
+                commit_sha: sha,
+              });
+              const pull = /^Merge pull request #(\d+) from /.exec(commit.message);
+              if (commit.parents.length !== 2 || !pull) {
+                throw new Error(`Unrecognized merge-queue commit: ${sha}`);
+              }
+              pullNumbers.add(Number(pull[1]));
+              sha = commit.parents[0].sha;
+            }
+            return [...pullNumbers];
+
+  notify:
+    needs: [find-pull-requests]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pull-request: ${{ fromJSON(needs.find-pull-requests.outputs.pull-requests) }}
+    # Different workflows and reruns must not race to create the same comment.
+    concurrency:
+      group: merge-queue-failure-${{ github.repository }}-${{ matrix.pull-request }}
+      cancel-in-progress: false
+    steps:
+      - name: Create or update the failure comment
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PULL_REQUEST_NUMBER: ${{ matrix.pull-request }}
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const repo = context.repo;
+            const issue_number = Number(process.env.PULL_REQUEST_NUMBER);
+            const { data: pr } = await github.rest.pulls.get({
+              ...repo,
+              pull_number: issue_number,
+            });
+            const base = /^gh-readonly-queue\/(.+)\/pr-\d+-[0-9a-f]{40}$/.exec(run.head_branch);
+            if (pr.state !== 'open' || pr.base.ref !== base[1]) {
+              core.info(`Skipping closed or retargeted PR #${issue_number}.`);
+              return;
+            }
+
+            // Search every page, not just the most recent comment. This marker
+            // stays the same across workflows, merge groups, and run attempts.
+            const marker = '<!-- juju-merge-queue-failure -->';
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...repo,
+              issue_number,
+              per_page: 100,
+            });
+            const existing = comments.find(comment =>
+              comment.user?.type === 'Bot' && comment.body?.startsWith(marker));
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+              ...repo,
+              run_id: run.id,
+              attempt_number: run.run_attempt,
+              per_page: 100,
+            });
+            const failures = new Set(['failure', 'timed_out', 'startup_failure', 'action_required']);
+            const failedJobs = jobs.filter(job => failures.has(job.conclusion));
+            const excerptLimit = Math.min(6000, Math.floor(8000 / Math.max(1, failedJobs.length)));
+            const diagnostics = [];
+            for (const job of failedJobs) {
+              let reason = job.conclusion.replaceAll('_', ' ');
+              let excerpt = 'A diagnostic excerpt is unavailable. Open the job logs using the link above.';
+              try {
+                const { data: logs } = await github.rest.actions.downloadJobLogsForWorkflowRun({
+                  ...repo,
+                  job_id: job.id,
+                });
+                const lines = String(logs).replace(/\x1b\[[0-9;]*m/g, '').split('\n')
+                  .map(line => line.replace(/^\d{4}-\d{2}-\d{2}T\S+\s?/, '').trimEnd());
+                const failure = lines.find(line => /--- FAIL: \S+\/\S+/.test(line)) ||
+                  lines.find(line => /--- FAIL:|^panic:|^fatal error:|^WARNING: DATA RACE/.test(line)) ||
+                  lines.find(line => /##\[error\]|::error\b/.test(line));
+                if (failure) {
+                  reason = failure.trim().replace(/##\[error\]|::error::/g, '').slice(0, 240);
+                }
+                const selected = new Set();
+                const markers = lines.map((line, index) =>
+                  /--- FAIL:|^panic:|^fatal error:|^WARNING: DATA RACE|##\[error\]|::error\b/.test(line) ? index : -1)
+                  .filter(index => index !== -1).slice(0, 3);
+                for (const index of markers) {
+                  for (let i = Math.max(0, index - 10); i < Math.min(lines.length, index + 20); i++) {
+                    selected.add(i);
+                  }
+                }
+                if (selected.size) {
+                  excerpt = [...selected].sort((a, b) => a - b).slice(0, 80)
+                    .map(index => lines[index]).join('\n').slice(0, excerptLimit);
+                }
+              } catch (error) {
+                core.warning(`Could not load logs for job ${job.id}: ${error.message}`);
+              }
+              diagnostics.push({ job, reason, excerpt });
+            }
+            const body = [
+              marker,
+              '## Merge-queue CI failed',
+              '',
+              'The merge queue could not complete its checks for this PR.',
+              '',
+              `**Failed workflow:** [${run.name}](${run.html_url}) (attempt ${run.run_attempt})`,
+              '',
+              '**What failed:**',
+              ...diagnostics.map(({ job, reason }) =>
+                `- [${job.name}](${job.html_url}) — <code>${escapeHTML(reason)}</code>`),
+              ...(failedJobs.length ? [] : ['The workflow failed before individual job diagnostics were available.']),
+              '',
+              failedJobs.length
+                ? '**Where to look:** Open the failed job links above and expand the failing step. Diagnostic excerpts are available below.'
+                : '**Where to look:** Open the workflow run above for the failure details.',
+              '',
+              'The queue tests a temporary merge commit that can include other queued PRs. This failure may not appear in the PR’s normal checks and does not necessarily mean this PR caused it.',
+              '',
+              'Once the failure is resolved, or confirmed to be transient, a maintainer can add this PR back to the merge queue.',
+              '',
+              ...diagnostics.flatMap(({ job, excerpt }) => [
+                '<details>',
+                `<summary>Diagnostic excerpt: ${escapeHTML(job.name)}</summary>`,
+                '',
+                `[Open the full job logs](${job.html_url})`,
+                '',
+                `<pre>${escapeHTML(excerpt)}</pre>`,
+                '',
+                '</details>',
+                '',
+              ]),
+              '<details>',
+              '<summary>Merge-queue run information</summary>',
+              '',
+              `- Workflow run: [${run.id}](${run.html_url})`,
+              `- Attempt: ${run.run_attempt}`,
+              `- Tested merge commit: \`${run.head_sha}\``,
+              '',
+              'This bot comment is updated when another merge-queue check fails for this PR.',
+              '',
+              '</details>',
+            ].join('\n');
+            if (existing) {
+              if (existing.body === body) {
+                core.info(`PR #${issue_number} already has this failure summary.`);
+                return;
+              }
+              await github.rest.issues.updateComment({
+                ...repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                ...repo,
+                issue_number,
+                body,
+              });
+            }
+
+            function escapeHTML(text) {
+              return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+            }

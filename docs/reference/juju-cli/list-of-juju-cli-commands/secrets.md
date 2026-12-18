@@ -27,12 +27,18 @@ List secrets owned by mysql/0:
 
     juju secrets --owner unit-mysql-0
 
+List revision metadata:
+
+    juju secrets --revisions --format yaml
+
 
 ## Details
 
 List secret metadata in the model. `--owner` takes an application or unit tag,
 not a slash-separated unit name. For a unit owner, structured output shows the
 unit name rather than the tag. The filter selects ownership, not grants.
+
+To see revision metadata with `--revisions`, use JSON or YAML output.
 
 Further reading:
 
