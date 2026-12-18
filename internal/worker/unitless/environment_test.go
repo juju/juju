@@ -38,9 +38,8 @@ func (s *environmentSuite) TestGlobalEnvContainsCommonBuiltins(c *tc.C) {
 }
 
 func (s *environmentSuite) TestGlobalEnvDeclaresConfigChanged(c *tc.C) {
-	// config_changed is among the events the environment supports.
-	err := globalEnv().CheckObservedEvents(
-		[]string{"config_changed"})
+	// Events are declared by the packages that emit them.
+	err := globalEnv().CheckObservedEvents([]string{"config_changed"})
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Undeclared events are not supported.

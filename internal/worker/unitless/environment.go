@@ -6,6 +6,7 @@ package unitless
 import (
 	"sync"
 
+	"github.com/juju/juju/core/assumes"
 	"github.com/juju/juju/internal/scriptlet"
 )
 
@@ -13,9 +14,13 @@ var globalEnv = sync.OnceValue(func() *scriptlet.EnvRegistry {
 	env := &scriptlet.EnvRegistry{}
 	scriptlet.RegisterEnv(env)
 
-	// Scriptlet events supported by this Juju version; currently
-	// unversioned.
-	env.AddEvent("config_changed")
-	env.AddEvent("update_status")
+	// The environment gates its declarations on the unitless
+	// feature version.
+	env.SetFeatureVersion(assumes.UnitlessFeatureVersion())
+
+	// Events are declared here by the packages that emit them.
+	env.AddEvent("config_changed").SetMinVersion("1.0.0")
+	env.AddEvent("update_status").SetMinVersion("1.0.0")
+	env.Validate()
 	return env
 })
