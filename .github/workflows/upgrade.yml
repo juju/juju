@@ -137,7 +137,10 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          sudo DEBIAN_FRONTEND=noninteractive apt install -y podman >/dev/null 2>&1
+          # skopeo is needed by 'make seed-repository', which copies the
+          # support charm-base images into the local registry as complete
+          # manifest lists.
+          sudo DEBIAN_FRONTEND=noninteractive apt install -y podman skopeo >/dev/null 2>&1
 
       - name: Setup local caas registry
         if: matrix.cloud == 'microk8s'
