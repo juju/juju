@@ -4,8 +4,87 @@ on:
   workflow_call:
 
 jobs:
+  controller-snap:
+    name: Build controller snap
+    runs-on:
+      - self-hosted
+      - linux
+      - x64
+      - ${{ (github.repository_owner == 'juju' && 'aws') || (github.repository_owner == 'canonical' && 'noble') }}
+      - ${{ (github.repository_owner == 'juju' && 'xxlarge') || (github.repository_owner == 'canonical' && 'xlarge') }}
+    timeout-minutes: 60
+    if: github.event.pull_request.draft == false
+    env:
+      # Scope the per-runner snap cache to this PR: re-runs and retries of
+      # the same PR fast-patch a base snap saved by an earlier attempt, while
+      # any other PR always builds from scratch. Non-PR runs (merge queue,
+      # push, dispatch) fall back to the commit sha, so each ref is scoped
+      # uniquely as well.
+      SNAP_CACHE_SCOPE: ${{ github.event.pull_request.number || github.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: "Squid"
+        if: github.repository_owner != 'juju'
+        run: ./.github/squid.sh
+
+      - name: Setup LXD
+        uses: canonical/setup-lxd@8c6a87bfb56aa48f3fb9b830baa18562d8bfd4ee # v1
+
+      - name: Wait for LXD
+        run: |
+          while ! ip link show lxdbr0; do
+            echo "Waiting for lxdbr0..."
+            sleep 10
+          done
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: "go.mod"
+          cache: true
+
+      # The machine-bootstrap jobs below select this controller snap
+      # explicitly (CONTROLLER_SNAP_PATH), so the snap under test is always
+      # this prepared one rather than a published store snap. Build it once
+      # here and share it with the smoke and deploy jobs through an
+      # artifact, so at most one full snapcraft build runs per workflow run
+      # instead of one per job.
+      - name: Install controller snap prerequisites
+        run: make install-dependencies
+
+      # Restore a base snap saved by an earlier run of this PR on the same
+      # runner, so the build below can fast-patch it instead of paying for a
+      # full snapcraft build. Scoping and cache-key details live in
+      # .github/snap-cache.sh.
+      - name: Restore controller snap cache
+        run: ./.github/snap-cache.sh restore
+
+      # Build the controller snap here, outside any bootstrap command's
+      # default 20-minute bootstrap-timeout budget: the consuming jobs
+      # patch their locally built jujud into this snap, which takes minutes,
+      # while a cold snapcraft build takes 8-28 minutes on these runners.
+      - name: Build controller snap
+        shell: bash
+        run: make jujud-snap-build
+
+      # Cache the built base snap for later runs of this PR on this runner.
+      - name: Save controller snap cache
+        continue-on-error: true
+        run: ./.github/snap-cache.sh save
+
+      - name: Upload controller snap
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: controller-snap
+          path: _build/snap/jujud_*.snap
+          if-no-files-found: error
+          retention-days: 1
+
   smoke:
     name: Smoke
+    needs: controller-snap
     runs-on:
       - self-hosted
       - linux
@@ -67,10 +146,9 @@ jobs:
           go-version-file: "go.mod"
           cache: true
 
-      # The dev client bootstrapped below is newer than any published
-      # controller snap, so bootstrap falls back to building the controller
-      # snap from the checkout. That fallback needs snapcraft to pack the
-      # snap and unsquashfs to inspect the built snap's version.
+      # snapcraft packs the controller snap when the patch step must do a
+      # full rebuild, and unsquashfs reads the prepared snap's version
+      # metadata during the patch and at bootstrap.
       - name: Install controller snap prerequisites
         run: make install-dependencies
 
@@ -78,6 +156,41 @@ jobs:
         shell: bash
         run: |
           make go-install
+
+      # Download the controller snap built once by the build job, so this
+      # job never pays for a full snapcraft build; the step below patches
+      # the locally built jujud into it.
+      - name: Download controller snap
+        if: matrix.cloud == 'localhost'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: controller-snap
+          path: _build/snap
+
+      # Patch the locally built jujud into the downloaded base snap (or do
+      # a full snapcraft build if the download missed). Doing this before
+      # the tests keeps the build outside the bootstrap command's default
+      # 20-minute bootstrap-timeout budget.
+      - name: Build controller snap
+        if: matrix.cloud == 'localhost'
+        shell: bash
+        run: make jujud-snap-build
+
+      # Point the tests at the prepared snap explicitly: without
+      # CONTROLLER_SNAP_PATH, tests/includes/juju.sh does not pass
+      # --controller-snap-path and bootstrap resolves the published
+      # latest/edge jujud snap whenever its version matches the client, so
+      # this prepared artifact would go untested.
+      - name: Select prepared controller snap
+        if: matrix.cloud == 'localhost'
+        shell: bash
+        run: |
+          snap=("$GITHUB_WORKSPACE"/_build/snap/jujud_*.snap)
+          if [ ! -f "${snap[0]}" ]; then
+            echo "::error::no prepared controller snap in _build/snap"
+            exit 1
+          fi
+          echo "CONTROLLER_SNAP_PATH=${snap[0]}" >> "$GITHUB_ENV"
 
       - name: Install Rockcraft
         if: matrix.cloud == 'microk8s'
@@ -95,7 +208,11 @@ jobs:
         run: |
           cd tests
           export MODEL_ARCH=$(go env GOARCH)
-          export BOOTSTRAP_ADDITIONAL_ARGS="--model-default enable-os-upgrade=false"
+          # The controller snap is pre-built above, so bootstrap takes minutes.
+          # The bootstrap-timeout is kept at half the job's 60-minute budget so
+          # a genuinely hung bootstrap surfaces with a bootstrap error rather
+          # than the job-level timeout.
+          export BOOTSTRAP_ADDITIONAL_ARGS="--model-default enable-os-upgrade=false --config bootstrap-timeout=1800"
 
           ./main.sh -v -s 'test_build' smoke
 
@@ -110,6 +227,7 @@ jobs:
 
   deploy:
     name: Deploy test (LXD, ${{ matrix.deploy_test.name }})
+    needs: controller-snap
     runs-on: [self-hosted, linux, x64, aws, xxlarge]
     timeout-minutes: 60
     if: github.event.pull_request.draft == false
@@ -157,11 +275,47 @@ jobs:
         run: |
           make go-install
 
+      # Download the controller snap built once by the build job, so this
+      # job never pays for a full snapcraft build; the step below patches
+      # the locally built jujud into it.
+      - name: Download controller snap
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: controller-snap
+          path: _build/snap
+
+      # Patch the locally built jujud into the downloaded base snap (or do
+      # a full snapcraft build if the download missed). Doing this before
+      # the tests keeps the build outside the bootstrap command's default
+      # 20-minute bootstrap-timeout budget.
+      - name: Build controller snap
+        shell: bash
+        run: make jujud-snap-build
+
+      # Point the tests at the prepared snap explicitly: without
+      # CONTROLLER_SNAP_PATH, tests/includes/juju.sh does not pass
+      # --controller-snap-path and bootstrap resolves the published
+      # latest/edge jujud snap whenever its version matches the client, so
+      # this prepared artifact would go untested.
+      - name: Select prepared controller snap
+        shell: bash
+        run: |
+          snap=("$GITHUB_WORKSPACE"/_build/snap/jujud_*.snap)
+          if [ ! -f "${snap[0]}" ]; then
+            echo "::error::no prepared controller snap in _build/snap"
+            exit 1
+          fi
+          echo "CONTROLLER_SNAP_PATH=${snap[0]}" >> "$GITHUB_ENV"
+
       - name: Deploy test (LXD, ${{ matrix.deploy_test.name }})
         shell: bash
         run: |
           cd tests
           export MODEL_ARCH=$(go env GOARCH)
-          export BOOTSTRAP_ADDITIONAL_ARGS="--model-default enable-os-upgrade=false --model-default logging-config='<root>=INFO;juju.worker.asynccharmdownloader=TRACE'"
+          # The controller snap is pre-built above, so bootstrap takes minutes.
+          # The bootstrap-timeout is kept at half the job's 60-minute budget so
+          # a genuinely hung bootstrap surfaces with a bootstrap error rather
+          # than the job-level timeout.
+          export BOOTSTRAP_ADDITIONAL_ARGS="--model-default enable-os-upgrade=false --model-default logging-config='<root>=INFO;juju.worker.asynccharmdownloader=TRACE' --config bootstrap-timeout=1800"
 
           ./main.sh -v -s '${{ matrix.deploy_test.skip }}' deploy
