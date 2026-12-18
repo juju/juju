@@ -738,6 +738,21 @@ func (mr *MockServerMockRecorder) UpdateContainerProfiles(arg0, arg1 any) *gomoc
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateContainerProfiles", reflect.TypeOf((*MockServer)(nil).UpdateContainerProfiles), arg0, arg1)
 }
 
+// UpdateProfile mocks base method.
+func (m *MockServer) UpdateProfile(arg0 string, arg1 api.ProfilePut, arg2 string) (lxd.Operation, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateProfile", arg0, arg1, arg2)
+	ret0, _ := ret[0].(lxd.Operation)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateProfile indicates an expected call of UpdateProfile.
+func (mr *MockServerMockRecorder) UpdateProfile(arg0, arg1, arg2 any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateProfile", reflect.TypeOf((*MockServer)(nil).UpdateProfile), arg0, arg1, arg2)
+}
+
 // UpdateServerConfig mocks base method.
 func (m *MockServer) UpdateServerConfig(arg0 map[string]string) error {
 	m.ctrl.T.Helper()

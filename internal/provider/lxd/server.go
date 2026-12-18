@@ -59,6 +59,7 @@ type Server interface {
 	GetContainerProfiles(string) ([]string, error)
 	HasProfile(string) (bool, error)
 	CreateProfile(post lxdapi.ProfilesPost) (err error)
+	UpdateProfile(name string, profile lxdapi.ProfilePut, ETag string) (lxdclient.Operation, error)
 	DeleteProfile(string) (err error)
 	ReplaceOrAddContainerProfile(string, string, string) error
 	UpdateContainerProfiles(name string, profiles []string) error

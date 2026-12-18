@@ -5,6 +5,7 @@ package lxd
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/juju/errors"
 
 	"github.com/juju/juju/cloud"
+	"github.com/juju/juju/container/lxd"
 	"github.com/juju/juju/core/lxdprofile"
 	jujupaths "github.com/juju/juju/core/paths"
 	"github.com/juju/juju/environs"
@@ -95,9 +97,20 @@ func (c createProfilesStep) Run(ctx context.ProviderCallContext) error {
 
 	logger.Debugf("running rename profile step for model %q", c.env.uuid)
 
-	// Create a model profile if it doesn't exist.
-	if err := c.env.initProfile(); err != nil {
-		return errors.Annotatef(err, "initializing profile %q", c.env.profileName())
+	prefix := fmt.Sprintf("juju-%s", c.env.name)
+	prefixTrailingHyphen := fmt.Sprintf("%s-", prefix)
+	isModelProfile := func(profileName string) bool {
+		// A model profile is either the old model profile (juju-<model>) or
+		// a new model profile (juju-<model>-<shortid>).
+		return profileName == prefix || strings.HasPrefix(profileName, prefixTrailingHyphen)
+	}
+
+	// Migrate the old model profile (preserving any user customizations) to
+	// the new model profile name, or initialize a default profile if the old
+	// one does not exist.
+	migratedOldModelProfile, err := c.migrateModelProfile(server, prefix, c.env.profileName())
+	if err != nil {
+		return errors.Trace(err)
 	}
 
 	instances, err := c.env.AllInstances(ctx)
@@ -106,9 +119,6 @@ func (c createProfilesStep) Run(ctx context.ProviderCallContext) error {
 	}
 
 	var profilesToAttach []profileAndInstance
-
-	prefix := fmt.Sprintf("juju-%s", c.env.name)
-	prefixTrailingHyphen := fmt.Sprintf("%s-", prefix)
 	// Create charm profiles for each instance.
 	for _, inst := range instances {
 		instanceID := string(inst.Id())
@@ -171,6 +181,11 @@ func (c createProfilesStep) Run(ctx context.ProviderCallContext) error {
 	}
 
 	profilesToDeleteSet := set.NewStrings()
+	if migratedOldModelProfile {
+		// Ensure the old model profile is deleted even if the model has zero
+		// alive containers.
+		profilesToDeleteSet.Add(prefix)
+	}
 
 	// Attach new profiles and delete old profiles.
 	for _, attach := range profilesToAttach {
@@ -188,9 +203,9 @@ func (c createProfilesStep) Run(ctx context.ProviderCallContext) error {
 		if toAttachSet.IsEmpty() {
 			continue
 		}
-		// Keep existing profiles that are not prefixed with juju-<model>
+		// Keep existing profiles that are not juju-<model> or juju-<model>-*.
 		for _, currentProfile := range currentProfiles {
-			if strings.Contains(currentProfile, prefix) {
+			if isModelProfile(currentProfile) {
 				continue
 			}
 			toAttachSet.Add(currentProfile)
@@ -212,7 +227,7 @@ func (c createProfilesStep) Run(ctx context.ProviderCallContext) error {
 		if oldProfile == "default" {
 			continue
 		}
-		if !strings.HasPrefix(oldProfile, prefix) {
+		if !isModelProfile(oldProfile) {
 			continue
 		}
 
@@ -238,4 +253,79 @@ func (c createProfilesStep) Run(ctx context.ProviderCallContext) error {
 	logger.Debugf("finishing rename profile step for model %q", c.env.uuid)
 
 	return nil
+}
+
+// migrateModelProfile copies config, description, and devices from the old
+// model profile (`juju-<model>`) into the new model profile
+// (`juju-<model>-<shortid>`), initializing defaults first if the new profile
+// does not yet exist. It reports whether the old model profile existed and was
+// migrated.
+func (c createProfilesStep) migrateModelProfile(server Server, oldProfileName, newProfileName string) (bool, error) {
+	oldProfile, _, err := server.GetProfile(oldProfileName)
+	if err != nil {
+		if strings.Contains(err.Error(), profileNotFound) {
+			if err := c.env.initProfile(server); err != nil {
+				return false, errors.Annotatef(err, "initializing profile %q", newProfileName)
+			}
+			logger.Debugf(
+				"old model profile %q not found, initialized default profile %q for model %q",
+				oldProfileName, newProfileName, c.env.uuid,
+			)
+			return false, nil
+		}
+		return false, errors.Annotatef(err, "getting profile %q", oldProfileName)
+	}
+
+	// Ensure the new model profile exists with current juju defaults before
+	// layering the old profile's settings on top, so both defaults and user
+	// customizations survive.
+	if err := c.env.initProfile(server); err != nil {
+		return false, errors.Annotatef(err, "initializing profile %q", newProfileName)
+	}
+	newProfile, eTag, err := server.GetProfile(newProfileName)
+	if err != nil {
+		return false, errors.Annotatef(err, "getting profile %q", newProfileName)
+	}
+	profilePut := mergeProfilePut(newProfile, oldProfile)
+	op, err := server.UpdateProfile(newProfileName, profilePut, eTag)
+	if err := lxd.WaitOp(op, err); err != nil {
+		return false, errors.Annotatef(err, "updating profile %q", newProfileName)
+	}
+	logger.Debugf("updated model profile %q from %q for model %q", newProfileName, oldProfileName, c.env.uuid)
+	return true, nil
+}
+
+// mergeProfilePut layers overlay's Config, Devices, and non-empty Description
+// on top of base's values so defaults on base and customizations on overlay
+// are both preserved.
+func mergeProfilePut(base, overlay *lxdapi.Profile) lxdapi.ProfilePut {
+	mergedConfig := maps.Clone(base.Config)
+	if len(overlay.Config) > 0 {
+		if mergedConfig == nil {
+			mergedConfig = make(map[string]string, len(overlay.Config))
+		}
+		maps.Copy(mergedConfig, overlay.Config)
+	}
+
+	var mergedDevices map[string]map[string]string
+	if len(base.Devices) > 0 || len(overlay.Devices) > 0 {
+		mergedDevices = make(map[string]map[string]string, len(base.Devices)+len(overlay.Devices))
+		for k, v := range base.Devices {
+			mergedDevices[k] = maps.Clone(v)
+		}
+		for k, v := range overlay.Devices {
+			mergedDevices[k] = maps.Clone(v)
+		}
+	}
+
+	description := base.Description
+	if overlay.Description != "" {
+		description = overlay.Description
+	}
+
+	return lxdapi.ProfilePut{
+		Config:      mergedConfig,
+		Description: description,
+		Devices:     mergedDevices,
+	}
 }

@@ -12,4 +12,5 @@ test_upgrade() {
 
 	test_upgrade_simplestream
 	test_upgrade_simplestream_previous
+	test_upgrade_lxd_profile
 }
