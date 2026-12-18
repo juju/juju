@@ -298,6 +298,10 @@ func (s *starformSuite) TestHandleBuiltinsAvailablePerEvent(c *tc.C) {
 			name:            "app",
 			checkStmt:       `juju.app()`,
 			expectAvailable: true,
+		}, {
+			name:            "config",
+			checkStmt:       `juju.config()`,
+			expectAvailable: true,
 		},
 	}
 
@@ -334,7 +338,10 @@ def on_event(event):
 
 			_, err = executor.Handle(c.Context(),
 				domainunitless.Event{Name: domainunitless.EventType(event)},
-				scriptlet.ApplicationInfo{Name: "app-name"})
+				HandleConfig{
+					Info:   scriptlet.ApplicationInfo{Name: "app-name"},
+					Config: scriptlet.ApplicationConfig{"token": "default"},
+				})
 
 			if builtin.expectAvailable {
 				c.Check(err, tc.ErrorIsNil, comment)
