@@ -185,6 +185,8 @@ func (w *controllerWorker) run() error {
 		return errors.Trace(err)
 	}
 
+	completedChanges := completedWatcher.Changes()
+	failedChanges := failedWatcher.Changes()
 	for {
 		select {
 		case <-w.catacomb.Dying():
@@ -195,7 +197,11 @@ func (w *controllerWorker) run() error {
 			}
 			return w.catacomb.ErrDying()
 
-		case <-completedWatcher.Changes():
+		case _, ok := <-completedChanges:
+			if !ok {
+				completedChanges = nil
+				continue
+			}
 			// All the controllers have completed their upgrade steps, so
 			// we can now proceed with the upgrade.
 			w.logger.Infof(ctx, "upgrade to %v completed successfully.", w.base.ToVersion)
@@ -204,7 +210,11 @@ func (w *controllerWorker) run() error {
 
 			return nil
 
-		case <-failedWatcher.Changes():
+		case _, ok := <-failedChanges:
+			if !ok {
+				failedChanges = nil
+				continue
+			}
 			// One or all of the controllers have failed their upgrade steps,
 			// so we can't proceed with the upgrade.
 			w.logger.Errorf(ctx, "upgrade steps failed")
@@ -258,7 +268,12 @@ func (w *controllerWorker) addWatcher(ctx context.Context, watcher eventsource.W
 	// dispatch an initial event when it is created, so we need to consume
 	// that event before we can start watching.
 	if _, err := eventsource.ConsumeInitialEvent[struct{}](ctx, watcher); err != nil {
-		return errors.Trace(err)
+		select {
+		case <-w.catacomb.Dying():
+			return w.catacomb.ErrDying()
+		default:
+			return errors.Trace(err)
+		}
 	}
 
 	return nil

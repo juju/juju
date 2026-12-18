@@ -16,6 +16,8 @@ import (
 
 	"github.com/juju/juju/core/logger"
 	"github.com/juju/juju/core/objectstore"
+	"github.com/juju/juju/core/watcher"
+	"github.com/juju/juju/core/watcher/watchertest"
 	objectstoreservice "github.com/juju/juju/domain/objectstore/service"
 	"github.com/juju/juju/internal/s3client"
 	"github.com/juju/juju/internal/testhelpers"
@@ -60,6 +62,34 @@ func (s *workerSuite) TestCleanKillFileBackend(c *tc.C) {
 	s.ensureStartup(c)
 
 	workertest.CleanKill(c, worker)
+}
+
+// TestKillBeforeInitialEvent ensures that killing the worker while it is
+// waiting for the watcher's initial event results in a clean kill, rather
+// than the worker reporting the initial event consumption error.
+func (s *workerSuite) TestKillBeforeInitialEvent(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// The watcher never dispatches its initial event, so the worker
+	// blocks in the readiness barrier until it is killed.
+	w := watchertest.NewMockStringsWatcher(make(chan []string))
+	watching := make(chan struct{})
+	s.objectStoreService.EXPECT().WatchObjectStoreBackend(gomock.Any()).
+		DoAndReturn(func(context.Context) (watcher.StringsWatcher, error) {
+			close(watching)
+			return w, nil
+		})
+
+	worker := s.newWorker(c)
+	defer workertest.DirtyKill(c, worker)
+
+	select {
+	case <-watching:
+	case <-c.Context().Done():
+		c.Fatal("timed out waiting for backend watcher")
+	}
+	workertest.CleanKill(c, worker)
+	c.Assert(workertest.CheckKilled(c, w), tc.ErrorIsNil)
 }
 
 func (s *workerSuite) TestSessionExists(c *tc.C) {
