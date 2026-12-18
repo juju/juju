@@ -863,7 +863,7 @@ type controllerBootstrapInfo struct {
 func (w *Worker) handleGetControllerBootstrapInfo(resp http.ResponseWriter, req *http.Request) {
 	ctx := req.Context()
 
-	info, err := w.controllerBootstrapInfo(ctx)
+	info, err := w.createControllerBootstrapInfo(ctx)
 	if err != nil {
 		w.writeErrorResponse(ctx, resp, http.StatusInternalServerError, err)
 		return
@@ -871,14 +871,14 @@ func (w *Worker) handleGetControllerBootstrapInfo(resp http.ResponseWriter, req 
 	w.writeResponse(ctx, resp, http.StatusOK, info)
 }
 
-// controllerBootstrapInfo assembles the stable bootstrap info from
+// createControllerBootstrapInfo assembles the stable bootstrap info from
 // controller state. The controller model UUID is resolved once at
 // worker start through the same controller info service
 // (ControllerModelUUID) and is immutable for a controller. Controller state
 // that is unavailable, incomplete, or invalid yields one generic
 // operational failure; the underlying error is deliberately not wrapped so
 // no private value can reach logs or the response.
-func (w *Worker) controllerBootstrapInfo(ctx context.Context) (controllerBootstrapInfo, error) {
+func (w *Worker) createControllerBootstrapInfo(ctx context.Context) (controllerBootstrapInfo, error) {
 	const unavailable = "controller bootstrap info is unavailable"
 
 	controllerInfo, err := w.controllerInfoService.GetControllerInfo(ctx)

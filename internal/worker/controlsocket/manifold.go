@@ -153,7 +153,7 @@ func (cfg ManifoldConfig) start(ctx context.Context, getter dependency.Getter) (
 		return nil, errors.Trace(err)
 	}
 
-	controllerServices, err := cfg.GetControllerDomainServices(getter, cfg.DomainServicesName)
+	controllerDomainServices, err := cfg.GetControllerDomainServices(getter, cfg.DomainServicesName)
 	if err != nil {
 		return nil, errors.Trace(err)
 	}
@@ -163,8 +163,8 @@ func (cfg ManifoldConfig) start(ctx context.Context, getter dependency.Getter) (
 		return nil, errors.Trace(err)
 	}
 
-	controllerInfoService := controllerServices.Controller()
-	controllerNodeService := controllerServices.ControllerNode()
+	controllerInfoService := controllerDomainServices.Controller()
+	controllerNodeService := controllerDomainServices.ControllerNode()
 
 	// The controller model UUID selects the model-scoped domain services
 	// that own the controller-node credential hash.
@@ -186,11 +186,11 @@ func (cfg ManifoldConfig) start(ctx context.Context, getter dependency.Getter) (
 
 	var w worker.Worker
 	w, err = cfg.NewWorker(Config{
-		AccessService:         controllerServices.Access(),
-		TracingService:        controllerServices.Tracing(),
-		LoggingService:        controllerServices.Logging(),
+		AccessService:         controllerDomainServices.Access(),
+		TracingService:        controllerDomainServices.Tracing(),
+		LoggingService:        controllerDomainServices.Logging(),
 		ObjectStoreService:    controllerObjectStoreService,
-		SSHServerService:      controllerServices.ControllerSSH(),
+		SSHServerService:      controllerDomainServices.ControllerSSH(),
 		ControllerInfoService: controllerInfoService,
 		ControllerNodeService: controllerNodeService,
 		AgentPasswordService:  agentPasswordService,
