@@ -3,4 +3,5 @@
 
 package controlsocket
 
-//go:generate go run github.com/canonical/gomock/mockgen -package controlsocket -destination services_mock_test.go github.com/juju/juju/internal/worker/controlsocket AccessService,TracingService,LoggingService,ControllerObjectStoreService,SSHServerService
+//go:generate go run github.com/canonical/gomock/mockgen -package controlsocket -destination services_mock_test.go github.com/juju/juju/internal/worker/controlsocket AccessService,TracingService,LoggingService,ControllerObjectStoreService,SSHServerService,ControllerInfoService,ControllerNodeService,AgentPasswordService
+//go:generate go run github.com/canonical/gomock/mockgen -package controlsocket -destination domainservices_mock_test.go github.com/juju/juju/internal/services DomainServicesGetter,DomainServices

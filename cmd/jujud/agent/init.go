@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/juju/errors"
+	"github.com/juju/gnuflag"
 	"gopkg.in/yaml.v2"
 
 	"github.com/juju/juju/agent"
@@ -17,6 +18,22 @@ import (
 	"github.com/juju/juju/cmd/cmd"
 	runtimeconf "github.com/juju/juju/internal/controllerruntimeconfig"
 	internalrecovery "github.com/juju/juju/internal/recovery"
+)
+
+// Staged-input modes for the init command. The mode selects which staged
+// file bundle the command accepts; it never changes how runtime.conf is
+// resolved, validated, or written.
+const (
+	// initModeBootstrap is the default cloud-init bootstrap hand-off: a
+	// staged runtime.conf plus mandatory bootstrap-params, and optional
+	// recovery inputs.
+	initModeBootstrap = "bootstrap"
+
+	// initModeControllerJoin is the machine scale-out hand-off used by the
+	// machine controller charm: only a staged runtime.conf is accepted.
+	// It neither starts a service nor bootstraps state; the charm owns
+	// every later join step.
+	initModeControllerJoin = "controller-join"
 )
 
 // initCommand delivers snap-private files into the controller snap's
@@ -35,8 +52,19 @@ import (
 // bootstrap-params the file is copied byte-for-byte with 0600 permissions.
 // Recovery allocations additionally copy the archive and populated recovery
 // parameters into $SNAP_COMMON for recover-state to consume.
+//
+// The --mode flag selects the staged-input bundle without changing the
+// runtime.conf contract:
+//
+//   - bootstrap (the default) requires bootstrap-params and retains the
+//     full cloud-init bootstrap and recovery hand-off described above;
+//   - controller-join accepts only a staged runtime.conf. Staged
+//     bootstrap-params or recovery parameters are rejected so a joining
+//     controller cannot be used to distribute bootstrap-only state. The
+//     machine controller charm owns every later join step.
 type initCommand struct {
 	cmd.CommandBase
+	mode      string
 	stagedDir string
 }
 
@@ -52,7 +80,22 @@ func (c *initCommand) Info() *cmd.Info {
 	})
 }
 
+// SetFlags adds the flags for this command to the passed gnuflag.FlagSet.
+func (c *initCommand) SetFlags(f *gnuflag.FlagSet) {
+	f.StringVar(&c.mode, "mode", initModeBootstrap,
+		`staged-input mode: "bootstrap" or "controller-join"`)
+}
+
 func (c *initCommand) Init(args []string) error {
+	// A directly constructed command has no flag-parsed default; an empty
+	// mode means the bootstrap compatibility default.
+	if c.mode == "" {
+		c.mode = initModeBootstrap
+	}
+	if c.mode != initModeBootstrap && c.mode != initModeControllerJoin {
+		return errors.Errorf("invalid init mode %q: expected %q or %q",
+			c.mode, initModeBootstrap, initModeControllerJoin)
+	}
 	if len(args) != 1 {
 		return errors.New("expected exactly one argument: <staged-dir>")
 	}
@@ -118,6 +161,14 @@ func (c *initCommand) Run(ctx *cmd.Context) error {
 		_, _ = fmt.Fprintf(ctx.Stdout, "Applied deferred logging-override: %s\n", deferred)
 	}
 
+	if c.mode == initModeControllerJoin {
+		// The controller-join hand-off carries only the staged runtime
+		// config: a joining controller must not be a vehicle for
+		// distributing bootstrap or recovery state. Every later join
+		// step is owned by the machine controller charm.
+		return c.rejectBootstrapCompanions()
+	}
+
 	// Copy bootstrap-params from staged dir to $SNAP_COMMON byte-for-byte.
 	// bootstrap-params is always present during the initial bootstrap
 	// cycle that triggers this init command. It is not re-staged after
@@ -164,6 +215,24 @@ func (c *initCommand) Run(ctx *cmd.Context) error {
 		return errors.Annotatef(statErr, "accessing staged recovery params")
 	}
 
+	return nil
+}
+
+// rejectBootstrapCompanions fails when the staged directory carries the
+// bootstrap-params or recovery-params input that only the bootstrap
+// hand-off may deliver. The staged files are never read or copied; the
+// error names the staged path and mode only.
+func (c *initCommand) rejectBootstrapCompanions() error {
+	for _, name := range []string{runtimeconf.FileNameBootstrapParams, agent.RecoveryParamsFile} {
+		staged := filepath.Join(c.stagedDir, name)
+		if _, err := os.Stat(staged); err == nil {
+			return errors.Errorf(
+				"staged input %q is bootstrap or recovery state and is not accepted in %q mode",
+				staged, c.mode)
+		} else if !os.IsNotExist(err) {
+			return errors.Annotatef(err, "checking staged input %q", staged)
+		}
+	}
 	return nil
 }
 
