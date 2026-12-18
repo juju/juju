@@ -26,7 +26,6 @@ type BackendConfigParams struct {
 	Accessor             secret.SecretAccessor
 	ModelUUID            coremodel.UUID
 	BackendIDs           []string
-	SameController       bool
 	// ReservedSecretIDs contains IDs of secrets that have been reserved by
 	// the accessor but not yet persisted to state. The K8s backend cannot
 	// restrict the "create" verb by resource name, so it pre-creates an

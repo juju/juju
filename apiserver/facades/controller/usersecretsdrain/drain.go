@@ -183,15 +183,14 @@ func (s *SecretsDrainAPI) getSecretContent(ctx context.Context, arg params.GetSe
 }
 
 func (s *SecretsDrainAPI) getBackend(ctx context.Context, backendID string) (*provider.ModelBackendConfig, bool, error) {
-	cfgInfo, err := s.secretBackendService.BackendConfigInfo(ctx, secretbackendservice.BackendConfigParams{
+	cfgInfo, err := s.secretBackendService.GetLocalBackendConfig(ctx, secretbackendservice.BackendConfigParams{
 		GrantedSecretsGetter: s.secretService.ListGrantedSecretsForBackend,
 		Accessor: secret.SecretAccessor{
 			Kind: secret.ModelAccessor,
 			ID:   s.modelUUID.String(),
 		},
-		ModelUUID:      s.modelUUID,
-		BackendIDs:     []string{backendID},
-		SameController: true,
+		ModelUUID:  s.modelUUID,
+		BackendIDs: []string{backendID},
 	})
 	if err != nil {
 		return nil, false, errors.Trace(err)
