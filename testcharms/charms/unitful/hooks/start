@@ -1,0 +1,3 @@
+#!/bin/sh
+juju-log -l INFO "start fired" || true
+status-set active "unitful started" || true

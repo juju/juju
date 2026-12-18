@@ -21,6 +21,11 @@ var globalEnv = sync.OnceValue(func() *scriptlet.EnvRegistry {
 	// Events are declared here by the packages that emit them.
 	env.AddEvent("config_changed").SetMinVersion("1.0.0")
 	env.AddEvent("update_status").SetMinVersion("1.0.0")
+	env.AddEvent("relation_created").SetMinVersion("1.0.0")
+	env.AddEvent("relation_joined").SetMinVersion("1.0.0")
+	env.AddEvent("relation_changed").SetMinVersion("1.0.0")
+	env.AddEvent("relation_departed").SetMinVersion("1.0.0")
+	env.AddEvent("relation_broken").SetMinVersion("1.0.0")
 	env.Validate()
 	return env
 })

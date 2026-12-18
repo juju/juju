@@ -4,9 +4,11 @@
 package unitless
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
+	"github.com/canonical/starform/starform"
 	"github.com/canonical/starlark/starlark"
 	"github.com/juju/tc"
 
@@ -278,6 +280,76 @@ def on_config_changed(event):
 	c.Check(statusCollector.Set, tc.IsTrue)
 	c.Check(statusCollector.Status, tc.Equals, corestatus.Active)
 	c.Check(statusCollector.Message, tc.Equals, "app|42|/stable")
+}
+
+// TestHandleBuiltinsAvailablePerEvent asserts that each juju builtin is
+// callable while handling every supported event.
+func (s *starformSuite) TestHandleBuiltinsAvailablePerEvent(c *tc.C) {
+	builtins := []struct {
+		name            string
+		checkStmt       string
+		expectAvailable bool
+	}{
+		{
+			name:            "set_status",
+			checkStmt:       `juju.set_status("message")`,
+			expectAvailable: true,
+		}, {
+			name:            "app",
+			checkStmt:       `juju.app()`,
+			expectAvailable: true,
+		}, {
+			name:            "config",
+			checkStmt:       `juju.config()`,
+			expectAvailable: true,
+		},
+	}
+
+	events := []string{
+		"config_changed", "update_status",
+		"relation_created", "relation_joined", "relation_changed",
+		"relation_departed", "relation_broken",
+	}
+
+	for _, builtin := range builtins {
+		for _, event := range events {
+			comment := tc.Commentf("builtin %q on event %q", builtin.name, event)
+
+			source := fmt.Sprintf(`
+def init():
+    juju.observe(%q, on_event)
+
+def on_event(event):
+    %s
+`, event, builtin.checkStmt)
+
+			executor, err := NewStarformExecutor(c.Context(), ExecutorConfig{
+				Scriptlet: domainunitless.ScriptletApplication{
+					Sources: []domainunitless.ScriptSource{{
+						LoadPath: "hooks.star", Source: source,
+					}},
+				},
+				MaxAllocs:   defaultMaxAllocs,
+				MaxSteps:    defaultMaxSteps,
+				MaxDuration: defaultMaxDuration,
+				Logger:      NewStarformLogAdapter(newRecordingLogger()),
+			})
+			c.Assert(err, tc.ErrorIsNil, comment)
+
+			_, err = executor.Handle(c.Context(),
+				domainunitless.Event{Name: domainunitless.EventType(event)},
+				HandleConfig{
+					Info:   scriptlet.ApplicationInfo{Name: "app-name"},
+					Config: scriptlet.ApplicationConfig{"token": "default"},
+				})
+
+			if builtin.expectAvailable {
+				c.Check(err, tc.ErrorIsNil, comment)
+				continue
+			}
+			c.Check(err, tc.ErrorIs, starform.ErrUnavailable, comment)
+		}
+	}
 }
 
 func (s *starformSuite) TestHandleScriptErrorDiscardsIntents(c *tc.C) {

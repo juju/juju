@@ -5,3 +5,9 @@ unitless: true
 assumes:
   - unitless >= 1.0
   - unitless < 2.0
+provides:
+  source:
+    interface: appdata-token
+requires:
+  sink:
+    interface: appdata-token

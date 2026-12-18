@@ -37,6 +37,18 @@ type applicationConfigHash struct {
 	SHA256 string `db:"sha256"`
 }
 
+type relationUUID struct {
+	UUID string `db:"uuid"`
+}
+
+type relationUnitUUID struct {
+	UUID string `db:"uuid"`
+}
+
+type relationLife struct {
+	LifeID life.Life `db:"life_id"`
+}
+
 // State provides persistence operations for unitless applications.
 type State struct {
 	*domain.StateBase
@@ -260,4 +272,196 @@ WHERE ach.application_uuid = $applicationUUID.uuid;
 		return "", errors.Errorf("getting application config hash: %w", err)
 	}
 	return hash.SHA256, nil
+}
+
+// GetApplicationRelationUUIDs returns the UUIDs of relations that have an
+// endpoint on the application identified by applicationID.
+func (st *State) GetApplicationRelationUUIDs(ctx context.Context, applicationID string) ([]string, error) {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
+
+	ident := applicationUUID{UUID: applicationID}
+	stmt, err := st.Prepare(`
+SELECT r.uuid AS &relationUUID.uuid
+FROM relation AS r
+JOIN relation_endpoint AS re ON re.relation_uuid = r.uuid
+JOIN application_endpoint AS ae ON ae.uuid = re.endpoint_uuid
+WHERE ae.application_uuid = $applicationUUID.uuid;
+`, relationUUID{}, ident)
+	if err != nil {
+		return nil, errors.Errorf("preparing application relations query: %w", err)
+	}
+
+	var rows []relationUUID
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		err := tx.Query(ctx, stmt, ident).GetAll(&rows)
+		if errors.Is(err, sqlair.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		return nil, errors.Errorf("getting application relations: %w", err)
+	}
+	return transform.Slice(rows, func(row relationUUID) string {
+		return row.UUID
+	}), nil
+}
+
+// GetApplicationRelatedUnitUUIDs returns the UUIDs of units in relations
+// that have an endpoint on the application identified by applicationID.
+func (st *State) GetApplicationRelatedUnitUUIDs(ctx context.Context, applicationID string) ([]string, error) {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
+
+	ident := applicationUUID{UUID: applicationID}
+	stmt, err := st.Prepare(`
+SELECT ru.unit_uuid AS &relationUUID.uuid
+FROM relation_unit AS ru
+JOIN relation_endpoint AS re ON re.uuid = ru.relation_endpoint_uuid
+JOIN relation_endpoint AS re2 ON re2.relation_uuid = re.relation_uuid
+JOIN application_endpoint AS ae ON ae.uuid = re2.endpoint_uuid
+WHERE ae.application_uuid = $applicationUUID.uuid;
+`, relationUUID{}, ident)
+	if err != nil {
+		return nil, errors.Errorf("preparing application related units query: %w", err)
+	}
+
+	var rows []relationUUID
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		err := tx.Query(ctx, stmt, ident).GetAll(&rows)
+		if errors.Is(err, sqlair.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		return nil, errors.Errorf("getting application related units: %w", err)
+	}
+	return transform.Slice(rows, func(row relationUUID) string {
+		return row.UUID
+	}), nil
+}
+
+// GetRelationLifeForApplication returns the relation's life and whether
+// the relation has an endpoint on the application.
+func (st *State) GetRelationLifeForApplication(
+	ctx context.Context, relationID, applicationID string,
+) (life.Life, bool, error) {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return 0, false, errors.Capture(err)
+	}
+
+	ident := relationUUID{UUID: relationID}
+	app := applicationUUID{UUID: applicationID}
+	stmt, err := st.Prepare(`
+SELECT r.life_id AS &relationLife.life_id
+FROM relation AS r
+JOIN relation_endpoint AS re ON re.relation_uuid = r.uuid
+JOIN application_endpoint AS ae ON ae.uuid = re.endpoint_uuid
+WHERE r.uuid = $relationUUID.uuid AND ae.application_uuid = $applicationUUID.uuid;
+`, relationLife{}, ident, app)
+	if err != nil {
+		return 0, false, errors.Errorf("preparing relation life query: %w", err)
+	}
+
+	var result relationLife
+	found := true
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		err := tx.Query(ctx, stmt, ident, app).Get(&result)
+		if errors.Is(err, sqlair.ErrNoRows) {
+			found = false
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		return 0, false, errors.Errorf("getting relation life: %w", err)
+	}
+	return result.LifeID, found, nil
+}
+
+// HasRelationUnit reports whether the unit identified by unitUUID is
+// in a relation of the application.
+func (st *State) HasRelationUnit(
+	ctx context.Context, unitUUID, applicationID string,
+) (bool, error) {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return false, errors.Capture(err)
+	}
+
+	ident := relationUUID{UUID: unitUUID}
+	app := applicationUUID{UUID: applicationID}
+	stmt, err := st.Prepare(`
+SELECT ru.unit_uuid AS &relationUnitUUID.uuid
+FROM relation_unit AS ru
+JOIN relation_endpoint AS re ON re.uuid = ru.relation_endpoint_uuid
+JOIN relation_endpoint AS re2 ON re2.relation_uuid = re.relation_uuid
+JOIN application_endpoint AS ae ON ae.uuid = re2.endpoint_uuid
+WHERE ru.unit_uuid = $relationUUID.uuid AND ae.application_uuid = $applicationUUID.uuid;
+`, relationUnitUUID{}, ident, app)
+	if err != nil {
+		return false, errors.Errorf("preparing relation unit query: %w", err)
+	}
+
+	found := true
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		err := tx.Query(ctx, stmt, ident, app).Get(&relationUnitUUID{})
+		if errors.Is(err, sqlair.ErrNoRows) {
+			found = false
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		return false, errors.Errorf("getting relation unit: %w", err)
+	}
+	return found, nil
+}
+
+// HasRelationUnitSettings reports whether the relation unit identified
+// by relationUnitUUID is in a relation of the application.
+func (st *State) HasRelationUnitSettings(
+	ctx context.Context, relationUnitID, applicationID string,
+) (bool, error) {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return false, errors.Capture(err)
+	}
+
+	ident := relationUnitUUID{UUID: relationUnitID}
+	app := applicationUUID{UUID: applicationID}
+	stmt, err := st.Prepare(`
+SELECT rush.relation_unit_uuid AS &relationUUID.uuid
+FROM relation_unit_settings_hash AS rush
+JOIN relation_unit AS ru ON ru.uuid = rush.relation_unit_uuid
+JOIN relation_endpoint AS re ON re.uuid = ru.relation_endpoint_uuid
+JOIN relation_endpoint AS re2 ON re2.relation_uuid = re.relation_uuid
+JOIN application_endpoint AS ae ON ae.uuid = re2.endpoint_uuid
+WHERE rush.relation_unit_uuid = $relationUnitUUID.uuid
+AND ae.application_uuid = $applicationUUID.uuid;
+`, relationUUID{}, ident, app)
+	if err != nil {
+		return false, errors.Errorf("preparing relation unit settings query: %w", err)
+	}
+
+	found := true
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		err := tx.Query(ctx, stmt, ident, app).Get(&relationUUID{})
+		if errors.Is(err, sqlair.ErrNoRows) {
+			found = false
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		return false, errors.Errorf("getting relation unit settings: %w", err)
+	}
+	return found, nil
 }

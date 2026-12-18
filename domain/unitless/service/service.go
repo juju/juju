@@ -17,6 +17,7 @@ import (
 	"github.com/juju/juju/core/trace"
 	"github.com/juju/juju/core/watcher"
 	"github.com/juju/juju/core/watcher/eventsource"
+	domainlife "github.com/juju/juju/domain/life"
 	"github.com/juju/juju/domain/unitless"
 	unitlessinternal "github.com/juju/juju/domain/unitless/internal"
 	"github.com/juju/juju/internal/errors"
@@ -55,6 +56,32 @@ type State interface {
 	// config for the application identified by applicationUUID. If the
 	// application has no config hash, an empty string is returned.
 	GetApplicationConfigHash(ctx context.Context, applicationUUID string) (string, error)
+
+	// GetApplicationRelationUUIDs returns the UUIDs of relations that have
+	// an endpoint on the application identified by applicationUUID.
+	GetApplicationRelationUUIDs(ctx context.Context, applicationUUID string) ([]string, error)
+
+	// GetApplicationRelatedUnitUUIDs returns the UUIDs of units in relations
+	// that have an endpoint on the application identified by applicationUUID.
+	GetApplicationRelatedUnitUUIDs(ctx context.Context, applicationUUID string) ([]string, error)
+
+	// GetRelationLifeForApplication returns the relation's life and whether
+	// it has an endpoint on the application.
+	GetRelationLifeForApplication(
+		ctx context.Context, relationUUID, applicationUUID string,
+	) (domainlife.Life, bool, error)
+
+	// HasRelationUnit reports whether the unit identified by unitUUID is
+	// in a relation of the application.
+	HasRelationUnit(
+		ctx context.Context, unitUUID, applicationUUID string,
+	) (bool, error)
+
+	// HasRelationUnitSettings reports whether the relation unit
+	// identified by relationUnitUUID is in a relation of the application.
+	HasRelationUnitSettings(
+		ctx context.Context, relationUnitUUID, applicationUUID string,
+	) (bool, error)
 
 	// FilterScriptletApplications returns the input application UUIDs whose
 	// charms have scriptlet sources.
@@ -226,6 +253,8 @@ func (s *WatchableService) WatchScriptletApplication(
 // the watcher starts. Changes to another application's config hash are not
 // reported. When the config hash row is deleted, as happens when the
 // application is destroyed, no event is emitted.
+// The relation events correspond to the jujuc relation hooks; relations
+// and units existing at subscription time are not replayed.
 func (s *WatchableService) WatchApplicationEvents(
 	ctx context.Context,
 	applicationUUID coreapplication.UUID,
@@ -241,6 +270,14 @@ func (s *WatchableService) WatchApplicationEvents(
 	// by the initial query and updated as changes are dispatched.
 	var sha256 string
 
+	// relations holds the UUIDs of relations with an endpoint on the
+	// application, seeded so that creations are not replayed.
+	relations := make(map[string]struct{})
+
+	// relatedUnits holds the UUIDs of related remote units, seeded by
+	// the initial query; it resolves deletions of vanished rows.
+	relatedUnits := make(map[string]struct{})
+
 	table, query := s.st.InitialWatchStatementApplicationConfigHash(applicationUUID.String())
 	return s.watcherFactory.NewNamespaceMapperWatcher(
 		ctx,
@@ -251,6 +288,24 @@ func (s *WatchableService) WatchApplicationEvents(
 			}
 			if len(initialResults) == 1 {
 				sha256 = initialResults[0]
+			}
+
+			// Seed the relations and related units that exist at
+			// subscription time, so their creation and joining are not
+			// replayed as events.
+			relationUUIDs, err := s.st.GetApplicationRelationUUIDs(ctx, applicationUUID.String())
+			if err != nil {
+				return nil, errors.Capture(err)
+			}
+			for _, relationUUID := range relationUUIDs {
+				relations[relationUUID] = struct{}{}
+			}
+			unitUUIDs, err := s.st.GetApplicationRelatedUnitUUIDs(ctx, applicationUUID.String())
+			if err != nil {
+				return nil, errors.Capture(err)
+			}
+			for _, unitUUID := range unitUUIDs {
+				relatedUnits[unitUUID] = struct{}{}
 			}
 
 			// The first config hash is always dispatched, so the application
@@ -267,27 +322,124 @@ func (s *WatchableService) WatchApplicationEvents(
 				return nil, nil
 			}
 
-			currentSHA256, err := s.st.GetApplicationConfigHash(ctx, applicationUUID.String())
-			if err != nil {
-				return nil, errors.Capture(err)
+			// events holds the event names to dispatch for this batch.
+			// Consecutive duplicates are dropped: a remote unit joining a
+			// relation writes both a relation unit and its settings hash,
+			// and the resulting second "relation_changed" is redundant.
+			var events []string
+			emit := func(name string) {
+				if len(events) > 0 && events[len(events)-1] == name {
+					return
+				}
+				events = append(events, name)
 			}
-			// An empty hash means the application's config hash row has
-			// been deleted, i.e. the application is going away. No event
-			// is dispatched: the initial dispatch is unconditional, so
-			// the empty case never needs one.
-			if currentSHA256 == "" {
-				return nil, nil
-			}
-			// If the hash hasn't changed, return no events. This includes
-			// changes to another application's config hash, for which this
-			// application's hash is unchanged.
-			if currentSHA256 == sha256 {
-				return nil, nil
-			}
-			sha256 = currentSHA256
 
-			return []string{unitless.EventConfigChanged.String()}, nil
+			configChanged := false
+			for _, change := range changes {
+				switch change.Namespace() {
+				case table:
+					configChanged = true
+
+				case "relation":
+					relationUUID := change.Changed()
+					if change.Type()&changestream.Deleted != 0 {
+						// The relation row is gone, so membership cannot be
+						// resolved; a known relation necessarily had an
+						// endpoint on the application.
+						if _, ok := relations[relationUUID]; ok {
+							delete(relations, relationUUID)
+							emit("relation_broken")
+						}
+						continue
+					}
+					life, inRelation, err := s.st.GetRelationLifeForApplication(
+						ctx, relationUUID, applicationUUID.String())
+					if err != nil {
+						return nil, errors.Capture(err)
+					}
+					if !inRelation {
+						continue
+					}
+					_, seen := relations[relationUUID]
+					switch {
+					case life == domainlife.Alive && !seen:
+						relations[relationUUID] = struct{}{}
+						emit("relation_created")
+					case life != domainlife.Alive && seen:
+						// The relation is going away. Once broken is
+						// reported, no further events name the relation.
+						delete(relations, relationUUID)
+						emit("relation_broken")
+					}
+
+				case "relation_unit":
+					// The change log records the unit UUID for the
+					// relation_unit namespace.
+					unitUUID := change.Changed()
+					if change.Type()&changestream.Deleted != 0 {
+						// The relation unit row is gone, so membership
+						// cannot be resolved; a known unit necessarily
+						// belonged to a relation of the application.
+						if _, ok := relatedUnits[unitUUID]; ok {
+							delete(relatedUnits, unitUUID)
+							emit("relation_departed")
+						}
+						continue
+					}
+					if _, ok := relatedUnits[unitUUID]; ok {
+						continue
+					}
+					inRelation, err := s.st.HasRelationUnit(
+						ctx, unitUUID, applicationUUID.String())
+					if err != nil {
+						return nil, errors.Capture(err)
+					}
+					if !inRelation {
+						continue
+					}
+					relatedUnits[unitUUID] = struct{}{}
+					// The changed event always follows the joined event
+					// for a unit, mirroring jujuc's hook ordering.
+					emit("relation_joined")
+					emit("relation_changed")
+
+				case "relation_unit_settings_hash":
+					// Settings deletions accompany departures, which the
+					// relation_unit namespace reports.
+					if change.Type()&changestream.Deleted != 0 {
+						continue
+					}
+					inRelation, err := s.st.HasRelationUnitSettings(
+						ctx, change.Changed(), applicationUUID.String())
+					if err != nil {
+						return nil, errors.Capture(err)
+					}
+					if inRelation {
+						emit("relation_changed")
+					}
+				}
+			}
+
+			if configChanged {
+				currentSHA256, err := s.st.GetApplicationConfigHash(ctx, applicationUUID.String())
+				if err != nil {
+					return nil, errors.Capture(err)
+				}
+				// An empty hash means the application's config hash row has
+				// been deleted, i.e. the application is going away. No event
+				// is dispatched: the initial dispatch is unconditional, so
+				// the empty case never needs one.
+				if currentSHA256 != "" && currentSHA256 != sha256 {
+					sha256 = currentSHA256
+					events = append(events, unitless.EventConfigChanged.String())
+				}
+			}
+
+			return events, nil
 		},
 		eventsource.NamespaceFilter(table, changestream.All),
+		eventsource.NamespaceFilter("relation", changestream.All),
+		eventsource.NamespaceFilter("relation_unit", changestream.All),
+		eventsource.NamespaceFilter("relation_unit_settings_hash", changestream.All),
 	)
 }

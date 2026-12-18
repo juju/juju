@@ -1,0 +1,4 @@
+#!/bin/sh
+juju-log -l INFO "install fired" || true
+status-set maintenance "installing" || true
+status-set active "unitful installed" || true
