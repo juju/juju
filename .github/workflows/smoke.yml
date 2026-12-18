@@ -45,43 +45,21 @@ jobs:
           go-version-file: "go.mod"
           cache: true
 
-      # The dev client bootstrapped by the jobs below is newer than any
-      # published controller snap, so their bootstraps build the controller
-      # snap from the checkout. Build it once here and share it with the
-      # smoke and deploy jobs through an artifact, so at most one full
-      # snapcraft build runs per workflow run instead of one per job.
+      # The machine-bootstrap jobs below select this controller snap
+      # explicitly (CONTROLLER_SNAP_PATH), so the snap under test is always
+      # this prepared one rather than a published store snap. Build it once
+      # here and share it with the smoke and deploy jobs through an
+      # artifact, so at most one full snapcraft build runs per workflow run
+      # instead of one per job.
       - name: Install controller snap prerequisites
         run: make install-dependencies
 
       # Restore a base snap saved by an earlier run of this PR on the same
-      # runner, so re-runs and retries of this PR fast-patch it instead of
-      # paying for a full snapcraft build. The cache directory is scoped by
-      # SNAP_CACHE_SCOPE (the PR number), so other PRs never reuse it. The
-      # version-embedded filename guards against version bumps, and the
-      # fingerprint of snaps/jujud/ guards against a changed snap definition
-      # (different bundled libraries); on any mismatch the build below falls
-      # back to a full snapcraft build.
+      # runner, so the build below can fast-patch it instead of paying for a
+      # full snapcraft build. Scoping and cache-key details live in
+      # .github/snap-cache.sh.
       - name: Restore controller snap cache
-        shell: bash
-        run: |
-          cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/jujud-snap-cache"
-          cache_dir="${cache_root}/${SNAP_CACHE_SCOPE:?SNAP_CACHE_SCOPE not set}"
-          version="$(sed -n 's/^version: *//p' snaps/jujud/snapcraft.yaml | tr -d '"')"
-          [ -n "$version" ] || { echo "could not determine the controller snap version from snaps/jujud/snapcraft.yaml"; exit 1; }
-          arch="$(go env GOARCH)"
-          snap="${cache_dir}/jujud_${version}_${arch}.snap"
-          fingerprint="${snap}.fingerprint"
-          current_fingerprint="$(find snaps/jujud -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
-          if [ -f "$snap" ] && [ -f "$fingerprint" ] && [ "$(cat "$fingerprint")" = "$current_fingerprint" ]; then
-            mkdir -p _build/snap _jujud-snap-patch
-            cp -p "$snap" _build/snap/
-            if [ -f "${snap}.sha256" ]; then
-              cp "${snap}.sha256" _jujud-snap-patch/.jujud.sha256
-            fi
-            echo "Restored controller snap $(basename "$snap") built by an earlier run"
-          else
-            echo "No usable cached controller snap; running a full snapcraft build"
-          fi
+        run: ./.github/snap-cache.sh restore
 
       # Build the controller snap here, outside any bootstrap command's
       # default 20-minute bootstrap-timeout budget: the consuming jobs
@@ -91,35 +69,10 @@ jobs:
         shell: bash
         run: make jujud-snap-build
 
+      # Cache the built base snap for later runs of this PR on this runner.
       - name: Save controller snap cache
         continue-on-error: true
-        shell: bash
-        run: |
-          cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/jujud-snap-cache"
-          cache_dir="${cache_root}/${SNAP_CACHE_SCOPE:?SNAP_CACHE_SCOPE not set}"
-          version="$(sed -n 's/^version: *//p' snaps/jujud/snapcraft.yaml | tr -d '"')"
-          [ -n "$version" ] || { echo "could not determine the controller snap version from snaps/jujud/snapcraft.yaml"; exit 1; }
-          arch="$(go env GOARCH)"
-          snap="${cache_dir}/jujud_${version}_${arch}.snap"
-          built="_build/snap/jujud_${version}_${arch}.snap"
-          if [ ! -f "$built" ]; then
-            echo "No controller snap built; nothing to cache"
-            exit 0
-          fi
-          mkdir -p "$cache_dir"
-          find snaps/jujud -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1 > "${snap}.fingerprint"
-          tmp_snap="$(mktemp "${snap}.tmp.XXXXXX")"
-          cp -p "$built" "$tmp_snap"
-          mv -f "$tmp_snap" "$snap"
-          if [ -f _jujud-snap-patch/.jujud.sha256 ]; then
-            cp _jujud-snap-patch/.jujud.sha256 "${snap}.sha256"
-          fi
-          # Keep the cache bounded to the current version's files.
-          find "$cache_dir" -maxdepth 1 -type f ! -name "jujud_${version}_${arch}*" -delete
-          # Drop other PRs'/refs' scopes and leftovers from the old flat
-          # layout, so the cache only ever holds this PR's snap.
-          find "$cache_root" -mindepth 1 -maxdepth 1 ! -name "$SNAP_CACHE_SCOPE" -exec rm -rf -- {} +
-          echo "Cached controller snap for future runs on this runner"
+        run: ./.github/snap-cache.sh save
 
       - name: Upload controller snap
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -193,10 +146,9 @@ jobs:
           go-version-file: "go.mod"
           cache: true
 
-      # The dev client bootstrapped below is newer than any published
-      # controller snap, so bootstrap falls back to building the controller
-      # snap from the checkout. That fallback needs snapcraft to pack the
-      # snap and unsquashfs to inspect the built snap's version.
+      # snapcraft packs the controller snap when the patch step must do a
+      # full rebuild, and unsquashfs reads the prepared snap's version
+      # metadata during the patch and at bootstrap.
       - name: Install controller snap prerequisites
         run: make install-dependencies
 
@@ -218,12 +170,27 @@ jobs:
       # Patch the locally built jujud into the downloaded base snap (or do
       # a full snapcraft build if the download missed). Doing this before
       # the tests keeps the build outside the bootstrap command's default
-      # 20-minute bootstrap-timeout budget, so the bootstrap below finds
-      # the snap already built and short-circuits.
+      # 20-minute bootstrap-timeout budget.
       - name: Build controller snap
         if: matrix.cloud == 'localhost'
         shell: bash
         run: make jujud-snap-build
+
+      # Point the tests at the prepared snap explicitly: without
+      # CONTROLLER_SNAP_PATH, tests/includes/juju.sh does not pass
+      # --controller-snap-path and bootstrap resolves the published
+      # latest/edge jujud snap whenever its version matches the client, so
+      # this prepared artifact would go untested.
+      - name: Select prepared controller snap
+        if: matrix.cloud == 'localhost'
+        shell: bash
+        run: |
+          snap=("$GITHUB_WORKSPACE"/_build/snap/jujud_*.snap)
+          if [ ! -f "${snap[0]}" ]; then
+            echo "::error::no prepared controller snap in _build/snap"
+            exit 1
+          fi
+          echo "CONTROLLER_SNAP_PATH=${snap[0]}" >> "$GITHUB_ENV"
 
       - name: Install Rockcraft
         if: matrix.cloud == 'microk8s'
@@ -320,11 +287,25 @@ jobs:
       # Patch the locally built jujud into the downloaded base snap (or do
       # a full snapcraft build if the download missed). Doing this before
       # the tests keeps the build outside the bootstrap command's default
-      # 20-minute bootstrap-timeout budget, so the bootstrap below finds
-      # the snap already built and short-circuits.
+      # 20-minute bootstrap-timeout budget.
       - name: Build controller snap
         shell: bash
         run: make jujud-snap-build
+
+      # Point the tests at the prepared snap explicitly: without
+      # CONTROLLER_SNAP_PATH, tests/includes/juju.sh does not pass
+      # --controller-snap-path and bootstrap resolves the published
+      # latest/edge jujud snap whenever its version matches the client, so
+      # this prepared artifact would go untested.
+      - name: Select prepared controller snap
+        shell: bash
+        run: |
+          snap=("$GITHUB_WORKSPACE"/_build/snap/jujud_*.snap)
+          if [ ! -f "${snap[0]}" ]; then
+            echo "::error::no prepared controller snap in _build/snap"
+            exit 1
+          fi
+          echo "CONTROLLER_SNAP_PATH=${snap[0]}" >> "$GITHUB_ENV"
 
       - name: Deploy test (LXD, ${{ matrix.deploy_test.name }})
         shell: bash
