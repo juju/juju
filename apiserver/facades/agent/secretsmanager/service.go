@@ -125,9 +125,9 @@ type SecretBackendService interface {
 		ctx context.Context, p secretbackendservice.DrainBackendConfigParams,
 	) (*provider.ModelBackendConfigInfo, error)
 
-	// BackendConfigInfo returns the backend config for the given
+	// GetLocalBackendConfig returns the local backend config for the given
 	// parameters.
-	BackendConfigInfo(
+	GetLocalBackendConfig(
 		ctx context.Context, p secretbackendservice.BackendConfigParams,
 	) (*provider.ModelBackendConfigInfo, error)
 }

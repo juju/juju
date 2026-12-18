@@ -475,8 +475,8 @@ type MockSecretBackendService struct {
 // MockSecretBackendServiceMockRecorder is the mock recorder for MockSecretBackendService.
 type MockSecretBackendServiceMockRecorder struct {
 	mock                          *MockSecretBackendService
-	backendConfigInfoExpects      []*gomock.Call2_2[context.Context, service0.BackendConfigParams, *provider.ModelBackendConfigInfo, error]
 	drainBackendConfigInfoExpects []*gomock.Call2_2[context.Context, service0.DrainBackendConfigParams, *provider.ModelBackendConfigInfo, error]
+	getLocalBackendConfigExpects  []*gomock.Call2_2[context.Context, service0.BackendConfigParams, *provider.ModelBackendConfigInfo, error]
 }
 
 // NewMockSecretBackendService creates a new mock instance.
@@ -490,24 +490,6 @@ func NewMockSecretBackendService(ctrl *gomock.Controller) *MockSecretBackendServ
 func (m *MockSecretBackendService) EXPECT() *MockSecretBackendServiceMockRecorder {
 	return m.recorder
 }
-
-// BackendConfigInfo mocks base method.
-func (m *MockSecretBackendService) BackendConfigInfo(ctx context.Context, p service0.BackendConfigParams) (*provider.ModelBackendConfigInfo, error) {
-	m.ctrl.T.Helper()
-	return gomock.Dispatch2_2(&m.recorder.backendConfigInfoExpects, m.ctrl, m, "BackendConfigInfo", ctx, p)
-}
-
-// BackendConfigInfo indicates an expected call of BackendConfigInfo.
-func (mr *MockSecretBackendServiceMockRecorder) BackendConfigInfo(ctx, p any) *MockSecretBackendServiceBackendConfigInfoCall {
-	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, service0.BackendConfigParams, *provider.ModelBackendConfigInfo, error](mr.mock.ctrl.T, mr.mock, "BackendConfigInfo", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(p))
-	mr.backendConfigInfoExpects = append(mr.backendConfigInfoExpects, call)
-	mr.mock.ctrl.Track(call.Call)
-	return call
-}
-
-// MockSecretBackendServiceBackendConfigInfoCall is the typed call wrapper for BackendConfigInfo.
-type MockSecretBackendServiceBackendConfigInfoCall = gomock.Call2_2[context.Context, service0.BackendConfigParams, *provider.ModelBackendConfigInfo, error]
 
 // DrainBackendConfigInfo mocks base method.
 func (m *MockSecretBackendService) DrainBackendConfigInfo(ctx context.Context, p service0.DrainBackendConfigParams) (*provider.ModelBackendConfigInfo, error) {
@@ -526,6 +508,24 @@ func (mr *MockSecretBackendServiceMockRecorder) DrainBackendConfigInfo(ctx, p an
 
 // MockSecretBackendServiceDrainBackendConfigInfoCall is the typed call wrapper for DrainBackendConfigInfo.
 type MockSecretBackendServiceDrainBackendConfigInfoCall = gomock.Call2_2[context.Context, service0.DrainBackendConfigParams, *provider.ModelBackendConfigInfo, error]
+
+// GetLocalBackendConfig mocks base method.
+func (m *MockSecretBackendService) GetLocalBackendConfig(ctx context.Context, p service0.BackendConfigParams) (*provider.ModelBackendConfigInfo, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_2(&m.recorder.getLocalBackendConfigExpects, m.ctrl, m, "GetLocalBackendConfig", ctx, p)
+}
+
+// GetLocalBackendConfig indicates an expected call of GetLocalBackendConfig.
+func (mr *MockSecretBackendServiceMockRecorder) GetLocalBackendConfig(ctx, p any) *MockSecretBackendServiceGetLocalBackendConfigCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_2[context.Context, service0.BackendConfigParams, *provider.ModelBackendConfigInfo, error](mr.mock.ctrl.T, mr.mock, "GetLocalBackendConfig", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(p))
+	mr.getLocalBackendConfigExpects = append(mr.getLocalBackendConfigExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockSecretBackendServiceGetLocalBackendConfigCall is the typed call wrapper for GetLocalBackendConfig.
+type MockSecretBackendServiceGetLocalBackendConfigCall = gomock.Call2_2[context.Context, service0.BackendConfigParams, *provider.ModelBackendConfigInfo, error]
 
 // MockApplicationService is a mock of ApplicationService interface.
 type MockApplicationService struct {

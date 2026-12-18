@@ -27,7 +27,10 @@ type SecretService interface {
 
 // SecretBackendService provides access to the secret backend service,
 type SecretBackendService interface {
-	BackendConfigInfo(
+	GetRemoteBackendConfig(
+		ctx context.Context, p secretbackendservice.BackendConfigParams,
+	) (*provider.ModelBackendConfigInfo, error)
+	GetLocalBackendConfig(
 		ctx context.Context, p secretbackendservice.BackendConfigParams,
 	) (*provider.ModelBackendConfigInfo, error)
 }
