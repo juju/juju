@@ -21,7 +21,30 @@ run_machine_ssh() {
 	# Check that the test can ssh to the machine with the new keypair and run a
 	# command.
 	check_contains "$(juju ssh 0 -i ${ssh_key_file} echo foobar)" "foobar"
+
+	if [[ ${BOOTSTRAP_PROVIDER} == lxd ]]; then
+		check_ssh_proxy_cross_controller
+	fi
 }
+
+check_ssh_proxy_cross_controller() (
+	local target_model other_controller output
+	target_model=$(juju switch)
+	other_controller="ssh-proxy-other-$(rnd_str)"
+
+	# The suite has already added the client key to the target model.
+	# The proxy also needs the key on the controller that hosts it.
+	add_client_ssh_key_to_juju_model "${target_model%%:*}:controller"
+
+	# Bootstrap switches to a controller that has no model named authorizedkeys.
+	# Both SSH hops must still use the controller named in -m.
+	trap 'juju switch "${target_model}"' EXIT
+	bootstrap_alt_controller "${other_controller}"
+	output=$(juju ssh --proxy -m "${target_model}" 0 echo proxy-ok)
+	check_contains "${output}" "proxy-ok"
+
+	destroy_controller "${other_controller}"
+)
 
 # test_machine_ssh is responsible for testing that adding authorized keys to a
 # model traverse through the controller and down to the machine agents. After

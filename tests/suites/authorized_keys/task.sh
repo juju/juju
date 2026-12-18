@@ -15,7 +15,6 @@ test_authorized_keys() {
 
 	test_user_ssh_keys
 	test_machine_ssh
-	test_ssh_proxy_cross_controller
 	test_bootstrap_authorized_keys
 
 	destroy_controller "authorizedkeys"
