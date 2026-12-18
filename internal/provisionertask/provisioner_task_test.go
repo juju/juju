@@ -239,6 +239,23 @@ func (s *ProvisionerTaskSuite) waitForProvisioned(c *tc.C, m *testMachine) {
 	}
 }
 
+func (s *ProvisionerTaskSuite) waitForEnsureDeadCalls(c *tc.C, m *testMachine, calls int) {
+	c.Logf("waiting for %d ensure dead call(s)", calls)
+	for m.EnsureDeadCalls() < calls {
+		select {
+		case <-c.Context().Done():
+			c.Fatalf("timed out waiting for EnsureDead on machine %q", m.id)
+		case <-time.After(coretesting.ShortWait):
+		}
+	}
+}
+
+// expectNoTransientErrors expects the machines with transient errors to be
+// looked up, as they are whenever a machine error retry is signalled.
+func (s *ProvisionerTaskSuite) expectNoTransientErrors() {
+	s.machinesAPI.EXPECT().MachinesWithTransientErrors(gomock.Any()).Return(nil, nil).AnyTimes()
+}
+
 func (s *ProvisionerTaskSuite) waitForRemovalMark(c *tc.C, m *testMachine) {
 	c.Log("waiting for removal mark")
 	for {
@@ -1746,6 +1763,482 @@ func (s *ProvisionerTaskSuite) TestDyingMachines(c *tc.C) {
 	c.Assert(m0.markForRemoval, tc.IsFalse)
 }
 
+// TestStuckDyingMachineDoesNotBlockOthers ensures that a dying, unprovisioned
+// machine which cannot be marked dead, because it still hosts units, does not
+// stop the other machines from being provisioned. See #22192.
+func (s *ProvisionerTaskSuite) TestStuckDyingMachineDoesNotBlockOthers(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	m0 := &testMachine{
+		c:             c,
+		id:            "0",
+		life:          life.Dying,
+		ensureDeadErr: errors.New("machine has units"),
+	}
+	m1 := &testMachine{c: c, id: "1", life: life.Alive}
+	s.expectMachines(m0, m1)
+	s.expectProvisioningInfo(m1)
+
+	broker := environmocks.NewMockEnviron(ctrl)
+	exp := broker.EXPECT()
+	exp.AllRunningInstances(gomock.Any()).Return(s.instances, nil).MinTimes(1)
+	exp.StartInstance(gomock.Any(), gomock.Any()).Return(&environs.StartInstanceResult{
+		Instance: &testInstance{id: "instance-1"},
+	}, nil)
+
+	task := s.newProvisionerTaskWithBroker(c, broker, nil, numProvisionWorkersForTesting)
+	defer workertest.CleanKill(c, task)
+
+	// The stuck machine comes first, as it did when it stopped the batch.
+	s.sendModelMachinesChange(c, "0", "1")
+	s.waitForProvisioned(c, m1)
+
+	workertest.CheckAlive(c, task)
+	c.Check(m0.GetMarkForRemoval(), tc.IsFalse)
+}
+
+// TestStuckDyingMachineIsMarkedDeadOnRetry ensures that a dying machine that
+// could not be marked dead is tried again, and is marked dead once what was
+// blocking it has gone.
+func (s *ProvisionerTaskSuite) TestStuckDyingMachineIsMarkedDeadOnRetry(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	m0 := &testMachine{
+		c:             c,
+		id:            "0",
+		life:          life.Dying,
+		ensureDeadErr: errors.New("machine has units"),
+	}
+	s.expectMachines(m0)
+	s.expectNoTransientErrors()
+
+	broker := environmocks.NewMockEnviron(ctrl)
+	broker.EXPECT().AllRunningInstances(gomock.Any()).Return(s.instances, nil).MinTimes(1)
+
+	task := s.newProvisionerTaskWithBroker(c, broker, nil, numProvisionWorkersForTesting)
+	defer workertest.CleanKill(c, task)
+
+	s.sendModelMachinesChange(c, "0")
+	s.waitForEnsureDeadCalls(c, m0, 1)
+	c.Check(m0.GetMarkForRemoval(), tc.IsFalse)
+
+	// What was blocking the machine has gone.
+	m0.SetEnsureDeadErr(nil)
+	s.sendMachineErrorRetryChange(c)
+
+	s.waitForRemovalMark(c, m0)
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, 2)
+}
+
+// TestStuckDyingMachineIsRefreshedBeforeRetry ensures that a stuck machine is
+// loaded again before it is tried again, so that a machine which has become
+// dead in the meantime is removed instead of being tried again as dying.
+func (s *ProvisionerTaskSuite) TestStuckDyingMachineIsRefreshedBeforeRetry(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	stale := &testMachine{
+		c:             c,
+		id:            "0",
+		life:          life.Dying,
+		ensureDeadErr: errors.New("machine has units"),
+	}
+	fresh := &testMachine{c: c, id: "0", life: life.Dead}
+	tag := names.NewMachineTag("0")
+	gomock.InOrder(
+		s.machinesAPI.EXPECT().Machines(gomock.Any(), tag).Return(
+			[]apiprovisioner.MachineResult{{Machine: stale}}, nil),
+		s.machinesAPI.EXPECT().Machines(gomock.Any(), tag).Return(
+			[]apiprovisioner.MachineResult{{Machine: fresh}}, nil),
+	)
+	s.expectNoTransientErrors()
+
+	broker := environmocks.NewMockEnviron(ctrl)
+	broker.EXPECT().AllRunningInstances(gomock.Any()).Return(s.instances, nil).MinTimes(1)
+
+	task := s.newProvisionerTaskWithBroker(c, broker, nil, numProvisionWorkersForTesting)
+	defer workertest.CleanKill(c, task)
+
+	s.sendModelMachinesChange(c, "0")
+	s.waitForEnsureDeadCalls(c, stale, 1)
+
+	s.sendMachineErrorRetryChange(c)
+
+	s.waitForRemovalMark(c, fresh)
+	c.Check(stale.EnsureDeadCalls(), tc.Equals, 1)
+	c.Check(stale.GetMarkForRemoval(), tc.IsFalse)
+}
+
+// TestStuckDyingMachineIsForgottenOnceGone ensures that a stuck machine that
+// no longer exists is not tried again.
+func (s *ProvisionerTaskSuite) TestStuckDyingMachineIsForgottenOnceGone(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	m0 := &testMachine{
+		c:             c,
+		id:            "0",
+		life:          life.Dying,
+		ensureDeadErr: errors.New("machine has units"),
+	}
+	tag := names.NewMachineTag("0")
+	// Each of these is expected exactly once, so a third attempt to load the
+	// machine fails the test.
+	gomock.InOrder(
+		s.machinesAPI.EXPECT().Machines(gomock.Any(), tag).Return(
+			[]apiprovisioner.MachineResult{{Machine: m0}}, nil),
+		s.machinesAPI.EXPECT().Machines(gomock.Any(), tag).Return(
+			[]apiprovisioner.MachineResult{{Err: &params.Error{Code: params.CodeNotFound}}}, nil),
+	)
+	s.expectNoTransientErrors()
+
+	broker := environmocks.NewMockEnviron(ctrl)
+	broker.EXPECT().AllRunningInstances(gomock.Any()).Return(s.instances, nil).MinTimes(1)
+
+	task := s.newProvisionerTaskWithBroker(c, broker, nil, numProvisionWorkersForTesting)
+	defer workertest.CleanKill(c, task)
+
+	s.sendModelMachinesChange(c, "0")
+	s.waitForEnsureDeadCalls(c, m0, 1)
+
+	// The first retry finds the machine gone. The second has nothing to do,
+	// and the third only makes sure that the second has finished.
+	s.sendMachineErrorRetryChange(c)
+	s.sendMachineErrorRetryChange(c)
+	s.sendMachineErrorRetryChange(c)
+
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, 1)
+	c.Check(m0.GetMarkForRemoval(), tc.IsFalse)
+}
+
+func (s *ProvisionerTaskSuite) TestStuckDyingMachinesReconciledOnRetry(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	var machines []*testMachine
+	for _, id := range []string{"0", "1", "2", "3"} {
+		machines = append(machines, &testMachine{
+			c:             c,
+			id:            id,
+			life:          life.Dying,
+			ensureDeadErr: errors.New("machine has units"),
+		})
+	}
+	dead := &testMachine{c: c, id: "2", life: life.Dead}
+	tags := transform.Slice(machines, func(m *testMachine) names.MachineTag {
+		return names.NewMachineTag(m.id)
+	})
+	initial := transform.Slice(machines, func(m *testMachine) apiprovisioner.MachineResult {
+		return apiprovisioner.MachineResult{Machine: m}
+	})
+	gomock.InOrder(
+		s.machinesAPI.EXPECT().Machines(gomock.Any(), tags).Return(initial, nil),
+		s.machinesAPI.EXPECT().Machines(gomock.Any(), tags).Return(
+			[]apiprovisioner.MachineResult{
+				{Err: &params.Error{Code: params.CodeNotFound}},
+				{Err: &params.Error{Code: params.CodeUnauthorized}},
+				{Machine: dead},
+				{Machine: machines[3]},
+			}, nil),
+		// Only the machine that is still stuck should be loaded next time.
+		s.machinesAPI.EXPECT().Machines(gomock.Any(), tags[3]).Return(
+			[]apiprovisioner.MachineResult{{Machine: machines[3]}}, nil),
+	)
+	s.expectNoTransientErrors()
+
+	task, processed := s.newProvisionerTaskWithProcessedEvents(c, ctrl)
+	defer workertest.CleanKill(c, task)
+
+	s.sendModelMachinesChange(c, "0", "1", "2", "3")
+	s.waitForProcessedEvent(c, processed)
+
+	// No watcher event accompanies the removal or life change. The retry
+	// must discover them and discard their entries while preserving machine 3.
+	s.sendMachineErrorRetryChange(c)
+	s.waitForProcessedEvent(c, processed)
+	s.waitForRemovalMark(c, dead)
+	s.sendMachineErrorRetryChange(c)
+	s.waitForProcessedEvent(c, processed)
+
+	workertest.CleanKill(c, task)
+	for _, m := range machines[:3] {
+		c.Check(m.EnsureDeadCalls(), tc.Equals, 1)
+	}
+	c.Check(machines[3].EnsureDeadCalls(), tc.Equals, 3)
+	c.Check(provisionertask.StuckMachines(task), tc.DeepEquals, map[string]int{"3": 3})
+}
+
+func (s *ProvisionerTaskSuite) TestStuckDyingMachinesPreservedAcrossMachineChanges(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	m0 := &testMachine{c: c, id: "0", life: life.Dying, ensureDeadErr: errors.New("machine has units")}
+	m1 := &testMachine{c: c, id: "1", life: life.Dying, ensureDeadErr: errors.New("machine has units")}
+	tag0, tag1 := names.NewMachineTag("0"), names.NewMachineTag("1")
+	gomock.InOrder(
+		s.machinesAPI.EXPECT().Machines(gomock.Any(), tag0, tag1).Return(
+			[]apiprovisioner.MachineResult{{Machine: m0}, {Machine: m1}}, nil).Times(2),
+		s.machinesAPI.EXPECT().Machines(gomock.Any(), tag0).Return(
+			[]apiprovisioner.MachineResult{{Err: &params.Error{Code: params.CodeNotFound}}}, nil),
+		s.machinesAPI.EXPECT().Machines(gomock.Any(), tag1).Return(
+			[]apiprovisioner.MachineResult{{Machine: m1}}, nil).Times(3),
+	)
+	s.expectNoTransientErrors()
+
+	task, processed := s.newProvisionerTaskWithProcessedEvents(c, ctrl)
+	defer workertest.CleanKill(c, task)
+
+	s.sendModelMachinesChange(c, "0", "1")
+	s.waitForProcessedEvent(c, processed)
+	s.sendMachineErrorRetryChange(c)
+	s.waitForProcessedEvent(c, processed)
+
+	// This delta clears machine 0, but must neither discard machine 1 nor
+	// reset its existing retry count.
+	s.sendModelMachinesChange(c, "0")
+	s.waitForProcessedEvent(c, processed)
+	for range provisionertask.StuckMachineMaxAttempts - 2 {
+		s.sendMachineErrorRetryChange(c)
+		s.waitForProcessedEvent(c, processed)
+	}
+	// The retry map should now be empty, with no more machine lookups.
+	s.sendMachineErrorRetryChange(c)
+	s.waitForProcessedEvent(c, processed)
+
+	workertest.CleanKill(c, task)
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, 2)
+	c.Check(m1.EnsureDeadCalls(), tc.Equals, provisionertask.StuckMachineMaxAttempts)
+	c.Check(provisionertask.StuckMachines(task), tc.HasLen, 0)
+}
+
+func (s *ProvisionerTaskSuite) TestStuckDyingMachineDuplicateIDsConsumeOneAttempt(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	m0 := &testMachine{c: c, id: "0", life: life.Dying, ensureDeadErr: errors.New("machine has units")}
+	m1 := &testMachine{c: c, id: "1", life: life.Alive, instance: &testInstance{id: "1"}}
+	s.expectMachines(m0, m1)
+	s.expectMachines(m0)
+	s.expectNoTransientErrors()
+
+	task, processed := s.newProvisionerTaskWithProcessedEvents(c, ctrl)
+	defer workertest.CleanKill(c, task)
+
+	// Duplicates are non-adjacent and outnumber the retry limit.
+	s.sendModelMachinesChange(c, "0", "1", "0", "0", "0", "0", "0")
+	s.waitForProcessedEvent(c, processed)
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, 1)
+
+	s.sendMachineErrorRetryChange(c)
+	s.waitForProcessedEvent(c, processed)
+	workertest.CleanKill(c, task)
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, 2)
+	c.Check(provisionertask.StuckMachines(task), tc.DeepEquals, map[string]int{"0": 2})
+}
+
+func (s *ProvisionerTaskSuite) TestStuckDyingMachineNotRetainedWithoutRetryWatcher(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	// Container provisioners do not supply a retry watcher.
+	s.machineErrorRetryWatcher = nil
+	m0 := &testMachine{c: c, id: "0", life: life.Dying, ensureDeadErr: errors.New("machine has units")}
+	s.expectMachines(m0)
+
+	task, processed := s.newProvisionerTaskWithProcessedEvents(c, ctrl)
+	defer workertest.CleanKill(c, task)
+
+	s.sendModelMachinesChange(c, "0")
+	s.waitForProcessedEvent(c, processed)
+	// Further events still attempt the machine, despite it not being tracked.
+	s.sendModelMachinesChange(c, "0")
+	s.waitForProcessedEvent(c, processed)
+
+	workertest.CleanKill(c, task)
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, 2)
+	c.Check(provisionertask.StuckMachines(task), tc.HasLen, 0)
+}
+
+// TestStuckDyingMachineIsDroppedAtMaxAttempts ensures that a stuck machine is
+// tried again until it has used all its attempts, and is then dropped.
+func (s *ProvisionerTaskSuite) TestStuckDyingMachineIsDroppedAtMaxAttempts(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	m0 := &testMachine{
+		c:             c,
+		id:            "0",
+		life:          life.Dying,
+		ensureDeadErr: errors.New("machine has units"),
+	}
+	s.expectMachines(m0)
+	s.expectNoTransientErrors()
+
+	broker := environmocks.NewMockEnviron(ctrl)
+	broker.EXPECT().AllRunningInstances(gomock.Any()).Return(s.instances, nil).MinTimes(1)
+
+	task := s.newProvisionerTaskWithBroker(c, broker, nil, numProvisionWorkersForTesting)
+	defer workertest.CleanKill(c, task)
+
+	// The change of the machine is the first attempt.
+	s.sendModelMachinesChange(c, "0")
+	s.waitForEnsureDeadCalls(c, m0, 1)
+
+	// Each retry signal is another attempt, until all the attempts are used.
+	for range provisionertask.StuckMachineMaxAttempts - 1 {
+		s.sendMachineErrorRetryChange(c)
+	}
+	// These have nothing left to do, and the first also makes sure that the
+	// last attempt has finished.
+	s.sendMachineErrorRetryChange(c)
+	s.sendMachineErrorRetryChange(c)
+
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, provisionertask.StuckMachineMaxAttempts)
+}
+
+// TestStuckDyingMachineIsNotTriedAgainByOtherMachineChanges ensures that a
+// change to another machine does not try a stuck machine again, as they can
+// come at any time and in any number. Only the retry signal does.
+func (s *ProvisionerTaskSuite) TestStuckDyingMachineIsNotTriedAgainByOtherMachineChanges(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	m0 := &testMachine{
+		c:             c,
+		id:            "0",
+		life:          life.Dying,
+		ensureDeadErr: errors.New("machine has units"),
+	}
+	m1 := &testMachine{
+		c:        c,
+		id:       "1",
+		life:     life.Alive,
+		instance: &testInstance{id: "1"},
+	}
+	s.expectMachines(m0)
+	s.expectMachines(m1)
+	s.expectNoTransientErrors()
+
+	broker := environmocks.NewMockEnviron(ctrl)
+	broker.EXPECT().AllRunningInstances(gomock.Any()).Return(s.instances, nil).MinTimes(1)
+
+	task := s.newProvisionerTaskWithBroker(c, broker, nil, numProvisionWorkersForTesting)
+	defer workertest.CleanKill(c, task)
+
+	s.sendModelMachinesChange(c, "0")
+	s.waitForEnsureDeadCalls(c, m0, 1)
+
+	// More changes to the other machine than there are attempts. The last one
+	// makes sure that the one before it has finished.
+	for range provisionertask.StuckMachineMaxAttempts + 1 {
+		s.sendModelMachinesChange(c, "1")
+	}
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, 1)
+
+	// The retry signal still tries it again.
+	s.sendMachineErrorRetryChange(c)
+	s.waitForEnsureDeadCalls(c, m0, 2)
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, 2)
+}
+
+// TestDroppedStuckDyingMachineIsTriedAgainWhenReported ensures that a machine
+// which has been dropped is given fresh attempts when its ID is reported again,
+// as it is when the provisioner is restarted.
+func (s *ProvisionerTaskSuite) TestDroppedStuckDyingMachineIsTriedAgainWhenReported(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	m0 := &testMachine{
+		c:             c,
+		id:            "0",
+		life:          life.Dying,
+		ensureDeadErr: errors.New("machine has units"),
+	}
+	s.expectMachines(m0)
+	s.expectNoTransientErrors()
+
+	broker := environmocks.NewMockEnviron(ctrl)
+	broker.EXPECT().AllRunningInstances(gomock.Any()).Return(s.instances, nil).MinTimes(1)
+
+	task := s.newProvisionerTaskWithBroker(c, broker, nil, numProvisionWorkersForTesting)
+	defer workertest.CleanKill(c, task)
+
+	// Use all the attempts, so that the machine is dropped. The last two
+	// signals have nothing left to do, and the first also makes sure that the
+	// last attempt has finished.
+	s.sendModelMachinesChange(c, "0")
+	s.waitForEnsureDeadCalls(c, m0, 1)
+	for range provisionertask.StuckMachineMaxAttempts + 1 {
+		s.sendMachineErrorRetryChange(c)
+	}
+	c.Assert(m0.EnsureDeadCalls(), tc.Equals, provisionertask.StuckMachineMaxAttempts)
+
+	// Reporting it again is a new first attempt, and it is retried again.
+	s.sendModelMachinesChange(c, "0")
+	s.waitForEnsureDeadCalls(c, m0, provisionertask.StuckMachineMaxAttempts+1)
+	s.sendMachineErrorRetryChange(c)
+	s.waitForEnsureDeadCalls(c, m0, provisionertask.StuckMachineMaxAttempts+2)
+
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, provisionertask.StuckMachineMaxAttempts+2)
+}
+
+// TestUnexpectedClassificationErrorStopsTask ensures that an error classifying
+// a machine that is not dying still stops the task, so that it is tried again
+// when the task is restarted.
+func (s *ProvisionerTaskSuite) TestUnexpectedClassificationErrorStopsTask(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	m0 := &testMachine{
+		c:             c,
+		id:            "0",
+		life:          life.Alive,
+		instanceIdErr: errors.New("boom"),
+	}
+	s.expectMachines(m0)
+
+	broker := environmocks.NewMockEnviron(ctrl)
+	broker.EXPECT().AllRunningInstances(gomock.Any()).Return(s.instances, nil).MinTimes(1)
+
+	task := s.newProvisionerTaskWithBroker(c, broker, nil, numProvisionWorkersForTesting)
+	defer workertest.DirtyKill(c, task)
+
+	s.sendModelMachinesChange(c, "0")
+
+	err := workertest.CheckKilled(c, task)
+	c.Assert(err, tc.ErrorMatches, `.*loading machine id:0, details:0: boom`)
+}
+
+// TestUnexpectedDyingMachineErrorStopsTask ensures that an error loading the
+// instance of a dying machine is not treated as the machine being stuck, and
+// still stops the task, as it does for any other machine.
+func (s *ProvisionerTaskSuite) TestUnexpectedDyingMachineErrorStopsTask(c *tc.C) {
+	ctrl := s.setUpMocks(c)
+	defer ctrl.Finish()
+
+	m0 := &testMachine{
+		c:             c,
+		id:            "0",
+		life:          life.Dying,
+		instanceIdErr: errors.New("boom"),
+	}
+	s.expectMachines(m0)
+
+	broker := environmocks.NewMockEnviron(ctrl)
+	broker.EXPECT().AllRunningInstances(gomock.Any()).Return(s.instances, nil).MinTimes(1)
+
+	task := s.newProvisionerTaskWithBroker(c, broker, nil, numProvisionWorkersForTesting)
+	defer workertest.DirtyKill(c, task)
+
+	s.sendModelMachinesChange(c, "0")
+
+	err := workertest.CheckKilled(c, task)
+	c.Assert(err, tc.ErrorMatches, `.*loading dying machine id:0, details:0: boom`)
+	c.Check(m0.EnsureDeadCalls(), tc.Equals, 0)
+}
+
 // TestDeadNotProvisionedMachineIsRemoved ensures that a dead machine that failed
 // provisioning is reaped.
 func (s *ProvisionerTaskSuite) TestDeadNotProvisionedMachineIsRemoved(c *tc.C) {
@@ -2027,6 +2520,32 @@ func (s *ProvisionerTaskSuite) newProvisionerTaskWithRetry(
 	return w
 }
 
+func (s *ProvisionerTaskSuite) newProvisionerTaskWithProcessedEvents(
+	c *tc.C, ctrl *gomock.Controller,
+) (provisionertask.ProvisionerTask, <-chan struct{}) {
+	broker := environmocks.NewMockEnviron(ctrl)
+	broker.EXPECT().AllRunningInstances(gomock.Any()).Return(s.instances, nil).MinTimes(1)
+	processed := make(chan struct{}, 1)
+	task := s.newProvisionerTaskWithBrokerAndEventCb(c, broker, nil, numProvisionWorkersForTesting, func(event string) {
+		switch event {
+		case "processed-machines", "retried-machines-with-errors":
+			select {
+			case processed <- struct{}{}:
+			case <-c.Context().Done():
+			}
+		}
+	})
+	return task, processed
+}
+
+func (s *ProvisionerTaskSuite) waitForProcessedEvent(c *tc.C, processed <-chan struct{}) {
+	select {
+	case <-processed:
+	case <-c.Context().Done():
+		c.Fatal("timed out waiting for provisioner task event")
+	}
+}
+
 func (s *ProvisionerTaskSuite) newProvisionerTaskWithBroker(
 	c *tc.C,
 	broker environs.InstanceBroker,
@@ -2163,6 +2682,7 @@ type machineClassificationTest struct {
 	ensureDeadErr  string
 	expectErrCode  string
 	expectErrFmt   string
+	expectErrIs    error
 	statusErr      string
 	classification provisionertask.MachineClassification
 }
@@ -2171,6 +2691,30 @@ var machineClassificationTestsNoMaintenance = machineClassificationTest{
 	description:    "Machine doesn't need maintaining",
 	life:           life.Alive,
 	status:         status.Started,
+	classification: provisionertask.None,
+}
+
+var machineClassificationTestsDyingCannotBeMarkedDead = machineClassificationTest{
+	description:    "Dying machine that cannot be marked dead is stuck",
+	life:           life.Dying,
+	ensureDeadErr:  params.CodeHasAssignedUnits,
+	expectErrIs:    provisionertask.ErrMachineStuck,
+	classification: provisionertask.None,
+}
+
+var machineClassificationTestsDyingInstanceIdError = machineClassificationTest{
+	description:    "Dying machine with an unexpected instance ID error is an error, not stuck",
+	life:           life.Dying,
+	instanceIdErr:  params.CodeUnauthorized,
+	expectErrFmt:   "loading dying machine id:%s, details:.*",
+	classification: provisionertask.None,
+}
+
+var machineClassificationTestsAliveInstanceIdError = machineClassificationTest{
+	description:    "Alive machine with an unexpected instance ID error is an error",
+	life:           life.Alive,
+	instanceIdErr:  params.CodeUnauthorized,
+	expectErrFmt:   "loading machine id:%s, details:.*",
 	classification: provisionertask.None,
 }
 
@@ -2197,15 +2741,21 @@ func (s *MachineClassifySuite) TestMachineClassification(c *tc.C) {
 			statusErr:     s2e(t.statusErr),
 		}
 		classification, err := provisionertask.ClassifyMachine(c.Context(), loggertesting.WrapCheckLog(c), &machine)
-		if err != nil {
+		switch {
+		case t.expectErrIs != nil:
+			c.Assert(err, tc.ErrorIs, t.expectErrIs)
+		case t.expectErrFmt != "":
 			c.Assert(err, tc.ErrorMatches, fmt.Sprintf(t.expectErrFmt, machine.Id()))
-		} else {
+		default:
 			c.Assert(err, tc.Equals, s2e(t.expectErrCode))
 		}
 		c.Assert(classification, tc.Equals, t.classification)
 	}
 
 	test(machineClassificationTestsNoMaintenance, "0")
+	test(machineClassificationTestsDyingCannotBeMarkedDead, "1")
+	test(machineClassificationTestsDyingInstanceIdError, "2")
+	test(machineClassificationTestsAliveInstanceIdError, "3")
 }
 
 type testInstanceBroker struct {
@@ -2269,9 +2819,10 @@ type testMachine struct {
 
 	containersCh chan []string
 
-	instanceIdErr error
-	ensureDeadErr error
-	statusErr     error
+	instanceIdErr   error
+	ensureDeadErr   error
+	ensureDeadCalls int
+	statusErr       error
 
 	infoSet chan struct{}
 
@@ -2443,8 +2994,24 @@ func (m *testMachine) GetPassword() string {
 func (m *testMachine) EnsureDead(context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.ensureDeadCalls++
+	if m.ensureDeadErr != nil {
+		return m.ensureDeadErr
+	}
 	m.markForRemoval = true
 	return nil
+}
+
+func (m *testMachine) SetEnsureDeadErr(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.ensureDeadErr = err
+}
+
+func (m *testMachine) EnsureDeadCalls() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.ensureDeadCalls
 }
 
 // startInstanceParamsMatcher is a GoMock matcher that applies a collection of
