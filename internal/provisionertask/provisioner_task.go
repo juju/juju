@@ -165,6 +165,7 @@ func NewProvisionerTask(cfg TaskConfig) (ProvisionerTask, error) {
 		machinesStopping:             make(map[string]bool),
 		machinesStopped:              make(map[string]bool),
 		availabilityZoneMachines:     make([]*AvailabilityZoneMachine, 0),
+		stuckMachines:                make(map[string]int),
 		imageStream:                  cfg.ImageStream,
 		retryStartInstanceStrategy:   cfg.RetryStartInstanceStrategy,
 		wp:                           workerpool.NewWorkerPool(cfg.Logger, cfg.NumProvisionWorkers),
@@ -217,6 +218,13 @@ type provisionerTask struct {
 	machinesStopDeferred     map[string]bool                              // machine IDs which were set as dead while starting. They will be stopped once they are online.
 	availabilityZoneMachines []*AvailabilityZoneMachine
 	instances                map[instance.Id]instances.Instance // instanceID -> instance
+
+	// stuckMachines holds the IDs of dying machines that could not be marked
+	// dead, with the number of attempts made so far. It is rebuilt after each
+	// batch, retaining unprocessed entries only for machine watcher events.
+	// Entries are kept only when there is a retry watcher, and are dropped at
+	// StuckMachineMaxAttempts. Only the loop goroutine accesses this map.
+	stuckMachines map[string]int
 
 	// A worker pool for starting/stopping instances in parallel.
 	wp         *workerpool.WorkerPool
@@ -287,6 +295,16 @@ func (task *provisionerTask) loop() (taskErr error) {
 			if err := task.processMachinesWithTransientErrors(ctx); err != nil {
 				return errors.Annotate(err, "processing machines with transient errors")
 			}
+			// Try again to mark the stuck machines dead, as nothing else
+			// signals when what was blocking them has gone. Only this tries
+			// them again, as changes to other machines can come at any time
+			// and in any number.
+			if len(task.stuckMachines) > 0 {
+				stuckIDs := slices.Sorted(maps.Keys(task.stuckMachines))
+				if err := task.processMachines(ctx, stuckIDs); err != nil {
+					return errors.Annotate(err, "processing stuck machines")
+				}
+			}
 			task.notifyEventProcessedCallback(eventTypeRetriedMachinesWithErrors)
 
 		case <-task.wp.Done():
@@ -355,7 +373,18 @@ func (task *provisionerTask) processMachinesWithTransientErrors(ctx context.Cont
 	return task.queueStartMachines(ctx, pending)
 }
 
+// ErrMachineStuck is the type of the error returned by classifyMachine for a
+// dying machine that could not be marked dead yet.
+const ErrMachineStuck = errors.ConstError("machine is stuck")
+
+// StuckMachineMaxAttempts is the number of attempts made to mark a stuck
+// machine dead, the first when it is found stuck and the others on the retry
+// signal, before it is dropped from the stuck machines.
+const StuckMachineMaxAttempts = 5
+
 func (task *provisionerTask) processMachines(ctx context.Context, ids []string) error {
+	// Process each machine once, even if a watcher reports duplicate IDs.
+	ids = set.NewStrings(ids...).SortedValues()
 	task.logger.Debugf(ctx, "processing machines %v", ids)
 
 	// Populate the tasks maps of current instances and machines.
@@ -377,20 +406,66 @@ func (task *provisionerTask) processMachines(ctx context.Context, ids []string) 
 		return errors.Annotate(err, "updating AZ distributions")
 	}
 
-	// Find machines without an instance ID or that are dead.
-	pending, dead, err := task.pendingOrDead(ctx, ids)
+	// Find machines without an instance ID or that are stuck or dead.
+	machines, err := task.pendingOrDead(ctx, ids)
 	if err != nil {
 		return errors.Trace(err)
 	}
 
+	task.reconcileStuckMachines(ctx, ids, machines.stuck)
+
 	// Queue removal of any dead machines that are not already being
 	// stopped or flagged for deferred stopping once they are online.
-	if err := task.queueRemovalOfDeadMachines(ctx, dead); err != nil {
+	if err := task.queueRemovalOfDeadMachines(ctx, machines.dead); err != nil {
 		return errors.Trace(err)
 	}
 
 	// Queue start requests for any other pending instances.
-	return errors.Trace(task.queueStartMachines(ctx, pending))
+	return errors.Trace(task.queueStartMachines(ctx, machines.pending))
+}
+
+// reconcileStuckMachines rebuilds the retry map from the batch's fresh results.
+// A retry processes all tracked IDs, so only machines still stuck survive.
+// Machine watcher events contain deltas, so entries outside that batch retain
+// their counts. Missing, skipped and successfully classified machines are
+// dropped.
+//
+// A machine that has used all its attempts is dropped, and logged once. This
+// is safe, as it is only left dying and nothing else needs it to be tracked.
+// Its ID is not expected to be seen as stuck again, as machine changes only
+// follow a change of life, and a dying machine next becomes dead or is
+// removed. Only when the provisioner is restarted are all the machines
+// reported again, and then it starts with a fresh count, and at that point,
+// using force is probably the wisest action.
+func (task *provisionerTask) reconcileStuckMachines(ctx context.Context, ids, stuck []string) {
+	previous := task.stuckMachines
+	task.stuckMachines = make(map[string]int)
+	if task.retryChanges == nil {
+		// Without a retry watcher these entries could remain forever. Machine
+		// watcher events will still process the machines when reported again.
+		return
+	}
+
+	processed := set.NewStrings(ids...)
+	for id, attempts := range previous {
+		if !processed.Contains(id) {
+			task.stuckMachines[id] = attempts
+		}
+	}
+	for _, id := range stuck {
+		attempts := previous[id] + 1
+		if attempts >= StuckMachineMaxAttempts {
+			// A later machine watcher event, including the initial event after
+			// a restart, can trigger a fresh attempt. Neither guarantees that
+			// the dependencies preventing removal have gone.
+			task.logger.Errorf(ctx,
+				"giving up automatic retries marking dying machine %q dead after %d attempts, "+
+					"use force to remove the machine",
+				id, attempts)
+			continue
+		}
+		task.stuckMachines[id] = attempts
+	}
 }
 
 func instanceIds(instances []instances.Instance) []string {
@@ -454,17 +529,32 @@ func (task *provisionerTask) forgetStoppedMachines() {
 	}
 }
 
+// classifiedMachines groups machines by what the provisioner needs to do
+// with them.
+type classifiedMachines struct {
+	// pending are machines that have no instance and need one started.
+	pending []apiprovisioner.MachineProvisioner
+	// stuck are the IDs of dying machines that could not be marked dead yet,
+	// because they still host units, containers or storage. Marking them dead
+	// is tried again on a later pass.
+	stuck []string
+	// dead are machines whose instances need to be stopped and removed.
+	dead []apiprovisioner.MachineProvisioner
+}
+
 // pendingOrDead looks up machines with ids and returns those that do not
-// have an instance id assigned yet, and also those that are dead. Any machines
-// that are currently being stopped or have been marked for deferred stopping
-// once they are online will be skipped.
+// have an instance id assigned yet, those that are dead, and those that are
+// dying but cannot be marked dead yet. Any machines that are currently being
+// stopped or have been marked for deferred stopping once they are online will
+// be skipped. Any error classifying a machine other than it being stuck is
+// returned, and stops the other machines being classified.
 func (task *provisionerTask) pendingOrDead(
 	ctx context.Context, ids []string,
-) ([]apiprovisioner.MachineProvisioner, []apiprovisioner.MachineProvisioner, error) {
+) (classifiedMachines, error) {
 	task.machinesMutex.RLock()
 	defer task.machinesMutex.RUnlock()
 
-	var pending, dead []apiprovisioner.MachineProvisioner
+	var batch classifiedMachines
 	for _, id := range ids {
 		// Ignore machines that have been either queued for deferred
 		// stopping or are currently stopping.
@@ -486,8 +576,14 @@ func (task *provisionerTask) pendingOrDead(
 		}
 		var classification MachineClassification
 		classification, err := classifyMachine(ctx, task.logger, machine)
-		if err != nil {
-			return nil, nil, err
+		if errors.Is(err, ErrMachineStuck) {
+			// Returning the error would stop the other machines being
+			// provisioned, see #22192.
+			task.logger.Warningf(ctx, "cannot mark dying machine %q dead yet: %v", id, err)
+			batch.stuck = append(batch.stuck, id)
+			continue
+		} else if err != nil {
+			return classifiedMachines{}, errors.Trace(err)
 		}
 		switch classification {
 		case Pending:
@@ -499,14 +595,14 @@ func (task *provisionerTask) pendingOrDead(
 				task.logger.Tracef(ctx, "pendingOrDead: ignoring machine %q; machine is currently being started", id)
 				continue
 			}
-			pending = append(pending, machine)
+			batch.pending = append(batch.pending, machine)
 		case Dead:
-			dead = append(dead, machine)
+			batch.dead = append(batch.dead, machine)
 		}
 	}
 
-	task.logger.Debugf(ctx, "pending: %v, dead: %v", pending, dead)
-	return pending, dead, nil
+	task.logger.Debugf(ctx, "pending: %v, stuck: %v, dead: %v", batch.pending, batch.stuck, batch.dead)
+	return batch, nil
 }
 
 func (task *provisionerTask) scopedContext() context.Context {
@@ -546,7 +642,10 @@ func classifyMachine(ctx context.Context, logger logger.Logger, machine Classifi
 		}
 		logger.Infof(ctx, "killing dying, unprovisioned machine %q", machine)
 		if err := machine.EnsureDead(ctx); err != nil {
-			return None, errors.Annotatef(err, "ensuring machine dead id:%s, details:%v", machine.Id(), machine)
+			// Returning the error would stop the other machines being
+			// provisioned, see #22192. It is the type of the error that tells
+			// the caller, and the caller logs the cause.
+			return None, errors.WithType(err, ErrMachineStuck)
 		}
 		fallthrough
 	case life.Dead:

@@ -147,20 +147,35 @@ func (s *Service) DrainBackendConfigInfo(
 	return &result, nil
 }
 
-// BackendConfigInfo returns the config to create a secret backend
-// for the specified backend IDs.
+// GetLocalBackendConfig returns the config to create a secret backend on the
+// same controller for the specified backend IDs.
 // This is called to provide config to a client like a unit agent which
 // needs to access secretService. The accessor is the agent which needs access.
 // The client is expected to be restricted to write only those secretService
 // owned by the agent, and read only those secretService shared with the agent.
 // The result includes config for all relevant backends, including the id
 // of the current active backend.
-func (s *Service) BackendConfigInfo(
+func (s *Service) GetLocalBackendConfig(
 	ctx context.Context, p BackendConfigParams,
 ) (*provider.ModelBackendConfigInfo, error) {
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
+	return s.getBackendConfig(ctx, p, true)
+}
 
+// GetRemoteBackendConfig returns the config to create a secret backend on a
+// remote controller for the specified backend IDs.
+func (s *Service) GetRemoteBackendConfig(
+	ctx context.Context, p BackendConfigParams,
+) (*provider.ModelBackendConfigInfo, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+	return s.getBackendConfig(ctx, p, false)
+}
+
+func (s *Service) getBackendConfig(
+	ctx context.Context, p BackendConfigParams, sameController bool,
+) (*provider.ModelBackendConfigInfo, error) {
 	if p.Accessor.Kind != secret.UnitAccessor && p.Accessor.Kind != secret.ModelAccessor {
 		return nil, errors.Errorf("secret accessor kind %q %w", p.Accessor.Kind, coreerrors.NotSupported)
 	}
@@ -188,7 +203,7 @@ func (s *Service) BackendConfigInfo(
 			return p.GrantedSecretsGetter(ctx, backendID, role, consumers...)
 		}
 		backendCfg, err := s.backendConfigInfo(ctx,
-			getter, &cfg, p.Accessor, p.LeaderToken, p.SameController, false, p.ReservedSecretIDs)
+			getter, &cfg, p.Accessor, p.LeaderToken, sameController, false, p.ReservedSecretIDs)
 		if err != nil {
 			return nil, errors.Capture(err)
 		}

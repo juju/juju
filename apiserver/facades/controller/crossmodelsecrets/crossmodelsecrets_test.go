@@ -200,7 +200,7 @@ func (s *CrossModelSecretsSuite) TestGetSecretContentInfo(c *tc.C) {
 	s.authenticator.EXPECT().CheckRelationMacaroons(
 		gomock.Any(), s.modelUUID.String(), offerUUID2.String(), relTag2, macaroon.Slice{mac2.M()}, bakery.LatestVersion)
 
-	s.secretBackendService.EXPECT().BackendConfigInfo(gomock.Any(), gomock.Any()).DoAndReturn(
+	s.secretBackendService.EXPECT().GetRemoteBackendConfig(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, params secretbackendservice.BackendConfigParams) (*provider.ModelBackendConfigInfo, error) {
 			c.Assert(params.GrantedSecretsGetter, tc.NotNil)
 			params.GrantedSecretsGetter = nil
@@ -209,9 +209,8 @@ func (s *CrossModelSecretsSuite) TestGetSecretContentInfo(c *tc.C) {
 					Kind: domainsecret.UnitAccessor,
 					ID:   "mediawiki/666",
 				},
-				ModelUUID:      model.UUID(uri.SourceUUID),
-				BackendIDs:     []string{"backend-id"},
-				SameController: false,
+				ModelUUID:  model.UUID(uri.SourceUUID),
+				BackendIDs: []string{"backend-id"},
 			})
 			return &provider.ModelBackendConfigInfo{
 				ActiveID: "active-id",

@@ -131,7 +131,7 @@ type secretBackendService interface {
 	GetRevisionsToDrain(context.Context, model.UUID, []coresecrets.SecretExternalRevision) ([]secretbackendservice.RevisionInfo, error)
 	WatchModelSecretBackendChanged(context.Context, model.UUID) (watcher.NotifyWatcher, error)
 	DrainBackendConfigInfo(context.Context, secretbackendservice.DrainBackendConfigParams) (*provider.ModelBackendConfigInfo, error)
-	BackendConfigInfo(context.Context, secretbackendservice.BackendConfigParams) (*provider.ModelBackendConfigInfo, error)
+	GetLocalBackendConfig(context.Context, secretbackendservice.BackendConfigParams) (*provider.ModelBackendConfigInfo, error)
 }
 
 // GetSecretsToDrain is part of the SecretsDrainFacade interface.
@@ -259,12 +259,11 @@ func (c *localJujuAPIClient) GetSecretBackendConfig(ctx context.Context, backend
 		Kind: secret.ModelAccessor,
 		ID:   c.modelUUID.String(),
 	}
-	return c.backendSvc.BackendConfigInfo(ctx, secretbackendservice.BackendConfigParams{
+	return c.backendSvc.GetLocalBackendConfig(ctx, secretbackendservice.BackendConfigParams{
 		GrantedSecretsGetter: c.secretSvc.ListGrantedSecretsForBackend,
 		Accessor:             accessor,
 		ModelUUID:            c.modelUUID,
 		BackendIDs:           bids,
-		SameController:       true,
 	})
 }
 

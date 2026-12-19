@@ -155,13 +155,12 @@ func (s *SecretsManagerAPI) getSecretBackendConfig(ctx context.Context, backendI
 	if err != nil {
 		return nil, "", errors.Trace(err)
 	}
-	cfgInfo, err := s.secretBackendService.BackendConfigInfo(ctx, secretbackendservice.BackendConfigParams{
+	cfgInfo, err := s.secretBackendService.GetLocalBackendConfig(ctx, secretbackendservice.BackendConfigParams{
 		GrantedSecretsGetter: s.secretService.ListGrantedSecretsForBackend,
 		LeaderToken:          token,
 		Accessor:             accessor,
 		ModelUUID:            model.UUID(s.modelUUID),
 		BackendIDs:           backendIDs,
-		SameController:       true,
 		ReservedSecretIDs:    reservedSecretIDs,
 	})
 	if err != nil {
@@ -192,13 +191,12 @@ func (s *SecretsManagerAPI) getSecretBackendConfig(ctx context.Context, backendI
 }
 
 func (s *SecretsManagerAPI) getBackend(ctx context.Context, backendID string, accessor secret.SecretAccessor, token leadership.Token) (*secretsprovider.ModelBackendConfig, bool, error) {
-	cfgInfo, err := s.secretBackendService.BackendConfigInfo(ctx, secretbackendservice.BackendConfigParams{
+	cfgInfo, err := s.secretBackendService.GetLocalBackendConfig(ctx, secretbackendservice.BackendConfigParams{
 		GrantedSecretsGetter: s.secretService.ListGrantedSecretsForBackend,
 		LeaderToken:          token,
 		Accessor:             accessor,
 		ModelUUID:            model.UUID(s.modelUUID),
 		BackendIDs:           []string{backendID},
-		SameController:       true,
 	})
 	if err != nil {
 		return nil, false, errors.Trace(err)

@@ -336,15 +336,18 @@ func (s *CrossModelSecretsAPI) getBackend(ctx context.Context, modelUUID model.U
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
-	cfgInfo, err := s.secretBackendService.BackendConfigInfo(ctx, secretbackendservice.BackendConfigParams{
+	getBackendConfig := s.secretBackendService.GetRemoteBackendConfig
+	if sameController {
+		getBackendConfig = s.secretBackendService.GetLocalBackendConfig
+	}
+	cfgInfo, err := getBackendConfig(ctx, secretbackendservice.BackendConfigParams{
 		GrantedSecretsGetter: secretService.ListGrantedSecretsForBackend,
 		Accessor: secret.SecretAccessor{
 			Kind: secret.UnitAccessor,
 			ID:   consumer.String(),
 		},
-		ModelUUID:      modelUUID,
-		BackendIDs:     []string{backendID},
-		SameController: sameController,
+		ModelUUID:  modelUUID,
+		BackendIDs: []string{backendID},
 	})
 	if err != nil {
 		return nil, errors.Capture(err)
