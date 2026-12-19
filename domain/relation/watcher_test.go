@@ -643,10 +643,16 @@ INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES (?, ?,
 		// subordinate-to-subordinate relations must also pass the new filter.
 		addSharedRelations(c)
 		addContainerRelations(c)
-		s.AssertChangeStreamIdle(c, "after new relations")
+		// The watchers must be drained before the change stream can settle.
+		// A watcher stops reading its subscription while it is still
+		// delivering the results of the previous term, so if the changes
+		// arrive in more than one term, the later term cannot complete
+		// until the consumer reads the watcher's output. Waiting for idle
+		// first would deadlock the stream's term pipeline and time out.
 		for i := range watchers {
 			watchers[i].Check(watchertest.StringSliceAssert(globalKey, subordinateKey, keys[i], peerKey))
 		}
+		s.AssertChangeStreamIdle(c, "after new relations")
 	}
 
 	// Changing both principals' relations must not leak the rejected relation

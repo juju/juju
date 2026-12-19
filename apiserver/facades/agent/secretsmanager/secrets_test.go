@@ -141,7 +141,7 @@ func (s *SecretsManagerSuite) TestGetSecretBackendConfigs(c *tc.C) {
 
 	s.leadership.EXPECT().LeadershipCheck("mariadb", "mariadb/0").Return(s.token)
 	s.secretService.EXPECT().GetReservedSecretIDs(gomock.Any(), gomock.Any()).Return([]string{"secret-x"}, nil)
-	s.secretBackendService.EXPECT().BackendConfigInfo(gomock.Any(), backendConfigParamsMatcher{c: c,
+	s.secretBackendService.EXPECT().GetLocalBackendConfig(gomock.Any(), backendConfigParamsMatcher{c: c,
 		expected: secretbackendservice.BackendConfigParams{
 			LeaderToken: s.token,
 			Accessor: secret.SecretAccessor{
@@ -150,7 +150,6 @@ func (s *SecretsManagerSuite) TestGetSecretBackendConfigs(c *tc.C) {
 			},
 			ModelUUID:         model.UUID(coretesting.ModelTag.Id()),
 			BackendIDs:        []string{"backend-id"},
-			SameController:    true,
 			ReservedSecretIDs: []string{"secret-x"},
 		}}).Return(&provider.ModelBackendConfigInfo{
 		ActiveID: "backend-id",
@@ -738,16 +737,15 @@ func (s *SecretsManagerSuite) TestGetSecretRevisionContentInfo(c *tc.C) {
 		}, nil,
 	)
 	s.leadership.EXPECT().LeadershipCheck("mariadb", "mariadb/0").Return(s.token)
-	s.secretBackendService.EXPECT().BackendConfigInfo(gomock.Any(), backendConfigParamsMatcher{c: c,
+	s.secretBackendService.EXPECT().GetLocalBackendConfig(gomock.Any(), backendConfigParamsMatcher{c: c,
 		expected: secretbackendservice.BackendConfigParams{
 			LeaderToken: s.token,
 			Accessor: secret.SecretAccessor{
 				Kind: secret.UnitAccessor,
 				ID:   "mariadb/0",
 			},
-			ModelUUID:      model.UUID(coretesting.ModelTag.Id()),
-			BackendIDs:     []string{"backend-id"},
-			SameController: true,
+			ModelUUID:  model.UUID(coretesting.ModelTag.Id()),
+			BackendIDs: []string{"backend-id"},
 		}}).Return(&provider.ModelBackendConfigInfo{
 		ActiveID: "backend-id",
 		Configs: map[string]provider.ModelBackendConfig{
@@ -1440,7 +1438,7 @@ func (s *SecretsManagerSuite) TestGetSecretBackendConfigsNotFound(c *tc.C) {
 	// Arrange:
 	s.leadership.EXPECT().LeadershipCheck("mariadb", "mariadb/0").Return(s.token)
 	s.secretService.EXPECT().GetReservedSecretIDs(gomock.Any(), gomock.Any()).Return(nil, nil)
-	s.secretBackendService.EXPECT().BackendConfigInfo(gomock.Any(), gomock.Any()).
+	s.secretBackendService.EXPECT().GetLocalBackendConfig(gomock.Any(), gomock.Any()).
 		Return(nil, fmt.Errorf("boom: %w", secretbackenderrors.NotFound))
 
 	// Act:
@@ -1554,7 +1552,7 @@ func (s *SecretsManagerSuite) TestGetSecretContentInfoErrorCodes(c *tc.C) {
 			s.secretService.EXPECT().GetSecretValue(gomock.Any(), uri, 668, accessor).
 				Return(nil, &coresecrets.ValueRef{BackendID: "backend-id", RevisionID: "rev-id"}, nil)
 			s.leadership.EXPECT().LeadershipCheck("mariadb", "mariadb/0").Return(s.token)
-			s.secretBackendService.EXPECT().BackendConfigInfo(gomock.Any(), gomock.Any()).Return(nil, err)
+			s.secretBackendService.EXPECT().GetLocalBackendConfig(gomock.Any(), gomock.Any()).Return(nil, err)
 		},
 		err:  secretbackenderrors.NotFound,
 		code: params.CodeSecretBackendNotFound,
@@ -1616,7 +1614,7 @@ func (s *SecretsManagerSuite) TestGetSecretRevisionContentInfoErrorCodes(c *tc.C
 		expect: func(c *tc.C, uri *coresecrets.URI, err error) {
 			s.secretService.EXPECT().GetSecretValue(gomock.Any(), uri, 666, accessor).
 				Return(nil, &coresecrets.ValueRef{BackendID: "backend-id", RevisionID: "rev-id"}, nil)
-			s.secretBackendService.EXPECT().BackendConfigInfo(gomock.Any(), gomock.Any()).Return(nil, err)
+			s.secretBackendService.EXPECT().GetLocalBackendConfig(gomock.Any(), gomock.Any()).Return(nil, err)
 		},
 		err:  secretbackenderrors.NotFound,
 		code: params.CodeSecretBackendNotFound,

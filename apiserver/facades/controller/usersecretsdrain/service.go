@@ -29,7 +29,7 @@ type SecretBackendService interface {
 	DrainBackendConfigInfo(
 		ctx context.Context, p secretbackendservice.DrainBackendConfigParams,
 	) (*provider.ModelBackendConfigInfo, error)
-	BackendConfigInfo(
+	GetLocalBackendConfig(
 		ctx context.Context, p secretbackendservice.BackendConfigParams,
 	) (*provider.ModelBackendConfigInfo, error)
 }

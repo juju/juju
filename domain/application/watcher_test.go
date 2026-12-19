@@ -510,12 +510,22 @@ func (s *watcherSuite) TestWatchApplicationsWithPendingCharms(c *tc.C) {
 	harness := watchertest.NewHarness[[]string](s, watchertest.NewWatcherC[[]string](c, watcher))
 
 	var id0, id1 coreapplication.UUID
+	// Each application is created in its own step: writing both in a single
+	// step can split the changes across multiple change stream terms, and a
+	// watcher still delivering one term's results cannot receive the next,
+	// which stops the stream from becoming idle before the assertion runs.
 	harness.AddTest(c, func(c *tc.C) {
 		id0 = s.createIAASApplication(c, svc, "foo")
+	}, func(w watchertest.WatcherC[[]string]) {
+		w.Check(
+			watchertest.StringSliceAssert[string](id0.String()),
+		)
+	})
+	harness.AddTest(c, func(c *tc.C) {
 		id1 = s.createIAASApplication(c, svc, "bar")
 	}, func(w watchertest.WatcherC[[]string]) {
 		w.Check(
-			watchertest.StringSliceAssert[string](id0.String(), id1.String()),
+			watchertest.StringSliceAssert[string](id1.String()),
 		)
 	})
 
@@ -1373,6 +1383,11 @@ func (s *watcherSuite) TestWatchApplicationExposed(c *tc.C) {
 	})
 
 	// Assert multiple changes to the exposed endpoints triggers the watcher.
+	// Each merge is performed in its own step: writing both in a single
+	// step can split the changes across multiple change stream terms, and
+	// a watcher still delivering one term's results cannot receive the
+	// next, which stops the stream from becoming idle before the
+	// assertion runs.
 	harness.AddTest(c, func(c *tc.C) {
 		err := svc.MergeExposeSettings(ctx, "foo", map[string]application.ExposedEndpoint{
 			"endpoint0": {
@@ -1380,7 +1395,11 @@ func (s *watcherSuite) TestWatchApplicationExposed(c *tc.C) {
 			},
 		})
 		c.Assert(err, tc.ErrorIsNil)
-		err = svc.MergeExposeSettings(ctx, "foo", map[string]application.ExposedEndpoint{
+	}, func(w watchertest.WatcherC[struct{}]) {
+		w.AssertChange()
+	})
+	harness.AddTest(c, func(c *tc.C) {
+		err := svc.MergeExposeSettings(ctx, "foo", map[string]application.ExposedEndpoint{
 			"": {
 				ExposeToSpaceIDs: set.NewStrings("space0-uuid"),
 			},
