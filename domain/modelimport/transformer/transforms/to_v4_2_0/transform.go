@@ -21,6 +21,8 @@ import (
 type Deltas interface {
 	// CharmMetadata: struct shape changed in 4.2.0.
 	CharmMetadata(ctx context.Context, src []v4_1_0.CharmMetadata, model *v4_1_0.ModelExport) ([]v4_2_0.CharmMetadata, error)
+	// SecretRemoteUnitConsumer: struct shape changed in 4.2.0.
+	SecretRemoteUnitConsumer(ctx context.Context, src []v4_1_0.SecretRemoteUnitConsumer, model *v4_1_0.ModelExport) ([]v4_2_0.SecretRemoteUnitConsumer, error)
 	// CharmScriptlet: new table in 4.2.0; derive from *v4_1_0.ModelExport.
 	CharmScriptlet(ctx context.Context, src *v4_1_0.ModelExport) ([]v4_2_0.CharmScriptlet, error)
 	// CommittedGeneration: new table in 4.2.0; derive from *v4_1_0.ModelExport.
@@ -1032,11 +1034,6 @@ func NewTransform(d Deltas) transformer.TransformationFunc[v4_1_0.ModelExport, v
 			dst.SecretReference[i] = v4_2_0.SecretReference(src.SecretReference[i])
 		}
 
-		dst.SecretRemoteUnitConsumer = make([]v4_2_0.SecretRemoteUnitConsumer, len(src.SecretRemoteUnitConsumer))
-		for i := range src.SecretRemoteUnitConsumer {
-			dst.SecretRemoteUnitConsumer[i] = v4_2_0.SecretRemoteUnitConsumer(src.SecretRemoteUnitConsumer[i])
-		}
-
 		dst.SecretReservation = make([]v4_2_0.SecretReservation, len(src.SecretReservation))
 		for i := range src.SecretReservation {
 			dst.SecretReservation[i] = v4_2_0.SecretReservation(src.SecretReservation[i])
@@ -1304,6 +1301,10 @@ func NewTransform(d Deltas) transformer.TransformationFunc[v4_1_0.ModelExport, v
 
 		if dst.CharmMetadata, err = d.CharmMetadata(ctx, src.CharmMetadata, &src); err != nil {
 			return v4_2_0.ModelExport{}, errors.Errorf("CharmMetadata delta: %w", err)
+		}
+
+		if dst.SecretRemoteUnitConsumer, err = d.SecretRemoteUnitConsumer(ctx, src.SecretRemoteUnitConsumer, &src); err != nil {
+			return v4_2_0.ModelExport{}, errors.Errorf("SecretRemoteUnitConsumer delta: %w", err)
 		}
 
 		if dst.CharmScriptlet, err = d.CharmScriptlet(ctx, &src); err != nil {
