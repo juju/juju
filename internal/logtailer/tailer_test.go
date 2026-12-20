@@ -188,6 +188,106 @@ func (s *TailerSuite) TestProcessReverseTail(c *tc.C) {
 	c.Assert(result, tc.DeepEquals, logRecords[1:])
 }
 
+// Every open debug-log stream tails the same logsink.log.
+func (s *TailerSuite) TestProcessForwardTailAfterRotation(c *tc.C) {
+	logLines := strings.Split(createLogFileContent(c), "\n")
+	testFileName := filepath.Join(c.MkDir(), "test.log")
+	err := os.WriteFile(testFileName, []byte(strings.Join(logLines[:2], "\n")+"\n"), 0644)
+	c.Assert(err, tc.ErrorIsNil)
+
+	tailers := make([]logtailer.LogTailer, 3)
+	for i := range tailers {
+		tailers[i], err = logtailer.NewLogTailer(coretesting.ModelTag.Id(), testFileName, logtailer.LogTailerParams{})
+		c.Assert(err, tc.ErrorIsNil)
+		defer workertest.CleanKill(c, tailers[i])
+	}
+	for _, tailer := range tailers {
+		c.Assert(s.fetchLogs(tailer, 2), tc.DeepEquals, logRecords[:2])
+	}
+
+	err = os.Rename(testFileName, testFileName+".1")
+	c.Assert(err, tc.ErrorIsNil)
+	err = os.WriteFile(testFileName, []byte(strings.Join(logLines[2:], "\n")), 0644)
+	c.Assert(err, tc.ErrorIsNil)
+
+	for i, tailer := range tailers {
+		c.Check(s.fetchLogs(tailer, 2), tc.DeepEquals, logRecords[2:], tc.Commentf("tailer %d", i))
+	}
+}
+
+func (s *TailerSuite) TestProcessForwardTailAcrossRotations(c *tc.C) {
+	logLines := strings.Split(createLogFileContent(c), "\n")
+	line := func(i int) string { return logLines[i%len(logRecords)] + "\n" }
+	testFileName := filepath.Join(c.MkDir(), "test.log")
+	err := os.WriteFile(testFileName, []byte(line(0)), 0644)
+	c.Assert(err, tc.ErrorIsNil)
+
+	tailers := make([]logtailer.LogTailer, 5)
+	for i := range tailers {
+		tailers[i], err = logtailer.NewLogTailer(coretesting.ModelTag.Id(), testFileName, logtailer.LogTailerParams{})
+		c.Assert(err, tc.ErrorIsNil)
+		defer workertest.CleanKill(c, tailers[i])
+	}
+	for _, tailer := range tailers {
+		c.Assert(s.fetchLogs(tailer, 1), tc.DeepEquals, logRecords[:1])
+	}
+
+	for round := 1; round <= 3; round++ {
+		// The line appended just before the rename must not be lost.
+		f, err := os.OpenFile(testFileName, os.O_APPEND|os.O_WRONLY, 0644)
+		c.Assert(err, tc.ErrorIsNil)
+		_, err = io.WriteString(f, line(2*round-1))
+		c.Assert(err, tc.ErrorIsNil)
+		c.Assert(f.Close(), tc.ErrorIsNil)
+		err = os.Rename(testFileName, fmt.Sprintf("%s.%d", testFileName, round))
+		c.Assert(err, tc.ErrorIsNil)
+		err = os.WriteFile(testFileName, []byte(line(2*round)), 0644)
+		c.Assert(err, tc.ErrorIsNil)
+
+		expected := []corelogger.LogRecord{
+			logRecords[(2*round-1)%len(logRecords)],
+			logRecords[(2*round)%len(logRecords)],
+		}
+		for i, tailer := range tailers {
+			c.Assert(s.fetchLogs(tailer, 2), tc.DeepEquals, expected, tc.Commentf("round %d, tailer %d", round, i))
+		}
+	}
+}
+
+func (s *TailerSuite) TestProcessForwardTailAfterTruncate(c *tc.C) {
+	logLines := strings.Split(createLogFileContent(c), "\n")
+	testFileName := filepath.Join(c.MkDir(), "test.log")
+	err := os.WriteFile(testFileName, []byte(strings.Join(logLines[:2], "\n")+"\n"), 0644)
+	c.Assert(err, tc.ErrorIsNil)
+
+	tailer, err := logtailer.NewLogTailer(coretesting.ModelTag.Id(), testFileName, logtailer.LogTailerParams{})
+	c.Assert(err, tc.ErrorIsNil)
+	defer workertest.CleanKill(c, tailer)
+	c.Assert(s.fetchLogs(tailer, 2), tc.DeepEquals, logRecords[:2])
+
+	// Shorter than what was read, so the tailer can tell it was truncated.
+	err = os.WriteFile(testFileName, []byte(logLines[2]+"\n"), 0644)
+	c.Assert(err, tc.ErrorIsNil)
+
+	c.Assert(s.fetchLogs(tailer, 1), tc.DeepEquals, logRecords[2:3])
+}
+
+func (s *TailerSuite) TestProcessForwardTailWaitsForFile(c *tc.C) {
+	logLines := strings.Split(createLogFileContent(c), "\n")
+	testFileName := filepath.Join(c.MkDir(), "test.log")
+
+	tailer, err := logtailer.NewLogTailer(coretesting.ModelTag.Id(), testFileName, logtailer.LogTailerParams{})
+	c.Assert(err, tc.ErrorIsNil)
+	defer workertest.CleanKill(c, tailer)
+
+	// Let the tailer find the file missing; it passes either way.
+	time.Sleep(100 * time.Millisecond)
+	err = os.WriteFile(testFileName, []byte(strings.Join(logLines[:2], "\n")+"\n"), 0644)
+	c.Assert(err, tc.ErrorIsNil)
+
+	c.Assert(s.fetchLogs(tailer, 2), tc.DeepEquals, logRecords[:2])
+}
+
 func createLogFileContent(c *tc.C) string {
 	buffer := new(strings.Builder)
 
