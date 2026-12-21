@@ -1,5 +1,5 @@
 ```{ibnote}
-See also: {ref}`unit`, {ref}`Juju | Manage units <manage-units>`
+See also: {ref}`unit`, {ref}`Juju | Manage units <manage-units>`, {ref}`Juju | Manage constraints for a model <manage-constraints-for-a-model>`
 ```
 
 As for all Kubernetes clouds, the following constraints apply to pod resources and placement.
@@ -7,12 +7,13 @@ As for all Kubernetes clouds, the following constraints apply to pod resources a
 (kubernetes-constraints)=
 The following {ref}`constraints <constraint>` apply to pod resources and placement behavior:
 
+- {ref}`constraint-arch`. Node selector (`kubernetes.io/arch`) for pods, and the architecture of the charm revision that is deployed. If neither the model nor the application has an `arch` constraint, Juju uses `amd64`, also on clusters with `arm64` nodes.
 - {ref}`constraint-cpu-power`. CPU resource request/limit for pods.
 - {ref}`constraint-mem`. Memory resource request/limit for pods.
 - {ref}`constraint-tags`. Used for pod affinity, anti-affinity, and node affinity rules.
 
 ```{ibnote}
-Constraints like `arch`, `cores`, `instance-type`, `root-disk`, `zones`, and others are not supported on Kubernetes clouds. Kubernetes manages node resources and pod scheduling.
+Constraints like `cores`, `instance-type`, `root-disk`, `zones`, and others are not supported on Kubernetes clouds. Kubernetes manages node resources and pod scheduling.
 ```
 
 (kubernetes-placement-directives)=
