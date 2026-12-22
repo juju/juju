@@ -55,10 +55,9 @@ func (d deltas) GenerationTrackingMode(
 	_ context.Context,
 	_ *v4_1_0.ModelExport,
 ) ([]v4_2_0.GenerationTrackingMode, error) {
-	unit, application := int64(0), int64(1)
 	return []v4_2_0.GenerationTrackingMode{
-		{ID: &unit, Name: "unit"},
-		{ID: &application, Name: "application"},
+		{ID: 0, Name: "unit"},
+		{ID: 1, Name: "application"},
 	}, nil
 }
 
