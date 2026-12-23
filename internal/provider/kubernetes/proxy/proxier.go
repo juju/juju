@@ -7,8 +7,12 @@ import (
 	"context"
 	"net"
 	"net/url"
+	"strings"
+	"time"
 
+	"github.com/juju/clock"
 	"github.com/juju/errors"
+	"github.com/juju/retry"
 	"github.com/mitchellh/mapstructure"
 	"k8s.io/client-go/rest"
 
@@ -109,6 +113,17 @@ func (p *Proxier) ProxyError() error {
 	return p.tunnel.ForwardError()
 }
 
+// isTransientProxyStartError reports whether err is a transient error
+// encountered while forwarding a port to the k8s proxy, such as the api
+// server reporting a leadership change mid-request, that is worth retrying
+// rather than failing the connection outright.
+func isTransientProxyStartError(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(err.Error(), "etcdserver: leader changed")
+}
+
 func (p *Proxier) Start(ctx context.Context) (err error) {
 	tunnel, err := kubernetes.NewTunnelForConfig(
 		&p.restConfig,
@@ -126,7 +141,17 @@ func (p *Proxier) Start(ctx context.Context) (err error) {
 	defer func() {
 		err = errors.Annotate(err, "connecting k8s proxy")
 	}()
-	err = p.tunnel.ForwardPort(ctx)
+	err = retry.Call(retry.CallArgs{
+		Func: func() error {
+			return p.tunnel.ForwardPort(ctx)
+		},
+		IsFatalError: func(err error) bool {
+			return !isTransientProxyStartError(err)
+		},
+		Attempts: 3,
+		Delay:    time.Second,
+		Clock:    clock.WallClock,
+	})
 	urlErr, ok := errors.Cause(err).(*url.Error)
 	if !ok {
 		return errors.Trace(err)
