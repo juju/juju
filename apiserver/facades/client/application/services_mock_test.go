@@ -29,6 +29,7 @@ import (
 	remoteapplication "github.com/juju/juju/core/remoteapplication"
 	resource "github.com/juju/juju/core/resource"
 	status "github.com/juju/juju/core/status"
+	storage "github.com/juju/juju/core/storage"
 	unit "github.com/juju/juju/core/unit"
 	application0 "github.com/juju/juju/domain/application"
 	charm0 "github.com/juju/juju/domain/application/charm"
@@ -39,7 +40,7 @@ import (
 	relation0 "github.com/juju/juju/domain/relation"
 	removal "github.com/juju/juju/domain/removal"
 	resolve "github.com/juju/juju/domain/resolve"
-	storage "github.com/juju/juju/domain/storage"
+	storage0 "github.com/juju/juju/domain/storage"
 	config "github.com/juju/juju/environs/config"
 	params "github.com/juju/juju/rpc/params"
 )
@@ -344,47 +345,48 @@ type MockApplicationService struct {
 
 // MockApplicationServiceMockRecorder is the mock recorder for MockApplicationService.
 type MockApplicationServiceMockRecorder struct {
-	mock                                      *MockApplicationService
-	addIAASUnitsExpects                       []*gomock.Call2V_3[context.Context, string, service.AddIAASUnitArg, []unit.Name, []machine.Name, error]
-	changeApplicationScaleExpects             []*gomock.Call3_2[context.Context, string, int, int, error]
-	createCAASApplicationExpects              []*gomock.Call5V_2[context.Context, string, charm1.Charm, charm.Origin, service.AddApplicationArgs, service.AddUnitArg, application.UUID, error]
-	createIAASApplicationExpects              []*gomock.Call5V_2[context.Context, string, charm1.Charm, charm.Origin, service.AddApplicationArgs, service.AddIAASUnitArg, application.UUID, error]
-	getApplicationAndCharmConfigExpects       []*gomock.Call2_2[context.Context, application.UUID, service.ApplicationConfig, error]
-	getApplicationCharmOriginExpects          []*gomock.Call2_2[context.Context, string, charm.Origin, error]
-	getApplicationConstraintsExpects          []*gomock.Call2_2[context.Context, application.UUID, constraints.Value, error]
-	getApplicationDetailsByNameExpects        []*gomock.Call2_2[context.Context, string, application0.ApplicationDetails, error]
-	getApplicationEndpointBindingsExpects     []*gomock.Call2_2[context.Context, string, map[string]network.SpaceUUID, error]
-	getApplicationEndpointNamesExpects        []*gomock.Call2_2[context.Context, application.UUID, []string, error]
-	getApplicationLifeExpects                 []*gomock.Call2_2[context.Context, application.UUID, life.Value, error]
-	getApplicationStorageDirectivesExpects    []*gomock.Call2_2[context.Context, application.UUID, []application0.ApplicationStorageDirective, error]
-	getApplicationUUIDByNameExpects           []*gomock.Call2_2[context.Context, string, application.UUID, error]
-	getCharmExpects                           []*gomock.Call2_4[context.Context, charm0.CharmLocator, charm1.Charm, charm0.CharmLocator, bool, error]
-	getCharmDownloadInfoExpects               []*gomock.Call2_2[context.Context, charm0.CharmLocator, *charm0.DownloadInfo, error]
-	getCharmLocatorByApplicationNameExpects   []*gomock.Call2_2[context.Context, string, charm0.CharmLocator, error]
-	getCharmMetadataExpects                   []*gomock.Call2_2[context.Context, charm0.CharmLocator, charm1.Meta, error]
-	getExposedEndpointsExpects                []*gomock.Call2_2[context.Context, string, map[string]application0.ExposedEndpoint, error]
-	getSupportedFeaturesExpects               []*gomock.Call1_2[context.Context, assumes.FeatureSet, error]
-	getUnitK8sPodInfoExpects                  []*gomock.Call2_2[context.Context, unit.Name, application0.K8sPodInfo, error]
-	getUnitLifeExpects                        []*gomock.Call2_2[context.Context, unit.Name, life.Value, error]
-	getUnitMachineNameExpects                 []*gomock.Call2_2[context.Context, unit.Name, machine.Name, error]
-	getUnitNamesAndUUIDsForApplicationExpects []*gomock.Call2_2[context.Context, string, []application0.UnitNameAndUUID, error]
-	getUnitNamesForApplicationExpects         []*gomock.Call2_2[context.Context, string, []unit.Name, error]
-	getUnitUUIDExpects                        []*gomock.Call2_2[context.Context, unit.Name, unit.UUID, error]
-	getUnitWorkloadVersionExpects             []*gomock.Call2_2[context.Context, unit.Name, string, error]
-	isApplicationExposedExpects               []*gomock.Call2_2[context.Context, string, bool, error]
-	isCharmAvailableExpects                   []*gomock.Call2_2[context.Context, charm0.CharmLocator, bool, error]
-	isControllerApplicationExpects            []*gomock.Call2_2[context.Context, string, bool, error]
-	isSubordinateApplicationExpects           []*gomock.Call2_2[context.Context, application.UUID, bool, error]
-	isSubordinateApplicationByNameExpects     []*gomock.Call2_2[context.Context, string, bool, error]
-	mergeApplicationEndpointBindingsExpects   []*gomock.Call4_1[context.Context, application.UUID, map[string]network.SpaceName, bool, error]
-	mergeExposeSettingsExpects                []*gomock.Call3_1[context.Context, string, map[string]application0.ExposedEndpoint, error]
-	resolveApplicationConstraintsExpects      []*gomock.Call2_2[context.Context, constraints.Value, constraints0.Constraints, error]
-	setApplicationCharmExpects                []*gomock.Call4_1[context.Context, string, charm0.CharmLocator, application0.SetCharmParams, error]
-	setApplicationConstraintsExpects          []*gomock.Call3_1[context.Context, application.UUID, constraints.Value, error]
-	setApplicationScaleExpects                []*gomock.Call3_1[context.Context, string, int, error]
-	unsetApplicationConfigKeysExpects         []*gomock.Call3_1[context.Context, application.UUID, []string, error]
-	unsetExposeSettingsExpects                []*gomock.Call3_1[context.Context, string, set.Strings, error]
-	updateApplicationConfigExpects            []*gomock.Call3_1[context.Context, application.UUID, map[string]string, error]
+	mock                                        *MockApplicationService
+	addIAASUnitsExpects                         []*gomock.Call2V_3[context.Context, string, service.AddIAASUnitArg, []unit.Name, []machine.Name, error]
+	changeApplicationScaleExpects               []*gomock.Call3_2[context.Context, string, int, int, error]
+	createCAASApplicationExpects                []*gomock.Call5V_2[context.Context, string, charm1.Charm, charm.Origin, service.AddApplicationArgs, service.AddUnitArg, application.UUID, error]
+	createIAASApplicationExpects                []*gomock.Call5V_2[context.Context, string, charm1.Charm, charm.Origin, service.AddApplicationArgs, service.AddIAASUnitArg, application.UUID, error]
+	getApplicationAndCharmConfigExpects         []*gomock.Call2_2[context.Context, application.UUID, service.ApplicationConfig, error]
+	getApplicationCharmOriginExpects            []*gomock.Call2_2[context.Context, string, charm.Origin, error]
+	getApplicationConstraintsExpects            []*gomock.Call2_2[context.Context, application.UUID, constraints.Value, error]
+	getApplicationDetailsByNameExpects          []*gomock.Call2_2[context.Context, string, application0.ApplicationDetails, error]
+	getApplicationEndpointBindingsExpects       []*gomock.Call2_2[context.Context, string, map[string]network.SpaceUUID, error]
+	getApplicationEndpointNamesExpects          []*gomock.Call2_2[context.Context, application.UUID, []string, error]
+	getApplicationLifeExpects                   []*gomock.Call2_2[context.Context, application.UUID, life.Value, error]
+	getApplicationStorageDirectiveByNameExpects []*gomock.Call3_2[context.Context, application.UUID, storage.Name, application0.ApplicationStorageDirective, error]
+	getApplicationStorageDirectivesExpects      []*gomock.Call2_2[context.Context, application.UUID, []application0.ApplicationStorageDirective, error]
+	getApplicationUUIDByNameExpects             []*gomock.Call2_2[context.Context, string, application.UUID, error]
+	getCharmExpects                             []*gomock.Call2_4[context.Context, charm0.CharmLocator, charm1.Charm, charm0.CharmLocator, bool, error]
+	getCharmDownloadInfoExpects                 []*gomock.Call2_2[context.Context, charm0.CharmLocator, *charm0.DownloadInfo, error]
+	getCharmLocatorByApplicationNameExpects     []*gomock.Call2_2[context.Context, string, charm0.CharmLocator, error]
+	getCharmMetadataExpects                     []*gomock.Call2_2[context.Context, charm0.CharmLocator, charm1.Meta, error]
+	getExposedEndpointsExpects                  []*gomock.Call2_2[context.Context, string, map[string]application0.ExposedEndpoint, error]
+	getSupportedFeaturesExpects                 []*gomock.Call1_2[context.Context, assumes.FeatureSet, error]
+	getUnitK8sPodInfoExpects                    []*gomock.Call2_2[context.Context, unit.Name, application0.K8sPodInfo, error]
+	getUnitLifeExpects                          []*gomock.Call2_2[context.Context, unit.Name, life.Value, error]
+	getUnitMachineNameExpects                   []*gomock.Call2_2[context.Context, unit.Name, machine.Name, error]
+	getUnitNamesAndUUIDsForApplicationExpects   []*gomock.Call2_2[context.Context, string, []application0.UnitNameAndUUID, error]
+	getUnitNamesForApplicationExpects           []*gomock.Call2_2[context.Context, string, []unit.Name, error]
+	getUnitUUIDExpects                          []*gomock.Call2_2[context.Context, unit.Name, unit.UUID, error]
+	getUnitWorkloadVersionExpects               []*gomock.Call2_2[context.Context, unit.Name, string, error]
+	isApplicationExposedExpects                 []*gomock.Call2_2[context.Context, string, bool, error]
+	isCharmAvailableExpects                     []*gomock.Call2_2[context.Context, charm0.CharmLocator, bool, error]
+	isControllerApplicationExpects              []*gomock.Call2_2[context.Context, string, bool, error]
+	isSubordinateApplicationExpects             []*gomock.Call2_2[context.Context, application.UUID, bool, error]
+	isSubordinateApplicationByNameExpects       []*gomock.Call2_2[context.Context, string, bool, error]
+	mergeApplicationEndpointBindingsExpects     []*gomock.Call4_1[context.Context, application.UUID, map[string]network.SpaceName, bool, error]
+	mergeExposeSettingsExpects                  []*gomock.Call3_1[context.Context, string, map[string]application0.ExposedEndpoint, error]
+	resolveApplicationConstraintsExpects        []*gomock.Call2_2[context.Context, constraints.Value, constraints0.Constraints, error]
+	setApplicationCharmExpects                  []*gomock.Call4_1[context.Context, string, charm0.CharmLocator, application0.SetCharmParams, error]
+	setApplicationConstraintsExpects            []*gomock.Call3_1[context.Context, application.UUID, constraints.Value, error]
+	setApplicationScaleExpects                  []*gomock.Call3_1[context.Context, string, int, error]
+	unsetApplicationConfigKeysExpects           []*gomock.Call3_1[context.Context, application.UUID, []string, error]
+	unsetExposeSettingsExpects                  []*gomock.Call3_1[context.Context, string, set.Strings, error]
+	updateApplicationConfigExpects              []*gomock.Call3_1[context.Context, application.UUID, map[string]string, error]
 }
 
 // NewMockApplicationService creates a new mock instance.
@@ -599,6 +601,24 @@ func (mr *MockApplicationServiceMockRecorder) GetApplicationLife(arg0, arg1 any)
 
 // MockApplicationServiceGetApplicationLifeCall is the typed call wrapper for GetApplicationLife.
 type MockApplicationServiceGetApplicationLifeCall = gomock.Call2_2[context.Context, application.UUID, life.Value, error]
+
+// GetApplicationStorageDirectiveByName mocks base method.
+func (m *MockApplicationService) GetApplicationStorageDirectiveByName(ctx context.Context, appUUID application.UUID, storageName storage.Name) (application0.ApplicationStorageDirective, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch3_2(&m.recorder.getApplicationStorageDirectiveByNameExpects, m.ctrl, m, "GetApplicationStorageDirectiveByName", ctx, appUUID, storageName)
+}
+
+// GetApplicationStorageDirectiveByName indicates an expected call of GetApplicationStorageDirectiveByName.
+func (mr *MockApplicationServiceMockRecorder) GetApplicationStorageDirectiveByName(ctx, appUUID, storageName any) *MockApplicationServiceGetApplicationStorageDirectiveByNameCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall3_2[context.Context, application.UUID, storage.Name, application0.ApplicationStorageDirective, error](mr.mock.ctrl.T, mr.mock, "GetApplicationStorageDirectiveByName", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appUUID), gomock.EnsureMatcher(storageName))
+	mr.getApplicationStorageDirectiveByNameExpects = append(mr.getApplicationStorageDirectiveByNameExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockApplicationServiceGetApplicationStorageDirectiveByNameCall is the typed call wrapper for GetApplicationStorageDirectiveByName.
+type MockApplicationServiceGetApplicationStorageDirectiveByNameCall = gomock.Call3_2[context.Context, application.UUID, storage.Name, application0.ApplicationStorageDirective, error]
 
 // GetApplicationStorageDirectives mocks base method.
 func (m *MockApplicationService) GetApplicationStorageDirectives(ctx context.Context, appUUID application.UUID) ([]application0.ApplicationStorageDirective, error) {
@@ -1280,11 +1300,11 @@ type MockStorageService struct {
 // MockStorageServiceMockRecorder is the mock recorder for MockStorageService.
 type MockStorageServiceMockRecorder struct {
 	mock                                 *MockStorageService
-	classifyStorageForUnitRemovalExpects []*gomock.Call3_2[context.Context, []unit.UUID, bool, storage.StorageRemovalClassification, error]
-	getStorageInstanceUUIDForIDExpects   []*gomock.Call2_2[context.Context, string, storage.StorageInstanceUUID, error]
-	getStorageInstanceUUIDsByIDsExpects  []*gomock.Call2_2[context.Context, []string, map[string]storage.StorageInstanceUUID, error]
-	getStoragePoolUUIDExpects            []*gomock.Call2_2[context.Context, string, storage.StoragePoolUUID, error]
-	getStoragePoolUUIDsByNameExpects     []*gomock.Call2_2[context.Context, []string, map[string]storage.StoragePoolUUID, error]
+	classifyStorageForUnitRemovalExpects []*gomock.Call3_2[context.Context, []unit.UUID, bool, storage0.StorageRemovalClassification, error]
+	getStorageInstanceUUIDForIDExpects   []*gomock.Call2_2[context.Context, string, storage0.StorageInstanceUUID, error]
+	getStorageInstanceUUIDsByIDsExpects  []*gomock.Call2_2[context.Context, []string, map[string]storage0.StorageInstanceUUID, error]
+	getStoragePoolUUIDExpects            []*gomock.Call2_2[context.Context, string, storage0.StoragePoolUUID, error]
+	getStoragePoolUUIDsByNameExpects     []*gomock.Call2_2[context.Context, []string, map[string]storage0.StoragePoolUUID, error]
 }
 
 // NewMockStorageService creates a new mock instance.
@@ -1300,7 +1320,7 @@ func (m *MockStorageService) EXPECT() *MockStorageServiceMockRecorder {
 }
 
 // ClassifyStorageForUnitRemoval mocks base method.
-func (m *MockStorageService) ClassifyStorageForUnitRemoval(ctx context.Context, unitUUIDs []unit.UUID, destroyStorage bool) (storage.StorageRemovalClassification, error) {
+func (m *MockStorageService) ClassifyStorageForUnitRemoval(ctx context.Context, unitUUIDs []unit.UUID, destroyStorage bool) (storage0.StorageRemovalClassification, error) {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch3_2(&m.recorder.classifyStorageForUnitRemovalExpects, m.ctrl, m, "ClassifyStorageForUnitRemoval", ctx, unitUUIDs, destroyStorage)
 }
@@ -1308,17 +1328,17 @@ func (m *MockStorageService) ClassifyStorageForUnitRemoval(ctx context.Context, 
 // ClassifyStorageForUnitRemoval indicates an expected call of ClassifyStorageForUnitRemoval.
 func (mr *MockStorageServiceMockRecorder) ClassifyStorageForUnitRemoval(ctx, unitUUIDs, destroyStorage any) *MockStorageServiceClassifyStorageForUnitRemovalCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall3_2[context.Context, []unit.UUID, bool, storage.StorageRemovalClassification, error](mr.mock.ctrl.T, mr.mock, "ClassifyStorageForUnitRemoval", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(unitUUIDs), gomock.EnsureMatcher(destroyStorage))
+	call := gomock.NewCall3_2[context.Context, []unit.UUID, bool, storage0.StorageRemovalClassification, error](mr.mock.ctrl.T, mr.mock, "ClassifyStorageForUnitRemoval", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(unitUUIDs), gomock.EnsureMatcher(destroyStorage))
 	mr.classifyStorageForUnitRemovalExpects = append(mr.classifyStorageForUnitRemovalExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockStorageServiceClassifyStorageForUnitRemovalCall is the typed call wrapper for ClassifyStorageForUnitRemoval.
-type MockStorageServiceClassifyStorageForUnitRemovalCall = gomock.Call3_2[context.Context, []unit.UUID, bool, storage.StorageRemovalClassification, error]
+type MockStorageServiceClassifyStorageForUnitRemovalCall = gomock.Call3_2[context.Context, []unit.UUID, bool, storage0.StorageRemovalClassification, error]
 
 // GetStorageInstanceUUIDForID mocks base method.
-func (m *MockStorageService) GetStorageInstanceUUIDForID(arg0 context.Context, arg1 string) (storage.StorageInstanceUUID, error) {
+func (m *MockStorageService) GetStorageInstanceUUIDForID(arg0 context.Context, arg1 string) (storage0.StorageInstanceUUID, error) {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch2_2(&m.recorder.getStorageInstanceUUIDForIDExpects, m.ctrl, m, "GetStorageInstanceUUIDForID", arg0, arg1)
 }
@@ -1326,17 +1346,17 @@ func (m *MockStorageService) GetStorageInstanceUUIDForID(arg0 context.Context, a
 // GetStorageInstanceUUIDForID indicates an expected call of GetStorageInstanceUUIDForID.
 func (mr *MockStorageServiceMockRecorder) GetStorageInstanceUUIDForID(arg0, arg1 any) *MockStorageServiceGetStorageInstanceUUIDForIDCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, string, storage.StorageInstanceUUID, error](mr.mock.ctrl.T, mr.mock, "GetStorageInstanceUUIDForID", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1))
+	call := gomock.NewCall2_2[context.Context, string, storage0.StorageInstanceUUID, error](mr.mock.ctrl.T, mr.mock, "GetStorageInstanceUUIDForID", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1))
 	mr.getStorageInstanceUUIDForIDExpects = append(mr.getStorageInstanceUUIDForIDExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockStorageServiceGetStorageInstanceUUIDForIDCall is the typed call wrapper for GetStorageInstanceUUIDForID.
-type MockStorageServiceGetStorageInstanceUUIDForIDCall = gomock.Call2_2[context.Context, string, storage.StorageInstanceUUID, error]
+type MockStorageServiceGetStorageInstanceUUIDForIDCall = gomock.Call2_2[context.Context, string, storage0.StorageInstanceUUID, error]
 
 // GetStorageInstanceUUIDsByIDs mocks base method.
-func (m *MockStorageService) GetStorageInstanceUUIDsByIDs(ctx context.Context, storageIDs []string) (map[string]storage.StorageInstanceUUID, error) {
+func (m *MockStorageService) GetStorageInstanceUUIDsByIDs(ctx context.Context, storageIDs []string) (map[string]storage0.StorageInstanceUUID, error) {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch2_2(&m.recorder.getStorageInstanceUUIDsByIDsExpects, m.ctrl, m, "GetStorageInstanceUUIDsByIDs", ctx, storageIDs)
 }
@@ -1344,17 +1364,17 @@ func (m *MockStorageService) GetStorageInstanceUUIDsByIDs(ctx context.Context, s
 // GetStorageInstanceUUIDsByIDs indicates an expected call of GetStorageInstanceUUIDsByIDs.
 func (mr *MockStorageServiceMockRecorder) GetStorageInstanceUUIDsByIDs(ctx, storageIDs any) *MockStorageServiceGetStorageInstanceUUIDsByIDsCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, []string, map[string]storage.StorageInstanceUUID, error](mr.mock.ctrl.T, mr.mock, "GetStorageInstanceUUIDsByIDs", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(storageIDs))
+	call := gomock.NewCall2_2[context.Context, []string, map[string]storage0.StorageInstanceUUID, error](mr.mock.ctrl.T, mr.mock, "GetStorageInstanceUUIDsByIDs", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(storageIDs))
 	mr.getStorageInstanceUUIDsByIDsExpects = append(mr.getStorageInstanceUUIDsByIDsExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockStorageServiceGetStorageInstanceUUIDsByIDsCall is the typed call wrapper for GetStorageInstanceUUIDsByIDs.
-type MockStorageServiceGetStorageInstanceUUIDsByIDsCall = gomock.Call2_2[context.Context, []string, map[string]storage.StorageInstanceUUID, error]
+type MockStorageServiceGetStorageInstanceUUIDsByIDsCall = gomock.Call2_2[context.Context, []string, map[string]storage0.StorageInstanceUUID, error]
 
 // GetStoragePoolUUID mocks base method.
-func (m *MockStorageService) GetStoragePoolUUID(arg0 context.Context, arg1 string) (storage.StoragePoolUUID, error) {
+func (m *MockStorageService) GetStoragePoolUUID(arg0 context.Context, arg1 string) (storage0.StoragePoolUUID, error) {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch2_2(&m.recorder.getStoragePoolUUIDExpects, m.ctrl, m, "GetStoragePoolUUID", arg0, arg1)
 }
@@ -1362,17 +1382,17 @@ func (m *MockStorageService) GetStoragePoolUUID(arg0 context.Context, arg1 strin
 // GetStoragePoolUUID indicates an expected call of GetStoragePoolUUID.
 func (mr *MockStorageServiceMockRecorder) GetStoragePoolUUID(arg0, arg1 any) *MockStorageServiceGetStoragePoolUUIDCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, string, storage.StoragePoolUUID, error](mr.mock.ctrl.T, mr.mock, "GetStoragePoolUUID", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1))
+	call := gomock.NewCall2_2[context.Context, string, storage0.StoragePoolUUID, error](mr.mock.ctrl.T, mr.mock, "GetStoragePoolUUID", gomock.EnsureMatcher(arg0), gomock.EnsureMatcher(arg1))
 	mr.getStoragePoolUUIDExpects = append(mr.getStoragePoolUUIDExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockStorageServiceGetStoragePoolUUIDCall is the typed call wrapper for GetStoragePoolUUID.
-type MockStorageServiceGetStoragePoolUUIDCall = gomock.Call2_2[context.Context, string, storage.StoragePoolUUID, error]
+type MockStorageServiceGetStoragePoolUUIDCall = gomock.Call2_2[context.Context, string, storage0.StoragePoolUUID, error]
 
 // GetStoragePoolUUIDsByName mocks base method.
-func (m *MockStorageService) GetStoragePoolUUIDsByName(ctx context.Context, names []string) (map[string]storage.StoragePoolUUID, error) {
+func (m *MockStorageService) GetStoragePoolUUIDsByName(ctx context.Context, names []string) (map[string]storage0.StoragePoolUUID, error) {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch2_2(&m.recorder.getStoragePoolUUIDsByNameExpects, m.ctrl, m, "GetStoragePoolUUIDsByName", ctx, names)
 }
@@ -1380,14 +1400,14 @@ func (m *MockStorageService) GetStoragePoolUUIDsByName(ctx context.Context, name
 // GetStoragePoolUUIDsByName indicates an expected call of GetStoragePoolUUIDsByName.
 func (mr *MockStorageServiceMockRecorder) GetStoragePoolUUIDsByName(ctx, names any) *MockStorageServiceGetStoragePoolUUIDsByNameCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, []string, map[string]storage.StoragePoolUUID, error](mr.mock.ctrl.T, mr.mock, "GetStoragePoolUUIDsByName", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(names))
+	call := gomock.NewCall2_2[context.Context, []string, map[string]storage0.StoragePoolUUID, error](mr.mock.ctrl.T, mr.mock, "GetStoragePoolUUIDsByName", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(names))
 	mr.getStoragePoolUUIDsByNameExpects = append(mr.getStoragePoolUUIDsByNameExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockStorageServiceGetStoragePoolUUIDsByNameCall is the typed call wrapper for GetStoragePoolUUIDsByName.
-type MockStorageServiceGetStoragePoolUUIDsByNameCall = gomock.Call2_2[context.Context, []string, map[string]storage.StoragePoolUUID, error]
+type MockStorageServiceGetStoragePoolUUIDsByNameCall = gomock.Call2_2[context.Context, []string, map[string]storage0.StoragePoolUUID, error]
 
 // MockRelationService is a mock of RelationService interface.
 type MockRelationService struct {

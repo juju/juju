@@ -622,6 +622,25 @@ func (s *permBaseSuite) TestAddUnitsBlocked(c *tc.C) {
 	c.Assert(err, tc.ErrorMatches, "blocked")
 }
 
+func (s *permBaseSuite) TestGetApplicationStorageDirectivesPermission(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.expectAuthClient()
+	s.expectHasIncorrectPermission()
+
+	s.newAPI(c)
+
+	_, err := s.api.GetApplicationStorageDirectives(
+		c.Context(),
+		params.ApplicationStorageDirectivesArgs{
+			Args: []params.ApplicationStorageDirectivesQuery{
+				{ApplicationName: "foo"},
+			},
+		},
+	)
+	c.Assert(err, tc.ErrorIs, apiservererrors.ErrPerm)
+}
+
 type permSuiteIAAS struct {
 	permBaseSuite
 }

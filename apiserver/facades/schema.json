@@ -995,7 +995,7 @@
     {
         "Name": "Application",
         "Description": "",
-        "Version": 22,
+        "Version": 23,
         "Schema": {
             "type": "object",
             "properties": {
@@ -1155,6 +1155,17 @@
                         },
                         "Result": {
                             "$ref": "#/definitions/ApplicationStorageGetResults"
+                        }
+                    }
+                },
+                "GetApplicationStorageDirectives": {
+                    "type": "object",
+                    "properties": {
+                        "Params": {
+                            "$ref": "#/definitions/ApplicationStorageDirectivesArgs"
+                        },
+                        "Result": {
+                            "$ref": "#/definitions/ApplicationStorageDirectivesResults"
                         }
                     }
                 },
@@ -1923,6 +1934,90 @@
                         "force",
                         "force-units",
                         "force-base"
+                    ]
+                },
+                "ApplicationStorageDirective": {
+                    "type": "object",
+                    "properties": {
+                        "count": {
+                            "type": "integer"
+                        },
+                        "name": {
+                            "type": "string"
+                        },
+                        "pool": {
+                            "type": "string"
+                        },
+                        "size": {
+                            "type": "integer"
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "name",
+                        "pool",
+                        "size",
+                        "count"
+                    ]
+                },
+                "ApplicationStorageDirectivesArgs": {
+                    "type": "object",
+                    "properties": {
+                        "args": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/ApplicationStorageDirectivesQuery"
+                            }
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "args"
+                    ]
+                },
+                "ApplicationStorageDirectivesQuery": {
+                    "type": "object",
+                    "properties": {
+                        "application": {
+                            "type": "string"
+                        },
+                        "storage-name": {
+                            "type": "string"
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "application"
+                    ]
+                },
+                "ApplicationStorageDirectivesResult": {
+                    "type": "object",
+                    "properties": {
+                        "directives": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/ApplicationStorageDirective"
+                            }
+                        },
+                        "error": {
+                            "$ref": "#/definitions/Error"
+                        }
+                    },
+                    "additionalProperties": false
+                },
+                "ApplicationStorageDirectivesResults": {
+                    "type": "object",
+                    "properties": {
+                        "results": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/ApplicationStorageDirectivesResult"
+                            }
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "results"
                     ]
                 },
                 "ApplicationStorageGetResult": {
