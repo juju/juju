@@ -552,6 +552,25 @@ func (s *RunHookSuite) TestCommitSuccess_ConfigChanged_QueueStartHook(c *tc.C) {
 	}
 }
 
+func (s *RunHookSuite) TestCommitSuccess_LeaderElected_Acknowledged(c *tc.C) {
+	for _, newHook := range []newHook{
+		operation.Factory.NewRunHook,
+		operation.Factory.NewSkipHook,
+	} {
+		for _, leader := range []bool{true, false} {
+			s.testCommitSuccess(c, newHook, hook.Info{Kind: hooks.LeaderElected},
+				operation.State{Leader: leader},
+				operation.State{
+					Kind:               operation.Continue,
+					Step:               operation.Pending,
+					Leader:             leader,
+					LeaderAcknowledged: leader,
+				},
+			)
+		}
+	}
+}
+
 func (s *RunHookSuite) TestCommitSuccess_ConfigChanged_Preserve(c *tc.C) {
 	for i, newHook := range []newHook{
 		operation.Factory.NewRunHook,

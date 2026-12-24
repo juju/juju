@@ -9,6 +9,7 @@ import (
 	"github.com/juju/errors"
 	"gopkg.in/yaml.v2"
 
+	"github.com/juju/juju/domain/deployment/charm/hooks"
 	"github.com/juju/juju/internal/worker/uniter/hook"
 	"github.com/juju/juju/rpc/params"
 )
@@ -62,6 +63,11 @@ type State struct {
 	// Leader indicates whether a leader-elected hook has been queued to run, and
 	// no more recent leader-deposed hook has completed.
 	Leader bool `yaml:"leader"`
+
+	// LeaderAcknowledged indicates whether the leader-elected hook for
+	// the accepted leadership has been committed, including an explicit skip.
+	// Persist false too, to distinguish it from legacy state without this field.
+	LeaderAcknowledged bool `yaml:"leader-ack"`
 
 	// Started indicates whether the start hook has run.
 	Started bool `yaml:"started"`
@@ -121,6 +127,29 @@ type State struct {
 	// machine/container addresses - it's used to determine whether we
 	// need to run config-changed.
 	AddressesHash string `yaml:"addresses-hash,omitempty"`
+}
+
+// UnmarshalYAML restores state, retaining legacy behaviour when the election
+// acknowledgement is absent. Legacy leaders without a recorded election hook
+// are assumed to have already handled it.
+func (st *State) UnmarshalYAML(unmarshal func(any) error) error {
+	type state State
+	var decoded state
+	if err := unmarshal(&decoded); err != nil {
+		return err
+	}
+	var acknowledgement struct {
+		LeaderAcknowledged *bool `yaml:"leader-ack"`
+	}
+	if err := unmarshal(&acknowledgement); err != nil {
+		return err
+	}
+	if acknowledgement.LeaderAcknowledged == nil {
+		decoded.LeaderAcknowledged = decoded.Leader &&
+			(decoded.Hook == nil || decoded.Hook.Kind != hooks.LeaderElected)
+	}
+	*st = State(decoded)
+	return nil
 }
 
 // Validate returns an error if the state violates expectations.
@@ -261,7 +290,7 @@ func (f *StateOps) Read(ctx stdcontext.Context) (*State, error) {
 	if unitState.UniterState == "" {
 		return nil, ErrNoSavedState
 	}
-	if yaml.Unmarshal([]byte(unitState.UniterState), &st) != nil {
+	if err := yaml.Unmarshal([]byte(unitState.UniterState), &st); err != nil {
 		return nil, errors.Trace(err)
 	}
 	if err := st.Validate(); err != nil {

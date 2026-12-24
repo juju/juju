@@ -332,6 +332,8 @@ func (rh *runHook) Commit(ctx stdcontext.Context, state State) (*State, error) {
 	newState := change.apply(state)
 
 	switch rh.info.Kind {
+	case hooks.LeaderElected:
+		newState.LeaderAcknowledged = newState.Leader
 	case hooks.Install:
 		newState.Installed = true
 		newState.Removed = false
