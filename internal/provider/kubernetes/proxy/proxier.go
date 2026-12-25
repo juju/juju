@@ -113,6 +113,11 @@ func (p *Proxier) ProxyError() error {
 	return p.tunnel.ForwardError()
 }
 
+// etcdserverLeaderChanged is the substring of the error etcd/the k8s API
+// server reports mid-request during a leadership election. It is transient
+// and worth retrying rather than failing the connection outright.
+const etcdserverLeaderChanged = "etcdserver: leader changed"
+
 // isTransientProxyStartError reports whether err is a transient error
 // encountered while forwarding a port to the k8s proxy, such as the api
 // server reporting a leadership change mid-request, that is worth retrying
@@ -121,29 +126,36 @@ func isTransientProxyStartError(err error) bool {
 	if err == nil {
 		return false
 	}
-	return strings.Contains(err.Error(), "etcdserver: leader changed")
+	return strings.Contains(err.Error(), etcdserverLeaderChanged)
 }
 
 func (p *Proxier) Start(ctx context.Context) (err error) {
-	tunnel, err := kubernetes.NewTunnelForConfig(
-		&p.restConfig,
-		kubernetes.TunnelKindServices,
-		p.config.Namespace,
-		p.config.Service,
-		p.config.RemotePort,
-	)
-
-	if err != nil {
-		return errors.Trace(err)
-	}
-	p.tunnel = tunnel
-
 	defer func() {
 		err = errors.Annotate(err, "connecting k8s proxy")
 	}()
+
+	// A Tunnel is single-use: every failure path inside ForwardPort closes
+	// it, so a retry must build a fresh Tunnel per attempt rather than
+	// calling ForwardPort again on an already-closed one. p.tunnel is only
+	// assigned once an attempt actually succeeds, so Port() keeps reading
+	// the tunnel that is actually forwarding.
 	err = retry.Call(retry.CallArgs{
 		Func: func() error {
-			return p.tunnel.ForwardPort(ctx)
+			tunnel, err := kubernetes.NewTunnelForConfig(
+				&p.restConfig,
+				kubernetes.TunnelKindServices,
+				p.config.Namespace,
+				p.config.Service,
+				p.config.RemotePort,
+			)
+			if err != nil {
+				return errors.Trace(err)
+			}
+			if err := tunnel.ForwardPort(ctx); err != nil {
+				return errors.Trace(err)
+			}
+			p.tunnel = tunnel
+			return nil
 		},
 		IsFatalError: func(err error) bool {
 			return !isTransientProxyStartError(err)
@@ -151,8 +163,10 @@ func (p *Proxier) Start(ctx context.Context) (err error) {
 		Attempts: 3,
 		Delay:    time.Second,
 		Clock:    clock.WallClock,
+		Stop:     ctx.Done(),
 	})
-	urlErr, ok := errors.Cause(err).(*url.Error)
+
+	urlErr, ok := errors.Cause(unwrapRetryError(err)).(*url.Error)
 	if !ok {
 		return errors.Trace(err)
 	}
@@ -160,6 +174,18 @@ func (p *Proxier) Start(ctx context.Context) (err error) {
 		return errors.Trace(err)
 	}
 	return proxyerrors.NewProxyConnectError(err, p.Type())
+}
+
+// unwrapRetryError returns the error that classification in Start should
+// inspect. retry.Call wraps the last attempt's error in an attemptsExceeded
+// error once Attempts is hit, so that case is unwrapped back to the real
+// cause. A fatal error, by contrast, is returned directly by Call and needs
+// no unwrapping.
+func unwrapRetryError(err error) error {
+	if retry.IsAttemptsExceeded(err) {
+		return retry.LastError(err)
+	}
+	return err
 }
 
 func (p *Proxier) Stop() {
