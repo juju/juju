@@ -10,10 +10,7 @@ import (
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/secrets"
 	"github.com/juju/juju/core/watcher"
-	"github.com/juju/juju/domain/secret"
-	secretservice "github.com/juju/juju/domain/secret/service"
 	"github.com/juju/juju/domain/secretbackend"
-	"github.com/juju/juju/internal/secrets/provider"
 )
 
 // State provides methods for working with secret backends.
@@ -78,31 +75,4 @@ type State interface {
 	// revision is stored in the specified backend and returns a rollback
 	// function to remove the reference if needed.
 	AddSecretBackendReference(ctx context.Context, valueRef *secrets.ValueRef, modelID coremodel.UUID, revisionID string, secretID string) (func() error, error)
-}
-
-// AdminBackendConfigGetterFunc returns a function that gets the
-// admin config for a given model's current secret backend.
-func AdminBackendConfigGetterFunc(
-	backendService *WatchableService, modelUUID coremodel.UUID,
-) func(stdCtx context.Context) (*provider.ModelBackendConfigInfo, error) {
-	return func(stdCtx context.Context) (*provider.ModelBackendConfigInfo, error) {
-		return backendService.GetSecretBackendConfigForAdmin(stdCtx, modelUUID)
-	}
-}
-
-// UserSecretBackendConfigGetterFunc returns a function that gets the
-// config for a given model's current secret backend for creating or updating user secrets.
-func UserSecretBackendConfigGetterFunc(backendService *WatchableService, modelUUID coremodel.UUID) func(
-	stdCtx context.Context, gsg secretservice.GrantedSecretsGetter, accessor secret.SecretAccessor,
-) (*provider.ModelBackendConfigInfo, error) {
-	return func(
-		stdCtx context.Context, gsg secretservice.GrantedSecretsGetter, accessor secret.SecretAccessor,
-	) (*provider.ModelBackendConfigInfo, error) {
-		return backendService.BackendConfigInfo(stdCtx, BackendConfigParams{
-			GrantedSecretsGetter: gsg,
-			Accessor:             accessor,
-			ModelUUID:            modelUUID,
-			SameController:       true,
-		})
-	}
 }

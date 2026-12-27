@@ -202,6 +202,7 @@ func (s *controllerSchemaSuite) TestControllerTables(c *tc.C) {
 		// macaroon bakery
 		"bakery_config",
 		"macaroon_root_key",
+		"user_macaroon_root_key",
 
 		// cloud image metadata
 		"architecture",

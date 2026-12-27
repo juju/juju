@@ -104,7 +104,8 @@ func (u *updater) loop() error {
 
 		case _, ok := <-changes:
 			if !ok {
-				return errors.Errorf("watcher channel closed")
+				changes = nil
+				continue
 			}
 			newConfig, err := u.newConfig(ctx)
 			if err != nil {
@@ -170,7 +171,12 @@ func (u *updater) watchForConfigChanges(ctx context.Context) (<-chan []string, e
 	// dispatch an initial event when it is created, so we need to consume
 	// that event before we can start watching.
 	if _, err := eventsource.ConsumeInitialEvent[[]string](ctx, watcher); err != nil {
-		return nil, errors.Trace(err)
+		select {
+		case <-u.catacomb.Dying():
+			return nil, u.catacomb.ErrDying()
+		default:
+			return nil, errors.Trace(err)
+		}
 	}
 
 	return watcher.Changes(), nil
