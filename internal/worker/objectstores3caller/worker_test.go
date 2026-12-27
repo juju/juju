@@ -17,6 +17,8 @@ import (
 	controller "github.com/juju/juju/controller"
 	"github.com/juju/juju/core/logger"
 	"github.com/juju/juju/core/objectstore"
+	"github.com/juju/juju/core/watcher"
+	"github.com/juju/juju/core/watcher/watchertest"
 	"github.com/juju/juju/internal/s3client"
 	"github.com/juju/juju/internal/testhelpers"
 	"github.com/juju/juju/internal/testing"
@@ -50,6 +52,32 @@ func (s *workerSuite) TestCleanKill(c *tc.C) {
 	s.ensureStartup(c)
 
 	workertest.CleanKill(c, worker)
+}
+
+func (s *workerSuite) TestKillBeforeInitialEvent(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	config := testing.FakeControllerConfig()
+	config[controller.ObjectStoreType] = string(objectstore.S3Backend)
+	s.expectClock()
+	s.expectControllerConfig(c, config)
+
+	w := watchertest.NewMockStringsWatcher(make(chan []string))
+	watching := make(chan struct{})
+	s.controllerConfigService.EXPECT().WatchControllerConfig(gomock.Any()).DoAndReturn(func(context.Context) (watcher.StringsWatcher, error) {
+		close(watching)
+		return w, nil
+	})
+
+	worker := s.newWorker(c)
+	defer workertest.DirtyKill(c, worker)
+	select {
+	case <-watching:
+	case <-c.Context().Done():
+		c.Fatal("timed out waiting for config watcher")
+	}
+	workertest.CleanKill(c, worker)
+	c.Assert(workertest.CheckKilled(c, w), tc.ErrorIsNil)
 }
 
 func (s *workerSuite) TestSessionExists(c *tc.C) {

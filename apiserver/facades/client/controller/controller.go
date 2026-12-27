@@ -856,6 +856,16 @@ func (c *ControllerAPI) runMigrationPrechecks(
 	}
 
 	client := migrationtarget.NewClient(targetConn)
+
+	// The full envelope-based target prechecks run in the migrationmaster
+	// worker during QUIESCE (it owns the SerializedModelV2 envelope assembly).
+	// Here we only reject early, at "juju migrate" time, when the target is too
+	// old to accept the new migration envelope at all (for example a 4.0 target
+	// targeted by a 4.0 source), before the password exchange it also lacks.
+	if err := migration.CheckTargetSupportsEnvelope(client.BestFacadeVersion()); err != nil {
+		return errors.Annotate(err, "target prechecks failed")
+	}
+
 	if targetInfo.CACert == "" {
 		targetInfo.CACert, err = client.CACert(ctx)
 		if err != nil {
@@ -874,15 +884,7 @@ func (c *ControllerAPI) runMigrationPrechecks(
 	}
 	*targetInfo = harvested
 
-	// The full envelope-based target prechecks run in the migrationmaster
-	// worker during QUIESCE (it owns the SerializedModelV2 envelope assembly).
-	// Here we only reject early, at "juju migrate" time, when the target is too
-	// old to accept the new migration envelope at all (for example a 4.0 target
-	// targeted by a 4.0 source).
-	return errors.Annotate(
-		migration.CheckTargetSupportsEnvelope(client.BestFacadeVersion()),
-		"target prechecks failed",
-	)
+	return nil
 }
 
 // userList encapsulates information about the users who have been granted

@@ -134,6 +134,11 @@ type ModelService interface {
 	// GetModelUser will retrieve basic information about the specified model
 	// user.
 	GetModelUser(ctx context.Context, modelUUID coremodel.UUID, name user.Name) (coremodel.ModelUserInfo, error)
+
+	// ModelRedirection returns the redirection information for a model that
+	// has migrated away from this controller or ModelNotRedirected
+	// if the model is still served here.
+	ModelRedirection(ctx context.Context, modelUUID coremodel.UUID) (model.ModelRedirection, error)
 }
 
 // ModelDefaultsService defines a interface for interacting with the model

@@ -17,6 +17,7 @@ import (
 	corelife "github.com/juju/juju/core/life"
 	coremodel "github.com/juju/juju/core/model"
 	usertesting "github.com/juju/juju/core/user/testing"
+	"github.com/juju/juju/core/watcher"
 	"github.com/juju/juju/core/watcher/watchertest"
 	modelerrors "github.com/juju/juju/domain/model/errors"
 	"github.com/juju/juju/environs"
@@ -58,6 +59,82 @@ func (s *trackerWorkerSuite) TestWorkerStartup(c *tc.C) {
 
 	s.ensureStartup(c)
 
+	workertest.CleanKill(c, w)
+}
+
+func (s *trackerWorkerSuite) TestKillBeforeConfigInitialEvent(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.expectModel(c)
+	cfg := s.newCloudSpec(c)
+	s.expectCloudSpec(c, cfg)
+	s.expectInvalidateCredential(c)
+
+	configWatcher := watchertest.NewMockStringsWatcher(make(chan []string))
+	watching := make(chan struct{})
+	s.configService.EXPECT().Watch(gomock.Any()).DoAndReturn(func(context.Context) (watcher.StringsWatcher, error) {
+		close(watching)
+		return configWatcher, nil
+	})
+
+	w, err := s.newWorker(c, s.environ)
+	c.Assert(err, tc.ErrorIsNil)
+	defer workertest.DirtyKill(c, w)
+	select {
+	case <-watching:
+	case <-c.Context().Done():
+		c.Fatal("timed out waiting for config watcher")
+	}
+	workertest.CleanKill(c, w)
+	c.Assert(workertest.CheckKilled(c, configWatcher), tc.ErrorIsNil)
+}
+
+func (s *trackerWorkerSuite) TestKillBeforeModelInitialEvent(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.expectModel(c)
+	cfg := s.newCloudSpec(c)
+	s.expectCloudSpec(c, cfg)
+	s.expectConfigWatcher(c)
+	s.expectInvalidateCredential(c)
+
+	modelWatcher := watchertest.NewMockNotifyWatcher(make(chan struct{}))
+	watching := make(chan struct{})
+	s.modelService.EXPECT().WatchModel(gomock.Any()).DoAndReturn(func(context.Context) (watcher.NotifyWatcher, error) {
+		close(watching)
+		return modelWatcher, nil
+	})
+
+	w, err := s.newWorker(c, s.environ)
+	c.Assert(err, tc.ErrorIsNil)
+	defer workertest.DirtyKill(c, w)
+	select {
+	case <-watching:
+	case <-c.Context().Done():
+		c.Fatal("timed out waiting for model watcher")
+	}
+	workertest.CleanKill(c, w)
+	c.Assert(workertest.CheckKilled(c, modelWatcher), tc.ErrorIsNil)
+}
+
+func (s *trackerWorkerSuite) TestClosedChangesDuringShutdown(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	modelUUID := s.expectModel(c)
+	cfg := s.newCloudSpec(c)
+	s.expectCloudSpec(c, cfg)
+	configChanges := s.expectConfigWatcher(c)
+	modelChanges := s.expectModelWatcher(c)
+	credentialChanges := s.expectModelCloudCredentialWatcher(c, modelUUID)
+	s.expectInvalidateCredential(c)
+
+	w, err := s.newWorker(c, s.newCloudSpecEnviron())
+	c.Assert(err, tc.ErrorIsNil)
+	defer workertest.DirtyKill(c, w)
+	s.ensureStartup(c)
+	close(configChanges)
+	close(modelChanges)
+	close(credentialChanges)
 	workertest.CleanKill(c, w)
 }
 

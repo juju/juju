@@ -17,6 +17,7 @@ import (
 	version "github.com/juju/juju/core/semversion"
 	"github.com/juju/juju/core/status"
 	"github.com/juju/juju/core/upgrade"
+	"github.com/juju/juju/core/watcher"
 	"github.com/juju/juju/core/watcher/watchertest"
 	domainupgrade "github.com/juju/juju/domain/upgrade"
 	"github.com/juju/juju/internal/testing"
@@ -135,6 +136,59 @@ func (s *controllerWorkerSuite) TestWatchingFailures(c *tc.C) {
 	}
 
 	workertest.CleanKill(c, w)
+}
+
+func (s *controllerWorkerSuite) TestKillBeforeInitialEvent(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.expectUpgradeInfo(c, upgrade.DBCompleted)
+	completedWatcher := watchertest.NewMockNotifyWatcher(make(chan struct{}))
+	watching := make(chan struct{})
+	s.upgradeService.EXPECT().WatchForUpgradeState(gomock.Any(), s.upgradeUUID, upgrade.StepsCompleted).
+		DoAndReturn(func(context.Context, domainupgrade.UUID, upgrade.State) (watcher.NotifyWatcher, error) {
+			close(watching)
+			return completedWatcher, nil
+		})
+
+	w := s.newWorker(c, nil)
+	defer workertest.DirtyKill(c, w)
+	select {
+	case <-watching:
+	case <-c.Context().Done():
+		c.Fatal("timed out waiting for upgrade watcher")
+	}
+	workertest.CleanKill(c, w)
+	c.Assert(workertest.CheckKilled(c, completedWatcher), tc.ErrorIsNil)
+}
+
+func (s *controllerWorkerSuite) TestClosedUpgradeChangesPreservesWatcherError(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.expectAnyClock(make(chan time.Time))
+	s.expectUpgradeInfo(c, upgrade.DBCompleted)
+	s.expectRunUpdates(c)
+	s.upgradeService.EXPECT().SetDBUpgradeFailed(gomock.Any(), s.upgradeUUID).Return(nil)
+	s.upgradeService.EXPECT().SetControllerDone(gomock.Any(), s.upgradeUUID, "0").Return(nil).AnyTimes()
+
+	completedChanges := make(chan struct{})
+	completedWatcher := watchertest.NewMockNotifyWatcher(completedChanges)
+	failedChanges := make(chan struct{})
+	failedWatcher := watchertest.NewMockNotifyWatcher(failedChanges)
+	srv := s.upgradeService.EXPECT()
+	srv.WatchForUpgradeState(gomock.Any(), s.upgradeUUID, upgrade.StepsCompleted).Return(completedWatcher, nil)
+	srv.WatchForUpgradeState(gomock.Any(), s.upgradeUUID, upgrade.Error).Return(failedWatcher, nil)
+
+	w := s.newWorker(c, nil)
+	defer workertest.DirtyKill(c, w)
+	s.dispatchChange(c, completedChanges)
+	s.dispatchChange(c, failedChanges)
+	// Closing a watcher is not evidence that the upgrade succeeded or failed.
+	close(completedChanges)
+	close(failedChanges)
+	watcherErr := errors.New("upgrade watcher failed")
+	completedWatcher.KillErr(watcherErr)
+	c.Assert(workertest.CheckKilled(c, w), tc.ErrorIs, watcherErr)
+	c.Assert(workertest.CheckKilled(c, failedWatcher), tc.ErrorIsNil)
 }
 
 func (s *controllerWorkerSuite) TestWatchingCompleted(c *tc.C) {

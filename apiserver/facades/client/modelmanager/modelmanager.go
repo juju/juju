@@ -23,6 +23,7 @@ import (
 	"github.com/juju/juju/core/database"
 	coreerrors "github.com/juju/juju/core/errors"
 	coremodel "github.com/juju/juju/core/model"
+	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/core/objectstore"
 	"github.com/juju/juju/core/permission"
 	"github.com/juju/juju/core/providertracker"
@@ -245,6 +246,11 @@ func (m *ModelManagerAPI) CreateModel(ctx context.Context, args params.ModelCrea
 		if err != nil {
 			return result, errors.Trace(err)
 		}
+		// If the user is not a superuser and the credential belongs to another user, deny permission.
+		if !m.isAdmin && qualifier != coremodel.QualifierFromUserTag(cloudCredentialTag.Owner()) {
+			return result, errors.Annotatef(apiservererrors.ErrPerm, "cloud credential not found")
+		}
+
 		creationArgs.Credential = credential.KeyFromTag(cloudCredentialTag)
 	} else {
 		// we're looking up credentials for the apiUser - what if JIMM is creating a model on behalf of another user (JIMM always
@@ -983,6 +989,11 @@ func (m *ModelManagerAPI) ModelInfo(ctx context.Context, args params.Entities) (
 		}
 
 		modelUUID := coremodel.UUID(tag.Id())
+		// Check for a redirect first so clients can follow a migrated model.
+		if err := m.redirectErrorForMigratedModel(ctx, modelUUID); err != nil {
+			return params.ModelInfo{}, errors.Trace(err)
+		}
+
 		modelDomainServices, err := m.domainServicesGetter.DomainServicesForModel(ctx, modelUUID)
 		if err != nil {
 			return params.ModelInfo{}, errors.Trace(err)
@@ -1056,6 +1067,28 @@ func (m *ModelManagerAPI) ModelInfo(ctx context.Context, args params.Entities) (
 		results.Results[i].Result = &modelInfo
 	}
 	return results, nil
+}
+
+// redirectErrorForMigratedModel returns a RedirectError if the model
+// has migrated away from this controller and nil otherwise.
+func (m *ModelManagerAPI) redirectErrorForMigratedModel(ctx context.Context, modelUUID coremodel.UUID) error {
+	redirection, err := m.modelService.ModelRedirection(ctx, modelUUID)
+	if errors.Is(err, modelerrors.ModelNotRedirected) {
+		return nil
+	} else if err != nil {
+		return errors.Trace(err)
+	}
+
+	hps, err := network.ParseProviderHostPorts(redirection.Addresses...)
+	if err != nil {
+		return errors.Trace(err)
+	}
+	return &apiservererrors.RedirectError{
+		Servers:         []network.ProviderHostPorts{hps},
+		CACert:          redirection.CACert,
+		ControllerTag:   names.NewControllerTag(redirection.ControllerUUID),
+		ControllerAlias: redirection.ControllerAlias,
+	}
 }
 
 func (m *ModelManagerAPI) getModelInfo(

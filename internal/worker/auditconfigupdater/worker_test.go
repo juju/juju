@@ -4,16 +4,19 @@
 package auditconfigupdater
 
 import (
+	"context"
 	stdtesting "testing"
 	time "time"
 
 	gomock "github.com/canonical/gomock/gomock"
 	"github.com/juju/collections/set"
+	"github.com/juju/errors"
 	"github.com/juju/tc"
 	"github.com/juju/worker/v5/workertest"
 
 	"github.com/juju/juju/controller"
 	"github.com/juju/juju/core/auditlog"
+	"github.com/juju/juju/core/watcher"
 	"github.com/juju/juju/core/watcher/watchertest"
 	"github.com/juju/juju/internal/testing"
 )
@@ -42,6 +45,46 @@ func (s *workerSuite) TestNewWorker(c *tc.C) {
 	s.ensureStartup(c)
 
 	workertest.CleanKill(c, worker)
+}
+
+func (s *workerSuite) TestKillBeforeInitialEvent(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	w := watchertest.NewMockStringsWatcher(make(chan []string))
+	watching := make(chan struct{})
+	s.controllerConfigService.EXPECT().WatchControllerConfig(gomock.Any()).DoAndReturn(func(context.Context) (watcher.StringsWatcher, error) {
+		close(watching)
+		return w, nil
+	})
+
+	u, err := s.newWorker(auditlog.Config{}, nil)
+	c.Assert(err, tc.ErrorIsNil)
+	defer workertest.DirtyKill(c, u)
+	select {
+	case <-watching:
+	case <-c.Context().Done():
+		c.Fatal("timed out waiting for config watcher")
+	}
+	workertest.CleanKill(c, u)
+	c.Assert(workertest.CheckKilled(c, w), tc.ErrorIsNil)
+	c.Check(s.states, tc.HasLen, 0)
+}
+
+func (s *workerSuite) TestClosedChangesPreservesWatcherError(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	changes := make(chan []string, 1)
+	changes <- nil
+	w := watchertest.NewMockStringsWatcher(changes)
+	s.controllerConfigService.EXPECT().WatchControllerConfig(gomock.Any()).Return(w, nil)
+	u, err := s.newWorker(auditlog.Config{}, nil)
+	c.Assert(err, tc.ErrorIsNil)
+	defer workertest.DirtyKill(c, u)
+	s.ensureStartup(c)
+	close(changes)
+	watcherErr := errors.New("config watcher failed")
+	w.KillErr(watcherErr)
+	c.Assert(workertest.CheckKilled(c, u), tc.ErrorIs, watcherErr)
 }
 
 func (s *workerSuite) TestNewWorkerUpdatedCurrentConfig(c *tc.C) {

@@ -663,7 +663,12 @@ func (srv *Server) loop(ready chan struct{}) error {
 
 	// Consume the initial event to synchronize with the watcher's subscription.
 	if _, err := eventsource.ConsumeInitialEvent(ctx, modelRemovalWatcher); err != nil {
-		return errors.Annotate(err, "waiting for model removals watcher")
+		select {
+		case <-srv.catacomb.Dying():
+			return srv.catacomb.ErrDying()
+		default:
+			return errors.Annotate(err, "waiting for model removals watcher")
+		}
 	}
 
 	close(ready)

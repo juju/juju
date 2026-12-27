@@ -74,9 +74,15 @@ type ModelService interface {
 	GetControllerModelUUID(context.Context) (coremodel.UUID, error)
 }
 
+// MacaroonService is the interface for handling macaroon.
 type MacaroonService interface {
-	dbrootkeystore.ContextBacking
 	BakeryConfigService
+
+	// GetCMRRootKeyBacking returns the root key CMR backing store.
+	GetCMRRootKeyBacking() dbrootkeystore.ContextBacking
+
+	// GetUserRootKeyBacking returns the root key user backing store.
+	GetUserRootKeyBacking() dbrootkeystore.ContextBacking
 }
 
 // PasswordService defines the methods required to set a password hash for a
