@@ -11,6 +11,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	v1 "k8s.io/client-go/kubernetes/typed/apps/v1"
 
@@ -61,21 +62,58 @@ func (ss *StatefulSet) ID() ID {
 
 // Apply patches the resource change.
 func (ss *StatefulSet) Apply(ctx context.Context) error {
-	return applyTwoWayMergePatch(ctx, ss.client, ss.Name, "statefulset", &ss.StatefulSet,
-		func(existing, desired *appsv1.StatefulSet) *appsv1.StatefulSet {
-			// Statefulset only allows updates to the following fields under ".Spec":
-			// 'replicas', 'template', 'updateStrategy', 'persistentVolumeClaimRetentionPolicy' and 'minReadySeconds'.
-			modified := existing.DeepCopy()
-			modified.SetAnnotations(desired.GetAnnotations())
-			if desired.Spec.Replicas != nil {
-				modified.Spec.Replicas = desired.Spec.Replicas
-			}
-			modified.Spec.UpdateStrategy = desired.Spec.UpdateStrategy
-			modified.Spec.PersistentVolumeClaimRetentionPolicy = desired.Spec.PersistentVolumeClaimRetentionPolicy
-			modified.Spec.MinReadySeconds = desired.Spec.MinReadySeconds
-			modified.Spec.Template = desired.Spec.Template
-			return modified
+	create := func() error {
+		res, err := ss.client.Create(ctx, &ss.StatefulSet, metav1.CreateOptions{
+			FieldManager: JujuFieldManager,
 		})
+		if err != nil {
+			return errors.Trace(err)
+		}
+		ss.StatefulSet = *res
+		return nil
+	}
+
+	existing, err := ss.client.Get(ctx, ss.Name, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return create()
+	}
+	if err != nil {
+		return errors.Trace(err)
+	}
+
+	// StatefulSet only allows updates to the following fields under ".Spec":
+	// 'replicas', 'template', 'updateStrategy',
+	// 'persistentVolumeClaimRetentionPolicy' and 'minReadySeconds'.
+	// Sending modified as a one-way strategic merge patch preserves third-party
+	// labels, annotations, volumes, and sidecar containers on the live object,
+	// while encodeWorkloadPatch nulls unset probe handler fields (e.g. HTTPGet
+	// -> Exec).
+	modified := existing.DeepCopy()
+	modified.SetAnnotations(ss.GetAnnotations())
+	modified.Spec.Replicas = ss.Spec.Replicas
+	modified.Spec.UpdateStrategy = ss.Spec.UpdateStrategy
+	modified.Spec.PersistentVolumeClaimRetentionPolicy = ss.Spec.PersistentVolumeClaimRetentionPolicy
+	modified.Spec.MinReadySeconds = ss.Spec.MinReadySeconds
+	modified.Spec.Template = ss.Spec.Template
+
+	data, err := encodeWorkloadPatch(modified)
+	if err != nil {
+		return errors.Trace(err)
+	}
+	res, err := ss.client.Patch(ctx, ss.Name, types.StrategicMergePatchType, data, metav1.PatchOptions{
+		FieldManager: JujuFieldManager,
+	})
+	if k8serrors.IsNotFound(err) {
+		return create()
+	}
+	if k8serrors.IsConflict(err) {
+		return errors.Annotatef(errConflict, "statefulset %q: %v", ss.Name, err)
+	}
+	if err != nil {
+		return errors.Trace(err)
+	}
+	ss.StatefulSet = *res
+	return nil
 }
 
 // Get refreshes the resource.

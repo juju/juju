@@ -46,18 +46,7 @@ func (ds *DaemonSet) ID() ID {
 
 // Apply patches the resource change.
 func (ds *DaemonSet) Apply(ctx context.Context) error {
-	return applyTwoWayMergePatch(ctx, ds.client, ds.Name, "daemon set", &ds.DaemonSet,
-		func(existing, desired *appsv1.DaemonSet) *appsv1.DaemonSet {
-			// DaemonSet updates only sync labels, annotations,
-			// Spec.Selector, and Spec.Template; other Spec fields
-			// (such as updateStrategy and minReadySeconds) are ignored.
-			modified := existing.DeepCopy()
-			modified.SetLabels(desired.GetLabels())
-			modified.SetAnnotations(desired.GetAnnotations())
-			modified.Spec.Selector = desired.Spec.Selector
-			modified.Spec.Template = desired.Spec.Template
-			return modified
-		})
+	return applyStrategicMergePatch(ctx, ds.client, ds.Name, "daemon set", &ds.DaemonSet)
 }
 
 // Get refreshes the resource.

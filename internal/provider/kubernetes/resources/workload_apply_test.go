@@ -5,6 +5,8 @@ package resources_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 
 	jc "github.com/juju/testing/checkers"
 	gc "gopkg.in/check.v1"
@@ -17,13 +19,16 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
-	"k8s.io/utils/pointer"
+	"k8s.io/utils/ptr"
 
 	"github.com/juju/juju/internal/provider/kubernetes/resources"
 )
 
 type workloadSpecOpts struct {
+	labels               map[string]string
 	annotations          map[string]string
+	templateLabels       map[string]string
+	templateAnnotations  map[string]string
 	containers           []corev1.Container
 	replicas             *int32
 	revisionHistoryLimit *int32
@@ -32,6 +37,8 @@ type workloadSpecOpts struct {
 
 type workloadSpecState struct {
 	obj                  metav1.Object
+	templateLabels       map[string]string
+	templateAnnotations  map[string]string
 	containers           []corev1.Container
 	replicas             *int32
 	revisionHistoryLimit *int32
@@ -39,13 +46,14 @@ type workloadSpecState struct {
 }
 
 type workloadTestAdapter struct {
-	resourcePlural       string
-	name                 string
-	namespace            string
-	hasReplicas          bool
-	syncsMinReadySeconds bool
-	newResource          func(client kubernetes.Interface, opts workloadSpecOpts) resources.Resource
-	get                  func(ctx context.Context, client kubernetes.Interface) (workloadSpecState, error)
+	resourcePlural                    string
+	name                              string
+	namespace                         string
+	hasReplicas                       bool
+	onlySyncsStatefulSetMutableFields bool
+	newResource                       func(client kubernetes.Interface, opts workloadSpecOpts) resources.Resource
+	get                               func(ctx context.Context, client kubernetes.Interface) (workloadSpecState, error)
+	mutateLive                        func(ctx context.Context, client kubernetes.Interface, fn func(obj metav1.Object, tpl *corev1.PodTemplateSpec)) error
 }
 
 func assertWorkloadApplyBehaviors(c *gc.C, adapter workloadTestAdapter) {
@@ -107,6 +115,126 @@ func assertWorkloadApplyBehaviors(c *gc.C, adapter workloadTestAdapter) {
 				c.Check(ctr.ReadinessProbe.Exec, gc.NotNil)
 				c.Check(ctr.StartupProbe.HTTPGet, gc.IsNil)
 				c.Check(ctr.StartupProbe.Exec, gc.NotNil)
+
+				// Rolling back from Exec to HTTPGet must also clear Exec.
+				c.Assert(adapter.newResource(client, workloadSpecOpts{
+					containers: initialContainers,
+				}).Apply(ctx), jc.ErrorIsNil)
+
+				got, err = adapter.get(ctx, client)
+				c.Assert(err, jc.ErrorIsNil)
+				c.Assert(got.containers, gc.HasLen, 1)
+				ctr = got.containers[0]
+				c.Check(ctr.LivenessProbe.Exec, gc.IsNil)
+				c.Check(ctr.LivenessProbe.HTTPGet, gc.NotNil)
+				c.Check(ctr.ReadinessProbe.Exec, gc.IsNil)
+				c.Check(ctr.ReadinessProbe.HTTPGet, gc.NotNil)
+				c.Check(ctr.StartupProbe.Exec, gc.IsNil)
+				c.Check(ctr.StartupProbe.HTTPGet, gc.NotNil)
+			},
+		},
+		{
+			name: "preserve third-party labels, annotations, and sidecar container",
+			run: func(c *gc.C, client *fake.Clientset) {
+				ctx := context.TODO()
+				c.Assert(adapter.newResource(client, workloadSpecOpts{
+					labels:              map[string]string{"juju-app": "demo"},
+					annotations:         map[string]string{"juju-ann": "v1"},
+					templateLabels:      map[string]string{"juju-app": "demo"},
+					templateAnnotations: map[string]string{"juju-tpl-ann": "v1"},
+					containers: []corev1.Container{{
+						Name:           "charm",
+						Args:           []string{"run", "--http", ":38812", "--verbose"},
+						LivenessProbe:  httpProbe("/v1/health?level=alive"),
+						ReadinessProbe: httpProbe("/v1/health?level=ready"),
+						StartupProbe:   httpProbe("/v1/health?level=alive"),
+					}},
+				}).Apply(ctx), jc.ErrorIsNil)
+
+				// Simulate external mutations on the live workload object
+				// (e.g. webhook-injected sidecar, kubectl rollout restart,
+				// operator-added labels/annotations).
+				err := adapter.mutateLive(ctx, client, func(obj metav1.Object, tpl *corev1.PodTemplateSpec) {
+					labels := obj.GetLabels()
+					if labels == nil {
+						labels = map[string]string{}
+					}
+					labels["external-label"] = "keep"
+					obj.SetLabels(labels)
+
+					anns := obj.GetAnnotations()
+					if anns == nil {
+						anns = map[string]string{}
+					}
+					anns["external-ann"] = "keep"
+					obj.SetAnnotations(anns)
+
+					if tpl.Labels == nil {
+						tpl.Labels = map[string]string{}
+					}
+					tpl.Labels["external-tpl-label"] = "keep"
+					if tpl.Annotations == nil {
+						tpl.Annotations = map[string]string{}
+					}
+					tpl.Annotations["kubectl.kubernetes.io/restartedAt"] = "2026-01-01T00:00:00Z"
+
+					tpl.Spec.Containers = append(tpl.Spec.Containers, corev1.Container{
+						Name:  "injected-sidecar",
+						Image: "proxy:latest",
+					})
+				})
+				c.Assert(err, jc.ErrorIsNil)
+
+				// Apply a Juju update switching probes from HTTPGet to Exec
+				// and removing --http from container args.
+				c.Assert(adapter.newResource(client, workloadSpecOpts{
+					labels:              map[string]string{"juju-app": "demo"},
+					annotations:         map[string]string{"juju-ann": "v2"},
+					templateLabels:      map[string]string{"juju-app": "demo"},
+					templateAnnotations: map[string]string{"juju-tpl-ann": "v2"},
+					containers: []corev1.Container{{
+						Name:           "charm",
+						Args:           []string{"run", "--verbose"},
+						LivenessProbe:  execProbe("alive"),
+						ReadinessProbe: execProbe("ready"),
+						StartupProbe:   execProbe("alive"),
+					}},
+				}).Apply(ctx), jc.ErrorIsNil)
+
+				got, err := adapter.get(ctx, client)
+				c.Assert(err, jc.ErrorIsNil)
+
+				// Juju-managed fields updated while external metadata survived.
+				c.Check(got.obj.GetLabels()["juju-app"], gc.Equals, "demo")
+				c.Check(got.obj.GetLabels()["external-label"], gc.Equals, "keep")
+				c.Check(got.obj.GetAnnotations()["juju-ann"], gc.Equals, "v2")
+				c.Check(got.obj.GetAnnotations()["external-ann"], gc.Equals, "keep")
+				c.Check(got.templateLabels["juju-app"], gc.Equals, "demo")
+				c.Check(got.templateLabels["external-tpl-label"], gc.Equals, "keep")
+				c.Check(got.templateAnnotations["juju-tpl-ann"], gc.Equals, "v2")
+				c.Check(got.templateAnnotations["kubectl.kubernetes.io/restartedAt"], gc.Equals, "2026-01-01T00:00:00Z")
+
+				// Both the updated Juju container and the injected sidecar
+				// must be present.
+				byName := make(map[string]corev1.Container, len(got.containers))
+				for _, ctr := range got.containers {
+					byName[ctr.Name] = ctr
+				}
+				c.Assert(byName, gc.HasLen, 2)
+
+				charm, ok := byName["charm"]
+				c.Assert(ok, jc.IsTrue)
+				c.Check(charm.Args, gc.DeepEquals, []string{"run", "--verbose"})
+				c.Check(charm.LivenessProbe.HTTPGet, gc.IsNil)
+				c.Check(charm.LivenessProbe.Exec, gc.NotNil)
+				c.Check(charm.ReadinessProbe.HTTPGet, gc.IsNil)
+				c.Check(charm.ReadinessProbe.Exec, gc.NotNil)
+				c.Check(charm.StartupProbe.HTTPGet, gc.IsNil)
+				c.Check(charm.StartupProbe.Exec, gc.NotNil)
+
+				sidecar, ok := byName["injected-sidecar"]
+				c.Assert(ok, jc.IsTrue)
+				c.Check(sidecar.Image, gc.Equals, "proxy:latest")
 			},
 		},
 		{
@@ -168,11 +296,28 @@ func assertWorkloadApplyBehaviors(c *gc.C, adapter workloadTestAdapter) {
 				ctx := context.TODO()
 				c.Assert(adapter.newResource(client, workloadSpecOpts{
 					annotations: map[string]string{"a": "old"},
-					replicas:    pointer.Int32(3),
+					replicas:    ptr.To(int32(3)),
 				}).Apply(ctx), jc.ErrorIsNil)
+				// Capture the patch bytes to verify "replicas" is omitted
+				// when desired.Spec.Replicas is nil (avoiding clobbering
+				// concurrent scale changes or claiming replicas ownership).
+				var patchBytes []byte
+				client.PrependReactor("patch", adapter.resourcePlural, func(action k8stesting.Action) (bool, runtime.Object, error) {
+					patchBytes = action.(k8stesting.PatchAction).GetPatch()
+					return false, nil, nil
+				})
+
 				c.Assert(adapter.newResource(client, workloadSpecOpts{
 					annotations: map[string]string{"a": "new"},
 				}).Apply(ctx), jc.ErrorIsNil)
+
+				c.Assert(patchBytes, gc.Not(gc.HasLen), 0)
+				var patchDoc map[string]any
+				c.Assert(json.Unmarshal(patchBytes, &patchDoc), jc.ErrorIsNil)
+				if spec, ok := patchDoc["spec"].(map[string]any); ok {
+					_, hasReplicas := spec["replicas"]
+					c.Check(hasReplicas, jc.IsFalse)
+				}
 
 				got, err := adapter.get(ctx, client)
 				c.Assert(err, jc.ErrorIsNil)
@@ -181,32 +326,64 @@ func assertWorkloadApplyBehaviors(c *gc.C, adapter workloadTestAdapter) {
 			},
 		},
 		{
-			name: "do not overwrite out-of-scope Spec fields on update",
+			name: "preserve omitted optional Spec fields and respect mutable update scope",
 			run: func(c *gc.C, client *fake.Clientset) {
 				ctx := context.TODO()
 				c.Assert(adapter.newResource(client, workloadSpecOpts{
 					annotations:          map[string]string{"a": "old"},
-					revisionHistoryLimit: pointer.Int32(2),
+					revisionHistoryLimit: ptr.To(int32(2)),
 					minReadySeconds:      10,
 				}).Apply(ctx), jc.ErrorIsNil)
 
+				// Omitting optional Spec fields preserves existing values.
 				c.Assert(adapter.newResource(client, workloadSpecOpts{
-					annotations:          map[string]string{"a": "new"},
-					revisionHistoryLimit: pointer.Int32(5),
-					minReadySeconds:      99,
+					annotations: map[string]string{"a": "mid"},
 				}).Apply(ctx), jc.ErrorIsNil)
 
 				got, err := adapter.get(ctx, client)
 				c.Assert(err, jc.ErrorIsNil)
-				c.Check(got.obj.GetAnnotations(), gc.DeepEquals, map[string]string{"a": "new"})
+				c.Check(got.obj.GetAnnotations(), gc.DeepEquals, map[string]string{"a": "mid"})
 				c.Assert(got.revisionHistoryLimit, gc.NotNil)
 				c.Check(*got.revisionHistoryLimit, gc.Equals, int32(2))
+				c.Check(got.minReadySeconds, gc.Equals, int32(10))
 
-				expectedMinReady := int32(10)
-				if adapter.syncsMinReadySeconds {
-					expectedMinReady = 99
+				// Explicitly setting Spec fields updates mutable fields while
+				// StatefulSet keeps immutable RevisionHistoryLimit untouched.
+				c.Assert(adapter.newResource(client, workloadSpecOpts{
+					annotations:          map[string]string{"a": "new"},
+					revisionHistoryLimit: ptr.To(int32(5)),
+					minReadySeconds:      99,
+				}).Apply(ctx), jc.ErrorIsNil)
+
+				got, err = adapter.get(ctx, client)
+				c.Assert(err, jc.ErrorIsNil)
+				c.Check(got.obj.GetAnnotations(), gc.DeepEquals, map[string]string{"a": "new"})
+				c.Assert(got.revisionHistoryLimit, gc.NotNil)
+				expectedRevLimit := int32(5)
+				if adapter.onlySyncsStatefulSetMutableFields {
+					expectedRevLimit = 2
 				}
-				c.Check(got.minReadySeconds, gc.Equals, expectedMinReady)
+				c.Check(*got.revisionHistoryLimit, gc.Equals, expectedRevLimit)
+				c.Check(got.minReadySeconds, gc.Equals, int32(99))
+			},
+		},
+		{
+			name: "preserve underlying 409 details on conflict",
+			run: func(c *gc.C, client *fake.Clientset) {
+				ctx := context.TODO()
+				res := adapter.newResource(client, workloadSpecOpts{})
+				c.Assert(res.Apply(ctx), jc.ErrorIsNil)
+
+				client.PrependReactor("patch", adapter.resourcePlural, func(action k8stesting.Action) (bool, runtime.Object, error) {
+					return true, nil, k8serrors.NewConflict(
+						appsv1.Resource(adapter.resourcePlural),
+						adapter.name,
+						errors.New("stale resourceVersion 42"),
+					)
+				})
+
+				err := res.Apply(ctx)
+				c.Assert(err, gc.ErrorMatches, `.*stale resourceVersion 42.*resource version conflict`)
 			},
 		},
 	}

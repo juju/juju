@@ -64,16 +64,17 @@ func (s *statefulSetSuite) TestApply(c *gc.C) {
 
 func (s *statefulSetSuite) TestApplyEdgeCases(c *gc.C) {
 	assertWorkloadApplyBehaviors(c, workloadTestAdapter{
-		resourcePlural:       "statefulsets",
-		name:                 "sts1",
-		namespace:            "test",
-		hasReplicas:          true,
-		syncsMinReadySeconds: true,
+		resourcePlural:                    "statefulsets",
+		name:                              "sts1",
+		namespace:                         "test",
+		hasReplicas:                       true,
+		onlySyncsStatefulSetMutableFields: true,
 		newResource: func(client kubernetes.Interface, opts workloadSpecOpts) resources.Resource {
 			sts := &appsv1.StatefulSet{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:        "sts1",
 					Namespace:   "test",
+					Labels:      opts.labels,
 					Annotations: opts.annotations,
 				},
 				Spec: appsv1.StatefulSetSpec{
@@ -81,6 +82,10 @@ func (s *statefulSetSuite) TestApplyEdgeCases(c *gc.C) {
 					MinReadySeconds:      opts.minReadySeconds,
 					RevisionHistoryLimit: opts.revisionHistoryLimit,
 					Template: corev1.PodTemplateSpec{
+						ObjectMeta: metav1.ObjectMeta{
+							Labels:      opts.templateLabels,
+							Annotations: opts.templateAnnotations,
+						},
 						Spec: corev1.PodSpec{Containers: opts.containers},
 					},
 				},
@@ -94,11 +99,22 @@ func (s *statefulSetSuite) TestApplyEdgeCases(c *gc.C) {
 			}
 			return workloadSpecState{
 				obj:                  res,
+				templateLabels:       res.Spec.Template.Labels,
+				templateAnnotations:  res.Spec.Template.Annotations,
 				containers:           res.Spec.Template.Spec.Containers,
 				replicas:             res.Spec.Replicas,
 				revisionHistoryLimit: res.Spec.RevisionHistoryLimit,
 				minReadySeconds:      res.Spec.MinReadySeconds,
 			}, nil
+		},
+		mutateLive: func(ctx context.Context, client kubernetes.Interface, fn func(obj metav1.Object, tpl *corev1.PodTemplateSpec)) error {
+			res, err := client.AppsV1().StatefulSets("test").Get(ctx, "sts1", metav1.GetOptions{})
+			if err != nil {
+				return err
+			}
+			fn(res, &res.Spec.Template)
+			_, err = client.AppsV1().StatefulSets("test").Update(ctx, res, metav1.UpdateOptions{})
+			return err
 		},
 	})
 }

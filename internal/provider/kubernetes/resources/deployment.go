@@ -46,22 +46,7 @@ func (d *Deployment) ID() ID {
 
 // Apply patches the resource change.
 func (d *Deployment) Apply(ctx context.Context) error {
-	return applyTwoWayMergePatch(ctx, d.client, d.Name, "deployment", &d.Deployment,
-		func(existing, desired *appsv1.Deployment) *appsv1.Deployment {
-			// Deployment updates only sync labels, annotations,
-			// Spec.Replicas (when non-nil), Spec.Selector, and
-			// Spec.Template; other Spec fields (such as strategy and
-			// minReadySeconds) are ignored.
-			modified := existing.DeepCopy()
-			modified.SetLabels(desired.GetLabels())
-			modified.SetAnnotations(desired.GetAnnotations())
-			if desired.Spec.Replicas != nil {
-				modified.Spec.Replicas = desired.Spec.Replicas
-			}
-			modified.Spec.Selector = desired.Spec.Selector
-			modified.Spec.Template = desired.Spec.Template
-			return modified
-		})
+	return applyStrategicMergePatch(ctx, d.client, d.Name, "deployment", &d.Deployment)
 }
 
 // Get refreshes the resource.

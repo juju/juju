@@ -86,6 +86,14 @@ const (
 	// containerStartupProbePeriodV36 is the number of seconds between each startup probe.
 	// This is used for juju v3.6-beta3+.
 	containerStartupProbePeriodV36 = 1
+	// containerExecStartupProbePeriod is the number of seconds between each
+	// exec startup probe, matching containerExecProbeTimeout so the timeout
+	// does not exceed the period.
+	containerExecStartupProbePeriod = 5
+	// containerExecStartupProbeFailure is the number of failed exec startup
+	// probes before marking the check unhealthy, preserving the 30s startup
+	// budget (6 * 5s) used by HTTP startup probes.
+	containerExecStartupProbeFailure = 6
 )
 
 var (
@@ -1719,9 +1727,13 @@ func (a *app) ApplicationPodSpec(config caas.ApplicationConfig) (*corev1.PodSpec
 
 	probeTimeout := int32(containerProbeTimeout)
 	probePeriod := int32(containerProbePeriod)
+	startupProbePeriod := int32(containerStartupProbePeriodV36)
+	startupProbeFailure := int32(containerStartupProbeFailureV36)
 	if execHealthChecks {
 		probeTimeout = containerExecProbeTimeout
 		probePeriod = containerExecProbePeriod
+		startupProbePeriod = containerExecStartupProbePeriod
+		startupProbeFailure = containerExecStartupProbeFailure
 	}
 
 	charmContainerCommand := []string{pebbleBinary}
@@ -1762,8 +1774,8 @@ func (a *app) ApplicationPodSpec(config caas.ApplicationConfig) (*corev1.PodSpec
 		charmContainerReadinessProbe.InitialDelaySeconds = 0
 		charmContainerLivenessProbe.InitialDelaySeconds = 0
 		charmContainerStartupProbe.InitialDelaySeconds = 0
-		charmContainerStartupProbe.PeriodSeconds = containerStartupProbePeriodV36
-		charmContainerStartupProbe.FailureThreshold = containerStartupProbeFailureV36
+		charmContainerStartupProbe.PeriodSeconds = startupProbePeriod
+		charmContainerStartupProbe.FailureThreshold = startupProbeFailure
 	}
 
 	charmContainerExtraVolumeMounts := []corev1.VolumeMount{
@@ -2000,9 +2012,9 @@ func (a *app) ApplicationPodSpec(config caas.ApplicationConfig) (*corev1.PodSpec
 			container.StartupProbe = &corev1.Probe{
 				ProbeHandler:     workloadStartupHandler,
 				TimeoutSeconds:   probeTimeout,
-				PeriodSeconds:    containerStartupProbePeriodV36,
+				PeriodSeconds:    startupProbePeriod,
 				SuccessThreshold: containerProbeSuccess,
-				FailureThreshold: containerStartupProbeFailureV36,
+				FailureThreshold: startupProbeFailure,
 			}
 		}
 		if requireSecurityContext {

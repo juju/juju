@@ -73,6 +73,7 @@ func (s *deploymentSuite) TestApplyEdgeCases(c *gc.C) {
 				ObjectMeta: metav1.ObjectMeta{
 					Name:        "deployment1",
 					Namespace:   "test",
+					Labels:      opts.labels,
 					Annotations: opts.annotations,
 				},
 				Spec: appsv1.DeploymentSpec{
@@ -80,6 +81,10 @@ func (s *deploymentSuite) TestApplyEdgeCases(c *gc.C) {
 					MinReadySeconds:      opts.minReadySeconds,
 					RevisionHistoryLimit: opts.revisionHistoryLimit,
 					Template: corev1.PodTemplateSpec{
+						ObjectMeta: metav1.ObjectMeta{
+							Labels:      opts.templateLabels,
+							Annotations: opts.templateAnnotations,
+						},
 						Spec: corev1.PodSpec{Containers: opts.containers},
 					},
 				},
@@ -93,11 +98,22 @@ func (s *deploymentSuite) TestApplyEdgeCases(c *gc.C) {
 			}
 			return workloadSpecState{
 				obj:                  res,
+				templateLabels:       res.Spec.Template.Labels,
+				templateAnnotations:  res.Spec.Template.Annotations,
 				containers:           res.Spec.Template.Spec.Containers,
 				replicas:             res.Spec.Replicas,
 				revisionHistoryLimit: res.Spec.RevisionHistoryLimit,
 				minReadySeconds:      res.Spec.MinReadySeconds,
 			}, nil
+		},
+		mutateLive: func(ctx context.Context, client kubernetes.Interface, fn func(obj metav1.Object, tpl *corev1.PodTemplateSpec)) error {
+			res, err := client.AppsV1().Deployments("test").Get(ctx, "deployment1", metav1.GetOptions{})
+			if err != nil {
+				return err
+			}
+			fn(res, &res.Spec.Template)
+			_, err = client.AppsV1().Deployments("test").Update(ctx, res, metav1.UpdateOptions{})
+			return err
 		},
 	})
 }
