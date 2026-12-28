@@ -18,6 +18,9 @@ test_deploy_and_remove_application() {
 	# Check that it's properly responding
 	check_snappass
 
+	# Check probe shapes and execute each container's probes
+	check_probes "${model_name}" "snappass-test-0"
+
 	# Remove application
 	juju remove-application snappass-test --no-prompt
 	wait_for "0" '.applications | length'
@@ -46,6 +49,9 @@ test_deploy_and_force_remove_application() {
 	# Check that it's properly responding
 	check_snappass
 
+	# Check probe shapes and execute each container's probes
+	check_probes "${model_name}" "snappass-test-0"
+
 	# Remove application with --force
 	juju remove-application snappass-test --force --no-prompt
 	wait_for "0" '.applications | length'
@@ -70,6 +76,71 @@ check_snappass() {
 		fi
 		attempt=$((attempt + 1))
 		sleep 5
+	done
+}
+
+# Verify each container's Kubernetes probe definitions match the expected shape
+# and execute the configured probe commands inside each container.
+check_probes() {
+	local model_name pod_name pod_json containers ctr args probe expected_level probe_json cmd_out probe_output
+	local -a probe_cmd
+
+	model_name=${1}
+	pod_name=${2}
+
+	pod_json=$(kubectl get pod "${pod_name}" -n "${model_name}" -o json)
+	containers=$(yq -r '.spec.containers[].name' <<<"${pod_json}")
+	if [[ -z ${containers} ]]; then
+		echo "No containers found in pod ${pod_name}" >&2
+		return 1
+	fi
+
+	for ctr in ${containers}; do
+		args=$(CTR="${ctr}" yq -r '.spec.containers[] | select(.name == strenv(CTR)) | .args[]?' <<<"${pod_json}")
+		check_not_contains "${args}" "^--http$"
+
+		if ! CTR="${ctr}" yq -e '.status.containerStatuses[] | select(.name == strenv(CTR)) | (.ready == true and (.state | has("running")))' <<<"${pod_json}" >/dev/null; then
+			echo "Container ${ctr} in pod ${pod_name} is not running and ready" >&2
+			return 1
+		fi
+
+		for probe in livenessProbe readinessProbe startupProbe; do
+			if [[ ${probe} == "readinessProbe" ]]; then
+				expected_level="ready"
+			else
+				expected_level="alive"
+			fi
+
+			probe_json=$(CTR="${ctr}" PROBE="${probe}" yq -o json '.spec.containers[] | select(.name == strenv(CTR)) | .[strenv(PROBE)]' <<<"${pod_json}")
+			if [[ -z ${probe_json} || ${probe_json} == "null" ]]; then
+				echo "Missing ${probe} on container ${ctr} in pod ${pod_name}" >&2
+				return 1
+			fi
+
+			if ! yq -e '
+				.exec.command != null and
+				.httpGet == null and
+				.tcpSocket == null and
+				.grpc == null and
+				.timeoutSeconds > 0 and
+				.periodSeconds > 0 and
+				.successThreshold >= 1 and
+				.failureThreshold >= 1
+			' <<<"${probe_json}" >/dev/null; then
+				echo "Unexpected ${probe} shape on container ${ctr} in pod ${pod_name}: ${probe_json}" >&2
+				return 1
+			fi
+
+			cmd_out=$(yq -r '.exec.command | join(" ")' <<<"${probe_json}")
+			echo "${cmd_out}" | check "^/charm/bin/pebble health --level ${expected_level}$"
+
+			mapfile -t probe_cmd < <(yq -r '.exec.command[]' <<<"${probe_json}")
+			if ! probe_output=$(kubectl exec -n "${model_name}" "${pod_name}" -c "${ctr}" -- "${probe_cmd[@]}"); then
+				echo "Probe ${probe} exec failed for container ${ctr} in pod ${pod_name}: ${probe_output}" >&2
+				return 1
+			fi
+			echo "${probe_output}" | check "^healthy$"
+		done
 	done
 }
 

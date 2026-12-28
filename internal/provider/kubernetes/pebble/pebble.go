@@ -14,8 +14,29 @@ import (
 const (
 	alivePath = "/v1/health?level=alive"
 	readyPath = "/v1/health?level=ready"
+
+	// HealthLevelAlive and HealthLevelReady are the levels passed to the
+	// pebble health command for exec probes.
+	HealthLevelAlive = "alive"
+	HealthLevelReady = "ready"
 )
 
+// HealthHandler returns an exec probe handler that queries the Pebble daemon
+// over its unix socket via the pebble CLI. This avoids binding a shared TCP
+// port for health checks, which can collide between containers in a pod.
+//
+// The pebbleBinary argument must be the path to the pebble binary inside the
+// container (e.g. "/charm/bin/pebble").
+func HealthHandler(pebbleBinary, level string) corev1.ProbeHandler {
+	return corev1.ProbeHandler{
+		Exec: &corev1.ExecAction{
+			Command: []string{pebbleBinary, "health", "--level", level},
+		},
+	}
+}
+
+// StartupHandler returns an HTTP probe handler that queries the Pebble
+// daemon's health endpoint over the network.
 func StartupHandler(port string) corev1.ProbeHandler {
 	return corev1.ProbeHandler{
 		HTTPGet: &corev1.HTTPGetAction{

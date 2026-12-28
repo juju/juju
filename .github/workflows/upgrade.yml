@@ -333,6 +333,34 @@ jobs:
             fi
           done
 
+          if [[ ${{ matrix.cloud }} == 'microk8s' ]]; then
+            : "${TARGET_JUJU_VERSION:?TARGET_JUJU_VERSION must not be empty}"
+            : "${CHARM_microk8s:?CHARM_microk8s must not be empty}"
+            attempt=0
+            while true; do
+              if ! sts_version=$(sg snap_microk8s "microk8s kubectl -n m get statefulset/${CHARM_microk8s} -o jsonpath='{.metadata.annotations.juju\.is/version}'"); then
+                echo "Failed to get statefulset/${CHARM_microk8s} in namespace m"
+                exit 1
+              fi
+              if [ -z "$sts_version" ]; then
+                echo "StatefulSet ${CHARM_microk8s} not found or missing juju.is/version annotation"
+                exit 1
+              fi
+              if [[ "$sts_version" == "$TARGET_JUJU_VERSION"* ]]; then
+                break
+              fi
+              attempt=$((attempt+1))
+              if [ "$attempt" -ge 24 ]; then
+                echo "StatefulSet version update timed out (got ${sts_version})"
+                exit 1
+              fi
+              sleep 5
+            done
+            sg snap_microk8s "microk8s kubectl -n m rollout status statefulset/${CHARM_microk8s} --timeout=300s"
+          fi
+
+          juju wait-for application ${CHARM_${{ matrix.cloud }}}
+
           PANIC=$(juju debug-log --replay --no-tail | grep "panic" || true)
           if [ "$PANIC" != "" ]; then
             echo "Panic found:"
@@ -340,7 +368,7 @@ jobs:
             exit 1
           fi
 
-          $GITHUB_WORKSPACE/.github/verify-${CHARM_${{ matrix.cloud }}}.sh 30
+          EXPECT_EXEC_PROBES=1 $GITHUB_WORKSPACE/.github/verify-${CHARM_${{ matrix.cloud }}}.sh 30
 
       - name: Wrap up
         run: |

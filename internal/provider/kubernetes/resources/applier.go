@@ -4,13 +4,19 @@
 package resources
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"time"
 
 	jujuclock "github.com/juju/clock"
 	"github.com/juju/errors"
 	"github.com/juju/loggo"
 	"github.com/juju/retry"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -22,6 +28,145 @@ var (
 
 // preferedPatchStrategy is the default patch strategy used by Juju.
 const preferedPatchStrategy = types.StrategicMergePatchType
+
+// patchClient abstracts the typed Kubernetes client operations needed to
+// create or strategic-merge-patch a namespaced resource.
+type patchClient[PT runtime.Object] interface {
+	Create(ctx context.Context, obj PT, opts metav1.CreateOptions) (PT, error)
+	Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions, subresources ...string) (PT, error)
+}
+
+// applyStrategicMergePatch encodes desired as a one-way strategic merge patch
+// (with unset mutually exclusive ProbeHandler fields explicitly nulled) and
+// patches the resource, falling back to Create if it does not exist. Errors
+// from Create (including AlreadyExists on a concurrent recreate race) are
+// propagated to the caller rather than retried, matching the other resource
+// appliers. On success, *desired is overwritten in place with the server's
+// response.
+//
+// Using one-way strategic merge patch preserves third-party labels,
+// annotations, volumes, and sidecar containers on the live object.
+func applyStrategicMergePatch[T any, PT interface {
+	*T
+	runtime.Object
+}](
+	ctx context.Context,
+	client patchClient[PT],
+	name string,
+	kind string,
+	desired PT,
+) error {
+	data, err := encodeWorkloadPatch(desired)
+	if err != nil {
+		return errors.Trace(err)
+	}
+	res, err := client.Patch(ctx, name, types.StrategicMergePatchType, data, metav1.PatchOptions{
+		FieldManager: JujuFieldManager,
+	})
+	if k8serrors.IsNotFound(err) {
+		res, err = client.Create(ctx, desired, metav1.CreateOptions{
+			FieldManager: JujuFieldManager,
+		})
+	}
+	if k8serrors.IsConflict(err) {
+		return errors.Annotatef(errConflict, "%s %q: %v", kind, name, err)
+	}
+	if err != nil {
+		return errors.Trace(err)
+	}
+	*desired = *res
+	return nil
+}
+
+var (
+	probeFieldNames    = []string{"livenessProbe", "readinessProbe", "startupProbe"}
+	probeHandlerFields = []string{"exec", "httpGet", "tcpSocket", "grpc"}
+)
+
+// encodeWorkloadPatch encodes obj as JSON for a one-way strategic merge patch
+// and explicitly sets unset mutually exclusive ProbeHandler keys to null on
+// any container probe that specifies a handler. This ensures switching a probe
+// between handlers (e.g. HTTPGet <-> Exec) clears the previous handler on the
+// server without diffing away unrelated third-party fields or containers.
+func encodeWorkloadPatch(obj runtime.Object) ([]byte, error) {
+	data, err := runtime.Encode(unstructured.UnstructuredJSONScheme, obj)
+	if err != nil {
+		return nil, errors.Trace(err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var doc map[string]any
+	if err := dec.Decode(&doc); err != nil {
+		return nil, errors.Trace(err)
+	}
+	if !nullUnsetProbeHandlers(doc) {
+		return data, nil
+	}
+	patched, err := json.Marshal(doc)
+	if err != nil {
+		return nil, errors.Trace(err)
+	}
+	return patched, nil
+}
+
+func nullUnsetProbeHandlers(doc map[string]any) bool {
+	spec, ok := doc["spec"].(map[string]any)
+	if !ok {
+		return false
+	}
+	tpl, ok := spec["template"].(map[string]any)
+	if !ok {
+		return false
+	}
+	podSpec, ok := tpl["spec"].(map[string]any)
+	if !ok {
+		return false
+	}
+	modified := false
+	for _, listKey := range []string{"containers", "initContainers"} {
+		containers, ok := podSpec[listKey].([]any)
+		if !ok {
+			continue
+		}
+		for _, item := range containers {
+			ctr, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			for _, probeKey := range probeFieldNames {
+				probe, ok := ctr[probeKey].(map[string]any)
+				if !ok {
+					continue
+				}
+				if nullUnsetHandlersOnProbe(probe) {
+					modified = true
+				}
+			}
+		}
+	}
+	return modified
+}
+
+func nullUnsetHandlersOnProbe(probe map[string]any) bool {
+	hasHandler := false
+	for _, h := range probeHandlerFields {
+		if v, ok := probe[h]; ok && v != nil {
+			hasHandler = true
+			break
+		}
+	}
+	if !hasHandler {
+		return false
+	}
+	modified := false
+	for _, h := range probeHandlerFields {
+		if v, ok := probe[h]; !ok || v == nil {
+			probe[h] = nil
+			modified = true
+		}
+	}
+	return modified
+}
 
 type applier struct {
 	ops []operation

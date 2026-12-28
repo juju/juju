@@ -11,9 +11,6 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
-	types "k8s.io/apimachinery/pkg/types"
 	v1 "k8s.io/client-go/kubernetes/typed/apps/v1"
 
 	"github.com/juju/juju/core/status"
@@ -49,26 +46,7 @@ func (ds *DaemonSet) ID() ID {
 
 // Apply patches the resource change.
 func (ds *DaemonSet) Apply(ctx context.Context) error {
-	data, err := runtime.Encode(unstructured.UnstructuredJSONScheme, &ds.DaemonSet)
-	if err != nil {
-		return errors.Trace(err)
-	}
-	res, err := ds.client.Patch(ctx, ds.Name, types.StrategicMergePatchType, data, metav1.PatchOptions{
-		FieldManager: JujuFieldManager,
-	})
-	if k8serrors.IsNotFound(err) {
-		res, err = ds.client.Create(ctx, &ds.DaemonSet, metav1.CreateOptions{
-			FieldManager: JujuFieldManager,
-		})
-	}
-	if k8serrors.IsConflict(err) {
-		return errors.Annotatef(errConflict, "daemon set %q", ds.Name)
-	}
-	if err != nil {
-		return errors.Trace(err)
-	}
-	ds.DaemonSet = *res
-	return nil
+	return applyStrategicMergePatch(ctx, ds.client, ds.Name, "daemon set", &ds.DaemonSet)
 }
 
 // Get refreshes the resource.

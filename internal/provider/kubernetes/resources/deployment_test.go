@@ -11,8 +11,10 @@ import (
 	"github.com/juju/utils/v3"
 	gc "gopkg.in/check.v1"
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 	v1 "k8s.io/client-go/kubernetes/typed/apps/v1"
 
 	"github.com/juju/juju/internal/provider/kubernetes/constants"
@@ -58,6 +60,62 @@ func (s *deploymentSuite) TestApply(c *gc.C) {
 	c.Assert(result.GetName(), gc.Equals, `deployment1`)
 	c.Assert(result.GetNamespace(), gc.Equals, `test`)
 	c.Assert(result.GetAnnotations(), gc.DeepEquals, map[string]string{"a": "b"})
+}
+
+func (s *deploymentSuite) TestApplyEdgeCases(c *gc.C) {
+	assertWorkloadApplyBehaviors(c, workloadTestAdapter{
+		resourcePlural: "deployments",
+		name:           "deployment1",
+		namespace:      "test",
+		hasReplicas:    true,
+		newResource: func(client kubernetes.Interface, opts workloadSpecOpts) resources.Resource {
+			deployment := &appsv1.Deployment{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:        "deployment1",
+					Namespace:   "test",
+					Labels:      opts.labels,
+					Annotations: opts.annotations,
+				},
+				Spec: appsv1.DeploymentSpec{
+					Replicas:             opts.replicas,
+					MinReadySeconds:      opts.minReadySeconds,
+					RevisionHistoryLimit: opts.revisionHistoryLimit,
+					Template: corev1.PodTemplateSpec{
+						ObjectMeta: metav1.ObjectMeta{
+							Labels:      opts.templateLabels,
+							Annotations: opts.templateAnnotations,
+						},
+						Spec: corev1.PodSpec{Containers: opts.containers},
+					},
+				},
+			}
+			return resources.NewDeployment(client.AppsV1().Deployments("test"), "test", "deployment1", deployment)
+		},
+		get: func(ctx context.Context, client kubernetes.Interface) (workloadSpecState, error) {
+			res, err := client.AppsV1().Deployments("test").Get(ctx, "deployment1", metav1.GetOptions{})
+			if err != nil {
+				return workloadSpecState{}, err
+			}
+			return workloadSpecState{
+				obj:                  res,
+				templateLabels:       res.Spec.Template.Labels,
+				templateAnnotations:  res.Spec.Template.Annotations,
+				containers:           res.Spec.Template.Spec.Containers,
+				replicas:             res.Spec.Replicas,
+				revisionHistoryLimit: res.Spec.RevisionHistoryLimit,
+				minReadySeconds:      res.Spec.MinReadySeconds,
+			}, nil
+		},
+		mutateLive: func(ctx context.Context, client kubernetes.Interface, fn func(obj metav1.Object, tpl *corev1.PodTemplateSpec)) error {
+			res, err := client.AppsV1().Deployments("test").Get(ctx, "deployment1", metav1.GetOptions{})
+			if err != nil {
+				return err
+			}
+			fn(res, &res.Spec.Template)
+			_, err = client.AppsV1().Deployments("test").Update(ctx, res, metav1.UpdateOptions{})
+			return err
+		},
+	})
 }
 
 func (s *deploymentSuite) TestGet(c *gc.C) {
