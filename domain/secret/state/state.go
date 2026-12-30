@@ -1897,41 +1897,51 @@ func (st State) listCharmSecrets(
 		return nil, errors.New("must supply at least one app owner or unit owner")
 	}
 
-	var preQueryParts []string
-	appOwnerSelect := `
-app_owners AS
-    (SELECT $ownerKind.application_owner_kind AS owner_kind, application.name AS owner_name, label, secret_id
-     FROM   secret_application_owner so
-     JOIN   application ON application.uuid = so.application_uuid
-     AND application.name IN ($ApplicationOwners[:]))`[1:]
+	const appOwnersSelect = `
+    SELECT $ownerKind.application_owner_kind AS owner_kind,
+           a.name AS owner_name,
+           sao.label AS label,
+           sao.secret_id AS secret_id
+    FROM   secret_application_owner AS sao
+           JOIN application AS a ON a.uuid = sao.application_uuid
+    WHERE  a.name IN ($ApplicationOwners[:])`
 
-	unitOwnerSelect := `
-unit_owners AS
-    (SELECT $ownerKind.unit_owner_kind AS owner_kind, unit.name AS owner_name, label, secret_id
-     FROM   secret_unit_owner so
-     JOIN   unit ON unit.uuid = so.unit_uuid
-     AND unit.name IN ($UnitOwners[:]))`[1:]
+	const unitOwnersSelect = `
+    SELECT $ownerKind.unit_owner_kind AS owner_kind,
+           u.name AS owner_name,
+           suo.label AS label,
+           suo.secret_id AS secret_id
+    FROM   secret_unit_owner AS suo
+           JOIN unit AS u ON u.uuid = suo.unit_uuid
+    WHERE  u.name IN ($UnitOwners[:])`
 
-	var ownedSecrets []string
-	if len(appOwners) > 0 {
-		preQueryParts = append(preQueryParts, appOwnerSelect)
-		ownedSecrets = append(ownedSecrets, "SELECT secret_id FROM app_owners")
+	// The owners are selected once, and used both to limit the aggregate and
+	// to report the owner of each secret.
+	var ownersSelect string
+	queryParams := []any{ownerKindParam}
+	switch {
+	case len(appOwners) > 0 && len(unitOwners) > 0:
+		ownersSelect = appOwnersSelect + "\n    UNION" + unitOwnersSelect
+		queryParams = append(queryParams, appOwners, unitOwners)
+	case len(appOwners) > 0:
+		ownersSelect = appOwnersSelect
+		queryParams = append(queryParams, appOwners)
+	default:
+		ownersSelect = unitOwnersSelect
+		queryParams = append(queryParams, unitOwners)
 	}
-	if len(unitOwners) > 0 {
-		preQueryParts = append(preQueryParts, unitOwnerSelect)
-		ownedSecrets = append(ownedSecrets, "SELECT secret_id FROM unit_owners")
-	}
+
 	// Limit the aggregate to the owned secrets, so that listing the secrets of
 	// one unit does not scan every revision in the model.
-	preQueryParts = append(preQueryParts, fmt.Sprintf(`
-latest_revision AS
-    (SELECT   sr.secret_id AS secret_id, MAX(sr.revision) AS revision
-     FROM     secret_revision AS sr
-     WHERE    sr.secret_id IN (%s)
-     GROUP BY sr.secret_id)`[1:], strings.Join(ownedSecrets, " UNION ")))
-	queryParts := []string{`WITH ` + strings.Join(preQueryParts, ",\n")}
-
 	query := `
+WITH owners AS (` + ownersSelect + `
+),
+latest_revision AS (
+    SELECT   sr.secret_id AS secret_id, MAX(sr.revision) AS revision
+    FROM     secret_revision AS sr
+    WHERE    sr.secret_id IN (SELECT o.secret_id FROM owners AS o)
+    GROUP BY sr.secret_id
+)
 SELECT sm.secret_id AS &secretInfo.secret_id,
        sm.version AS &secretInfo.version,
        sm.description AS &secretInfo.description,
@@ -1947,41 +1957,17 @@ SELECT sm.secret_id AS &secretInfo.secret_id,
        so.owner_name,
        so.label) AS (&secretOwner.*)
 FROM   secret_metadata AS sm
+       JOIN owners AS so ON so.secret_id = sm.secret_id
        JOIN latest_revision AS latest ON latest.secret_id = sm.secret_id
        JOIN secret_revision AS sr ON sr.secret_id = latest.secret_id
                                  AND sr.revision = latest.revision
        LEFT JOIN secret_revision_expire AS sre ON sre.revision_uuid = sr.uuid
        LEFT JOIN secret_rotate_policy AS rp ON rp.id = sm.rotate_policy_id
-       LEFT JOIN secret_rotation AS sro ON sro.secret_id = sm.secret_id`
+       LEFT JOIN secret_rotation AS sro ON sro.secret_id = sm.secret_id
+ORDER BY sm.secret_id`
 
-	queryParts = append(queryParts, query)
-
-	queryTypes := []any{
-		secretInfo{},
-		secretOwner{},
-		ownerKindParam,
-	}
-
-	queryParams := []any{ownerKindParam}
-	var ownerParts []string
-	if len(appOwners) > 0 {
-		ownerParts = append(ownerParts, "SELECT * FROM app_owners")
-		queryTypes = append(queryTypes, domainsecret.ApplicationOwners{})
-		queryParams = append(queryParams, appOwners)
-	}
-	if len(unitOwners) > 0 {
-		ownerParts = append(ownerParts, "SELECT * FROM unit_owners")
-		queryTypes = append(queryTypes, domainsecret.UnitOwners{})
-		queryParams = append(queryParams, unitOwners)
-	}
-	ownerJoin := fmt.Sprintf(`
-    JOIN (
-      %s
-    ) so ON so.secret_id = sm.secret_id
-`[1:], strings.Join(ownerParts, "\nUNION\n"))
-
-	queryParts = append(queryParts, ownerJoin, `ORDER BY sm.secret_id`)
-	queryStmt, err := st.Prepare(strings.Join(queryParts, "\n"), queryTypes...)
+	queryTypes := append([]any{secretInfo{}, secretOwner{}}, queryParams...)
+	queryStmt, err := st.Prepare(query, queryTypes...)
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
