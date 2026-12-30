@@ -25,6 +25,35 @@ func TestSecretSchemaSuite(t *testing.T) {
 	tc.Run(t, &secretSchemaSuite{})
 }
 
+func (s *secretSchemaSuite) TestSecretViewsWithoutAndWithModel(c *tc.C) {
+	s.applyDDL(c, ModelDDL())
+	s.assertExecSQL(c, `INSERT INTO secret (id) VALUES ('secret')`)
+	s.assertExecSQL(c, `INSERT INTO secret_metadata
+(secret_id, version, rotate_policy_id, create_time, update_time)
+VALUES ('secret', 1, 0, '2026-01-01', '2026-01-01')`)
+	s.assertExecSQL(c, `INSERT INTO secret_model_owner (secret_id, label) VALUES ('secret', 'label')`)
+	s.assertExecSQL(c, `INSERT INTO secret_permission
+(secret_id, role_id, subject_uuid, subject_type_id, scope_uuid, scope_type_id)
+VALUES ('secret', 1, 'model', 2, 'model', 2)`)
+
+	var permissions, owners int
+	err := s.DB().QueryRowContext(c.Context(), `SELECT
+(SELECT COUNT(*) FROM v_secret_permission),
+(SELECT COUNT(*) FROM v_secret_owner)`).Scan(&permissions, &owners)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(permissions, tc.Equals, 0)
+	c.Check(owners, tc.Equals, 0)
+
+	s.assertExecSQL(c, `INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
+VALUES ('model', 'controller', 'my-model', 'admin', 'iaas', 'cloud', 'lxd')`)
+	err = s.DB().QueryRowContext(c.Context(), `SELECT
+(SELECT COUNT(*) FROM v_secret_permission WHERE subject_id = 'model' AND scope_id = 'model'),
+(SELECT COUNT(*) FROM v_secret_owner WHERE owner_kind = 'model' AND owner_uuid = 'model' AND owner_name = 'my-model')`).Scan(&permissions, &owners)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(permissions, tc.Equals, 1)
+	c.Check(owners, tc.Equals, 1)
+}
+
 func (s *secretSchemaSuite) TestControllerChangeLogTriggersForSecretBackends(c *tc.C) {
 	s.applyDDL(c, ControllerDDL())
 

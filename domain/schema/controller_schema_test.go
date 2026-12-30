@@ -4,6 +4,7 @@
 package schema
 
 import (
+	"database/sql"
 	"strings"
 	"testing"
 
@@ -21,6 +22,49 @@ type controllerSchemaSuite struct {
 
 func TestControllerSchemaSuite(t *testing.T) {
 	tc.Run(t, &controllerSchemaSuite{})
+}
+
+func (s *controllerSchemaSuite) TestModelAllWithoutAndWithController(c *tc.C) {
+	s.applyDDL(c, ControllerDDL())
+	s.assertExecSQL(c, `INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
+VALUES ('cloud', 'cloud', 1, '', FALSE)`)
+	s.assertExecSQL(c, `INSERT INTO model (uuid, cloud_uuid, model_type_id, life_id, name, qualifier)
+VALUES ('controller-model', 'cloud', 0, 0, 'controller-model', 'admin'),
+       ('workload-model', 'cloud', 0, 0, 'workload-model', 'admin')`)
+
+	type modelRow struct {
+		uuid              string
+		controllerUUID    sql.NullString
+		isControllerModel bool
+	}
+	checkModels := func(want []modelRow) {
+		rows, err := s.DB().QueryContext(c.Context(), `
+SELECT uuid, controller_uuid, is_controller_model FROM v_model_all ORDER BY uuid`)
+		c.Assert(err, tc.ErrorIsNil)
+		defer func() { _ = rows.Close() }()
+
+		var got []modelRow
+		for rows.Next() {
+			var model modelRow
+			err := rows.Scan(&model.uuid, &model.controllerUUID, &model.isControllerModel)
+			c.Assert(err, tc.ErrorIsNil)
+			got = append(got, model)
+		}
+		c.Assert(rows.Err(), tc.ErrorIsNil)
+		c.Check(got, tc.DeepEquals, want)
+	}
+
+	checkModels([]modelRow{
+		{uuid: "controller-model"},
+		{uuid: "workload-model"},
+	})
+
+	s.assertExecSQL(c, `INSERT INTO controller (uuid, model_uuid, target_version)
+VALUES ('controller', 'controller-model', '4.2.0')`)
+	checkModels([]modelRow{
+		{uuid: "controller-model", controllerUUID: sql.NullString{String: "controller", Valid: true}, isControllerModel: true},
+		{uuid: "workload-model", controllerUUID: sql.NullString{String: "controller", Valid: true}},
+	})
 }
 
 func (s *controllerSchemaSuite) TestCheckNoPatchFilesForNonMatchingMajorMinor(c *tc.C) {
