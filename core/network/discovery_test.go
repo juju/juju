@@ -470,7 +470,6 @@ func (s *networkConfigSuite) TestGetObservedNetworkConfigHostLocalBridgeOnlyClou
 		nic := s.mockNIC(c, ctrl, bridge, network.BridgeDevice, 2,
 			s.mockAddr(c, ctrl, "10.19.175.1/24"),
 			s.newMockAddr(c, ctrl, "10.19.175.2/24", true),
-			s.mockAddr(c, ctrl, "240.0.0.1/8"),
 			s.mockAddr(c, ctrl, "203.0.113.1/29"),
 			s.mockAddr(c, ctrl, "169.254.10.1/16"),
 		)
@@ -503,12 +502,6 @@ func (s *networkConfigSuite) TestGetObservedNetworkConfigHostLocalBridgeOnlyClou
 					network.WithScope(network.ScopeMachineLocal),
 				).AsProviderAddress(),
 				network.NewMachineAddress(
-					"240.0.0.1",
-					network.WithCIDR("240.0.0.0/8"),
-					network.WithConfigType(network.ConfigStatic),
-					network.WithScope(network.ScopeFanLocal),
-				).AsProviderAddress(),
-				network.NewMachineAddress(
 					"203.0.113.1",
 					network.WithCIDR("203.0.113.0/29"),
 					network.WithConfigType(network.ConfigStatic),
@@ -525,6 +518,127 @@ func (s *networkConfigSuite) TestGetObservedNetworkConfigHostLocalBridgeOnlyClou
 
 		ctrl.Finish()
 	}
+}
+
+func (s *networkConfigSuite) TestGetObservedNetworkConfigIgnoresFanDevices(c *tc.C) {
+	s.bridgePorts["fan-252"] = []string{"ftun0"}
+	s.bridgePorts["fan-backup"] = []string{"fan-250"}
+
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	// ftun0 precedes fan-252 to exercise child-before-parent ordering.
+	ftun0 := NewMockConfigSourceNIC(ctrl)
+	ftun0.EXPECT().Name().Return("ftun0").MinTimes(1)
+	ftun0.EXPECT().Type().Return(network.VXLANDevice)
+	// A failing address lookup on the tunnel must not be attempted.
+	ftun0.EXPECT().Addresses().Return(nil, errors.New("tunnel disappeared")).MaxTimes(0)
+	fan252 := NewMockConfigSourceNIC(ctrl)
+	fan252.EXPECT().Name().Return("fan-252").MinTimes(1)
+	fan252.EXPECT().Type().Return(network.BridgeDevice)
+
+	eth0 := s.mockNIC(c, ctrl, "eth0", network.EthernetDevice, 3,
+		s.mockAddr(c, ctrl, "10.0.0.5/16"),
+	)
+	fan250 := s.mockNIC(c, ctrl, "fan-250", network.EthernetDevice, 5)
+	fanBackup := s.mockNIC(c, ctrl, "fan-backup", network.BridgeDevice, 6)
+
+	s.source.EXPECT().Interfaces().Return([]network.ConfigSourceNIC{
+		ftun0, eth0, fan252, fan250, fanBackup,
+	}, nil)
+
+	observedConfig, err := network.GetObservedNetworkConfig(s.source)
+	c.Assert(err, tc.ErrorIsNil)
+
+	c.Check(observedConfig, tc.DeepEquals, network.InterfaceInfos{
+		{
+			DeviceIndex:      3,
+			MACAddress:       "aa:bb:cc:dd:ee:ff",
+			MTU:              1500,
+			InterfaceName:    "eth0",
+			InterfaceType:    network.EthernetDevice,
+			ConfigType:       network.ConfigStatic,
+			IsDefaultGateway: true,
+			GatewayAddress:   network.NewMachineAddress("1.2.3.4").AsProviderAddress(),
+			Origin:           network.OriginMachine,
+			Addresses: []network.ProviderAddress{
+				network.NewMachineAddress(
+					"10.0.0.5",
+					network.WithCIDR("10.0.0.0/16"),
+					network.WithConfigType(network.ConfigStatic),
+					network.WithScope(network.ScopeCloudLocal),
+				).AsProviderAddress(),
+			},
+		},
+		{
+			DeviceIndex:         5,
+			MACAddress:          "aa:bb:cc:dd:ee:ff",
+			MTU:                 1500,
+			InterfaceName:       "fan-250",
+			InterfaceType:       network.EthernetDevice,
+			ParentInterfaceName: "fan-backup",
+			ConfigType:          network.ConfigManual,
+			Origin:              network.OriginMachine,
+		},
+		{
+			DeviceIndex:   6,
+			MACAddress:    "aa:bb:cc:dd:ee:ff",
+			MTU:           1500,
+			InterfaceName: "fan-backup",
+			InterfaceType: network.BridgeDevice,
+			ConfigType:    network.ConfigManual,
+			Origin:        network.OriginMachine,
+		},
+	})
+}
+
+func (s *networkConfigSuite) TestGetObservedNetworkConfigIgnoresFanAddresses(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	eth0 := s.mockNIC(c, ctrl, "eth0", network.EthernetDevice, 2,
+		s.mockAddr(c, ctrl, "10.0.0.5/16"),
+		s.mockAddr(c, ctrl, "252.0.5.1/8"),
+	)
+	eth1 := s.mockNIC(c, ctrl, "eth1", network.EthernetDevice, 3,
+		s.mockAddr(c, ctrl, "240.0.0.1/8"),
+	)
+
+	s.source.EXPECT().Interfaces().Return([]network.ConfigSourceNIC{eth0, eth1}, nil)
+
+	observedConfig, err := network.GetObservedNetworkConfig(s.source)
+	c.Assert(err, tc.ErrorIsNil)
+
+	c.Check(observedConfig, tc.DeepEquals, network.InterfaceInfos{
+		{
+			DeviceIndex:      2,
+			MACAddress:       "aa:bb:cc:dd:ee:ff",
+			MTU:              1500,
+			InterfaceName:    "eth0",
+			InterfaceType:    network.EthernetDevice,
+			ConfigType:       network.ConfigStatic,
+			IsDefaultGateway: true,
+			GatewayAddress:   network.NewMachineAddress("1.2.3.4").AsProviderAddress(),
+			Origin:           network.OriginMachine,
+			Addresses: []network.ProviderAddress{
+				network.NewMachineAddress(
+					"10.0.0.5",
+					network.WithCIDR("10.0.0.0/16"),
+					network.WithConfigType(network.ConfigStatic),
+					network.WithScope(network.ScopeCloudLocal),
+				).AsProviderAddress(),
+			},
+		},
+		{
+			DeviceIndex:   3,
+			MACAddress:    "aa:bb:cc:dd:ee:ff",
+			MTU:           1500,
+			InterfaceName: "eth1",
+			InterfaceType: network.EthernetDevice,
+			ConfigType:    network.ConfigManual,
+			Origin:        network.OriginMachine,
+		},
+	})
 }
 
 func (s *networkConfigSuite) mockNIC(

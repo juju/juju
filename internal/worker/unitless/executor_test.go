@@ -11,6 +11,7 @@ import (
 	"github.com/juju/tc"
 
 	coreerrors "github.com/juju/juju/core/errors"
+	corestatus "github.com/juju/juju/core/status"
 	domainunitless "github.com/juju/juju/domain/unitless"
 	internallogger "github.com/juju/juju/internal/logger"
 	"github.com/juju/juju/internal/scriptlet"
@@ -74,6 +75,25 @@ func (s *starformSuite) TestNewStarformExecutorRejectsInvalidConfig(c *tc.C) {
 	c.Check(executor, tc.IsNil)
 }
 
+func (s *starformSuite) TestNewStarformExecutorRejectsUndeclaredObservedEvents(c *tc.C) {
+	config := validExecutorConfig()
+	config.Scriptlet.Sources = []domainunitless.ScriptSource{{
+		LoadPath: "hooks.star",
+		Source: `
+def init():
+    juju.observe("non_existent_event", on_non_existent_event)
+
+def on_non_existent_event(event):
+    pass
+`,
+	}}
+
+	executor, err := NewStarformExecutor(c.Context(), config)
+	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
+	c.Check(err, tc.ErrorMatches, `validating observed events: event "non_existent_event" not supported`)
+	c.Check(executor, tc.IsNil)
+}
+
 func (s *starformSuite) TestNewStarformExecutorTimesOutLongRunningInit(c *tc.C) {
 	executor, err := NewStarformExecutor(c.Context(), ExecutorConfig{
 		Scriptlet: domainunitless.ScriptletApplication{
@@ -116,7 +136,7 @@ def on_config_changed(event):
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
-	intents, err := executor.Handle(c.Context(), domainunitless.Event{
+	collectors, err := executor.Handle(c.Context(), domainunitless.Event{
 		Name: "config_changed",
 		Attrs: map[string]any{
 			"message": "updated",
@@ -124,15 +144,140 @@ def on_config_changed(event):
 				"refresh-token": "abc123",
 			},
 		},
+	}, HandleConfig{})
+	c.Assert(err, tc.ErrorIsNil)
+	statusCollector := collectors.Get[scriptlet.StatusCollector]()
+	c.Check(statusCollector.Set, tc.IsTrue)
+	c.Check(statusCollector.Status, tc.Equals, corestatus.Active)
+	c.Check(statusCollector.Message, tc.Equals, "updated")
+}
+
+// TestHandleYieldsFreshCollectorsPerEvent asserts that each event gets
+// independently minted collectors, so state recorded while handling one
+// event does not leak into the next.
+func (s *starformSuite) TestHandleYieldsFreshCollectorsPerEvent(c *tc.C) {
+	executor, err := NewStarformExecutor(c.Context(), ExecutorConfig{
+		Scriptlet: domainunitless.ScriptletApplication{
+			Sources: []domainunitless.ScriptSource{{
+				LoadPath: "hooks.star",
+				Source: `
+def init():
+    juju.observe("config_changed", on_config_changed)
+    juju.observe("update_status", on_update_status)
+
+def on_config_changed(event):
+    juju.set_status("updated", kind="active")
+
+def on_update_status(event):
+    pass
+`,
+			}},
+		},
+		MaxAllocs:   defaultMaxAllocs,
+		MaxSteps:    defaultMaxSteps,
+		MaxDuration: defaultMaxDuration,
+		Logger:      NewStarformLogAdapter(newRecordingLogger()),
 	})
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(intents, tc.DeepEquals, []scriptlet.Intent{{
-		Type: scriptlet.IntentSetStatus,
-		Args: map[string]any{
-			"status":  "active",
-			"message": "updated",
+
+	first, err := executor.Handle(
+		c.Context(), domainunitless.Event{Name: "config_changed"}, HandleConfig{})
+	c.Assert(err, tc.ErrorIsNil)
+	second, err := executor.Handle(
+		c.Context(), domainunitless.Event{Name: "update_status"}, HandleConfig{})
+	c.Assert(err, tc.ErrorIsNil)
+
+	// The status set while handling the first event reaches its own
+	// collectors, and the second event's collectors start from zero.
+	firstCollector := first.Get[scriptlet.StatusCollector]()
+	c.Check(firstCollector.Set, tc.IsTrue)
+	c.Check(firstCollector.Status, tc.Equals, corestatus.Active)
+	c.Check(firstCollector.Message, tc.Equals, "updated")
+	secondCollector := second.Get[scriptlet.StatusCollector]()
+	c.Check(secondCollector.Set, tc.IsFalse)
+	c.Check(secondCollector.Status, tc.Equals, corestatus.Status(""))
+	c.Check(secondCollector.Message, tc.Equals, "")
+	// Minting the second event's collectors left the first's untouched.
+	c.Check(firstCollector.Set, tc.IsTrue)
+	c.Check(firstCollector.Status, tc.Equals, corestatus.Active)
+	c.Check(firstCollector.Message, tc.Equals, "updated")
+}
+
+func (s *starformSuite) TestHandleExposesApplicationConfig(c *tc.C) {
+	executor, err := NewStarformExecutor(c.Context(), ExecutorConfig{
+		Scriptlet: domainunitless.ScriptletApplication{
+			Sources: []domainunitless.ScriptSource{{
+				LoadPath: "hooks.star",
+				Source: `
+def init():
+    juju.observe("config_changed", on_config_changed)
+
+def on_config_changed(event):
+    config = juju.config()
+    keys = ",".join([key for key in config])
+    juju.set_status("keys=%s;opt=%s" % (keys, config["opt"]), kind="active")
+`,
+			}},
 		},
+		MaxAllocs:   defaultMaxAllocs,
+		MaxSteps:    defaultMaxSteps,
+		MaxDuration: defaultMaxDuration,
+		Logger:      NewStarformLogAdapter(newRecordingLogger()),
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	collectors, err := executor.Handle(c.Context(), domainunitless.Event{
+		Name: "config_changed",
+	}, HandleConfig{Config: scriptlet.ApplicationConfig{
+		"zebra": "last",
+		"opt":   "value",
+		"alpha": "first",
 	}})
+	c.Assert(err, tc.ErrorIsNil)
+	statusCollector := collectors.Get[scriptlet.StatusCollector]()
+	c.Check(statusCollector.Set, tc.IsTrue)
+	c.Check(statusCollector.Status, tc.Equals, corestatus.Active)
+	c.Check(statusCollector.Message, tc.Equals, "keys=alpha,opt,zebra;opt=value")
+}
+
+func (s *starformSuite) TestHandleExposesApplicationInfo(c *tc.C) {
+	executor, err := NewStarformExecutor(c.Context(), ExecutorConfig{
+		Scriptlet: domainunitless.ScriptletApplication{
+			Sources: []domainunitless.ScriptSource{{
+				LoadPath: "hooks.star",
+				Source: `
+def init():
+    juju.observe("config_changed", on_config_changed)
+
+def on_config_changed(event):
+    app = juju.app()
+    juju.set_status(
+        "%s|%s|%s" % (app.name, app.revision, app.channel),
+        kind="active",
+    )
+`,
+			}},
+		},
+		MaxAllocs:   defaultMaxAllocs,
+		MaxSteps:    defaultMaxSteps,
+		MaxDuration: defaultMaxDuration,
+		Logger:      NewStarformLogAdapter(newRecordingLogger()),
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	revision := 42
+	collectors, err := executor.Handle(c.Context(), domainunitless.Event{
+		Name: "config_changed",
+	}, HandleConfig{Info: scriptlet.ApplicationInfo{
+		Name:     "app",
+		Revision: &revision,
+		Channel:  "/stable",
+	}})
+	c.Assert(err, tc.ErrorIsNil)
+	statusCollector := collectors.Get[scriptlet.StatusCollector]()
+	c.Check(statusCollector.Set, tc.IsTrue)
+	c.Check(statusCollector.Status, tc.Equals, corestatus.Active)
+	c.Check(statusCollector.Message, tc.Equals, "app|42|/stable")
 }
 
 func (s *starformSuite) TestHandleScriptErrorDiscardsIntents(c *tc.C) {
@@ -157,9 +302,10 @@ def on_config_changed(event):
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
-	intents, err := executor.Handle(c.Context(), domainunitless.Event{Name: "config_changed"})
+	collectors, err := executor.Handle(
+		c.Context(), domainunitless.Event{Name: "config_changed"}, HandleConfig{})
 	c.Assert(err, tc.ErrorMatches, `.*division by zero.*`)
-	c.Check(intents, tc.IsNil)
+	c.Check(collectors, tc.IsNil)
 }
 
 func (s *starformSuite) TestHandleTimesOutLongRunningScriptlet(c *tc.C) {
@@ -184,7 +330,8 @@ def on_config_changed(event):
 	})
 	c.Assert(err, tc.ErrorIsNil)
 
-	intents, err := executor.Handle(c.Context(), domainunitless.Event{Name: "config_changed"})
+	intents, err := executor.Handle(
+		c.Context(), domainunitless.Event{Name: "config_changed"}, HandleConfig{})
 	c.Assert(err, tc.ErrorMatches, `.*Starlark computation cancelled: context deadline exceeded.*`)
 	c.Check(intents, tc.IsNil)
 }

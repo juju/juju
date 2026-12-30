@@ -48,26 +48,28 @@ type removeUnitCommand struct {
 }
 
 const removeUnitDoc = `
-Remove application units from the model.
+On machines, supply one or more principal unit names, separated by spaces.
+Back up needed data outside the host. Use ` + "`--dry-run`" + ` to review each storage
+ID before removal. By default, the preview lists detachable storage for
+detachment and the rest for removal. Include ` + "`--destroy-storage`" + ` only if you
+intend to destroy storage owned by the unit.
 
-The usage of this command differs depending on whether it is being used on a
-Kubernetes or a machine model.
+The CLI asks for confirmation if the model requires prompts or the CLI cannot
+read its mode from the model configuration. ` + "`--no-prompt`" + ` suppresses confirmation.
 
-Removing all units leaves the application in the model. To remove the
-application itself, use ` + "`juju remove-application`" + `.
+A successful request schedules removal; it does not wait for disappearance.
+After an error, check every named unit before retrying. Removing the last
+unit does not remove the application.
 
-On Kubernetes, supply one application name and the number of units to
-remove. Kubernetes selects the units.
+Use ` + "`--force`" + ` only as a last resort. It can remove a unit before the workload
+shuts down cleanly or its storage detaches. ` + "`--no-wait`" + ` requires ` + "`--force`" + `.
+It explicitly requests a zero maximum wait; omitting it does not add a grace
+period.
 
-In a machine model, pass the names of the units to remove as separate
-arguments. For example, ` + "`wordpress/3`" + ` identifies one unit of wordpress.
-
-Removing the last unit on a machine can also retire the machine. Check where
-its data is stored before confirming removal.
-
-A failed hook can block normal removal. If recovery has failed, the
-` + "`--force`" + ` option can remove the unit and its machine before they shut
-down cleanly. With forced removal, ` + "`--no-wait`" + ` skips the wait between steps.
+On Kubernetes, check the units and back up data before reducing scale. Supply
+one application name and a positive ` + "`--num-units`" + ` count.
+This reduces desired scale. It cannot select particular units, preview storage,
+or request its destruction. Neither force option speeds up scaling.
 
 Further reading:
 
@@ -75,6 +77,10 @@ Further reading:
 `
 
 const removeUnitExamples = `
+Preview removal of wordpress/2 and its storage consequences on machines:
+
+    juju remove-unit --dry-run wordpress/2
+
 Remove three named machine units:
 
     juju remove-unit wordpress/2 wordpress/3 wordpress/4
@@ -87,11 +93,11 @@ Force removal of a machine unit after normal recovery has failed:
 
     juju remove-unit wordpress/2 --force
 
-Force removal of a machine unit after normal recovery has failed and skip the waits between removal steps:
+Explicitly request zero wait for forced removal of machine unit wordpress/2:
 
     juju remove-unit wordpress/2 --force --no-wait
 
-Reduce a Kubernetes application's unit count by two, without choosing units:
+Reduce a Kubernetes application's desired unit count by two, without choosing units:
 
     juju remove-unit wordpress --num-units 2
 `
@@ -105,7 +111,7 @@ var removeUnitMsgPrefix = "This command will perform the following actions:"
 func (c *removeUnitCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "remove-unit",
-		Args:     "<unit> [...] | <application>",
+		Args:     "<unit> [...] | <application> --num-units <count>",
 		Purpose:  "Remove application units from the model.",
 		Doc:      removeUnitDoc,
 		Examples: removeUnitExamples,
@@ -119,11 +125,11 @@ func (c *removeUnitCommand) Info() *cmd.Info {
 func (c *removeUnitCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.ModelCommandBase.SetFlags(f)
 	c.RemoveConfirmationCommandBase.SetFlags(f)
-	f.BoolVar(&c.DryRun, "dry-run", false, "Print what this command would remove without removing (machine models only)")
-	f.IntVar(&c.NumUnits, "num-units", 0, "Number of units to remove (k8s models only)")
+	f.BoolVar(&c.DryRun, "dry-run", false, "Preview named unit removal and storage effects (machine models only)")
+	f.IntVar(&c.NumUnits, "num-units", 0, "Decrease desired scale by this many units (Kubernetes only)")
 	f.BoolVar(&c.DestroyStorage, "destroy-storage", false, "Request destruction of storage owned by the unit (machine models only)")
-	f.BoolVar(&c.Force, "force", false, "Completely remove an unit and all its dependencies")
-	f.BoolVar(&c.NoWait, "no-wait", false, "Rush through unit removal without waiting for each individual step to complete")
+	f.BoolVar(&c.Force, "force", false, "Allow named unit removal to bypass normal cleanup; no effect on Kubernetes scale")
+	f.BoolVar(&c.NoWait, "no-wait", false, "Explicitly request zero maximum wait for forced named removal")
 	c.fs = f
 }
 

@@ -30,6 +30,7 @@ import (
 	"github.com/juju/juju/cmd/juju/crossmodel"
 	"github.com/juju/juju/cmd/juju/dashboard"
 	"github.com/juju/juju/cmd/juju/firewall"
+	"github.com/juju/juju/cmd/juju/generation"
 	"github.com/juju/juju/cmd/juju/machine"
 	"github.com/juju/juju/cmd/juju/model"
 	"github.com/juju/juju/cmd/juju/resource"
@@ -454,6 +455,9 @@ func registerCommands(r commandRegistry) {
 	r.Register(application.NewDiffBundleCommand())
 	r.Register(application.NewShowApplicationCommand())
 	r.Register(application.NewShowUnitCommand())
+
+	// Manage model generations
+	r.Register(generation.NewAddCommand())
 
 	// Operation protection commands
 	r.Register(block.NewDisableCommand())

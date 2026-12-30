@@ -30,8 +30,9 @@ their relations to other units in different charms.
 - the details of other peer units have been deployed and their status
 - the details of remote units on the other end of each endpoint and their status
 
-The output will be a subset of that produced by the `juju status`. There will be output
-for sibling (peer) units and relation state per unit.
+The units section includes sibling units. The relations section groups
+counterparts by local endpoint and omits peer relations and offering-side
+synthetic consumers.
 
 The unit status values are the workload status of the (sibling) peer units. We also use
 a unit status value of dying when the unit’s life becomes dying. Thus unit status is one of:
@@ -57,7 +58,5 @@ or left scope. The possible values are:
 - suspended : parent cross model relation is suspended
 - error: an external error has been detected
 
-By reporting error state, the charm has a chance to determine that goal state may not be reached
-due to some external cause. As with status, we will report the time since the status changed to
-allow the charm to empirically guess that a peer may have become stuck if it has not yet reached
-active state.
+The `since` field is a timestamp, not an elapsed time. If Juju has no
+timestamp for a status, the field shows the Unix epoch.

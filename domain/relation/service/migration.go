@@ -370,9 +370,13 @@ func (s *MigrationService) importEndpointData(
 	if err != nil {
 		return err
 	}
-	err = s.st.SetRelationApplicationSettings(ctx, relUUID, appID, settings)
-	if err != nil {
-		return err
+	// Migration descriptions represent absent application settings as an empty
+	// map. Do not create a settings revision for an application with no data,
+	// as that would trigger a spurious relation-changed hook after migration.
+	if len(settings) > 0 {
+		if err := s.st.SetRelationApplicationSettings(ctx, relUUID, appID, settings); err != nil {
+			return err
+		}
 	}
 
 	for unitName, unitSettings := range unitsSettings {

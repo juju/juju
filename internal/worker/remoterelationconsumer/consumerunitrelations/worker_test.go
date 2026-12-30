@@ -187,6 +187,33 @@ func (s *localUnitRelationsWorker) TestChangeEvent(c *tc.C) {
 	workertest.CleanKill(c, w)
 }
 
+func (s *localUnitRelationsWorker) TestApplicationSettingsOnly(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	ch := make(chan struct{})
+	s.service.EXPECT().WatchRelationUnits(gomock.Any(), s.consumerRelationUUID, s.consumerApplicationUUID).
+		Return(watchertest.NewMockNotifyWatcher(ch), nil)
+	for _, settings := range []map[string]string{{}, {"key": "value"}} {
+		s.service.EXPECT().GetRelationUnits(gomock.Any(), s.consumerRelationUUID, s.consumerApplicationUUID).
+			Return(relation.RelationUnitChange{ApplicationSettings: settings}, nil)
+	}
+	w := s.newWorker(c, s.newConfig(c))
+	defer workertest.DirtyKill(c, w)
+	for _, settings := range []map[string]string{{}, {"key": "value"}} {
+		select {
+		case ch <- struct{}{}:
+		case <-c.Context().Done():
+			c.Fatalf("timed out sending change")
+		}
+		select {
+		case change := <-s.changes:
+			c.Check(change.ApplicationSettings, tc.DeepEquals, settings)
+		case <-c.Context().Done():
+			c.Fatalf("timed out receiving change")
+		}
+	}
+	workertest.CleanKill(c, w)
+}
+
 func (s *localUnitRelationsWorker) TestChangeEventIsEmpty(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 

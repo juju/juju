@@ -67,7 +67,7 @@ The currently available charm hook commands include:
     relation-list            Lists relation units.
     relation-model-get       Gets details about the model housing a related application.
     relation-set             Sets relation settings.
-    resource-get             Gets the path to the locally cached resource file.
+    resource-get             Gets the local path of a named charm resource.
     secret-add               Adds a new secret.
     secret-get               Gets the content of a secret.
     secret-grant             Grants access to a secret.
@@ -147,15 +147,9 @@ func (suite *HelpHookCommandsSuite) TestHelpHookCommands(c *tc.C) {
 
 func (suite *HelpHookCommandsSuite) TestHelpHookCommandsName(c *tc.C) {
 	output := badrun(c, 0, "help-hook-commands", "relation-get")
-	expectedHelp := `Usage: relation-get \[options\] <key> <unit id>
-
-Summary:
-Get relation settings.
-
-Options:
-(.|\n)*
-
-Details:
-` + "`relation-get`" + ` prints the value(.|\n)*`
-	c.Assert(output, tc.Matches, expectedHelp)
+	// Outside a hook, neither a remote unit nor a remote application supplies a default target.
+	usage, _, _ := strings.Cut(output, "\n")
+	c.Assert(usage, tc.Equals, "Usage: relation-get [options] <key> <unit-or-application>")
+	c.Check(output, tc.Contains, "Summary:\nGet relation settings.")
+	c.Check(output, tc.Matches, `(?s).*Options:.*--app\b.*Details:.*Read one key from the named unit's or application's\s+relation settings\..*`)
 }

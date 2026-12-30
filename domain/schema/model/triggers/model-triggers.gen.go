@@ -22,7 +22,7 @@ CREATE TRIGGER trg_log_model_config_insert
 AFTER INSERT ON model_config FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now', 'utc'));
+    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now'));
 END;
 
 -- update trigger for ModelConfig
@@ -33,14 +33,14 @@ WHEN
 	NEW.value != OLD.value
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;
 -- delete trigger for ModelConfig
 CREATE TRIGGER trg_log_model_config_delete
 AFTER DELETE ON model_config FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;`, columnName, namespaceID))
 	}
 }
@@ -58,7 +58,7 @@ CREATE TRIGGER trg_log_model_migrating_insert
 AFTER INSERT ON model_migrating FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now', 'utc'));
+    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now'));
 END;
 
 -- update trigger for ModelMigrating
@@ -69,14 +69,14 @@ WHEN
 	NEW.model_uuid != OLD.model_uuid
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;
 -- delete trigger for ModelMigrating
 CREATE TRIGGER trg_log_model_migrating_delete
 AFTER DELETE ON model_migrating FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;`, columnName, namespaceID))
 	}
 }

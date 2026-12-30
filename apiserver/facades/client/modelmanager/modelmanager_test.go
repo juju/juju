@@ -38,7 +38,7 @@ import (
 	"github.com/juju/juju/domain/blockcommand"
 	blockcommanderrors "github.com/juju/juju/domain/blockcommand/errors"
 	domainexport "github.com/juju/juju/domain/export"
-	modeltypes "github.com/juju/juju/domain/export/types/v4_0_18"
+	v4_0_12 "github.com/juju/juju/domain/export/types/v4_0_12"
 	domainmodel "github.com/juju/juju/domain/model"
 	modelerrors "github.com/juju/juju/domain/model/errors"
 	"github.com/juju/juju/domain/modeldefaults"
@@ -503,6 +503,20 @@ func (s *modelManagerSuite) TestCreateModelArgsWithAgentVersion(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 }
 
+func (s *modelManagerSuite) TestCreateModelAnotherUsersCredential(c *tc.C) {
+	defer s.setUpAPIWithUser(c, names.NewUserTag("eve")).Finish()
+
+	s.modelService.EXPECT().DefaultModelCloudInfo(gomock.Any()).Return("dummy", "dummy-region", nil)
+
+	args := params.ModelCreateArgs{
+		Name:               "foo",
+		Qualifier:          "eve",
+		CloudCredentialTag: "cloudcred-some-cloud_bob_bar",
+	}
+	_, err := s.api.CreateModel(c.Context(), args)
+	c.Assert(err, tc.ErrorMatches, `permission denied`)
+}
+
 func (s *modelManagerSuite) TestCreateModelWithTargetControllerSet(c *tc.C) {
 	args := params.ModelCreateArgs{
 		Name:               "foo",
@@ -837,9 +851,9 @@ func (s *modelManagerSuite) TestDumpModel(c *tc.C) {
 
 	modelUUID, modelTag := generateModelUUIDAndTag(c)
 	expected := &domainexport.ModelExport{
-		Version: semversion.MustParse("4.0.17"),
-		Payload: &modeltypes.ModelExport{
-			AgentBinaryStore: []modeltypes.AgentBinaryStore{{
+		Version: semversion.MustParse("4.0.12"),
+		Payload: &v4_0_12.ModelExport{
+			AgentBinaryStore: []v4_0_12.AgentBinaryStore{{
 				Version:         "4.0.17",
 				ArchitectureID:  1,
 				ObjectStoreUUID: "object-store-uuid",
@@ -862,14 +876,14 @@ func (s *modelManagerSuite) TestDumpModel(c *tc.C) {
 	c.Assert(results.Results[0].Error, tc.IsNil)
 
 	var wireExport struct {
-		Version string                 `yaml:"version"`
-		Payload modeltypes.ModelExport `yaml:"payload"`
+		Version string              `yaml:"version"`
+		Payload v4_0_12.ModelExport `yaml:"payload"`
 	}
 	err := yaml.Unmarshal([]byte(results.Results[0].Result), &wireExport)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(wireExport.Version, tc.Equals, "4.0.17")
+	c.Check(wireExport.Version, tc.Equals, "4.0.12")
 
-	expectedPayload, ok := expected.Payload.(*modeltypes.ModelExport)
+	expectedPayload, ok := expected.Payload.(*v4_0_12.ModelExport)
 	c.Assert(ok, tc.IsTrue)
 	c.Check(&wireExport.Payload, tc.DeepEquals, expectedPayload)
 }
@@ -897,8 +911,8 @@ func (s *modelManagerSuite) TestDumpModelUsers(c *tc.C) {
 	defer s.setUpAPIWithUser(c, user).Finish()
 
 	expected := &domainexport.ModelExport{
-		Version: semversion.MustParse("4.0.17"),
-		Payload: &modeltypes.ModelExport{},
+		Version: semversion.MustParse("4.0.12"),
+		Payload: &v4_0_12.ModelExport{},
 	}
 
 	s.domainServicesGetter.EXPECT().DomainServicesForModel(
@@ -914,7 +928,7 @@ func (s *modelManagerSuite) TestDumpModelUsers(c *tc.C) {
 
 	c.Assert(results.Results, tc.HasLen, 1)
 	c.Check(results.Results[0].Error, tc.IsNil)
-	c.Check(results.Results[0].Result, tc.Matches, "(?s).*version: 4.0.17.*")
+	c.Check(results.Results[0].Result, tc.Matches, "(?s).*version: 4.0.12.*")
 }
 
 func (s *modelManagerSuite) TestUpdatedModel(c *tc.C) {
@@ -992,6 +1006,9 @@ func (s *modelManagerSuite) TestModelInfoUsesSingleDomainServicesLookup(c *tc.C)
 	modelAgentService := NewMockModelAgentService(ctrl)
 	statusService := NewMockStatusService(ctrl)
 
+	s.modelService.EXPECT().ModelRedirection(gomock.Any(), modelUUID).Return(
+		domainmodel.ModelRedirection{}, modelerrors.ModelNotRedirected,
+	)
 	s.domainServicesGetter.EXPECT().DomainServicesForModel(
 		gomock.Any(), modelUUID,
 	).Return(modelDomainServices, nil).Times(1)
@@ -1044,6 +1061,9 @@ func (s *modelManagerSuite) TestModelInfoDBNotFoundTranslated(c *tc.C) {
 	modelDomainServices := NewMockModelDomainServices(ctrl)
 	modelInfoService := NewMockModelInfoService(ctrl)
 
+	s.modelService.EXPECT().ModelRedirection(gomock.Any(), modelUUID).Return(
+		domainmodel.ModelRedirection{}, modelerrors.ModelNotRedirected,
+	)
 	s.domainServicesGetter.EXPECT().DomainServicesForModel(
 		gomock.Any(), modelUUID,
 	).Return(modelDomainServices, nil)
@@ -1070,6 +1090,9 @@ func (s *modelManagerSuite) TestModelInfoDBDeadTranslated(c *tc.C) {
 	modelDomainServices := NewMockModelDomainServices(ctrl)
 	modelInfoService := NewMockModelInfoService(ctrl)
 
+	s.modelService.EXPECT().ModelRedirection(gomock.Any(), modelUUID).Return(
+		domainmodel.ModelRedirection{}, modelerrors.ModelNotRedirected,
+	)
 	s.domainServicesGetter.EXPECT().DomainServicesForModel(
 		gomock.Any(), modelUUID,
 	).Return(modelDomainServices, nil)
@@ -1086,6 +1109,61 @@ func (s *modelManagerSuite) TestModelInfoDBDeadTranslated(c *tc.C) {
 	c.Assert(results.Results[0].Result, tc.IsNil)
 	c.Assert(results.Results[0].Error, tc.NotNil)
 	c.Check(results.Results[0].Error.Code, tc.Equals, params.CodeNotFound)
+}
+
+// TestModelInfoForMigratedModel asserts that ModelInfo returns a redirect to
+// the target controller for a model that has migrated away, without reading
+// the model.
+func (s *modelManagerSuite) TestModelInfoForMigratedModel(c *tc.C) {
+	ctrl := s.setUpAPI(c)
+	defer ctrl.Finish()
+
+	modelUUID, modelTag := generateModelUUIDAndTag(c)
+	target := domainmodel.ModelRedirection{
+		Addresses:       []string{"10.10.10.10:17070"},
+		CACert:          "target-ca-cert",
+		ControllerUUID:  tc.Must(c, uuid.NewUUID).String(),
+		ControllerAlias: "target-alias",
+	}
+	s.modelService.EXPECT().ModelRedirection(gomock.Any(), modelUUID).Return(target, nil)
+
+	results, err := s.api.ModelInfo(c.Context(), params.Entities{
+		Entities: []params.Entity{{Tag: modelTag.String()}},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(results.Results, tc.HasLen, 1)
+	c.Check(results.Results[0].Result, tc.IsNil)
+
+	resErr := results.Results[0].Error
+	c.Assert(resErr, tc.NotNil)
+	c.Assert(params.IsRedirect(resErr), tc.IsTrue)
+	var info params.RedirectErrorInfo
+	c.Assert(resErr.UnmarshalInfo(&info), tc.ErrorIsNil)
+	c.Check(info.CACert, tc.Equals, target.CACert)
+	c.Check(info.ControllerTag, tc.Equals, names.NewControllerTag(target.ControllerUUID).String())
+	c.Check(info.ControllerAlias, tc.Equals, target.ControllerAlias)
+	c.Assert(info.Servers, tc.HasLen, 1)
+	c.Assert(info.Servers[0], tc.HasLen, 1)
+	c.Check(info.Servers[0][0].Value, tc.Equals, "10.10.10.10")
+	c.Check(info.Servers[0][0].Port, tc.Equals, 17070)
+}
+
+// TestModelInfoForMigratedModelNoAccess asserts that a user without access to
+// a migrated model is denied without learning where it migrated to.
+func (s *modelManagerSuite) TestModelInfoForMigratedModelNoAccess(c *tc.C) {
+	ctrl := s.setUpAPIWithUser(c, names.NewUserTag("some-other-user"))
+	defer ctrl.Finish()
+
+	_, modelTag := generateModelUUIDAndTag(c)
+
+	results, err := s.api.ModelInfo(c.Context(), params.Entities{
+		Entities: []params.Entity{{Tag: modelTag.String()}},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(results.Results, tc.HasLen, 1)
+	c.Assert(results.Results[0].Error, tc.NotNil)
+	c.Check(params.IsRedirect(results.Results[0].Error), tc.IsFalse)
+	c.Check(results.Results[0].Error.Code, tc.Equals, params.CodeUnauthorized)
 }
 
 func (s *modelManagerSuite) TestDestroyModelsBlockCheckerDBNotFoundTranslated(c *tc.C) {

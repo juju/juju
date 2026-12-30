@@ -598,7 +598,7 @@ func (s *providerServiceSuite) TestCreateIAASApplicationUnitlessCharm(c *tc.C) {
 	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
 		Name:     "unitless",
 		Unitless: true,
-		Assumes:  virtualCharmAssumes(),
+		Assumes:  unitlessAssumes(),
 	}).MinTimes(1)
 
 	_, err := s.service.CreateIAASApplication(c.Context(), "unitless", s.charm, corecharm.Origin{
@@ -688,7 +688,7 @@ func (s *providerServiceSuite) TestCreateCAASApplicationUnitlessCharm(c *tc.C) {
 	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
 		Name:     "unitless",
 		Unitless: true,
-		Assumes:  virtualCharmAssumes(),
+		Assumes:  unitlessAssumes(),
 	}).MinTimes(1)
 
 	_, err := s.service.CreateCAASApplication(c.Context(), "unitless", s.charm, corecharm.Origin{
@@ -1594,6 +1594,108 @@ func (s *providerServiceSuite) TestCreateIAASApplicationWithInvalidResourcesNotA
 			ReferenceName:     "foo",
 			ResolvedResources: nil,
 			Constraints:       coreconstraints.MustParse("arch=arm64"),
+		})
+	c.Assert(err, tc.ErrorIs, applicationerrors.InvalidResourceArgs)
+	c.Assert(err, tc.ErrorMatches,
+		".*create application: charm has resources which have not provided: invalid resource args")
+}
+
+// TestCreateIAASApplicationResourceDeclaringCharmWithoutAnyResources proves
+// that the shared resource validation rejects a resource-declaring charm
+// offered to application creation with neither pending nor resolved resources,
+// before any state call is reached. An empty pending list is valid when
+// resolved resources are supplied, so the failure is about both being absent.
+// The controller charm is the motivating caller: bootstrap relies on this
+// ordering so an existing controller application can never be completed by
+// calling CreateIAASApplication with an empty pending list.
+func (s *providerServiceSuite) TestCreateIAASApplicationResourceDeclaringCharmWithoutAnyResources(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
+
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "controller",
+		Resources: map[string]charmresource.Meta{
+			"jujud-snap": {
+				Name: "jujud-snap",
+				Type: charmresource.TypeFile,
+				Path: "jujud-snap.tar",
+			},
+		},
+	}).MinTimes(1)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{
+		Bases: []internalcharm.Base{{
+			Name: "ubuntu",
+			Channel: internalcharm.Channel{
+				Risk: internalcharm.Stable,
+			},
+			Architectures: []string{"arm64"},
+		}},
+	}).MinTimes(1)
+
+	// The design depends on this: a resource-declaring charm with neither
+	// pending nor resolved resources must never reach state.
+	s.state.EXPECT().CreateIAASApplication(
+		gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+	).Times(0)
+
+	_, err := s.service.CreateIAASApplication(c.Context(), "controller", s.charm, corecharm.Origin{
+		Source:   corecharm.Local,
+		Platform: corecharm.MustParsePlatform("arm64/ubuntu/24.04"),
+	},
+		AddApplicationArgs{
+			ReferenceName: "juju-controller",
+			Constraints:   coreconstraints.MustParse("arch=arm64"),
+		})
+	c.Assert(err, tc.ErrorIs, applicationerrors.InvalidResourceArgs)
+	c.Assert(err, tc.ErrorMatches,
+		".*create application: charm has resources which have not provided: invalid resource args")
+}
+
+// TestCreateCAASApplicationResourceDeclaringCharmWithoutAnyResources proves
+// the same shared validation on the Kubernetes path: makeCAASApplicationArg
+// calls the same shared validateCreateApplicationArgs, so a resource-declaring
+// charm with neither pending nor resolved resources is rejected before any
+// state call — the failure is loud, never silent. The mis-selected machine
+// controller charm is the motivating caller: it cannot reach a Kubernetes
+// controller's application creation without its pending resource.
+func (s *providerServiceSuite) TestCreateCAASApplicationResourceDeclaringCharmWithoutAnyResources(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	setCreateApplicationNoopStorageExpects(c, s.state, s.storageService)
+
+	s.charm.EXPECT().Meta().Return(&internalcharm.Meta{
+		Name: "controller",
+		Resources: map[string]charmresource.Meta{
+			"jujud-snap": {
+				Name: "jujud-snap",
+				Type: charmresource.TypeFile,
+				Path: "jujud-snap.tar",
+			},
+		},
+	}).MinTimes(1)
+	s.charm.EXPECT().Manifest().Return(&internalcharm.Manifest{
+		Bases: []internalcharm.Base{{
+			Name: "ubuntu",
+			Channel: internalcharm.Channel{
+				Risk: internalcharm.Stable,
+			},
+			Architectures: []string{"arm64"},
+		}},
+	}).MinTimes(1)
+
+	// The design depends on this: a resource-declaring charm with neither
+	// pending nor resolved resources must never reach state, on either
+	// topology.
+	s.state.EXPECT().CreateCAASApplication(
+		gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(),
+	).Times(0)
+
+	_, err := s.service.CreateCAASApplication(c.Context(), "controller", s.charm, corecharm.Origin{
+		Source:   corecharm.Local,
+		Platform: corecharm.MustParsePlatform("arm64/ubuntu/24.04"),
+	},
+		AddApplicationArgs{
+			ReferenceName: "juju-controller",
+			Constraints:   coreconstraints.MustParse("arch=arm64"),
 		})
 	c.Assert(err, tc.ErrorIs, applicationerrors.InvalidResourceArgs)
 	c.Assert(err, tc.ErrorMatches,
@@ -2789,7 +2891,7 @@ func (s *providerServiceSuite) TestGetSupportedFeatures(c *tc.C) {
 		Name:        "juju",
 		Description: assumes.UserFriendlyFeatureDescriptions["juju"],
 		Version:     &agentVersion,
-	}, assumes.VirtualCharmFeature())
+	}, assumes.UnitlessFeature())
 	c.Check(features, tc.DeepEquals, fs)
 }
 
@@ -2838,7 +2940,7 @@ func (s *providerServiceSuite) TestGetSupportedFeaturesNotSupported(c *tc.C) {
 		Name:        "juju",
 		Description: assumes.UserFriendlyFeatureDescriptions["juju"],
 		Version:     &agentVersion,
-	}, assumes.VirtualCharmFeature())
+	}, assumes.UnitlessFeature())
 	c.Check(features, tc.DeepEquals, fs)
 }
 
@@ -2990,6 +3092,7 @@ func (s *providerServiceSuite) TestAddIAASUnitsInvalidPlacement(c *tc.C) {
 
 	s.state.EXPECT().GetApplicationCharmOrigin(gomock.Any(), appUUID).Return(application.CharmOrigin{}, nil)
 	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "ubuntu").Return(appUUID, nil)
+	s.state.EXPECT().IsUnitlessApplication(gomock.Any(), appUUID.String()).Return(false, nil)
 	s.expectFullConstraints(c, unitUUID, appUUID)
 
 	placement := &instance.Placement{
@@ -3042,6 +3145,7 @@ func (s *providerServiceSuite) TestAddIAASUnitsMachinePlacement(c *tc.C) {
 		machineUUID, netNodeUUID, nil,
 	)
 	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "ubuntu").Return(appUUID, nil)
+	s.state.EXPECT().IsUnitlessApplication(gomock.Any(), appUUID.String()).Return(false, nil)
 	s.expectFullConstraints(c, unitUUID, appUUID)
 
 	var recievedArgs []application.AddIAASUnitArg
@@ -3700,4 +3804,79 @@ func (s *providerServiceSuite) TestPrepareUnitAddStorageCAASNotSupported(c *tc.C
 		c.Context(), "pgdata", unitUUID, 3,
 	)
 	c.Assert(err, tc.ErrorIs, coreerrors.NotSupported)
+}
+
+func (s *providerServiceSuite) TestGetApplicationStorageDirectives(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	appUUID := tc.Must(c, coreapplication.NewUUID)
+	poolUUID := tc.Must(c, domainstorage.NewStoragePoolUUID)
+	expected := []application.ApplicationStorageDirective{
+		{
+			Name:     "pgdata",
+			PoolUUID: poolUUID,
+			PoolName: "ebs",
+			SizeMiB:  2048,
+			Count:    0,
+		},
+	}
+
+	s.storageService.EXPECT().GetApplicationStorageDirectivesInfo(
+		gomock.Any(), appUUID,
+	).Return(expected, nil)
+
+	got, err := s.service.GetApplicationStorageDirectives(c.Context(), appUUID)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, expected)
+}
+
+func (s *providerServiceSuite) TestGetApplicationStorageDirectivesInvalidUUID(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	_, err := s.service.GetApplicationStorageDirectives(c.Context(), "invalid")
+	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+}
+
+func (s *providerServiceSuite) TestGetApplicationStorageDirectiveByNameInvalid(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	appUUID := tc.Must(c, coreapplication.NewUUID)
+
+	_, err := s.service.GetApplicationStorageDirectiveByName(
+		c.Context(), "invalid", "pgdata",
+	)
+	c.Check(err, tc.ErrorIs, coreerrors.NotValid)
+
+	_, err = s.service.GetApplicationStorageDirectiveByName(
+		c.Context(), appUUID, "pgdata/0",
+	)
+	c.Check(err, tc.ErrorIs, corestorage.InvalidStorageName)
+}
+
+func (s *providerServiceSuite) TestGetApplicationStorageDirectiveByName(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	appUUID := tc.Must(c, coreapplication.NewUUID)
+	poolUUID := tc.Must(c, domainstorage.NewStoragePoolUUID)
+	expected := application.ApplicationStorageDirective{
+		Name:     "pgdata",
+		PoolUUID: poolUUID,
+		PoolName: "ebs",
+		SizeMiB:  4096,
+		Count:    2,
+	}
+
+	s.storageService.EXPECT().GetApplicationStorageDirectiveInfoByName(
+		gomock.Any(), appUUID, corestorage.Name("pgdata"),
+	).Return(expected, nil)
+
+	got, err := s.service.GetApplicationStorageDirectiveByName(
+		c.Context(), appUUID, "pgdata",
+	)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, expected)
 }

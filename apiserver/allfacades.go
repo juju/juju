@@ -50,10 +50,11 @@ import (
 	"github.com/juju/juju/apiserver/facades/client/credentialmanager"
 	"github.com/juju/juju/apiserver/facades/client/highavailability"
 	"github.com/juju/juju/apiserver/facades/client/imagemetadatamanager"
-	"github.com/juju/juju/apiserver/facades/client/keymanager"     // ModelUser Write
-	"github.com/juju/juju/apiserver/facades/client/machinemanager" // ModelUser Write
-	"github.com/juju/juju/apiserver/facades/client/modelconfig"    // ModelUser Write
-	"github.com/juju/juju/apiserver/facades/client/modelmanager"   // ModelUser Write
+	"github.com/juju/juju/apiserver/facades/client/keymanager"      // ModelUser Write
+	"github.com/juju/juju/apiserver/facades/client/machinemanager"  // ModelUser Write
+	"github.com/juju/juju/apiserver/facades/client/modelconfig"     // ModelUser Write
+	"github.com/juju/juju/apiserver/facades/client/modelgeneration" // ModelUser Admin
+	"github.com/juju/juju/apiserver/facades/client/modelmanager"    // ModelUser Write
 	"github.com/juju/juju/apiserver/facades/client/modelupgrader"
 	"github.com/juju/juju/apiserver/facades/client/pinger"
 	"github.com/juju/juju/apiserver/facades/client/resources"
@@ -187,6 +188,7 @@ func AllFacades() *facade.Registry {
 	migrationminion.Register(registry)
 	migrationtarget.Register(requiredMigrationFacadeVersions())(registry)
 	modelconfig.Register(registry)
+	modelgeneration.Register(registry)
 	modelmanager.Register(registry)
 	modelupgrader.Register(registry)
 	payloadshookcontext.Register(registry)

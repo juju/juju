@@ -59,6 +59,7 @@ to another controller from stdin using `|` and `-` (in `--file=-`):
 
 ## Details
 
+Updates require controller superuser access. Keys omitted from the update are unchanged.
 
 Controller configuration keys:
 

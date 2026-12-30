@@ -514,10 +514,20 @@ func (runner *runner) runCharmProcessOnLocal(hook, hookName, charmDir string, en
 		exitErr = err
 	}
 
-	// Ensure hook loggers are stopped before reading stdout/stderr
-	// so all the output is captured.
-	hookOutLogger.Stop()
-	hookErrLogger.Stop()
+	// Close each parent pipe writer before stopping its logger so the logger
+	// can drain to EOF. Background processes may keep inherited writers open;
+	// stop both loggers concurrently so their shutdown timeouts overlap.
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		_ = outWriter.Close()
+		hookOutLogger.Stop()
+	})
+	wg.Go(func() {
+		_ = errWriter.Close()
+		hookErrLogger.Stop()
+	})
+	// Wait for both loggers to stop before reading captured action output.
+	wg.Wait()
 
 	// If we are running an action, record stdout and stderr.
 	if runningAction {

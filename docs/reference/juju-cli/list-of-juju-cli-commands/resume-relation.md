@@ -7,7 +7,7 @@ Resumes a suspended relation to an application offer.
 
 ## Usage
 ```text
-juju resume-relation [options] <relation-id>[ <relation-id>...]
+juju resume-relation [options] <relation-id> [<relation-id> ...]
 ```
 
 ### Options
@@ -24,6 +24,14 @@ juju resume-relation [options] <relation-id>[ <relation-id>...]
 
 ## Details
 
-A relation between an application in another model and an offer in this model will be resumed.
-The `relation-joined` and `relation-changed` hooks will be run for the relation, and the relation
-status will be set to joined. The relation is specified using its ID.
+Request resumption of a suspended cross-model relation. If consume permission
+was revoked, have the offering operator restore it first.
+
+Give one numeric ID per argument, from the model you address. Use
+`juju offers` in the offering model or `juju show-unit` in the
+consuming model. Success does not wait for joined or changed hooks to finish.
+If the command reports an error for a batch, check each connection before retrying.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/relation/

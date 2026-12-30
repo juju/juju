@@ -499,6 +499,41 @@ type ObjectStorePlacement struct {
 	NodeID string `db:"node_id" json:"node_id" yaml:"node_id"`
 }
 
+type OpenfgaAssertion struct {
+	StoreID    string `db:"store_id" json:"store_id" yaml:"store_id"`
+	ModelID    string `db:"model_id" json:"model_id" yaml:"model_id"`
+	Assertions []byte `db:"assertions" json:"assertions" yaml:"assertions"`
+}
+
+type OpenfgaAuthorizationModel struct {
+	StoreID string `db:"store_id" json:"store_id" yaml:"store_id"`
+	ModelID string `db:"model_id" json:"model_id" yaml:"model_id"`
+	Model   string `db:"model" json:"model" yaml:"model"`
+}
+
+type OpenfgaStore struct {
+	ID        string     `db:"id" json:"id" yaml:"id"`
+	Name      string     `db:"name" json:"name" yaml:"name"`
+	CreatedAt time.Time  `db:"created_at" json:"created_at" yaml:"created_at"`
+	UpdatedAt time.Time  `db:"updated_at" json:"updated_at" yaml:"updated_at"`
+	DeletedAt *time.Time `db:"deleted_at" json:"deleted_at" yaml:"deleted_at"`
+}
+
+type OpenfgaTuple struct {
+	StoreID          string    `db:"store_id" json:"store_id" yaml:"store_id"`
+	ObjectType       string    `db:"object_type" json:"object_type" yaml:"object_type"`
+	ObjectID         string    `db:"object_id" json:"object_id" yaml:"object_id"`
+	Relation         string    `db:"relation" json:"relation" yaml:"relation"`
+	UserObjectType   string    `db:"user_object_type" json:"user_object_type" yaml:"user_object_type"`
+	UserObjectID     string    `db:"user_object_id" json:"user_object_id" yaml:"user_object_id"`
+	UserRelation     string    `db:"user_relation" json:"user_relation" yaml:"user_relation"`
+	UserType         string    `db:"user_type" json:"user_type" yaml:"user_type"`
+	ConditionName    string    `db:"condition_name" json:"condition_name" yaml:"condition_name"`
+	ConditionContext *[]byte   `db:"condition_context" json:"condition_context" yaml:"condition_context"`
+	Ulid             string    `db:"ulid" json:"ulid" yaml:"ulid"`
+	InsertedAt       time.Time `db:"inserted_at" json:"inserted_at" yaml:"inserted_at"`
+}
+
 type PasswordHashAlgorithm struct {
 	ID   *int64 `db:"id" json:"id" yaml:"id"`
 	Name string `db:"name" json:"name" yaml:"name"`
@@ -621,6 +656,13 @@ type UserAuthentication struct {
 	Disabled bool   `db:"disabled" json:"disabled" yaml:"disabled"`
 }
 
+type UserMacaroonRootKey struct {
+	ID        string    `db:"id" json:"id" yaml:"id"`
+	CreatedAt time.Time `db:"created_at" json:"created_at" yaml:"created_at"`
+	ExpiresAt time.Time `db:"expires_at" json:"expires_at" yaml:"expires_at"`
+	RootKey   string    `db:"root_key" json:"root_key" yaml:"root_key"`
+}
+
 type UserPassword struct {
 	UserUUID     string `db:"user_uuid" json:"user_uuid" yaml:"user_uuid"`
 	PasswordHash string `db:"password_hash" json:"password_hash" yaml:"password_hash"`
@@ -716,6 +758,10 @@ type ControllerExport struct {
 	ObjectStoreMetadata                         []ObjectStoreMetadata                         `json:"object_store_metadata" yaml:"object_store_metadata"`
 	ObjectStoreMetadataPath                     []ObjectStoreMetadataPath                     `json:"object_store_metadata_path" yaml:"object_store_metadata_path"`
 	ObjectStorePlacement                        []ObjectStorePlacement                        `json:"object_store_placement" yaml:"object_store_placement"`
+	OpenfgaAssertion                            []OpenfgaAssertion                            `json:"openfga_assertion" yaml:"openfga_assertion"`
+	OpenfgaAuthorizationModel                   []OpenfgaAuthorizationModel                   `json:"openfga_authorization_model" yaml:"openfga_authorization_model"`
+	OpenfgaStore                                []OpenfgaStore                                `json:"openfga_store" yaml:"openfga_store"`
+	OpenfgaTuple                                []OpenfgaTuple                                `json:"openfga_tuple" yaml:"openfga_tuple"`
 	PasswordHashAlgorithm                       []PasswordHashAlgorithm                       `json:"password_hash_algorithm" yaml:"password_hash_algorithm"`
 	Permission                                  []Permission                                  `json:"permission" yaml:"permission"`
 	PermissionAccessType                        []PermissionAccessType                        `json:"permission_access_type" yaml:"permission_access_type"`
@@ -736,6 +782,7 @@ type ControllerExport struct {
 	User                                        []User                                        `json:"user" yaml:"user"`
 	UserActivationKey                           []UserActivationKey                           `json:"user_activation_key" yaml:"user_activation_key"`
 	UserAuthentication                          []UserAuthentication                          `json:"user_authentication" yaml:"user_authentication"`
+	UserMacaroonRootKey                         []UserMacaroonRootKey                         `json:"user_macaroon_root_key" yaml:"user_macaroon_root_key"`
 	UserPassword                                []UserPassword                                `json:"user_password" yaml:"user_password"`
 	UserPublicSshKey                            []UserPublicSshKey                            `json:"user_public_ssh_key" yaml:"user_public_ssh_key"`
 	WorkloadTracingConfig                       []WorkloadTracingConfig                       `json:"workload_tracing_config" yaml:"workload_tracing_config"`

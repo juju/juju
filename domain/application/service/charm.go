@@ -611,7 +611,22 @@ func (s *Service) AddCharm(ctx context.Context, args charm.AddCharmArgs) (corech
 	ctx, span := trace.Start(ctx, trace.NameFromFunc())
 	defer span.End()
 
-	result, warnings, err := s.addCharm(ctx, args)
+	result, warnings, err := s.addCharm(ctx, args, CharmKindWorkload)
+	if err != nil {
+		return "", nil, errors.Capture(err)
+	}
+	return result.ID, warnings, nil
+}
+
+// AddControllerCharm persists the controller application's charm during
+// bootstrap, before the controller application exists. Unlike AddCharm it
+// encodes the charm with the controller exemption from the reserved relation
+// name checks; see verifyNoReservedNameMisuses.
+func (s *Service) AddControllerCharm(ctx context.Context, args charm.AddCharmArgs) (corecharm.ID, []string, error) {
+	ctx, span := trace.Start(ctx, trace.NameFromFunc())
+	defer span.End()
+
+	result, warnings, err := s.addCharm(ctx, args, CharmKindController)
 	if err != nil {
 		return "", nil, errors.Capture(err)
 	}
@@ -753,7 +768,7 @@ func (s *Service) resolveLocalUploadedCharm(ctx context.Context, args charm.Reso
 		// as the archive path. Once every blob is storing the UUID, we can
 		// remove the archive path, until, just use the unique name.
 		ArchivePath: result.UniqueName,
-	})
+	}, CharmKindWorkload)
 	if err != nil {
 		return charm.CharmLocator{}, errors.Errorf("setting charm: %w", err)
 	} else if len(warnings) > 0 {
@@ -831,7 +846,11 @@ func (s *Service) resolveMigratingUploadedCharm(ctx context.Context, args charm.
 	})
 }
 
-func (s *Service) addCharm(ctx context.Context, args charm.AddCharmArgs) (addCharmResult, []string, error) {
+// addCharm validates, encodes, and persists a charm. The charm kind determines
+// whether reserved relation name checks apply while encoding its metadata.
+func (s *Service) addCharm(
+	ctx context.Context, args charm.AddCharmArgs, kind CharmKind,
+) (addCharmResult, []string, error) {
 	meta, err := validateAddCharmArgs(args)
 	if err != nil {
 		return addCharmResult{}, nil, errors.Capture(err)
@@ -847,9 +866,7 @@ func (s *Service) addCharm(ctx context.Context, args charm.AddCharmArgs) (addCha
 		return addCharmResult{}, nil, errors.Capture(err)
 	}
 
-	// A charm added without an application is never the controller
-	// application, so the reserved relation name checks apply in full.
-	ch, warnings, err := encodeCharm(args.Charm, CharmKindWorkload)
+	ch, warnings, err := encodeCharm(args.Charm, kind)
 	if err != nil {
 		return addCharmResult{}, warnings, errors.Errorf("encoding charm: %w", err)
 	}
@@ -992,7 +1009,7 @@ func (s *Service) ReserveCharmRevision(ctx context.Context, args charm.ReserveCh
 		Revision:      args.Revision,
 		Architecture:  args.Architecture,
 		DownloadInfo:  args.DownloadInfo,
-	})
+	}, CharmKindWorkload)
 	if errors.Is(err, applicationerrors.CharmAlreadyExists) {
 		var charmSource charm.CharmSource
 		switch args.Source {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/juju/clock"
+	"github.com/juju/collections/set"
 	"github.com/juju/errors"
 	"github.com/juju/names/v6"
 	"github.com/juju/worker/v5/catacomb"
@@ -24,12 +25,14 @@ import (
 	"github.com/juju/juju/core/logger"
 	"github.com/juju/juju/core/machine"
 	coremigration "github.com/juju/juju/core/migration"
+	"github.com/juju/juju/core/model"
 	coremodelmigration "github.com/juju/juju/core/modelmigration"
 	"github.com/juju/juju/core/resource"
 	"github.com/juju/juju/core/semversion"
 	"github.com/juju/juju/core/unit"
 	"github.com/juju/juju/core/watcher"
 	"github.com/juju/juju/domain/application/charm"
+	"github.com/juju/juju/domain/crossmodelrelation"
 	domainexport "github.com/juju/juju/domain/export"
 	"github.com/juju/juju/domain/modelmigration"
 	internallogger "github.com/juju/juju/internal/logger"
@@ -112,6 +115,20 @@ type ModelMigrationService interface {
 	SourceControllerInfo(context.Context) (coremigration.SourceControllerInfo, error)
 }
 
+// ModelService lists the models hosted on the source controller.
+type ModelService interface {
+	// GetModelUUIDs returns a list of all model UUIDs in the controller that are
+	// active. This includes the controller model UUID.
+	GetModelUUIDs(context.Context) ([]model.UUID, error)
+}
+
+// CrossModelRelationService lists the offers consumed by the migrating model.
+type CrossModelRelationService interface {
+	// GetRemoteApplicationOfferers returns all the current non-dead remote
+	// application offerers in the local model.
+	GetRemoteApplicationOfferers(context.Context) ([]crossmodelrelation.RemoteApplicationOfferer, error)
+}
+
 // ExportService exposes the model-database export used as the envelope
 // payload.
 type ExportService interface {
@@ -177,6 +194,8 @@ type Config struct {
 	ModelUUID               string
 	CharmService            CharmService
 	ModelMigrationService   ModelMigrationService
+	ModelService            ModelService
+	CrossModelRelation      CrossModelRelationService
 	ExportService           ExportService
 	ControllerConfigService ControllerConfigService
 	ModelAgentService       ModelAgentService
@@ -207,6 +226,12 @@ func (config Config) Validate() error {
 	}
 	if config.ModelMigrationService == nil {
 		return errors.NotValidf("nil ModelMigrationService")
+	}
+	if config.ModelService == nil {
+		return errors.NotValidf("nil ModelService")
+	}
+	if config.CrossModelRelation == nil {
+		return errors.NotValidf("nil CrossModelRelation")
 	}
 	if config.ExportService == nil {
 		return errors.NotValidf("nil ExportService")
@@ -644,7 +669,38 @@ func (w *Worker) activateModel(ctx context.Context, targetClient *migrationtarge
 	if err != nil {
 		return errors.Trace(err)
 	}
-	return errors.Trace(targetClient.Activate(ctx, modelUUID, info, nil))
+	related, err := w.localOfferingModels(ctx, modelUUID)
+	if err != nil {
+		return errors.Trace(err)
+	}
+	return errors.Trace(targetClient.Activate(ctx, modelUUID, info, related))
+}
+
+// localOfferingModels identifies consumed offers whose model stays on the
+// source controller. The target needs that controller's details to reach them.
+func (w *Worker) localOfferingModels(ctx context.Context, migratingModel string) ([]string, error) {
+	offerers, err := w.config.CrossModelRelation.GetRemoteApplicationOfferers(ctx)
+	if err != nil {
+		return nil, errors.Annotate(err, "listing consumed offers")
+	}
+	if len(offerers) == 0 {
+		return nil, nil
+	}
+	hosted, err := w.config.ModelService.GetModelUUIDs(ctx)
+	if err != nil {
+		return nil, errors.Annotate(err, "listing locally hosted models")
+	}
+	consumed := set.NewStrings()
+	for _, offerer := range offerers {
+		consumed.Add(offerer.OffererModelUUID)
+	}
+	var related []string
+	for _, id := range hosted {
+		if id.String() != migratingModel && consumed.Contains(id.String()) {
+			related = append(related, id.String())
+		}
+	}
+	return related, nil
 }
 
 func (w *Worker) doSUCCESS(ctx context.Context, status coremigration.MigrationStatus) (coremigration.Phase, error) {

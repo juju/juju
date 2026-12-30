@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/juju/tc"
@@ -220,44 +219,54 @@ func (s *RelationGetSuite) TestRelationGetFormat(c *tc.C) {
 }
 
 var relationGetHelpTests = []struct {
-	summary string
-	relid   int
-	unit    string
-	usage   string
-	rel     string
+	summary    string
+	relid      int
+	unit       string
+	app        string
+	usage      string
+	targetHelp string
+	name       string
 }{
 	{
 		summary: "no default relation",
 		relid:   -1,
-		usage:   "relation-get [options] <key> <unit id>",
+		usage:   "relation-get [options] <key> <unit-or-application>",
 	}, {
 		summary: "no default unit",
 		relid:   1,
-		usage:   "relation-get [options] <key> <unit id>",
-		rel:     "peer1:1",
+		usage:   "relation-get [options] <key> <unit-or-application>",
 	}, {
-		summary: "default unit",
-		relid:   1,
-		unit:    "any/1",
-		usage:   `relation-get [options] [<key> [<unit id>]]`,
-		rel:     "peer1:1",
+		summary:    "default unit",
+		relid:      1,
+		unit:       "any/1",
+		usage:      "relation-get [options] [<key> [<unit-or-application>]]",
+		targetHelp: "Current default unit id",
+		name:       "any/1",
+	}, {
+		summary:    "default application without a remote unit",
+		relid:      1,
+		app:        "mysql",
+		usage:      "relation-get [options] [<key> [<unit-or-application>]]",
+		targetHelp: "Current default application",
+		name:       "mysql",
 	},
 }
 
 func (s *RelationGetSuite) TestHelp(c *tc.C) {
 	for i, t := range relationGetHelpTests {
-		c.Logf("test %d", i)
-		hctx, _ := s.newHookContext(t.relid, t.unit, "")
+		c.Logf("test %d: %s", i, t.summary)
+		hctx, _ := s.newHookContext(t.relid, t.unit, t.app)
 		com, err := jujuc.NewCommand(hctx, "relation-get")
 		c.Assert(err, tc.ErrorIsNil)
 		ctx := cmdtesting.Context(c)
 		code := cmd.Main(jujuc.NewJujucCommandWrappedForTest(com), ctx, []string{"--help"})
 		c.Assert(code, tc.Equals, 0)
-		if t.unit != "" {
-			unitHelp := fmt.Sprintf("Current default unit id is %q.\n", t.unit)
-			c.Assert(strings.Contains(bufferString(ctx.Stdout), unitHelp), tc.IsTrue)
+		output := bufferString(ctx.Stdout)
+		c.Check(output, tc.Contains, t.usage)
+		if t.targetHelp != "" {
+			c.Check(output, tc.Contains, fmt.Sprintf("%s is %q.\n", t.targetHelp, t.name))
 		} else {
-			c.Assert(strings.Contains(bufferString(ctx.Stdout), "Current default unit id"), tc.IsFalse)
+			c.Check(output, tc.Not(tc.Contains), "Current default")
 		}
 	}
 }

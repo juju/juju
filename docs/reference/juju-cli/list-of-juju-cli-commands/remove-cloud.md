@@ -27,9 +27,10 @@ juju remove-cloud [options] <cloud name>
 
 ## Details
 
-Remove a cloud from Juju.
+Use `--controller <controller>` to remove a definition from a
+named controller or `--client` to remove a personal definition
+from this client.
 
-If `--controller` is used, also remove the cloud from the specified controller,
-if it is not in use.
+Further reading:
 
-If `--client` is specified, Juju removes the cloud from this client.
+- https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/

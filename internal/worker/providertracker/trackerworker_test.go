@@ -102,6 +102,34 @@ func (s *trackerWorkerSuite) TestChangeAfterReadyModelDeath(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 }
 
+// TestClosedChangesDuringShutdown ensures that closing the watchers'
+// changes channels during shutdown does not fabricate an error; the worker
+// waits for the catacomb to die and exits cleanly.
+func (s *trackerWorkerSuite) TestClosedChangesDuringShutdown(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	modelUUID := s.expectModel(c)
+	cfg := s.newCloudSpec(c)
+	s.expectCloudSpec(c, cfg)
+	configChanges := s.expectConfigWatcher(c)
+	modelChanges := s.expectModelWatcher(c)
+	credentialChanges := s.expectModelCloudCredentialWatcher(c, modelUUID)
+	// The startup sync reads the cloud spec once after subscribing the
+	// credential watcher. Since no credential change occurred, the spec
+	// matches and no SetCloudSpec is called.
+	s.expectCloudSpecRead(c)
+	s.expectInvalidateCredential(c)
+
+	w, err := s.newWorker(c, s.newCloudSpecEnviron())
+	c.Assert(err, tc.ErrorIsNil)
+	defer workertest.DirtyKill(c, w)
+	s.ensureStartup(c)
+	close(configChanges)
+	close(modelChanges)
+	close(credentialChanges)
+	workertest.CleanKill(c, w)
+}
+
 // TestChangeAfterReadyModelNotFound verifies that a model removal
 // notification arriving after the watcher readiness barrier causes the
 // worker to stop. This exercises the race between watcher subscription and

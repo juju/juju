@@ -68,7 +68,7 @@ Creating a space requires a machine model whose cloud supports spaces (for examp
 
 A client can leave the new space empty or supply CIDRs of existing subnets. Juju assigns the matching subnets to the new space, including when a CIDR matches more than one subnet. If a CIDR has no match, Juju does not create the space or change the assignments.
 
-**Who can do this:** A user with {ref}`model admin access <user-access-model-admin>`.
+**Who can do this:** A user with {ref}`model admin access <model-admin-access>`.
 
 (reloading-spaces)=
 ## Reloading spaces
@@ -84,7 +84,7 @@ Reloading refreshes Juju's view of the cloud's spaces or subnets. It requires a 
 
 Juju rejects duplicate subnet ranges within the same cloud network in one discovery batch. This check does not reject the same range in different cloud networks. A failed reload can leave changes that Juju already saved in the model.
 
-**Who can do this:** A user with {ref}`model admin access <user-access-model-admin>`.
+**Who can do this:** A user with {ref}`model admin access <model-admin-access>`.
 
 (listing-spaces)=
 ## Listing spaces
@@ -95,7 +95,7 @@ See also: {ref}`Juju CLI | List spaces <list-spaces>`, [Terraform Provider for J
 
 Listing spaces returns the names, IDs and associated subnets of the spaces in the model, including on clouds where Juju cannot create spaces.
 
-**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>`.
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>`.
 
 (viewing-a-space)=
 (inspecting-a-space)=
@@ -107,7 +107,7 @@ See also: {ref}`Juju CLI | Inspect a space <inspect-a-space>`
 
 Juju looks up a space by name. It returns the space ID and subnets, the applications with endpoints bound to the space and a reported machine count based on distinct network nodes with addresses on those subnets. A valid name that has no match in the model returns a not-found error.
 
-**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>`.
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>`.
 
 (renaming-a-space)=
 ## Renaming a space
@@ -120,7 +120,7 @@ In a {ref}`machine model where Juju manages spaces <space-support-by-model-and-c
 
 Renaming does not update the {ref}`juju-mgmt-space <controller-config-juju-mgmt-space>` or {ref}`default-space <model-config-default-space>` setting. If either setting named the old space, it still holds the old name.
 
-**Who can do this:** A user with {ref}`model admin access <user-access-model-admin>`.
+**Who can do this:** A user with {ref}`model admin access <model-admin-access>`.
 
 (moving-subnets-between-spaces)=
 ## Moving subnets between spaces
@@ -133,7 +133,7 @@ In a {ref}`machine model where Juju manages spaces <space-support-by-model-and-c
 
 Juju checks the move against the machines in the model. For each space required by a machine's constraints or the bindings of its applications, the machine must have an address on a subnet that is not moving. An unmet requirement elsewhere in the model can block the move. An address the move would bring into the destination does not count towards this check. Juju also checks that the move does not put a machine's address into a space that its constraints exclude. Forcing a move logs these conflicts and bypasses the checks.
 
-**Who can do this:** A user with {ref}`model admin access <user-access-model-admin>`.
+**Who can do this:** A user with {ref}`model admin access <model-admin-access>`.
 
 (removing-a-space)=
 ## Removing a space
@@ -155,5 +155,5 @@ When Juju removes a space, it:
 - Resets application default bindings and endpoint exposure settings that refer to the space to `alpha`.
 - Clears explicit bindings to the space on regular and extra endpoints, which then use their respective application's default binding.
 
-**Who can do this:** A user with {ref}`model admin access <user-access-model-admin>`.
+**Who can do this:** A user with {ref}`model admin access <model-admin-access>`.
 

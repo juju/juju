@@ -30,9 +30,10 @@ var usageShowControllerSummary = `
 Shows detailed information of a controller.`[1:]
 
 var usageShowControllerDetails = `
-Shows extended information about a controller(s) as well as related models
-and user login details.
-
+Shows details for one or more registered controllers and the accounts used to
+connect to them. With no name, it uses the current controller. A working API
+connection is required; the model inventory is shown only to controller
+superusers.
 `[1:]
 
 const usageShowControllerExamples = `

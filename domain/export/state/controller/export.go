@@ -35,6 +35,9 @@ type nullableLoggingLokiConfig struct {
 type nullableModelMigrationRedirect struct {
 	CompletedAtIsNull bool `db:"completed_at_is_null"`
 }
+type nullableOpenfgaStore struct {
+	DeletedAtIsNull bool `db:"deleted_at_is_null"`
+}
 type nullableUpgradeInfoControllerNode struct {
 	NodeUpgradeCompletedAtIsNull bool `db:"node_upgrade_completed_at_is_null"`
 }
@@ -351,6 +354,24 @@ FROM   "model_migration_redirect" AS t`, v4_2_0.ModelMigrationRedirect{}, nullab
 	if err != nil {
 		return nil, fmt.Errorf("preparing ObjectStorePlacement statement: %w", err)
 	}
+	stmtOpenfgaAssertion, err := sqlair.Prepare(`SELECT &OpenfgaAssertion.* FROM "openfga_assertion"`, v4_2_0.OpenfgaAssertion{})
+	if err != nil {
+		return nil, fmt.Errorf("preparing OpenfgaAssertion statement: %w", err)
+	}
+	stmtOpenfgaAuthorizationModel, err := sqlair.Prepare(`SELECT &OpenfgaAuthorizationModel.* FROM "openfga_authorization_model"`, v4_2_0.OpenfgaAuthorizationModel{})
+	if err != nil {
+		return nil, fmt.Errorf("preparing OpenfgaAuthorizationModel statement: %w", err)
+	}
+	stmtOpenfgaStore, err := sqlair.Prepare(`SELECT &OpenfgaStore.*,
+       t."deleted_at" IS NULL AS &nullableOpenfgaStore.deleted_at_is_null
+FROM   "openfga_store" AS t`, v4_2_0.OpenfgaStore{}, nullableOpenfgaStore{})
+	if err != nil {
+		return nil, fmt.Errorf("preparing OpenfgaStore statement: %w", err)
+	}
+	stmtOpenfgaTuple, err := sqlair.Prepare(`SELECT &OpenfgaTuple.* FROM "openfga_tuple"`, v4_2_0.OpenfgaTuple{})
+	if err != nil {
+		return nil, fmt.Errorf("preparing OpenfgaTuple statement: %w", err)
+	}
 	stmtPasswordHashAlgorithm, err := sqlair.Prepare(`SELECT &PasswordHashAlgorithm.* FROM "password_hash_algorithm"`, v4_2_0.PasswordHashAlgorithm{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing PasswordHashAlgorithm statement: %w", err)
@@ -432,6 +453,10 @@ FROM   "upgrade_info_controller_node" AS t`, v4_2_0.UpgradeInfoControllerNode{},
 	stmtUserAuthentication, err := sqlair.Prepare(`SELECT &UserAuthentication.* FROM "user_authentication"`, v4_2_0.UserAuthentication{})
 	if err != nil {
 		return nil, fmt.Errorf("preparing UserAuthentication statement: %w", err)
+	}
+	stmtUserMacaroonRootKey, err := sqlair.Prepare(`SELECT &UserMacaroonRootKey.* FROM "user_macaroon_root_key"`, v4_2_0.UserMacaroonRootKey{})
+	if err != nil {
+		return nil, fmt.Errorf("preparing UserMacaroonRootKey statement: %w", err)
 	}
 	stmtUserPassword, err := sqlair.Prepare(`SELECT &UserPassword.* FROM "user_password"`, v4_2_0.UserPassword{})
 	if err != nil {
@@ -715,6 +740,24 @@ FROM   "upgrade_info_controller_node" AS t`, v4_2_0.UpgradeInfoControllerNode{},
 		if err := tx.Query(ctx, stmtObjectStorePlacement).GetAll(&controllerExport.ObjectStorePlacement); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return fmt.Errorf("querying ObjectStorePlacement (table object_store_placement): %w", err)
 		}
+		if err := tx.Query(ctx, stmtOpenfgaAssertion).GetAll(&controllerExport.OpenfgaAssertion); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+			return fmt.Errorf("querying OpenfgaAssertion (table openfga_assertion): %w", err)
+		}
+		if err := tx.Query(ctx, stmtOpenfgaAuthorizationModel).GetAll(&controllerExport.OpenfgaAuthorizationModel); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+			return fmt.Errorf("querying OpenfgaAuthorizationModel (table openfga_authorization_model): %w", err)
+		}
+		var nullableOpenfgaStoreRows []nullableOpenfgaStore
+		if err := tx.Query(ctx, stmtOpenfgaStore).GetAll(&controllerExport.OpenfgaStore, &nullableOpenfgaStoreRows); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+			return fmt.Errorf("querying OpenfgaStore (table openfga_store): %w", err)
+		}
+		for i, nulls := range nullableOpenfgaStoreRows {
+			if nulls.DeletedAtIsNull {
+				controllerExport.OpenfgaStore[i].DeletedAt = nil
+			}
+		}
+		if err := tx.Query(ctx, stmtOpenfgaTuple).GetAll(&controllerExport.OpenfgaTuple); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+			return fmt.Errorf("querying OpenfgaTuple (table openfga_tuple): %w", err)
+		}
 		if err := tx.Query(ctx, stmtPasswordHashAlgorithm).GetAll(&controllerExport.PasswordHashAlgorithm); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return fmt.Errorf("querying PasswordHashAlgorithm (table password_hash_algorithm): %w", err)
 		}
@@ -780,6 +823,9 @@ FROM   "upgrade_info_controller_node" AS t`, v4_2_0.UpgradeInfoControllerNode{},
 		}
 		if err := tx.Query(ctx, stmtUserAuthentication).GetAll(&controllerExport.UserAuthentication); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return fmt.Errorf("querying UserAuthentication (table user_authentication): %w", err)
+		}
+		if err := tx.Query(ctx, stmtUserMacaroonRootKey).GetAll(&controllerExport.UserMacaroonRootKey); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+			return fmt.Errorf("querying UserMacaroonRootKey (table user_macaroon_root_key): %w", err)
 		}
 		if err := tx.Query(ctx, stmtUserPassword).GetAll(&controllerExport.UserPassword); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return fmt.Errorf("querying UserPassword (table user_password): %w", err)

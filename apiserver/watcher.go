@@ -284,15 +284,15 @@ func (w *srvRemoteRelationWatcher) Next(ctx context.Context) (params.RemoteRelat
 					}
 				})
 
-			var appSettings map[string]string
+			var appSettings map[string]any
 			if len(change.AppChanged) > 0 {
-				var err error
-				appSettings, err = w.relationService.GetRelationApplicationSettings(ctx, w.relationUUID, w.applicationUUID)
+				settings, err := w.relationService.GetRelationApplicationSettings(ctx, w.relationUUID, w.applicationUUID)
 				if err != nil {
 					return params.RemoteRelationWatchResult{
 						Error: apiservererrors.ServerError(err),
 					}, nil
 				}
+				appSettings = transform.Map(settings, func(k string, v string) (string, any) { return k, v })
 			}
 
 			return params.RemoteRelationWatchResult{
@@ -302,7 +302,7 @@ func (w *srvRemoteRelationWatcher) Next(ctx context.Context) (params.RemoteRelat
 					DepartedUnits:           departed,
 					InScopeUnits:            transform.Slice(inScopeUnitNames, func(n unit.Name) int { return n.Number() }),
 					UnitCount:               len(inScopeUnitNames),
-					ApplicationSettings:     transform.Map(appSettings, func(k string, v string) (string, any) { return k, v }),
+					ApplicationSettings:     appSettings,
 					ChangedUnits:            changedUnitSettingsParams,
 				},
 			}, nil

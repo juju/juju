@@ -22,7 +22,7 @@ CREATE TRIGGER trg_log_object_store_backend_insert
 AFTER INSERT ON object_store_backend FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now', 'utc'));
+    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now'));
 END;
 
 -- update trigger for ObjectStoreBackend
@@ -35,14 +35,14 @@ WHEN
 	NEW.updated_at != OLD.updated_at
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;
 -- delete trigger for ObjectStoreBackend
 CREATE TRIGGER trg_log_object_store_backend_delete
 AFTER DELETE ON object_store_backend FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;`, columnName, namespaceID))
 	}
 }
@@ -60,7 +60,7 @@ CREATE TRIGGER trg_log_object_store_drain_info_insert
 AFTER INSERT ON object_store_drain_info FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now', 'utc'));
+    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now'));
 END;
 
 -- update trigger for ObjectStoreDrainInfo
@@ -73,14 +73,14 @@ WHEN
 	NEW.to_backend_uuid != OLD.to_backend_uuid
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;
 -- delete trigger for ObjectStoreDrainInfo
 CREATE TRIGGER trg_log_object_store_drain_info_delete
 AFTER DELETE ON object_store_drain_info FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;`, columnName, namespaceID))
 	}
 }
@@ -98,7 +98,7 @@ CREATE TRIGGER trg_log_object_store_metadata_path_insert
 AFTER INSERT ON object_store_metadata_path FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now', 'utc'));
+    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now'));
 END;
 
 -- update trigger for ObjectStoreMetadataPath
@@ -109,14 +109,14 @@ WHEN
 	NEW.metadata_uuid != OLD.metadata_uuid
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;
 -- delete trigger for ObjectStoreMetadataPath
 CREATE TRIGGER trg_log_object_store_metadata_path_delete
 AFTER DELETE ON object_store_metadata_path FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;`, columnName, namespaceID))
 	}
 }

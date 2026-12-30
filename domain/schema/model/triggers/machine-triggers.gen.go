@@ -22,7 +22,7 @@ CREATE TRIGGER trg_log_machine_insert
 AFTER INSERT ON machine FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now', 'utc'));
+    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now'));
 END;
 
 -- update trigger for Machine
@@ -42,14 +42,14 @@ WHEN
 	(NEW.keep_instance != OLD.keep_instance OR (NEW.keep_instance IS NOT NULL AND OLD.keep_instance IS NULL) OR (NEW.keep_instance IS NULL AND OLD.keep_instance IS NOT NULL))
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;
 -- delete trigger for Machine
 CREATE TRIGGER trg_log_machine_delete
 AFTER DELETE ON machine FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;`, columnName, namespaceID))
 	}
 }
@@ -67,7 +67,7 @@ CREATE TRIGGER trg_log_machine_cloud_instance_insert
 AFTER INSERT ON machine_cloud_instance FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now', 'utc'));
+    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now'));
 END;
 
 -- update trigger for MachineCloudInstance
@@ -88,14 +88,14 @@ WHEN
 	(NEW.virt_type != OLD.virt_type OR (NEW.virt_type IS NOT NULL AND OLD.virt_type IS NULL) OR (NEW.virt_type IS NULL AND OLD.virt_type IS NOT NULL))
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;
 -- delete trigger for MachineCloudInstance
 CREATE TRIGGER trg_log_machine_cloud_instance_delete
 AFTER DELETE ON machine_cloud_instance FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;`, columnName, namespaceID))
 	}
 }
@@ -113,7 +113,7 @@ CREATE TRIGGER trg_log_machine_lxd_profile_insert
 AFTER INSERT ON machine_lxd_profile FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now', 'utc'));
+    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now'));
 END;
 
 -- update trigger for MachineLxdProfile
@@ -125,14 +125,14 @@ WHEN
 	NEW.array_index != OLD.array_index
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;
 -- delete trigger for MachineLxdProfile
 CREATE TRIGGER trg_log_machine_lxd_profile_delete
 AFTER DELETE ON machine_lxd_profile FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;`, columnName, namespaceID))
 	}
 }
@@ -150,7 +150,7 @@ CREATE TRIGGER trg_log_machine_reprovision_insert
 AFTER INSERT ON machine_reprovision FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now', 'utc'));
+    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now'));
 END;
 
 -- update trigger for MachineReprovision
@@ -161,14 +161,14 @@ WHEN
 	NEW.requested_at != OLD.requested_at
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;
 -- delete trigger for MachineReprovision
 CREATE TRIGGER trg_log_machine_reprovision_delete
 AFTER DELETE ON machine_reprovision FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;`, columnName, namespaceID))
 	}
 }
@@ -186,7 +186,7 @@ CREATE TRIGGER trg_log_machine_requires_reboot_insert
 AFTER INSERT ON machine_requires_reboot FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now', 'utc'));
+    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now'));
 END;
 
 -- update trigger for MachineRequiresReboot
@@ -197,14 +197,14 @@ WHEN
 	NEW.created_at != OLD.created_at
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;
 -- delete trigger for MachineRequiresReboot
 CREATE TRIGGER trg_log_machine_requires_reboot_delete
 AFTER DELETE ON machine_requires_reboot FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;`, columnName, namespaceID))
 	}
 }
@@ -222,7 +222,7 @@ CREATE TRIGGER trg_log_machine_ssh_host_key_insert
 AFTER INSERT ON machine_ssh_host_key FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now', 'utc'));
+    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now'));
 END;
 
 -- update trigger for MachineSshHostKey
@@ -234,14 +234,14 @@ WHEN
 	NEW.ssh_key != OLD.ssh_key
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;
 -- delete trigger for MachineSshHostKey
 CREATE TRIGGER trg_log_machine_ssh_host_key_delete
 AFTER DELETE ON machine_ssh_host_key FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;`, columnName, namespaceID))
 	}
 }

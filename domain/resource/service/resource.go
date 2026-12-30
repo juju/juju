@@ -7,6 +7,7 @@ import (
 	"context"
 	"io"
 	"regexp"
+	"slices"
 
 	coreapplication "github.com/juju/juju/core/application"
 	"github.com/juju/juju/core/logger"
@@ -46,6 +47,13 @@ type State interface {
 	// given resource UUIDs. These resource UUIDs must have been returned
 	// by AddResourcesBeforeApplication.
 	DeleteResourcesAddedBeforeApplication(ctx context.Context, resUUIDs []coreresource.UUID) error
+
+	// DeleteUnattachedPendingResources deletes resources staged for the given
+	// application name that have no application link, together with their file
+	// and container image store links and their own object store path aliases.
+	// Object store or container image metadata is deleted only when no
+	// remaining path alias, resource or charm references it.
+	DeleteUnattachedPendingResources(ctx context.Context, applicationName string, resourceNames []string) error
 
 	// DeleteUnitResources deletes the association of resources with a specific
 	// unit.
@@ -183,9 +191,7 @@ const (
 	applicationSnippet = "(?:[a-z][a-z0-9]*(?:-[a-z0-9]*[a-z][a-z0-9]*)*)"
 )
 
-var (
-	validApplication = regexp.MustCompile("^" + applicationSnippet + "$")
-)
+var validApplication = regexp.MustCompile("^" + applicationSnippet + "$")
 
 // Service provides the API for working with resources.
 type Service struct {
@@ -353,8 +359,9 @@ func (s *Service) ListAllModelResources(ctx context.Context) ([]coreresource.Res
 //
 // If the application doesn't have any resources, no error are
 // returned, the result just contain an empty list.
-func (s *Service) GetResourcesByApplicationUUID(ctx context.Context, applicationID coreapplication.UUID) ([]coreresource.Resource,
-	error) {
+func (s *Service) GetResourcesByApplicationUUID(
+	ctx context.Context, applicationID coreapplication.UUID,
+) ([]coreresource.Resource, error) {
 	if err := applicationID.Validate(); err != nil {
 		return nil, errors.Errorf("%w: %w", err, applicationerrors.ApplicationUUIDNotValid)
 	}
@@ -470,7 +477,6 @@ func (s *Service) storeResource(
 	args resource.StoreResourceArgs,
 	incrementCharmModifiedVersion bool,
 ) (err error) {
-
 	resName, resType, err := s.st.GetResourceNameAndType(ctx, args.ResourceUUID)
 	if err != nil {
 		return errors.Errorf("getting resource: %w", err)
@@ -761,6 +767,40 @@ func (s *Service) DeleteResourcesAddedBeforeApplication(ctx context.Context, res
 		}
 	}
 	return s.st.DeleteResourcesAddedBeforeApplication(ctx, resUUIDs)
+}
+
+// RemoveUnattachedPendingResources removes resources that were staged for the
+// named application and never attached to it. Resources named in resourceNames
+// are removed; when resourceNames is empty every resource staged for the
+// application is removed.
+//
+// The caller must hold the application-creation responsibility for the named
+// application: concurrent staging for the same application name is not
+// supported, and this operation is not safe to run against an application name
+// another workflow is actively staging resources for.
+//
+// The operation removes the pending link, the resource, its file or container
+// image store link, and the resource's own object store path alias. Object
+// store or container image metadata is removed only when no remaining path
+// alias, resource or charm references it, so metadata shared with another
+// owner is retained. A resource with an application link is always retained,
+// so the operation is safe to repeat after an application creation whose
+// result is unknown. The stored payload is reclaimed by the object store once
+// its metadata is gone.
+func (s *Service) RemoveUnattachedPendingResources(
+	ctx context.Context,
+	applicationName string,
+	resourceNames []string,
+) error {
+	if !isValidApplicationName(applicationName) {
+		return errors.Errorf("application name %q: %w",
+			applicationName, applicationerrors.ApplicationNameNotValid)
+	}
+	if slices.Contains(resourceNames, "") {
+		return errors.Errorf("resource name is empty: %w",
+			resourceerrors.ResourceNameNotValid)
+	}
+	return errors.Capture(s.st.DeleteUnattachedPendingResources(ctx, applicationName, resourceNames))
 }
 
 // ImportResources sets resources imported in migration. It first builds all the

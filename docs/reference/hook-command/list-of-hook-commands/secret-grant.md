@@ -22,9 +22,10 @@ secret-grant [options] <ID>
 
 ## Details
 
-Grant access to view the value of a specified secret.
-Access is granted in the context of a relation - unless revoked
-earlier, once the relation is removed, so too is the access grant.
+Grant read access to the application at the other end of a relation.
+Specify `--relation` when outside a relation hook. Within the same model,
+use `--unit` if the target is one unit of the related application.
 
-By default, all units of the related application are granted access.
-Optionally specify a unit name to limit access to just that unit.
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/

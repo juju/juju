@@ -42,8 +42,9 @@ type Attrs map[string]any
 // methods.
 type ConfigCommandBase struct {
 	// Fields to be set by child
-	Resettable bool     // does this command allow resetting config values?
-	CantReset  []string // keys which can't be reset
+	Resettable    bool     // does this command allow resetting config values?
+	CantReset     []string // keys which can't be reset
+	FileFlagUsage string   // Optional help override for the shared --file flag.
 
 	// Flag values
 	ConfigFile cmd.FileVar
@@ -62,7 +63,11 @@ type ConfigCommandBase struct {
 
 // SetFlags implements cmd.Command.SetFlags.
 func (c *ConfigCommandBase) SetFlags(f *gnuflag.FlagSet) {
-	f.Var(&c.ConfigFile, "file", "Path to yaml-formatted configuration file")
+	usage := c.FileFlagUsage
+	if usage == "" {
+		usage = "Path to yaml-formatted configuration file"
+	}
+	f.Var(&c.ConfigFile, "file", usage)
 	f.BoolVar(&c.Color, "color", false, "Use ANSI color codes in output")
 	f.BoolVar(&c.NoColor, "no-color", false, "Disable ANSI color codes in tabular output")
 	if c.Resettable {

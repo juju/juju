@@ -70,7 +70,7 @@ As for all machine clouds, credentials are stored in `credentials.yaml` on the c
 
 ```yaml
 credentials:
-  google                         # Predefined cloud name for GCE
+  google:                         # Predefined cloud name for GCE
     <credential-name>:             # User-defined credential name
       auth-type: <auth-type>       # oauth2 | jsonfile | service-account (see Authentication types below)
       <attribute>: <value>         # Auth-type-specific attributes (see below)

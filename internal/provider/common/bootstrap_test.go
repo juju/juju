@@ -828,6 +828,7 @@ func (s *BootstrapSuite) TestConfigureMachineSkipsSetupWhenCancelled(c *tc.C) {
 // remote failure is preserved and no fallback cleanup reconnects.
 func (s *BootstrapSuite) TestConfigureMachineTrapCleansUpOnRemoteFailure(c *tc.C) {
 	root, logPath, err := s.runConfigureWithFakeSSH(c, "remote-fail")
+	c.Check(err, tc.ErrorIs, environs.ErrRecoveryAgentMayBeRunning)
 	c.Check(err, tc.ErrorMatches, "subprocess encountered error code 1")
 	c.Check(readSSHLog(c, logPath), tc.DeepEquals,
 		[]string{"mkdir", "stream", "setup", "trap-cleanup", "setup-end"})
@@ -902,6 +903,7 @@ func (s *BootstrapSuite) TestConfigureMachineCancelledDuringDispatch(c *tc.C) {
 		&cancellingClient{Client: client, cancelOn: "umask", cancel: cancel})
 
 	c.Check(err, tc.ErrorIs, bootstrap.Cancelled())
+	c.Check(err, tc.Not(tc.ErrorIs), environs.ErrRecoveryAgentMayBeRunning)
 	c.Check(strings.Contains(err.Error(), "transporting files to machine"), tc.IsTrue)
 	// The configure script never ran: the trailing ssh call is the
 	// fallback cleanup of the partially staged files.
@@ -924,8 +926,34 @@ func (s *BootstrapSuite) TestConfigureMachineCancelledBeforeConfigure(c *tc.C) {
 	err = fixture.run(envtesting.BootstrapContext(ctx, c), client)
 
 	c.Check(err, tc.ErrorIs, bootstrap.Cancelled())
+	c.Check(err, tc.Not(tc.ErrorIs), environs.ErrRecoveryAgentMayBeRunning)
 	c.Check(readSSHLog(c, fixture.logPath), tc.DeepEquals,
 		[]string{"mkdir", "stream", "cleanup"})
+}
+
+func (s *BootstrapSuite) TestConfigureMachineCancelledAtSSHCommandConstruction(c *tc.C) {
+	fixture := s.newConfigureFixture(c, "")
+	ctx, cancel := context.WithCancel(c.Context())
+	defer cancel()
+	client, err := ssh.NewOpenSSHClient()
+	c.Assert(err, tc.ErrorIsNil)
+
+	err = fixture.run(envtesting.BootstrapContext(ctx, c),
+		&cancellingClient{Client: client, cancelOn: "sudo", cancel: cancel})
+
+	c.Check(err, tc.ErrorIs, bootstrap.Cancelled())
+	c.Check(err, tc.ErrorIs, context.Canceled)
+	c.Check(err, tc.Not(tc.ErrorIs), environs.ErrRecoveryAgentMayBeRunning)
+	c.Check(readSSHLog(c, fixture.logPath), tc.DeepEquals,
+		[]string{"mkdir", "stream", "cleanup"})
+}
+
+func (s *BootstrapSuite) TestConfigureMachineCleanupFailureAfterRecoverySetup(c *tc.C) {
+	_, logPath, err := s.runConfigureWithFakeSSH(c, "lost-ack-rm")
+	c.Check(err, tc.ErrorMatches, "cleaning up staged files: .*")
+	c.Check(err, tc.ErrorIs, environs.ErrRecoveryAgentMayBeRunning)
+	c.Check(readSSHLog(c, logPath), tc.DeepEquals,
+		[]string{"mkdir", "stream", "setup", "trap-cleanup", "setup-end", "cleanup"})
 }
 
 // cancellingClient cancels the run's context synchronously when the
@@ -1076,7 +1104,7 @@ if [[ "${args[0]}" == sudo ]]; then
 		fi
 	}
 	export -f cat rm
-	if [[ %[2]q == lost-ack ]]; then
+	if [[ %[2]q == lost-ack* ]]; then
 		exec 1>/dev/null
 	fi
 	"${args[@]:1}"
@@ -1087,7 +1115,7 @@ case "${args[0]}" in
 	umask) echo stream >> %[3]q ;;
 	rm)
 		echo cleanup >> %[3]q
-		if [[ %[2]q == conn-fail-rm ]]; then
+		if [[ %[2]q == *-rm ]]; then
 			echo 'cannot remove staging' >&2
 			exit 1
 		fi

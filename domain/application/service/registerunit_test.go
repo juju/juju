@@ -108,6 +108,7 @@ func (s *registerCAASUnitSuite) TestRegisterNewCAASUnit(c *tc.C) {
 	)
 	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").
 		Return(appUUID, nil)
+	s.state.EXPECT().IsUnitlessApplication(gomock.Any(), appUUID.String()).Return(false, nil)
 	s.storageService.EXPECT().MakeRegisterNewCAASUnitStorageArg(
 		gomock.Any(), appUUID, gomock.Any(), gomock.Any(),
 	).Return(storageArg, nil).AnyTimes()
@@ -184,6 +185,7 @@ func (s *registerCAASUnitSuite) TestRegisterExistingCAASUnit(c *tc.C) {
 	)
 	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").
 		Return(appUUID, nil)
+	s.state.EXPECT().IsUnitlessApplication(gomock.Any(), appUUID.String()).Return(false, nil)
 	s.storageService.EXPECT().MakeRegisterExistingCAASUnitStorageArg(
 		gomock.Any(), unitUUID, gomock.Any(), gomock.Any(),
 	).Return(storageArg, nil).AnyTimes()
@@ -262,6 +264,7 @@ func (s *registerCAASUnitSuite) TestRegisterCAASUnitApplicationNoPods(c *tc.C) {
 	s.state.EXPECT().GetApplicationUUIDByName(gomock.Any(), "foo").Return(
 		appUUID, nil,
 	).AnyTimes()
+	s.state.EXPECT().IsUnitlessApplication(gomock.Any(), appUUID.String()).Return(false, nil)
 
 	p := application.RegisterCAASUnitParams{
 		ApplicationName: "foo",

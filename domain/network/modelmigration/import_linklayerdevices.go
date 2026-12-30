@@ -81,6 +81,9 @@ func (i *importOperation) importLinkLayerDevices(
 	if err != nil {
 		return errors.Capture(err)
 	}
+	if len(lldData) == 0 {
+		return nil
+	}
 	if err := i.migrationService.ImportLinkLayerDevices(ctx, lldData); err != nil {
 		return errors.Errorf("importing link layer devices: %w", err)
 	}
@@ -93,11 +96,24 @@ func (i *importOperation) transformLinkLayerDevices(
 	modelLLD []description.LinkLayerDevice,
 	addresses []description.IPAddress,
 ) ([]internal.ImportLinkLayerDevice, error) {
-	data := make([]internal.ImportLinkLayerDevice, len(modelLLD))
+	data := make([]internal.ImportLinkLayerDevice, 0, len(modelLLD))
 
 	cloudType, err := i.migrationService.GetModelCloudType(ctx)
 	if err != nil {
 		return nil, errors.Capture(err)
+	}
+
+	devicesByMachine := make(map[string]map[string]corenetwork.LinkLayerDeviceInfo)
+	for _, lld := range modelLLD {
+		devices := devicesByMachine[lld.MachineID()]
+		if devices == nil {
+			devices = make(map[string]corenetwork.LinkLayerDeviceInfo)
+			devicesByMachine[lld.MachineID()] = devices
+		}
+		devices[lld.Name()] = corenetwork.LinkLayerDeviceInfo{
+			Type:       corenetwork.LinkLayerDeviceType(lld.Type()),
+			ParentName: lld.ParentName(),
+		}
 	}
 
 	// Temporary map to index llds by machine and name, to distribute addresses
@@ -105,9 +121,21 @@ func (i *importOperation) transformLinkLayerDevices(
 		machineID string
 		name      string
 	}
-	llds := make(map[key]*internal.ImportLinkLayerDevice, len(modelLLD))
+	llds := make(map[key]int, len(modelLLD))
+	ignoredDevices := make(map[key]bool)
 
-	for i, lld := range modelLLD {
+	for _, lld := range modelLLD {
+		k := key{
+			machineID: lld.MachineID(),
+			name:      lld.Name(),
+		}
+		if corenetwork.IsFanDevice(lld.Name(), devicesByMachine[lld.MachineID()]) {
+			i.logger.Warningf(ctx, "ignoring legacy fan device %q for machine %q",
+				lld.Name(), lld.MachineID())
+			ignoredDevices[k] = true
+			continue
+		}
+
 		lldUUID, err := uuid.NewUUID()
 		if err != nil {
 			return nil, errors.Errorf("creating UUID for link layer device %q", lld.Name())
@@ -116,7 +144,7 @@ func (i *importOperation) transformLinkLayerDevices(
 		if err != nil {
 			return nil, errors.Errorf("encoding device type for link layer device %q: %w", lld.Name(), err)
 		}
-		data[i] = internal.ImportLinkLayerDevice{
+		data = append(data, internal.ImportLinkLayerDevice{
 			UUID:             lldUUID.String(),
 			Name:             lld.Name(),
 			MachineID:        lld.MachineID(),
@@ -128,14 +156,21 @@ func (i *importOperation) transformLinkLayerDevices(
 			IsAutoStart:      lld.IsAutoStart(),
 			IsEnabled:        lld.IsUp(),
 			ParentDeviceName: lld.ParentName(),
-		}
-		llds[key{
-			machineID: lld.MachineID(),
-			name:      lld.Name(),
-		}] = &data[i]
+		})
+		llds[k] = len(data) - 1
 	}
 
 	for _, address := range addresses {
+		devKey := key{
+			machineID: address.MachineID(),
+			name:      address.DeviceName(),
+		}
+		if ignoredDevices[devKey] {
+			i.logger.Warningf(ctx, "ignoring address %q on legacy fan device %q for machine %q",
+				address.Value(), address.DeviceName(), address.MachineID())
+			continue
+		}
+
 		scope := corenetwork.NewMachineAddress(address.Value()).Scope
 		if scope == corenetwork.ScopeFanLocal {
 			i.logger.Warningf(ctx, "ignoring legacy fan address %q on device %q for machine %q",
@@ -148,10 +183,7 @@ func (i *importOperation) transformLinkLayerDevices(
 			return nil, errors.Errorf("creating UUID for address %q of device %q", address.Value(),
 				address.DeviceName())
 		}
-		device, ok := llds[key{
-			machineID: address.MachineID(),
-			name:      address.DeviceName(),
-		}]
+		idx, ok := llds[devKey]
 		if !ok {
 			return nil, errors.Errorf("address %q for machine %q on device %q not found", address.Value(), address.MachineID(),
 				address.DeviceName())
@@ -170,7 +202,7 @@ func (i *importOperation) transformLinkLayerDevices(
 			providerSubnetID = address.ProviderSubnetID()
 		}
 
-		device.Addresses = append(device.Addresses, internal.ImportIPAddress{
+		data[idx].Addresses = append(data[idx].Addresses, internal.ImportIPAddress{
 			UUID:             addressUUID.String(),
 			Type:             addrType,
 			Scope:            scope,

@@ -17,6 +17,9 @@ import (
 	internallogger "github.com/juju/juju/internal/logger"
 )
 
+// CloudReferenceURL is the Cloud reference linked from Juju command help.
+const CloudReferenceURL = "https://canonical.com/juju/docs/juju-cli/latest/reference/cloud/"
+
 var logger = internallogger.GetLogger("juju.cmd.juju.common")
 
 type chooseCloudRegionError struct {

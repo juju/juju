@@ -277,8 +277,8 @@ type Meta struct {
 	Containers map[string]Container    `json:"containers,omitempty" yaml:"containers,omitempty"`
 	Assumes    *assumes.ExpressionTree `json:"assumes,omitempty" yaml:"assumes,omitempty"`
 	CharmUser  RunAs                   `json:"charm-user,omitempty" yaml:"charm-user,omitempty"`
-	// Unitless requires the charm to run in a unitless environment. It defaults
-	// to false and is independent of the virtual-charm assumes feature.
+	// Unitless requires the charm to run in a unitless environment. It
+	// defaults to false and is independent of the "unitless" assumes feature.
 	Unitless bool `json:"unitless,omitempty"`
 }
 

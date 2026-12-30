@@ -22,7 +22,7 @@ CREATE TRIGGER trg_log_workload_tracing_config_insert
 AFTER INSERT ON workload_tracing_config FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now', 'utc'));
+    VALUES (1, %[2]d, NEW.%[1]s, DATETIME('now'));
 END;
 
 -- update trigger for WorkloadTracingConfig
@@ -33,14 +33,14 @@ WHEN
 	NEW.value != OLD.value
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (2, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;
 -- delete trigger for WorkloadTracingConfig
 CREATE TRIGGER trg_log_workload_tracing_config_delete
 AFTER DELETE ON workload_tracing_config FOR EACH ROW
 BEGIN
     INSERT INTO change_log (edit_type_id, namespace_id, changed, created_at)
-    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now', 'utc'));
+    VALUES (4, %[2]d, OLD.%[1]s, DATETIME('now'));
 END;`, columnName, namespaceID))
 	}
 }

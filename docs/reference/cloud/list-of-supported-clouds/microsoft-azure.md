@@ -79,7 +79,7 @@ As for all machine clouds, credentials are stored in `credentials.yaml` on the c
 
 ```yaml
 credentials:
-  azure                          # Predefined cloud name for Azure
+  azure:                          # Predefined cloud name for Azure
     <credential-name>:             # User-defined credential name
       auth-type: <auth-type>       # managed-identity | interactive | service-principal-secret (see Authentication types)
       <attribute>: <value>         # Auth-type-specific attributes (see below)

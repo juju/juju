@@ -10581,6 +10581,70 @@
         }
     },
     {
+        "Name": "ModelGeneration",
+        "Description": "",
+        "Version": 5,
+        "Schema": {
+            "type": "object",
+            "properties": {
+                "AddGeneration": {
+                    "type": "object",
+                    "properties": {
+                        "Params": {
+                            "$ref": "#/definitions/AddGenerationArg"
+                        },
+                        "Result": {
+                            "$ref": "#/definitions/AddGenerationResult"
+                        }
+                    }
+                }
+            },
+            "definitions": {
+                "AddGenerationArg": {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string"
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "name"
+                    ]
+                },
+                "AddGenerationResult": {
+                    "type": "object",
+                    "properties": {
+                        "created-at": {
+                            "type": "string",
+                            "format": "date-time"
+                        },
+                        "created-by": {
+                            "type": "string"
+                        },
+                        "id": {
+                            "type": "integer"
+                        },
+                        "name": {
+                            "type": "string"
+                        },
+                        "uuid": {
+                            "type": "string"
+                        }
+                    },
+                    "additionalProperties": false,
+                    "required": [
+                        "uuid",
+                        "id",
+                        "name",
+                        "created-by",
+                        "created-at"
+                    ]
+                }
+            }
+        }
+    },
+    {
         "Name": "ModelManager",
         "Description": "",
         "Version": 11,

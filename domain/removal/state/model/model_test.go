@@ -231,6 +231,31 @@ func (s *modelSuite) TestEnsureModelNotAliveCascadeRetryReturnsDyingRelations(c 
 	c.Check(relationLife, tc.Equals, life.Dying)
 }
 
+// TestEnsureModelNotAliveCascadePeerRelation checks that a peer relation
+// becomes dying with the model, but is not returned for scheduling, on the
+// first call or on a retry.
+func (s *modelSuite) TestEnsureModelNotAliveCascadePeerRelation(c *tc.C) {
+	relUUID := s.createRelation(c)
+	appSvc := s.setupApplicationService(c)
+	appUUID := s.createIAASApplicationWithCharm(c, appSvc, "app3", &stubCharm{name: "test-charm", peers: true})
+	peerUUID := s.getPeerRelationUUID(c, appUUID)
+
+	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+	modelUUID := s.getModelUUID(c)
+	destroyStorage := true
+
+	artifacts, err := st.EnsureModelNotAliveCascade(c.Context(), modelUUID, &destroyStorage)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(artifacts.RelationUUIDs, tc.DeepEquals, []string{relUUID.String()})
+
+	s.checkRelationLife(c, relUUID, life.Dying)
+	s.checkRelationLife(c, peerUUID, life.Dying)
+
+	artifacts, err = st.EnsureModelNotAliveCascade(c.Context(), modelUUID, &destroyStorage)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(artifacts.RelationUUIDs, tc.DeepEquals, []string{relUUID.String()})
+}
+
 func (s *modelSuite) TestEnsureModelNotAliveCascadeEmpty(c *tc.C) {
 	st := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
 

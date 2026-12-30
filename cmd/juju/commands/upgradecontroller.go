@@ -38,26 +38,27 @@ var usageUpgradeControllerSummary = `
 Upgrades Juju on a controller.`[1:]
 
 var usageUpgradeControllerDetails = `
-This command upgrades the Juju agent for a controller.
+Request an in-place patch upgrade of the current controller, or select a
+controller with ` + "`-c`" + `. The CLI requires controller superuser access.
 
-A controller's agent version can be shown with `[1:] + "`juju model-config -m controller agent-version`" + `.
-A version is denoted by: ` + "`major.minor.patch`" + `.
+Use ` + "`--dry-run`" + ` to check the candidate without starting an upgrade.
+Use ` + "`--agent-version`" + ` for a specific patch. If omitted, Juju selects
+the latest available patch from the selected agent stream, defaulting to
+the current stream.
 
-You can upgrade the controller to a new patch version by specifying
-the ` + "`--agent-version`" + ` flag. If not specified, the upgrade candidate
-will default to the most recent patch version matching the current
-major and minor version. Upgrading to a new major or minor version is
-not supported.
+The request does not wait for controller instances to finish upgrading.
+Use ` + "`juju model-config -m controller agent-version`" + ` to read the
+current controller model's configured target, not the version running on
+every instance.
 
-The command will abort if an upgrade is in progress. It will also abort if
-a previous upgrade was not fully completed (e.g., if one of the
-controllers in a high availability model failed to upgrade).
+Further reading:
 
+- https://canonical.com/juju/docs/juju-cli/latest/reference/controller/
 `
 
 const usageUpgradeControllerExamples = `
     juju upgrade-controller --dry-run
-    juju upgrade-controller --agent-version 2.0.1
+    juju upgrade-controller --agent-version 4.1.2
 `
 
 const upgradeControllerMessage = "upgrade to this version by running\n    juju upgrade-controller"
@@ -78,8 +79,7 @@ type upgradeControllerCommand struct {
 	AssumeYes   bool
 	AgentStream string
 	timeout     time.Duration
-	// IgnoreAgentVersions is used to allow an admin to request an agent
-	// version without waiting for all agents to be at the right version.
+	// IgnoreAgentVersions is accepted for CLI compatibility.
 	IgnoreAgentVersions bool
 
 	modelConfigAPI   ModelConfigAPI
@@ -105,13 +105,13 @@ func (c *upgradeControllerCommand) SetFlags(f *gnuflag.FlagSet) {
 
 	f.StringVar(&c.vers, "agent-version", "", "Upgrade to specific version")
 	f.StringVar(&c.AgentStream, "agent-stream", "", "Check this agent stream for upgrades")
-	f.BoolVar(&c.BuildAgent, "build-agent", false, "Build a local version of the agent binary; for development use only")
+	f.BoolVar(&c.BuildAgent, "build-agent", false, "Build a local version of the agent binary for development (machine clouds only)")
 	f.BoolVar(&c.DryRun, "dry-run", false, "Don't change anything, just report what would be changed")
-	f.BoolVar(&c.AssumeYes, "y", false, "Answer 'yes' to confirmation prompts")
+	f.BoolVar(&c.AssumeYes, "y", false, "Accepted for compatibility; this command does not prompt for confirmation")
 	f.BoolVar(&c.AssumeYes, "yes", false, "")
 	f.BoolVar(&c.IgnoreAgentVersions, "ignore-agent-versions", false,
-		"Don't check if all agents have already reached the current version")
-	f.DurationVar(&c.timeout, "timeout", 10*time.Minute, "Timeout before upgrade is aborted")
+		"Accepted for compatibility; does not bypass the controller readiness check")
+	f.DurationVar(&c.timeout, "timeout", 10*time.Minute, "Accepted for compatibility; does not limit or cancel the rollout")
 }
 
 func (c *upgradeControllerCommand) Init(args []string) error {

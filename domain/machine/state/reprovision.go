@@ -95,7 +95,7 @@ GROUP BY   m.uuid, m.net_node_uuid, mci.instance_id, m.life_id
 	if err != nil {
 		return reprovisionDetachStatements{}, errors.Errorf("preparing reprovision detach target query: %w", err)
 	}
-	statements.network, err = st.prepareReprovisionNetworkStatements()
+	statements.network, err = st.prepareDeleteMachineNetworkStatements()
 	if err != nil {
 		return reprovisionDetachStatements{}, errors.Errorf("preparing network cleanup statements: %w", err)
 	}
@@ -213,12 +213,12 @@ func (st *State) detachLostMachineCloudInstance(
 		return errors.Errorf("allocating replacement unit ordinals: %w", err)
 	}
 
-	if err := runReprovisionStatements(
+	if err := runStatements(
 		ctx, tx, statements.network, netNode{UUID: target.NetNodeUUID},
 	); err != nil {
 		return errors.Errorf("clearing network state: %w", err)
 	}
-	if err := runReprovisionStatements(ctx, tx, statements.blockDevice, machineUUID); err != nil {
+	if err := runStatements(ctx, tx, statements.blockDevice, machineUUID); err != nil {
 		return errors.Errorf("clearing block devices: %w", err)
 	}
 	if err := st.resetReprovisionStorage(
@@ -226,13 +226,13 @@ func (st *State) detachLostMachineCloudInstance(
 	); err != nil {
 		return errors.Errorf("clearing machine-scoped storage: %w", err)
 	}
-	if err := runReprovisionStatements(ctx, tx, statements.relationScope, machineUUID); err != nil {
+	if err := runStatements(ctx, tx, statements.relationScope, machineUUID); err != nil {
 		return errors.Errorf("departing relation scopes: %w", err)
 	}
 	if err := st.replaceReprovisionUnits(ctx, tx, unitReplacements, statements.units); err != nil {
 		return errors.Errorf("replacing reprovision units: %w", err)
 	}
-	if err := runReprovisionStatements(ctx, tx, statements.machineData, machineUUID); err != nil {
+	if err := runStatements(ctx, tx, statements.machineData, machineUUID); err != nil {
 		return errors.Errorf("clearing stale machine instance data: %w", err)
 	}
 
@@ -512,7 +512,7 @@ func (st *State) replaceReprovisionUnits(
 		if err := tx.Query(ctx, statements.resetRelationState, replacement).Run(); err != nil {
 			return errors.Errorf("resetting retired unit relation state %q: %w", replacement.OldUUID, err)
 		}
-		if err := runReprovisionStatements(ctx, tx, statements.transfer, replacement); err != nil {
+		if err := runStatements(ctx, tx, statements.transfer, replacement); err != nil {
 			return errors.Errorf("transferring replacement unit data %q: %w", replacement.NewUUID, err)
 		}
 	}
@@ -608,7 +608,7 @@ DELETE FROM secret_permission
 WHERE  subject_uuid = $reprovisionUnitReplacement.old_uuid
 OR     scope_uuid = $reprovisionUnitReplacement.old_uuid`,
 	}
-	return st.prepareReprovisionStatements(queries, reprovisionUnitReplacement{})
+	return st.prepareStatements(queries, reprovisionUnitReplacement{})
 }
 
 func replacementUnitNameCollisionError(oldName, newName string) error {
@@ -696,10 +696,13 @@ WHERE unit_uuid IN (
     SELECT tu.uuid FROM target_units AS tu
 )`,
 	}
-	return st.prepareReprovisionStatements(queries, entityUUID{})
+	return st.prepareStatements(queries, entityUUID{})
 }
 
-func (st *State) prepareReprovisionNetworkStatements() ([]*sqlair.Statement, error) {
+// prepareDeleteMachineNetworkStatements prepares deletion of the old
+// instance's observed addresses and link-layer devices. Recovery and
+// reprovisioning discard these together and handle lifecycle separately.
+func (st *State) prepareDeleteMachineNetworkStatements() ([]*sqlair.Statement, error) {
 	queries := []string{
 		// Delete provider identifiers for IP addresses observed on the old
 		// machine instance.
@@ -788,7 +791,7 @@ WHERE net_node_uuid = $netNode.net_node_uuid`,
 DELETE FROM net_node_hostname_address
 WHERE net_node_uuid = $netNode.net_node_uuid`,
 	}
-	return st.prepareReprovisionStatements(queries, netNode{})
+	return st.prepareStatements(queries, netNode{})
 }
 
 func (st *State) prepareReprovisionBlockDeviceStatements() ([]*sqlair.Statement, error) {
@@ -822,7 +825,7 @@ AND uuid NOT IN (
     SELECT block_device_uuid FROM attached_block_devices
 )`,
 	}
-	return st.prepareReprovisionStatements(queries, entityUUID{})
+	return st.prepareStatements(queries, entityUUID{})
 }
 
 func (st *State) prepareReprovisionMachineDataStatements() ([]*sqlair.Statement, error) {
@@ -854,7 +857,7 @@ SET instance_id = NULL,
     virt_type = NULL
 WHERE machine_uuid = $entityUUID.uuid`,
 	}
-	return st.prepareReprovisionStatements(queries, entityUUID{})
+	return st.prepareStatements(queries, entityUUID{})
 }
 
 func (st *State) prepareReprovisionStatusStatements() (*sqlair.Statement, *sqlair.Statement, error) {
@@ -889,7 +892,7 @@ WHERE machine_uuid = $setMachineStatus.machine_uuid
 	return machineStatusStmt, instanceStatusStmt, nil
 }
 
-func (st *State) prepareReprovisionStatements(
+func (st *State) prepareStatements(
 	queries []string, typeSample any,
 ) ([]*sqlair.Statement, error) {
 	statements := make([]*sqlair.Statement, len(queries))
@@ -903,7 +906,7 @@ func (st *State) prepareReprovisionStatements(
 	return statements, nil
 }
 
-func runReprovisionStatements(
+func runStatements(
 	ctx context.Context, tx *sqlair.TX, statements []*sqlair.Statement, arg any,
 ) error {
 	for _, stmt := range statements {

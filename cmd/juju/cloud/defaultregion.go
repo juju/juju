@@ -29,6 +29,8 @@ var usageSetDefaultRegionSummary = `
 Gets, sets, or unsets the default region for a cloud on this client.`[1:]
 
 var usageSetDefaultRegionDetails = `
+A default region set on this client is not saved unless the client has a
+registered credential for the cloud.
 `[1:]
 
 const usageSetDefaultRegionnExamples = `

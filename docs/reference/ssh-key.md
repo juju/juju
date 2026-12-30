@@ -36,7 +36,7 @@ See also: {ref}`Juju CLI | Add an SSH key <add-an-ssh-key>`, [Terraform Provider
 
 Adding a key authorizes it for your Juju user in the selected model. Each key must be a valid public key, must not use Juju's reserved `juju-system-key` comment, and must not duplicate a fingerprint already registered for your user in that model. Adding multiple keys is all-or-nothing: if any key is refused, none are added.
 
-**Who can do this:** A {ref}`model admin <user-access-model-admin>` or a {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** A {ref}`model admin <model-admin-access>` or a {ref}`controller superuser <controller-superuser-access>`.
 
 (importing-ssh-keys)=
 ## Importing SSH keys
@@ -49,7 +49,7 @@ Importing fetches public keys from a GitHub (`gh:<account>`) or Launchpad (`lp:<
 
 Each source is processed independently, so a failure on one does not undo keys imported from another. An import targets the named Juju user (some clients fix the recipient to `admin`).
 
-**Who can do this:** A {ref}`model admin <user-access-model-admin>` or a {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** A {ref}`model admin <model-admin-access>` or a {ref}`controller superuser <controller-superuser-access>`.
 
 (listing-ssh-keys)=
 ## Listing SSH keys
@@ -60,7 +60,7 @@ See also: {ref}`Juju CLI | List SSH keys <view-the-available-ssh-keys>`, [Terraf
 
 Listing returns only your own keys in the selected model (even if you are a model admin), as SHA256 fingerprints or full public keys. An empty list means no keys are registered and is not an error.
 
-**Who can do this:** A user with at least {ref}`model read access <user-access-model-read>` to the model, or a {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** A user with at least {ref}`model read access <model-read-access>` to the model, or a {ref}`controller superuser <controller-superuser-access>`.
 
 (removing-an-ssh-key)=
 ## Removing an SSH key
@@ -73,4 +73,4 @@ Removing a key withdraws its authorization for your user in the selected model w
 
 Keys are matched by exact SHA256 fingerprint, full public key, or comment. A shared comment matches every key of the user in that model with that comment; an unmatched identifier makes no changes and is not an error.
 
-**Who can do this:** A {ref}`model admin <user-access-model-admin>` or a {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** A {ref}`model admin <model-admin-access>` or a {ref}`controller superuser <controller-superuser-access>`.

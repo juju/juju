@@ -66,7 +66,7 @@ As for all machine clouds, credentials are stored in `credentials.yaml` on the c
 
 ```yaml
 credentials:
-  oracle                         # Predefined cloud name for OCI
+  oracle:                         # Predefined cloud name for OCI
     <credential-name>:             # User-defined credential name
       auth-type: <auth-type>       # httpsig (the only type)
       <attribute>: <value>         # Auth-type-specific attributes (see below)

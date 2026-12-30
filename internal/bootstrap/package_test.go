@@ -23,6 +23,7 @@ import (
 	"github.com/juju/juju/domain/deployment/charm"
 	"github.com/juju/juju/domain/deployment/charm/charmdownloader"
 	"github.com/juju/juju/domain/deployment/charm/repository"
+	charmresource "github.com/juju/juju/domain/deployment/charm/resource"
 	charmtesting "github.com/juju/juju/domain/deployment/charm/testing"
 	"github.com/juju/juju/environs/bootstrap"
 	"github.com/juju/juju/environs/config"
@@ -32,7 +33,7 @@ import (
 	"github.com/juju/juju/internal/uuid"
 )
 
-//go:generate go run github.com/canonical/gomock/mockgen -package bootstrap -destination bootstrap_mock_test.go github.com/juju/juju/internal/bootstrap AgentBinaryStore,ControllerCharmDeployer,HTTPClient,ApplicationService,IAASApplicationService,K8sApplicationService,ModelConfigService,Downloader,AgentPasswordService,ServiceManager
+//go:generate go run github.com/canonical/gomock/mockgen -package bootstrap -destination bootstrap_mock_test.go github.com/juju/juju/internal/bootstrap AgentBinaryStore,ControllerCharmDeployer,HTTPClient,ApplicationService,IAASApplicationService,K8sApplicationService,ModelConfigService,Downloader,AgentPasswordService,ServiceManager,CharmService,ResourceService
 //go:generate go run github.com/canonical/gomock/mockgen -package bootstrap -destination core_charm_mock_test.go github.com/juju/juju/core/charm Repository
 //go:generate go run github.com/canonical/gomock/mockgen -package bootstrap -destination internal_charm_mock_test.go github.com/juju/juju/domain/deployment/charm Charm
 //go:generate go run github.com/canonical/gomock/mockgen -package bootstrap -destination clock_mock_test.go github.com/juju/clock Clock
@@ -51,6 +52,8 @@ type baseSuite struct {
 	charmDownloader        *MockDownloader
 	charmRepo              *MockRepository
 	charm                  *MockCharm
+	charmService           *MockCharmService
+	resourceService        *MockResourceService
 
 	logger logger.Logger
 }
@@ -71,6 +74,8 @@ func (s *baseSuite) setupMocks(c *tc.C) *gomock.Controller {
 	s.charmRepo = NewMockRepository(ctrl)
 	s.charm = NewMockCharm(ctrl)
 	s.charm.EXPECT().Config().Return(charm.NewConfig()).AnyTimes()
+	s.charmService = NewMockCharmService(ctrl)
+	s.resourceService = NewMockResourceService(ctrl)
 
 	s.logger = loggertesting.WrapCheckLog(c)
 
@@ -126,6 +131,33 @@ func (s *baseSuite) expectControllerApplicationExposure() {
 		s.applicationService.EXPECT().IsApplicationExposed(gomock.Any(), bootstrap.ControllerApplicationName).Return(false, nil),
 		s.applicationService.EXPECT().MergeExposeSettings(gomock.Any(), bootstrap.ControllerApplicationName, nil).Return(nil),
 	)
+}
+
+// expectControllerCharmMeta sets the metadata the mock controller charm
+// returns. Every test that reaches controller resource validation must call it.
+func (s *baseSuite) expectControllerCharmMeta(meta *charm.Meta) {
+	s.charm.EXPECT().Meta().Return(meta).AnyTimes()
+}
+
+// resourceFreeCharmMeta is the metadata of a controller charm that declares no
+// resources.
+func resourceFreeCharmMeta() *charm.Meta {
+	return &charm.Meta{Name: "controller"}
+}
+
+// controllerSnapCharmMeta is the metadata of the Step 3 machine controller
+// charm.
+func controllerSnapCharmMeta() *charm.Meta {
+	return &charm.Meta{
+		Name: "controller",
+		Resources: map[string]charmresource.Meta{
+			controllerSnapResourceName: {
+				Name: controllerSnapResourceName,
+				Type: charmresource.TypeFile,
+				Path: controllerSnapResourceFilename,
+			},
+		},
+	}
 }
 
 // expectDownloadAndResolve sets up the mock expectations for a full

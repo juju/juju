@@ -80,6 +80,11 @@ type WatcherState interface {
 	// the provided application and the initial namespace query.
 	InitialWatchLifeSuspendedStatus(id application.UUID) (string, eventsource.NamespaceQuery)
 
+	// InitialWatchLifeSuspendedStatusForSubordinate returns the namespace and
+	// initial query for relations visible to a subordinate's principal.
+	// Global, peer and subordinate-to-subordinate relations are also included.
+	InitialWatchLifeSuspendedStatusForSubordinate(subordinateID, principalID string) (string, eventsource.NamespaceQuery)
+
 	// InitialWatchRelatedUnits initializes a watch for changes related to the
 	// specified unit in the given relation.
 	InitialWatchRelatedUnits(
@@ -466,11 +471,11 @@ func (w *lifeSuspendedStatusWatcher[T]) GetInitialQuery() eventsource.NamespaceQ
 			} else if err != nil {
 				return nil, errors.Capture(err)
 			}
-			w.currentRelations[relUUID] = relationData
 			change, err := w.processInitialChange(ctx, relUUID, relationData)
 			if err != nil {
 				return nil, errors.Capture(err)
 			}
+			w.currentRelations[relUUID] = relationData
 			initialResults = append(initialResults, change.String())
 		}
 
@@ -657,12 +662,12 @@ func newSubordinateLifeSuspendedStatusWatcher(s *WatchableService, subordinateID
 	}
 	// returns a set of relation keys if the life or suspended status has
 	// changed for any relation this application is part of.
-	w.relationNameSpace, w.initialQuery = s.st.InitialWatchLifeSuspendedStatus(subordinateID)
+	w.relationNameSpace, w.initialQuery = s.st.InitialWatchLifeSuspendedStatusForSubordinate(subordinateID.String(), principalID.String())
 	return w
 }
 
-// processInitialChange returns the relation key for the initial set of
-// relations the application is part of.
+// processInitialChange returns the relation key for a relation selected by
+// the subordinate-specific initial query.
 func (w *subordinateLifeSuspendedStatusWatcher) processInitialChange(
 	ctx context.Context,
 	relUUID corerelation.UUID,
@@ -713,6 +718,11 @@ func (w *subordinateLifeSuspendedStatusWatcher) processChange(
 	}
 
 	// There is a new relation, check whether to send a notification.
+	// Peers have no other application to check, even when container scoped.
+	if len(changedRelationData.EndpointIdentifiers) == 1 && changedRelationData.EndpointIdentifiers[0].Role == charm.RolePeer {
+		w.currentRelations[relUUID] = changedRelationData
+		return key, nil
+	}
 	send, err := w.watchNewRelation(ctx, relUUID)
 	if err != nil {
 		return nil, errors.Capture(err)

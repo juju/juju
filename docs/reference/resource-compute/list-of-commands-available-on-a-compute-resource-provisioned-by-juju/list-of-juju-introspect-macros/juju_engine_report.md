@@ -15,8 +15,10 @@ In order to manage complexity in the Juju agents, there are *workers* that have 
 Can be run on any Juju machine. The expected state is different for controller machines, high-availability, and machines running workloads.
 
 ```text
-juju_engine_report
+juju_engine_report [timeout]
 ```
+
+The report gives up after 60 seconds if a worker doesn't respond. Pass a shorter Go duration (for example `10s`) to give up sooner; anything longer than 60 seconds is rejected.
 
 ## Example output
 

@@ -5,6 +5,7 @@ package bootstrap
 
 import (
 	"maps"
+	"path"
 
 	"github.com/juju/errors"
 
@@ -52,6 +53,17 @@ const (
 	// start).
 	ControllerSnapPackageName = "jujud"
 )
+
+// ControllerSnapStagingPath returns the snap path under a Juju data directory.
+func ControllerSnapStagingPath(dataDir string) string {
+	return path.Join(dataDir, "snap", ControllerSnapArchive)
+}
+
+// ControllerSnapAssertStagingPath returns the optional assertion path under a
+// Juju data directory.
+func ControllerSnapAssertStagingPath(dataDir string) string {
+	return path.Join(dataDir, "snap", ControllerSnapAssertArchive)
+}
 
 // PrepareParams contains the parameters for preparing a controller Environ
 // for bootstrapping.
@@ -181,7 +193,7 @@ func decorateAndWriteInfo(
 	store jujuclient.ClientStore,
 	details prepareDetails,
 	controllerName, modelName string,
-) error {
+) (resultErr error) {
 	qualifiedModelName := jujuclient.QualifyModelName(
 		details.AccountDetails.User,
 		modelName,
@@ -189,6 +201,13 @@ func decorateAndWriteInfo(
 	if err := store.AddController(controllerName, details.ControllerDetails); err != nil {
 		return errors.Trace(err)
 	}
+	defer func() {
+		if resultErr != nil {
+			if err := store.RemoveController(controllerName); err != nil {
+				resultErr = errors.Annotatef(resultErr, "and rolling back controller registration: %v", err)
+			}
+		}
+	}()
 	if err := store.UpdateBootstrapConfig(controllerName, details.BootstrapConfig); err != nil {
 		return errors.Trace(err)
 	}

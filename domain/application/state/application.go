@@ -744,6 +744,56 @@ WHERE  application_uuid = $controllerApplication.application_uuid
 	return controllerApp.IsController, errors.Capture(err)
 }
 
+// IsUnitlessApplication reports whether the application's charm is unitless.
+// It returns [applicationerrors.ApplicationNotFound] if the application does
+// not exist.
+func (st *State) IsUnitlessApplication(ctx context.Context, appUUID string) (bool, error) {
+	ident := entityUUID{UUID: appUUID}
+	stmt, err := st.Prepare(`
+SELECT COALESCE(cm.unitless, FALSE) AS &charmUnitless.unitless
+FROM   application AS a
+LEFT JOIN charm_metadata AS cm ON cm.charm_uuid = a.charm_uuid
+WHERE  a.uuid = $entityUUID.uuid
+`, ident, charmUnitless{})
+	if err != nil {
+		return false, errors.Capture(err)
+	}
+	return st.queryApplicationUnitless(ctx, stmt, ident)
+}
+
+// IsUnitlessApplicationByName reports whether the named application's charm is
+// unitless. It returns [applicationerrors.ApplicationNotFound] if the
+// application does not exist.
+func (st *State) IsUnitlessApplicationByName(ctx context.Context, appName string) (bool, error) {
+	ident := applicationName{Name: appName}
+	stmt, err := st.Prepare(`
+SELECT COALESCE(cm.unitless, FALSE) AS &charmUnitless.unitless
+FROM   application AS a
+LEFT JOIN charm_metadata AS cm ON cm.charm_uuid = a.charm_uuid
+WHERE  a.name = $applicationName.name
+`, ident, charmUnitless{})
+	if err != nil {
+		return false, errors.Capture(err)
+	}
+	return st.queryApplicationUnitless(ctx, stmt, ident)
+}
+
+func (st *State) queryApplicationUnitless(ctx context.Context, stmt *sqlair.Statement, ident any) (bool, error) {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return false, errors.Capture(err)
+	}
+	var result charmUnitless
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		err := tx.Query(ctx, stmt, ident).Get(&result)
+		if errors.Is(err, sqlair.ErrNoRows) {
+			return applicationerrors.ApplicationNotFound
+		}
+		return errors.Capture(err)
+	})
+	return result.Unitless, errors.Capture(err)
+}
+
 // GetApplicationLifeByName looks up the life of the specified application, returning
 // an error satisfying [applicationerrors.ApplicationNotFoundError] if the
 // application is not found.
@@ -2580,6 +2630,51 @@ func (st *State) GetApplicationName(ctx context.Context, appID coreapplication.U
 		return "", errors.Capture(err)
 	}
 	return name, nil
+}
+
+// GetApplicationInfo returns the deployed name, charm revision and followed
+// channel of an application, or [applicationerrors.ApplicationNotFound].
+func (st *State) GetApplicationInfo(ctx context.Context, appUUID coreapplication.UUID) (application.ApplicationInfo, error) {
+	db, err := st.DB(ctx)
+	if err != nil {
+		return application.ApplicationInfo{}, errors.Capture(err)
+	}
+
+	ident := entityUUID{UUID: appUUID.String()}
+	stmt, err := st.Prepare(`
+SELECT a.name AS &applicationInfo.name,
+       c.revision AS &applicationInfo.revision,
+       ac.track AS &applicationInfo.channel_track,
+       ac.risk AS &applicationInfo.channel_risk
+FROM   application AS a
+JOIN   charm AS c ON c.uuid = a.charm_uuid
+LEFT JOIN application_channel AS ac ON ac.application_uuid = a.uuid
+WHERE  a.uuid = $entityUUID.uuid;
+`, applicationInfo{}, ident)
+	if err != nil {
+		return application.ApplicationInfo{}, errors.Errorf("preparing application info query: %w", err)
+	}
+
+	var row applicationInfo
+	err = db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		err := tx.Query(ctx, stmt, ident).Get(&row)
+		if errors.Is(err, sqlair.ErrNoRows) {
+			return errors.Errorf("application %s not found", appUUID).Add(applicationerrors.ApplicationNotFound)
+		}
+		return errors.Capture(err)
+	})
+	if err != nil {
+		return application.ApplicationInfo{}, errors.Errorf("querying application %q info: %w", appUUID, err)
+	}
+
+	info := application.ApplicationInfo{Name: row.Name}
+	if row.Revision >= 0 {
+		info.Revision = new(row.Revision)
+	}
+	if row.ChannelRisk.Valid {
+		info.Channel = fmt.Sprintf("%s/%s", row.ChannelTrack.String, row.ChannelRisk.String)
+	}
+	return info, nil
 }
 
 // GetApplicationUUIDByName returns the application UUID for the named

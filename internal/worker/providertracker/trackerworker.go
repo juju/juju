@@ -262,14 +262,17 @@ func (t *trackerWorker) loop() (err error) {
 
 	logger := t.config.Logger
 
+	modelConfigChanges := modelConfigWatcher.Changes()
+	modelChanges := modelWatcher.Changes()
 	for {
 		select {
 		case <-t.catacomb.Dying():
 			return t.catacomb.ErrDying()
 
-		case _, ok := <-modelConfigWatcher.Changes():
+		case _, ok := <-modelConfigChanges:
 			if !ok {
-				return errors.New("model config watch closed")
+				modelConfigChanges = nil
+				continue
 			}
 			logger.Debugf(ctx, "reloading model config")
 
@@ -286,7 +289,8 @@ func (t *trackerWorker) loop() (err error) {
 
 		case _, ok := <-cloudSpecChanges:
 			if !ok {
-				return errors.New("credential watch closed")
+				cloudSpecChanges = nil
+				continue
 			}
 			logger.Debugf(ctx, "reloading credential")
 
@@ -294,7 +298,11 @@ func (t *trackerWorker) loop() (err error) {
 				return errors.Annotate(err, "updating cloud spec")
 			}
 
-		case <-modelWatcher.Changes():
+		case _, ok := <-modelChanges:
+			if !ok {
+				modelChanges = nil
+				continue
+			}
 			model, err := t.config.ModelService.Model(ctx)
 			if errors.Is(err, modelerrors.NotFound) {
 				// The model has been removed, we can stop the worker.
@@ -368,7 +376,12 @@ func (t *trackerWorker) addNotifyWatcher(ctx context.Context, watcher eventsourc
 	// dispatch an initial event when it is created, so we need to consume
 	// that event before we can start watching.
 	if _, err := eventsource.ConsumeInitialEvent(ctx, watcher); err != nil {
-		return errors.Trace(err)
+		select {
+		case <-t.catacomb.Dying():
+			return t.catacomb.ErrDying()
+		default:
+			return errors.Trace(err)
+		}
 	}
 
 	return nil
@@ -383,7 +396,12 @@ func (t *trackerWorker) addStringsWatcher(ctx context.Context, watcher eventsour
 	// dispatch an initial event when it is created, so we need to consume
 	// that event before we can start watching.
 	if _, err := eventsource.ConsumeInitialEvent(ctx, watcher); err != nil {
-		return errors.Trace(err)
+		select {
+		case <-t.catacomb.Dying():
+			return t.catacomb.ErrDying()
+		default:
+			return errors.Trace(err)
+		}
 	}
 
 	return nil

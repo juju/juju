@@ -46,6 +46,8 @@ number of registered credentials, default region, type, etc.
 Clouds known to this client are the clouds known to Juju out of the box
 along with any which have been added with ` + "`add-cloud --client`" + `. These clouds can be
 used to create a controller and can be displayed using the ` + "`--client`" + `option.
+Use ` + "`--all`" + ` to include public client clouds without registered credentials.
+This option does not change which clouds you can see on a controller.
 
 "Clouds may be listed that are co-hosted with the Juju client.  When the LXD hypervisor
 is detected, the 'localhost' cloud is made available.  When a MicroK8s installation is
@@ -61,7 +63,6 @@ Cloud metadata sometimes changes, e.g., providers add regions. Use the ` + "`upd
 command to update public clouds or ` + "`update-cloud`" + ` to update other clouds.
 Use the ` + "`regions`" + ` command to list a cloud's regions.
 Use the ` + "`show-cloud`" + ` command to get more detail, such as regions and endpoints.
-
 `
 
 const listCloudsExamples = `
@@ -104,7 +105,7 @@ func (c *listCloudsCommand) cloudAPI(ctx context.Context) (ListCloudsAPI, error)
 func (c *listCloudsCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:     "clouds",
-		Purpose:  "Lists all clouds available to Juju.",
+		Purpose:  "Lists clouds available to Juju.",
 		Doc:      listCloudsDoc,
 		Examples: listCloudsExamples,
 		SeeAlso: []string{
@@ -125,7 +126,7 @@ func (c *listCloudsCommand) Info() *cmd.Info {
 func (c *listCloudsCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.OptionalControllerCommand.SetFlags(f)
 	if !c.Embedded {
-		f.BoolVar(&c.all, "all", false, "Show all available clouds")
+		f.BoolVar(&c.all, "all", false, "Include public client clouds without registered credentials")
 	}
 	c.out.AddFlags(f, "tabular", map[string]cmd.Formatter{
 		"yaml": cmd.FormatYaml,

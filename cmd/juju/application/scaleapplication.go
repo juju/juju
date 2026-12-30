@@ -42,12 +42,19 @@ type scaleApplicationCommand struct {
 }
 
 const scaleApplicationDoc = `
-Scale a Kubernetes application by specifying how many units there should be.
-The new number of units can be greater or less than the current number, thus
-allowing both scale out and scale in.
+Set the desired total for a Kubernetes application, not the number to add or
+remove. Zero is valid except for the controller application. Before reducing
+scale, check the units and back up data that must survive; you cannot name
+the units to remove. The reported total is the target, not a readiness check.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/unit/
 `
 
 const scaleApplicationExamples = `
+Set the desired total for mariadb on Kubernetes to two units:
+
     juju scale-application mariadb 2
 `
 

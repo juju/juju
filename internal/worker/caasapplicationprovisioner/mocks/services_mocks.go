@@ -23,31 +23,32 @@ import (
 	service8 "github.com/juju/juju/domain/controllerupgrader/service"
 	service9 "github.com/juju/juju/domain/crossmodelrelation/service"
 	service10 "github.com/juju/juju/domain/export/service"
-	service11 "github.com/juju/juju/domain/keymanager/service"
-	service12 "github.com/juju/juju/domain/keyupdater/service"
-	service13 "github.com/juju/juju/domain/machine/service"
-	service14 "github.com/juju/juju/domain/model/service"
-	service15 "github.com/juju/juju/domain/modelagent/service"
-	service16 "github.com/juju/juju/domain/modelconfig/service"
-	service17 "github.com/juju/juju/domain/modelmigration/service"
-	service18 "github.com/juju/juju/domain/modelprovider/service"
-	service19 "github.com/juju/juju/domain/network/service"
-	service20 "github.com/juju/juju/domain/operation/service"
-	service21 "github.com/juju/juju/domain/port/service"
-	service22 "github.com/juju/juju/domain/provisioner/service"
-	service23 "github.com/juju/juju/domain/proxy/service"
-	service24 "github.com/juju/juju/domain/relation/service"
-	service25 "github.com/juju/juju/domain/removal/service"
-	service26 "github.com/juju/juju/domain/resolve/service"
-	service27 "github.com/juju/juju/domain/resource/service"
-	service28 "github.com/juju/juju/domain/secret/service"
-	service29 "github.com/juju/juju/domain/secretbackend/service"
+	service11 "github.com/juju/juju/domain/generation/service"
+	service12 "github.com/juju/juju/domain/keymanager/service"
+	service13 "github.com/juju/juju/domain/keyupdater/service"
+	service14 "github.com/juju/juju/domain/machine/service"
+	service15 "github.com/juju/juju/domain/model/service"
+	service16 "github.com/juju/juju/domain/modelagent/service"
+	service17 "github.com/juju/juju/domain/modelconfig/service"
+	service18 "github.com/juju/juju/domain/modelmigration/service"
+	service19 "github.com/juju/juju/domain/modelprovider/service"
+	service20 "github.com/juju/juju/domain/network/service"
+	service21 "github.com/juju/juju/domain/operation/service"
+	service22 "github.com/juju/juju/domain/port/service"
+	service23 "github.com/juju/juju/domain/provisioner/service"
+	service24 "github.com/juju/juju/domain/proxy/service"
+	service25 "github.com/juju/juju/domain/relation/service"
+	service26 "github.com/juju/juju/domain/removal/service"
+	service27 "github.com/juju/juju/domain/resolve/service"
+	service28 "github.com/juju/juju/domain/resource/service"
+	service29 "github.com/juju/juju/domain/secret/service"
+	service30 "github.com/juju/juju/domain/secretbackend/service"
 	model "github.com/juju/juju/domain/ssh/service/model"
-	service30 "github.com/juju/juju/domain/status/service"
-	service31 "github.com/juju/juju/domain/storage/service"
-	service32 "github.com/juju/juju/domain/storageprovisioning/service"
-	service33 "github.com/juju/juju/domain/unitless/service"
-	service34 "github.com/juju/juju/domain/unitstate/service"
+	service31 "github.com/juju/juju/domain/status/service"
+	service32 "github.com/juju/juju/domain/storage/service"
+	service33 "github.com/juju/juju/domain/storageprovisioning/service"
+	service34 "github.com/juju/juju/domain/unitless/service"
+	service35 "github.com/juju/juju/domain/unitstate/service"
 )
 
 // MockModelDomainServices is a mock of ModelDomainServices interface.
@@ -60,7 +61,7 @@ type MockModelDomainServices struct {
 // MockModelDomainServicesMockRecorder is the mock recorder for MockModelDomainServices.
 type MockModelDomainServicesMockRecorder struct {
 	mock                          *MockModelDomainServices
-	agentExpects                  []*gomock.Call0_1[*service15.WatchableService]
+	agentExpects                  []*gomock.Call0_1[*service16.WatchableService]
 	agentBinaryExpects            []*gomock.Call0_1[*service.AgentBinaryService]
 	agentBinaryStoreExpects       []*gomock.Call0_1[*service.AgentBinaryStore]
 	agentPasswordExpects          []*gomock.Call0_1[*service0.Service]
@@ -71,34 +72,35 @@ type MockModelDomainServicesMockRecorder struct {
 	blockDeviceExpects            []*gomock.Call0_1[*service5.WatchableService]
 	changeStreamExpects           []*gomock.Call0_1[*service6.Service]
 	cloudImageMetadataExpects     []*gomock.Call0_1[*service7.Service]
-	configExpects                 []*gomock.Call0_1[*service16.WatchableService]
+	configExpects                 []*gomock.Call0_1[*service17.WatchableService]
 	controllerUpgraderExpects     []*gomock.Call0_1[*service8.Service]
 	crossModelRelationExpects     []*gomock.Call0_1[*service9.WatchableService]
 	exportExpects                 []*gomock.Call0_1[*service10.Service]
-	keyManagerExpects             []*gomock.Call0_1[*service11.Service]
-	keyManagerWithImporterExpects []*gomock.Call0_1[*service11.ImporterService]
-	keyUpdaterExpects             []*gomock.Call0_1[*service12.WatchableService]
-	machineExpects                []*gomock.Call0_1[*service13.WatchableService]
-	modelInfoExpects              []*gomock.Call0_1[*service14.ProviderModelService]
-	modelMigrationExpects         []*gomock.Call0_1[*service17.WatchableService]
-	modelProviderExpects          []*gomock.Call0_1[*service18.Service]
-	modelSecretBackendExpects     []*gomock.Call0_1[*service29.ModelSecretBackendService]
-	networkExpects                []*gomock.Call0_1[*service19.WatchableService]
-	operationExpects              []*gomock.Call0_1[*service20.WatchableService]
-	portExpects                   []*gomock.Call0_1[*service21.WatchableService]
-	provisioningExpects           []*gomock.Call0_1[*service22.Service]
-	proxyExpects                  []*gomock.Call0_1[*service23.Service]
-	relationExpects               []*gomock.Call0_1[*service24.WatchableService]
-	removalExpects                []*gomock.Call0_1[*service25.WatchableService]
-	resolveExpects                []*gomock.Call0_1[*service26.WatchableService]
-	resourceExpects               []*gomock.Call0_1[*service27.Service]
+	generationExpects             []*gomock.Call0_1[*service11.Service]
+	keyManagerExpects             []*gomock.Call0_1[*service12.Service]
+	keyManagerWithImporterExpects []*gomock.Call0_1[*service12.ImporterService]
+	keyUpdaterExpects             []*gomock.Call0_1[*service13.WatchableService]
+	machineExpects                []*gomock.Call0_1[*service14.WatchableService]
+	modelInfoExpects              []*gomock.Call0_1[*service15.ProviderModelService]
+	modelMigrationExpects         []*gomock.Call0_1[*service18.WatchableService]
+	modelProviderExpects          []*gomock.Call0_1[*service19.Service]
+	modelSecretBackendExpects     []*gomock.Call0_1[*service30.ModelSecretBackendService]
+	networkExpects                []*gomock.Call0_1[*service20.WatchableService]
+	operationExpects              []*gomock.Call0_1[*service21.WatchableService]
+	portExpects                   []*gomock.Call0_1[*service22.WatchableService]
+	provisioningExpects           []*gomock.Call0_1[*service23.Service]
+	proxyExpects                  []*gomock.Call0_1[*service24.Service]
+	relationExpects               []*gomock.Call0_1[*service25.WatchableService]
+	removalExpects                []*gomock.Call0_1[*service26.WatchableService]
+	resolveExpects                []*gomock.Call0_1[*service27.WatchableService]
+	resourceExpects               []*gomock.Call0_1[*service28.Service]
 	sSHExpects                    []*gomock.Call0_1[*model.WatchableService]
-	secretExpects                 []*gomock.Call0_1[*service28.WatchableService]
-	statusExpects                 []*gomock.Call0_1[*service30.LeadershipService]
-	storageExpects                []*gomock.Call0_1[*service31.Service]
-	storageProvisioningExpects    []*gomock.Call0_1[*service32.Service]
-	unitStateExpects              []*gomock.Call0_1[*service34.LeadershipService]
-	unitlessExpects               []*gomock.Call0_1[*service33.WatchableService]
+	secretExpects                 []*gomock.Call0_1[*service29.WatchableService]
+	statusExpects                 []*gomock.Call0_1[*service31.LeadershipService]
+	storageExpects                []*gomock.Call0_1[*service32.Service]
+	storageProvisioningExpects    []*gomock.Call0_1[*service33.Service]
+	unitStateExpects              []*gomock.Call0_1[*service35.LeadershipService]
+	unitlessExpects               []*gomock.Call0_1[*service34.WatchableService]
 }
 
 // NewMockModelDomainServices creates a new mock instance.
@@ -114,7 +116,7 @@ func (m *MockModelDomainServices) EXPECT() *MockModelDomainServicesMockRecorder 
 }
 
 // Agent mocks base method.
-func (m *MockModelDomainServices) Agent() *service15.WatchableService {
+func (m *MockModelDomainServices) Agent() *service16.WatchableService {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.agentExpects, m.ctrl, m, "Agent")
 }
@@ -122,14 +124,14 @@ func (m *MockModelDomainServices) Agent() *service15.WatchableService {
 // Agent indicates an expected call of Agent.
 func (mr *MockModelDomainServicesMockRecorder) Agent() *MockModelDomainServicesAgentCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service15.WatchableService](mr.mock.ctrl.T, mr.mock, "Agent")
+	call := gomock.NewCall0_1[*service16.WatchableService](mr.mock.ctrl.T, mr.mock, "Agent")
 	mr.agentExpects = append(mr.agentExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesAgentCall is the typed call wrapper for Agent.
-type MockModelDomainServicesAgentCall = gomock.Call0_1[*service15.WatchableService]
+type MockModelDomainServicesAgentCall = gomock.Call0_1[*service16.WatchableService]
 
 // AgentBinary mocks base method.
 func (m *MockModelDomainServices) AgentBinary() *service.AgentBinaryService {
@@ -312,7 +314,7 @@ func (mr *MockModelDomainServicesMockRecorder) CloudImageMetadata() *MockModelDo
 type MockModelDomainServicesCloudImageMetadataCall = gomock.Call0_1[*service7.Service]
 
 // Config mocks base method.
-func (m *MockModelDomainServices) Config() *service16.WatchableService {
+func (m *MockModelDomainServices) Config() *service17.WatchableService {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.configExpects, m.ctrl, m, "Config")
 }
@@ -320,14 +322,14 @@ func (m *MockModelDomainServices) Config() *service16.WatchableService {
 // Config indicates an expected call of Config.
 func (mr *MockModelDomainServicesMockRecorder) Config() *MockModelDomainServicesConfigCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service16.WatchableService](mr.mock.ctrl.T, mr.mock, "Config")
+	call := gomock.NewCall0_1[*service17.WatchableService](mr.mock.ctrl.T, mr.mock, "Config")
 	mr.configExpects = append(mr.configExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesConfigCall is the typed call wrapper for Config.
-type MockModelDomainServicesConfigCall = gomock.Call0_1[*service16.WatchableService]
+type MockModelDomainServicesConfigCall = gomock.Call0_1[*service17.WatchableService]
 
 // ControllerUpgrader mocks base method.
 func (m *MockModelDomainServices) ControllerUpgrader() *service8.Service {
@@ -383,8 +385,26 @@ func (mr *MockModelDomainServicesMockRecorder) Export() *MockModelDomainServices
 // MockModelDomainServicesExportCall is the typed call wrapper for Export.
 type MockModelDomainServicesExportCall = gomock.Call0_1[*service10.Service]
 
+// Generation mocks base method.
+func (m *MockModelDomainServices) Generation() *service11.Service {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch0_1(&m.recorder.generationExpects, m.ctrl, m, "Generation")
+}
+
+// Generation indicates an expected call of Generation.
+func (mr *MockModelDomainServicesMockRecorder) Generation() *MockModelDomainServicesGenerationCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall0_1[*service11.Service](mr.mock.ctrl.T, mr.mock, "Generation")
+	mr.generationExpects = append(mr.generationExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockModelDomainServicesGenerationCall is the typed call wrapper for Generation.
+type MockModelDomainServicesGenerationCall = gomock.Call0_1[*service11.Service]
+
 // KeyManager mocks base method.
-func (m *MockModelDomainServices) KeyManager() *service11.Service {
+func (m *MockModelDomainServices) KeyManager() *service12.Service {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.keyManagerExpects, m.ctrl, m, "KeyManager")
 }
@@ -392,17 +412,17 @@ func (m *MockModelDomainServices) KeyManager() *service11.Service {
 // KeyManager indicates an expected call of KeyManager.
 func (mr *MockModelDomainServicesMockRecorder) KeyManager() *MockModelDomainServicesKeyManagerCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service11.Service](mr.mock.ctrl.T, mr.mock, "KeyManager")
+	call := gomock.NewCall0_1[*service12.Service](mr.mock.ctrl.T, mr.mock, "KeyManager")
 	mr.keyManagerExpects = append(mr.keyManagerExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesKeyManagerCall is the typed call wrapper for KeyManager.
-type MockModelDomainServicesKeyManagerCall = gomock.Call0_1[*service11.Service]
+type MockModelDomainServicesKeyManagerCall = gomock.Call0_1[*service12.Service]
 
 // KeyManagerWithImporter mocks base method.
-func (m *MockModelDomainServices) KeyManagerWithImporter() *service11.ImporterService {
+func (m *MockModelDomainServices) KeyManagerWithImporter() *service12.ImporterService {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.keyManagerWithImporterExpects, m.ctrl, m, "KeyManagerWithImporter")
 }
@@ -410,17 +430,17 @@ func (m *MockModelDomainServices) KeyManagerWithImporter() *service11.ImporterSe
 // KeyManagerWithImporter indicates an expected call of KeyManagerWithImporter.
 func (mr *MockModelDomainServicesMockRecorder) KeyManagerWithImporter() *MockModelDomainServicesKeyManagerWithImporterCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service11.ImporterService](mr.mock.ctrl.T, mr.mock, "KeyManagerWithImporter")
+	call := gomock.NewCall0_1[*service12.ImporterService](mr.mock.ctrl.T, mr.mock, "KeyManagerWithImporter")
 	mr.keyManagerWithImporterExpects = append(mr.keyManagerWithImporterExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesKeyManagerWithImporterCall is the typed call wrapper for KeyManagerWithImporter.
-type MockModelDomainServicesKeyManagerWithImporterCall = gomock.Call0_1[*service11.ImporterService]
+type MockModelDomainServicesKeyManagerWithImporterCall = gomock.Call0_1[*service12.ImporterService]
 
 // KeyUpdater mocks base method.
-func (m *MockModelDomainServices) KeyUpdater() *service12.WatchableService {
+func (m *MockModelDomainServices) KeyUpdater() *service13.WatchableService {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.keyUpdaterExpects, m.ctrl, m, "KeyUpdater")
 }
@@ -428,17 +448,17 @@ func (m *MockModelDomainServices) KeyUpdater() *service12.WatchableService {
 // KeyUpdater indicates an expected call of KeyUpdater.
 func (mr *MockModelDomainServicesMockRecorder) KeyUpdater() *MockModelDomainServicesKeyUpdaterCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service12.WatchableService](mr.mock.ctrl.T, mr.mock, "KeyUpdater")
+	call := gomock.NewCall0_1[*service13.WatchableService](mr.mock.ctrl.T, mr.mock, "KeyUpdater")
 	mr.keyUpdaterExpects = append(mr.keyUpdaterExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesKeyUpdaterCall is the typed call wrapper for KeyUpdater.
-type MockModelDomainServicesKeyUpdaterCall = gomock.Call0_1[*service12.WatchableService]
+type MockModelDomainServicesKeyUpdaterCall = gomock.Call0_1[*service13.WatchableService]
 
 // Machine mocks base method.
-func (m *MockModelDomainServices) Machine() *service13.WatchableService {
+func (m *MockModelDomainServices) Machine() *service14.WatchableService {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.machineExpects, m.ctrl, m, "Machine")
 }
@@ -446,17 +466,17 @@ func (m *MockModelDomainServices) Machine() *service13.WatchableService {
 // Machine indicates an expected call of Machine.
 func (mr *MockModelDomainServicesMockRecorder) Machine() *MockModelDomainServicesMachineCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service13.WatchableService](mr.mock.ctrl.T, mr.mock, "Machine")
+	call := gomock.NewCall0_1[*service14.WatchableService](mr.mock.ctrl.T, mr.mock, "Machine")
 	mr.machineExpects = append(mr.machineExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesMachineCall is the typed call wrapper for Machine.
-type MockModelDomainServicesMachineCall = gomock.Call0_1[*service13.WatchableService]
+type MockModelDomainServicesMachineCall = gomock.Call0_1[*service14.WatchableService]
 
 // ModelInfo mocks base method.
-func (m *MockModelDomainServices) ModelInfo() *service14.ProviderModelService {
+func (m *MockModelDomainServices) ModelInfo() *service15.ProviderModelService {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.modelInfoExpects, m.ctrl, m, "ModelInfo")
 }
@@ -464,17 +484,17 @@ func (m *MockModelDomainServices) ModelInfo() *service14.ProviderModelService {
 // ModelInfo indicates an expected call of ModelInfo.
 func (mr *MockModelDomainServicesMockRecorder) ModelInfo() *MockModelDomainServicesModelInfoCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service14.ProviderModelService](mr.mock.ctrl.T, mr.mock, "ModelInfo")
+	call := gomock.NewCall0_1[*service15.ProviderModelService](mr.mock.ctrl.T, mr.mock, "ModelInfo")
 	mr.modelInfoExpects = append(mr.modelInfoExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesModelInfoCall is the typed call wrapper for ModelInfo.
-type MockModelDomainServicesModelInfoCall = gomock.Call0_1[*service14.ProviderModelService]
+type MockModelDomainServicesModelInfoCall = gomock.Call0_1[*service15.ProviderModelService]
 
 // ModelMigration mocks base method.
-func (m *MockModelDomainServices) ModelMigration() *service17.WatchableService {
+func (m *MockModelDomainServices) ModelMigration() *service18.WatchableService {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.modelMigrationExpects, m.ctrl, m, "ModelMigration")
 }
@@ -482,17 +502,17 @@ func (m *MockModelDomainServices) ModelMigration() *service17.WatchableService {
 // ModelMigration indicates an expected call of ModelMigration.
 func (mr *MockModelDomainServicesMockRecorder) ModelMigration() *MockModelDomainServicesModelMigrationCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service17.WatchableService](mr.mock.ctrl.T, mr.mock, "ModelMigration")
+	call := gomock.NewCall0_1[*service18.WatchableService](mr.mock.ctrl.T, mr.mock, "ModelMigration")
 	mr.modelMigrationExpects = append(mr.modelMigrationExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesModelMigrationCall is the typed call wrapper for ModelMigration.
-type MockModelDomainServicesModelMigrationCall = gomock.Call0_1[*service17.WatchableService]
+type MockModelDomainServicesModelMigrationCall = gomock.Call0_1[*service18.WatchableService]
 
 // ModelProvider mocks base method.
-func (m *MockModelDomainServices) ModelProvider() *service18.Service {
+func (m *MockModelDomainServices) ModelProvider() *service19.Service {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.modelProviderExpects, m.ctrl, m, "ModelProvider")
 }
@@ -500,17 +520,17 @@ func (m *MockModelDomainServices) ModelProvider() *service18.Service {
 // ModelProvider indicates an expected call of ModelProvider.
 func (mr *MockModelDomainServicesMockRecorder) ModelProvider() *MockModelDomainServicesModelProviderCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service18.Service](mr.mock.ctrl.T, mr.mock, "ModelProvider")
+	call := gomock.NewCall0_1[*service19.Service](mr.mock.ctrl.T, mr.mock, "ModelProvider")
 	mr.modelProviderExpects = append(mr.modelProviderExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesModelProviderCall is the typed call wrapper for ModelProvider.
-type MockModelDomainServicesModelProviderCall = gomock.Call0_1[*service18.Service]
+type MockModelDomainServicesModelProviderCall = gomock.Call0_1[*service19.Service]
 
 // ModelSecretBackend mocks base method.
-func (m *MockModelDomainServices) ModelSecretBackend() *service29.ModelSecretBackendService {
+func (m *MockModelDomainServices) ModelSecretBackend() *service30.ModelSecretBackendService {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.modelSecretBackendExpects, m.ctrl, m, "ModelSecretBackend")
 }
@@ -518,17 +538,17 @@ func (m *MockModelDomainServices) ModelSecretBackend() *service29.ModelSecretBac
 // ModelSecretBackend indicates an expected call of ModelSecretBackend.
 func (mr *MockModelDomainServicesMockRecorder) ModelSecretBackend() *MockModelDomainServicesModelSecretBackendCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service29.ModelSecretBackendService](mr.mock.ctrl.T, mr.mock, "ModelSecretBackend")
+	call := gomock.NewCall0_1[*service30.ModelSecretBackendService](mr.mock.ctrl.T, mr.mock, "ModelSecretBackend")
 	mr.modelSecretBackendExpects = append(mr.modelSecretBackendExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesModelSecretBackendCall is the typed call wrapper for ModelSecretBackend.
-type MockModelDomainServicesModelSecretBackendCall = gomock.Call0_1[*service29.ModelSecretBackendService]
+type MockModelDomainServicesModelSecretBackendCall = gomock.Call0_1[*service30.ModelSecretBackendService]
 
 // Network mocks base method.
-func (m *MockModelDomainServices) Network() *service19.WatchableService {
+func (m *MockModelDomainServices) Network() *service20.WatchableService {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.networkExpects, m.ctrl, m, "Network")
 }
@@ -536,17 +556,17 @@ func (m *MockModelDomainServices) Network() *service19.WatchableService {
 // Network indicates an expected call of Network.
 func (mr *MockModelDomainServicesMockRecorder) Network() *MockModelDomainServicesNetworkCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service19.WatchableService](mr.mock.ctrl.T, mr.mock, "Network")
+	call := gomock.NewCall0_1[*service20.WatchableService](mr.mock.ctrl.T, mr.mock, "Network")
 	mr.networkExpects = append(mr.networkExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesNetworkCall is the typed call wrapper for Network.
-type MockModelDomainServicesNetworkCall = gomock.Call0_1[*service19.WatchableService]
+type MockModelDomainServicesNetworkCall = gomock.Call0_1[*service20.WatchableService]
 
 // Operation mocks base method.
-func (m *MockModelDomainServices) Operation() *service20.WatchableService {
+func (m *MockModelDomainServices) Operation() *service21.WatchableService {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.operationExpects, m.ctrl, m, "Operation")
 }
@@ -554,17 +574,17 @@ func (m *MockModelDomainServices) Operation() *service20.WatchableService {
 // Operation indicates an expected call of Operation.
 func (mr *MockModelDomainServicesMockRecorder) Operation() *MockModelDomainServicesOperationCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service20.WatchableService](mr.mock.ctrl.T, mr.mock, "Operation")
+	call := gomock.NewCall0_1[*service21.WatchableService](mr.mock.ctrl.T, mr.mock, "Operation")
 	mr.operationExpects = append(mr.operationExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesOperationCall is the typed call wrapper for Operation.
-type MockModelDomainServicesOperationCall = gomock.Call0_1[*service20.WatchableService]
+type MockModelDomainServicesOperationCall = gomock.Call0_1[*service21.WatchableService]
 
 // Port mocks base method.
-func (m *MockModelDomainServices) Port() *service21.WatchableService {
+func (m *MockModelDomainServices) Port() *service22.WatchableService {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.portExpects, m.ctrl, m, "Port")
 }
@@ -572,17 +592,17 @@ func (m *MockModelDomainServices) Port() *service21.WatchableService {
 // Port indicates an expected call of Port.
 func (mr *MockModelDomainServicesMockRecorder) Port() *MockModelDomainServicesPortCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service21.WatchableService](mr.mock.ctrl.T, mr.mock, "Port")
+	call := gomock.NewCall0_1[*service22.WatchableService](mr.mock.ctrl.T, mr.mock, "Port")
 	mr.portExpects = append(mr.portExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesPortCall is the typed call wrapper for Port.
-type MockModelDomainServicesPortCall = gomock.Call0_1[*service21.WatchableService]
+type MockModelDomainServicesPortCall = gomock.Call0_1[*service22.WatchableService]
 
 // Provisioning mocks base method.
-func (m *MockModelDomainServices) Provisioning() *service22.Service {
+func (m *MockModelDomainServices) Provisioning() *service23.Service {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.provisioningExpects, m.ctrl, m, "Provisioning")
 }
@@ -590,17 +610,17 @@ func (m *MockModelDomainServices) Provisioning() *service22.Service {
 // Provisioning indicates an expected call of Provisioning.
 func (mr *MockModelDomainServicesMockRecorder) Provisioning() *MockModelDomainServicesProvisioningCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service22.Service](mr.mock.ctrl.T, mr.mock, "Provisioning")
+	call := gomock.NewCall0_1[*service23.Service](mr.mock.ctrl.T, mr.mock, "Provisioning")
 	mr.provisioningExpects = append(mr.provisioningExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesProvisioningCall is the typed call wrapper for Provisioning.
-type MockModelDomainServicesProvisioningCall = gomock.Call0_1[*service22.Service]
+type MockModelDomainServicesProvisioningCall = gomock.Call0_1[*service23.Service]
 
 // Proxy mocks base method.
-func (m *MockModelDomainServices) Proxy() *service23.Service {
+func (m *MockModelDomainServices) Proxy() *service24.Service {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.proxyExpects, m.ctrl, m, "Proxy")
 }
@@ -608,17 +628,17 @@ func (m *MockModelDomainServices) Proxy() *service23.Service {
 // Proxy indicates an expected call of Proxy.
 func (mr *MockModelDomainServicesMockRecorder) Proxy() *MockModelDomainServicesProxyCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service23.Service](mr.mock.ctrl.T, mr.mock, "Proxy")
+	call := gomock.NewCall0_1[*service24.Service](mr.mock.ctrl.T, mr.mock, "Proxy")
 	mr.proxyExpects = append(mr.proxyExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesProxyCall is the typed call wrapper for Proxy.
-type MockModelDomainServicesProxyCall = gomock.Call0_1[*service23.Service]
+type MockModelDomainServicesProxyCall = gomock.Call0_1[*service24.Service]
 
 // Relation mocks base method.
-func (m *MockModelDomainServices) Relation() *service24.WatchableService {
+func (m *MockModelDomainServices) Relation() *service25.WatchableService {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.relationExpects, m.ctrl, m, "Relation")
 }
@@ -626,17 +646,17 @@ func (m *MockModelDomainServices) Relation() *service24.WatchableService {
 // Relation indicates an expected call of Relation.
 func (mr *MockModelDomainServicesMockRecorder) Relation() *MockModelDomainServicesRelationCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service24.WatchableService](mr.mock.ctrl.T, mr.mock, "Relation")
+	call := gomock.NewCall0_1[*service25.WatchableService](mr.mock.ctrl.T, mr.mock, "Relation")
 	mr.relationExpects = append(mr.relationExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesRelationCall is the typed call wrapper for Relation.
-type MockModelDomainServicesRelationCall = gomock.Call0_1[*service24.WatchableService]
+type MockModelDomainServicesRelationCall = gomock.Call0_1[*service25.WatchableService]
 
 // Removal mocks base method.
-func (m *MockModelDomainServices) Removal() *service25.WatchableService {
+func (m *MockModelDomainServices) Removal() *service26.WatchableService {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.removalExpects, m.ctrl, m, "Removal")
 }
@@ -644,17 +664,17 @@ func (m *MockModelDomainServices) Removal() *service25.WatchableService {
 // Removal indicates an expected call of Removal.
 func (mr *MockModelDomainServicesMockRecorder) Removal() *MockModelDomainServicesRemovalCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service25.WatchableService](mr.mock.ctrl.T, mr.mock, "Removal")
+	call := gomock.NewCall0_1[*service26.WatchableService](mr.mock.ctrl.T, mr.mock, "Removal")
 	mr.removalExpects = append(mr.removalExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesRemovalCall is the typed call wrapper for Removal.
-type MockModelDomainServicesRemovalCall = gomock.Call0_1[*service25.WatchableService]
+type MockModelDomainServicesRemovalCall = gomock.Call0_1[*service26.WatchableService]
 
 // Resolve mocks base method.
-func (m *MockModelDomainServices) Resolve() *service26.WatchableService {
+func (m *MockModelDomainServices) Resolve() *service27.WatchableService {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.resolveExpects, m.ctrl, m, "Resolve")
 }
@@ -662,17 +682,17 @@ func (m *MockModelDomainServices) Resolve() *service26.WatchableService {
 // Resolve indicates an expected call of Resolve.
 func (mr *MockModelDomainServicesMockRecorder) Resolve() *MockModelDomainServicesResolveCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service26.WatchableService](mr.mock.ctrl.T, mr.mock, "Resolve")
+	call := gomock.NewCall0_1[*service27.WatchableService](mr.mock.ctrl.T, mr.mock, "Resolve")
 	mr.resolveExpects = append(mr.resolveExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesResolveCall is the typed call wrapper for Resolve.
-type MockModelDomainServicesResolveCall = gomock.Call0_1[*service26.WatchableService]
+type MockModelDomainServicesResolveCall = gomock.Call0_1[*service27.WatchableService]
 
 // Resource mocks base method.
-func (m *MockModelDomainServices) Resource() *service27.Service {
+func (m *MockModelDomainServices) Resource() *service28.Service {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.resourceExpects, m.ctrl, m, "Resource")
 }
@@ -680,14 +700,14 @@ func (m *MockModelDomainServices) Resource() *service27.Service {
 // Resource indicates an expected call of Resource.
 func (mr *MockModelDomainServicesMockRecorder) Resource() *MockModelDomainServicesResourceCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service27.Service](mr.mock.ctrl.T, mr.mock, "Resource")
+	call := gomock.NewCall0_1[*service28.Service](mr.mock.ctrl.T, mr.mock, "Resource")
 	mr.resourceExpects = append(mr.resourceExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesResourceCall is the typed call wrapper for Resource.
-type MockModelDomainServicesResourceCall = gomock.Call0_1[*service27.Service]
+type MockModelDomainServicesResourceCall = gomock.Call0_1[*service28.Service]
 
 // SSH mocks base method.
 func (m *MockModelDomainServices) SSH() *model.WatchableService {
@@ -708,7 +728,7 @@ func (mr *MockModelDomainServicesMockRecorder) SSH() *MockModelDomainServicesSSH
 type MockModelDomainServicesSSHCall = gomock.Call0_1[*model.WatchableService]
 
 // Secret mocks base method.
-func (m *MockModelDomainServices) Secret() *service28.WatchableService {
+func (m *MockModelDomainServices) Secret() *service29.WatchableService {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.secretExpects, m.ctrl, m, "Secret")
 }
@@ -716,17 +736,17 @@ func (m *MockModelDomainServices) Secret() *service28.WatchableService {
 // Secret indicates an expected call of Secret.
 func (mr *MockModelDomainServicesMockRecorder) Secret() *MockModelDomainServicesSecretCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service28.WatchableService](mr.mock.ctrl.T, mr.mock, "Secret")
+	call := gomock.NewCall0_1[*service29.WatchableService](mr.mock.ctrl.T, mr.mock, "Secret")
 	mr.secretExpects = append(mr.secretExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesSecretCall is the typed call wrapper for Secret.
-type MockModelDomainServicesSecretCall = gomock.Call0_1[*service28.WatchableService]
+type MockModelDomainServicesSecretCall = gomock.Call0_1[*service29.WatchableService]
 
 // Status mocks base method.
-func (m *MockModelDomainServices) Status() *service30.LeadershipService {
+func (m *MockModelDomainServices) Status() *service31.LeadershipService {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.statusExpects, m.ctrl, m, "Status")
 }
@@ -734,17 +754,17 @@ func (m *MockModelDomainServices) Status() *service30.LeadershipService {
 // Status indicates an expected call of Status.
 func (mr *MockModelDomainServicesMockRecorder) Status() *MockModelDomainServicesStatusCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service30.LeadershipService](mr.mock.ctrl.T, mr.mock, "Status")
+	call := gomock.NewCall0_1[*service31.LeadershipService](mr.mock.ctrl.T, mr.mock, "Status")
 	mr.statusExpects = append(mr.statusExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesStatusCall is the typed call wrapper for Status.
-type MockModelDomainServicesStatusCall = gomock.Call0_1[*service30.LeadershipService]
+type MockModelDomainServicesStatusCall = gomock.Call0_1[*service31.LeadershipService]
 
 // Storage mocks base method.
-func (m *MockModelDomainServices) Storage() *service31.Service {
+func (m *MockModelDomainServices) Storage() *service32.Service {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.storageExpects, m.ctrl, m, "Storage")
 }
@@ -752,17 +772,17 @@ func (m *MockModelDomainServices) Storage() *service31.Service {
 // Storage indicates an expected call of Storage.
 func (mr *MockModelDomainServicesMockRecorder) Storage() *MockModelDomainServicesStorageCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service31.Service](mr.mock.ctrl.T, mr.mock, "Storage")
+	call := gomock.NewCall0_1[*service32.Service](mr.mock.ctrl.T, mr.mock, "Storage")
 	mr.storageExpects = append(mr.storageExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesStorageCall is the typed call wrapper for Storage.
-type MockModelDomainServicesStorageCall = gomock.Call0_1[*service31.Service]
+type MockModelDomainServicesStorageCall = gomock.Call0_1[*service32.Service]
 
 // StorageProvisioning mocks base method.
-func (m *MockModelDomainServices) StorageProvisioning() *service32.Service {
+func (m *MockModelDomainServices) StorageProvisioning() *service33.Service {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.storageProvisioningExpects, m.ctrl, m, "StorageProvisioning")
 }
@@ -770,17 +790,17 @@ func (m *MockModelDomainServices) StorageProvisioning() *service32.Service {
 // StorageProvisioning indicates an expected call of StorageProvisioning.
 func (mr *MockModelDomainServicesMockRecorder) StorageProvisioning() *MockModelDomainServicesStorageProvisioningCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service32.Service](mr.mock.ctrl.T, mr.mock, "StorageProvisioning")
+	call := gomock.NewCall0_1[*service33.Service](mr.mock.ctrl.T, mr.mock, "StorageProvisioning")
 	mr.storageProvisioningExpects = append(mr.storageProvisioningExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesStorageProvisioningCall is the typed call wrapper for StorageProvisioning.
-type MockModelDomainServicesStorageProvisioningCall = gomock.Call0_1[*service32.Service]
+type MockModelDomainServicesStorageProvisioningCall = gomock.Call0_1[*service33.Service]
 
 // UnitState mocks base method.
-func (m *MockModelDomainServices) UnitState() *service34.LeadershipService {
+func (m *MockModelDomainServices) UnitState() *service35.LeadershipService {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.unitStateExpects, m.ctrl, m, "UnitState")
 }
@@ -788,17 +808,17 @@ func (m *MockModelDomainServices) UnitState() *service34.LeadershipService {
 // UnitState indicates an expected call of UnitState.
 func (mr *MockModelDomainServicesMockRecorder) UnitState() *MockModelDomainServicesUnitStateCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service34.LeadershipService](mr.mock.ctrl.T, mr.mock, "UnitState")
+	call := gomock.NewCall0_1[*service35.LeadershipService](mr.mock.ctrl.T, mr.mock, "UnitState")
 	mr.unitStateExpects = append(mr.unitStateExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesUnitStateCall is the typed call wrapper for UnitState.
-type MockModelDomainServicesUnitStateCall = gomock.Call0_1[*service34.LeadershipService]
+type MockModelDomainServicesUnitStateCall = gomock.Call0_1[*service35.LeadershipService]
 
 // Unitless mocks base method.
-func (m *MockModelDomainServices) Unitless() *service33.WatchableService {
+func (m *MockModelDomainServices) Unitless() *service34.WatchableService {
 	m.ctrl.T.Helper()
 	return gomock.Dispatch0_1(&m.recorder.unitlessExpects, m.ctrl, m, "Unitless")
 }
@@ -806,11 +826,11 @@ func (m *MockModelDomainServices) Unitless() *service33.WatchableService {
 // Unitless indicates an expected call of Unitless.
 func (mr *MockModelDomainServicesMockRecorder) Unitless() *MockModelDomainServicesUnitlessCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall0_1[*service33.WatchableService](mr.mock.ctrl.T, mr.mock, "Unitless")
+	call := gomock.NewCall0_1[*service34.WatchableService](mr.mock.ctrl.T, mr.mock, "Unitless")
 	mr.unitlessExpects = append(mr.unitlessExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockModelDomainServicesUnitlessCall is the typed call wrapper for Unitless.
-type MockModelDomainServicesUnitlessCall = gomock.Call0_1[*service33.WatchableService]
+type MockModelDomainServicesUnitlessCall = gomock.Call0_1[*service34.WatchableService]

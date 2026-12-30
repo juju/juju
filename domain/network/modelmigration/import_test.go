@@ -323,6 +323,127 @@ func (s *importSuite) TestImportLinkLayerDevicesSkipsFanAddresses(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 }
 
+func (s *importSuite) TestImportLinkLayerDevicesSkipsFanDevicesAndChildren(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	model := description.NewModel(description.ModelArgs{})
+
+	// ftun0 precedes fan-252 on machine 0 to exercise child-before-parent
+	// ordering, and carries a non-fan address to ensure addresses on skipped
+	// fan devices do not fail the device lookup.
+	model.AddLinkLayerDevice(description.LinkLayerDeviceArgs{
+		Name:       "ftun0",
+		MachineID:  "0",
+		Type:       "vxlan",
+		ParentName: "fan-252",
+	})
+	model.AddLinkLayerDevice(description.LinkLayerDeviceArgs{
+		Name:      "fan-252",
+		MachineID: "0",
+		Type:      "bridge",
+	})
+	model.AddLinkLayerDevice(description.LinkLayerDeviceArgs{
+		Name:      "fan-250",
+		MachineID: "0",
+		Type:      "ethernet",
+	})
+	// A device with the same name on another machine whose parent is not a fan
+	// bridge must not be affected by machine 0's parent mapping.
+	model.AddLinkLayerDevice(description.LinkLayerDeviceArgs{
+		Name:       "ftun0",
+		MachineID:  "1",
+		Type:       "vxlan",
+		ParentName: "fan-backup",
+	})
+	model.AddLinkLayerDevice(description.LinkLayerDeviceArgs{
+		Name:      "fan-backup",
+		MachineID: "1",
+		Type:      "bridge",
+	})
+
+	model.AddIPAddress(description.IPAddressArgs{
+		DeviceName:   "fan-252",
+		MachineID:    "0",
+		ConfigMethod: string(corenetwork.ConfigStatic),
+		Value:        "252.0.5.1",
+		SubnetCIDR:   "252.0.0.0/8",
+		Origin:       "machine",
+	})
+	model.AddIPAddress(description.IPAddressArgs{
+		DeviceName:   "ftun0",
+		MachineID:    "0",
+		ConfigMethod: string(corenetwork.ConfigStatic),
+		Value:        "169.254.1.1",
+		SubnetCIDR:   "169.254.0.0/16",
+		Origin:       "machine",
+	})
+	model.AddIPAddress(description.IPAddressArgs{
+		DeviceName:   "fan-250",
+		MachineID:    "0",
+		ConfigMethod: string(corenetwork.ConfigStatic),
+		Value:        "10.0.0.5",
+		SubnetCIDR:   "10.0.0.0/24",
+		Origin:       "machine",
+	})
+
+	s.migrationService.EXPECT().GetModelCloudType(c.Context()).Return("ec2", nil)
+	s.migrationService.EXPECT().ImportLinkLayerDevices(gomock.Any(), lldArgMatcher{
+		c: c,
+		expected: []internal.ImportLinkLayerDevice{
+			{
+				MachineID: "0",
+				Name:      "fan-250",
+				Type:      network.DeviceTypeEthernet,
+				Addresses: []internal.ImportIPAddress{{
+					ConfigType:   corenetwork.ConfigStatic,
+					AddressValue: "10.0.0.5/24",
+					SubnetCIDR:   "10.0.0.0/24",
+					Origin:       "machine",
+					Type:         corenetwork.IPv4Address,
+					Scope:        corenetwork.ScopeCloudLocal,
+				}},
+			},
+			{
+				MachineID:        "1",
+				Name:             "ftun0",
+				Type:             network.DeviceTypeVXLAN,
+				ParentDeviceName: "fan-backup",
+			},
+			{
+				MachineID: "1",
+				Name:      "fan-backup",
+				Type:      network.DeviceTypeBridge,
+			},
+		},
+	}).Return(nil)
+
+	op := s.newImportOperation(c)
+	err := op.Execute(c.Context(), model)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+func (s *importSuite) TestImportLinkLayerDevicesOnlyFanDevices(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+	model := description.NewModel(description.ModelArgs{})
+
+	model.AddLinkLayerDevice(description.LinkLayerDeviceArgs{
+		Name:      "fan-252",
+		MachineID: "0",
+		Type:      "bridge",
+	})
+	model.AddLinkLayerDevice(description.LinkLayerDeviceArgs{
+		Name:       "ftun0",
+		MachineID:  "0",
+		Type:       "vxlan",
+		ParentName: "fan-252",
+	})
+
+	s.migrationService.EXPECT().GetModelCloudType(c.Context()).Return("ec2", nil)
+
+	op := s.newImportOperation(c)
+	err := op.Execute(c.Context(), model)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
 func (s *importSuite) TestImportLinkLayerDevicesWithAddressesErrorInvalidConfigMethod(c *tc.C) {
 	// Arrange
 	defer s.setupMocks(c).Finish()

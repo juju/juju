@@ -88,6 +88,7 @@ import (
 	"github.com/juju/juju/internal/worker/providertracker"
 	"github.com/juju/juju/internal/worker/proxyupdater"
 	"github.com/juju/juju/internal/worker/querylogger"
+	"github.com/juju/juju/internal/worker/recovery"
 	"github.com/juju/juju/internal/worker/secretbackendrotate"
 	"github.com/juju/juju/internal/worker/singular"
 	"github.com/juju/juju/internal/worker/sshserver"
@@ -167,6 +168,17 @@ type ManifoldsConfig struct {
 
 	// DataDir is the controller agent data directory used by bootstrap.
 	DataDir string
+
+	// IsRecovery reports that this controller runs a recovered
+	// replacement. It is provisioned provenance read from the recovery
+	// markers, not a mutable database flag: bootstrap and recovery
+	// manifolds are mutually exclusive.
+	IsRecovery bool
+
+	// RecoveryDataDir is the directory the recovery markers and
+	// parameters are delivered to: $SNAP_COMMON for the snap controller,
+	// the data directory for the Kubernetes controller.
+	RecoveryDataDir string
 
 	// APIPort is the controller API port advertised during bootstrap.
 	APIPort int
@@ -322,6 +334,12 @@ func commonManifolds(config ManifoldsConfig) dependency.Manifolds {
 			GateName:  isBootstrapGateName,
 			NewWorker: gate.NewFlagWorker,
 		}),
+
+		// Recovery is provisioned provenance, not a mutable database
+		// flag: the engine-start gate reads it from the recovery markers
+		// before any worker runs.
+		isRecoveryFlagName:    staticFlagManifold(config.IsRecovery),
+		isNotRecoveryFlagName: staticFlagManifold(!config.IsRecovery),
 
 		// The proxy ready gate coordinates workers that should not do
 		// anything until the controller proxyupdater worker has finished
@@ -1003,8 +1021,36 @@ func commonManifolds(config ManifoldsConfig) dependency.Manifolds {
 func IAASManifolds(config ManifoldsConfig) dependency.Manifolds {
 	return mergeManifolds(config, dependency.Manifolds{
 		// Bootstrap worker is responsible for setting up the initial
-		// controller.
-		bootstrapName: ifControllerProxyReady(ifDatabaseUpgradeComplete(bootstrap.Manifold(NewIAASBootstrapManifoldConfig(config)))),
+		// controller. Bootstrap and recovery allocations are mutually
+		// exclusive: a recovered replacement runs the recovery
+		// finalisation worker instead.
+		bootstrapName: ifNotRecovery(ifControllerProxyReady(ifDatabaseUpgradeComplete(bootstrap.Manifold(NewIAASBootstrapManifoldConfig(config))))),
+
+		// Recovery worker finalises a recovered machine controller
+		// before ordinary controller workers start: it rebinds the
+		// replacement's credentials, publishes its API host ports and
+		// unlocks the bootstrap gate.
+		// TODO(recovery): this finaliser wiring is provisional. The
+		// controller runs snap-confined, so DeleteBootstrapSSHKeys
+		// returns early and bootstrap-only SSH keys still grant access
+		// once the completion marker unlocks the gate. Host-side key
+		// cleanup is pending: a later recovery port must implement it
+		// and verify its outcome before the completion marker claims
+		// the keys are removed.
+		recoveryName: ifRecovery(ifControllerProxyReady(ifDatabaseUpgradeComplete(recovery.MachineManifold(recovery.MachineManifoldConfig{
+			ManifoldConfig: recovery.ManifoldConfig{
+				BootstrapGateName:   isBootstrapGateName,
+				DomainServicesName:  domainServicesName,
+				ProviderFactoryName: providerTrackerName,
+				DataDir:             config.RecoveryDataDir,
+				APIPort:             config.APIPort,
+				ControllerID:        config.ControllerID,
+				NewWorker:           recovery.NewWorker,
+				Logger:              internallogger.GetLogger("juju.worker.recovery"),
+			},
+			AgentPassword:          config.AgentPassword,
+			RemoveBootstrapSSHKeys: bootstrap.DeleteBootstrapSSHKeys,
+		})))),
 
 		// The controller proxy config updater uses local domain services
 		// instead of calling back through the controller API server.
@@ -1083,7 +1129,24 @@ func IAASManifolds(config ManifoldsConfig) dependency.Manifolds {
 // shared controller manifolds.
 func K8sManifolds(config ManifoldsConfig) dependency.Manifolds {
 	return mergeManifolds(config, dependency.Manifolds{
-		bootstrapName: ifControllerProxyReady(ifDatabaseUpgradeComplete(bootstrap.Manifold(NewK8sBootstrapManifoldConfig(config)))),
+		// Bootstrap and recovery allocations are mutually exclusive: a
+		// recovered replacement runs the recovery finalisation worker
+		// instead of the bootstrap worker.
+		bootstrapName: ifNotRecovery(ifControllerProxyReady(ifDatabaseUpgradeComplete(bootstrap.Manifold(NewK8sBootstrapManifoldConfig(config))))),
+
+		// Recovery worker finalises a recovered Kubernetes controller
+		// before ordinary controller workers start: it reconciles the
+		// replacement Service and unlocks the bootstrap gate.
+		recoveryName: ifRecovery(ifControllerProxyReady(ifDatabaseUpgradeComplete(recovery.K8sManifold(recovery.ManifoldConfig{
+			BootstrapGateName:   isBootstrapGateName,
+			DomainServicesName:  domainServicesName,
+			ProviderFactoryName: providerTrackerName,
+			DataDir:             config.RecoveryDataDir,
+			APIPort:             config.APIPort,
+			ControllerID:        config.ControllerID,
+			NewWorker:           recovery.NewWorker,
+			Logger:              internallogger.GetLogger("juju.worker.recovery"),
+		})))),
 
 		// The controller proxy config updater uses local domain services
 		// instead of calling back through the controller API server.
@@ -1316,6 +1379,30 @@ var ifControllerProxyReady = engine.Housing{
 	},
 }.Decorate
 
+var ifRecovery = engine.Housing{
+	Flags: []string{
+		isRecoveryFlagName,
+	},
+}.Decorate
+
+var ifNotRecovery = engine.Housing{
+	Flags: []string{
+		isNotRecoveryFlagName,
+	},
+}.Decorate
+
+// staticFlagManifold reports a fixed boolean flag value. Recovery is
+// provisioned provenance read before the engine starts, so it is carried as
+// a static flag rather than a database-backed one.
+func staticFlagManifold(value bool) dependency.Manifold {
+	return dependency.Manifold{
+		Start: func(context.Context, dependency.Getter) (worker.Worker, error) {
+			return engine.NewStaticFlagWorker(value), nil
+		},
+		Output: engine.FlagOutput,
+	}
+}
+
 // ControllerStartupValueProvider is the set of methods required to provide
 // startup values to controller-only workers. This is implemented by the
 // config.StartupValueProvider, which is passed to the manifolds in the config.
@@ -1338,6 +1425,10 @@ const (
 	bootstrapName       = "bootstrap"
 	isBootstrapGateName = "is-bootstrap-gate"
 	isBootstrapFlagName = "is-bootstrap-flag"
+
+	recoveryName          = "recovery"
+	isRecoveryFlagName    = "is-recovery-flag"
+	isNotRecoveryFlagName = "is-not-recovery-flag"
 
 	controllerProxyConfigUpdater = "controller-proxy-config-updater"
 	controllerProxyReadyGateName = "controller-proxy-ready-gate"

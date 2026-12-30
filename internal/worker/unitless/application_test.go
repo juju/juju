@@ -22,7 +22,9 @@ import (
 	corestatus "github.com/juju/juju/core/status"
 	"github.com/juju/juju/core/watcher"
 	"github.com/juju/juju/core/watcher/watchertest"
+	domainapplication "github.com/juju/juju/domain/application"
 	applicationerrors "github.com/juju/juju/domain/application/errors"
+	internalcharm "github.com/juju/juju/domain/deployment/charm"
 	domainunitless "github.com/juju/juju/domain/unitless"
 	"github.com/juju/juju/internal/errors"
 	"github.com/juju/juju/internal/scriptlet"
@@ -34,6 +36,8 @@ type applicationRunnerSuite struct {
 	coretesting.BaseSuite
 
 	scriptletService *MockScriptletService
+	infoService      *fakeApplicationInfoService
+	configService    *fakeApplicationConfigService
 	statusService    *MockApplicationStatusService
 	application      domainunitless.ScriptletApplication
 	logger           *recordingLogger
@@ -459,10 +463,12 @@ func (s *applicationRunnerSuite) TestDispatchesEventsInOrderAndLogsIntents(c *tc
 
 	fixture := s.expectRunningApplication(c)
 	statuses := s.expectStatusSets()
-	fixture.executor.intents = []scriptlet.Intent{
-		{Type: scriptlet.IntentSetStatus, Args: map[string]any{"status": "active"}},
-		{Type: scriptlet.IntentSetStatus, Args: map[string]any{"status": "waiting"}},
-	}
+	registry := globalEnv()
+	fixture.executor.collectors = registry.IntentCollectors()
+	statusCollector := fixture.executor.collectors.Get[scriptlet.StatusCollector]()
+	statusCollector.Set = true
+	statusCollector.Status = "active"
+	statusCollector.Message = "updated"
 	first := domainunitless.Event{
 		Name:  "config_changed",
 		Attrs: map[string]any{"message": "updated"},
@@ -484,17 +490,17 @@ func (s *applicationRunnerSuite) TestDispatchesEventsInOrderAndLogsIntents(c *tc
 
 	s.logger.waitFor(c, `event "update_status" intent: set-status`)
 
-	// Each intent is applied to the status service, with the status
-	// argument coerced to a core status value.
-	expected := []corestatus.Status{corestatus.Active, corestatus.Waiting, corestatus.Active, corestatus.Waiting}
-	for _, want := range expected {
+	// Each event applies the status collected while handling it, in
+	// dispatch order.
+	for range 2 {
 		info := waitFor(c, statuses)
-		c.Check(info.Status, tc.Equals, want)
+		c.Check(info.Status, tc.Equals, corestatus.Active)
+		c.Check(info.Message, tc.Equals, "updated")
 	}
 
 	workertest.CleanKill(c, runner)
 	fixture.assertWatchersStopped(c)
-	c.Check(strings.Count(s.logMessages(), "intent: set-status"), tc.Equals, 4)
+	c.Check(strings.Count(s.logMessages(), "intent: set-status"), tc.Equals, 2)
 }
 
 func (s *applicationRunnerSuite) TestIgnoresEmptyEventsAndBatches(c *tc.C) {
@@ -663,6 +669,69 @@ def on_config_changed(event):
 	fixture.assertWatchersStopped(c)
 }
 
+// TestScriptletWithoutSetStatusAppliesNoIntent asserts that an event whose
+// scriptlet runs successfully without calling set-status sets no status
+// and logs no intent.
+func (s *applicationRunnerSuite) TestScriptletWithoutSetStatusAppliesNoIntent(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	// Drive the real Starform executor so the empty collector is produced
+	// by the set-status builtin environment, not stubbed by a fake executor.
+	s.application.Sources = []domainunitless.ScriptSource{{
+		LoadPath: "hooks.star",
+		Source: `
+def init():
+    juju.observe("config_changed", on_config_changed)
+    juju.observe("update_status", on_update_status)
+
+def on_config_changed(event):
+    pass
+
+def on_update_status(event):
+    juju.set_status("updated", kind="active")
+`,
+	}}
+	fixture := s.expectRunningApplication(c)
+	// Exactly one status set is expected, from the update_status event; a
+	// second call fails the mock at the end of the test.
+	statuses := make(chan corestatus.StatusInfo, 1)
+	s.statusService.EXPECT().SetApplicationStatusByUUID(gomock.Any(), s.application.UUID, gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ coreapplication.UUID, info corestatus.StatusInfo) error {
+			statuses <- info
+			return nil
+		}).
+		Times(1)
+	s.config.NewExecutor = func(ctx context.Context, config ExecutorConfig) (Executor, error) {
+		fixture.executorConfigs <- config
+		return NewStarformExecutor(ctx, config)
+	}
+
+	noStatus := domainunitless.Event{Name: "config_changed"}
+	withStatus := domainunitless.Event{Name: "update_status"}
+	gomock.InOrder(
+		s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, noStatus.Name).Return(noStatus, nil),
+		s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, withStatus.Name).Return(withStatus, nil),
+	)
+	runner := s.startRunner(c)
+	defer workertest.CleanKill(c, runner)
+
+	waitFor(c, fixture.executorConfigs)
+
+	// Both events are handled in dispatch order, so waiting for the
+	// status of the second proves the first was already applied.
+	fixture.eventChanges <- []string{noStatus.Name.String(), withStatus.Name.String()}
+	info := waitFor(c, statuses)
+	c.Check(info.Status, tc.Equals, corestatus.Active)
+	c.Check(info.Message, tc.Equals, "updated")
+
+	workertest.CleanKill(c, runner)
+	fixture.assertWatchersStopped(c)
+	// Only the update_status event logged an intent and set the status;
+	// the config_changed event skipped both.
+	c.Check(strings.Count(s.logMessages(), "intent: set-status"), tc.Equals, 1)
+}
+
 func (s *applicationRunnerSuite) TestExecutorErrorContinuesAndSetsErrorStatus(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
@@ -670,7 +739,6 @@ func (s *applicationRunnerSuite) TestExecutorErrorContinuesAndSetsErrorStatus(c 
 	fixture := s.expectRunningApplication(c)
 	statuses := s.expectStatusSets()
 	fixture.executor.err = errors.New("oh no")
-	fixture.executor.intents = []scriptlet.Intent{{Type: scriptlet.IntentSetStatus}}
 
 	first := domainunitless.Event{Name: "config_changed"}
 	second := domainunitless.Event{Name: "update_status"}
@@ -751,44 +819,16 @@ func (s *applicationRunnerSuite) TestExecutorErrorStatusSetFailureContinues(c *t
 	fixture.assertWatchersStopped(c)
 }
 
-func (s *applicationRunnerSuite) TestUnknownIntentTypeIgnored(c *tc.C) {
-	ctrl := s.setupMocks(c)
-	defer ctrl.Finish()
-
-	fixture := s.expectRunningApplication(c)
-	fixture.executor.intents = []scriptlet.Intent{
-		{Type: scriptlet.IntentType("unknown-intent")},
-		{Type: scriptlet.IntentSetStatus, Args: map[string]any{"status": "active"}},
-	}
-	statuses := s.expectStatusSets()
-
-	event := domainunitless.Event{Name: "config_changed"}
-	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
-	runner := s.startRunner(c)
-	defer workertest.CleanKill(c, runner)
-
-	waitFor(c, fixture.executorConfigs)
-
-	fixture.eventChanges <- []string{event.Name.String()}
-	c.Check(waitFor(c, fixture.executor.handled), tc.DeepEquals, event)
-
-	// Only the known intent reaches the status service.
-	info := waitFor(c, statuses)
-	c.Check(info.Status, tc.Equals, corestatus.Active)
-	s.logger.waitFor(c, `ignoring unknown intent type "unknown-intent"`)
-
-	workertest.CleanKill(c, runner)
-	fixture.assertWatchersStopped(c)
-}
-
 func (s *applicationRunnerSuite) TestSetStatusIntentFailureContinues(c *tc.C) {
 	ctrl := s.setupMocks(c)
 	defer ctrl.Finish()
 
 	fixture := s.expectRunningApplication(c)
-	fixture.executor.intents = []scriptlet.Intent{
-		{Type: scriptlet.IntentSetStatus, Args: map[string]any{"status": "invalid"}},
-	}
+	registry := globalEnv()
+	fixture.executor.collectors = registry.IntentCollectors()
+	statusCollector := fixture.executor.collectors.Get[scriptlet.StatusCollector]()
+	statusCollector.Set = true
+	statusCollector.Status = "invalid"
 	expectedErr := errors.New("status oh no")
 	s.statusService.EXPECT().SetApplicationStatusByUUID(gomock.Any(), s.application.UUID, gomock.Any()).
 		Return(expectedErr)
@@ -804,6 +844,108 @@ func (s *applicationRunnerSuite) TestSetStatusIntentFailureContinues(c *tc.C) {
 	s.logger.waitFor(c, "applying intent")
 
 	workertest.CleanKill(c, runner)
+	fixture.assertWatchersStopped(c)
+}
+
+func (s *applicationRunnerSuite) TestEventUsesApplicationInfo(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	fixture := s.expectRunningApplication(c)
+	revision := 42
+	queried := make(chan coreapplication.UUID, 1)
+	s.infoService.getApplicationInfo = func(
+		_ context.Context, applicationUUID coreapplication.UUID,
+	) (domainapplication.ApplicationInfo, error) {
+		queried <- applicationUUID
+		return domainapplication.ApplicationInfo{
+			Name:     "test-app",
+			Revision: &revision,
+			Channel:  "latest/stable",
+		}, nil
+	}
+
+	event := domainunitless.Event{Name: "config_changed"}
+	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
+	runner := s.startRunner(c)
+	defer workertest.CleanKill(c, runner)
+	waitFor(c, fixture.executorConfigs)
+
+	fixture.eventChanges <- []string{event.Name.String()}
+	c.Check(waitFor(c, fixture.executor.handled), tc.DeepEquals, event)
+	got := fixture.executor.lastInfo()
+	c.Check(got.Name, tc.Equals, "test-app")
+	c.Assert(got.Revision, tc.NotNil)
+	c.Check(*got.Revision, tc.Equals, 42)
+	c.Check(got.Channel, tc.Equals, "latest/stable")
+	c.Check(waitFor(c, queried), tc.Equals, s.application.UUID)
+
+	workertest.CleanKill(c, runner)
+	fixture.assertWatchersStopped(c)
+}
+
+func (s *applicationRunnerSuite) TestEventUsesApplicationConfig(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	fixture := s.expectRunningApplication(c)
+	queried := make(chan coreapplication.UUID, 1)
+	s.configService.getApplicationConfig = func(
+		_ context.Context, applicationUUID coreapplication.UUID,
+	) (internalcharm.Config, error) {
+		queried <- applicationUUID
+		return internalcharm.Config{
+			"name": "test-app",
+			"port": 8080,
+		}, nil
+	}
+
+	event := domainunitless.Event{Name: "config_changed"}
+	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
+	runner := s.startRunner(c)
+	defer workertest.CleanKill(c, runner)
+	waitFor(c, fixture.executorConfigs)
+
+	fixture.eventChanges <- []string{event.Name.String()}
+	c.Check(waitFor(c, fixture.executor.handled), tc.DeepEquals, event)
+	got := map[string]any(fixture.executor.lastConfig())
+	c.Check(got, tc.DeepEquals, map[string]any{
+		"name": "test-app",
+		"port": 8080,
+	})
+	c.Check(waitFor(c, queried), tc.Equals, s.application.UUID)
+
+	workertest.CleanKill(c, runner)
+	fixture.assertWatchersStopped(c)
+}
+
+func (s *applicationRunnerSuite) TestEventConfigServiceError(c *tc.C) {
+	ctrl := s.setupMocks(c)
+	defer ctrl.Finish()
+
+	fixture := s.expectRunningApplication(c)
+	s.configService.getApplicationConfig = func(
+		_ context.Context, _ coreapplication.UUID,
+	) (internalcharm.Config, error) {
+		return nil, errors.New("canary")
+	}
+
+	event := domainunitless.Event{Name: "config_changed"}
+	s.scriptletService.EXPECT().GetScriptletEvent(gomock.Any(), s.application.UUID, event.Name).Return(event, nil)
+	runner := s.startRunner(c)
+	defer workertest.DirtyKill(c, runner)
+	waitFor(c, fixture.executorConfigs)
+
+	fixture.eventChanges <- []string{event.Name.String()}
+
+	// The config-service failure fails the event's dispatch.
+	err := runner.Wait()
+	c.Assert(err, tc.ErrorMatches,
+		`handling scriptlet event "config_changed" for application .*: canary`)
+
+	// The executor never received the event.
+	c.Check(len(fixture.executor.handled), tc.Equals, 0)
+
 	fixture.assertWatchersStopped(c)
 }
 
@@ -951,7 +1093,7 @@ func (s *applicationRunnerSuite) TestShutdownCancelsEventExecutionAndStopsBatch(
 	contexts := make(chan context.Context, 1)
 	s.config.NewExecutor = func(_ context.Context, config ExecutorConfig) (Executor, error) {
 		fixture.executorConfigs <- config
-		return applicationExecutorFunc(func(ctx context.Context, _ domainunitless.Event) ([]scriptlet.Intent, error) {
+		return applicationExecutorFunc(func(ctx context.Context, _ domainunitless.Event, _ HandleConfig) (*scriptlet.IntentCollectors, error) {
 			contexts <- ctx
 			<-ctx.Done()
 			return nil, ctx.Err()
@@ -980,6 +1122,24 @@ func (s *applicationRunnerSuite) setupMocks(c *tc.C) *gomock.Controller {
 		s.scriptletService = nil
 	})
 
+	s.infoService = &fakeApplicationInfoService{
+		getApplicationInfo: func(context.Context, coreapplication.UUID) (domainapplication.ApplicationInfo, error) {
+			return domainapplication.ApplicationInfo{Name: s.application.Name}, nil
+		},
+	}
+	c.Cleanup(func() {
+		s.infoService = nil
+	})
+
+	s.configService = &fakeApplicationConfigService{
+		getApplicationConfig: func(context.Context, coreapplication.UUID) (internalcharm.Config, error) {
+			return internalcharm.Config{"name": s.application.Name}, nil
+		},
+	}
+	c.Cleanup(func() {
+		s.configService = nil
+	})
+
 	s.statusService = NewMockApplicationStatusService(ctrl)
 	c.Cleanup(func() {
 		s.statusService = nil
@@ -997,9 +1157,11 @@ func (s *applicationRunnerSuite) setupMocks(c *tc.C) *gomock.Controller {
 	}
 	s.logger = newRecordingLogger()
 	s.config = applicationRunnerConfig{
-		ApplicationUUID:  s.application.UUID,
-		ScriptletService: s.scriptletService,
-		StatusService:    s.statusService,
+		ApplicationUUID:          s.application.UUID,
+		ScriptletService:         s.scriptletService,
+		ApplicationInfoService:   s.infoService,
+		ApplicationConfigService: s.configService,
+		StatusService:            s.statusService,
 		NewExecutor: func(context.Context, ExecutorConfig) (Executor, error) {
 			return nil, errors.New("unexpected executor creation")
 		},
@@ -1134,8 +1296,12 @@ func (w *applicationNotifyWatcher) Changes() <-chan struct{} {
 	return w.MockNotifyWatcher.Changes()
 }
 
-type applicationExecutorFunc func(context.Context, domainunitless.Event) ([]scriptlet.Intent, error)
+type applicationExecutorFunc func(
+	context.Context, domainunitless.Event, HandleConfig,
+) (*scriptlet.IntentCollectors, error)
 
-func (f applicationExecutorFunc) Handle(ctx context.Context, event domainunitless.Event) ([]scriptlet.Intent, error) {
-	return f(ctx, event)
+func (f applicationExecutorFunc) Handle(
+	ctx context.Context, event domainunitless.Event, cfg HandleConfig,
+) (*scriptlet.IntentCollectors, error) {
+	return f(ctx, event, cfg)
 }

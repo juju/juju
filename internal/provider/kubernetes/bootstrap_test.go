@@ -47,6 +47,7 @@ import (
 	"github.com/juju/juju/core/constraints"
 	"github.com/juju/juju/core/semversion"
 	jujuversion "github.com/juju/juju/core/version"
+	"github.com/juju/juju/environs"
 	"github.com/juju/juju/environs/bootstrap"
 	"github.com/juju/juju/environs/config"
 	envtesting "github.com/juju/juju/environs/testing"
@@ -703,7 +704,8 @@ func (s *bootstrapSuite) TestUploadRecoveryArchiveVerifiesPrefixedDigestAndRetri
 	})
 
 	err := stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName())
-	c.Assert(err, tc.ErrorMatches, "recovery archive checksum does not match the archive assertion: exit status 1")
+	c.Assert(err, tc.ErrorMatches, "recovery archive checksum does not match the archive assertion: exit status 42")
+	c.Check(err, tc.Not(tc.ErrorIs), environs.ErrRecoveryAgentMayBeRunning)
 	attempts = 0
 	done := make(chan error, 1)
 	go func() {
@@ -723,6 +725,41 @@ func (s *bootstrapSuite) TestUploadRecoveryArchiveVerifiesPrefixedDigestAndRetri
 	got, err := os.ReadFile(installed)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(got, tc.DeepEquals, payload)
+}
+
+func (s *bootstrapSuite) TestUploadRecoveryArchiveLostAcknowledgement(c *tc.C) {
+	newClient, newRestClient := s.setupK8sRestClient(c, s.pcfg.ControllerName)
+	var watchers []k8swatcher.KubernetesNotifyWatcher
+	s.setupBroker(c, newClient, newRestClient, &watchers)
+	payload := []byte("complete archive")
+	s.setRecoveryArchive(c, payload)
+	for _, handoffErr := range []error{
+		io.ErrUnexpectedEOF,
+		k8sclientexec.CodeExitError{Code: 137, Err: errors.New("remote command killed")},
+	} {
+		s.pcfg.DataDir = c.MkDir()
+		stack := s.controllerStackerGetter()
+		attempts := 0
+		stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
+			attempts++
+			if attempts == 1 {
+				return &hostExec{replyErr: handoffErr}, nil
+			}
+			return nil, errors.NotValidf("unavailable exec client")
+		})
+		done := make(chan error, 1)
+		go func() {
+			done <- stack.UploadRecoveryArchiveWithRetry(c.Context(), s.pcfg.GetPodName())
+		}()
+		c.Assert(s.clock.WaitAdvance(time.Second, coretesting.LongWait, 1), tc.ErrorIsNil)
+		err := <-done
+		c.Check(err, tc.ErrorIs, environs.ErrRecoveryAgentMayBeRunning)
+		c.Check(err, tc.ErrorIs, handoffErr)
+		c.Check(err, tc.ErrorIs, errors.NotValid)
+		got, err := os.ReadFile(filepath.Join(s.pcfg.DataDir, internalrecovery.ArchiveFile))
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(got, tc.DeepEquals, payload)
+	}
 }
 
 func (s *bootstrapSuite) TestUploadRecoveryArchiveSkipsEmptyPath(c *tc.C) {
@@ -767,13 +804,20 @@ func (s *bootstrapSuite) TestUploadRecoveryArchiveFailurePaths(c *tc.C) {
 	for _, command := range []string{"mkdir", "mktemp", "cat", "sha256sum", "mv"} {
 		binDir := c.MkDir()
 		// When cat fails, some of the stream has already reached the file.
-		script := "#!/bin/sh\nprintf partial\necho '" + command + " failed' >&2\nexit 23\n"
+		// Even if mv returns the reserved status, it ran after handoff began.
+		script := "#!/bin/sh\nprintf partial\necho '" + command + " failed' >&2\nexit 42\n"
 		c.Assert(os.WriteFile(filepath.Join(binDir, command), []byte(script), 0700), tc.ErrorIsNil)
 		stack.SetControllerExecClientFactory(func() (k8sexec.Executor, error) {
 			return &hostExec{binDir: binDir}, nil
 		})
 		err := stack.UploadRecoveryArchive(c.Context(), s.pcfg.GetPodName())
-		c.Check(err, tc.ErrorMatches, command+" failed: exit status 23")
+		if command == "mv" {
+			c.Check(err, tc.ErrorMatches, "mv failed: exit status 1")
+			c.Check(err, tc.ErrorIs, environs.ErrRecoveryAgentMayBeRunning)
+		} else {
+			c.Check(err, tc.ErrorMatches, command+" failed: exit status 42")
+			c.Check(err, tc.Not(tc.ErrorIs), environs.ErrRecoveryAgentMayBeRunning)
+		}
 		entries, err := os.ReadDir(dir)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(entries, tc.HasLen, 1, tc.Commentf("after %s failed", command))
@@ -899,7 +943,7 @@ func (s *bootstrapSuite) TestEnsureControllerConfigmapAgentConfRecoveryParams(c 
 	c.Check(readBack.ArchivePath, tc.Equals, "/var/lib/juju/recovery/archive.tar.gz")
 	c.Check(readBack.SHA256, tc.Equals, "sha256-"+digest)
 	c.Check(readBack.AgentVersion, tc.Equals, s.pcfg.JujuVersion)
-	c.Check(readBack.MachineName, tc.Equals, "0")
+	c.Check(readBack.ControllerID, tc.Equals, "0")
 	c.Check(readBack.Node.RecoveryMode, tc.IsTrue)
 	c.Check(readBack.Node.ControllerCloudRegion, tc.Equals, "finalised-region")
 	c.Assert(readBack.Node.ControllerCloudCredential, tc.NotNil)
@@ -954,6 +998,7 @@ func (s *bootstrapSuite) TestCreateControllerStatefulsetRecoveryUploadError(c *t
 	})
 	c.Assert(err, tc.ErrorIs, errors.NotValid)
 	c.Check(err, tc.ErrorMatches, "uploading recovery archive: empty kubernetes rest config not valid")
+	c.Check(err, tc.Not(tc.ErrorIs), environs.ErrRecoveryAgentMayBeRunning)
 }
 
 func (s *bootstrapSuite) runCreateControllerStatefulsetRecovery(
@@ -2031,7 +2076,8 @@ func (s *bootstrapSuite) TestBootstrapFailedTimeout(c *tc.C) {
 // test's temporary data directory standing in for the pod's filesystem.
 type hostExec struct {
 	k8sexec.Executor
-	binDir string
+	binDir   string
+	replyErr error
 }
 
 func (e *hostExec) Exec(ctx context.Context, params k8sexec.ExecParams, _ <-chan struct{}) error {
@@ -2043,7 +2089,13 @@ func (e *hostExec) Exec(ctx context.Context, params k8sexec.ExecParams, _ <-chan
 	cmd.Env = append(cmd.Environ(), "PATH="+searchPath)
 	cmd.Env = append(cmd.Env, params.Env...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = params.Stdin, params.Stdout, params.Stderr
-	return cmd.Run()
+	if err := cmd.Run(); err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			return k8sclientexec.CodeExitError{Code: exitErr.ExitCode(), Err: err}
+		}
+		return err
+	}
+	return e.replyErr
 }
 
 type localControllerCharmExec struct {

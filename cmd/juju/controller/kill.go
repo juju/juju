@@ -25,20 +25,17 @@ import (
 )
 
 const killDoc = `
-Forcibly destroy the specified controller.  If the API server is accessible,
-this command will attempt to destroy the controller model and all models
-and their resources.
+Use only as a last resort after orderly destruction fails. The destroy API
+request includes all workload models and requests destruction of their
+storage. There is no option to release storage.
 
-If the API server is unreachable, the machines of the controller model will be
-destroyed through the cloud provisioner.  If there are additional machines,
-including machines within models, these machines will not be destroyed
-and will never be reconnected to the Juju controller being destroyed.
+Direct cloud cleanup is best effort and can leave resources behind,
+especially if the controller is unreachable.
 
-The normal process of killing the controller will involve watching the
-models as they are brought down in a controlled manner. If for some reason the
-models do not stop cleanly, there is a default five minute timeout. If no change
-in the model state occurs for the duration of this timeout, the command will
-stop watching and destroy the models directly through the cloud provider.
+After an accepted API request, while the client can see remaining resources,
+the timeout measures the period without observed progress (five minutes by
+default). Observed progress resets it. Expiry can trigger best-effort direct
+cleanup of workload models. Verify what remains in the clouds yourself.
 `
 
 // NewKillCommand returns a command to kill a controller. Killing is a
@@ -70,7 +67,7 @@ type killCommand struct {
 // SetFlags implements Command.SetFlags.
 func (c *killCommand) SetFlags(f *gnuflag.FlagSet) {
 	c.destroyCommandBase.SetFlags(f)
-	f.Var(newDurationValue(time.Minute*5, &c.timeout), "t", "Timeout before direct destruction")
+	f.Var(newDurationValue(time.Minute*5, &c.timeout), "t", "Time to wait without progress before attempting direct cleanup")
 	f.Var(newDurationValue(time.Minute*5, &c.timeout), "timeout", "")
 }
 
@@ -79,7 +76,7 @@ func (c *killCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:    "kill-controller",
 		Args:    "<controller name>",
-		Purpose: "Forcibly terminate all machines and other associated resources for a Juju controller.",
+		Purpose: "Attempt forcible removal of a Juju controller.",
 		Doc:     killDoc,
 		SeeAlso: []string{
 			"destroy-controller",

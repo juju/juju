@@ -178,6 +178,8 @@ func (config ManifoldConfig) start(_ context.Context, getter dependency.Getter) 
 		ModelUUID:               config.ModelUUID,
 		CharmService:            domainServices.Application(),
 		ModelMigrationService:   domainServices.ModelMigration(),
+		ModelService:            domainServices.Model(),
+		CrossModelRelation:      domainServices.CrossModelRelation(),
 		ExportService:           domainServices.Export(),
 		ControllerConfigService: domainServices.ControllerConfig(),
 		ModelAgentService:       domainServices.Agent(),

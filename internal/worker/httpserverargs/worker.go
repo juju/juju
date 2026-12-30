@@ -207,35 +207,20 @@ func (b *managedServices) GetExternalUsersThirdPartyKey(ctx context.Context) (*b
 	return b.macaroonService.GetExternalUsersThirdPartyKey(b.tomb.Context(ctx))
 }
 
-// GetKeyContext (dbrootkeystore.GetKeyContext) gets the key
-// with a given id.
-//
-// To satisfy dbrootkeystore.ContextBacking specification,
-// if not key is found, a bakery.ErrNotFound error is returned.
-func (b *managedServices) GetKeyContext(ctx context.Context, id []byte) (dbrootkeystore.RootKey, error) {
-	return b.macaroonService.GetKeyContext(b.tomb.Context(ctx), id)
+// GetCMRRootKeyBacking returns the root key CMR backing store.
+func (b *managedServices) GetCMRRootKeyBacking() dbrootkeystore.ContextBacking {
+	return &managedRootKeyStore{
+		ContextBacking: b.macaroonService.GetCMRRootKeyBacking(),
+		tomb:           &b.tomb,
+	}
 }
 
-// FindLatestKeyContext (dbrootkeystore.FindLatestKeyContext) returns
-// the most recently created root key k following all
-// the conditions:
-//
-// k.Created >= createdAfter
-// k.Expires >= expiresAfter
-// k.Expires <= expiresBefore
-//
-// To satisfy dbrootkeystore.FindLatestKeyContext specification,
-// if no such key is found, the zero root key is returned with a
-// nil error
-func (b *managedServices) FindLatestKeyContext(ctx context.Context, createdAfter, expiresAfter, expiresBefore time.Time) (dbrootkeystore.RootKey, error) {
-	return b.macaroonService.FindLatestKeyContext(b.tomb.Context(ctx), createdAfter, expiresAfter, expiresBefore)
-}
-
-// InsertKeyContext (dbrootkeystore.InsertKeyContext) inserts
-// the given root key into state. If a key with matching
-// id already exists, return a macaroonerrors.KeyAlreadyExists error.
-func (b *managedServices) InsertKeyContext(ctx context.Context, key dbrootkeystore.RootKey) error {
-	return b.macaroonService.InsertKeyContext(b.tomb.Context(ctx), key)
+// GetUserRootKeyBacking returns the root key user backing store.
+func (b *managedServices) GetUserRootKeyBacking() dbrootkeystore.ContextBacking {
+	return &managedRootKeyStore{
+		ContextBacking: b.macaroonService.GetUserRootKeyBacking(),
+		tomb:           &b.tomb,
+	}
 }
 
 // GetAgentPasswordServiceForModel returns a AgentPasswordService for the given
@@ -261,4 +246,40 @@ func (b *managedServices) Kill() {
 // Wait is part of the worker.Worker interface.
 func (b *managedServices) Wait() error {
 	return b.tomb.Wait()
+}
+
+type managedRootKeyStore struct {
+	dbrootkeystore.ContextBacking
+	tomb *tomb.Tomb
+}
+
+// GetKeyContext (dbrootkeystore.GetKeyContext) gets the key
+// with a given id.
+//
+// To satisfy dbrootkeystore.ContextBacking specification,
+// if not key is found, a bakery.ErrNotFound error is returned.
+func (b *managedRootKeyStore) GetKeyContext(ctx context.Context, id []byte) (dbrootkeystore.RootKey, error) {
+	return b.ContextBacking.GetKeyContext(b.tomb.Context(ctx), id)
+}
+
+// FindLatestKeyContext (dbrootkeystore.FindLatestKeyContext) returns
+// the most recently created root key k following all
+// the conditions:
+//
+// k.Created >= createdAfter
+// k.Expires >= expiresAfter
+// k.Expires <= expiresBefore
+//
+// To satisfy dbrootkeystore.FindLatestKeyContext specification,
+// if no such key is found, the zero root key is returned with a
+// nil error
+func (b *managedRootKeyStore) FindLatestKeyContext(ctx context.Context, createdAfter, expiresAfter, expiresBefore time.Time) (dbrootkeystore.RootKey, error) {
+	return b.ContextBacking.FindLatestKeyContext(b.tomb.Context(ctx), createdAfter, expiresAfter, expiresBefore)
+}
+
+// InsertKeyContext (dbrootkeystore.InsertKeyContext) inserts
+// the given root key into state. If a key with matching
+// id already exists, return a macaroonerrors.KeyAlreadyExists error.
+func (b *managedRootKeyStore) InsertKeyContext(ctx context.Context, key dbrootkeystore.RootKey) error {
+	return b.ContextBacking.InsertKeyContext(b.tomb.Context(ctx), key)
 }

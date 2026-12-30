@@ -191,50 +191,51 @@ type MockState struct {
 
 // MockStateMockRecorder is the mock recorder for MockState.
 type MockStateMockRecorder struct {
-	mock                                               *MockState
-	addRelationExpects                                 []*gomock.Call3V_3[context.Context, relation0.CandidateEndpointIdentifier, relation0.CandidateEndpointIdentifier, string, relation0.Endpoint, relation0.Endpoint, error]
-	applicationExistsExpects                           []*gomock.Call2_1[context.Context, application.UUID, error]
-	applicationRelationsInfoExpects                    []*gomock.Call2_2[context.Context, application.UUID, []relation0.EndpointRelationData, error]
-	enterScopeExpects                                  []*gomock.Call5_2[context.Context, relation.UUID, unit.Name, map[string]string, internal.SubordinateUnitStorageArgs, internal.SubordinateUnitStatusHistoryData, error]
-	getAllRelationDetailsExpects                       []*gomock.Call1_2[context.Context, []relation0.RelationDetailsResult, error]
-	getConsumerRelationUnitsChangeExpects              []*gomock.Call3_2[context.Context, string, string, relation0.ConsumerRelationUnitsChange, error]
-	getFullRelationUnitsChangeExpects                  []*gomock.Call3_2[context.Context, relation.UUID, application.UUID, relation0.FullRelationUnitChange, error]
-	getGoalStateRelationDataForApplicationExpects      []*gomock.Call2_2[context.Context, application.UUID, []relation0.GoalStateRelationData, error]
-	getInScopeUnitsExpects                             []*gomock.Call3_2[context.Context, string, string, []string, error]
-	getMapperDataForWatchLifeSuspendedStatusExpects    []*gomock.Call3_2[context.Context, relation.UUID, application.UUID, relation0.RelationLifeSuspendedData, error]
-	getOtherRelatedEndpointApplicationDataExpects      []*gomock.Call3_2[context.Context, relation.UUID, application.UUID, relation0.OtherApplicationForWatcher, error]
-	getPeerRelationUUIDByEndpointIdentifiersExpects    []*gomock.Call2_2[context.Context, relation.EndpointIdentifier, relation.UUID, error]
-	getPrincipalSubordinateApplicationUUIDsExpects     []*gomock.Call2_3[context.Context, unit.UUID, application.UUID, application.UUID, error]
-	getRegularRelationUUIDByEndpointIdentifiersExpects []*gomock.Call3_2[context.Context, relation.EndpointIdentifier, relation.EndpointIdentifier, relation.UUID, error]
-	getRelationApplicationSettingsExpects              []*gomock.Call3_2[context.Context, relation.UUID, application.UUID, map[string]string, error]
-	getRelationDetailsExpects                          []*gomock.Call2_2[context.Context, relation.UUID, relation0.RelationDetailsResult, error]
-	getRelationEndpointScopeExpects                    []*gomock.Call3_2[context.Context, relation.UUID, application.UUID, charm.RelationScope, error]
-	getRelationEndpointUUIDExpects                     []*gomock.Call2_2[context.Context, relation0.GetRelationEndpointUUIDArgs, relation.EndpointUUID, error]
-	getRelationEndpointsExpects                        []*gomock.Call2_2[context.Context, string, []relation0.Endpoint, error]
-	getRelationLifeSuspendedNameSpaceExpects           []*gomock.Call0_1[string]
-	getRelationLifeSuspendedStatusExpects              []*gomock.Call2_2[context.Context, string, internal.RelationLifeSuspendedStatus, error]
-	getRelationUUIDByIDExpects                         []*gomock.Call2_2[context.Context, int, relation.UUID, error]
-	getRelationUUIDsByUnitNameExpects                  []*gomock.Call2_2[context.Context, string, []string, error]
-	getRelationUnitChangesExpects                      []*gomock.Call4_2[context.Context, string, []unit.UUID, []application.UUID, relation0.RelationUnitsChange, error]
-	getRelationUnitSettingsExpects                     []*gomock.Call2_2[context.Context, relation.UnitUUID, map[string]string, error]
-	getRelationUnitSettingsArchiveExpects              []*gomock.Call3_2[context.Context, string, string, map[string]string, error]
-	getRelationUnitUUIDExpects                         []*gomock.Call3_2[context.Context, relation.UUID, unit.Name, relation.UnitUUID, error]
-	getRelationUnitUUIDsByEndpointUUIDExpects          []*gomock.Call2_2[context.Context, string, []string, error]
-	getRelationUnitsChangesExpects                     []*gomock.Call3_2[context.Context, relation.UUID, application.UUID, relation0.RelationUnitChange, error]
-	getRelationsStatusForUnitExpects                   []*gomock.Call2_2[context.Context, unit.UUID, []relation0.RelationUnitStatusResult, error]
-	getSubordinateUnitCreationInfoExpects              []*gomock.Call3_3[context.Context, relation.UUID, unit.Name, internal.SubordinateUnitCreationInfo, bool, error]
-	getUnitSettingsForUnitsExpects                     []*gomock.Call3_2[context.Context, string, []string, []relation0.UnitSettings, error]
-	getWatcherRelationUnitsDataExpects                 []*gomock.Call3_2[context.Context, relation.UUID, application.UUID, internal.WatcherRelationUnitsData, error]
-	inferRelationUUIDByEndpointsExpects                []*gomock.Call3_2[context.Context, relation0.CandidateEndpointIdentifier, relation0.CandidateEndpointIdentifier, relation.UUID, error]
-	initialWatchLifeSuspendedStatusExpects             []*gomock.Call1_2[application.UUID, string, eventsource.NamespaceQuery]
-	initialWatchRelatedUnitsExpects                    []*gomock.Call3_4[context.Context, string, string, []string, eventsource.NamespaceQuery, eventsource.Mapper, error]
-	isPeerRelationExpects                              []*gomock.Call2_2[context.Context, string, bool, error]
-	setRelationErrorStatusExpects                      []*gomock.Call3_1[context.Context, string, string, error]
-	setRelationRemoteApplicationAndUnitSettingsExpects []*gomock.Call5_1[context.Context, string, string, map[string]string, map[string]map[string]string, error]
-	setRelationUnitSettingsExpects                     []*gomock.Call4_1[context.Context, relation.UnitUUID, map[string]string, []string, error]
-	setRemoteRelationSuspendedStateExpects             []*gomock.Call4_1[context.Context, string, bool, string, error]
-	setSettingsSequencesExpects                        []*gomock.Call1_1[context.Context, error]
-	watcherApplicationSettingsNamespaceExpects         []*gomock.Call0_1[string]
+	mock                                                 *MockState
+	addRelationExpects                                   []*gomock.Call3V_3[context.Context, relation0.CandidateEndpointIdentifier, relation0.CandidateEndpointIdentifier, string, relation0.Endpoint, relation0.Endpoint, error]
+	applicationExistsExpects                             []*gomock.Call2_1[context.Context, application.UUID, error]
+	applicationRelationsInfoExpects                      []*gomock.Call2_2[context.Context, application.UUID, []relation0.EndpointRelationData, error]
+	enterScopeExpects                                    []*gomock.Call5_2[context.Context, relation.UUID, unit.Name, map[string]string, internal.SubordinateUnitStorageArgs, internal.SubordinateUnitStatusHistoryData, error]
+	getAllRelationDetailsExpects                         []*gomock.Call1_2[context.Context, []relation0.RelationDetailsResult, error]
+	getConsumerRelationUnitsChangeExpects                []*gomock.Call3_2[context.Context, string, string, relation0.ConsumerRelationUnitsChange, error]
+	getFullRelationUnitsChangeExpects                    []*gomock.Call3_2[context.Context, relation.UUID, application.UUID, relation0.FullRelationUnitChange, error]
+	getGoalStateRelationDataForApplicationExpects        []*gomock.Call2_2[context.Context, application.UUID, []relation0.GoalStateRelationData, error]
+	getInScopeUnitsExpects                               []*gomock.Call3_2[context.Context, string, string, []string, error]
+	getMapperDataForWatchLifeSuspendedStatusExpects      []*gomock.Call3_2[context.Context, relation.UUID, application.UUID, relation0.RelationLifeSuspendedData, error]
+	getOtherRelatedEndpointApplicationDataExpects        []*gomock.Call3_2[context.Context, relation.UUID, application.UUID, relation0.OtherApplicationForWatcher, error]
+	getPeerRelationUUIDByEndpointIdentifiersExpects      []*gomock.Call2_2[context.Context, relation.EndpointIdentifier, relation.UUID, error]
+	getPrincipalSubordinateApplicationUUIDsExpects       []*gomock.Call2_3[context.Context, unit.UUID, application.UUID, application.UUID, error]
+	getRegularRelationUUIDByEndpointIdentifiersExpects   []*gomock.Call3_2[context.Context, relation.EndpointIdentifier, relation.EndpointIdentifier, relation.UUID, error]
+	getRelationApplicationSettingsExpects                []*gomock.Call3_2[context.Context, relation.UUID, application.UUID, map[string]string, error]
+	getRelationDetailsExpects                            []*gomock.Call2_2[context.Context, relation.UUID, relation0.RelationDetailsResult, error]
+	getRelationEndpointScopeExpects                      []*gomock.Call3_2[context.Context, relation.UUID, application.UUID, charm.RelationScope, error]
+	getRelationEndpointUUIDExpects                       []*gomock.Call2_2[context.Context, relation0.GetRelationEndpointUUIDArgs, relation.EndpointUUID, error]
+	getRelationEndpointsExpects                          []*gomock.Call2_2[context.Context, string, []relation0.Endpoint, error]
+	getRelationLifeSuspendedNameSpaceExpects             []*gomock.Call0_1[string]
+	getRelationLifeSuspendedStatusExpects                []*gomock.Call2_2[context.Context, string, internal.RelationLifeSuspendedStatus, error]
+	getRelationUUIDByIDExpects                           []*gomock.Call2_2[context.Context, int, relation.UUID, error]
+	getRelationUUIDsByUnitNameExpects                    []*gomock.Call2_2[context.Context, string, []string, error]
+	getRelationUnitChangesExpects                        []*gomock.Call4_2[context.Context, string, []unit.UUID, []application.UUID, relation0.RelationUnitsChange, error]
+	getRelationUnitSettingsExpects                       []*gomock.Call2_2[context.Context, relation.UnitUUID, map[string]string, error]
+	getRelationUnitSettingsArchiveExpects                []*gomock.Call3_2[context.Context, string, string, map[string]string, error]
+	getRelationUnitUUIDExpects                           []*gomock.Call3_2[context.Context, relation.UUID, unit.Name, relation.UnitUUID, error]
+	getRelationUnitUUIDsByEndpointUUIDExpects            []*gomock.Call2_2[context.Context, string, []string, error]
+	getRelationUnitsChangesExpects                       []*gomock.Call3_2[context.Context, relation.UUID, application.UUID, relation0.RelationUnitChange, error]
+	getRelationsStatusForUnitExpects                     []*gomock.Call2_2[context.Context, unit.UUID, []relation0.RelationUnitStatusResult, error]
+	getSubordinateUnitCreationInfoExpects                []*gomock.Call3_3[context.Context, relation.UUID, unit.Name, internal.SubordinateUnitCreationInfo, bool, error]
+	getUnitSettingsForUnitsExpects                       []*gomock.Call3_2[context.Context, string, []string, []relation0.UnitSettings, error]
+	getWatcherRelationUnitsDataExpects                   []*gomock.Call3_2[context.Context, relation.UUID, application.UUID, internal.WatcherRelationUnitsData, error]
+	inferRelationUUIDByEndpointsExpects                  []*gomock.Call3_2[context.Context, relation0.CandidateEndpointIdentifier, relation0.CandidateEndpointIdentifier, relation.UUID, error]
+	initialWatchLifeSuspendedStatusExpects               []*gomock.Call1_2[application.UUID, string, eventsource.NamespaceQuery]
+	initialWatchLifeSuspendedStatusForSubordinateExpects []*gomock.Call2_2[string, string, string, eventsource.NamespaceQuery]
+	initialWatchRelatedUnitsExpects                      []*gomock.Call3_4[context.Context, string, string, []string, eventsource.NamespaceQuery, eventsource.Mapper, error]
+	isPeerRelationExpects                                []*gomock.Call2_2[context.Context, string, bool, error]
+	setRelationErrorStatusExpects                        []*gomock.Call3_1[context.Context, string, string, error]
+	setRelationRemoteApplicationAndUnitSettingsExpects   []*gomock.Call5_1[context.Context, string, string, map[string]string, map[string]map[string]string, error]
+	setRelationUnitSettingsExpects                       []*gomock.Call4_1[context.Context, relation.UnitUUID, map[string]string, []string, error]
+	setRemoteRelationSuspendedStateExpects               []*gomock.Call4_1[context.Context, string, bool, string, error]
+	setSettingsSequencesExpects                          []*gomock.Call1_1[context.Context, error]
+	watcherApplicationSettingsNamespaceExpects           []*gomock.Call0_1[string]
 }
 
 // NewMockState creates a new mock instance.
@@ -879,6 +880,24 @@ func (mr *MockStateMockRecorder) InitialWatchLifeSuspendedStatus(id any) *MockSt
 
 // MockStateInitialWatchLifeSuspendedStatusCall is the typed call wrapper for InitialWatchLifeSuspendedStatus.
 type MockStateInitialWatchLifeSuspendedStatusCall = gomock.Call1_2[application.UUID, string, eventsource.NamespaceQuery]
+
+// InitialWatchLifeSuspendedStatusForSubordinate mocks base method.
+func (m *MockState) InitialWatchLifeSuspendedStatusForSubordinate(subordinateID, principalID string) (string, eventsource.NamespaceQuery) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch2_2(&m.recorder.initialWatchLifeSuspendedStatusForSubordinateExpects, m.ctrl, m, "InitialWatchLifeSuspendedStatusForSubordinate", subordinateID, principalID)
+}
+
+// InitialWatchLifeSuspendedStatusForSubordinate indicates an expected call of InitialWatchLifeSuspendedStatusForSubordinate.
+func (mr *MockStateMockRecorder) InitialWatchLifeSuspendedStatusForSubordinate(subordinateID, principalID any) *MockStateInitialWatchLifeSuspendedStatusForSubordinateCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall2_2[string, string, string, eventsource.NamespaceQuery](mr.mock.ctrl.T, mr.mock, "InitialWatchLifeSuspendedStatusForSubordinate", gomock.EnsureMatcher(subordinateID), gomock.EnsureMatcher(principalID))
+	mr.initialWatchLifeSuspendedStatusForSubordinateExpects = append(mr.initialWatchLifeSuspendedStatusForSubordinateExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStateInitialWatchLifeSuspendedStatusForSubordinateCall is the typed call wrapper for InitialWatchLifeSuspendedStatusForSubordinate.
+type MockStateInitialWatchLifeSuspendedStatusForSubordinateCall = gomock.Call2_2[string, string, string, eventsource.NamespaceQuery]
 
 // InitialWatchRelatedUnits mocks base method.
 func (m *MockState) InitialWatchRelatedUnits(ctx context.Context, unitUUID, relUUID string) ([]string, eventsource.NamespaceQuery, eventsource.Mapper, error) {

@@ -49,6 +49,7 @@ type configCommand struct {
 
 const (
 	configCommandHelpDocPart1 = `
+Updates require controller superuser access. Keys omitted from the update are unchanged.
 `
 	controllerConfigHelpDocKeys = `
 Controller configuration keys:

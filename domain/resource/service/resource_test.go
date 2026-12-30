@@ -1394,6 +1394,60 @@ func (s *resourceServiceSuite) TestDeleteResourcesAddedBeforeApplicationNotValid
 	c.Assert(err, tc.ErrorIs, coreerrors.NotValid)
 }
 
+// TestRemoveUnattachedPendingResources tests the happy path for the
+// RemoveUnattachedPendingResources method.
+func (s *resourceServiceSuite) TestRemoveUnattachedPendingResources(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.state.EXPECT().DeleteUnattachedPendingResources(gomock.Any(), "controller", []string{"jujud-snap"}).Return(nil)
+
+	err := s.service.RemoveUnattachedPendingResources(c.Context(), "controller", []string{"jujud-snap"})
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+// TestRemoveUnattachedPendingResourcesAllNames tests that an empty resource
+// name list reaches state unchanged: every pending resource for the
+// application is removed.
+func (s *resourceServiceSuite) TestRemoveUnattachedPendingResourcesAllNames(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.state.EXPECT().DeleteUnattachedPendingResources(gomock.Any(), "controller", nil).Return(nil)
+
+	err := s.service.RemoveUnattachedPendingResources(c.Context(), "controller", nil)
+	c.Assert(err, tc.ErrorIsNil)
+}
+
+// TestRemoveUnattachedPendingResourcesInvalidApplicationName tests that an
+// invalid application name is rejected by the service and state is not
+// called.
+func (s *resourceServiceSuite) TestRemoveUnattachedPendingResourcesInvalidApplicationName(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	err := s.service.RemoveUnattachedPendingResources(c.Context(), "9", []string{"jujud-snap"})
+	c.Assert(err, tc.ErrorIs, applicationerrors.ApplicationNameNotValid)
+}
+
+// TestRemoveUnattachedPendingResourcesEmptyResourceName tests that an empty
+// resource name is rejected by the service and state is not called.
+func (s *resourceServiceSuite) TestRemoveUnattachedPendingResourcesEmptyResourceName(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	err := s.service.RemoveUnattachedPendingResources(c.Context(), "controller", []string{"jujud-snap", ""})
+	c.Assert(err, tc.ErrorIs, resourceerrors.ResourceNameNotValid)
+}
+
+// TestRemoveUnattachedPendingResourcesStateError tests that a state error is
+// returned unchanged.
+func (s *resourceServiceSuite) TestRemoveUnattachedPendingResourcesStateError(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	stateErr := errors.New("state failed")
+	s.state.EXPECT().DeleteUnattachedPendingResources(gomock.Any(), "controller", []string{"jujud-snap"}).Return(stateErr)
+
+	err := s.service.RemoveUnattachedPendingResources(c.Context(), "controller", []string{"jujud-snap"})
+	c.Assert(err, tc.ErrorIs, stateErr)
+}
+
 func (s *resourceServiceSuite) TestImportResources(c *tc.C) {
 	defer s.setupMocks(c).Finish()
 

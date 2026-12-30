@@ -23,7 +23,7 @@ In Juju, a **credential** holds the authentication material Juju uses to access 
 (credential-definition)=
 ## Credential definition
 
-A credential has an authentication type and a set of attributes specific to that type. For example, an Amazon EC2 access-key credential contains an access key and a secret key. The {ref}`cloud reference <list-of-supported-clouds>` gives the authentication types and fields for each provider. Granting a user {ref}`cloud add-model access <user-access-cloud-add-model>` in Juju does not supply these values or grant permissions in the cloud account.
+A credential has an authentication type and a set of attributes specific to that type. For example, an Amazon EC2 access-key credential contains an access key and a secret key. The {ref}`cloud reference <list-of-supported-clouds>` gives the authentication types and fields for each provider. Granting a user {ref}`cloud add-model access <cloud-add-model-access>` in Juju does not supply these values or grant permissions in the cloud account.
 
 (credential-names-and-owners)=
 ## Credential names and owners
@@ -56,7 +56,7 @@ See also: {ref}`Juju CLI | Add a credential <add-a-credential>`, [Terraform Prov
 
 Registering a credential stores an authentication type supported by the registered cloud and its attributes on the controller. Direct registration with an existing cloud, owner and name replaces the stored contents. When registering multiple credentials, check the {ref}`write results <updating-a-credential>` before retrying.
 
-**Who can do this:** The credential owner or a {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** The credential owner or a {ref}`controller superuser <controller-superuser-access>`.
 
 (listing-credential-names)=
 ## Listing credential names
@@ -67,14 +67,14 @@ See also: {ref}`Juju CLI | View all the known credentials <view-all-the-known-cr
 
 A client can request credential identifiers for one user on one cloud. No matches produce an empty list for that user and cloud. Stored credential attributes and model associations are returned when {ref}`inspecting credential contents <inspecting-your-credential-contents>`.
 
-**Who can do this:** A user for their own credentials, or a {ref}`controller superuser <user-access-controller-superuser>` for another user.
+**Who can do this:** A user for their own credentials, or a {ref}`controller superuser <controller-superuser-access>` for another user.
 
 (reading-a-named-credential)=
 ## Reading a named credential
 
 A client that knows a credential's tag (the API identifier for its cloud, owner and name) can read its authentication type and attributes. This read leaves out the provider's hidden fields and identifies them by name. To request hidden values for a credential you own, use {ref}`inspecting your credential contents <inspecting-your-credential-contents>`.
 
-**Who can do this:** The credential owner or a {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** The credential owner or a {ref}`controller superuser <controller-superuser-access>`.
 
 (inspecting-your-credential-contents)=
 ## Inspecting your credential contents
@@ -87,14 +87,14 @@ A user with stored credentials on the controller can inspect all their controlle
 
 The result also identifies active models using the credential for which the owner has a model access grant, together with that access level. An empty model list does **not** establish that the credential is unused.
 
-**Who can do this:** The authenticated user, for their own credentials. This restriction also applies to a {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** The authenticated user, for their own credentials. This restriction also applies to a {ref}`controller superuser <controller-superuser-access>`.
 
 (checking-a-credential)=
 ## Checking a credential
 
 A client can submit proposed credential material for checking without storing it. The controller checks whether the cloud supports the proposed authentication type, then reports the models that refer to this credential's name. The check does not contact the cloud to verify that the proposed material grants access to those models' resources.
 
-**Who can do this:** The credential owner or a {ref}`controller superuser <user-access-controller-superuser>`.
+**Who can do this:** The credential owner or a {ref}`controller superuser <controller-superuser-access>`.
 
 (updating-a-credential)=
 ## Updating a credential
@@ -109,7 +109,7 @@ For requests to register, list by user and cloud, read by tag, check, update or 
 
 A forced update can omit a write error from its reply, so relying on the result depends on inspecting the stored credential first.
 
-**Who can do this:** The credential owner or a {ref}`controller superuser <user-access-controller-superuser>` can update a credential (an ordinary update requires an authentication type supported by the cloud). Only a controller superuser may force the update; requesting a forced update without controller superuser access refuses the entire request.
+**Who can do this:** The credential owner or a {ref}`controller superuser <controller-superuser-access>` can update a credential (an ordinary update requires an authentication type supported by the cloud). Only a controller superuser may force the update; requesting a forced update without controller superuser access refuses the entire request.
 
 (revoking-a-credential)=
 ## Revoking a credential
@@ -131,4 +131,4 @@ Ordinary revocation removes an unused credential from this controller. If a mode
 Forced revocation clears the credential association from **every model** that still uses it and deletes the credential. The controller does not select replacements.
 ```
 
-**Who can do this:** The credential owner or a {ref}`controller superuser <user-access-controller-superuser>`, including for forced revocation.
+**Who can do this:** The credential owner or a {ref}`controller superuser <controller-superuser-access>`, including for forced revocation.

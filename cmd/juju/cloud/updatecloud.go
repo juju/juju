@@ -35,26 +35,23 @@ type updateCloudCommand struct {
 }
 
 var updateCloudDoc = `
-Update cloud information on this client and/or on a controller.
+Replace a cloud definition on this client and/or on a controller.
 
-A cloud can be updated from a file. This requires a ` + "`<cloud name>`" + ` and a ` + "`YAML`" + ` file
-containing the cloud details.
-
-This method can be used for cloud updates on the client side and on a controller.
-
-A cloud on the controller can also be updated just by using a name of a cloud
-from this client.
+To replace the definition from a file, pass the cloud name and a complete
+YAML definition with ` + "`-f`" + `.
 
 Use the ` + "`--controller`" + ` option to update a cloud on a controller.
+Without a file, the controller update uses the definition from this client.
 
-Use ` + "`--client`" + ` to update cloud definition on this client.
+Use the ` + "`--client`" + ` option to update the cloud definition on this client.
+This option requires a file.
 `
 
 const updateCloudExamples = `
     juju update-cloud mymaas -f path/to/maas.yaml
     juju update-cloud mymaas -f path/to/maas.yaml --controller mycontroller
     juju update-cloud mymaas --controller mycontroller
-    juju update-cloud mymaas --client --controller mycontroller
+    juju update-cloud mymaas --client --controller mycontroller -f path/to/maas.yaml
     juju update-cloud mymaas --client -f path/to/maas.yaml
 `
 

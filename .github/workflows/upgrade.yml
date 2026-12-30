@@ -137,7 +137,10 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          sudo DEBIAN_FRONTEND=noninteractive apt install -y podman >/dev/null 2>&1
+          # skopeo is needed by 'make seed-repository', which copies the
+          # support charm-base images into the local registry as complete
+          # manifest lists.
+          sudo DEBIAN_FRONTEND=noninteractive apt install -y podman skopeo >/dev/null 2>&1
 
       - name: Setup local caas registry
         if: matrix.cloud == 'microk8s'
@@ -256,6 +259,13 @@ jobs:
         run: |
           sudo snap remove juju --purge
           make go-install
+
+      - name: Authorise controller SSH key
+        shell: bash
+        run: |
+          set -euxo pipefail
+          source tests/includes/juju.sh
+          add_client_ssh_key_to_juju_model controller
 
       - name: Install Rockcraft
         if: matrix.cloud == 'microk8s'

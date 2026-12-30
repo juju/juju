@@ -1,7 +1,7 @@
 ---
 myst:
   html_meta:
-    description: "Execute commands in a unit's hook context using juju-exec, including relation context, remote units, and operator-specific execution."
+    description: "Execute commands in a unit's hook context using juju-exec, including relation context and remote units."
 ---
 
 (juju-exec)=
@@ -24,8 +24,6 @@ juju-exec [options] [-u] [<unit-name>] <commands>
     run the commands for a specific relation context, bypassing the remote unit check
 --no-context  (= false)
     do not run the command in a unit context
---operator  (= false)
-    run the commands on the operator instead of the workload. Only supported on k8s workload charms
 -r, --relation (= "")
     run the commands for a specific relation context on a unit
 --remote-app (= "")

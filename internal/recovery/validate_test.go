@@ -44,7 +44,7 @@ func (s *validateSuite) TestValidateArchive(c *tc.C) {
 	c.Check(info.AgentVersion, tc.Equals, semversion.MustParse("4.1.0"))
 	c.Check(info.SourceBase, tc.Equals, "ubuntu@24.04/stable")
 	c.Check(info.SourceArch, tc.Equals, "amd64")
-	c.Check(info.MachineName, tc.Equals, "0")
+	c.Check(info.ControllerID, tc.Equals, "0")
 	c.Check(info.ControllerUUID, tc.Equals, testControllerUUID)
 	c.Check(info.ControllerName, tc.Equals, "source-ctrl")
 	c.Check(info.ControllerModelUUID, tc.Equals, testControllerModelUUID)
@@ -307,6 +307,15 @@ func (s *validateSuite) TestValidateArchiveMissingControllerDump(c *tc.C) {
 
 	_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
 	c.Assert(err, tc.ErrorMatches, "archive is missing juju-backup/dump/controller.yaml")
+}
+
+func (s *validateSuite) TestValidateArchiveMissingFilesArchive(c *tc.C) {
+	files := validFiles()
+	delete(files, "juju-backup/root.tar")
+	path, sum := writeArchive(c, withManifest(c, files))
+
+	_, err := recovery.ValidateArchive(c.Context(), loggertesting.WrapCheckLog(c), path, sum)
+	c.Check(err, tc.ErrorMatches, "archive is missing juju-backup/root.tar")
 }
 
 func (s *validateSuite) TestValidateArchiveMissingModelDump(c *tc.C) {

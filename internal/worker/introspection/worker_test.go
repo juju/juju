@@ -122,10 +122,18 @@ func (s *introspectionSuite) startWorker(c *tc.C) {
 func (s *introspectionSuite) call(c *tc.C, path string) *http.Response {
 	client := unixSocketHTTPClient(s.name)
 	c.Assert(strings.HasPrefix(path, "/"), tc.IsTrue)
-	targetURL, err := url.Parse("http://unix.socket" + path)
-	c.Assert(err, tc.ErrorIsNil)
-
-	resp, err := client.Get(targetURL.String())
+	// The query is sent as given, so malformed ones reach the server intact.
+	urlPath, rawQuery, _ := strings.Cut(path, "?")
+	resp, err := client.Do(&http.Request{
+		Method: http.MethodGet,
+		URL: &url.URL{
+			Scheme:   "http",
+			Host:     "unix.socket",
+			Path:     urlPath,
+			RawQuery: rawQuery,
+		},
+		Header: http.Header{},
+	})
 	c.Assert(err, tc.ErrorIsNil)
 	return resp
 }
@@ -232,6 +240,118 @@ func (s *introspectionSuite) TestEngineReporterContextDeadline(c *tc.C) {
 	c.Check(time.Until(deadline) <= introspection.ReportTimeout, tc.IsTrue)
 }
 
+func (s *introspectionSuite) TestEngineReporterTimeout(c *tc.C) {
+	// We need to make sure the existing worker is shut down
+	// so we can connect to the socket.
+	workertest.CleanKill(c, s.worker)
+	blocking := make(chan struct{})
+	defer close(blocking)
+	s.depEngine = &depEngine{block: blocking}
+	s.startWorker(c)
+
+	response := s.call(c, "/depengine?timeout=10ms")
+	defer response.Body.Close()
+	c.Assert(response.StatusCode, tc.Equals, http.StatusServiceUnavailable)
+	s.assertBodyContains(c, response, "dependency engine report abandoned after 10ms")
+}
+
+func (s *introspectionSuite) TestEngineReporterTimeoutOverride(c *tc.C) {
+	workertest.CleanKill(c, s.worker)
+	ctxCh := make(chan context.Context, 1)
+	s.depEngine = &depEngine{
+		values: map[string]any{
+			"working": true,
+		},
+		reportCtxCh: ctxCh,
+	}
+	s.startWorker(c)
+
+	response := s.call(c, "/depengine?timeout=5s")
+	defer response.Body.Close()
+	c.Assert(response.StatusCode, tc.Equals, http.StatusOK)
+
+	// A non-blocking report succeeds whether or not the override is honoured,
+	// so check the deadline Report was given.
+	reportedCtx := <-ctxCh
+	deadline, ok := reportedCtx.Deadline()
+	c.Assert(ok, tc.IsTrue)
+	c.Check(time.Until(deadline) <= 5*time.Second, tc.IsTrue)
+}
+
+func (s *introspectionSuite) TestEngineReporterInvalidTimeout(c *tc.C) {
+	workertest.CleanKill(c, s.worker)
+	s.depEngine = &depEngine{}
+	s.startWorker(c)
+
+	for _, test := range []struct {
+		query string
+		want  string
+	}{
+		{query: "timeout=soon", want: `invalid timeout "soon": time: invalid duration`},
+		{query: "timeout=", want: `invalid timeout "": time: invalid duration`},
+		{query: "timeout=0", want: `invalid timeout "0": must be positive`},
+		{query: "timeout=-5m", want: `invalid timeout "-5m": must be positive`},
+		{query: "timeout=1m1s", want: `invalid timeout "1m1s": must not exceed 1m0s`},
+		{query: "timeout=1h", want: `invalid timeout "1h": must not exceed 1m0s`},
+		{query: "timeout=1s&timeout=2s", want: "invalid timeout: given 2 times, want one"},
+		{query: "timeout=%zz", want: `invalid query "timeout=%zz"`},
+		{query: "timeout=10ms;x=1", want: `invalid query "timeout=10ms;x=1"`},
+	} {
+		c.Logf("query %q", test.query)
+		func() {
+			response := s.call(c, "/depengine?"+test.query)
+			defer response.Body.Close()
+			c.Check(response.StatusCode, tc.Equals, http.StatusBadRequest)
+			s.assertBodyContains(c, response, test.want)
+		}()
+	}
+}
+
+func (s *introspectionSuite) TestEngineReporterPanic(c *tc.C) {
+	workertest.CleanKill(c, s.worker)
+	s.depEngine = &depEngine{panicWith: "boom"}
+	s.startWorker(c)
+
+	// Report runs off the handler goroutine, where net/http no longer
+	// recovers panics; an unrecovered one would crash the test binary.
+	response := s.call(c, "/depengine")
+	defer response.Body.Close()
+	c.Assert(response.StatusCode, tc.Equals, http.StatusInternalServerError)
+	s.assertBodyContains(c, response, "dependency engine report panicked: boom")
+	workertest.CheckAlive(c, s.worker)
+}
+
+func (s *introspectionSuite) TestKillCancelsInFlightReport(c *tc.C) {
+	workertest.CleanKill(c, s.worker)
+	ctxCh := make(chan context.Context, 1)
+	blocking := make(chan struct{})
+	defer close(blocking)
+	s.depEngine = &depEngine{reportCtxCh: ctxCh, block: blocking}
+	s.startWorker(c)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		// The request may end in a 503 or a dropped connection; either way it
+		// must not outlive the worker. The client has no timeout of its own,
+		// so only the worker can end the request early.
+		client := &http.Client{Transport: unixSocketHTTPTransport(s.name)}
+		resp, err := client.Get("http://unix.socket/depengine")
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	reportedCtx := <-ctxCh
+
+	workertest.CleanKill(c, s.worker)
+
+	// Without the request being tied to the worker, this would only end when
+	// ReportTimeout expires, with DeadlineExceeded.
+	<-reportedCtx.Done()
+	c.Check(reportedCtx.Err(), tc.ErrorIs, context.Canceled)
+	<-done
+}
+
 func (s *introspectionSuite) TestPrometheusMetrics(c *tc.C) {
 	response := s.call(c, "/metrics")
 	defer response.Body.Close()
@@ -245,11 +365,22 @@ func (s *introspectionSuite) TestPrometheusMetrics(c *tc.C) {
 type depEngine struct {
 	values      map[string]any
 	reportCtxCh chan context.Context
+	// block, if set, is waited on before reporting, mimicking a worker with a
+	// Report method that doesn't honour the context.
+	block chan struct{}
+	// panicWith, if set, is panicked with from Report.
+	panicWith any
 }
 
 func (r *depEngine) Report(ctx context.Context) map[string]any {
 	if r.reportCtxCh != nil {
 		r.reportCtxCh <- ctx
+	}
+	if r.panicWith != nil {
+		panic(r.panicWith)
+	}
+	if r.block != nil {
+		<-r.block
 	}
 	return r.values
 }

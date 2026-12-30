@@ -697,8 +697,8 @@ func (s *DeploySuite) TestUnitlessCharm(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 }
 
-func (s *DeploySuite) TestVirtualCharmAssumeDoesNotRequireUnitless(c *tc.C) {
-	charmDir := newVirtualCharmArchive(c, false)
+func (s *DeploySuite) TestUnitlessAssumeDoesNotRequireUnitlessMetadata(c *tc.C) {
+	charmDir := newUnitlessAssumeCharmArchive(c, false)
 	curl := charm.MustParseURL("local:unitless-0")
 	withLocalCharmDeployable(s.fakeAPI, curl, charmDir, false)
 	withCharmDeployable(s.fakeAPI, curl, defaultBase, charmDir.Meta(), false, 3, nil, nil)
@@ -1479,10 +1479,10 @@ func vanillaFakeModelAPI(cfgAttrs map[string]any) *fakeDeployAPI {
 // newUnitlessCharmArchive returns a minimal charm archive that requires a
 // unitless environment.
 func newUnitlessCharmArchive(c *tc.C) *charm.CharmArchive {
-	return newVirtualCharmArchive(c, true)
+	return newUnitlessAssumeCharmArchive(c, true)
 }
 
-func newVirtualCharmArchive(c *tc.C, unitless bool) *charm.CharmArchive {
+func newUnitlessAssumeCharmArchive(c *tc.C, unitless bool) *charm.CharmArchive {
 	dir := filepath.Join(c.MkDir(), "unitless")
 	c.Assert(os.Mkdir(dir, 0o755), tc.ErrorIsNil)
 
@@ -1492,7 +1492,7 @@ summary: Unitless charm
 description: Unitless charm
 unitless: %t
 assumes:
-- virtual-charm >= 1.0
+- unitless >= 1.0
 `, unitless)
 	c.Assert(os.WriteFile(filepath.Join(dir, "metadata.yaml"), []byte(metadata), 0o644), tc.ErrorIsNil)
 

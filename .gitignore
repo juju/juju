@@ -5,6 +5,17 @@ _build
 # still create it don't show it as untracked files.
 _deps*/
 _deps
+
+# Locally packed rock archives are build output, not source. The canonical
+# rock project lives at the repository root, so its transient output lands
+# there.
+*.rock
+
+# Generated build provenance record for packaged-source rock builds. The QA
+# and release publishers materialise it at the repository root after
+# verifying the downloaded source payload, and the rock build validates and
+# installs it. A local developer build has no record and must not commit one.
+.juju-build-info
 _jujud-snap-patch/
 cmd/juju/juju
 cmd/jujud/jujud

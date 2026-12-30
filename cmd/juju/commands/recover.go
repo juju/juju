@@ -4,11 +4,15 @@
 package commands
 
 import (
+	"context"
+
 	"github.com/juju/juju/api/jujuclient"
 	jujucmd "github.com/juju/juju/cmd"
 	"github.com/juju/juju/cmd/cmd"
 	"github.com/juju/juju/cmd/juju/backups"
+	"github.com/juju/juju/cmd/juju/common"
 	"github.com/juju/juju/cmd/modelcmd"
+	coreerrors "github.com/juju/juju/core/errors"
 	"github.com/juju/juju/domain/recovery"
 	"github.com/juju/juju/internal/errors"
 	internalrecovery "github.com/juju/juju/internal/recovery"
@@ -17,6 +21,7 @@ import (
 // recoveryProvisioner allocates a replacement using validated archive metadata.
 // The client store supplies credentials for the target cloud.
 type recoveryProvisioner func(
+	command *recoveryCommand,
 	ctx *cmd.Context,
 	store jujuclient.ClientStore,
 	archivePath string,
@@ -28,7 +33,7 @@ func newRecoveryCommand() cmd.Command {
 }
 
 func newRecoveryCommandWithProvisioner(provision recoveryProvisioner) cmd.Command {
-	c := &recoveryCommand{provision: provision}
+	c := &recoveryCommand{provision: provision, tryAPI: common.TryAPI}
 	c.CanClearCurrentModel = true
 	return modelcmd.Wrap(c, modelcmd.WrapSkipModelFlags, modelcmd.WrapSkipDefaultModel)
 }
@@ -38,29 +43,50 @@ type recoveryCommand struct {
 	archivePath   string
 	assertionPath string
 	provision     recoveryProvisioner
+	tryAPI        func(context.Context, *modelcmd.ModelCommandBase) error
 }
+
+const usageRecoverDetails = `Use a backup archive and its matching unsigned SHA-256 assertion to recover
+a controller on a replacement machine or in a replacement Kubernetes namespace.
+
+The client must be able to resolve the cloud named in the archive and
+authenticate to provision on that provider. If the cloud is not already
+available locally, add it with ` + "`juju add-cloud --client`" + ` or ` + "`juju add-k8s --client`" + `.
+
+For machine recovery, the client must match the archive's major and minor
+version and, for a prerelease, its tag and prerelease number. The client
+needs a local Juju SSH private key to connect to the replacement. Juju
+installs the matching public key for machine access, not controller API
+access.
+
+For Kubernetes recovery, the client version must match the archive's agent
+version exactly, including any build number. For a personal cloud, Juju
+needs a local kubeconfig context with the same name as the cloud to detect
+the host-cloud region or fall back to ` + "`other`" + `. Without that context,
+the cloud definition must explicitly record a host-cloud region. See
+` + "`juju help add-k8s`" + ` for initial discovery and ` + "`--region`" + `.
+To set the region on an existing personal cloud, add ` + "`host-cloud-region`" + `
+to its cloud definition file and supply the file with
+` + "`juju update-k8s <cloud-name> --client -f <file>`" + `.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/controller/#recovering-a-controller`
+
+const usageRecoverExamples = `
+Recover a controller using a backup archive and its matching assertion:
+
+    juju recover production.tar.gz production.assert
+`
 
 func (c *recoveryCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
-		Name: "recover", Args: "<backup-file> <assertion-file>",
-		Purpose: "Recover a controller from a backup archive.",
-		// TODO(recovery): update the limitation below once recovery
-		// reconciles controller state and registers the replacement with the client.
-		Doc: `Controller recovery uses a backup archive and its unsigned SHA-256 assertion
-to restore a controller on a replacement machine or Kubernetes namespace.
-The client must be able to resolve the cloud named in the archive. On a new
-workstation, add the cloud with 'juju add-cloud --client', or a Kubernetes
-cloud with 'juju add-k8s --client', if it is not already available.
-
-Recovery verifies the uploaded archive on the replacement and replays its
-controller and model databases. Reconciliation and client registration are
-pending. The command leaves the replacement in place for inspection and exits
-with an error that identifies the instance or Kubernetes namespace.
-
-The recovering client's Juju SSH public keys are installed on the replacement
-machine so it can be inspected over SSH while recovery is pending. They grant
-access to the machine only, not to the controller API.`,
-		SeeAlso: []string{"bootstrap", "create-backup", "unregister"},
+		Name:     "recover",
+		Args:     "<backup-file> <assertion-file>",
+		Purpose:  "Recover a controller from a backup archive.",
+		Doc:      usageRecoverDetails,
+		Examples: usageRecoverExamples,
+		SeeAlso:  []string{"bootstrap", "create-backup", "unregister"},
 	})
 }
 
@@ -90,7 +116,16 @@ func (c *recoveryCommand) Run(ctx *cmd.Context) error {
 	if err != nil {
 		return errors.Errorf("invalid recovery archive: %w", err)
 	}
-	return c.provision(ctx, c.ClientStore(), archivePath, info)
+	if info.ControllerName != "" {
+		if _, err := c.ClientStore().ControllerByName(info.ControllerName); err == nil {
+			return errors.Errorf(
+				"controller %q is already registered locally; run 'juju unregister %s' before recovering",
+				info.ControllerName, info.ControllerName)
+		} else if !errors.Is(err, coreerrors.NotFound) {
+			return errors.Errorf("checking local controller %q: %w", info.ControllerName, err)
+		}
+	}
+	return c.provision(c, ctx, c.ClientStore(), archivePath, info)
 }
 
 // readAssertion opens and parses the backup assertion file. Every open,

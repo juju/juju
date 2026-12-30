@@ -24,6 +24,11 @@
 // changes update the cached providers, without the need to restart the
 // controller.
 //
+// During recovery, an exclusive Dqlite session supplies the controller
+// database before the normal workers start. Controller services live for the
+// session. Each WithModel callback opens the named model database and owns
+// its model services until the callback returns.
+//
 // In order to avoid circular dependencies, the object store services is
 // separated from the domain services. The object store services wraps the
 // object store namespace database. The object store namespace is specific to a

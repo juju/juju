@@ -202,6 +202,7 @@ var commandNames = []string{
 	"actions",
 	"add-cloud",
 	"add-credential",
+	"add-generation",
 	"add-k8s",
 	"add-machine",
 	"add-model",

@@ -21,7 +21,19 @@ import (
 	"github.com/juju/juju/rpc/params"
 )
 
-const showModelCommandDoc = `Show information about the current or specified model.`
+const showModelCommandDoc = `
+Shows details for the current model or the model you specify by name or UUID.
+To inspect a model on another controller, include the controller name:
+
+    juju show-model my-controller:alice/my-model
+
+If you can access a model only through a shared grant, you may need a
+direct grant to see its details.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/model/
+`
 
 func NewShowCommand() cmd.Command {
 	showCmd := &showModelCommand{}
@@ -59,7 +71,7 @@ func (c *showModelCommand) getAPI(ctx context.Context) (ShowModelAPI, error) {
 func (c *showModelCommand) Info() *cmd.Info {
 	return jujucmd.Info(&cmd.Info{
 		Name:    "show-model",
-		Args:    "<model name>",
+		Args:    "[<model name or UUID>]",
 		Purpose: "Shows information about the current or specified model.",
 		Doc:     showModelCommandDoc,
 		SeeAlso: []string{

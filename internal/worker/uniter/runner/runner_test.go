@@ -224,6 +224,36 @@ func (s *RunHookSuite) TestRunHook(c *tc.C) {
 	}
 }
 
+func (s *RunHookSuite) TestRunHookLogsUnterminatedOutput(c *tc.C) {
+	ctrl := gomock.NewController(c)
+	defer ctrl.Finish()
+	s.setupFactory(c, ctrl)
+
+	writer := &RestrictedWriter{Module: "unit.u/0.something-happened"}
+	c.Assert(loggo.RegisterWriter("test", writer), tc.ErrorIsNil)
+
+	ctx, err := s.contextFactory.HookContext(c.Context(), hook.Info{Kind: hooks.ConfigChanged})
+	c.Assert(err, tc.ErrorIsNil)
+	paths := runnertesting.NewRealPaths(c)
+	makeCharm(c, hookSpec{
+		dir:  "hooks",
+		name: hookName,
+		perm: 0700,
+	}, paths.GetCharmDir())
+	// Without a trailing newline, the loggers need EOF to emit the output.
+	err = os.WriteFile(filepath.Join(paths.GetCharmDir(), "hooks", hookName),
+		[]byte("#!/bin/bash\nprintf stdout\nprintf stderr >&2\n"), 0700)
+	c.Assert(err, tc.ErrorIsNil)
+
+	hookType, err := runner.NewRunner(ctx, paths).RunHook(c.Context(), hookName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(hookType, tc.Equals, runner.ExplicitHookHandler)
+	c.Check(writer.Buffer.String(), tc.Contains,
+		"DEBUG unit.u/0.something-happened stdout\n")
+	c.Check(writer.Buffer.String(), tc.Contains,
+		"WARNING unit.u/0.something-happened stderr\n")
+}
+
 func (s *RunHookSuite) TestRunHookDispatchingHookHandler(c *tc.C) {
 	ctx, err := s.contextFactory.HookContext(c.Context(), hook.Info{Kind: hooks.ConfigChanged})
 	c.Assert(err, tc.ErrorIsNil)
@@ -485,6 +515,28 @@ func (s *RunMockContextSuite) TestRunActionFlushSuccess(c *tc.C) {
 	s.assertRecordedPid(c, ctx.expectPid)
 	c.Assert(ctx.actionResults, tc.DeepEquals, map[string]any{
 		"return-code": 0, "stderr": "world\n", "stdout": "hello\n",
+	})
+}
+
+func (s *RunMockContextSuite) TestRunActionCapturesUnterminatedOutput(c *tc.C) {
+	ctx := &MockContext{
+		actionData:    &context.ActionData{},
+		actionResults: map[string]any{},
+	}
+	makeCharm(c, hookSpec{
+		dir:  "actions",
+		name: hookName,
+		perm: 0700,
+	}, s.paths.GetCharmDir())
+	err := os.WriteFile(filepath.Join(s.paths.GetCharmDir(), "actions", hookName),
+		[]byte("#!/bin/bash\nprintf stdout\nprintf stderr >&2\n"), 0700)
+	c.Assert(err, tc.ErrorIsNil)
+
+	hookType, err := runner.NewRunner(ctx, s.paths).RunAction(c.Context(), hookName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(hookType, tc.Equals, runner.ExplicitHookHandler)
+	c.Check(ctx.actionResults, tc.DeepEquals, map[string]any{
+		"return-code": 0, "stdout": "stdout\n", "stderr": "stderr\n",
 	})
 }
 

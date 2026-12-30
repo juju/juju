@@ -320,6 +320,10 @@ type charmSubordinate struct {
 	Subordinate bool `db:"subordinate"`
 }
 
+type charmUnitless struct {
+	Unitless bool `db:"unitless"`
+}
+
 // charmHash is used to get the hash of a charm.
 type charmHash struct {
 	HashKindID int    `db:"hash_kind_id"`
@@ -1197,6 +1201,15 @@ type applicationOrigin struct {
 	Revision           sql.Null[int64] `db:"revision"`
 	CharmhubIdentifier sql.NullString  `db:"charmhub_identifier"`
 	Hash               sql.NullString  `db:"hash"`
+}
+
+// applicationInfo is a result row of the application info query. The
+// channel columns are nullable for channel-less charms.
+type applicationInfo struct {
+	Name         string         `db:"name"`
+	Revision     int            `db:"revision"`
+	ChannelTrack sql.NullString `db:"channel_track"`
+	ChannelRisk  sql.NullString `db:"channel_risk"`
 }
 
 // peerEndpoint represents a structure for defining a peer application endpoint

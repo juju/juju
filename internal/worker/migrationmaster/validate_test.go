@@ -83,6 +83,18 @@ func (*ValidateSuite) TestMissingModelMigrationService(c *tc.C) {
 	checkNotValid(c, config, "nil ModelMigrationService not valid")
 }
 
+func (*ValidateSuite) TestMissingModelService(c *tc.C) {
+	config := validConfig()
+	config.ModelService = nil
+	checkNotValid(c, config, "nil ModelService not valid")
+}
+
+func (*ValidateSuite) TestMissingCrossModelRelationService(c *tc.C) {
+	config := validConfig()
+	config.CrossModelRelation = nil
+	checkNotValid(c, config, "nil CrossModelRelation not valid")
+}
+
 func (*ValidateSuite) TestMissingExportService(c *tc.C) {
 	config := validConfig()
 	config.ExportService = nil
@@ -134,6 +146,10 @@ func validConfig() migrationmaster.Config {
 		CharmService:   struct{ migrationmaster.CharmService }{},
 		ModelMigrationService: struct {
 			migrationmaster.ModelMigrationService
+		}{},
+		ModelService: struct{ migrationmaster.ModelService }{},
+		CrossModelRelation: struct {
+			migrationmaster.CrossModelRelationService
 		}{},
 		ExportService: struct{ migrationmaster.ExportService }{},
 		ControllerConfigService: struct {

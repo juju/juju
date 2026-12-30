@@ -18,6 +18,27 @@ import (
 // subordinate application.
 type StorageDirective = domainstorageprovisioning.StorageDirective
 
+// ApplicationStorageDirective describes a persisted storage directive for a
+// named storage definition on an application's current charm.
+type ApplicationStorageDirective struct {
+	// Name is the storage name declared in the charm's metadata.
+	Name string
+
+	// PoolUUID is the unique identifier of the storage pool used by the
+	// directive.
+	PoolUUID string
+
+	// PoolName is the name of the storage pool used by the directive.
+	PoolName string
+
+	// SizeMiB is the minimum size of each storage instance, in MiB.
+	SizeMiB uint64
+
+	// Count is the desired number of storage instances per unit. Zero is valid
+	// when the charm storage definition allows zero instances.
+	Count uint32
+}
+
 // StorageInfoForAdd represents the arguments required to
 // add storage to a unit.
 type StorageInfoForAdd struct {

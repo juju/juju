@@ -9,7 +9,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/pprof"
+	"net/url"
 	"runtime"
+	"runtime/debug"
 	"time"
 
 	"github.com/juju/errors"
@@ -28,8 +30,9 @@ import (
 
 var logger = internallogger.GetLogger("juju.worker.introspection")
 
-// ReportTimeout bounds how long we wait for the dependency
-// engine report. A blocking worker report (e.g. a dqlite RPC during HA
+// ReportTimeout bounds how long we wait for the dependency engine report.
+// It is both the default and the maximum a caller may ask for with
+// ?timeout=. A blocking worker report (e.g. a dqlite RPC during HA
 // teardown) must never wedge the introspection handler or the engine loop.
 const ReportTimeout = 60 * time.Second
 
@@ -75,6 +78,7 @@ type socketListener struct {
 	tomb tomb.Tomb
 
 	listener    net.Listener
+	server      *http.Server
 	depEngine   DependencyEngine
 	machineLock machinelock.Lock
 
@@ -112,6 +116,18 @@ func NewWorker(config Config) (worker.Worker, error) {
 		flightRecorder:     config.FlightRecorder,
 		done:               make(chan struct{}),
 	}
+
+	mux := http.NewServeMux()
+	w.RegisterHTTPHandlers(mux.Handle)
+	w.server = &http.Server{
+		Handler: mux,
+		// Requests are cancelled when the worker dies, so nothing in
+		// flight outlives it.
+		BaseContext: func(net.Listener) context.Context {
+			return w.tomb.Context(context.Background())
+		},
+	}
+
 	w.tomb.Go(w.serve)
 	w.tomb.Go(w.run)
 	return w, nil
@@ -121,14 +137,10 @@ func (w *socketListener) serve() error {
 	ctx, cancel := w.scopedContext()
 	defer cancel()
 
-	mux := http.NewServeMux()
-	w.RegisterHTTPHandlers(mux.Handle)
-
-	srv := http.Server{Handler: mux}
 	logger.Debugf(ctx, "stats worker now serving")
 	defer logger.Debugf(ctx, "stats worker serving finished")
 	defer close(w.done)
-	_ = srv.Serve(w.listener)
+	_ = w.server.Serve(w.listener)
 
 	return nil
 }
@@ -139,8 +151,10 @@ func (w *socketListener) run() error {
 
 	defer logger.Debugf(ctx, "stats worker finished")
 	<-w.tomb.Dying()
-	logger.Debugf(ctx, "stats worker closing listener")
-	w.listener.Close()
+	logger.Debugf(ctx, "stats worker closing listener and connections")
+	// Close, unlike closing the listener, also drops active and keep-alive
+	// connections.
+	_ = w.server.Close()
 	// Don't mark the worker as done until the serve goroutine has finished.
 	<-w.done
 	return nil
@@ -209,10 +223,52 @@ func (h depengineHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing dependency engine reporter", http.StatusNotFound)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), ReportTimeout)
+
+	timeout, err := parseReportTimeout(r.URL.RawQuery)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 
-	bytes, err := yaml.Marshal(h.reporter.Report(ctx))
+	// The deadline only helps a worker that reads the context. Gathering the
+	// report on its own goroutine means one that ignores it entirely still
+	// can't hold the request open.
+	reported := make(chan reportResult, 1)
+	go func() {
+		// Off the handler goroutine, net/http no longer recovers a panic for
+		// us, and an unrecovered one would take down the agent.
+		defer func() {
+			if p := recover(); p != nil {
+				reported <- reportResult{panicked: p, stack: debug.Stack()}
+			}
+		}()
+		reported <- reportResult{report: h.reporter.Report(ctx)}
+	}()
+
+	var report map[string]any
+	select {
+	case result := <-reported:
+		if result.panicked != nil {
+			logger.Errorf(ctx, "/depengine report panicked: %v\n%s", result.panicked, result.stack)
+			http.Error(w, fmt.Sprintf("error: dependency engine report panicked: %v", result.panicked), http.StatusInternalServerError)
+			return
+		}
+		report = result.report
+	case <-ctx.Done():
+		if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			// The client went away; nothing timed out.
+			http.Error(w, fmt.Sprintf("error: %v", ctx.Err()), http.StatusServiceUnavailable)
+			return
+		}
+		logger.Warningf(ctx, "/depengine report abandoned after %s; a worker's Report is not honouring the context", timeout)
+		http.Error(w, fmt.Sprintf("error: dependency engine report abandoned after %s", timeout), http.StatusServiceUnavailable)
+		return
+	}
+
+	bytes, err := yaml.Marshal(report)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("error: %v", err), http.StatusInternalServerError)
 		return
@@ -222,6 +278,46 @@ func (h depengineHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	fmt.Fprint(w, "Dependency Engine Report\n\n")
 	_, _ = w.Write(bytes)
+}
+
+// reportResult carries the outcome of the detached Report call back to the
+// handler.
+type reportResult struct {
+	report map[string]any
+	// panicked holds the recovered value if Report panicked, with the stack
+	// it panicked from.
+	panicked any
+	stack    []byte
+}
+
+// parseReportTimeout returns the timeout requested by the ?timeout= query
+// parameter, or ReportTimeout when it is absent. The query is parsed strictly:
+// a malformed query, a repeated or empty timeout, or one outside
+// (0, ReportTimeout] is an error rather than silently using the default.
+func parseReportTimeout(rawQuery string) (time.Duration, error) {
+	query, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return 0, errors.Errorf("invalid query %q: %v", rawQuery, err)
+	}
+	values, ok := query["timeout"]
+	if !ok {
+		return ReportTimeout, nil
+	}
+	if len(values) != 1 {
+		return 0, errors.Errorf("invalid timeout: given %d times, want one", len(values))
+	}
+	v := values[0]
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		return 0, errors.Errorf("invalid timeout %q: %v", v, err)
+	}
+	if d <= 0 {
+		return 0, errors.Errorf("invalid timeout %q: must be positive", v)
+	}
+	if d > ReportTimeout {
+		return 0, errors.Errorf("invalid timeout %q: must not exceed %s", v, ReportTimeout)
+	}
+	return d, nil
 }
 
 type machineLockHandler struct {

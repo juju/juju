@@ -35,8 +35,9 @@ type MockStorageService struct {
 // MockStorageServiceMockRecorder is the mock recorder for MockStorageService.
 type MockStorageServiceMockRecorder struct {
 	mock                                                 *MockStorageService
+	getApplicationStorageDirectiveInfoByNameExpects      []*gomock.Call3_2[context.Context, application.UUID, storage.Name, application0.ApplicationStorageDirective, error]
 	getApplicationStorageDirectivesExpects               []*gomock.Call2_2[context.Context, application.UUID, []internal.StorageDirective, error]
-	getApplicationStorageDirectivesInfoExpects           []*gomock.Call2_2[context.Context, application.UUID, map[string]application0.ApplicationStorageInfo, error]
+	getApplicationStorageDirectivesInfoExpects           []*gomock.Call2_2[context.Context, application.UUID, []application0.ApplicationStorageDirective, error]
 	getUnitStorageDirectiveByNameExpects                 []*gomock.Call3_2[context.Context, unit.UUID, storage.Name, internal.StorageDirective, error]
 	makeApplicationStorageDirectiveArgsExpects           []*gomock.Call3_2[context.Context, map[string]storage0.StorageDirectiveOverride, map[string]charm.Storage, []storage1.DirectiveArg, error]
 	makeAttachStorageInstanceToUnitArgExpects            []*gomock.Call2_2[context.Context, storage1.StorageInstanceInfoForUnitAttach, storage1.AttachStorageInstanceToUnitArg, error]
@@ -62,6 +63,24 @@ func (m *MockStorageService) EXPECT() *MockStorageServiceMockRecorder {
 	return m.recorder
 }
 
+// GetApplicationStorageDirectiveInfoByName mocks base method.
+func (m *MockStorageService) GetApplicationStorageDirectiveInfoByName(ctx context.Context, appUUID application.UUID, storageName storage.Name) (application0.ApplicationStorageDirective, error) {
+	m.ctrl.T.Helper()
+	return gomock.Dispatch3_2(&m.recorder.getApplicationStorageDirectiveInfoByNameExpects, m.ctrl, m, "GetApplicationStorageDirectiveInfoByName", ctx, appUUID, storageName)
+}
+
+// GetApplicationStorageDirectiveInfoByName indicates an expected call of GetApplicationStorageDirectiveInfoByName.
+func (mr *MockStorageServiceMockRecorder) GetApplicationStorageDirectiveInfoByName(ctx, appUUID, storageName any) *MockStorageServiceGetApplicationStorageDirectiveInfoByNameCall {
+	mr.mock.ctrl.T.Helper()
+	call := gomock.NewCall3_2[context.Context, application.UUID, storage.Name, application0.ApplicationStorageDirective, error](mr.mock.ctrl.T, mr.mock, "GetApplicationStorageDirectiveInfoByName", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appUUID), gomock.EnsureMatcher(storageName))
+	mr.getApplicationStorageDirectiveInfoByNameExpects = append(mr.getApplicationStorageDirectiveInfoByNameExpects, call)
+	mr.mock.ctrl.Track(call.Call)
+	return call
+}
+
+// MockStorageServiceGetApplicationStorageDirectiveInfoByNameCall is the typed call wrapper for GetApplicationStorageDirectiveInfoByName.
+type MockStorageServiceGetApplicationStorageDirectiveInfoByNameCall = gomock.Call3_2[context.Context, application.UUID, storage.Name, application0.ApplicationStorageDirective, error]
+
 // GetApplicationStorageDirectives mocks base method.
 func (m *MockStorageService) GetApplicationStorageDirectives(arg0 context.Context, arg1 application.UUID) ([]internal.StorageDirective, error) {
 	m.ctrl.T.Helper()
@@ -81,22 +100,22 @@ func (mr *MockStorageServiceMockRecorder) GetApplicationStorageDirectives(arg0, 
 type MockStorageServiceGetApplicationStorageDirectivesCall = gomock.Call2_2[context.Context, application.UUID, []internal.StorageDirective, error]
 
 // GetApplicationStorageDirectivesInfo mocks base method.
-func (m *MockStorageService) GetApplicationStorageDirectivesInfo(ctx context.Context, uuid application.UUID) (map[string]application0.ApplicationStorageInfo, error) {
+func (m *MockStorageService) GetApplicationStorageDirectivesInfo(ctx context.Context, appUUID application.UUID) ([]application0.ApplicationStorageDirective, error) {
 	m.ctrl.T.Helper()
-	return gomock.Dispatch2_2(&m.recorder.getApplicationStorageDirectivesInfoExpects, m.ctrl, m, "GetApplicationStorageDirectivesInfo", ctx, uuid)
+	return gomock.Dispatch2_2(&m.recorder.getApplicationStorageDirectivesInfoExpects, m.ctrl, m, "GetApplicationStorageDirectivesInfo", ctx, appUUID)
 }
 
 // GetApplicationStorageDirectivesInfo indicates an expected call of GetApplicationStorageDirectivesInfo.
-func (mr *MockStorageServiceMockRecorder) GetApplicationStorageDirectivesInfo(ctx, uuid any) *MockStorageServiceGetApplicationStorageDirectivesInfoCall {
+func (mr *MockStorageServiceMockRecorder) GetApplicationStorageDirectivesInfo(ctx, appUUID any) *MockStorageServiceGetApplicationStorageDirectivesInfoCall {
 	mr.mock.ctrl.T.Helper()
-	call := gomock.NewCall2_2[context.Context, application.UUID, map[string]application0.ApplicationStorageInfo, error](mr.mock.ctrl.T, mr.mock, "GetApplicationStorageDirectivesInfo", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(uuid))
+	call := gomock.NewCall2_2[context.Context, application.UUID, []application0.ApplicationStorageDirective, error](mr.mock.ctrl.T, mr.mock, "GetApplicationStorageDirectivesInfo", gomock.EnsureMatcher(ctx), gomock.EnsureMatcher(appUUID))
 	mr.getApplicationStorageDirectivesInfoExpects = append(mr.getApplicationStorageDirectivesInfoExpects, call)
 	mr.mock.ctrl.Track(call.Call)
 	return call
 }
 
 // MockStorageServiceGetApplicationStorageDirectivesInfoCall is the typed call wrapper for GetApplicationStorageDirectivesInfo.
-type MockStorageServiceGetApplicationStorageDirectivesInfoCall = gomock.Call2_2[context.Context, application.UUID, map[string]application0.ApplicationStorageInfo, error]
+type MockStorageServiceGetApplicationStorageDirectivesInfoCall = gomock.Call2_2[context.Context, application.UUID, []application0.ApplicationStorageDirective, error]
 
 // GetUnitStorageDirectiveByName mocks base method.
 func (m *MockStorageService) GetUnitStorageDirectiveByName(ctx context.Context, uuid unit.UUID, storageName storage.Name) (internal.StorageDirective, error) {

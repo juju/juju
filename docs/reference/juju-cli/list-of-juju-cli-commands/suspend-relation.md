@@ -7,7 +7,7 @@ Suspends a relation to an application offer.
 
 ## Usage
 ```text
-juju suspend-relation [options] <relation-id>[ <relation-id>...]
+juju suspend-relation [options] <relation-id> [<relation-id> ...]
 ```
 
 ### Options
@@ -26,6 +26,14 @@ juju suspend-relation [options] <relation-id>[ <relation-id>...]
 
 ## Details
 
-A relation between an application in another model and an offer in this model will be suspended.
-The `relation-departed` and `relation-broken` hooks will be run for the relation, and the relation
-status will be set to suspended. The relation is specified using its ID.
+Request suspension of a cross-model relation. Give one numeric ID per
+argument, from the model you address. Use `juju offers` in the offering
+model or `juju show-unit` in the consuming model.
+
+Use `--message` to record the reason. Repeating a suspension does not replace
+it. Success does not wait for units to finish leaving. If the command reports
+an error for a batch, check each connection before retrying.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/relation/

@@ -7,12 +7,14 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	stdtesting "testing"
 	"time"
 
 	"github.com/canonical/gomock/gomock"
+	"github.com/canonical/sqlair"
 	"github.com/juju/errors"
 	"github.com/juju/tc"
 	"github.com/mattn/go-sqlite3"
@@ -275,6 +277,147 @@ func (s *transactionRunnerSuite) TestRetryForRetryableError(c *tc.C) {
 	})
 	c.Assert(err, tc.ErrorMatches, "attempt count exceeded: .*")
 	c.Assert(count, tc.Equals, 250)
+}
+
+func (s *transactionRunnerSuite) TestWithTimeoutZeroUsesCallerDeadline(c *tc.C) {
+	db := s.openSingleConnSQLite(c)
+	runner := txn.NewRetryingTxnRunner(txn.WithTimeout(0))
+
+	ctx, cancel := context.WithTimeout(c.Context(), time.Hour)
+	defer cancel()
+	wantDeadline, _ := ctx.Deadline()
+
+	var gotDeadline time.Time
+	var hasDeadline bool
+	err := runner.StdTxn(ctx, db, func(ctx context.Context, tx *sql.Tx) error {
+		gotDeadline, hasDeadline = ctx.Deadline()
+		_, err := tx.ExecContext(ctx, "INSERT INTO replay VALUES (1)")
+		return err
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(hasDeadline, tc.IsTrue)
+	c.Check(gotDeadline, tc.Equals, wantDeadline)
+	checkReplayCount(c, db, 1)
+
+	// Without a caller deadline, WithTimeout(0) must not attach one.
+	noDeadlineCtx := context.Background()
+	err = runner.Txn(noDeadlineCtx, sqlair.NewDB(db), func(ctx context.Context, tx *sqlair.TX) error {
+		_, hasDeadline = ctx.Deadline()
+		return tx.Query(ctx, sqlair.MustPrepare("INSERT INTO replay VALUES (2)")).Run()
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(hasDeadline, tc.IsFalse)
+	checkReplayCount(c, db, 2)
+}
+
+func (s *transactionRunnerSuite) TestTxnCallbackErrorRollsBackWithoutRetry(c *tc.C) {
+	db := s.openSingleConnSQLite(c)
+	runner := txn.NewRetryingTxnRunner()
+
+	want := errors.New("invalid dump")
+	var attempts int
+	err := runner.Retry(c.Context(), func() error {
+		attempts++
+		return runner.Txn(c.Context(), sqlair.NewDB(db), func(ctx context.Context, tx *sqlair.TX) error {
+			if err := tx.Query(ctx, sqlair.MustPrepare("INSERT INTO replay VALUES (1)")).Run(); err != nil {
+				return err
+			}
+			return want
+		})
+	})
+	c.Assert(err, tc.ErrorIs, want)
+	c.Check(attempts, tc.Equals, 1)
+	checkReplayCount(c, db, 0)
+}
+
+func (s *transactionRunnerSuite) TestRetryWithZeroMaxDurationIgnoresElapsedTime(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	now := time.Now()
+	s.clock.EXPECT().Now().DoAndReturn(func() time.Time {
+		now = now.Add(time.Minute)
+		return now
+	}).AnyTimes()
+	s.clock.EXPECT().After(gomock.Any()).DoAndReturn(func(d time.Duration) <-chan time.Time {
+		ch := make(chan time.Time)
+		close(ch)
+		return ch
+	}).AnyTimes()
+
+	log := loggertesting.WrapCheckLog(c)
+
+	// Default 25s max duration stops once simulated elapsed time exceeds it.
+	defaultRunner := txn.NewRetryingTxnRunner(
+		txn.WithRetryStrategy(txn.DefaultRetryStrategy(s.clock, log)),
+	)
+	var defaultAttempts int
+	err := defaultRunner.Retry(c.Context(), func() error {
+		defaultAttempts++
+		if defaultAttempts < 5 {
+			return sqlite3.ErrBusy
+		}
+		return nil
+	})
+	c.Assert(err, tc.ErrorMatches, "max duration exceeded: .*")
+	c.Check(defaultAttempts, tc.Equals, 1)
+
+	// MaxDuration <= 0 disables the elapsed-time cap.
+	unboundedRunner := txn.NewRetryingTxnRunner(
+		txn.WithRetryStrategy(txn.NewRetryStrategy(s.clock, log, txn.RetryOptions{MaxDuration: 0})),
+	)
+	var unboundedAttempts int
+	err = unboundedRunner.Retry(c.Context(), func() error {
+		unboundedAttempts++
+		if unboundedAttempts < 5 {
+			return sqlite3.ErrBusy
+		}
+		return nil
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(unboundedAttempts, tc.Equals, 5)
+}
+
+func (s *transactionRunnerSuite) TestRetryWithZeroMaxDurationCapsAtDefaultMaxAttempts(c *tc.C) {
+	defer s.setupMocks(c).Finish()
+
+	s.clock.EXPECT().Now().Return(time.Now()).AnyTimes()
+	s.clock.EXPECT().After(gomock.Any()).DoAndReturn(func(d time.Duration) <-chan time.Time {
+		ch := make(chan time.Time)
+		close(ch)
+		return ch
+	}).AnyTimes()
+
+	runner := txn.NewRetryingTxnRunner(
+		txn.WithRetryStrategy(txn.NewRetryStrategy(
+			s.clock, loggertesting.WrapCheckLog(c), txn.RetryOptions{MaxDuration: 0},
+		)),
+	)
+	var attempts int
+	err := runner.Retry(c.Context(), func() error {
+		attempts++
+		return sqlite3.ErrBusy
+	})
+	c.Assert(err, tc.ErrorMatches, "attempt count exceeded: .*")
+	c.Check(attempts, tc.Equals, txn.DefaultMaxAttempts)
+}
+
+func (s *transactionRunnerSuite) openSingleConnSQLite(c *tc.C) *sql.DB {
+	c.Helper()
+	db, err := sql.Open("sqlite3", filepath.Join(c.MkDir(), "transactions.db"))
+	c.Assert(err, tc.ErrorIsNil)
+	c.Cleanup(func() { c.Check(db.Close(), tc.ErrorIsNil) })
+	db.SetMaxOpenConns(1)
+	_, err = db.ExecContext(c.Context(), "CREATE TABLE replay (n INT)")
+	c.Assert(err, tc.ErrorIsNil)
+	return db
+}
+
+func checkReplayCount(c *tc.C, db *sql.DB, want int) {
+	c.Helper()
+	var count int
+	err := db.QueryRowContext(c.Context(), "SELECT COUNT(*) FROM replay").Scan(&count)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(count, tc.Equals, want)
 }
 
 func (s *transactionRunnerSuite) createTable(c *tc.C) {

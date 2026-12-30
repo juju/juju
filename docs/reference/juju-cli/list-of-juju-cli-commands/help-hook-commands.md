@@ -39,7 +39,7 @@ The currently available charm hook commands include:
     relation-list            Lists relation units.
     relation-model-get       Gets details about the model housing a related application.
     relation-set             Sets relation settings.
-    resource-get             Gets the path to the locally cached resource file.
+    resource-get             Gets the local path of a named charm resource.
     secret-add               Adds a new secret.
     secret-get               Gets the content of a secret.
     secret-grant             Grants access to a secret.

@@ -57,25 +57,28 @@ func (c *updateSecretCommand) secretsAPI(ctx context.Context) (UpdateSecretsAPI,
 
 const (
 	updateSecretDoc = `
-Update a secret with a list of key values, or info.
+Update a secret's content or metadata. When supplying content, include every key
+that should be present in the new revision.
 
-If a value has the ` + "`#base64`" + ` suffix, it is already in ` + "`base64`" + ` format and no
-encoding will be performed, otherwise the value will be base64 encoded
-prior to being stored.
+Use the ` + "`#base64`" + ` suffix on a key whose value is already base64 encoded.
+Use the ` + "`#file`" + ` suffix to read a key's value from a file.
 
-The ` + "`--auto-prune`" + ` option is used to allow Juju to automatically remove revisions
-which are no longer being tracked by any observers (see Rotation and Expiry).
-This is configured per revision. This feature is opt-in because Juju
-automatically removing secret content might result in data loss.
+Automatic pruning is off for new secrets. Use ` + "`--auto-prune`" + ` to enable it
+or ` + "`--auto-prune=false`" + ` to disable it. Leaving out the flag keeps the
+current setting.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/
 
 `
 	updateSecretExamples = `
     juju update-secret secret:9m4e2mr0ui3e8a215n4g token=34ae35facd4
-    juju update-secret secret:9m4e2mr0ui3e8a215n4g key#base64 AA==
-    juju update-secret secret:9m4e2mr0ui3e8a215n4g token=34ae35facd4 --auto-prune
+    juju update-secret secret:9m4e2mr0ui3e8a215n4g key#base64=AA==
+    juju update-secret secret:9m4e2mr0ui3e8a215n4g --auto-prune
     juju update-secret secret:9m4e2mr0ui3e8a215n4g --name db-password \
         --info "my database password" \
-        data#base64 s3cret==
+        data#base64=ZGVtbw==
     juju update-secret db-pass --name db-password \
         --info "my database password"
     juju update-secret secret:9m4e2mr0ui3e8a215n4g --name db-password \

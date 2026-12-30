@@ -36,7 +36,7 @@ See also: {ref}`Juju CLI | Use SSH and file copy when upgrading from 3.6 to 4.1 
 
 An SSH client connects first to the controller's **jump server** (authenticating as a Juju user) and, through that tunnel, opens a second SSH connection to the **virtual host** for the chosen target on the controller. Neither connection opens a shell on the controller itself.
 
-External API clients (such as JAAS) can instead relay SSH through the controller API using an API token with {ref}`admin access to the destination model <user-access-model-admin>`, bypassing jump-server SSH key login.
+External API clients (such as JAAS) can instead relay SSH through the controller API using an API token with {ref}`admin access to the destination model <model-admin-access>`, bypassing jump-server SSH key login.
 
 (availability-and-limitations)=
 (juju-ssh-proxy-availability)=
@@ -90,7 +90,7 @@ See also: {ref}`Juju CLI | Use an SSH key <use-an-ssh-key>`, {ref}`Juju CLI | Ad
 
 The jump server authenticates your Juju user with an SSH public key and verifies that the **same key** is registered for that user in the destination model. On this route the user's key authenticates to Juju, not to the machine's SSH daemon.
 
-**Who can do this:** A {ref}`destination-model admin <user-access-model-admin>` or {ref}`controller superuser <user-access-controller-superuser>` using an {ref}`SSH key authorized for that user in the destination model <ssh-key-authorization>`. Model `write` alone is insufficient. Controller `superuser` does not waive the key requirement.
+**Who can do this:** A {ref}`destination-model admin <model-admin-access>` or {ref}`controller superuser <controller-superuser-access>` using an {ref}`SSH key authorized for that user in the destination model <ssh-key-authorization>`. Model `write` alone is insufficient. Controller `superuser` does not waive the key requirement.
 
 (machines)=
 (ssh-server-machine-destinations)=

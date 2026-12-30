@@ -89,9 +89,31 @@ jobs:
 
     - name: Build juju and operator image
       run: |
+        set -eux
+        # Carry the CI build identity into the rock build: the managed
+        # Rockcraft environment does not receive host variables, so a
+        # build-numbered rock needs this generated record, the same
+        # contract as the QA source-packaging job. The tree state is always
+        # 'archive' because the rock's override-pull builds from a
+        # .git-less copy of the tree, and the source-payload digest is the
+        # canonical tarball of the checked-out commit.
+        cat > .juju-build-info <<BUILD_INFO
+        FORMAT_VERSION=1
+        GIT_COMMIT=$(git rev-parse HEAD)
+        SHORT_GIT_COMMIT=$(git rev-parse --short=7 HEAD)
+        JUJU_BUILD_NUMBER=$JUJU_BUILD_NUMBER
+        JUJU_VERSION=$(go run ./scripts/version).$JUJU_BUILD_NUMBER
+        JUJU_GOMOD_MODE=readonly
+        PULL_OCI_REGISTRY=$OCI_REGISTRY_USERNAME
+        GIT_TREE_STATE=archive
+        SOURCE_PAYLOAD_SHA256=$(git archive HEAD | sha256sum | cut -d' ' -f1)
+        BUILD_INFO
         sg microk8s <<EOF
           set -eux
-          JUJU_BUILD_NUMBER=$JUJU_BUILD_NUMBER OCI_REGISTRY_USERNAME=$OCI_REGISTRY_USERNAME make microk8s-operator-update
+          JUJU_BUILD_NUMBER=$JUJU_BUILD_NUMBER \
+            OCI_REGISTRY_USERNAME=$OCI_REGISTRY_USERNAME \
+            PUSH_OCI_REGISTRY=$OCI_REGISTRY_USERNAME \
+            make microk8s-operator-update
           microk8s.ctr images list | grep juju
           juju version --all
 

@@ -1889,6 +1889,14 @@ func (s *localConsumerWorkerSuite) TestHandleConsumerUnitChange(c *tc.C) {
 }
 
 func (s *localConsumerWorkerSuite) TestHandleConsumerUnitChangeNonNilApplicationSettings(c *tc.C) {
+	s.testHandleConsumerUnitChangeApplicationSettings(c, map[string]string{"foo": "bar"}, map[string]any{"foo": "bar"})
+}
+
+func (s *localConsumerWorkerSuite) TestHandleConsumerUnitChangeEmptyApplicationSettings(c *tc.C) {
+	s.testHandleConsumerUnitChangeApplicationSettings(c, map[string]string{}, map[string]any{})
+}
+
+func (s *localConsumerWorkerSuite) testHandleConsumerUnitChangeApplicationSettings(c *tc.C, settings map[string]string, expected map[string]any) {
 	defer s.setupMocks(c).Finish()
 
 	done := s.expectWorkerStartup()
@@ -1898,9 +1906,7 @@ func (s *localConsumerWorkerSuite) TestHandleConsumerUnitChangeNonNilApplication
 	event := params.RemoteRelationChangeEvent{
 		RelationToken:           consumingRelationUUID.String(),
 		ApplicationOrOfferToken: s.consumerApplicationUUID.String(),
-		ApplicationSettings: map[string]any{
-			"foo": "bar",
-		},
+		ApplicationSettings:     expected,
 		ChangedUnits: []params.RemoteRelationUnitChange{{
 			UnitId: 0,
 			Settings: map[string]any{
@@ -1941,11 +1947,9 @@ func (s *localConsumerWorkerSuite) TestHandleConsumerUnitChangeNonNilApplication
 
 	err = w.handleConsumerUnitChange(c.Context(), consumerunitrelations.RelationUnitChange{
 		RelationUnitChange: domainrelation.RelationUnitChange{
-			RelationUUID: consumingRelationUUID,
-			Life:         life.Alive,
-			ApplicationSettings: map[string]string{
-				"foo": "bar",
-			},
+			RelationUUID:        consumingRelationUUID,
+			Life:                life.Alive,
+			ApplicationSettings: settings,
 			UnitsSettings: []domainrelation.UnitSettings{{
 				UnitID: 0,
 				Settings: map[string]string{

@@ -35,7 +35,9 @@ Display charm resources for `mycharm` in the `2.0/edge` channel:
 
 ## Details
 
-This command will report the resources and the current revision of each
-resource for a charm in a repository.
+This command reports the resource names and revisions available for a
+Charmhub charm channel. Use `--channel` to select the channel; the
+default is `stable`. To inspect the resources selected for a deployed
+application, use `juju resources`.
 
-Channel can be specified with `--channel`.  If not provided, `stable` is used.
+Further reading: https://canonical.com/juju/docs/juju-cli/latest/reference/resource-charm/

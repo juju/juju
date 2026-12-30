@@ -32,15 +32,15 @@ func NewSecretGetCommand(ctx Context) (cmd.Command, error) {
 // Info implements cmd.Command.
 func (c *secretGetCommand) Info() *cmd.Info {
 	doc := `
-Get the content of a secret with a given secret ID.
-The first time the value is fetched, the latest revision is used.
-Subsequent calls will always return this same revision unless
-` + "`--peek`" + ` or ` + "`--refresh`" + ` are used.
-Using ` + "`--peek`" + ` will fetch the latest revision just this time.
-Using ` + "`--refresh`" + ` will fetch the latest revision and continue to
-return the same revision next time unless ` + "`--peek`" + ` or ` + "`--refresh`" + ` is used.
+Read a secret by URI or by an existing label. To print one key's value, supply
+the key after the ID; append ` + "`#base64`" + ` to print the encoded value.
 
-Either the ID or label can be used to identify the secret.
+Choose ` + "`--peek`" + ` or ` + "`--refresh`" + ` to read the latest revision. These options
+cannot be combined.
+
+Further reading:
+
+- https://canonical.com/juju/docs/juju-cli/latest/reference/secret/
 `
 	examples := `
     secret-get secret:9m4e2mr0ui3e8a215n4g
@@ -53,7 +53,7 @@ Either the ID or label can be used to identify the secret.
 `
 	return jujucmd.Info(&cmd.Info{
 		Name:     "secret-get",
-		Args:     "<ID> [key[#base64]]",
+		Args:     "[<ID> [key[#base64]]]",
 		Purpose:  "Gets the content of a secret.",
 		Doc:      doc,
 		Examples: examples,
@@ -68,7 +68,7 @@ func (c *secretGetCommand) SetFlags(f *gnuflag.FlagSet) {
 	})
 	f.StringVar(&c.label, "label", "", "Specifies a label used to identify the secret in hooks.")
 	f.BoolVar(&c.peek, "peek", false,
-		`Gets the latest revision just this time.`)
+		`Gets the latest revision without requesting a tracking update.`)
 	f.BoolVar(&c.refresh, "refresh", false,
 		`Gets the latest revision and also gets this same revision for subsequent calls.`)
 }
