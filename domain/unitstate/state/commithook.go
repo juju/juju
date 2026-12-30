@@ -415,6 +415,12 @@ func (st *State) updateSecrets(ctx context.Context, tx *sqlair.TX, updates []int
 
 func (st *State) updateCharmSecret(ctx context.Context, tx *sqlair.TX, update internal.UpdateSecretArg) error {
 	existingQuery := `
+WITH latest_revision AS (
+    SELECT   sr.secret_id AS secret_id, MAX(sr.revision) AS revision
+    FROM     secret_revision AS sr
+    WHERE    sr.secret_id = $secretID.secret_id
+    GROUP BY sr.secret_id
+)
 SELECT sm.secret_id AS &secretInfo.secret_id,
        sm.version AS &secretInfo.version,
        sm.description AS &secretInfo.description,
@@ -423,12 +429,12 @@ SELECT sm.secret_id AS &secretInfo.secret_id,
        sm.latest_revision_checksum AS &secretInfo.latest_revision_checksum,
        sm.create_time AS &secretInfo.create_time,
        sm.update_time AS &secretInfo.update_time,
-       MAX(sr.revision) AS &secretInfo.latest_revision,
-	   sr.uuid AS &secretInfo.latest_revision_uuid
-FROM   secret_metadata sm
-	   JOIN secret_revision sr ON sr.secret_id = sm.secret_id
-WHERE  sm.secret_id = $secretID.secret_id
-GROUP BY sm.secret_id`
+       sr.revision AS &secretInfo.latest_revision,
+       sr.uuid AS &secretInfo.latest_revision_uuid
+FROM   secret_metadata AS sm
+       JOIN latest_revision AS latest ON latest.secret_id = sm.secret_id
+       JOIN secret_revision AS sr ON sr.secret_id = latest.secret_id
+                                 AND sr.revision = latest.revision`
 	existingStmt, err := st.Prepare(existingQuery, secretID{}, secretInfo{})
 	if err != nil {
 		return errors.Capture(err)

@@ -840,22 +840,28 @@ func (st State) updateSecret(
 	// so we may as well also include existing metadata as well so simplify
 	// the update statement needed.
 	existingSecretQuery := `
+WITH latest_revision AS (
+    SELECT   sr.secret_id AS secret_id, MAX(sr.revision) AS revision
+    FROM     secret_revision AS sr
+    WHERE    sr.secret_id = $secretID.id
+    GROUP BY sr.secret_id
+)
 SELECT
        sm.secret_id AS &secretInfo.secret_id,
        version AS &secretInfo.version,
        description AS &secretInfo.description,
        auto_prune AS &secretInfo.auto_prune,
        rp.policy AS &secretInfo.policy,
-       MAX(sr.revision) AS &secretInfo.latest_revision,
+       sr.revision AS &secretInfo.latest_revision,
        sm.latest_revision_checksum AS &secretInfo.latest_revision_checksum,
        sr.uuid AS &secretInfo.latest_revision_uuid,
        (so.*) AS (&secretOwner.*)
-FROM   secret_metadata sm
-       JOIN secret_revision sr ON sr.secret_id = sm.secret_id
-       LEFT JOIN secret_rotate_policy rp ON rp.id = sm.rotate_policy_id
-       LEFT JOIN v_secret_owner AS so ON so.secret_id = sm.secret_id
-WHERE  sm.secret_id = $secretID.id
-GROUP BY sm.secret_id`
+FROM   secret_metadata AS sm
+       JOIN latest_revision AS latest ON latest.secret_id = sm.secret_id
+       JOIN secret_revision AS sr ON sr.secret_id = latest.secret_id
+                                 AND sr.revision = latest.revision
+       LEFT JOIN secret_rotate_policy AS rp ON rp.id = sm.rotate_policy_id
+       LEFT JOIN v_secret_owner AS so ON so.secret_id = sm.secret_id`
 
 	existingSecretStmt, err := st.Prepare(existingSecretQuery, secretID{}, secretInfo{}, secretOwner{})
 	if err != nil {
@@ -1701,17 +1707,23 @@ func (st State) GetRotationExpiryInfo(ctx context.Context, uri *coresecrets.URI)
 	input := secretID{ID: uri.ID}
 	result := secretInfo{}
 	stmt, err := st.Prepare(`
+WITH latest_revision AS (
+    SELECT   sr.secret_id AS secret_id, MAX(sr.revision) AS revision
+    FROM     secret_revision AS sr
+    WHERE    sr.secret_id = $secretID.id
+    GROUP BY sr.secret_id
+)
 SELECT   sp.policy AS &secretInfo.policy,
          sro.next_rotation_time AS &secretInfo.next_rotation_time,
          sre.expire_time AS &secretInfo.latest_expire_time,
-         MAX(sr.revision) AS &secretInfo.latest_revision
-FROM     secret_metadata sm
-         JOIN secret_revision sr ON sm.secret_id = sr.secret_id
-         JOIN secret_rotate_policy sp ON sp.id = sm.rotate_policy_id
-         LEFT JOIN secret_rotation sro ON sro.secret_id = sm.secret_id
-         LEFT JOIN secret_revision_expire sre ON sre.revision_uuid = sr.uuid
-WHERE    sm.secret_id = $secretID.id
-GROUP BY sr.secret_id`, input, result)
+         sr.revision AS &secretInfo.latest_revision
+FROM     secret_metadata AS sm
+         JOIN latest_revision AS latest ON latest.secret_id = sm.secret_id
+         JOIN secret_revision AS sr ON sr.secret_id = latest.secret_id
+                                   AND sr.revision = latest.revision
+         JOIN secret_rotate_policy AS sp ON sp.id = sm.rotate_policy_id
+         LEFT JOIN secret_rotation AS sro ON sro.secret_id = sm.secret_id
+         LEFT JOIN secret_revision_expire AS sre ON sre.revision_uuid = sr.uuid`, input, result)
 
 	if err != nil {
 		return nil, errors.Capture(err)
@@ -1747,7 +1759,7 @@ func (st State) getSecretBySecretID(
 	ctx context.Context, tx *sqlair.TX, uri coresecrets.URI,
 ) (*coresecrets.SecretMetadata, error) {
 	selectBySecretID := func(query string, types, params []any) (newQuery string, newTypes, newParams []any) {
-		return query + "\nWHERE secret_id = $secretID.id",
+		return query + "\nWHERE vsm.secret_id = $secretID.id",
 			append(types, secretID{}),
 			append(params, secretID{ID: uri.ID})
 	}
@@ -1772,7 +1784,7 @@ func (st State) listSecretsBySecretLabels(
 ) ([]*coresecrets.SecretMetadata, error) {
 	selectByLabels := func(query string, types, params []any) (newQuery string, newTypes, newParams []any) {
 		type labelList []string
-		return query + "\nWHERE label IN ($labelList[:])",
+		return query + "\nWHERE vsm.label IN ($labelList[:])",
 			append(types, labelList{}),
 			append(params, labelList(labels))
 	}
@@ -1787,8 +1799,13 @@ func (st State) fetchSecrets(ctx context.Context,
 ) ([]*coresecrets.SecretMetadata, error) {
 	// TODO(gfouillet): remove this helper function and shift the logic to the caller.
 	query := `
+WITH latest_revision AS (
+    SELECT   sr.secret_id AS secret_id, MAX(sr.revision) AS revision
+    FROM     secret_revision AS sr
+    GROUP BY sr.secret_id
+)
 SELECT
-    &secretInfo.secret_id,
+    vsm.secret_id AS &secretInfo.secret_id,
     &secretInfo.version,
     &secretInfo.description,
     &secretInfo.auto_prune,
@@ -1798,12 +1815,14 @@ SELECT
     &secretInfo.policy,
     &secretInfo.next_rotation_time,
     expire_time AS &secretInfo.latest_expire_time,
-    MAX(revision) AS &secretInfo.latest_revision,
+    vsm.revision AS &secretInfo.latest_revision,
     &secretOwner.owner_kind,
     &secretOwner.owner_name,
 	&secretOwner.owner_uuid,
     &secretOwner.label
-FROM v_secret_metadata`
+FROM v_secret_metadata AS vsm
+JOIN latest_revision AS latest ON latest.secret_id = vsm.secret_id
+                              AND latest.revision = vsm.revision`
 
 	queryTypes := []any{
 		secretInfo{},
@@ -1820,8 +1839,7 @@ FROM v_secret_metadata`
 		query, queryTypes, queryParams = update(query, queryTypes, queryParams)
 	}
 
-	// Finish by a GROUP BY clause to make the MAX(sr.revision) works.
-	query += "\nGROUP BY secret_id"
+	query += "\nORDER BY vsm.secret_id"
 
 	queryStmt, err := st.Prepare(query, queryTypes...)
 	if err != nil {
@@ -1894,16 +1912,24 @@ unit_owners AS
      JOIN   unit ON unit.uuid = so.unit_uuid
      AND unit.name IN ($UnitOwners[:]))`[1:]
 
+	var ownedSecrets []string
 	if len(appOwners) > 0 {
 		preQueryParts = append(preQueryParts, appOwnerSelect)
+		ownedSecrets = append(ownedSecrets, "SELECT secret_id FROM app_owners")
 	}
 	if len(unitOwners) > 0 {
 		preQueryParts = append(preQueryParts, unitOwnerSelect)
+		ownedSecrets = append(ownedSecrets, "SELECT secret_id FROM unit_owners")
 	}
-	var queryParts []string
-	if len(preQueryParts) > 0 {
-		queryParts = append(queryParts, `WITH `+strings.Join(preQueryParts, ",\n"))
-	}
+	// Limit the aggregate to the owned secrets, so that listing the secrets of
+	// one unit does not scan every revision in the model.
+	preQueryParts = append(preQueryParts, fmt.Sprintf(`
+latest_revision AS
+    (SELECT   sr.secret_id AS secret_id, MAX(sr.revision) AS revision
+     FROM     secret_revision AS sr
+     WHERE    sr.secret_id IN (%s)
+     GROUP BY sr.secret_id)`[1:], strings.Join(ownedSecrets, " UNION ")))
+	queryParts := []string{`WITH ` + strings.Join(preQueryParts, ",\n")}
 
 	query := `
 SELECT sm.secret_id AS &secretInfo.secret_id,
@@ -1916,15 +1942,17 @@ SELECT sm.secret_id AS &secretInfo.secret_id,
        sm.latest_revision_checksum AS &secretInfo.latest_revision_checksum,
        sm.create_time AS &secretInfo.create_time,
        sm.update_time AS &secretInfo.update_time,
-       MAX(sr.revision) AS &secretInfo.latest_revision,
+       sr.revision AS &secretInfo.latest_revision,
        (so.owner_kind,
        so.owner_name,
        so.label) AS (&secretOwner.*)
-FROM   secret_metadata sm
-       JOIN secret_revision sr ON sr.secret_id = sm.secret_id
-       LEFT JOIN secret_revision_expire sre ON sre.revision_uuid = sr.uuid
-       LEFT JOIN secret_rotate_policy rp ON rp.id = sm.rotate_policy_id
-       LEFT JOIN secret_rotation sro ON sro.secret_id = sm.secret_id`
+FROM   secret_metadata AS sm
+       JOIN latest_revision AS latest ON latest.secret_id = sm.secret_id
+       JOIN secret_revision AS sr ON sr.secret_id = latest.secret_id
+                                 AND sr.revision = latest.revision
+       LEFT JOIN secret_revision_expire AS sre ON sre.revision_uuid = sr.uuid
+       LEFT JOIN secret_rotate_policy AS rp ON rp.id = sm.rotate_policy_id
+       LEFT JOIN secret_rotation AS sro ON sro.secret_id = sm.secret_id`
 
 	queryParts = append(queryParts, query)
 
@@ -1952,7 +1980,7 @@ FROM   secret_metadata sm
     ) so ON so.secret_id = sm.secret_id
 `[1:], strings.Join(ownerParts, "\nUNION\n"))
 
-	queryParts = append(queryParts, ownerJoin, `GROUP BY sm.secret_id`)
+	queryParts = append(queryParts, ownerJoin, `ORDER BY sm.secret_id`)
 	queryStmt, err := st.Prepare(strings.Join(queryParts, "\n"), queryTypes...)
 	if err != nil {
 		return nil, errors.Capture(err)
@@ -2217,6 +2245,7 @@ WHERE  secret_id = $secretRevision.secret_id
 		query = query + "\nAND revision = $secretRevision.revision"
 		want.Revision = *revision
 	}
+	query += "\nORDER BY sr.revision"
 
 	queryStmt, err := st.Prepare(query, secretRevision{}, secretRevisionExpire{}, secretValueRef{})
 	if err != nil {
@@ -3922,22 +3951,36 @@ func (st State) getSecretsRevisionExpiryChanges(
 		return nil, nil
 	}
 
+	var queryParams []any
+	var joins []string
+	conditions := []string{}
+
+	// Report one revision per secret: the latest one that has an expiry,
+	// considering only the requested revisions if there are any. This is not
+	// necessarily the latest revision of the secret.
+	revisionFilter := ""
+	if len(revisionIDs) > 0 {
+		queryParams = append(queryParams, revisionUUIDs(revisionIDs))
+		revisionFilter = `
+    WHERE    sre.revision_uuid IN ($revisionUUIDs[:])`
+	}
 	q := `
+WITH latest_expiring_revision AS (
+    SELECT   sr.secret_id AS secret_id, MAX(sr.revision) AS revision
+    FROM     secret_revision_expire AS sre
+    JOIN     secret_revision AS sr ON sr.uuid = sre.revision_uuid` + revisionFilter + `
+    GROUP BY sr.secret_id
+)
 SELECT
        sr.secret_id AS &secretRevisionExpireChange.secret_id,
        sre.revision_uuid AS &secretRevisionExpireChange.revision_uuid,
        sre.expire_time AS &secretRevisionExpireChange.expire_time,
-       MAX(sr.revision) AS &secretRevisionExpireChange.revision
-FROM   secret_revision_expire sre
-JOIN   secret_revision sr ON sr.uuid = sre.revision_uuid`
+       sr.revision AS &secretRevisionExpireChange.revision
+FROM   latest_expiring_revision AS latest
+JOIN   secret_revision AS sr ON sr.secret_id = latest.secret_id
+                            AND sr.revision = latest.revision
+JOIN   secret_revision_expire AS sre ON sre.revision_uuid = sr.uuid`
 
-	var queryParams []any
-	var joins []string
-	conditions := []string{}
-	if len(revisionIDs) > 0 {
-		queryParams = append(queryParams, revisionUUIDs(revisionIDs))
-		conditions = append(conditions, "sre.revision_uuid IN ($revisionUUIDs[:])")
-	}
 	if len(appOwners) > 0 && len(unitOwners) > 0 {
 		queryParams = append(queryParams, appOwners, unitOwners)
 		joins = append(joins, `
@@ -3971,8 +4014,6 @@ JOIN   secret_revision sr ON sr.uuid = sre.revision_uuid`
 	if len(conditions) > 0 {
 		q += fmt.Sprintf("\nWHERE %s", strings.Join(conditions, "\nAND "))
 	}
-	q += `
-GROUP BY sr.secret_id`
 	st.logger.Tracef(ctx,
 		"revisionIDs %+v, appOwners: %+v, unitOwners: %+v, query: \n%s",
 		revisionIDs, appOwners, unitOwners, q,
