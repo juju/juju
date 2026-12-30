@@ -11,13 +11,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/juju/clock"
 	"github.com/juju/tc"
 	"gopkg.in/yaml.v3"
 
+	usertesting "github.com/juju/juju/core/user/testing"
+	accessstate "github.com/juju/juju/domain/access/state"
 	exportcontroller "github.com/juju/juju/domain/export/state/controller"
 	exportmodel "github.com/juju/juju/domain/export/state/model"
 	controllertypes "github.com/juju/juju/domain/export/types/controller/v4_2_0"
 	modeltypes "github.com/juju/juju/domain/export/types/latest"
+	modeltesting "github.com/juju/juju/domain/model/state/testing"
 	"github.com/juju/juju/domain/recovery"
 	"github.com/juju/juju/domain/recovery/service"
 	"github.com/juju/juju/domain/recovery/state"
@@ -38,6 +42,26 @@ func (s *controllerSuite) TestExportDecodeLoadSmoke(c *tc.C) {
 		execSQL(c, s.DB(), `DELETE FROM controller_ssh_server_port`)
 	})
 	c.Check(after.ControllerSshServerPort, tc.DeepEquals, before.ControllerSshServerPort)
+}
+
+func (s *controllerSuite) TestRoundTripPreservesUserLastLogin(c *tc.C) {
+	model1 := modeltesting.CreateTestModel(c, s.TxnRunnerFactory(), "recovery-login-1")
+	model2 := modeltesting.CreateTestModel(c, s.TxnRunnerFactory(), "recovery-login-2")
+	name := usertesting.GenNewName(c, "test-userrecovery-login-1")
+	access := accessstate.NewUserState(s.TxnRunnerFactory(), clock.WallClock)
+	earlier := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	latest := earlier.Add(time.Hour)
+	c.Assert(access.UpdateLastModelLogin(c.Context(), name, model1, earlier), tc.ErrorIsNil)
+	c.Assert(access.UpdateLastModelLogin(c.Context(), name, model2, latest), tc.ErrorIsNil)
+
+	before, after := s.roundTripController(c, func(*recovery.ControllerDump) {
+		execSQL(c, s.DB(), `DELETE FROM model_last_login`)
+	})
+	c.Assert(before.ModelLastLogin, tc.HasLen, 2)
+	c.Check(after.ModelLastLogin, tc.SameContents, before.ModelLastLogin)
+	restored, err := access.GetUserByName(c.Context(), name)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(restored.LastLogin.UTC(), tc.Equals, latest)
 }
 
 func (s *controllerSuite) TestRoundTripRestoresControllerK8sService(c *tc.C) {
