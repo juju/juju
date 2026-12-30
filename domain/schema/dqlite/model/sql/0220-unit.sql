@@ -1,29 +1,3 @@
-CREATE TABLE unit (
-    uuid TEXT NOT NULL PRIMARY KEY,
-    name TEXT NOT NULL,
-    life_id INT NOT NULL,
-    application_uuid TEXT NOT NULL,
-    net_node_uuid TEXT NOT NULL,
-    charm_uuid TEXT NOT NULL,
-    password_hash_algorithm_id INT,
-    password_hash TEXT,
-    CONSTRAINT fk_unit_life
-    FOREIGN KEY (life_id)
-    REFERENCES life (id),
-    CONSTRAINT fk_unit_application
-    FOREIGN KEY (application_uuid)
-    REFERENCES application (uuid),
-    CONSTRAINT fk_unit_net_node
-    FOREIGN KEY (net_node_uuid)
-    REFERENCES net_node (uuid),
-    CONSTRAINT fk_unit_charm
-    FOREIGN KEY (charm_uuid)
-    REFERENCES charm (uuid),
-    CONSTRAINT fk_unit_password_hash_algorithm
-    FOREIGN KEY (password_hash_algorithm_id)
-    REFERENCES password_hash_algorithm (id)
-);
-
 CREATE UNIQUE INDEX idx_unit_name
 ON unit (name);
 
@@ -76,23 +50,6 @@ CREATE TABLE unit_agent_version (
     FOREIGN KEY (architecture_id)
     REFERENCES architecture (id)
 );
-
--- v_unit_target_agent_version provides a convenience view for establishing what
--- the current target agent version of a unit should be. A unit will only have
--- a record in this view if a target agent version has been set for the model
--- and the unit has had its running unit agent version set.
-CREATE VIEW v_unit_target_agent_version AS
-SELECT
-    u.name,
-    uav.unit_uuid,
-    uav.architecture_id,
-    uav.version,
-    av.target_version,
-    a.name AS architecture_name
-FROM unit_agent_version AS uav
-JOIN unit AS u ON uav.unit_uuid = u.uuid
-JOIN architecture AS a ON uav.architecture_id = a.id
-JOIN agent_version AS av;
 
 CREATE TABLE unit_state (
     unit_uuid TEXT NOT NULL PRIMARY KEY,
@@ -325,6 +282,11 @@ SELECT
 FROM application AS a
 LEFT JOIN unit AS u ON a.uuid = u.application_uuid;
 
+CREATE TABLE resolve_mode (
+    id INT PRIMARY KEY,
+    name TEXT NOT NULL
+);
+
 CREATE TABLE unit_resolved (
     unit_uuid TEXT NOT NULL PRIMARY KEY,
     mode_id INT NOT NULL,
@@ -334,11 +296,6 @@ CREATE TABLE unit_resolved (
     CONSTRAINT fk_unit_resolved_mode
     FOREIGN KEY (mode_id)
     REFERENCES resolve_mode (id)
-);
-
-CREATE TABLE resolve_mode (
-    id INT PRIMARY KEY,
-    name TEXT NOT NULL
 );
 
 INSERT INTO resolve_mode VALUES

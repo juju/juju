@@ -1,7 +1,3 @@
-CREATE TABLE net_node (
-    uuid TEXT NOT NULL PRIMARY KEY
-);
-
 CREATE TABLE link_layer_device_type (
     id INT PRIMARY KEY,
     name TEXT NOT NULL

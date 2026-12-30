@@ -81,6 +81,32 @@ CREATE TABLE secret_rotation (
     REFERENCES secret_metadata (secret_id)
 );
 
+-- Deleted revisions for which content is stored externally.
+-- These rows are deleted after the external content has been deleted.
+CREATE TABLE secret_deleted_value_ref (
+    revision_uuid TEXT NOT NULL PRIMARY KEY,
+    backend_uuid TEXT NOT NULL,
+    revision_id TEXT NOT NULL
+);
+
+CREATE INDEX idx_secret_deleted_value_ref_revision_id
+ON secret_deleted_value_ref (revision_id);
+
+CREATE TABLE secret_revision (
+    uuid TEXT NOT NULL PRIMARY KEY,
+    secret_id TEXT NOT NULL,
+    revision INT NOT NULL,
+    create_time DATETIME NOT NULL,
+    -- TODO(gfouillet): update_time should be not null in 4.1, but we can't do it till we release the first 4.1
+    --  version. This is due to the fact we check for non breaking changes between minor versions, and this change
+    --  is breaking the generated  domain/export/types/v4_0_2/model.go : SecretRevision.UpdateTime type  change from
+    --  pointer to non pointer.
+    update_time DATETIME, -- NOT NULL,
+    CONSTRAINT fk_secret_revision_secret_metadata_id
+    FOREIGN KEY (secret_id)
+    REFERENCES secret_metadata (secret_id)
+);
+
 -- 1:1
 CREATE TABLE secret_value_ref (
     revision_uuid TEXT NOT NULL PRIMARY KEY,
@@ -94,17 +120,6 @@ CREATE TABLE secret_value_ref (
 
 CREATE INDEX idx_secret_value_ref_backend_uuid
 ON secret_value_ref (backend_uuid);
-
--- Deleted revisions for which content is stored externally.
--- These rows are deleted after the external content has been deleted.
-CREATE TABLE secret_deleted_value_ref (
-    revision_uuid TEXT NOT NULL PRIMARY KEY,
-    backend_uuid TEXT NOT NULL,
-    revision_id TEXT NOT NULL
-);
-
-CREATE INDEX idx_secret_deleted_value_ref_revision_id
-ON secret_deleted_value_ref (revision_id);
 
 -- 1:many
 CREATE TABLE secret_content (
@@ -122,21 +137,6 @@ CREATE TABLE secret_content (
 
 CREATE INDEX idx_secret_content_revision_uuid
 ON secret_content (revision_uuid);
-
-CREATE TABLE secret_revision (
-    uuid TEXT NOT NULL PRIMARY KEY,
-    secret_id TEXT NOT NULL,
-    revision INT NOT NULL,
-    create_time DATETIME NOT NULL,
-    -- TODO(gfouillet): update_time should be not null in 4.1, but we can't do it till we release the first 4.1
-    --  version. This is due to the fact we check for non breaking changes between minor versions, and this change
-    --  is breaking the generated  domain/export/types/v4_0_2/model.go : SecretRevision.UpdateTime type  change from
-    --  pointer to non pointer.
-    update_time DATETIME, -- NOT NULL,
-    CONSTRAINT fk_secret_revision_secret_metadata_id
-    FOREIGN KEY (secret_id)
-    REFERENCES secret_metadata (secret_id)
-);
 
 CREATE UNIQUE INDEX idx_secret_revision_secret_id_revision
 ON secret_revision (secret_id, revision);
@@ -322,6 +322,42 @@ ON secret_permission (secret_id);
 CREATE INDEX idx_secret_permission_subject_uuid_subject_type_id
 ON secret_permission (subject_uuid, subject_type_id);
 
+-- secret_reservation tracks secret IDs that have been minted by
+-- CreateSecretURIs but not yet persisted as charm secrets. Each
+-- reservation is keyed to the unit that requested it so that
+-- backend write authority can be granted only for IDs the
+-- requesting unit actually reserved. Rows are consumed (deleted)
+-- when the secret is created during the unit-state commit hook.
+CREATE TABLE secret_reservation (
+    secret_id TEXT NOT NULL PRIMARY KEY,
+    unit_uuid TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    CONSTRAINT fk_secret_reservation_unit_uuid
+    FOREIGN KEY (unit_uuid)
+    REFERENCES unit (uuid)
+);
+
+CREATE INDEX idx_secret_reservation_unit_uuid
+ON secret_reservation (unit_uuid);
+
+-- secret_backend_issued_token records the short-lived credentials Juju
+-- issues on behalf of a workload so it can access an external secret
+-- backend (Vault or Kubernetes).
+CREATE TABLE secret_backend_issued_token (
+    token_uuid TEXT NOT NULL PRIMARY KEY,
+    backend_uuid TEXT NOT NULL,
+    consumer_kind TEXT NOT NULL,
+    consumer_id TEXT NOT NULL,
+    expire_time TIMESTAMP NOT NULL,
+    scope_hash TEXT NOT NULL
+);
+
+CREATE INDEX idx_secret_backend_issued_token_expire_time
+ON secret_backend_issued_token (expire_time);
+
+CREATE INDEX idx_secret_backend_issued_token_consumer
+ON secret_backend_issued_token (consumer_kind, consumer_id);
+
 -- v_secret_permission is used to query secrets which can
 -- be accessed by a subject of application, unit, or model.
 CREATE VIEW v_secret_permission AS
@@ -340,7 +376,7 @@ SELECT
     END) AS subject_id,
     -- scope_id is the natural id of the scope entity (uuid for model)
     -- relations are not processed here - their scope_id is the relation key
-    -- which needs to be composed in code. 
+    -- which needs to be composed in code.
     (CASE
         WHEN sp.scope_type_id = 0 THEN scu.name
         WHEN sp.scope_type_id = 1 THEN sca.name
@@ -404,39 +440,3 @@ JOIN secret_revision AS sr ON sm.secret_id = sr.secret_id
 LEFT JOIN secret_revision_expire AS sre ON sr.uuid = sre.revision_uuid
 LEFT JOIN secret_rotation AS sro ON sm.secret_id = sro.secret_id
 LEFT JOIN v_secret_owner AS so ON sm.secret_id = so.secret_id;
-
--- secret_reservation tracks secret IDs that have been minted by
--- CreateSecretURIs but not yet persisted as charm secrets. Each
--- reservation is keyed to the unit that requested it so that
--- backend write authority can be granted only for IDs the
--- requesting unit actually reserved. Rows are consumed (deleted)
--- when the secret is created during the unit-state commit hook.
-CREATE TABLE secret_reservation (
-    secret_id TEXT NOT NULL PRIMARY KEY,
-    unit_uuid TEXT NOT NULL,
-    created_at TIMESTAMP NOT NULL,
-    CONSTRAINT fk_secret_reservation_unit_uuid
-    FOREIGN KEY (unit_uuid)
-    REFERENCES unit (uuid)
-);
-
-CREATE INDEX idx_secret_reservation_unit_uuid
-ON secret_reservation (unit_uuid);
-
--- secret_backend_issued_token records the short-lived credentials Juju
--- issues on behalf of a workload so it can access an external secret
--- backend (Vault or Kubernetes).
-CREATE TABLE secret_backend_issued_token (
-    token_uuid TEXT NOT NULL PRIMARY KEY,
-    backend_uuid TEXT NOT NULL,
-    consumer_kind TEXT NOT NULL,
-    consumer_id TEXT NOT NULL,
-    expire_time TIMESTAMP NOT NULL,
-    scope_hash TEXT NOT NULL
-);
-
-CREATE INDEX idx_secret_backend_issued_token_expire_time
-ON secret_backend_issued_token (expire_time);
-
-CREATE INDEX idx_secret_backend_issued_token_consumer
-ON secret_backend_issued_token (consumer_kind, consumer_id);
