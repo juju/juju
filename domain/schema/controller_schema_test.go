@@ -23,6 +23,27 @@ func TestControllerSchemaSuite(t *testing.T) {
 	tc.Run(t, &controllerSchemaSuite{})
 }
 
+func (s *controllerSchemaSuite) TestModelAllWithoutAndWithController(c *tc.C) {
+	s.applyDDL(c, ControllerDDL())
+	s.assertExecSQL(c, `INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
+VALUES ('cloud', 'cloud', 1, '', FALSE)`)
+	s.assertExecSQL(c, `INSERT INTO model (uuid, cloud_uuid, model_type_id, life_id, name, qualifier)
+VALUES ('model', 'cloud', 0, 0, 'model', 'admin')`)
+
+	var count int
+	err := s.DB().QueryRowContext(c.Context(),
+		`SELECT COUNT(*) FROM v_model_all WHERE uuid = 'model' AND controller_uuid IS NULL`).Scan(&count)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(count, tc.Equals, 1)
+
+	s.assertExecSQL(c, `INSERT INTO controller (uuid, model_uuid, target_version)
+VALUES ('controller', 'model', '4.2.0')`)
+	err = s.DB().QueryRowContext(c.Context(),
+		`SELECT COUNT(*) FROM v_model_all WHERE uuid = 'model' AND controller_uuid = 'controller' AND is_controller_model`).Scan(&count)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(count, tc.Equals, 1)
+}
+
 func (s *controllerSchemaSuite) TestCheckNoPatchFilesForNonMatchingMajorMinor(c *tc.C) {
 	for _, postPatch := range controllerPostPatchFilesByVersion {
 		if postPatch.version.Major != version.Current.Major || postPatch.version.Minor != version.Current.Minor {

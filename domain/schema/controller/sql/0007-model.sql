@@ -95,7 +95,7 @@ JOIN cloud AS c ON m.cloud_uuid = c.uuid
 JOIN cloud_type AS ct ON c.cloud_type_id = ct.id
 JOIN model_type AS mt ON m.model_type_id = mt.id
 JOIN life AS l ON m.life_id = l.id
-LEFT JOIN controller AS ctrli
+LEFT JOIN controller AS ctrli ON TRUE
 LEFT JOIN controller AS ctrlm ON m.uuid = ctrlm.model_uuid
 LEFT JOIN cloud_region AS cr ON m.cloud_region_uuid = cr.uuid
 LEFT JOIN cloud_credential AS cc ON m.cloud_credential_uuid = cc.uuid

@@ -351,7 +351,7 @@ LEFT JOIN unit AS suu ON sp.subject_uuid = suu.uuid
 LEFT JOIN application AS sua ON sp.subject_uuid = sua.uuid
 LEFT JOIN unit AS scu ON sp.scope_uuid = scu.uuid
 LEFT JOIN application AS sca ON sp.scope_uuid = sca.uuid
-JOIN model AS m;
+CROSS JOIN model AS m;
 
 CREATE VIEW v_secret_owner AS
 SELECT
@@ -361,7 +361,7 @@ SELECT
     so.label,
     so.secret_id
 FROM secret_model_owner AS so
-JOIN model AS m -- this is a singleton
+CROSS JOIN model AS m -- this is a singleton
 UNION ALL
 SELECT
     'application' AS owner_kind,

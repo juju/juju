@@ -92,7 +92,7 @@ SELECT
 FROM unit_agent_version AS uav
 JOIN unit AS u ON uav.unit_uuid = u.uuid
 JOIN architecture AS a ON uav.architecture_id = a.id
-JOIN agent_version AS av;
+CROSS JOIN agent_version AS av;
 
 CREATE TABLE unit_state (
     unit_uuid TEXT NOT NULL PRIMARY KEY,

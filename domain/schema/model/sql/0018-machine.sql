@@ -141,7 +141,7 @@ SELECT
 FROM machine_agent_version AS mav
 JOIN machine AS m ON mav.machine_uuid = m.uuid
 JOIN architecture AS a ON mav.architecture_id = a.id
-JOIN agent_version AS av;
+CROSS JOIN agent_version AS av;
 
 CREATE TABLE machine_constraint (
     machine_uuid TEXT NOT NULL PRIMARY KEY,

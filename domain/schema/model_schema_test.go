@@ -13,6 +13,7 @@ import (
 	_ "github.com/mattn/go-sqlite3"
 
 	charmtesting "github.com/juju/juju/core/charm/testing"
+	"github.com/juju/juju/core/network"
 	"github.com/juju/juju/core/version"
 )
 
@@ -22,6 +23,40 @@ type modelSchemaSuite struct {
 
 func TestModelSchemaSuite(t *testing.T) {
 	tc.Run(t, &modelSchemaSuite{})
+}
+
+func (s *modelSchemaSuite) TestAgentVersionViewsWithoutAndWithTarget(c *tc.C) {
+	s.applyDDL(c, ModelDDL())
+	s.assertExecSQL(c, `INSERT INTO charm (uuid, reference_name, source_id, architecture_id)
+VALUES ('charm', 'mysql', 0, 0)`)
+	s.assertExecSQL(c, `INSERT INTO application (uuid, charm_uuid, name, life_id, space_uuid)
+VALUES ('app', 'charm', 'mysql', 0, ?)`, network.AlphaSpaceId)
+	s.assertExecSQL(c, `INSERT INTO net_node (uuid) VALUES ('machine-node'), ('unit-node')`)
+	s.assertExecSQL(c, `INSERT INTO machine (uuid, name, net_node_uuid, life_id)
+VALUES ('machine', '0', 'machine-node', 0)`)
+	s.assertExecSQL(c, `INSERT INTO unit (uuid, life_id, name, application_uuid, net_node_uuid, charm_uuid)
+VALUES ('unit', 0, 'mysql/0', 'app', 'unit-node', 'charm')`)
+	s.assertExecSQL(c, `INSERT INTO machine_agent_version (machine_uuid, version, architecture_id)
+VALUES ('machine', '4.1.0', 0)`)
+	s.assertExecSQL(c, `INSERT INTO unit_agent_version (unit_uuid, version, architecture_id)
+VALUES ('unit', '4.1.0', 0)`)
+
+	var machines, units int
+	err := s.DB().QueryRowContext(c.Context(), `SELECT
+(SELECT COUNT(*) FROM v_machine_target_agent_version),
+(SELECT COUNT(*) FROM v_unit_target_agent_version)`).Scan(&machines, &units)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(machines, tc.Equals, 0)
+	c.Check(units, tc.Equals, 0)
+
+	s.assertExecSQL(c, `INSERT INTO agent_version (stream_id, target_version, latest_version)
+VALUES (0, '4.2.0', '4.2.0')`)
+	err = s.DB().QueryRowContext(c.Context(), `SELECT
+(SELECT COUNT(*) FROM v_machine_target_agent_version WHERE machine_uuid = 'machine' AND version = '4.1.0' AND target_version = '4.2.0'),
+(SELECT COUNT(*) FROM v_unit_target_agent_version WHERE unit_uuid = 'unit' AND version = '4.1.0' AND target_version = '4.2.0')`).Scan(&machines, &units)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(machines, tc.Equals, 1)
+	c.Check(units, tc.Equals, 1)
 }
 
 func (s *modelSchemaSuite) TestCheckNoPatchFilesForNonMatchingMajorMinor(c *tc.C) {
