@@ -4,6 +4,7 @@
 package schema
 
 import (
+	"database/sql"
 	"strings"
 	"testing"
 
@@ -28,20 +29,42 @@ func (s *controllerSchemaSuite) TestModelAllWithoutAndWithController(c *tc.C) {
 	s.assertExecSQL(c, `INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
 VALUES ('cloud', 'cloud', 1, '', FALSE)`)
 	s.assertExecSQL(c, `INSERT INTO model (uuid, cloud_uuid, model_type_id, life_id, name, qualifier)
-VALUES ('model', 'cloud', 0, 0, 'model', 'admin')`)
+VALUES ('controller-model', 'cloud', 0, 0, 'controller-model', 'admin'),
+       ('workload-model', 'cloud', 0, 0, 'workload-model', 'admin')`)
 
-	var count int
-	err := s.DB().QueryRowContext(c.Context(),
-		`SELECT COUNT(*) FROM v_model_all WHERE uuid = 'model' AND controller_uuid IS NULL`).Scan(&count)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(count, tc.Equals, 1)
+	type modelRow struct {
+		uuid              string
+		controllerUUID    sql.NullString
+		isControllerModel bool
+	}
+	checkModels := func(want []modelRow) {
+		rows, err := s.DB().QueryContext(c.Context(), `
+SELECT uuid, controller_uuid, is_controller_model FROM v_model_all ORDER BY uuid`)
+		c.Assert(err, tc.ErrorIsNil)
+		defer func() { _ = rows.Close() }()
+
+		var got []modelRow
+		for rows.Next() {
+			var model modelRow
+			err := rows.Scan(&model.uuid, &model.controllerUUID, &model.isControllerModel)
+			c.Assert(err, tc.ErrorIsNil)
+			got = append(got, model)
+		}
+		c.Assert(rows.Err(), tc.ErrorIsNil)
+		c.Check(got, tc.DeepEquals, want)
+	}
+
+	checkModels([]modelRow{
+		{uuid: "controller-model"},
+		{uuid: "workload-model"},
+	})
 
 	s.assertExecSQL(c, `INSERT INTO controller (uuid, model_uuid, target_version)
-VALUES ('controller', 'model', '4.2.0')`)
-	err = s.DB().QueryRowContext(c.Context(),
-		`SELECT COUNT(*) FROM v_model_all WHERE uuid = 'model' AND controller_uuid = 'controller' AND is_controller_model`).Scan(&count)
-	c.Assert(err, tc.ErrorIsNil)
-	c.Check(count, tc.Equals, 1)
+VALUES ('controller', 'controller-model', '4.2.0')`)
+	checkModels([]modelRow{
+		{uuid: "controller-model", controllerUUID: sql.NullString{String: "controller", Valid: true}, isControllerModel: true},
+		{uuid: "workload-model", controllerUUID: sql.NullString{String: "controller", Valid: true}},
+	})
 }
 
 func (s *controllerSchemaSuite) TestCheckNoPatchFilesForNonMatchingMajorMinor(c *tc.C) {
