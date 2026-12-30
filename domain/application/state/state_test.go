@@ -43,7 +43,7 @@ func (s *stateSuite) TestCheckApplicationNameAvailableSyntheticCMRApplication(c 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = (
-SELECT charm_uuid FROM application WHERE uuid = ?
+SELECT charm_uuid FROM application WHERE uuid = $1
 )`, id)
 		return err
 	})
@@ -84,7 +84,7 @@ func (s *stateSuite) TestCheckApplicationSyntheticCMRApplication(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = (
-SELECT charm_uuid FROM application WHERE uuid = ?
+SELECT charm_uuid FROM application WHERE uuid = $1
 )`, id)
 		return err
 	})
@@ -147,7 +147,7 @@ func (s *stateSuite) TestCheckApplicationExistsAliveSyntheticCMRApplication(c *t
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = (
-SELECT charm_uuid FROM application WHERE uuid = ?
+SELECT charm_uuid FROM application WHERE uuid = $1
 )`, appUUID)
 		return err
 	})

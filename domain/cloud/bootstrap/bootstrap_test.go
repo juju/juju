@@ -27,7 +27,7 @@ func (s *bootstrapSuite) TestInsertCloud(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	var name string
-	row := s.DB().QueryRow("SELECT name FROM cloud where cloud_type_id = ?", 5) // 5 = ec2
+	row := s.DB().QueryRow("SELECT name FROM cloud where cloud_type_id = $1", 5) // 5 = ec2
 	c.Assert(row.Scan(&name), tc.ErrorIsNil)
 	c.Assert(name, tc.Equals, "cirrus")
 }

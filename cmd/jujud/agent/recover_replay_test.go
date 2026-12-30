@@ -150,7 +150,7 @@ func (s *recoverySuite) TestRecoverStateReplaysArchivedDatabases(c *tc.C) {
 			err = controllerDB.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 				return tx.QueryRowContext(ctx, `
 SELECT controller.uuid, controller_node.controller_id,
-       (SELECT COUNT(*) FROM flag WHERE name = ?)
+       (SELECT COUNT(*) FROM flag WHERE name = $1)
 FROM controller, controller_node`, flags.BootstrapFlag).Scan(
 					&controllerUUID, &machineName, &bootstrapFlags,
 				)
@@ -183,7 +183,7 @@ FROM controller, controller_node`, flags.BootstrapFlag).Scan(
 			} {
 				var modelName string
 				err = controllerDB.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
-					return tx.QueryRowContext(ctx, "SELECT name FROM model WHERE uuid = ?", uuid).Scan(&modelName)
+					return tx.QueryRowContext(ctx, "SELECT name FROM model WHERE uuid = $1", uuid).Scan(&modelName)
 				})
 				if err != nil {
 					return internalerrors.Capture(err)
@@ -243,7 +243,7 @@ WHERE space.uuid = 'space'`).Scan(&gotUUID, &space)
 						return tx.QueryRowContext(ctx, `
 SELECT i.instance_id, az.name FROM machine_cloud_instance AS i
 JOIN availability_zone AS az ON az.uuid = i.availability_zone_uuid
-JOIN machine AS m ON m.uuid = i.machine_uuid WHERE m.name = ?`, testRecoveryMachine).Scan(&instanceID, &zone)
+JOIN machine AS m ON m.uuid = i.machine_uuid WHERE m.name = $1`, testRecoveryMachine).Scan(&instanceID, &zone)
 					})
 					c.Assert(err, tc.ErrorIsNil)
 					c.Check(zone, tc.Equals, "replacement-zone")
@@ -277,7 +277,7 @@ JOIN machine AS m ON m.uuid = i.machine_uuid WHERE m.name = ?`, testRecoveryMach
 					err = modelDB.StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 						return tx.QueryRowContext(ctx, `
 SELECT m.hostname, k.ssh_key FROM machine AS m
-JOIN machine_ssh_host_key AS k ON k.machine_uuid = m.uuid WHERE m.name = ?`, testRecoveryMachine).Scan(&hostname, &key)
+JOIN machine_ssh_host_key AS k ON k.machine_uuid = m.uuid WHERE m.name = $1`, testRecoveryMachine).Scan(&hostname, &key)
 					})
 					c.Assert(err, tc.ErrorIsNil)
 					c.Check(hostname, tc.Equals, "workload-host")
@@ -381,33 +381,33 @@ func exportReplayDumps(c *tc.C, prepareAccess func(coredatabase.TxnRunner)) []co
 			c.Assert(err, tc.ErrorIsNil)
 			execReplaySQL(c, controllerDB, `
 INSERT INTO controller (uuid, model_uuid, target_version, ca_cert, ca_private_key, system_identity)
-VALUES (?, ?, ?, 'source-ca-cert', 'source-ca-key', 'source-system-identity')`,
+VALUES ($1, $2, $3, 'source-ca-cert', 'source-ca-key', 'source-system-identity')`,
 				testControllerUUID, testControllerModelUUID, jujuversion.Current.String(),
 			)
-			execReplaySQL(c, controllerDB, `INSERT INTO flag (name, value, description) VALUES (?, true, ?)`,
+			execReplaySQL(c, controllerDB, `INSERT INTO flag (name, value, description) VALUES ($1, true, $2)`,
 				flags.BootstrapFlag, flags.BootstrapFlagDescription,
 			)
 			execReplaySQL(c, controllerDB, `
 INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
-SELECT 'cloud', ?, id, '', false FROM cloud_type WHERE type = ?`, cloudName, cloudType)
+SELECT 'cloud', $1, id, '', false FROM cloud_type WHERE type = $2`, cloudName, cloudType)
 			execReplaySQL(c, controllerDB, `
 INSERT INTO cloud_auth_type (cloud_uuid, auth_type_id)
 SELECT 'cloud', id FROM auth_type WHERE type IN ('certificate', 'empty')`)
 			adminID, aliceID := usertesting.GenUserUUID(c), usertesting.GenUserUUID(c)
 			execReplaySQL(c, controllerDB, `
 INSERT INTO user (uuid, name, display_name, external, removed, created_by_uuid, created_at)
-VALUES (?, 'admin', 'Admin', false, false, ?, CURRENT_TIMESTAMP),
-       (?, 'alice', 'Alice', false, false, ?, CURRENT_TIMESTAMP)`, adminID, adminID, aliceID, adminID)
+VALUES ($1, 'admin', 'Admin', false, false, $2, CURRENT_TIMESTAMP),
+       ($3, 'alice', 'Alice', false, false, $4, CURRENT_TIMESTAMP)`, adminID, adminID, aliceID, adminID)
 			execReplaySQL(c, controllerDB, `
 INSERT INTO cloud_credential (uuid, cloud_uuid, auth_type_id, owner_uuid, name, revoked, invalid, invalid_reason)
-SELECT 'archived-cred-uuid', 'cloud', id, ?, 'archived-cred', true, true, 'expired'
+SELECT 'archived-cred-uuid', 'cloud', id, $1, 'archived-cred', true, true, 'expired'
 FROM auth_type WHERE type = 'certificate'`, adminID)
 			execReplaySQL(c, controllerDB, `
 INSERT INTO cloud_credential_attribute (cloud_credential_uuid, "key", value)
 VALUES ('archived-cred-uuid', 'client-cert', 'old-cert')`)
 			execReplaySQL(c, controllerDB, `
 INSERT INTO permission (uuid, access_type_id, object_type_id, grant_on, grant_to)
-VALUES ('admin-login', 4, 1, ?, ?), ('alice-superuser', 6, 1, ?, ?)`,
+VALUES ('admin-login', 4, 1, $1, $2), ('alice-superuser', 6, 1, $3, $4)`,
 				testControllerUUID, adminID, testControllerUUID, aliceID)
 			users := recoveryUsers(controllerDB)
 			err = users.SetPassword(ctx, user.AdminUserName, auth.NewPassword("archived-password"))
@@ -425,23 +425,23 @@ VALUES ('admin-login', 4, 1, ?, ?), ('alice-superuser', 6, 1, ?, ?)`,
 				}
 				execReplaySQL(c, controllerDB, `
 INSERT INTO model (uuid, activated, cloud_uuid, cloud_credential_uuid, model_type_id, life_id, name, qualifier)
-SELECT ?, true, 'cloud', ?, id, 0, ?, 'admin' FROM model_type WHERE type = ?`,
+SELECT $1, true, 'cloud', $2, id, 0, $3, 'admin' FROM model_type WHERE type = $4`,
 					m.uuid, credUUID, m.name, coremodel.IAAS)
 				modelDB, err := session.OpenDatabase(ctx, m.uuid, schema.ModelDDL())
 				c.Assert(err, tc.ErrorIsNil)
 				execReplaySQL(c, modelDB, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type, is_controller_model)
-VALUES (?, ?, ?, 'admin', ?, ?, ?, ?)`,
+VALUES ($1, $2, $3, 'admin', $4, $5, $6, $7)`,
 					m.uuid, testControllerUUID, m.name, coremodel.IAAS,
 					cloudName, cloudType, m.uuid == testControllerModelUUID,
 				)
-				execReplaySQL(c, modelDB, `INSERT INTO space (uuid, name) VALUES ('space', ?)`, m.name+"-space")
+				execReplaySQL(c, modelDB, `INSERT INTO space (uuid, name) VALUES ('space', $1)`, m.name+"-space")
 
 				passwords := recoveryAgentPasswords(controllerDB, modelDB)
 				if m.uuid == testControllerModelUUID {
 					execReplaySQL(c, modelDB, `INSERT INTO net_node (uuid) VALUES ('source-node')`)
 					execReplaySQL(c, modelDB, `
-INSERT INTO machine (uuid, name, net_node_uuid, life_id, hostname) VALUES ('source-machine', ?, 'source-node', 0, 'old-host')`, testRecoveryMachine)
+INSERT INTO machine (uuid, name, net_node_uuid, life_id, hostname) VALUES ('source-machine', $1, 'source-node', 0, 'old-host')`, testRecoveryMachine)
 					execReplaySQL(c, modelDB, `
 INSERT INTO machine_ssh_host_key (uuid, machine_uuid, ssh_key) VALUES ('old-host-key', 'source-machine', 'ssh-ed25519 stale')`)
 					execReplaySQL(c, modelDB, `
@@ -458,17 +458,17 @@ VALUES ('source-ip', 'source-node', 'source-eth0', '10.0.0.2/24', 0, 1, 1, 2)`)
 					// its archived placement.
 					object := replayObjects()[0]
 					for _, db := range []coredatabase.TxnRunner{controllerDB, modelDB} {
-						execReplaySQL(c, db, `INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size) VALUES ('blob', ?, ?, ?)`, object.SHA256, object.SHA384, object.Size)
+						execReplaySQL(c, db, `INSERT INTO object_store_metadata (uuid, sha_256, sha_384, size) VALUES ('blob', $1, $2, $3)`, object.SHA256, object.SHA384, object.Size)
 						execReplaySQL(c, db, `INSERT INTO object_store_placement (uuid, node_id) VALUES ('blob', 'source-machine')`)
 					}
 					for _, path := range []string{"charm.ash", "charm-alias.ash"} {
-						execReplaySQL(c, modelDB, `INSERT INTO object_store_metadata_path (path, metadata_uuid) VALUES (?, 'blob')`, path)
+						execReplaySQL(c, modelDB, `INSERT INTO object_store_metadata_path (path, metadata_uuid) VALUES ($1, 'blob')`, path)
 					}
 				} else {
 					execReplaySQL(c, modelDB, `INSERT INTO net_node (uuid) VALUES ('workload-node')`)
 					execReplaySQL(c, modelDB, `
 INSERT INTO machine (uuid, name, net_node_uuid, life_id, hostname, nonce)
-VALUES ('workload-machine', ?, 'workload-node', 0, 'workload-host', 'workload-nonce')`, testRecoveryMachine)
+VALUES ('workload-machine', $1, 'workload-node', 0, 'workload-host', 'workload-nonce')`, testRecoveryMachine)
 					execReplaySQL(c, modelDB, `
 INSERT INTO machine_cloud_instance (machine_uuid, life_id, instance_id) VALUES ('workload-machine', 0, 'workload-instance')`)
 					c.Assert(passwords.SetMachinePassword(ctx, testRecoveryMachine, testWorkloadPassword), tc.ErrorIsNil)

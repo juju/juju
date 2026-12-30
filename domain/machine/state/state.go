@@ -1462,13 +1462,13 @@ func (*State) InitialWatchModelMachineLifeAndStartTimesStatement() (string, stri
 // InitialWatchMachineSSHHostKeysStatement returns the namespace and initial
 // query for watching SSH host key changes for one machine.
 func (*State) InitialWatchMachineSSHHostKeysStatement() (string, string) {
-	return "machine_ssh_host_key", "SELECT DISTINCT machine_uuid FROM machine_ssh_host_key WHERE machine_uuid = ?"
+	return "machine_ssh_host_key", "SELECT DISTINCT machine_uuid FROM machine_ssh_host_key WHERE machine_uuid = $1"
 }
 
 // InitialMachineContainerLifeStatement returns the table and the initial watch
 // statement for watching life changes of container machines.
 func (*State) InitialMachineContainerLifeStatement() (string, string, func(string) string) {
-	return "custom_machine_name_lifecycle", "SELECT name FROM machine WHERE name LIKE ?", func(prefix string) string {
+	return "custom_machine_name_lifecycle", "SELECT name FROM machine WHERE name LIKE $1", func(prefix string) string {
 		return prefix + "%"
 	}
 }

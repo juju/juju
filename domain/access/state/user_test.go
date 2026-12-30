@@ -62,7 +62,7 @@ func (s *userStateSuite) TestSingletonActiveUser(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO user (uuid, name, display_name, external, removed, created_by_uuid, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 		`, "123", "bob", "Bob", false, true, "123", time.Now())
 		return err
 	})
@@ -71,7 +71,7 @@ func (s *userStateSuite) TestSingletonActiveUser(c *tc.C) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO user (uuid, name, display_name, external, removed, created_by_uuid, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 		`, "124", "bob", "Bob", false, true, "123", time.Now())
 		return err
 	})
@@ -80,7 +80,7 @@ func (s *userStateSuite) TestSingletonActiveUser(c *tc.C) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO user (uuid, name, display_name, external, removed, created_by_uuid, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 		`, "125", "bob", "Bob", false, true, "123", time.Now())
 		return err
 	})
@@ -90,7 +90,7 @@ func (s *userStateSuite) TestSingletonActiveUser(c *tc.C) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO user (uuid, name, display_name, external, removed, created_by_uuid, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 		`, "126", "bob", "Bob", false, false, "123", time.Now())
 		return err
 	})
@@ -101,7 +101,7 @@ func (s *userStateSuite) TestSingletonActiveUser(c *tc.C) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO user (uuid, name, display_name, external, removed, created_by_uuid, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 		`, "127", "bob", "Bob", false, false, "123", time.Now())
 		return err
 	})
@@ -143,7 +143,7 @@ func (s *userStateSuite) TestBootstrapAddUserWithPassword(c *tc.C) {
 	row := db.QueryRow(`
 SELECT uuid, name, display_name, removed, created_by_uuid, created_at
 FROM user
-WHERE uuid = ?
+WHERE uuid = $1
 	`, adminUUID)
 
 	c.Assert(row.Err(), tc.ErrorIsNil)
@@ -846,7 +846,7 @@ func (s *userStateSuite) TestRemoveUser(c *tc.C) {
 	row := db.QueryRow(`
 SELECT user_uuid
 FROM user_password
-WHERE user_uuid = ?
+WHERE user_uuid = $1
 	`, userToRemoveUUID)
 	// ErrNoRows is not returned by row.Err, it is deferred until row.Scan
 	// is called.
@@ -856,7 +856,7 @@ WHERE user_uuid = ?
 	row = db.QueryRow(`
 SELECT user_uuid
 FROM user_activation_key
-WHERE user_uuid = ?
+WHERE user_uuid = $1
 	`, userToRemoveUUID)
 	// ErrNoRows is not returned by row.Err, it is deferred until row.Scan
 	// is called.
@@ -866,7 +866,7 @@ WHERE user_uuid = ?
 	row = db.QueryRow(`
 SELECT removed
 FROM user
-WHERE uuid = ?
+WHERE uuid = $1
 	`, userToRemoveUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	var removed bool
@@ -887,14 +887,14 @@ func (s *userStateSuite) TestRemoveUserLastAdmin(c *tc.C) {
 		cloudUUID := tc.Must(c, uuid.NewUUID).String()
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
-			VALUES (?, 'fluffy', 7, 'test-endpoint', true)
+			VALUES ($1, 'fluffy', 7, 'test-endpoint', true)
 		`, cloudUUID)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO model (uuid, name, qualifier, model_type_id, life_id, cloud_uuid)
-			VALUES (?, 'test', 'prod', 0, 0, ?)
+			VALUES ($1, 'test', 'prod', 0, 0, $2)
 		`, modelUUID, cloudUUID)
 		return err
 	})
@@ -992,7 +992,7 @@ FROM model_authorized_keys
 	row = db.QueryRow(`
 SELECT id
 FROM user_public_ssh_key
-WHERE user_uuid = ?
+WHERE user_uuid = $1
 `, userToRemoveUUID)
 	c.Assert(row.Scan(nil), tc.ErrorIs, sql.ErrNoRows)
 
@@ -1000,7 +1000,7 @@ WHERE user_uuid = ?
 	row = db.QueryRow(`
 SELECT user_uuid
 FROM user_password
-WHERE user_uuid = ?
+WHERE user_uuid = $1
 	`, userToRemoveUUID)
 	// ErrNoRows is not returned by row.Err, it is deferred until row.Scan
 	// is called.
@@ -1010,7 +1010,7 @@ WHERE user_uuid = ?
 	row = db.QueryRow(`
 SELECT user_uuid
 FROM user_activation_key
-WHERE user_uuid = ?
+WHERE user_uuid = $1
 	`, userToRemoveUUID)
 	// ErrNoRows is not returned by row.Err, it is deferred until row.Scan
 	// is called.
@@ -1020,7 +1020,7 @@ WHERE user_uuid = ?
 	row = db.QueryRow(`
 SELECT removed
 FROM user
-WHERE uuid = ?
+WHERE uuid = $1
 	`, userToRemoveUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	var removed bool
@@ -1179,7 +1179,7 @@ func (s *userStateSuite) TestSetPasswordHash(c *tc.C) {
 	rowAuth := db.QueryRow(`
 SELECT disabled
 FROM user_authentication
-WHERE user_uuid = ?
+WHERE user_uuid = $1
 	`, adminUUID)
 	c.Assert(rowAuth.Err(), tc.ErrorIsNil)
 
@@ -1192,7 +1192,7 @@ WHERE user_uuid = ?
 	row := db.QueryRow(`
 SELECT password_hash
 FROM user_password
-WHERE user_uuid = ?
+WHERE user_uuid = $1
 	`, adminUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 
@@ -1205,7 +1205,7 @@ WHERE user_uuid = ?
 	row = db.QueryRow(`
 SELECT activation_key
 FROM user_activation_key
-WHERE user_uuid = ?
+WHERE user_uuid = $1
 	`, adminUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 
@@ -1251,7 +1251,7 @@ func (s *userStateSuite) TestSetPasswordHashTwice(c *tc.C) {
 	row := db.QueryRow(`
 SELECT password_hash
 FROM user_password
-WHERE user_uuid = ?
+WHERE user_uuid = $1
 	`, adminUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 
@@ -1288,7 +1288,7 @@ func (s *userStateSuite) TestAddUserWithPasswordHash(c *tc.C) {
 	// Check that the password hash was set correctly.
 	db := s.DB()
 
-	row := db.QueryRow(`SELECT password_hash FROM user_password WHERE user_uuid = ?`, adminUUID)
+	row := db.QueryRow(`SELECT password_hash FROM user_password WHERE user_uuid = $1`, adminUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 
 	var passwordHash string
@@ -1437,7 +1437,7 @@ func (s *userStateSuite) TestSetActivationKey(c *tc.C) {
 	row := db.QueryRow(`
 SELECT activation_key
 FROM user_activation_key
-WHERE user_uuid = ?
+WHERE user_uuid = $1
 	`, adminUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 
@@ -1450,7 +1450,7 @@ WHERE user_uuid = ?
 	row = db.QueryRow(`
 SELECT password_hash, password_salt
 FROM user_password
-WHERE user_uuid = ?
+WHERE user_uuid = $1
 	`, adminUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 
@@ -1491,7 +1491,7 @@ func (s *userStateSuite) TestDisableUserAuthentication(c *tc.C) {
 	row := db.QueryRow(`
 SELECT disabled
 FROM user_authentication
-WHERE user_uuid = ?
+WHERE user_uuid = $1
 	`, adminUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 
@@ -1510,14 +1510,14 @@ func (s *userStateSuite) TestDisableUserAuthenticationLastAdmin(c *tc.C) {
 		cloudUUID := tc.Must(c, uuid.NewUUID).String()
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
-			VALUES (?, 'fluffy', 7, 'test-endpoint', true)
+			VALUES ($1, 'fluffy', 7, 'test-endpoint', true)
 		`, cloudUUID)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO model (uuid, name, qualifier, model_type_id, life_id, cloud_uuid)
-			VALUES (?, 'test', 'prod', 0, 0, ?)
+			VALUES ($1, 'test', 'prod', 0, 0, $2)
 		`, modelUUID, cloudUUID)
 		return err
 	})
@@ -1590,7 +1590,7 @@ func (s *userStateSuite) TestEnableUserAuthentication(c *tc.C) {
 	row := db.QueryRow(`
 SELECT disabled
 FROM user_authentication
-WHERE user_uuid = ?
+WHERE user_uuid = $1
 	`, adminUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 
@@ -1648,7 +1648,7 @@ func (s *userStateSuite) TestUpdateLastModelLogin(c *tc.C) {
 	row := db.QueryRow(`
 SELECT user_uuid, model_uuid, time
 FROM model_last_login
-WHERE user_uuid = ?
+WHERE user_uuid = $1
 	`, adminUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 

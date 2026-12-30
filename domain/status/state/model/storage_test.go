@@ -63,7 +63,7 @@ func (s *storageSuite) assertFilesystemStatus(
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, `
 SELECT status_id, message, updated_at FROM storage_filesystem_status
-WHERE filesystem_uuid=?`, filesystemUUID).Scan(
+WHERE filesystem_uuid=$1`, filesystemUUID).Scan(
 			&got.Status, &got.Message, &got.Since,
 		)
 		if err != nil {
@@ -85,7 +85,7 @@ func (s *storageSuite) assertVolumeStatus(
 	err := s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, `
 SELECT status_id, message, updated_at FROM storage_volume_status
-WHERE volume_uuid=?`, volumeUUID).Scan(
+WHERE volume_uuid=$1`, volumeUUID).Scan(
 			&got.Status, &got.Message, &got.Since,
 		)
 		if err != nil {
@@ -429,7 +429,7 @@ func (s *storageStatusSuite) TestGetStorageInstancesPersistent(c *tc.C) {
 
 	_, err := s.DB().ExecContext(
 		c.Context(),
-		`UPDATE storage_volume SET persistent=true WHERE uuid=?`,
+		`UPDATE storage_volume SET persistent=true WHERE uuid=$1`,
 		volUUID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -503,7 +503,7 @@ func (s *storageStatusSuite) TestGetAllStorageInstancesPersistent(c *tc.C) {
 
 	_, err := s.DB().ExecContext(
 		c.Context(),
-		`UPDATE storage_volume SET persistent=true WHERE uuid=?`,
+		`UPDATE storage_volume SET persistent=true WHERE uuid=$1`,
 		volUUID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -921,12 +921,12 @@ func (s *storageStatusSuite) newStorageVolumeAttachmentPlan(
 ) string {
 	vapUUID := uuid.MustNewUUID().String()
 	_, err := s.DB().Exec(
-		`INSERT INTO storage_volume_attachment_plan(uuid, storage_volume_uuid, net_node_uuid, life_id, device_type_id, provision_scope_id) VALUES(?, ?, ?, 0, ?, 1)`,
+		`INSERT INTO storage_volume_attachment_plan(uuid, storage_volume_uuid, net_node_uuid, life_id, device_type_id, provision_scope_id) VALUES($1, $2, $3, 0, $4, 1)`,
 		vapUUID, volumeUUID, netNodeUUID, deviceTypeID)
 	c.Assert(err, tc.ErrorIsNil)
 	for key, value := range attrs {
 		_, err := s.DB().Exec(
-			`INSERT INTO storage_volume_attachment_plan_attr(attachment_plan_uuid, key, value) VALUES(?, ?, ?)`,
+			`INSERT INTO storage_volume_attachment_plan_attr(attachment_plan_uuid, key, value) VALUES($1, $2, $3)`,
 			vapUUID, key, value)
 		c.Assert(err, tc.ErrorIsNil)
 	}
@@ -943,12 +943,12 @@ func (s *storageStatusSuite) newBlockDevice(
 ) string {
 	uuid := uuid.MustNewUUID().String()
 	_, err := s.DB().Exec(
-		`INSERT INTO block_device(uuid, machine_uuid, name, hardware_id, bus_address) VALUES(?, ?, ?, ?, ?)`,
+		`INSERT INTO block_device(uuid, machine_uuid, name, hardware_id, bus_address) VALUES($1, $2, $3, $4, $5)`,
 		uuid, machineUUID, name, hardwareID, busAddress)
 	c.Assert(err, tc.ErrorIsNil)
 	for _, deviceLink := range deviceLinks {
 		_, err := s.DB().Exec(
-			`INSERT INTO block_device_link_device(block_device_uuid, machine_uuid, name) VALUES(?, ?, ?)`,
+			`INSERT INTO block_device_link_device(block_device_uuid, machine_uuid, name) VALUES($1, $2, $3)`,
 			uuid, machineUUID, deviceLink)
 		c.Assert(err, tc.ErrorIsNil)
 	}
@@ -962,7 +962,7 @@ func (s *storageStatusSuite) changeVolumeAttachmentInfo(
 	readOnly bool,
 ) {
 	_, err := s.DB().Exec(
-		`UPDATE storage_volume_attachment SET block_device_uuid=?, read_only=? WHERE uuid=?`,
+		`UPDATE storage_volume_attachment SET block_device_uuid=$1, read_only=$2 WHERE uuid=$3`,
 		blockDeviceUUID, readOnly, uuid)
 	c.Assert(err, tc.ErrorIsNil)
 }
@@ -977,7 +977,7 @@ func (s *storageStatusSuite) changeVolumeInfo(
 	persistent bool,
 ) {
 	_, err := s.DB().Exec(
-		`UPDATE storage_volume SET provider_id=?, size_mib=?, hardware_id=?, wwn=?, persistent=? WHERE uuid=?`,
+		`UPDATE storage_volume SET provider_id=$1, size_mib=$2, hardware_id=$3, wwn=$4, persistent=$5 WHERE uuid=$6`,
 		providerID, sizeMiB, hardwareID, wwn, persistent, uuid)
 	c.Assert(err, tc.ErrorIsNil)
 }
@@ -989,7 +989,7 @@ func (s *storageStatusSuite) changeFilesystemInfo(
 	sizeMiB uint64,
 ) {
 	_, err := s.DB().Exec(
-		`UPDATE storage_filesystem SET provider_id=?, size_mib=? WHERE uuid=?`,
+		`UPDATE storage_filesystem SET provider_id=$1, size_mib=$2 WHERE uuid=$3`,
 		providerID, sizeMiB, uuid)
 	c.Assert(err, tc.ErrorIsNil)
 }
@@ -1001,7 +1001,7 @@ func (s *storageStatusSuite) changeFilesystemAttachmentInfo(
 	readOnly bool,
 ) {
 	_, err := s.DB().Exec(
-		`UPDATE storage_filesystem_attachment SET mount_point=?, read_only=? WHERE uuid=?`,
+		`UPDATE storage_filesystem_attachment SET mount_point=$1, read_only=$2 WHERE uuid=$3`,
 		mountPoint, readOnly, uuid)
 	c.Assert(err, tc.ErrorIsNil)
 }
@@ -1025,7 +1025,7 @@ INSERT INTO storage_filesystem_attachment (uuid,
                                            net_node_uuid,
                                            life_id,
                                            provision_scope_id)
-VALUES (?, ?, ?, 0, 0)
+VALUES ($1, $2, $3, 0, 0)
 `,
 		attachmentUUID.String(), fsUUID, netNodeUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
@@ -1040,8 +1040,8 @@ func (s *storageStatusSuite) changeStorageInstanceLife(
 ) {
 	_, err := s.DB().Exec(`
 UPDATE storage_instance
-SET    life_id=?
-WHERE  uuid=?
+SET    life_id=$1
+WHERE  uuid=$2
 `,
 		int(life), uuid)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1055,7 +1055,7 @@ func (s *storageStatusSuite) newApplication(c *tc.C, name string, charmUUID core
 
 	_, err = s.DB().Exec(`
 INSERT INTO application (uuid, charm_uuid, name, life_id, space_uuid)
-VALUES (?, ?, ?, '0', ?)`, appUUID.String(), charmUUID.String(), name, network.AlphaSpaceId)
+VALUES ($1, $2, $3, '0', $4)`, appUUID.String(), charmUUID.String(), name, network.AlphaSpaceId)
 	c.Assert(err, tc.ErrorIsNil)
 
 	return appUUID.String()
@@ -1071,7 +1071,7 @@ func (s *storageStatusSuite) newMachineWithNetNode(
 	name := "mfoo-" + machineUUID.String()
 
 	_, err := s.DB().Exec(
-		"INSERT INTO machine (uuid, name, net_node_uuid, life_id) VALUES (?, ?, ?, 0)",
+		"INSERT INTO machine (uuid, name, net_node_uuid, life_id) VALUES ($1, $2, $3, 0)",
 		machineUUID.String(),
 		name,
 		netNodeUUID.String(),
@@ -1097,7 +1097,7 @@ INSERT INTO storage_volume_attachment (uuid,
                                        net_node_uuid,
                                        life_id,
                                        provision_scope_id)
-VALUES (?, ?, ?, 0, 0)
+VALUES ($1, $2, $3, 0, 0)
 `,
 		attachmentUUID.String(), vsUUID.String(), netNodeUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
@@ -1112,7 +1112,7 @@ func (s *storageStatusSuite) newNetNode(c *tc.C) domainnetwork.NetNodeUUID {
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().Exec(
-		"INSERT INTO net_node VALUES (?)",
+		"INSERT INTO net_node VALUES ($1)",
 		nodeUUID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1123,7 +1123,7 @@ func (s *storageStatusSuite) newNetNode(c *tc.C) domainnetwork.NetNodeUUID {
 func (s *storageStatusSuite) newStorageUnitOwner(c *tc.C, storageInstanceUUID storage.StorageInstanceUUID, unitUUID unit.UUID) {
 	_, err := s.DB().Exec(`
 INSERT INTO storage_unit_owner(storage_instance_uuid, unit_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `,
 		storageInstanceUUID, unitUUID,
 	)
@@ -1134,7 +1134,7 @@ func (s *storageStatusSuite) newStorageAttachment(c *tc.C, storageInstanceUUID s
 	saUUID := tc.Must(c, storage.NewStorageAttachmentUUID)
 	_, err := s.DB().Exec(`
 INSERT INTO storage_attachment(uuid, storage_instance_uuid, unit_uuid, life_id)
-VALUES (?, ?, ?, 0)
+VALUES ($1, $2, $3, 0)
 `,
 		saUUID.String(), storageInstanceUUID, unitUUID,
 	)
@@ -1149,7 +1149,7 @@ func (s *storageStatusSuite) newUnitWithNetNode(
 ) (unit.UUID, unit.Name) {
 	var charmUUID, appName string
 	err := s.DB().QueryRow(
-		"SELECT charm_uuid, name FROM application WHERE uuid=?",
+		"SELECT charm_uuid, name FROM application WHERE uuid=$1",
 		appUUID,
 	).Scan(&charmUUID, &appName)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1159,7 +1159,7 @@ func (s *storageStatusSuite) newUnitWithNetNode(
 
 	_, err = s.DB().Exec(`
 INSERT INTO unit (uuid, name, application_uuid, charm_uuid, net_node_uuid, life_id)
-VALUES (?, ?, ?, ?, ?, 0)
+VALUES ($1, $2, $3, $4, $5, 0)
 `,
 		unitUUID.String(), unitID, appUUID, charmUUID, netNodeUUID.String(),
 	)

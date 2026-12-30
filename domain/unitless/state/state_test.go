@@ -153,21 +153,21 @@ func (s *stateSuite) TestInitialWatchStatementApplicationConfigHashNoHash(c *tc.
 func (s *stateSuite) insertApplication(c *tc.C, charmID, applicationID string, scriptlet bool) {
 	_, err := s.DB().Exec(`
 INSERT INTO charm (uuid, reference_name, architecture_id)
-VALUES (?, ?, 0);
+VALUES ($1, $2, 0);
 `, charmID, charmID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	if scriptlet {
 		_, err = s.DB().Exec(`
 INSERT INTO charm_scriptlet (charm_uuid, path, content)
-VALUES (?, 'status.star', 'set status'), (?, 'hook.star', 'load hook');
+VALUES ($1, 'status.star', 'set status'), ($2, 'hook.star', 'load hook');
 `, charmID, charmID)
 		c.Assert(err, tc.ErrorIsNil)
 	}
 
 	_, err = s.DB().Exec(`
 INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid)
-VALUES (?, ?, 0, ?, '656b4a82-e28c-53d6-a014-f0dd53417eb6');
+VALUES ($1, $2, 0, $3, '656b4a82-e28c-53d6-a014-f0dd53417eb6');
 `, applicationID, applicationID, charmID)
 	c.Assert(err, tc.ErrorIsNil)
 }
@@ -175,7 +175,7 @@ VALUES (?, ?, 0, ?, '656b4a82-e28c-53d6-a014-f0dd53417eb6');
 func (s *stateSuite) insertApplicationConfigHash(c *tc.C, applicationID, hash string) {
 	_, err := s.DB().Exec(`
 INSERT INTO application_config_hash (application_uuid, sha256)
-VALUES (?, ?);
+VALUES ($1, $2);
 `, applicationID, hash)
 	c.Assert(err, tc.ErrorIsNil)
 }

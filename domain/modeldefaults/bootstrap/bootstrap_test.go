@@ -94,7 +94,7 @@ func (s *bootstrapSuite) TestSetCloudDefaults(c *tc.C) {
 
 	var cloudUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT uuid FROM cloud WHERE name = ?", "cirrus").Scan(&cloudUUID)
+		return tx.QueryRowContext(ctx, "SELECT uuid FROM cloud WHERE name = $1", "cirrus").Scan(&cloudUUID)
 	})
 	c.Check(err, tc.ErrorIsNil)
 
@@ -129,7 +129,7 @@ func (s *bootstrapSuite) TestSetCloudDefaultsOverides(c *tc.C) {
 
 	var cloudUUID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT uuid FROM cloud WHERE name = ?", "cirrus").Scan(&cloudUUID)
+		return tx.QueryRowContext(ctx, "SELECT uuid FROM cloud WHERE name = $1", "cirrus").Scan(&cloudUUID)
 	})
 	c.Check(err, tc.ErrorIsNil)
 

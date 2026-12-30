@@ -138,7 +138,7 @@ func (s *stateSuite) TestCheckNetNodeExists(c *tc.C) {
 
 	_, err = s.DB().ExecContext(
 		c.Context(),
-		"INSERT INTO net_node (uuid) VALUES (?)",
+		"INSERT INTO net_node (uuid) VALUES ($1)",
 		netNodeUUID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -212,10 +212,10 @@ func (s *stateSuite) TestGetStorageResourceTagInfoForApplication(c *tc.C) {
 	appUUID, _ := s.newApplication(c, "foo")
 
 	_, err := s.DB().ExecContext(c.Context(),
-		`INSERT INTO model_config (key, value) VALUES (?, ?)`, "resource_tags", "a=x b=y")
+		`INSERT INTO model_config (key, value) VALUES ($1, $2)`, "resource_tags", "a=x b=y")
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(c.Context(),
-		`INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type) VALUES (?, ?, '', '', '', '', '')`,
+		`INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type) VALUES ($1, $2, '', '', '', '', '')`,
 		s.ModelUUID(), controllerUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -241,7 +241,7 @@ func (s *stateSuite) TestGetStorageResourceTagInfoForApplicationNotFound(c *tc.C
 		c.Context(),
 		`
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-VALUES (?, ?, '', '', '', '', '')
+VALUES ($1, $2, '', '', '', '', '')
 `,
 		s.ModelUUID(),
 		controllerUUID,
@@ -260,7 +260,7 @@ func (s *stateSuite) TestGetStorageResourceTagInfoForModel(c *tc.C) {
 
 	_, err := s.DB().ExecContext(
 		c.Context(),
-		"INSERT INTO model_config (key, value) VALUES (?, ?)",
+		"INSERT INTO model_config (key, value) VALUES ($1, $2)",
 		"resource_tags",
 		"a=x b=y",
 	)
@@ -270,7 +270,7 @@ func (s *stateSuite) TestGetStorageResourceTagInfoForModel(c *tc.C) {
 		c.Context(),
 		`
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-VALUES (?, ?, '', '', '', '', '')
+VALUES ($1, $2, '', '', '', '', '')
 `,
 		s.ModelUUID(),
 		controllerUUID,

@@ -87,7 +87,7 @@ func (s *stateSuite) TestImportTxnRunnerFactoryRejectsAborting(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(c.Context(), `
-UPDATE model_migration_import SET phase_type_id = 2 WHERE uuid = ?`, claimUUID)
+UPDATE model_migration_import SET phase_type_id = 2 WHERE uuid = $1`, claimUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	called := false
@@ -112,7 +112,7 @@ func (s *stateSuite) TestGuardedCompanionWritesRejectAborting(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(c.Context(), `
-UPDATE model_migration_import SET phase_type_id = 2 WHERE uuid = ?`, claimUUID)
+UPDATE model_migration_import SET phase_type_id = 2 WHERE uuid = $1`, claimUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	guarded := New(
@@ -130,7 +130,7 @@ UPDATE model_migration_import SET phase_type_id = 2 WHERE uuid = ?`, claimUUID)
 
 	var offerCount int
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = $1",
 		offerUUID).Scan(&offerCount)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(offerCount, tc.Equals, 0)
@@ -147,7 +147,7 @@ UPDATE model_migration_import SET phase_type_id = 2 WHERE uuid = ?`, claimUUID)
 
 	var controllerCount int
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM external_controller WHERE uuid = ?",
+		"SELECT COUNT(*) FROM external_controller WHERE uuid = $1",
 		ref.UUID).Scan(&controllerCount)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(controllerCount, tc.Equals, 0)
@@ -180,7 +180,7 @@ func (s *stateSuite) TestGuardedCompanionWritesSucceedWhileImporting(c *tc.C) {
 
 	var offerCount int
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import_offer WHERE offer_uuid = $1",
 		offerUUID).Scan(&offerCount)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(offerCount, tc.Equals, 1)
@@ -197,7 +197,7 @@ func (s *stateSuite) TestGuardedCompanionWritesSucceedWhileImporting(c *tc.C) {
 
 	var controllerCount int
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM external_controller WHERE uuid = ?",
+		"SELECT COUNT(*) FROM external_controller WHERE uuid = $1",
 		ref.UUID).Scan(&controllerCount)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(controllerCount, tc.Equals, 1)

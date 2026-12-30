@@ -79,8 +79,8 @@ func (s *relationSuite) TestLeaveScopeKeepsSettingsSequence(c *tc.C) {
 
 	_, err = s.DB().ExecContext(c.Context(), `
 INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid)
-SELECT 'rejoined-relation-unit', re.uuid, ?
-FROM relation_endpoint AS re WHERE re.relation_uuid = ?;
+SELECT 'rejoined-relation-unit', re.uuid, $1
+FROM relation_endpoint AS re WHERE re.relation_uuid = $2;
 `, unitUUID, relationUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	relationState := relationstate.NewState(s.TxnRunnerFactory(), clock.WallClock, loggertesting.WrapCheckLog(c), nil)
@@ -122,6 +122,6 @@ func (s *relationWithRemoteConsumer) TestDeleteRelationWithRemoteConsumerRemoves
 func (s *baseSuite) relationSettingsSequence(c *tc.C, relationUUID string) (int64, error) {
 	var value int64
 	namespace := domainsequence.MakePrefixNamespace(domainrelation.SettingsSequenceNamespace, relationUUID)
-	err := s.DB().QueryRowContext(c.Context(), "SELECT value FROM sequence WHERE namespace = ?", namespace.String()).Scan(&value)
+	err := s.DB().QueryRowContext(c.Context(), "SELECT value FROM sequence WHERE namespace = $1", namespace.String()).Scan(&value)
 	return value, err
 }

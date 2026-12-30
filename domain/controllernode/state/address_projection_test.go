@@ -364,7 +364,7 @@ func (s *stateSuite) addressUUIDs(c *tc.C) map[string]string {
 func (s *stateSuite) addressUUID(c *tc.C, table, address string) string {
 	var id string
 	err := s.DB().QueryRowContext(
-		c.Context(), "SELECT uuid FROM "+table+" WHERE address = ?", address,
+		c.Context(), "SELECT uuid FROM "+table+" WHERE address = $1", address,
 	).Scan(&id)
 	c.Assert(err, tc.ErrorIsNil)
 	return id

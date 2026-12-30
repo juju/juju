@@ -104,7 +104,7 @@ func (s *stateSuite) TestModelConfigAgentStream(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO agent_version (stream_id, target_version, latest_version) 
-                   VALUES (1, ?, ?)`,
+                   VALUES (1, $1, $2)`,
 			jujuversion.Current.String(), jujuversion.Current.String())
 		return err
 	})
@@ -123,7 +123,7 @@ func (s *stateSuite) TestModelConfigAgentStreamWithValueInConfig(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO agent_version (stream_id, target_version, latest_version) 
-                   VALUES (1, ?, ?)`,
+                   VALUES (1, $1, $2)`,
 			jujuversion.Current.String(), jujuversion.Current.String())
 		if err != nil {
 			return err

@@ -99,7 +99,7 @@ func (s *infoSuite) TestGetUnitEndpointNetworkInfoOrdersIngress(c *tc.C) {
 	s.query(c, `
 UPDATE ip_address
 SET scope_id = (SELECT id FROM ip_address_scope WHERE name = 'public')
-WHERE uuid = ?
+WHERE uuid = $1
 `, "address-198.51.100.20-uuid")
 	s.addIPAddressWithSubnetAndOrigin(
 		c, deviceUUID, nodeUUID, subnetUUID, "198.51.100.10", 1,
@@ -107,7 +107,7 @@ WHERE uuid = ?
 	s.query(c, `
 UPDATE ip_address
 SET scope_id = (SELECT id FROM ip_address_scope WHERE name = 'public')
-WHERE uuid = ?
+WHERE uuid = $1
 `, "address-198.51.100.10-uuid")
 
 	charmUUID := s.addCharm(c)
@@ -296,40 +296,40 @@ func (s *infoSuite) TestUnitNetworkInfoTotallyOrdersTiedDevices(c *tc.C) {
 	podDeviceUUID := s.addLinkLayerDevice(
 		c, podNodeUUID, "same", "00:11:22:33:44:03", corenetwork.EthernetDevice,
 	)
-	s.query(c, `UPDATE link_layer_device SET uuid = ? WHERE uuid = ?`,
+	s.query(c, `UPDATE link_layer_device SET uuid = $1 WHERE uuid = $2`,
 		"device-b-uuid", podDeviceUUID)
 	podDeviceUUID = "device-b-uuid"
 	podAddressUUID := s.addIPAddressWithSubnetAndScope(
 		c, podDeviceUUID, podNodeUUID, subnetUUID, "10.0.0.1",
 		corenetwork.ScopeCloudLocal,
 	)
-	s.query(c, `UPDATE ip_address SET uuid = ? WHERE uuid = ?`,
+	s.query(c, `UPDATE ip_address SET uuid = $1 WHERE uuid = $2`,
 		"address-b-uuid", podAddressUUID)
 
 	alphaDeviceUUID := s.addLinkLayerDevice(
 		c, serviceNodeUUID, "alpha", "00:11:22:33:44:01", corenetwork.EthernetDevice,
 	)
-	s.query(c, `UPDATE link_layer_device SET uuid = ? WHERE uuid = ?`,
+	s.query(c, `UPDATE link_layer_device SET uuid = $1 WHERE uuid = $2`,
 		"device-z-uuid", alphaDeviceUUID)
 	alphaDeviceUUID = "device-z-uuid"
 	alphaAddressUUID := s.addIPAddressWithSubnetAndScope(
 		c, alphaDeviceUUID, serviceNodeUUID, subnetUUID, "10.0.0.1",
 		corenetwork.ScopeCloudLocal,
 	)
-	s.query(c, `UPDATE ip_address SET uuid = ? WHERE uuid = ?`,
+	s.query(c, `UPDATE ip_address SET uuid = $1 WHERE uuid = $2`,
 		"address-z-uuid", alphaAddressUUID)
 
 	serviceDeviceUUID := s.addLinkLayerDevice(
 		c, serviceNodeUUID, "same", "00:11:22:33:44:02", corenetwork.EthernetDevice,
 	)
-	s.query(c, `UPDATE link_layer_device SET uuid = ? WHERE uuid = ?`,
+	s.query(c, `UPDATE link_layer_device SET uuid = $1 WHERE uuid = $2`,
 		"device-a-uuid", serviceDeviceUUID)
 	serviceDeviceUUID = "device-a-uuid"
 	serviceAddressUUID := s.addIPAddressWithSubnetAndScope(
 		c, serviceDeviceUUID, serviceNodeUUID, subnetUUID, "10.0.0.1",
 		corenetwork.ScopeCloudLocal,
 	)
-	s.query(c, `UPDATE ip_address SET uuid = ? WHERE uuid = ?`,
+	s.query(c, `UPDATE ip_address SET uuid = $1 WHERE uuid = $2`,
 		"address-a-uuid", serviceAddressUUID)
 
 	charmUUID := s.addCharm(c)
@@ -400,7 +400,7 @@ func (s *infoSuite) TestGetUnitNetworkInfo(c *tc.C) {
 	s.query(c, `
 UPDATE ip_address
 SET scope_id = (SELECT id FROM ip_address_scope WHERE name = 'public')
-WHERE uuid = ?
+WHERE uuid = $1
 `, "address-198.51.100.20-uuid")
 
 	s.addIPAddressWithSubnetAndOrigin(
@@ -409,7 +409,7 @@ WHERE uuid = ?
 	s.query(c, `
 UPDATE ip_address
 SET scope_id = (SELECT id FROM ip_address_scope WHERE name = 'public')
-WHERE uuid = ?
+WHERE uuid = $1
 `, "address-198.51.100.10-uuid")
 
 	s.addIPAddressWithSubnetAndOrigin(
@@ -418,7 +418,7 @@ WHERE uuid = ?
 	s.query(c, `
 UPDATE ip_address
 SET scope_id = (SELECT id FROM ip_address_scope WHERE name = 'public')
-WHERE uuid = ?
+WHERE uuid = $1
 `, "address-198.51.100.30-uuid")
 
 	charmUUID := s.addCharm(c)
@@ -854,7 +854,7 @@ func (s *infoSuite) TestGetUnitPublicAddressForEgress(c *tc.C) {
 	s.query(c, `
 UPDATE ip_address
 SET scope_id = (SELECT id FROM ip_address_scope WHERE name = 'public')
-WHERE uuid = ?
+WHERE uuid = $1
 `, secondaryUUID)
 	s.markIPAddressSecondary(c, secondaryUUID)
 	publicUUID := s.addIPAddressWithSubnetAndOrigin(
@@ -863,7 +863,7 @@ WHERE uuid = ?
 	s.query(c, `
 UPDATE ip_address
 SET scope_id = (SELECT id FROM ip_address_scope WHERE name = 'public')
-WHERE uuid = ?
+WHERE uuid = $1
 `, publicUUID)
 
 	charmUUID := s.addCharm(c)
@@ -906,7 +906,7 @@ func (s *infoSuite) TestGetUnitPublicAddressForEgressWithoutPublicAddress(c *tc.
 }
 
 func (s *infoSuite) TestGetModelEgressSubnets(c *tc.C) {
-	s.query(c, `INSERT INTO model_config VALUES (?, ?)`,
+	s.query(c, `INSERT INTO model_config VALUES ($1, $2)`,
 		config.EgressSubnets, "10.0.1.0/24, 10.0.2.0/24")
 
 	cidrs, err := s.state.GetModelEgressSubnets(c.Context())
@@ -953,7 +953,7 @@ func (s *infoSuite) markIPAddressSecondary(c *tc.C, addressUUID string) {
 	s.query(c, `
 UPDATE ip_address
 SET is_secondary = true
-WHERE uuid = ?
+WHERE uuid = $1
 `, addressUUID)
 }
 
@@ -962,7 +962,7 @@ WHERE uuid = ?
 func (s *infoSuite) addApplicationEndpoint(c *tc.C, appUUID, charmUUID, endpointName, spaceUUID string) string {
 	// Add charm relation
 	relationUUID := uuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, scope_id) VALUES (?, ?, ?, 0, 0)`,
+	s.query(c, `INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, scope_id) VALUES ($1, $2, $3, 0, 0)`,
 		relationUUID, charmUUID, endpointName)
 
 	// Add application endpoint
@@ -973,7 +973,7 @@ func (s *infoSuite) addApplicationEndpoint(c *tc.C, appUUID, charmUUID, endpoint
 	appEndpointUUID := uuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO application_endpoint (uuid, application_uuid, charm_relation_uuid, space_uuid) 
-VALUES (?, ?,?, ?)`,
+VALUES ($1, $2,$3, $4)`,
 		appEndpointUUID, appUUID, relationUUID, spacePtr)
 	return appEndpointUUID
 }
@@ -982,7 +982,7 @@ VALUES (?, ?,?, ?)`,
 func (s *infoSuite) addRelation(c *tc.C) string {
 	relationUUID := uuid.MustNewUUID().String()
 	s.relationCount++
-	s.query(c, `INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES (?, 0, ?, 0)`,
+	s.query(c, `INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES ($1, 0, $2, 0)`,
 		relationUUID, s.relationCount)
 	return relationUUID
 }
@@ -990,7 +990,7 @@ func (s *infoSuite) addRelation(c *tc.C) string {
 // addRelationEndpoint creates a relation_endpoint linking a relation to an application endpoint.
 func (s *infoSuite) addRelationEndpoint(c *tc.C, relationUUID, endpointUUID string) string {
 	relationEndpointUUID := uuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES ($1, $2, $3)`,
 		relationEndpointUUID, relationUUID, endpointUUID)
 	return relationEndpointUUID
 }
@@ -998,12 +998,12 @@ func (s *infoSuite) addRelationEndpoint(c *tc.C, relationUUID, endpointUUID stri
 // addRelationUnit creates a relation_unit linking a relation endpoint to a unit.
 func (s *infoSuite) addRelationUnit(c *tc.C, relationEndpointUUID, unitUUID string) {
 	relationUnitUUID := uuid.MustNewUUID().String()
-	s.query(c, `INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid) VALUES ($1, $2, $3)`,
 		relationUnitUUID, relationEndpointUUID, unitUUID)
 }
 
 // addRelationNetworkEgress adds an egress CIDR to a relation.
 func (s *infoSuite) addRelationNetworkEgress(c *tc.C, relationUUID, cidr string) {
-	s.query(c, `INSERT INTO relation_network_egress (relation_uuid, cidr) VALUES (?, ?)`,
+	s.query(c, `INSERT INTO relation_network_egress (relation_uuid, cidr) VALUES ($1, $2)`,
 		relationUUID, cidr)
 }

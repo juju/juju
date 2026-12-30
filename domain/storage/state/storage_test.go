@@ -31,7 +31,7 @@ func (s *storageSuite) TestGetStorageResourceTagInfoForModel(c *tc.C) {
 
 	_, err := s.DB().ExecContext(
 		c.Context(),
-		"INSERT INTO model_config (key, value) VALUES (?, ?)",
+		"INSERT INTO model_config (key, value) VALUES ($1, $2)",
 		"resource_tags",
 		"a=x b=y",
 	)
@@ -41,7 +41,7 @@ func (s *storageSuite) TestGetStorageResourceTagInfoForModel(c *tc.C) {
 		c.Context(),
 		`
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-VALUES (?, ?, '', '', '', '', '')
+VALUES ($1, $2, '', '', '', '', '')
 `,
 		s.ModelUUID(),
 		controllerUUID,
@@ -97,7 +97,7 @@ func (s *storageSuite) TestCreateStorageInstanceWithExistingFilesystem(c *tc.C) 
 	err = s.DB().QueryRow(`
 SELECT uuid, storage_name, storage_kind_id, requested_size_mib, storage_pool_uuid
 FROM storage_instance
-WHERE uuid = ?
+WHERE uuid = $1
 `, storageInstanceUUID.String()).Scan(
 		&gotStorageUUID,
 		&gotStorageName,
@@ -122,7 +122,7 @@ WHERE uuid = ?
 	err = s.DB().QueryRow(`
 SELECT uuid, provision_scope_id, provider_id, size_mib
 FROM storage_filesystem
-WHERE uuid = ?
+WHERE uuid = $1
 `, filesystemUUID.String()).Scan(
 		&gotFilesystemUUID,
 		&gotProvisionScopeID,
@@ -143,7 +143,7 @@ WHERE uuid = ?
 	err = s.DB().QueryRow(`
 SELECT storage_instance_uuid, storage_filesystem_uuid
 FROM storage_instance_filesystem
-WHERE storage_instance_uuid = ?
+WHERE storage_instance_uuid = $1
 `, storageInstanceUUID.String()).Scan(
 		&gotLinkStorageUUID,
 		&gotLinkFilesystemUUID,
@@ -161,7 +161,7 @@ WHERE storage_instance_uuid = ?
 	err = s.DB().QueryRow(`
 SELECT status_id, message, updated_at
 FROM storage_filesystem_status
-WHERE filesystem_uuid = ?
+WHERE filesystem_uuid = $1
 `, filesystemUUID.String()).Scan(
 		&gotFilesystemStatusID,
 		&gotFilesystemStatusMessage,
@@ -249,7 +249,7 @@ func (s *storageSuite) TestCreateStorageInstanceWithExistingVolumeBackedFilesyst
 	err = s.DB().QueryRow(`
 SELECT uuid, storage_name, storage_kind_id, requested_size_mib, storage_pool_uuid
 FROM storage_instance
-WHERE uuid = ?
+WHERE uuid = $1
 `, storageInstanceUUID.String()).Scan(
 		&gotStorageUUID,
 		&gotStorageName,
@@ -274,7 +274,7 @@ WHERE uuid = ?
 	err = s.DB().QueryRow(`
 SELECT uuid, provision_scope_id, provider_id, size_mib
 FROM storage_filesystem
-WHERE uuid = ?
+WHERE uuid = $1
 `, filesystemUUID.String()).Scan(
 		&gotFilesystemUUID,
 		&gotProvisionScopeID,
@@ -300,7 +300,7 @@ WHERE uuid = ?
 	err = s.DB().QueryRow(`
 SELECT uuid, provision_scope_id, provider_id, size_mib, hardware_id, wwn, persistent
 FROM storage_volume
-WHERE uuid = ?
+WHERE uuid = $1
 `, volumeUUID.String()).Scan(
 		&gotVolumeUUID,
 		&gotVolProvisionScopeID,
@@ -327,7 +327,7 @@ WHERE uuid = ?
 	err = s.DB().QueryRow(`
 SELECT storage_instance_uuid, storage_filesystem_uuid
 FROM storage_instance_filesystem
-WHERE storage_instance_uuid = ?
+WHERE storage_instance_uuid = $1
 `, storageInstanceUUID.String()).Scan(
 		&gotLinkStorageUUID,
 		&gotLinkFilesystemUUID,
@@ -344,7 +344,7 @@ WHERE storage_instance_uuid = ?
 	err = s.DB().QueryRow(`
 SELECT storage_instance_uuid, storage_volume_uuid
 FROM storage_instance_volume
-WHERE storage_instance_uuid = ?
+WHERE storage_instance_uuid = $1
 `, storageInstanceUUID.String()).Scan(
 		&gotLinkStorageUUID2,
 		&gotLinkVolumeUUID,
@@ -362,7 +362,7 @@ WHERE storage_instance_uuid = ?
 	err = s.DB().QueryRow(`
 SELECT status_id, message, updated_at
 FROM storage_filesystem_status
-WHERE filesystem_uuid = ?
+WHERE filesystem_uuid = $1
 `, filesystemUUID.String()).Scan(
 		&gotFilesystemStatusID,
 		&gotFilesystemStatusMessage,
@@ -382,7 +382,7 @@ WHERE filesystem_uuid = ?
 	err = s.DB().QueryRow(`
 SELECT status_id, message, updated_at
 FROM storage_volume_status
-WHERE volume_uuid = ?
+WHERE volume_uuid = $1
 `, volumeUUID.String()).Scan(
 		&gotVolumeStatusID,
 		&gotVolumeStatusMessage,

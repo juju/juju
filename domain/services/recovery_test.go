@@ -75,7 +75,7 @@ INSERT INTO cloud_credential_attribute (cloud_credential_uuid, key, value)
 VALUES ('cred-uuid', 'old-key', 'old-val')`)
 	execSQL(c, ctrlDB, `
 INSERT INTO model (uuid, activated, cloud_uuid, cloud_credential_uuid, model_type_id, life_id, name, qualifier)
-VALUES (?, true, 'cloud-uuid', 'cred-uuid', 0, 0, 'controller', 'admin')`, modelUUID.String())
+VALUES ($1, true, 'cloud-uuid', 'cred-uuid', 0, 0, 'controller', 'admin')`, modelUUID.String())
 
 	// Seed model DB with an alive machine and controller unit.
 	execSQL(c, modelDB, `INSERT INTO space (uuid, name) VALUES ('space', 'restored')`)

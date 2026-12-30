@@ -355,7 +355,7 @@ FROM   operation_task AS t
 JOIN   operation_unit_task AS ut ON t.uuid = ut.task_uuid
 JOIN   operation_task_status AS ts ON t.uuid = ts.task_uuid
 JOIN   operation_task_status_value AS sv ON ts.status_id = sv.id
-WHERE  ut.unit_uuid = ?
+WHERE  ut.unit_uuid = $1
 AND    (
        sv.status = 'pending'
        OR
@@ -374,7 +374,7 @@ FROM   operation_task AS t
 JOIN   operation_machine_task AS mt ON t.uuid = mt.task_uuid
 JOIN   operation_task_status AS ts ON t.uuid = ts.task_uuid
 JOIN   operation_task_status_value AS sv ON ts.status_id = sv.id
-WHERE  mt.machine_uuid = ?
+WHERE  mt.machine_uuid = $1
 AND    sv.status = 'pending'
 ORDER BY t.task_id`
 }

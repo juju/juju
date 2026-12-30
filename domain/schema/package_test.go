@@ -97,7 +97,7 @@ func (s *schemaBaseSuite) getNamespaceID(
 ) int {
 	row := s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT id FROM change_log_namespace WHERE namespace = ?",
+		"SELECT id FROM change_log_namespace WHERE namespace = $1",
 		namespace,
 	)
 	var nsID int
@@ -110,7 +110,7 @@ func (s *schemaBaseSuite) clearChangeEvents(
 	c *tc.C, nsID int, changed string,
 ) {
 	_, err := s.DB().Exec(
-		"DELETE FROM change_log WHERE namespace_id = ? AND changed = ?",
+		"DELETE FROM change_log WHERE namespace_id = $1 AND changed = $2",
 		nsID, changed,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -128,8 +128,8 @@ func (s *schemaBaseSuite) assertChangeEvent(
 	row := s.DB().QueryRow(`
 SELECT COUNT(*)
 FROM   change_log
-WHERE  namespace_id = ?
-AND    changed = ?`, nsID, changed)
+WHERE  namespace_id = $1
+AND    changed = $2`, nsID, changed)
 	var count int
 	err := row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
@@ -148,8 +148,8 @@ func (s *schemaBaseSuite) assertNoChangeEvent(
 	row := s.DB().QueryRow(`
 SELECT COUNT(*)
 FROM   change_log
-WHERE  namespace_id = ?
-AND    changed = ?`, nsID, changed)
+WHERE  namespace_id = $1
+AND    changed = $2`, nsID, changed)
 	var count int
 	err := row.Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
@@ -164,7 +164,7 @@ func (s *schemaBaseSuite) newNetNode(c *tc.C) string {
 
 	_, err = s.DB().ExecContext(
 		c.Context(),
-		"INSERT INTO net_node VALUES (?)",
+		"INSERT INTO net_node VALUES ($1)",
 		nodeUUID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -183,7 +183,7 @@ func (s *schemaBaseSuite) newMachine(
 	name := "mfoo-" + machineUUID.String()
 
 	_, err = s.DB().Exec(`
-INSERT INTO machine (uuid, name, net_node_uuid, life_id) VALUES (?, ?, ?, 0)`,
+INSERT INTO machine (uuid, name, net_node_uuid, life_id) VALUES ($1, $2, $3, 0)`,
 		machineUUID.String(), name, nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	return machineUUID.String()
@@ -196,7 +196,7 @@ func readEntityNames(c *tc.C, db *sql.DB, entity_type string) []string {
 	tx, err := db.BeginTx(ctx, nil)
 	c.Assert(err, tc.ErrorIsNil)
 
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT name FROM sqlite_master WHERE type = ? ORDER BY name ASC;`, entity_type)
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT name FROM sqlite_master WHERE type = $1 ORDER BY name ASC;`, entity_type)
 	c.Assert(err, tc.ErrorIsNil)
 	defer func() { _ = rows.Close() }()
 

@@ -52,7 +52,7 @@ func (s *stateSuite) ensureNetNode(c *tc.C, uuid string) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO net_node (uuid)
-			VALUES (?)`, uuid)
+			VALUES ($1)`, uuid)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -63,7 +63,7 @@ func (s *stateSuite) ensureMachine(c *tc.C, name coremachine.Name, uuid string) 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 		INSERT INTO machine (uuid, net_node_uuid, name, life_id)
-		VALUES (?, 'node2', ?, '0')`, uuid, name)
+		VALUES ($1, 'node2', $2, '0')`, uuid, name)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)

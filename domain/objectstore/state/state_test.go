@@ -182,7 +182,7 @@ func (s *stateSuite) TestPutMetadata(c *tc.C) {
 	var received coreobjectstore.Metadata
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		row := tx.QueryRowContext(ctx, `
-SELECT path, size, sha_256, sha_384 FROM v_object_store_metadata WHERE uuid = ?`, uuid)
+SELECT path, size, sha_256, sha_384 FROM v_object_store_metadata WHERE uuid = $1`, uuid)
 		return row.Scan(&received.Path, &received.Size, &received.SHA256, &received.SHA384)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -716,7 +716,7 @@ func (s *stateSuite) TestPutMetadataWithControllerIDHint(c *tc.C) {
 	var nodeID string
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		row := tx.QueryRowContext(ctx, `
-SELECT node_id FROM object_store_placement WHERE uuid = ?`, uuid)
+SELECT node_id FROM object_store_placement WHERE uuid = $1`, uuid)
 		return row.Scan(&nodeID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -776,7 +776,7 @@ func (s *stateSuite) TestAddControllerIDHint(c *tc.C) {
 SELECT p.node_id
 FROM object_store_placement AS p
 JOIN object_store_metadata AS m ON p.uuid = m.uuid
-WHERE m.sha_384 = ?`, "sha384")
+WHERE m.sha_384 = $1`, "sha384")
 		if err != nil {
 			return errors.Errorf("querying placement hints: %w", err)
 		}
@@ -1401,7 +1401,7 @@ func (s *stateSuite) TestTransitionBackendToS3(c *tc.C) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		row := tx.QueryRowContext(ctx, `
 SELECT life_id, type_id FROM object_store_backend
-WHERE uuid = ?`, backendUUID)
+WHERE uuid = $1`, backendUUID)
 		if err := row.Scan(&lifeID, &typeID); err != nil {
 			return errors.Errorf("querying s3 backend: %w", err)
 		}
@@ -1416,7 +1416,7 @@ WHERE life_id = 1`)
 		row = tx.QueryRowContext(ctx, `
 SELECT bucket, region, endpoint, static_key, static_secret
 FROM object_store_backend_s3_config
-WHERE object_store_backend_uuid = ?`, backendUUID)
+WHERE object_store_backend_uuid = $1`, backendUUID)
 		if err := row.Scan(&bucket, &region, &endpoint, &accessKey, &secretKey); err != nil {
 			return errors.Errorf("querying backend credentials: %w", err)
 		}
@@ -1464,21 +1464,21 @@ func (s *stateSuite) TestTransitionDrainingPhaseCompletedMarksBackendDead(c *tc.
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		row := tx.QueryRowContext(ctx, `
 SELECT life_id FROM object_store_backend
-WHERE uuid = ?`, seedBackendUUID)
+WHERE uuid = $1`, seedBackendUUID)
 		if err := row.Scan(&drainingLifeID); err != nil {
 			return errors.Errorf("querying drained backend: %w", err)
 		}
 
 		row = tx.QueryRowContext(ctx, `
 SELECT COUNT(*) FROM object_store_backend_s3_config
-WHERE object_store_backend_uuid = ?`, seedBackendUUID)
+WHERE object_store_backend_uuid = $1`, seedBackendUUID)
 		if err := row.Scan(&credsCount); err != nil {
 			return errors.Errorf("counting drained backend credentials: %w", err)
 		}
 
 		row = tx.QueryRowContext(ctx, `
 SELECT life_id FROM object_store_backend
-WHERE uuid = ?`, activeUUID)
+WHERE uuid = $1`, activeUUID)
 		if err := row.Scan(&activeLifeID); err != nil {
 			return errors.Errorf("querying active backend: %w", err)
 		}
@@ -1522,14 +1522,14 @@ func (s *stateSuite) TestTransitionDrainingPhaseCompletedIdempotent(c *tc.C) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		row := tx.QueryRowContext(ctx, `
 SELECT life_id FROM object_store_backend
-WHERE uuid = ?`, seedBackendUUID)
+WHERE uuid = $1`, seedBackendUUID)
 		if err := row.Scan(&lifeID); err != nil {
 			return errors.Errorf("querying drained backend: %w", err)
 		}
 
 		row = tx.QueryRowContext(ctx, `
 SELECT COUNT(*) FROM object_store_backend_s3_config
-WHERE object_store_backend_uuid = ?`, seedBackendUUID)
+WHERE object_store_backend_uuid = $1`, seedBackendUUID)
 		if err := row.Scan(&credsCount); err != nil {
 			return errors.Errorf("counting drained backend credentials: %w", err)
 		}
@@ -1706,7 +1706,7 @@ func (s *stateSuite) markBackendAsDead(c *tc.C, uuid string) {
 		_, err := tx.ExecContext(ctx, `
 UPDATE object_store_backend
 SET life_id = 2
-WHERE uuid = ?`, uuid)
+WHERE uuid = $1`, uuid)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)

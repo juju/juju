@@ -192,7 +192,7 @@ func (s *stateSuite) TestUpdateExternalControllerNewData(c *tc.C) {
 	db := s.DB()
 
 	// Check the controller record.
-	row := db.QueryRow("SELECT alias, ca_cert FROM external_controller WHERE uuid = ?", ecUUID)
+	row := db.QueryRow("SELECT alias, ca_cert FROM external_controller WHERE uuid = $1", ecUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 
 	var alias, cert string
@@ -202,7 +202,7 @@ func (s *stateSuite) TestUpdateExternalControllerNewData(c *tc.C) {
 	c.Check(cert, tc.Equals, "random-cert-string")
 
 	// Check the addresses.
-	rows, err := db.Query("SELECT address FROM external_controller_address WHERE controller_uuid = ?", ecUUID)
+	rows, err := db.Query("SELECT address FROM external_controller_address WHERE controller_uuid = $1", ecUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	defer rows.Close()
 
@@ -218,7 +218,7 @@ func (s *stateSuite) TestUpdateExternalControllerNewData(c *tc.C) {
 	c.Check(addrs.Contains("192.168.0.9"), tc.IsTrue)
 
 	// Check for the model.
-	row = db.QueryRow("SELECT controller_uuid FROM external_model WHERE uuid = ?", m1)
+	row = db.QueryRow("SELECT controller_uuid FROM external_model WHERE uuid = $1", m1)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 
 	var mc string
@@ -252,7 +252,7 @@ func (s *stateSuite) TestUpdateExternalControllerUpsertAndReplace(c *tc.C) {
 	db := s.DB()
 
 	// Check the controller record.
-	row := db.QueryRow("SELECT alias FROM external_controller WHERE uuid = ?", ecUUID)
+	row := db.QueryRow("SELECT alias FROM external_controller WHERE uuid = $1", ecUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 
 	var alias string
@@ -261,7 +261,7 @@ func (s *stateSuite) TestUpdateExternalControllerUpsertAndReplace(c *tc.C) {
 	c.Check(alias, tc.Equals, "updated-external-controller")
 
 	// Addresses should have one preserved and one replaced.
-	rows, err := db.Query("SELECT address FROM external_controller_address WHERE controller_uuid = ?", ecUUID)
+	rows, err := db.Query("SELECT address FROM external_controller_address WHERE controller_uuid = $1", ecUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	defer rows.Close()
 
@@ -305,7 +305,7 @@ func (s *stateSuite) TestUpdateExternalControllerUpdateModel(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Check that the model is indicated as being on the new controller.
-	row := s.DB().QueryRow("SELECT controller_uuid FROM external_model WHERE uuid = ?", m1)
+	row := s.DB().QueryRow("SELECT controller_uuid FROM external_model WHERE uuid = $1", m1)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 
 	var mc string

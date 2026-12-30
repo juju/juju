@@ -106,7 +106,7 @@ func (s *stateSuite) TestSetInstanceData(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 	s.runQuery(c, `
 INSERT INTO machine_reprovision (machine_name, requested_at)
-VALUES (?, ?)`, machineName.String(), time.Now())
+VALUES ($1, $2)`, machineName.String(), time.Now())
 
 	err = s.state.SetMachineCloudInstance(
 		c.Context(),
@@ -182,7 +182,7 @@ func (s *stateSuite) TestSetInstanceDataEmptyInstanceID(c *tc.C) {
 	machineUUID, machineName := s.addMachine(c)
 	s.runQuery(c, `
 INSERT INTO machine_reprovision (machine_name, requested_at)
-VALUES (?, ?)`, machineName.String(), time.Now())
+VALUES ($1, $2)`, machineName.String(), time.Now())
 
 	err := s.state.SetMachineCloudInstance(
 		c.Context(),
@@ -195,7 +195,7 @@ VALUES (?, ?)`, machineName.String(), time.Now())
 	c.Assert(err, tc.ErrorIsNil)
 
 	var instanceID sql.Null[string]
-	row := db.QueryRowContext(c.Context(), "SELECT instance_id FROM machine_cloud_instance WHERE machine_uuid=?", machineUUID)
+	row := db.QueryRowContext(c.Context(), "SELECT instance_id FROM machine_cloud_instance WHERE machine_uuid=$1", machineUUID)
 	err = row.Scan(
 		&instanceID,
 	)
@@ -222,7 +222,7 @@ func (s *stateSuite) TestSetInstanceDataEmptyDisplayName(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	var displayName sql.Null[string]
-	row := db.QueryRowContext(c.Context(), "SELECT display_name FROM machine_cloud_instance WHERE machine_uuid=?", machineUUID)
+	row := db.QueryRowContext(c.Context(), "SELECT display_name FROM machine_cloud_instance WHERE machine_uuid=$1", machineUUID)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	err = row.Scan(
 		&displayName,
@@ -233,7 +233,7 @@ func (s *stateSuite) TestSetInstanceDataEmptyDisplayName(c *tc.C) {
 
 func (s *stateSuite) TestSetInstanceDataNonceOnlyUpdatesTargetMachine(c *tc.C) {
 	otherMachineUUID, _ := s.addMachine(c)
-	s.runQuery(c, "UPDATE machine SET nonce = '' WHERE uuid = ?", otherMachineUUID.String())
+	s.runQuery(c, "UPDATE machine SET nonce = '' WHERE uuid = $1", otherMachineUUID.String())
 	targetMachineUUID, _ := s.addMachine(c)
 
 	err := s.state.SetMachineCloudInstance(
@@ -244,11 +244,11 @@ func (s *stateSuite) TestSetInstanceDataNonceOnlyUpdatesTargetMachine(c *tc.C) {
 
 	var otherNonce, targetNonce sql.Null[string]
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT nonce FROM machine WHERE uuid = ?", otherMachineUUID.String(),
+		"SELECT nonce FROM machine WHERE uuid = $1", otherMachineUUID.String(),
 	).Scan(&otherNonce)
 	c.Assert(err, tc.ErrorIsNil)
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT nonce FROM machine WHERE uuid = ?", targetMachineUUID.String(),
+		"SELECT nonce FROM machine WHERE uuid = $1", targetMachineUUID.String(),
 	).Scan(&targetNonce)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(otherNonce.V, tc.Equals, "")
@@ -394,35 +394,35 @@ func (s *stateSuite) TestRebindMachineCloudInstance(c *tc.C) {
 	db := s.DB()
 
 	var netNodeUUID string
-	err := db.QueryRowContext(c.Context(), "SELECT net_node_uuid FROM machine WHERE uuid = ?", machineUUID).Scan(&netNodeUUID)
+	err := db.QueryRowContext(c.Context(), "SELECT net_node_uuid FROM machine WHERE uuid = $1", machineUUID).Scan(&netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	// Seed replacement availability zone alongside stale runtime identity,
 	// host keys, reprovision marker, and network observations.
 	s.runQuery(c, `INSERT INTO availability_zone VALUES ('deadbeef-0bad-400d-8000-4b1d0d06f00e', 'az-2')`)
-	s.runQuery(c, `UPDATE machine SET hostname = 'old-host', agent_started_at = ? WHERE uuid = ?`, time.Now().UTC(), machineUUID)
-	s.runQuery(c, `INSERT INTO machine_reprovision (machine_name, requested_at) VALUES (?, ?)`, machineName.String(), time.Now().UTC())
-	s.runQuery(c, `INSERT INTO machine_ssh_host_key (uuid, machine_uuid, ssh_key) VALUES ('host-key-1', ?, 'ssh-ed25519 old')`, machineUUID)
-	s.runQuery(c, `INSERT INTO machine_virtual_ssh_host_key (machine_uuid, algorithm_type_id, ssh_key) VALUES (?, 2, 'virtual-old')`, machineUUID)
+	s.runQuery(c, `UPDATE machine SET hostname = 'old-host', agent_started_at = $1 WHERE uuid = $2`, time.Now().UTC(), machineUUID)
+	s.runQuery(c, `INSERT INTO machine_reprovision (machine_name, requested_at) VALUES ($1, $2)`, machineName.String(), time.Now().UTC())
+	s.runQuery(c, `INSERT INTO machine_ssh_host_key (uuid, machine_uuid, ssh_key) VALUES ('host-key-1', $1, 'ssh-ed25519 old')`, machineUUID)
+	s.runQuery(c, `INSERT INTO machine_virtual_ssh_host_key (machine_uuid, algorithm_type_id, ssh_key) VALUES ($1, 2, 'virtual-old')`, machineUUID)
 
 	// Seed link-layer devices, child tables, IP addresses, FQDNs and hostnames,
 	// plus another net node sharing one FQDN and one hostname so orphan cleanup
 	// preserves shared entries.
 	s.runQuery(c, `INSERT INTO net_node (uuid) VALUES ('other-node')`)
 	s.runQuery(c, `INSERT INTO link_layer_device (uuid, net_node_uuid, name, device_type_id, virtual_port_type_id)
-VALUES ('dev-parent', ?, 'eth0', 2, 0), ('dev-child', ?, 'eth0.10', 2, 0)`, netNodeUUID, netNodeUUID)
+VALUES ('dev-parent', $1, 'eth0', 2, 0), ('dev-child', $2, 'eth0.10', 2, 0)`, netNodeUUID, netNodeUUID)
 	s.runQuery(c, `INSERT INTO link_layer_device_parent (device_uuid, parent_uuid) VALUES ('dev-child', 'dev-parent')`)
 	s.runQuery(c, `INSERT INTO provider_link_layer_device (provider_id, device_uuid) VALUES ('prov-dev', 'dev-parent')`)
 	s.runQuery(c, `INSERT INTO link_layer_device_dns_domain (device_uuid, search_domain) VALUES ('dev-parent', 'example.local')`)
 	s.runQuery(c, `INSERT INTO link_layer_device_dns_address (device_uuid, dns_address) VALUES ('dev-parent', '1.1.1.1')`)
 	s.runQuery(c, `INSERT INTO link_layer_device_route (device_uuid, destination_cidr, gateway_ip, metric) VALUES ('dev-parent', '0.0.0.0/0', '10.0.0.1', 100)`)
 	s.runQuery(c, `INSERT INTO ip_address (uuid, net_node_uuid, device_uuid, address_value, type_id, config_type_id, origin_id, scope_id)
-VALUES ('ip-1', ?, 'dev-parent', '10.0.0.2/24', 0, 1, 1, 2)`, netNodeUUID)
+VALUES ('ip-1', $1, 'dev-parent', '10.0.0.2/24', 0, 1, 1, 2)`, netNodeUUID)
 	s.runQuery(c, `INSERT INTO provider_ip_address (provider_id, address_uuid) VALUES ('prov-ip', 'ip-1')`)
 	s.runQuery(c, `INSERT INTO fqdn_address (uuid, address, scope_id) VALUES ('fqdn-only', 'old.example', 1), ('fqdn-shared', 'shared.example', 1)`)
-	s.runQuery(c, `INSERT INTO net_node_fqdn_address (net_node_uuid, address_uuid) VALUES (?, 'fqdn-only'), (?, 'fqdn-shared'), ('other-node', 'fqdn-shared')`, netNodeUUID, netNodeUUID)
+	s.runQuery(c, `INSERT INTO net_node_fqdn_address (net_node_uuid, address_uuid) VALUES ($1, 'fqdn-only'), ($2, 'fqdn-shared'), ('other-node', 'fqdn-shared')`, netNodeUUID, netNodeUUID)
 	s.runQuery(c, `INSERT INTO hostname_address (uuid, hostname, scope_id) VALUES ('host-only', 'old-host', 1), ('host-shared', 'shared-host', 1)`)
-	s.runQuery(c, `INSERT INTO net_node_hostname_address (net_node_uuid, address_uuid) VALUES (?, 'host-only'), (?, 'host-shared'), ('other-node', 'host-shared')`, netNodeUUID, netNodeUUID)
+	s.runQuery(c, `INSERT INTO net_node_hostname_address (net_node_uuid, address_uuid) VALUES ($1, 'host-only'), ($2, 'host-shared'), ('other-node', 'host-shared')`, netNodeUUID, netNodeUUID)
 
 	// Explicit zero limits survive. Unknown replacement values clear the
 	// corresponding source observations.
@@ -446,7 +446,7 @@ VALUES ('ip-1', ?, 'dev-parent', '10.0.0.2/24', 0, 1, 1, 2)`, netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	var inst instanceData
-	err = db.QueryRowContext(c.Context(), "SELECT * FROM machine_cloud_instance WHERE machine_uuid = ?", machineUUID).Scan(
+	err = db.QueryRowContext(c.Context(), "SELECT * FROM machine_cloud_instance WHERE machine_uuid = $1", machineUUID).Scan(
 		&inst.MachineUUID,
 		&inst.LifeID,
 		&inst.InstanceID,
@@ -479,7 +479,7 @@ VALUES ('ip-1', ?, 'dev-parent', '10.0.0.2/24', 0, 1, 1, 2)`, netNodeUUID)
 	c.Check(*inst.AvailabilityZoneUUID, tc.Equals, "deadbeef-0bad-400d-8000-4b1d0d06f00e")
 
 	var nonce, hostname, startedAt sql.NullString
-	err = db.QueryRowContext(c.Context(), "SELECT nonce, hostname, agent_started_at FROM machine WHERE uuid = ?", machineUUID).Scan(&nonce, &hostname, &startedAt)
+	err = db.QueryRowContext(c.Context(), "SELECT nonce, hostname, agent_started_at FROM machine WHERE uuid = $1", machineUUID).Scan(&nonce, &hostname, &startedAt)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(nonce, tc.DeepEquals, sql.NullString{String: "new-nonce", Valid: true})
 	c.Check(hostname.Valid, tc.IsFalse)
@@ -523,7 +523,7 @@ VALUES ('ip-1', ?, 'dev-parent', '10.0.0.2/24', 0, 1, 1, 2)`, netNodeUUID)
 		c.Context(), machineName, instance.Id("replacement-id-2"), "new-display", "", nil, "",
 	)
 	c.Assert(err, tc.ErrorIsNil)
-	err = db.QueryRowContext(c.Context(), "SELECT nonce FROM machine WHERE uuid = ?", machineUUID).Scan(&nonce)
+	err = db.QueryRowContext(c.Context(), "SELECT nonce FROM machine WHERE uuid = $1", machineUUID).Scan(&nonce)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(nonce, tc.DeepEquals, sql.NullString{String: "new-nonce", Valid: true})
 	gotID, gotDisplay, err := s.state.GetInstanceIDAndName(c.Context(), machineUUID.String())
@@ -602,15 +602,15 @@ func (s *stateSuite) TestRebindMachineCloudInstanceErrors(c *tc.C) {
 	machineUUID, machineName := s.ensureInstance(c)
 	// Non-alive machine is rejected.
 	for _, stateLife := range []life.Life{life.Dying, life.Dead} {
-		s.runQuery(c, "UPDATE machine SET life_id = ? WHERE uuid = ?", stateLife, machineUUID)
+		s.runQuery(c, "UPDATE machine SET life_id = $1 WHERE uuid = $2", stateLife, machineUUID)
 		err = s.state.RebindMachineCloudInstance(c.Context(), machineName, "new-inst", "", "", nil, "")
 		c.Assert(err, tc.ErrorIs, machineerrors.MachineNotAlive)
 	}
 
 	// Alive machine without cloud instance row returns NotProvisioned.
 	unprovisionedUUID, unprovisionedName := s.addMachine(c)
-	s.runQuery(c, "DELETE FROM machine_cloud_instance_status WHERE machine_uuid = ?", unprovisionedUUID)
-	s.runQuery(c, "DELETE FROM machine_cloud_instance WHERE machine_uuid = ?", unprovisionedUUID)
+	s.runQuery(c, "DELETE FROM machine_cloud_instance_status WHERE machine_uuid = $1", unprovisionedUUID)
+	s.runQuery(c, "DELETE FROM machine_cloud_instance WHERE machine_uuid = $1", unprovisionedUUID)
 	err = s.state.RebindMachineCloudInstance(
 		c.Context(), unprovisionedName, "new-inst", "", "",
 		&instance.HardwareCharacteristics{AvailabilityZone: new("uncommitted-zone")}, "new-uuid",

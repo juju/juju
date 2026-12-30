@@ -224,7 +224,7 @@ func (s *serviceSuite) TestWatchSSHConnRequest(c *tc.C) {
 	state := NewMockState(gomock.NewController(c))
 	state.EXPECT().PruneExpiredSSHConnRequests(gomock.Any(), clk.Now()).Return(nil)
 	state.EXPECT().GetMachineUUIDByName(gomock.Any(), "0").Return("machine-uuid-0", nil)
-	state.EXPECT().InitialWatchSSHConnRequestsStatement().Return("ssh_connection_request", "SELECT tunnel_id FROM ssh_connection_request WHERE machine_uuid = ?")
+	state.EXPECT().InitialWatchSSHConnRequestsStatement().Return("ssh_connection_request", "SELECT tunnel_id FROM ssh_connection_request WHERE machine_uuid = $1")
 	watcherFactory := &stubWatcherFactory{watcher: watchertest.NewMockStringsWatcher(make(chan []string))}
 	svc := modelsshservice.NewWatchableService(state, modelUUID, clk, watcherFactory)
 

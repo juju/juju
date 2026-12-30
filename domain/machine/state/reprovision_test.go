@@ -40,14 +40,14 @@ func (s *stateSuite) TestDetachLostMachineCloudInstance(c *tc.C) {
 	s.addReprovisionUnit(c, netNodeUUID)
 	s.runQuery(c, `
 INSERT INTO unit_state (unit_uuid, uniter_state, storage_state, secret_state)
-VALUES (?, ?, ?, ?)`, "reprovision-unit", "installed: true\nstarted: true\n", "storage", "secrets")
+VALUES ($1, $2, $3, $4)`, "reprovision-unit", "installed: true\nstarted: true\n", "storage", "secrets")
 	s.runQuery(c, `
 INSERT INTO unit_state_charm (unit_uuid, "key", value)
-VALUES (?, ?, ?)`, "reprovision-unit", "charm-state", "value")
+VALUES ($1, $2, $3)`, "reprovision-unit", "charm-state", "value")
 	s.runQuery(c, `
 INSERT INTO unit_state_relation (unit_uuid, "key", value)
-VALUES (?, ?, ?)`, "reprovision-unit", 0, "value")
-	s.runQuery(c, "INSERT INTO unit_agent_presence (unit_uuid, last_seen) VALUES (?, ?)",
+VALUES ($1, $2, $3)`, "reprovision-unit", 0, "value")
+	s.runQuery(c, "INSERT INTO unit_agent_presence (unit_uuid, last_seen) VALUES ($1, $2)",
 		"reprovision-unit", time.Now())
 	preservedCounts := map[string]int{
 		"application":        s.rowCount(c, "application"),
@@ -78,7 +78,7 @@ SELECT mci.instance_id, mci.display_name, mci.arch,
        m.agent_started_at
 FROM machine AS m
 JOIN machine_cloud_instance AS mci ON m.uuid = mci.machine_uuid
-WHERE m.uuid = ?`, machineUUID.String()).Scan(
+WHERE m.uuid = $1`, machineUUID.String()).Scan(
 		&instanceID, &displayName, &arch, &availabilityZone, &nonce, &hostname,
 		&agentStartedAt,
 	)
@@ -97,7 +97,7 @@ SELECT ms.status_id, ms.message, ms.data,
 FROM machine_status AS ms
 JOIN machine_cloud_instance_status AS mcis
   ON ms.machine_uuid = mcis.machine_uuid
-WHERE ms.machine_uuid = ?`, machineUUID.String()).Scan(
+WHERE ms.machine_uuid = $1`, machineUUID.String()).Scan(
 		&machineStatusID, &machineMessage, &machineData,
 		&instanceStatusID, &instanceMessage, &instanceData,
 	)
@@ -124,14 +124,14 @@ WHERE ms.machine_uuid = ?`, machineUUID.String()).Scan(
 	} {
 		c.Check(s.rowCount(c, table), tc.Equals, 0, tc.Commentf("table %s", table))
 	}
-	c.Check(s.rowCountWhere(c, "fqdn_address", "uuid = ?", "fqdn-uuid"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "hostname_address", "uuid = ?", "hostname-uuid"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "block_device", "uuid = ?", "unreferenced-block"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "block_device_link_device", "block_device_uuid = ?", "unreferenced-block"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "fqdn_address", "uuid = $1", "fqdn-uuid"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "hostname_address", "uuid = $1", "hostname-uuid"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "block_device", "uuid = $1", "unreferenced-block"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "block_device_link_device", "block_device_uuid = $1", "unreferenced-block"), tc.Equals, 0)
 
 	var name, preservedNetNode string
 	err = db.QueryRowContext(c.Context(),
-		"SELECT name, net_node_uuid FROM machine WHERE uuid = ?", machineUUID.String(),
+		"SELECT name, net_node_uuid FROM machine WHERE uuid = $1", machineUUID.String(),
 	).Scan(&name, &preservedNetNode)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(name, tc.Equals, machineName.String())
@@ -139,8 +139,8 @@ WHERE ms.machine_uuid = ?`, machineUUID.String()).Scan(
 	for table, count := range preservedCounts {
 		c.Check(s.rowCount(c, table), tc.Equals, count, tc.Commentf("table %s", table))
 	}
-	c.Check(s.rowCountWhere(c, "unit", "net_node_uuid = ?", netNodeUUID), tc.Equals, 2)
-	c.Check(s.rowCountWhere(c, "unit", "uuid = ? AND name = ? AND life_id = ?",
+	c.Check(s.rowCountWhere(c, "unit", "net_node_uuid = $1", netNodeUUID), tc.Equals, 2)
+	c.Check(s.rowCountWhere(c, "unit", "uuid = $1 AND name = $2 AND life_id = $3",
 		"reprovision-unit", "reprovision/0", life.Dead), tc.Equals, 1)
 	var removalTypeID int
 	var removalEntityUUID string
@@ -149,7 +149,7 @@ WHERE ms.machine_uuid = ?`, machineUUID.String()).Scan(
 	err = db.QueryRowContext(c.Context(), `
 SELECT removal_type_id, entity_uuid, force, scheduled_for
 FROM   removal
-WHERE  entity_uuid = ?`, "reprovision-unit").Scan(
+WHERE  entity_uuid = $1`, "reprovision-unit").Scan(
 		&removalTypeID, &removalEntityUUID, &removalForce, &removalScheduledFor,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -161,28 +161,28 @@ WHERE  entity_uuid = ?`, "reprovision-unit").Scan(
 	err = db.QueryRowContext(c.Context(), `
 SELECT uuid
 FROM   unit
-WHERE  name = ? AND life_id = ?`, "reprovision/1", life.Alive).Scan(&replacementUnitUUID)
+WHERE  name = $1 AND life_id = $2`, "reprovision/1", life.Alive).Scan(&replacementUnitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(replacementUnitUUID, tc.Not(tc.Equals), "reprovision-unit")
 	var uniterState, storageState, secretState string
 	err = db.QueryRowContext(c.Context(), `
 SELECT uniter_state, storage_state, secret_state
 FROM unit_state
-WHERE unit_uuid = ?`, replacementUnitUUID).Scan(&uniterState, &storageState, &secretState)
+WHERE unit_uuid = $1`, replacementUnitUUID).Scan(&uniterState, &storageState, &secretState)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(uniterState, tc.Equals, "")
 	c.Check(storageState, tc.Equals, "")
 	c.Check(secretState, tc.Equals, "secrets")
-	c.Check(s.rowCountWhere(c, "unit_state_charm", "unit_uuid = ?", replacementUnitUUID), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "unit_state_relation", "unit_uuid = ?", replacementUnitUUID), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "unit_agent_presence", "unit_uuid = ?", "reprovision-unit"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "unit_state_charm", "unit_uuid = $1", replacementUnitUUID), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "unit_state_relation", "unit_uuid = $1", replacementUnitUUID), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "unit_agent_presence", "unit_uuid = $1", "reprovision-unit"), tc.Equals, 0)
 	var agentStatusID, workloadStatusID int
 	var workloadMessage string
 	err = db.QueryRowContext(c.Context(), `
 SELECT uas.status_id, uws.status_id, uws.message
 FROM   unit_agent_status AS uas
 JOIN   unit_workload_status AS uws ON uas.unit_uuid = uws.unit_uuid
-WHERE  uas.unit_uuid = ?`, replacementUnitUUID).Scan(
+WHERE  uas.unit_uuid = $1`, replacementUnitUUID).Scan(
 		&agentStatusID, &workloadStatusID, &workloadMessage,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -194,7 +194,7 @@ WHERE  uas.unit_uuid = ?`, replacementUnitUUID).Scan(
 	err = db.QueryRowContext(c.Context(), `
 SELECT machine_name
 FROM machine_reprovision
-WHERE machine_name = ?`, machineName.String()).Scan(&reprovisionMachineName)
+WHERE machine_name = $1`, machineName.String()).Scan(&reprovisionMachineName)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(reprovisionMachineName, tc.Equals, machineName.String())
 }
@@ -203,30 +203,30 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceAllocatesUnitOrdinalAfter
 	machineUUID, machineName := s.ensureInstance(c)
 	netNodeUUID := s.machineNetNodeUUID(c, machineUUID.String())
 	s.addReprovisionUnit(c, netNodeUUID)
-	s.runQuery(c, "UPDATE unit SET name = ? WHERE uuid = ?", "reprovision/2", "reprovision-unit")
+	s.runQuery(c, "UPDATE unit SET name = $1 WHERE uuid = $2", "reprovision/2", "reprovision-unit")
 
 	for _, ordinal := range []string{"1", "5", "6", "7"} {
 		unitUUID := "reprovision-unit-" + ordinal
 		nodeUUID := "reprovision-unit-net-node-" + ordinal
-		s.runQuery(c, "INSERT INTO net_node (uuid) VALUES (?)", nodeUUID)
+		s.runQuery(c, "INSERT INTO net_node (uuid) VALUES ($1)", nodeUUID)
 		s.runQuery(c, `
 INSERT INTO unit
     (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid)
-VALUES (?, ?, 0, ?, ?, ?)`, unitUUID, "reprovision/"+ordinal,
+VALUES ($1, $2, 0, $3, $4, $5)`, unitUUID, "reprovision/"+ordinal,
 			"reprovision-application", nodeUUID, "reprovision-charm")
 	}
-	s.runQuery(c, "UPDATE sequence SET value = ? WHERE namespace = ?", 8, "application_reprovision")
+	s.runQuery(c, "UPDATE sequence SET value = $1 WHERE namespace = $2", 8, "application_reprovision")
 
 	err := s.state.DetachLostMachineCloudInstance(
 		c.Context(), machineName.String(), "123", "reprovisioning requested", nil, time.Now(), pendingReprovisionStatusIDs(c),
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
-	c.Check(s.rowCountWhere(c, "unit", "uuid = ? AND name = ? AND life_id = ?",
+	c.Check(s.rowCountWhere(c, "unit", "uuid = $1 AND name = $2 AND life_id = $3",
 		"reprovision-unit", "reprovision/2", life.Dead), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "unit", "name = ? AND life_id = ?", "reprovision/9", life.Alive), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "unit", "name = $1 AND life_id = $2", "reprovision/9", life.Alive), tc.Equals, 1)
 	for _, ordinal := range []string{"1", "5", "6", "7"} {
-		c.Check(s.rowCountWhere(c, "unit", "name = ?", "reprovision/"+ordinal), tc.Equals, 1)
+		c.Check(s.rowCountWhere(c, "unit", "name = $1", "reprovision/"+ordinal), tc.Equals, 1)
 	}
 }
 
@@ -236,47 +236,47 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceTransfersUnitData(c *tc.C
 	s.addReprovisionUnit(c, netNodeUUID)
 	s.runQuery(c, `
 INSERT INTO annotation_unit (uuid, "key", value)
-VALUES (?, ?, ?)`, "reprovision-unit", "operator-note", "keep")
+VALUES ($1, $2, $3)`, "reprovision-unit", "operator-note", "keep")
 	s.runQuery(c, `
 INSERT INTO port_range (uuid, protocol_id, from_port, to_port, unit_uuid)
-VALUES (?, ?, ?, ?, ?)`, "reprovision-port", 1, 8080, 8080, "reprovision-unit")
+VALUES ($1, $2, $3, $4, $5)`, "reprovision-port", 1, 8080, 8080, "reprovision-unit")
 	s.runQuery(c, `
 INSERT INTO charm_resource (charm_uuid, name, kind_id)
-VALUES (?, ?, ?)`, "reprovision-charm", "resource", 0)
+VALUES ($1, $2, $3)`, "reprovision-charm", "resource", 0)
 	s.runQuery(c, `
 INSERT INTO resource (uuid, charm_uuid, charm_resource_name, origin_type_id, state_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?)`, "reprovision-resource", "reprovision-charm", "resource", 0, 0, time.Now())
+VALUES ($1, $2, $3, $4, $5, $6)`, "reprovision-resource", "reprovision-charm", "resource", 0, 0, time.Now())
 	s.runQuery(c, `
 INSERT INTO unit_resource (resource_uuid, unit_uuid, charm_resource_name, added_at)
-VALUES (?, ?, ?, ?)`, "reprovision-resource", "reprovision-unit", "resource", time.Now())
+VALUES ($1, $2, $3, $4)`, "reprovision-resource", "reprovision-unit", "resource", time.Now())
 	s.runQuery(c, `
 INSERT INTO operation (uuid, operation_id, enqueued_at)
-VALUES (?, ?, ?)`, "reprovision-operation", 1, time.Now())
+VALUES ($1, $2, $3)`, "reprovision-operation", 1, time.Now())
 	s.runQuery(c, `
 INSERT INTO operation_task (uuid, operation_uuid, task_id, enqueued_at)
-VALUES (?, ?, ?, ?)`, "reprovision-operation-task", "reprovision-operation", "1", time.Now())
+VALUES ($1, $2, $3, $4)`, "reprovision-operation-task", "reprovision-operation", "1", time.Now())
 	s.runQuery(c, `
 INSERT INTO operation_unit_task (task_uuid, unit_uuid)
-VALUES (?, ?)`, "reprovision-operation-task", "reprovision-unit")
-	s.runQuery(c, "INSERT INTO secret (id) VALUES (?)", "reprovision-secret")
+VALUES ($1, $2)`, "reprovision-operation-task", "reprovision-unit")
+	s.runQuery(c, "INSERT INTO secret (id) VALUES ($1)", "reprovision-secret")
 	s.runQuery(c, `
 INSERT INTO secret_metadata
     (secret_id, version, rotate_policy_id, auto_prune, create_time, update_time)
-VALUES (?, ?, ?, ?, ?, ?)`, "reprovision-secret", 1, 0, false, time.Now(), time.Now())
+VALUES ($1, $2, $3, $4, $5, $6)`, "reprovision-secret", 1, 0, false, time.Now(), time.Now())
 	s.runQuery(c, `
 INSERT INTO secret_unit_owner (secret_id, unit_uuid, label)
-VALUES (?, ?, ?)`, "reprovision-secret", "reprovision-unit", "owned")
+VALUES ($1, $2, $3)`, "reprovision-secret", "reprovision-unit", "owned")
 	s.runQuery(c, `
 INSERT INTO secret_unit_consumer
     (secret_id, source_model_uuid, unit_uuid, label, current_revision)
-VALUES (?, ?, ?, ?, ?)`, "reprovision-secret", "model", "reprovision-unit", "consumed", 1)
+VALUES ($1, $2, $3, $4, $5)`, "reprovision-secret", "model", "reprovision-unit", "consumed", 1)
 	s.runQuery(c, `
 INSERT INTO secret_reservation (secret_id, unit_uuid, created_at)
-VALUES (?, ?, ?)`, "reprovision-secret-reservation", "reprovision-unit", time.Now())
+VALUES ($1, $2, $3)`, "reprovision-secret-reservation", "reprovision-unit", time.Now())
 	s.runQuery(c, `
 INSERT INTO secret_permission
     (secret_id, role_id, subject_uuid, subject_type_id, scope_uuid, scope_type_id)
-VALUES (?, ?, ?, ?, ?, ?)`, "reprovision-secret", 2, "reprovision-unit", 0,
+VALUES ($1, $2, $3, $4, $5, $6)`, "reprovision-secret", 2, "reprovision-unit", 0,
 		"reprovision-unit", 0)
 
 	err := s.state.DetachLostMachineCloudInstance(
@@ -288,16 +288,16 @@ VALUES (?, ?, ?, ?, ?, ?)`, "reprovision-secret", 2, "reprovision-unit", 0,
 	err = s.DB().QueryRowContext(c.Context(), `
 SELECT uuid
 FROM   unit
-WHERE  name = ? AND life_id = ?`, "reprovision/1", life.Alive).Scan(&replacementUnitUUID)
+WHERE  name = $1 AND life_id = $2`, "reprovision/1", life.Alive).Scan(&replacementUnitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
-	c.Check(s.rowCountWhere(c, "annotation_unit", "uuid = ? AND \"key\" = ?",
+	c.Check(s.rowCountWhere(c, "annotation_unit", "uuid = $1 AND \"key\" = $2",
 		replacementUnitUUID, "operator-note"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "port_range", "unit_uuid = ?", replacementUnitUUID), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "unit_resource", "unit_uuid = ?", replacementUnitUUID), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "operation_unit_task", "unit_uuid = ?", replacementUnitUUID), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "secret_unit_owner", "unit_uuid = ?", replacementUnitUUID), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "secret_unit_consumer", "unit_uuid = ?", replacementUnitUUID), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "port_range", "unit_uuid = $1", replacementUnitUUID), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "unit_resource", "unit_uuid = $1", replacementUnitUUID), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "operation_unit_task", "unit_uuid = $1", replacementUnitUUID), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "secret_unit_owner", "unit_uuid = $1", replacementUnitUUID), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "secret_unit_consumer", "unit_uuid = $1", replacementUnitUUID), tc.Equals, 1)
 	for _, table := range []string{
 		"annotation_unit", "port_range", "unit_resource", "operation_unit_task",
 		"secret_unit_owner", "secret_unit_consumer",
@@ -306,13 +306,13 @@ WHERE  name = ? AND life_id = ?`, "reprovision/1", life.Alive).Scan(&replacement
 		if table == "annotation_unit" {
 			column = "uuid"
 		}
-		c.Check(s.rowCountWhere(c, table, column+" = ?", "reprovision-unit"), tc.Equals, 0,
+		c.Check(s.rowCountWhere(c, table, column+" = $1", "reprovision-unit"), tc.Equals, 0,
 			tc.Commentf("table %s", table))
 	}
-	c.Check(s.rowCountWhere(c, "secret_reservation", "unit_uuid = ?", "reprovision-unit"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "secret_permission", "subject_uuid = ? AND scope_uuid = ?",
+	c.Check(s.rowCountWhere(c, "secret_reservation", "unit_uuid = $1", "reprovision-unit"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "secret_permission", "subject_uuid = $1 AND scope_uuid = $2",
 		replacementUnitUUID, replacementUnitUUID), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "secret_permission", "subject_uuid = ? OR scope_uuid = ?",
+	c.Check(s.rowCountWhere(c, "secret_permission", "subject_uuid = $1 OR scope_uuid = $2",
 		"reprovision-unit", "reprovision-unit"), tc.Equals, 0)
 }
 
@@ -324,16 +324,16 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceAllowsRetiredUnitRemoval(
 	s.addReprovisionVolumeStorage(c, machineUUID.String(), netNodeUUID, 1, 1)
 	s.runQuery(c, `
 INSERT INTO unit_state (unit_uuid, uniter_state, storage_state, secret_state)
-VALUES (?, ?, ?, ?)`, "reprovision-unit", "installed", "storage", "secrets")
+VALUES ($1, $2, $3, $4)`, "reprovision-unit", "installed", "storage", "secrets")
 	s.runQuery(c, `
 INSERT INTO unit_state_charm (unit_uuid, "key", value)
-VALUES (?, ?, ?)`, "reprovision-unit", "state", "value")
+VALUES ($1, $2, $3)`, "reprovision-unit", "state", "value")
 	s.runQuery(c, `
 INSERT INTO unit_state_relation (unit_uuid, "key", value)
-VALUES (?, ?, ?)`, "reprovision-unit", 0, "value")
+VALUES ($1, $2, $3)`, "reprovision-unit", 0, "value")
 	s.runQuery(c, `
 INSERT INTO unit_virtual_ssh_host_key (unit_uuid, algorithm_type_id, ssh_key)
-VALUES (?, ?, ?)`, "reprovision-unit", 0, "old-host-key")
+VALUES ($1, $2, $3)`, "reprovision-unit", 0, "old-host-key")
 
 	err := s.state.DetachLostMachineCloudInstance(
 		c.Context(), machineName.String(), "123", "reprovisioning requested", nil, time.Now(), pendingReprovisionStatusIDs(c),
@@ -343,11 +343,11 @@ VALUES (?, ?, ?)`, "reprovision-unit", 0, "old-host-key")
 	removalState := removalmodelstate.NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
 	err = removalState.DeleteUnit(c.Context(), "reprovision-unit", true)
 	c.Assert(err, tc.ErrorIsNil)
-	c.Check(s.rowCountWhere(c, "unit", "uuid = ?", "reprovision-unit"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "relation_unit", "unit_uuid = ?", "reprovision-unit"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "storage_attachment", "unit_uuid = ?", "reprovision-unit"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "storage_unit_owner", "unit_uuid = ?", "reprovision-unit"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "unit_virtual_ssh_host_key", "unit_uuid = ?", "reprovision-unit"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "unit", "uuid = $1", "reprovision-unit"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "relation_unit", "unit_uuid = $1", "reprovision-unit"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "storage_attachment", "unit_uuid = $1", "reprovision-unit"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "storage_unit_owner", "unit_uuid = $1", "reprovision-unit"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "unit_virtual_ssh_host_key", "unit_uuid = $1", "reprovision-unit"), tc.Equals, 0)
 
 	// We should use foreign key checks to ensure that all the related data has
 	// been removed in the removal domain.
@@ -370,17 +370,17 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsReplacementUnitNam
 	err := s.DB().QueryRowContext(c.Context(), `
 SELECT value
 FROM   sequence
-WHERE  namespace = ?`, "application_reprovision").Scan(&sequenceValue)
+WHERE  namespace = $1`, "application_reprovision").Scan(&sequenceValue)
 	c.Assert(err, tc.ErrorIsNil)
 	collisionName := fmt.Sprintf("reprovision/%d", sequenceValue+1)
-	s.runQuery(c, "UPDATE unit SET name = ? WHERE uuid = ?", collisionName, "collision-unit")
+	s.runQuery(c, "UPDATE unit SET name = $1 WHERE uuid = $2", collisionName, "collision-unit")
 
 	err = s.state.DetachLostMachineCloudInstance(
 		c.Context(), machineName.String(), "123", "reprovisioning requested", nil, time.Now(), pendingReprovisionStatusIDs(c),
 	)
 	c.Assert(err, tc.ErrorMatches, `.*replacement unit name already exists.*`)
 
-	c.Check(s.rowCountWhere(c, "unit", "uuid = ? AND name = ?", "reprovision-unit", "reprovision/0"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "unit", "uuid = $1 AND name = $2", "reprovision-unit", "reprovision/0"), tc.Equals, 1)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceErrorsWhenUnitDisappearsBeforeRename(c *tc.C) {
@@ -401,8 +401,8 @@ END`)
 	)
 	c.Assert(err, tc.ErrorMatches, `.*expected 1 row affected, got 0`)
 
-	c.Check(s.rowCountWhere(c, "unit", "uuid = ? AND name = ?", "reprovision-unit", "reprovision/0"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = ?", "reprovision-relation-unit"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "unit", "uuid = $1 AND name = $2", "reprovision-unit", "reprovision/0"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = $1", "reprovision-relation-unit"), tc.Equals, 1)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceDepartsRelationScopes(c *tc.C) {
@@ -414,10 +414,10 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceDepartsRelationScopes(c *
 	s.addReprovisionRelationScopeForUnit(c, "second-relation", 2, "second-unit", "second-value")
 	s.runQuery(c, `
 INSERT INTO relation_unit_setting_archive (relation_uuid, unit_name, "key", value)
-VALUES (?, ?, ?, ?)`, "reprovision-relation", "reprovision/0", "private-address", "stale-value")
+VALUES ($1, $2, $3, $4)`, "reprovision-relation", "reprovision/0", "private-address", "stale-value")
 	s.runQuery(c, `
 INSERT INTO relation_unit_setting_archive (relation_uuid, unit_name, "key", value)
-VALUES (?, ?, ?, ?)`, "reprovision-relation", "reprovision/0", "obsolete-key", "obsolete-value")
+VALUES ($1, $2, $3, $4)`, "reprovision-relation", "reprovision/0", "obsolete-key", "obsolete-value")
 
 	err := s.state.DetachLostMachineCloudInstance(
 		c.Context(), machineName.String(), "123", "reprovisioning requested", nil, time.Now(), pendingReprovisionStatusIDs(c),
@@ -425,9 +425,9 @@ VALUES (?, ?, ?, ?)`, "reprovision-relation", "reprovision/0", "obsolete-key", "
 	c.Assert(err, tc.ErrorIsNil)
 
 	for _, relationUnit := range []string{"reprovision-relation-unit", "second-relation-unit"} {
-		c.Check(s.rowCountWhere(c, "relation_unit", "uuid = ?", relationUnit), tc.Equals, 0)
-		c.Check(s.rowCountWhere(c, "relation_unit_setting", "relation_unit_uuid = ?", relationUnit), tc.Equals, 0)
-		c.Check(s.rowCountWhere(c, "relation_unit_settings_hash", "relation_unit_uuid = ?", relationUnit), tc.Equals, 0)
+		c.Check(s.rowCountWhere(c, "relation_unit", "uuid = $1", relationUnit), tc.Equals, 0)
+		c.Check(s.rowCountWhere(c, "relation_unit_setting", "relation_unit_uuid = $1", relationUnit), tc.Equals, 0)
+		c.Check(s.rowCountWhere(c, "relation_unit_settings_hash", "relation_unit_uuid = $1", relationUnit), tc.Equals, 0)
 	}
 	c.Check(s.relationUnitSettingsArchive(c, "reprovision-relation", "reprovision/0"), tc.DeepEquals, map[string]string{
 		"private-address": "10.0.0.2",
@@ -453,11 +453,11 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceLeavesOtherMachineRelatio
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
-	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = ?", "reprovision-relation-unit"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = ?", "other-relation-unit"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "relation_unit_setting", "relation_unit_uuid = ?", "other-relation-unit"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "relation_unit_settings_hash", "relation_unit_uuid = ?", "other-relation-unit"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "relation_unit_setting_archive", "relation_uuid = ?", "other-relation"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = $1", "reprovision-relation-unit"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = $1", "other-relation-unit"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "relation_unit_setting", "relation_unit_uuid = $1", "other-relation-unit"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "relation_unit_settings_hash", "relation_unit_uuid = $1", "other-relation-unit"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "relation_unit_setting_archive", "relation_uuid = $1", "other-relation"), tc.Equals, 0)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceRemovesStaleArchiveForSettingsLessScope(c *tc.C) {
@@ -467,15 +467,15 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRemovesStaleArchiveForSet
 	s.addReprovisionRelationScopeForUnit(c, "settings-less-relation", 1, "reprovision-unit", "")
 	s.runQuery(c, `
 INSERT INTO relation_unit_setting_archive (relation_uuid, unit_name, "key", value)
-VALUES (?, ?, ?, ?)`, "settings-less-relation", "reprovision/0", "old-key", "old-value")
+VALUES ($1, $2, $3, $4)`, "settings-less-relation", "reprovision/0", "old-key", "old-value")
 
 	err := s.state.DetachLostMachineCloudInstance(
 		c.Context(), machineName.String(), "123", "reprovisioning requested", nil, time.Now(), pendingReprovisionStatusIDs(c),
 	)
 	c.Assert(err, tc.ErrorIsNil)
 
-	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = ?", "settings-less-relation-unit"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "relation_unit_setting_archive", "relation_uuid = ?", "settings-less-relation"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = $1", "settings-less-relation-unit"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "relation_unit_setting_archive", "relation_uuid = $1", "settings-less-relation"), tc.Equals, 0)
 }
 
 func (s *stateSuite) TestReplacementPreservesMachineIdentityAndReplacesUnits(c *tc.C) {
@@ -483,13 +483,13 @@ func (s *stateSuite) TestReplacementPreservesMachineIdentityAndReplacesUnits(c *
 	netNodeUUID := s.machineNetNodeUUID(c, machineUUID.String())
 	s.addReprovisionUnit(c, netNodeUUID)
 	s.addReprovisionUnitOnMachine(c, "second", netNodeUUID)
-	s.runQuery(c, "INSERT INTO unit_principal (unit_uuid, principal_uuid) VALUES (?, ?)",
+	s.runQuery(c, "INSERT INTO unit_principal (unit_uuid, principal_uuid) VALUES ($1, $2)",
 		"second-unit", "reprovision-unit")
 	s.runQuery(c, `
 UPDATE machine
-SET hostname = ?, agent_started_at = ?, password_hash_algorithm_id = 0,
-    password_hash = ?
-WHERE uuid = ?`, "old-hostname", time.Now(), "machine-password", machineUUID.String())
+SET hostname = $1, agent_started_at = $2, password_hash_algorithm_id = 0,
+    password_hash = $3
+WHERE uuid = $4`, "old-hostname", time.Now(), "machine-password", machineUUID.String())
 
 	err := s.state.DetachLostMachineCloudInstance(
 		c.Context(), machineName.String(), "123", "reprovisioning requested",
@@ -521,7 +521,7 @@ SELECT m.name, m.net_node_uuid, mci.instance_id, mci.display_name,
 		m.agent_started_at, m.password_hash
 FROM machine AS m
 JOIN machine_cloud_instance AS mci ON mci.machine_uuid = m.uuid
-WHERE m.uuid = ?`, machineUUID.String()).Scan(
+WHERE m.uuid = $1`, machineUUID.String()).Scan(
 		&name, &preservedNetNode, &instanceID, &displayName, &nonce, &arch,
 		&mem, &cpuCores, &hostname, &agentStartedAt, &passwordHash,
 	)
@@ -547,7 +547,7 @@ WHERE m.uuid = ?`, machineUUID.String()).Scan(
 	err = s.DB().QueryRowContext(c.Context(), `
 SELECT name, life_id, net_node_uuid
 FROM unit
-WHERE uuid = ?`, "reprovision-unit").Scan(
+WHERE uuid = $1`, "reprovision-unit").Scan(
 		&oldUnitName, &unitLife, &oldUnitNetNode,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -559,7 +559,7 @@ WHERE uuid = ?`, "reprovision-unit").Scan(
 	err = s.DB().QueryRowContext(c.Context(), `
 SELECT uuid, net_node_uuid
 FROM   unit
-WHERE  name = ? AND life_id = ?`, "reprovision/1", life.Alive).Scan(
+WHERE  name = $1 AND life_id = $2`, "reprovision/1", life.Alive).Scan(
 		&replacementUnitUUID, &replacementUnitNetNode,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -571,25 +571,25 @@ WHERE  name = ? AND life_id = ?`, "reprovision/1", life.Alive).Scan(
 SELECT u.uuid, up.principal_uuid
 FROM   unit AS u
 JOIN   unit_principal AS up ON u.uuid = up.unit_uuid
-WHERE  u.name = ? AND u.life_id = ?`, "reprovision/2", life.Alive).Scan(
+WHERE  u.name = $1 AND u.life_id = $2`, "reprovision/2", life.Alive).Scan(
 		&replacementSecondUnitUUID, &replacementPrincipalUUID,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(replacementSecondUnitUUID, tc.Not(tc.Equals), "second-unit")
 	c.Check(replacementPrincipalUUID, tc.Equals, replacementUnitUUID)
 
-	c.Check(s.rowCountWhere(c, "unit", "net_node_uuid = ?", netNodeUUID), tc.Equals, 4)
+	c.Check(s.rowCountWhere(c, "unit", "net_node_uuid = $1", netNodeUUID), tc.Equals, 4)
 	c.Check(s.rowCount(c, "machine_reprovision"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "machine", "name = ?", machineName.String()), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "instance_tag", "machine_uuid = ? AND tag = ?",
+	c.Check(s.rowCountWhere(c, "machine", "name = $1", machineName.String()), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "instance_tag", "machine_uuid = $1 AND tag = $2",
 		machineUUID.String(), "replacement-tag"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "instance_tag", "machine_uuid = ? AND tag = ?",
+	c.Check(s.rowCountWhere(c, "instance_tag", "machine_uuid = $1 AND tag = $2",
 		machineUUID.String(), "tag1"), tc.Equals, 0)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceRechecksLife(c *tc.C) {
 	machineUUID, machineName := s.ensureInstance(c)
-	s.runQuery(c, "UPDATE machine SET life_id = ? WHERE uuid = ?", life.Dying, machineUUID.String())
+	s.runQuery(c, "UPDATE machine SET life_id = $1 WHERE uuid = $2", life.Dying, machineUUID.String())
 
 	err := s.state.DetachLostMachineCloudInstance(
 		c.Context(), machineName.String(), "123", "message", nil, time.Now(), pendingReprovisionStatusIDs(c),
@@ -600,7 +600,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRechecksLife(c *tc.C) {
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceRechecksPresence(c *tc.C) {
 	machineUUID, machineName := s.ensureInstance(c)
-	s.runQuery(c, "INSERT INTO machine_agent_presence (machine_uuid) VALUES (?)", machineUUID.String())
+	s.runQuery(c, "INSERT INTO machine_agent_presence (machine_uuid) VALUES ($1)", machineUUID.String())
 
 	err := s.state.DetachLostMachineCloudInstance(
 		c.Context(), machineName.String(), "123", "message", nil, time.Now(), pendingReprovisionStatusIDs(c),
@@ -637,7 +637,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceReprovisionAlreadyExists(
 	machineUUID, machineName := s.ensureInstance(c)
 	s.runQuery(c, `
 INSERT INTO machine_reprovision (machine_name, requested_at)
-VALUES (?, ?)`, machineName.String(), time.Now())
+VALUES ($1, $2)`, machineName.String(), time.Now())
 
 	err := s.state.DetachLostMachineCloudInstance(
 		c.Context(), machineName.String(), "123", "message", nil, time.Now(), pendingReprovisionStatusIDs(c),
@@ -657,7 +657,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsModelScopedStorage
 	)
 	c.Assert(err, tc.ErrorIs, machineerrors.ModelScopedStorageAttached)
 	s.checkInstanceID(c, machineUUID.String(), "123")
-	c.Check(s.rowCountWhere(c, "storage_volume", "uuid = ?", "storage-volume"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "storage_volume", "uuid = $1", "storage-volume"), tc.Equals, 1)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsAmbiguousStorage(c *tc.C) {
@@ -671,7 +671,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsAmbiguousStorage(c
 	)
 	c.Assert(err, tc.ErrorIs, machineerrors.StorageScopeAmbiguous)
 	s.checkInstanceID(c, machineUUID.String(), "123")
-	c.Check(s.rowCountWhere(c, "storage_volume", "uuid = ?", "storage-volume"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "storage_volume", "uuid = $1", "storage-volume"), tc.Equals, 1)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsModelScopedFilesystem(c *tc.C) {
@@ -685,7 +685,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsModelScopedFilesys
 	)
 	c.Assert(err, tc.ErrorIs, machineerrors.ModelScopedStorageAttached)
 	s.checkInstanceID(c, machineUUID.String(), "123")
-	c.Check(s.rowCountWhere(c, "storage_filesystem", "uuid = ?", "storage-filesystem"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "storage_filesystem", "uuid = $1", "storage-filesystem"), tc.Equals, 1)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsAmbiguousFilesystem(c *tc.C) {
@@ -699,7 +699,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsAmbiguousFilesyste
 	)
 	c.Assert(err, tc.ErrorIs, machineerrors.StorageScopeAmbiguous)
 	s.checkInstanceID(c, machineUUID.String(), "123")
-	c.Check(s.rowCountWhere(c, "storage_filesystem", "uuid = ?", "storage-filesystem"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "storage_filesystem", "uuid = $1", "storage-filesystem"), tc.Equals, 1)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsFilesystemWithoutAttachment(c *tc.C) {
@@ -707,7 +707,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsFilesystemWithoutA
 	netNodeUUID := s.machineNetNodeUUID(c, machineUUID.String())
 	s.addReprovisionUnit(c, netNodeUUID)
 	s.addReprovisionFilesystemStorage(c, machineUUID.String(), netNodeUUID, 1, 1)
-	s.runQuery(c, "DELETE FROM storage_filesystem_attachment WHERE uuid = ?",
+	s.runQuery(c, "DELETE FROM storage_filesystem_attachment WHERE uuid = $1",
 		"storage-filesystem-attachment")
 
 	err := s.state.DetachLostMachineCloudInstance(
@@ -715,7 +715,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsFilesystemWithoutA
 	)
 	c.Assert(err, tc.ErrorIs, machineerrors.StorageScopeAmbiguous)
 	s.checkInstanceID(c, machineUUID.String(), "123")
-	c.Check(s.rowCountWhere(c, "storage_filesystem", "uuid = ?", "storage-filesystem"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "storage_filesystem", "uuid = $1", "storage-filesystem"), tc.Equals, 1)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsStorageWithoutBacking(c *tc.C) {
@@ -729,7 +729,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsStorageWithoutBack
 	)
 	c.Assert(err, tc.ErrorIs, machineerrors.StorageScopeAmbiguous)
 	s.checkInstanceID(c, machineUUID.String(), "123")
-	c.Check(s.rowCountWhere(c, "storage_attachment", "uuid = ?", "storage-attachment"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "storage_attachment", "uuid = $1", "storage-attachment"), tc.Equals, 1)
 }
 
 func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsNonAliveVolume(c *tc.C) {
@@ -737,7 +737,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsNonAliveVolume(c *
 	netNodeUUID := s.machineNetNodeUUID(c, machineUUID.String())
 	s.addReprovisionUnit(c, netNodeUUID)
 	s.addReprovisionVolumeStorage(c, machineUUID.String(), netNodeUUID, 1, 1)
-	s.runQuery(c, "UPDATE storage_volume SET life_id = ? WHERE uuid = ?",
+	s.runQuery(c, "UPDATE storage_volume SET life_id = $1 WHERE uuid = $2",
 		life.Dying, "storage-volume")
 
 	err := s.state.DetachLostMachineCloudInstance(
@@ -753,7 +753,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsNonAliveStorageIns
 	netNodeUUID := s.machineNetNodeUUID(c, machineUUID.String())
 	s.addReprovisionUnit(c, netNodeUUID)
 	s.addReprovisionVolumeStorage(c, machineUUID.String(), netNodeUUID, 1, 1)
-	s.runQuery(c, "UPDATE storage_instance SET life_id = ? WHERE uuid = ?",
+	s.runQuery(c, "UPDATE storage_instance SET life_id = $1 WHERE uuid = $2",
 		life.Dying, "storage-instance")
 
 	err := s.state.DetachLostMachineCloudInstance(
@@ -769,7 +769,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsNonAliveFilesystem
 	netNodeUUID := s.machineNetNodeUUID(c, machineUUID.String())
 	s.addReprovisionUnit(c, netNodeUUID)
 	s.addReprovisionFilesystemStorage(c, machineUUID.String(), netNodeUUID, 1, 1)
-	s.runQuery(c, "UPDATE storage_filesystem_attachment SET life_id = ? WHERE uuid = ?",
+	s.runQuery(c, "UPDATE storage_filesystem_attachment SET life_id = $1 WHERE uuid = $2",
 		life.Dying, "storage-filesystem-attachment")
 
 	err := s.state.DetachLostMachineCloudInstance(
@@ -788,11 +788,11 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceCleansVolumeAndPreservesI
 	s.runQuery(c, `
 INSERT INTO charm_storage
     (charm_uuid, name, storage_kind_id, shared, count_min, count_max)
-VALUES (?, ?, ?, ?, ?, ?)`, "reprovision-charm", "data", 0, false, 1, 1)
+VALUES ($1, $2, $3, $4, $5, $6)`, "reprovision-charm", "data", 0, false, 1, 1)
 	s.runQuery(c, `
 INSERT INTO unit_storage_directive
     (unit_uuid, charm_uuid, storage_name, storage_pool_uuid, size_mib, count)
-VALUES (?, ?, ?, ?, ?, ?)`, "reprovision-unit", "reprovision-charm", "data",
+VALUES ($1, $2, $3, $4, $5, $6)`, "reprovision-unit", "reprovision-charm", "data",
 		"reprovision-pool", 1024, 1)
 
 	err := s.state.DetachLostMachineCloudInstance(
@@ -828,7 +828,7 @@ SELECT sv.provider_id, sv.size_mib, sv.hardware_id, sv.wwn, sv.persistent,
 FROM storage_volume AS sv
 JOIN storage_volume_attachment AS sva ON sv.uuid = sva.storage_volume_uuid
 JOIN storage_volume_status AS svs ON sv.uuid = svs.volume_uuid
-WHERE sv.uuid = ?`, "storage-volume").Scan(
+WHERE sv.uuid = $1`, "storage-volume").Scan(
 		&providerID, &sizeMiB, &hardwareID, &wwn, &persistent,
 		&attachmentProviderID, &blockDeviceUUID, &readOnly, &volumeStatus,
 	)
@@ -842,23 +842,23 @@ WHERE sv.uuid = ?`, "storage-volume").Scan(
 	c.Check(blockDeviceUUID.Valid, tc.IsFalse)
 	c.Check(readOnly.Valid, tc.IsFalse)
 	c.Check(volumeStatus, tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "block_device", "uuid = ?", "storage-block"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "block_device", "uuid = $1", "storage-block"), tc.Equals, 0)
 	var replacementUnitUUID, attachmentUnitUUID, ownerUnitUUID string
 	err = s.DB().QueryRowContext(c.Context(), `
 SELECT uuid
 FROM   unit
-WHERE  name = ? AND life_id = ?`, "reprovision/1", life.Alive).Scan(&replacementUnitUUID)
+WHERE  name = $1 AND life_id = $2`, "reprovision/1", life.Alive).Scan(&replacementUnitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	err = s.DB().QueryRowContext(c.Context(), `
 SELECT sa.unit_uuid, suo.unit_uuid
 FROM   storage_attachment AS sa
 JOIN   storage_unit_owner AS suo
        ON sa.storage_instance_uuid = suo.storage_instance_uuid
-WHERE  sa.uuid = ?`, "storage-attachment").Scan(&attachmentUnitUUID, &ownerUnitUUID)
+WHERE  sa.uuid = $1`, "storage-attachment").Scan(&attachmentUnitUUID, &ownerUnitUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(attachmentUnitUUID, tc.Equals, replacementUnitUUID)
 	c.Check(ownerUnitUUID, tc.Equals, replacementUnitUUID)
-	c.Check(s.rowCountWhere(c, "unit_storage_directive", "unit_uuid = ?", replacementUnitUUID), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "unit_storage_directive", "unit_uuid = $1", replacementUnitUUID), tc.Equals, 1)
 
 	provisionerState := provisionermodelstate.NewState(
 		s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c),
@@ -884,16 +884,16 @@ SET    provider_id = NULL,
        hardware_id = NULL,
        wwn = NULL,
        persistent = NULL
-WHERE  uuid = ?`, "storage-volume")
+WHERE  uuid = $1`, "storage-volume")
 	s.runQuery(c, `
 UPDATE storage_volume_attachment
 SET    provider_id = NULL,
        block_device_uuid = NULL
-WHERE  uuid = ?`, "storage-volume-attachment")
+WHERE  uuid = $1`, "storage-volume-attachment")
 	s.runQuery(c, `
 UPDATE storage_volume_status
-SET    status_id = ?
-WHERE  volume_uuid = ?`, 0, "storage-volume")
+SET    status_id = $1
+WHERE  volume_uuid = $2`, 0, "storage-volume")
 
 	err := s.state.DetachLostMachineCloudInstance(
 		c.Context(), machineName.String(), "123", "message", nil, time.Now(), pendingReprovisionStatusIDs(c),
@@ -906,7 +906,7 @@ WHERE  volume_uuid = ?`, 0, "storage-volume")
 SELECT sv.provider_id, svs.status_id
 FROM   storage_volume AS sv
 JOIN   storage_volume_status AS svs ON sv.uuid = svs.volume_uuid
-WHERE  sv.uuid = ?`, "storage-volume").Scan(&providerID, &statusID)
+WHERE  sv.uuid = $1`, "storage-volume").Scan(&providerID, &statusID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(providerID.Valid, tc.IsFalse)
 	c.Check(statusID, tc.Equals, 0)
@@ -956,7 +956,7 @@ FROM storage_filesystem AS sf
 JOIN storage_filesystem_attachment AS sfa
     ON sf.uuid = sfa.storage_filesystem_uuid
 JOIN storage_filesystem_status AS sfs ON sf.uuid = sfs.filesystem_uuid
-WHERE sf.uuid = ?`, "storage-filesystem").Scan(
+WHERE sf.uuid = $1`, "storage-filesystem").Scan(
 		&providerID, &sizeMiB, &attachmentProviderID, &mountPoint, &readOnly,
 		&filesystemStatus,
 	)
@@ -998,7 +998,7 @@ func (s *stateSuite) TestDetachLostMachineCloudInstanceRejectsVolumeWithoutAttac
 	)
 	c.Assert(err, tc.ErrorIs, machineerrors.StorageScopeAmbiguous)
 	s.checkInstanceID(c, machineUUID.String(), "123")
-	c.Check(s.rowCountWhere(c, "machine_volume", "machine_uuid = ?",
+	c.Check(s.rowCountWhere(c, "machine_volume", "machine_uuid = $1",
 		machineUUID.String()), tc.Equals, 1)
 }
 
@@ -1012,22 +1012,22 @@ func (s *stateSuite) TestDetachLostMachineCloudInstancePreservesOtherMachineStor
 	otherNetNodeUUID := s.machineNetNodeUUID(c, otherMachineUUID.String())
 	s.runQuery(c, `
 INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, 1)`, "other-volume", "other-volume/0")
+VALUES ($1, $2, 0, 1)`, "other-volume", "other-volume/0")
 	s.runQuery(c, `
 INSERT INTO storage_volume_attachment
     (uuid, storage_volume_uuid, net_node_uuid, life_id, provision_scope_id)
-VALUES (?, ?, ?, 0, 1)`, "other-volume-attachment", "other-volume", otherNetNodeUUID)
-	s.runQuery(c, "INSERT INTO machine_volume VALUES (?, ?)",
+VALUES ($1, $2, $3, 0, 1)`, "other-volume-attachment", "other-volume", otherNetNodeUUID)
+	s.runQuery(c, "INSERT INTO machine_volume VALUES ($1, $2)",
 		otherMachineUUID.String(), "other-volume")
 	s.runQuery(c, `
 INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, 1)`, "other-filesystem", "other-filesystem/0")
+VALUES ($1, $2, 0, 1)`, "other-filesystem", "other-filesystem/0")
 	s.runQuery(c, `
 INSERT INTO storage_filesystem_attachment
     (uuid, storage_filesystem_uuid, net_node_uuid, provision_scope_id, life_id)
-VALUES (?, ?, ?, 1, 0)`, "other-filesystem-attachment", "other-filesystem",
+VALUES ($1, $2, $3, 1, 0)`, "other-filesystem-attachment", "other-filesystem",
 		otherNetNodeUUID)
-	s.runQuery(c, "INSERT INTO machine_filesystem VALUES (?, ?)",
+	s.runQuery(c, "INSERT INTO machine_filesystem VALUES ($1, $2)",
 		otherMachineUUID.String(), "other-filesystem")
 
 	err := s.state.DetachLostMachineCloudInstance(
@@ -1048,7 +1048,7 @@ VALUES (?, ?, ?, 1, 0)`, "other-filesystem-attachment", "other-filesystem",
 		{table: "machine_filesystem", column: "filesystem_uuid", uuid: "other-filesystem"},
 	}
 	for _, check := range checks {
-		c.Check(s.rowCountWhere(c, check.table, check.column+" = ?", check.uuid),
+		c.Check(s.rowCountWhere(c, check.table, check.column+" = $1", check.uuid),
 			tc.Equals, 1, tc.Commentf("table %s", check.table))
 	}
 }
@@ -1088,16 +1088,16 @@ END`)
 		c.Check(s.rowCount(c, table), tc.Equals, 1, tc.Commentf("table %s", table))
 	}
 	c.Check(s.rowCount(c, "machine_reprovision"), tc.Equals, 0)
-	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = ?", "reprovision-relation-unit"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "relation_unit_setting", "relation_unit_uuid = ?", "reprovision-relation-unit"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "relation_unit_settings_hash", "relation_unit_uuid = ?", "reprovision-relation-unit"), tc.Equals, 1)
-	c.Check(s.rowCountWhere(c, "relation_unit_setting_archive", "relation_uuid = ?", "reprovision-relation"), tc.Equals, 0)
+	c.Check(s.rowCountWhere(c, "relation_unit", "uuid = $1", "reprovision-relation-unit"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "relation_unit_setting", "relation_unit_uuid = $1", "reprovision-relation-unit"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "relation_unit_settings_hash", "relation_unit_uuid = $1", "reprovision-relation-unit"), tc.Equals, 1)
+	c.Check(s.rowCountWhere(c, "relation_unit_setting_archive", "relation_uuid = $1", "reprovision-relation"), tc.Equals, 0)
 }
 
 func (s *stateSuite) machineNetNodeUUID(c *tc.C, machineUUID string) string {
 	var netNodeUUID string
 	err := s.DB().QueryRowContext(c.Context(),
-		"SELECT net_node_uuid FROM machine WHERE uuid = ?", machineUUID,
+		"SELECT net_node_uuid FROM machine WHERE uuid = $1", machineUUID,
 	).Scan(&netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	return netNodeUUID
@@ -1107,45 +1107,45 @@ func (s *stateSuite) addReprovisionNetworkState(c *tc.C, netNodeUUID string) {
 	s.runQuery(c, `
 INSERT INTO link_layer_device
     (uuid, net_node_uuid, name, device_type_id, virtual_port_type_id)
-VALUES (?, ?, 'eth0', 2, 0)`, "device-uuid", netNodeUUID)
+VALUES ($1, $2, 'eth0', 2, 0)`, "device-uuid", netNodeUUID)
 	s.runQuery(c, `
 INSERT INTO link_layer_device
     (uuid, net_node_uuid, name, device_type_id, virtual_port_type_id)
-VALUES (?, ?, 'eth1', 2, 0)`, "child-device-uuid", netNodeUUID)
-	s.runQuery(c, "INSERT INTO link_layer_device_parent VALUES (?, ?)",
+VALUES ($1, $2, 'eth1', 2, 0)`, "child-device-uuid", netNodeUUID)
+	s.runQuery(c, "INSERT INTO link_layer_device_parent VALUES ($1, $2)",
 		"child-device-uuid", "device-uuid")
-	s.runQuery(c, "INSERT INTO provider_link_layer_device VALUES (?, ?)", "provider-device", "device-uuid")
-	s.runQuery(c, "INSERT INTO link_layer_device_dns_domain VALUES (?, ?)", "device-uuid", "example.test")
-	s.runQuery(c, "INSERT INTO link_layer_device_dns_address VALUES (?, ?)", "device-uuid", "10.0.0.2")
-	s.runQuery(c, "INSERT INTO link_layer_device_route VALUES (?, ?, ?, ?)", "device-uuid", "0.0.0.0/0", "10.0.0.1", 1)
+	s.runQuery(c, "INSERT INTO provider_link_layer_device VALUES ($1, $2)", "provider-device", "device-uuid")
+	s.runQuery(c, "INSERT INTO link_layer_device_dns_domain VALUES ($1, $2)", "device-uuid", "example.test")
+	s.runQuery(c, "INSERT INTO link_layer_device_dns_address VALUES ($1, $2)", "device-uuid", "10.0.0.2")
+	s.runQuery(c, "INSERT INTO link_layer_device_route VALUES ($1, $2, $3, $4)", "device-uuid", "0.0.0.0/0", "10.0.0.1", 1)
 	s.runQuery(c, `
 INSERT INTO ip_address
     (uuid, net_node_uuid, device_uuid, address_value, type_id,
      config_type_id, origin_id, scope_id)
-VALUES (?, ?, ?, '10.0.0.2/24', 0, 1, 1, 2)`, "address-uuid", netNodeUUID, "device-uuid")
-	s.runQuery(c, "INSERT INTO provider_ip_address VALUES (?, ?)", "provider-address", "address-uuid")
-	s.runQuery(c, "INSERT INTO fqdn_address VALUES (?, ?, ?)",
+VALUES ($1, $2, $3, '10.0.0.2/24', 0, 1, 1, 2)`, "address-uuid", netNodeUUID, "device-uuid")
+	s.runQuery(c, "INSERT INTO provider_ip_address VALUES ($1, $2)", "provider-address", "address-uuid")
+	s.runQuery(c, "INSERT INTO fqdn_address VALUES ($1, $2, $3)",
 		"fqdn-uuid", "machine.example.test", 1)
-	s.runQuery(c, "INSERT INTO net_node_fqdn_address VALUES (?, ?)",
+	s.runQuery(c, "INSERT INTO net_node_fqdn_address VALUES ($1, $2)",
 		netNodeUUID, "fqdn-uuid")
-	s.runQuery(c, "INSERT INTO hostname_address VALUES (?, ?, ?)",
+	s.runQuery(c, "INSERT INTO hostname_address VALUES ($1, $2, $3)",
 		"hostname-uuid", "machine", 0)
-	s.runQuery(c, "INSERT INTO net_node_hostname_address VALUES (?, ?)",
+	s.runQuery(c, "INSERT INTO net_node_hostname_address VALUES ($1, $2)",
 		netNodeUUID, "hostname-uuid")
 }
 
 func (s *stateSuite) addReprovisionBlockDeviceState(c *tc.C, machineUUID, netNodeUUID string) {
-	s.runQuery(c, "INSERT INTO block_device (uuid, machine_uuid) VALUES (?, ?)", "unreferenced-block", machineUUID)
-	s.runQuery(c, "INSERT INTO block_device_link_device VALUES (?, ?, ?)", "unreferenced-block", machineUUID, "sda")
+	s.runQuery(c, "INSERT INTO block_device (uuid, machine_uuid) VALUES ($1, $2)", "unreferenced-block", machineUUID)
+	s.runQuery(c, "INSERT INTO block_device_link_device VALUES ($1, $2, $3)", "unreferenced-block", machineUUID, "sda")
 }
 
 func (s *stateSuite) addReprovisionUnit(c *tc.C, netNodeUUID string) {
-	s.runQuery(c, "INSERT INTO charm (uuid, reference_name, source_id) VALUES (?, ?, 0)", "reprovision-charm", "reprovision")
-	s.runQuery(c, "INSERT INTO charm_metadata (charm_uuid, name, subordinate) VALUES (?, ?, false)", "reprovision-charm", "reprovision")
+	s.runQuery(c, "INSERT INTO charm (uuid, reference_name, source_id) VALUES ($1, $2, 0)", "reprovision-charm", "reprovision")
+	s.runQuery(c, "INSERT INTO charm_metadata (charm_uuid, name, subordinate) VALUES ($1, $2, false)", "reprovision-charm", "reprovision")
 	s.runQuery(c, `
 INSERT INTO application (uuid, charm_uuid, name, life_id, space_uuid)
-VALUES (?, ?, ?, 0, ?)`, "reprovision-application", "reprovision-charm", "reprovision", network.AlphaSpaceId)
-	s.runQuery(c, "INSERT INTO sequence (namespace, value) VALUES (?, ?)", "application_reprovision", 0)
+VALUES ($1, $2, $3, 0, $4)`, "reprovision-application", "reprovision-charm", "reprovision", network.AlphaSpaceId)
+	s.runQuery(c, "INSERT INTO sequence (namespace, value) VALUES ($1, $2)", "application_reprovision", 0)
 	s.addReprovisionUnitOnMachine(c, "reprovision", netNodeUUID)
 }
 
@@ -1153,7 +1153,7 @@ func (s *stateSuite) addReprovisionUnitOnMachine(c *tc.C, name, netNodeUUID stri
 	s.runQuery(c, `
 INSERT INTO unit
     (uuid, name, life_id, application_uuid, net_node_uuid, charm_uuid)
-VALUES (?, ?, 0, ?, ?, ?)`, name+"-unit", name+"/0",
+VALUES ($1, $2, 0, $3, $4, $5)`, name+"-unit", name+"/0",
 		"reprovision-application", netNodeUUID, "reprovision-charm")
 }
 
@@ -1170,34 +1170,34 @@ func (s *stateSuite) addReprovisionRelationScopeForUnit(
 	relationUnitUUID := relationUUID + "-unit"
 	s.runQuery(c, `
 INSERT INTO charm_relation (uuid, charm_uuid, name, role_id, scope_id)
-VALUES (?, ?, ?, 0, 0)`, charmRelationUUID, "reprovision-charm", relationUUID)
+VALUES ($1, $2, $3, 0, 0)`, charmRelationUUID, "reprovision-charm", relationUUID)
 	s.runQuery(c, `
 INSERT INTO application_endpoint (uuid, application_uuid, charm_relation_uuid)
-VALUES (?, ?, ?)`, applicationEndpointUUID, "reprovision-application", charmRelationUUID)
+VALUES ($1, $2, $3)`, applicationEndpointUUID, "reprovision-application", charmRelationUUID)
 	s.runQuery(c, `
 INSERT INTO relation (uuid, life_id, relation_id, scope_id)
-VALUES (?, 0, ?, 0)`, relationUUID, relationID)
+VALUES ($1, 0, $2, 0)`, relationUUID, relationID)
 	s.runQuery(c, `
 INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid)
-VALUES (?, ?, ?)`, relationEndpointUUID, relationUUID, applicationEndpointUUID)
+VALUES ($1, $2, $3)`, relationEndpointUUID, relationUUID, applicationEndpointUUID)
 	s.runQuery(c, `
 INSERT INTO relation_unit (uuid, relation_endpoint_uuid, unit_uuid)
-VALUES (?, ?, ?)`, relationUnitUUID, relationEndpointUUID, unitUUID)
+VALUES ($1, $2, $3)`, relationUnitUUID, relationEndpointUUID, unitUUID)
 	if value != "" {
 		s.runQuery(c, `
 INSERT INTO relation_unit_setting (relation_unit_uuid, "key", value)
-VALUES (?, ?, ?)`, relationUnitUUID, "private-address", value)
+VALUES ($1, $2, $3)`, relationUnitUUID, "private-address", value)
 	}
 	s.runQuery(c, `
 INSERT INTO relation_unit_settings_hash (relation_unit_uuid, sha256)
-VALUES (?, ?)`, relationUnitUUID, relationUnitUUID+"-settings-hash")
+VALUES ($1, $2)`, relationUnitUUID, relationUnitUUID+"-settings-hash")
 }
 
 func (s *stateSuite) relationUnitSettingsArchive(c *tc.C, relationUUID, unitName string) map[string]string {
 	rows, err := s.DB().QueryContext(c.Context(), `
 SELECT "key", value
 FROM relation_unit_setting_archive
-WHERE relation_uuid = ? AND unit_name = ?`, relationUUID, unitName)
+WHERE relation_uuid = $1 AND unit_name = $2`, relationUUID, unitName)
 	c.Assert(err, tc.ErrorIsNil)
 	defer rows.Close()
 
@@ -1213,20 +1213,20 @@ WHERE relation_uuid = ? AND unit_name = ?`, relationUUID, unitName)
 }
 
 func (s *stateSuite) addReprovisionStorageIntent(c *tc.C, kind int) {
-	s.runQuery(c, "INSERT INTO storage_pool (uuid, name, type) VALUES (?, ?, ?)",
+	s.runQuery(c, "INSERT INTO storage_pool (uuid, name, type) VALUES ($1, $2, $3)",
 		"reprovision-pool", "reprovision-pool", "reprovision")
 	s.runQuery(c, `
 INSERT INTO storage_instance
     (uuid, charm_name, storage_name, storage_kind_id, storage_id, life_id,
      storage_pool_uuid, requested_size_mib)
-VALUES (?, ?, ?, ?, ?, 0, ?, 1024)`, "storage-instance", "reprovision",
+VALUES ($1, $2, $3, $4, $5, 0, $6, 1024)`, "storage-instance", "reprovision",
 		"data", kind, "data/0", "reprovision-pool")
 	s.runQuery(c, `
 INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id)
-VALUES (?, ?, ?, 0)`, "storage-attachment", "storage-instance", "reprovision-unit")
+VALUES ($1, $2, $3, 0)`, "storage-attachment", "storage-instance", "reprovision-unit")
 	s.runQuery(c, `
 INSERT INTO storage_unit_owner (storage_instance_uuid, unit_uuid)
-VALUES (?, ?)`, "storage-instance", "reprovision-unit")
+VALUES ($1, $2)`, "storage-instance", "reprovision-unit")
 }
 
 func (s *stateSuite) addReprovisionVolumeStorage(
@@ -1237,33 +1237,33 @@ func (s *stateSuite) addReprovisionVolumeStorage(
 INSERT INTO storage_volume
     (uuid, volume_id, life_id, provision_scope_id, provider_id, size_mib,
      hardware_id, wwn, persistent)
-VALUES (?, ?, 0, ?, ?, 2048, ?, ?, TRUE)`, "storage-volume",
+VALUES ($1, $2, 0, $3, $4, 2048, $5, $6, TRUE)`, "storage-volume",
 		"storage-volume/0", volumeScope, "old-volume-provider", "old-hardware",
 		"old-wwn")
-	s.runQuery(c, "INSERT INTO storage_instance_volume VALUES (?, ?)",
+	s.runQuery(c, "INSERT INTO storage_instance_volume VALUES ($1, $2)",
 		"storage-instance", "storage-volume")
-	s.runQuery(c, "INSERT INTO storage_volume_status VALUES (?, 3, ?, NULL)",
+	s.runQuery(c, "INSERT INTO storage_volume_status VALUES ($1, 3, $2, NULL)",
 		"storage-volume", "attached")
-	s.runQuery(c, "INSERT INTO block_device (uuid, machine_uuid) VALUES (?, ?)",
+	s.runQuery(c, "INSERT INTO block_device (uuid, machine_uuid) VALUES ($1, $2)",
 		"storage-block", machineUUID)
-	s.runQuery(c, "INSERT INTO block_device_link_device VALUES (?, ?, ?)",
+	s.runQuery(c, "INSERT INTO block_device_link_device VALUES ($1, $2, $3)",
 		"storage-block", machineUUID, "sdc")
 	s.runQuery(c, `
 INSERT INTO storage_volume_attachment
     (uuid, storage_volume_uuid, net_node_uuid, life_id,
      provision_scope_id, provider_id, block_device_uuid)
-VALUES (?, ?, ?, 0, ?, ?, ?)`, "storage-volume-attachment", "storage-volume",
+VALUES ($1, $2, $3, 0, $4, $5, $6)`, "storage-volume-attachment", "storage-volume",
 		netNodeUUID, attachmentScope, "old-attachment-provider", "storage-block")
-	s.runQuery(c, "UPDATE storage_volume_attachment SET read_only = TRUE WHERE uuid = ?",
+	s.runQuery(c, "UPDATE storage_volume_attachment SET read_only = TRUE WHERE uuid = $1",
 		"storage-volume-attachment")
 	s.runQuery(c, `
 INSERT INTO storage_volume_attachment_plan
     (uuid, storage_volume_uuid, net_node_uuid, life_id, provision_scope_id)
-VALUES (?, ?, ?, 0, ?)`, "storage-volume-plan", "storage-volume",
+VALUES ($1, $2, $3, 0, $4)`, "storage-volume-plan", "storage-volume",
 		netNodeUUID, attachmentScope)
-	s.runQuery(c, "INSERT INTO storage_volume_attachment_plan_attr VALUES (?, ?, ?)",
+	s.runQuery(c, "INSERT INTO storage_volume_attachment_plan_attr VALUES ($1, $2, $3)",
 		"storage-volume-plan", "device", "sdc")
-	s.runQuery(c, "INSERT INTO machine_volume VALUES (?, ?)", machineUUID, "storage-volume")
+	s.runQuery(c, "INSERT INTO machine_volume VALUES ($1, $2)", machineUUID, "storage-volume")
 }
 
 func (s *stateSuite) addReprovisionVolumePlanStorage(
@@ -1272,18 +1272,18 @@ func (s *stateSuite) addReprovisionVolumePlanStorage(
 	s.addReprovisionStorageIntent(c, 0)
 	s.runQuery(c, `
 INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, ?)`, "storage-volume", "storage-volume/0", scope)
-	s.runQuery(c, "INSERT INTO storage_instance_volume VALUES (?, ?)",
+VALUES ($1, $2, 0, $3)`, "storage-volume", "storage-volume/0", scope)
+	s.runQuery(c, "INSERT INTO storage_instance_volume VALUES ($1, $2)",
 		"storage-instance", "storage-volume")
-	s.runQuery(c, "INSERT INTO storage_volume_status VALUES (?, 0, ?, NULL)",
+	s.runQuery(c, "INSERT INTO storage_volume_status VALUES ($1, 0, $2, NULL)",
 		"storage-volume", "pending")
 	s.runQuery(c, `
 INSERT INTO storage_volume_attachment_plan
     (uuid, storage_volume_uuid, net_node_uuid, life_id, provision_scope_id)
-VALUES (?, ?, ?, 0, ?)`, "storage-volume-plan", "storage-volume", netNodeUUID, scope)
-	s.runQuery(c, "INSERT INTO storage_volume_attachment_plan_attr VALUES (?, ?, ?)",
+VALUES ($1, $2, $3, 0, $4)`, "storage-volume-plan", "storage-volume", netNodeUUID, scope)
+	s.runQuery(c, "INSERT INTO storage_volume_attachment_plan_attr VALUES ($1, $2, $3)",
 		"storage-volume-plan", "device", "sdc")
-	s.runQuery(c, "INSERT INTO machine_volume VALUES (?, ?)", machineUUID, "storage-volume")
+	s.runQuery(c, "INSERT INTO machine_volume VALUES ($1, $2)", machineUUID, "storage-volume")
 }
 
 func (s *stateSuite) addReprovisionFilesystemStorage(
@@ -1293,30 +1293,30 @@ func (s *stateSuite) addReprovisionFilesystemStorage(
 	s.runQuery(c, `
 INSERT INTO storage_filesystem
     (uuid, filesystem_id, life_id, provision_scope_id, provider_id, size_mib)
-VALUES (?, ?, 0, ?, ?, 2048)`, "storage-filesystem", "storage-filesystem/0",
+VALUES ($1, $2, 0, $3, $4, 2048)`, "storage-filesystem", "storage-filesystem/0",
 		filesystemScope, "old-filesystem-provider")
-	s.runQuery(c, "INSERT INTO storage_instance_filesystem VALUES (?, ?)",
+	s.runQuery(c, "INSERT INTO storage_instance_filesystem VALUES ($1, $2)",
 		"storage-instance", "storage-filesystem")
-	s.runQuery(c, "INSERT INTO storage_filesystem_status VALUES (?, 3, ?, NULL)",
+	s.runQuery(c, "INSERT INTO storage_filesystem_status VALUES ($1, 3, $2, NULL)",
 		"storage-filesystem", "attached")
 	s.runQuery(c, `
 INSERT INTO storage_filesystem_attachment
     (uuid, storage_filesystem_uuid, net_node_uuid, provision_scope_id,
      provider_id, life_id)
-VALUES (?, ?, ?, ?, ?, 0)`, "storage-filesystem-attachment", "storage-filesystem",
+VALUES ($1, $2, $3, $4, $5, 0)`, "storage-filesystem-attachment", "storage-filesystem",
 		netNodeUUID, attachmentScope, "old-attachment-provider")
 	s.runQuery(c, `
 UPDATE storage_filesystem_attachment
-SET mount_point = ?, read_only = TRUE
-WHERE uuid = ?`, "/old/mount", "storage-filesystem-attachment")
-	s.runQuery(c, "INSERT INTO machine_filesystem VALUES (?, ?)",
+SET mount_point = $1, read_only = TRUE
+WHERE uuid = $2`, "/old/mount", "storage-filesystem-attachment")
+	s.runQuery(c, "INSERT INTO machine_filesystem VALUES ($1, $2)",
 		machineUUID, "storage-filesystem")
 }
 
 func (s *stateSuite) checkInstanceID(c *tc.C, machineUUID, expected string) {
 	var instanceID sql.Null[string]
 	err := s.DB().QueryRowContext(c.Context(),
-		"SELECT instance_id FROM machine_cloud_instance WHERE machine_uuid = ?", machineUUID,
+		"SELECT instance_id FROM machine_cloud_instance WHERE machine_uuid = $1", machineUUID,
 	).Scan(&instanceID)
 	c.Assert(err, tc.ErrorIsNil)
 	if expected == "" {

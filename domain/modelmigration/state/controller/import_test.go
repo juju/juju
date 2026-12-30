@@ -82,7 +82,7 @@ func (s *stateSuite) TestAssertImporting(c *tc.C) {
 
 	for _, phaseID := range []int{1, 2} { // activating, aborting
 		_, err = s.DB().ExecContext(c.Context(),
-			"UPDATE model_migration_import SET phase_type_id = ? WHERE uuid = ?",
+			"UPDATE model_migration_import SET phase_type_id = $1 WHERE uuid = $2",
 			phaseID, claimUUID)
 		c.Assert(err, tc.ErrorIsNil)
 
@@ -108,7 +108,7 @@ func (s *stateSuite) TestImportOfferPermissions(c *tc.C) {
 
 	var count int
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migration_import_offer WHERE migration_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import_offer WHERE migration_uuid = $1",
 		claimUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 2)
@@ -118,7 +118,7 @@ func (s *stateSuite) TestImportOfferPermissions(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(c.Context(),
-		"UPDATE model_migration_import SET phase_type_id = 2 WHERE uuid = ?", claimUUID)
+		"UPDATE model_migration_import SET phase_type_id = 2 WHERE uuid = $1", claimUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = st.ImportOfferPermissions(c.Context(), s.modelUUID.String(), claimUUID, []string{uuid.MustNewUUID().String()})
@@ -138,11 +138,11 @@ func (s *stateSuite) TestEnsureExternalControllerExists(c *tc.C) {
 
 	var count int
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM external_controller WHERE uuid = ?", ctrlUUID).Scan(&count)
+		"SELECT COUNT(*) FROM external_controller WHERE uuid = $1", ctrlUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 1)
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM external_controller_address WHERE controller_uuid = ?", ctrlUUID).Scan(&count)
+		"SELECT COUNT(*) FROM external_controller_address WHERE controller_uuid = $1", ctrlUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 2)
 
@@ -156,7 +156,7 @@ func (s *stateSuite) TestEnsureExternalControllerExists(c *tc.C) {
 	c.Assert(err, tc.ErrorIs, modelmigrationerrors.ErrExternalControllerMismatch)
 
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM external_controller_address WHERE controller_uuid = ? AND address = ?",
+		"SELECT COUNT(*) FROM external_controller_address WHERE controller_uuid = $1 AND address = $2",
 		ctrlUUID, "10.0.0.9:17070").Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 0)
@@ -204,19 +204,19 @@ func (s *stateSuite) TestImportExternalControllers(c *tc.C) {
 
 	var count int
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM external_controller WHERE uuid = ?", ref.UUID).Scan(&count)
+		"SELECT COUNT(*) FROM external_controller WHERE uuid = $1", ref.UUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 1)
 
 	var controllerUUID string
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT controller_uuid FROM external_model WHERE uuid = ?", offererModelUUID).Scan(&controllerUUID)
+		"SELECT controller_uuid FROM external_model WHERE uuid = $1", offererModelUUID).Scan(&controllerUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(controllerUUID, tc.Equals, ref.UUID)
 
 	err = s.DB().QueryRowContext(c.Context(),
 		`SELECT COUNT(*) FROM model_migration_import_external_controller_model
-		 WHERE migration_uuid = ? AND offerer_model_uuid = ? AND controller_uuid = ?`,
+		 WHERE migration_uuid = $1 AND offerer_model_uuid = $2 AND controller_uuid = $3`,
 		claimUUID, offererModelUUID, ref.UUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 1)
@@ -237,7 +237,7 @@ func (s *stateSuite) phaseOf(c *tc.C, modelUUID string) string {
 SELECT mmipt.type
 FROM   model_migration_import AS mmi
 JOIN   model_migration_import_phase_type AS mmipt ON mmipt.id = mmi.phase_type_id
-WHERE  mmi.model_uuid = ?`, modelUUID).Scan(&phase)
+WHERE  mmi.model_uuid = $1`, modelUUID).Scan(&phase)
 	c.Assert(err, tc.ErrorIsNil)
 	return phase
 }
@@ -267,7 +267,7 @@ func (s *stateSuite) TestSetImportPhaseActivating(c *tc.C) {
 
 	// Aborting: refuse to activate.
 	_, err = s.DB().ExecContext(c.Context(),
-		"UPDATE model_migration_import SET phase_type_id = 2 WHERE uuid = ?", claimUUID)
+		"UPDATE model_migration_import SET phase_type_id = 2 WHERE uuid = $1", claimUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	err = st.SetImportPhaseActivating(c.Context(), s.modelUUID.String())
 	c.Assert(err, tc.ErrorIs, modelmigrationerrors.ErrActivationAborting)
@@ -311,17 +311,17 @@ func (s *stateSuite) TestDeleteActivatedImport(c *tc.C) {
 
 	var claims int
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migration_import WHERE uuid = ?", claimUUID).Scan(&claims)
+		"SELECT COUNT(*) FROM model_migration_import WHERE uuid = $1", claimUUID).Scan(&claims)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(claims, tc.Equals, 0)
 	var offers int
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migration_import_offer WHERE migration_uuid = ?", claimUUID).Scan(&offers)
+		"SELECT COUNT(*) FROM model_migration_import_offer WHERE migration_uuid = $1", claimUUID).Scan(&offers)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(offers, tc.Equals, 0)
 	var ecm int
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM model_migration_import_external_controller_model WHERE migration_uuid = ?",
+		"SELECT COUNT(*) FROM model_migration_import_external_controller_model WHERE migration_uuid = $1",
 		claimUUID).Scan(&ecm)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(ecm, tc.Equals, 0)
@@ -348,18 +348,18 @@ func (s *stateSuite) TestEnsureSourceControllerExists(c *tc.C) {
 
 	var count int
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM external_controller WHERE uuid = ?", ctrlUUID).Scan(&count)
+		"SELECT COUNT(*) FROM external_controller WHERE uuid = $1", ctrlUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 1)
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM external_controller_address WHERE controller_uuid = ?", ctrlUUID).Scan(&count)
+		"SELECT COUNT(*) FROM external_controller_address WHERE controller_uuid = $1", ctrlUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 2)
 	// Each consumed model is mapped to the source controller in external_model.
 	for _, m := range consumed {
 		var got string
 		err = s.DB().QueryRowContext(c.Context(),
-			"SELECT controller_uuid FROM external_model WHERE uuid = ?", m).Scan(&got)
+			"SELECT controller_uuid FROM external_model WHERE uuid = $1", m).Scan(&got)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(got, tc.Equals, ctrlUUID)
 	}
@@ -396,7 +396,7 @@ func (s *stateSuite) TestEnsureSourceControllerExistsExtraAddresses(c *tc.C) {
 
 	var count int
 	err = s.DB().QueryRowContext(c.Context(),
-		"SELECT COUNT(*) FROM external_controller_address WHERE controller_uuid = ?", ctrlUUID).Scan(&count)
+		"SELECT COUNT(*) FROM external_controller_address WHERE controller_uuid = $1", ctrlUUID).Scan(&count)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(count, tc.Equals, 2)
 

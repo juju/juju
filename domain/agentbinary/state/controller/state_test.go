@@ -448,7 +448,7 @@ func getObjectSHA256(c *tc.C, db *sql.DB, objStoreUUID objectstore.UUID) string 
 	err := db.QueryRow(`
 SELECT sha_256
 FROM   object_store_metadata
-WHERE  uuid = ?`, objStoreUUID).Scan(&sha)
+WHERE  uuid = $1`, objStoreUUID).Scan(&sha)
 	c.Assert(err, tc.ErrorIsNil)
 	return sha
 }
@@ -458,7 +458,7 @@ func getMetadata(c *tc.C, db *sql.DB, objStoreUUID objectstore.UUID) agentbinary
 	err := db.QueryRow(`
 SELECT version, architecture_name, size, sha_256
 FROM   v_agent_binary_store
-WHERE  object_store_uuid = ?`, objStoreUUID).Scan(&data.Version, &data.Arch, &data.Size, &data.SHA256)
+WHERE  object_store_uuid = $1`, objStoreUUID).Scan(&data.Version, &data.Arch, &data.Size, &data.SHA256)
 	c.Assert(err, tc.ErrorIsNil)
 	return data
 }

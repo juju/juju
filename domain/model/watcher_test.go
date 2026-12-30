@@ -465,7 +465,7 @@ func (s *watcherSuite) TestWatchModelCloudCredential(c *tc.C) {
 	// Test that updating the model life does not trigger the watcher.
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 1 WHERE uuid = ?", modelUUID)
+			_, err := tx.ExecContext(ctx, "UPDATE model SET life_id = 1 WHERE uuid = $1", modelUUID)
 			return err
 		})
 		c.Assert(err, tc.ErrorIsNil)

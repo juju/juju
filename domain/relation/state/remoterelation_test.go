@@ -804,7 +804,7 @@ func (s *remoteRelationSuite) TestSetRemoteRelationSuspendedStateFirstApplicatio
 
 	// Force the charm source to be a CMR.
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = ?`, s.fakeCharmUUID1)
+		_, err := tx.ExecContext(ctx, `UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = $1`, s.fakeCharmUUID1)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -851,7 +851,7 @@ func (s *remoteRelationSuite) TestSetRemoteRelationSuspendedStateSecondApplicati
 
 	// Force the charm source to be a CMR.
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = ?`, s.fakeCharmUUID2)
+		_, err := tx.ExecContext(ctx, `UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = $1`, s.fakeCharmUUID2)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -898,7 +898,7 @@ func (s *remoteRelationSuite) TestSetRemoteRelationSuspendedStateFlipFlop(c *tc.
 
 	// Force the charm source to be a CMR.
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = ?`, s.fakeCharmUUID1)
+		_, err := tx.ExecContext(ctx, `UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = $1`, s.fakeCharmUUID1)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -991,7 +991,7 @@ func (s *remoteRelationSuite) TestSetRelationErrorStatusFirstApplication(c *tc.C
 
 	// Force the charm source to be a CMR.
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = ?`, s.fakeCharmUUID1)
+		_, err := tx.ExecContext(ctx, `UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = $1`, s.fakeCharmUUID1)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1009,7 +1009,7 @@ func (s *remoteRelationSuite) TestSetRelationErrorStatusFirstApplication(c *tc.C
 		return tx.QueryRowContext(ctx, `
 			SELECT relation_status_type_id, message 
 			FROM relation_status 
-			WHERE relation_uuid = ?
+			WHERE relation_uuid = $1
 		`, relationUUID.String()).Scan(&statusID, &message)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1045,7 +1045,7 @@ func (s *remoteRelationSuite) TestSetRelationErrorStatusSecondApplication(c *tc.
 
 	// Force the charm source to be a CMR on the second application.
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = ?`, s.fakeCharmUUID2)
+		_, err := tx.ExecContext(ctx, `UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = $1`, s.fakeCharmUUID2)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1063,7 +1063,7 @@ func (s *remoteRelationSuite) TestSetRelationErrorStatusSecondApplication(c *tc.
 		return tx.QueryRowContext(ctx, `
 			SELECT relation_status_type_id, message 
 			FROM relation_status 
-			WHERE relation_uuid = ?
+			WHERE relation_uuid = $1
 		`, relationUUID.String()).Scan(&statusID, &message)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1099,7 +1099,7 @@ func (s *remoteRelationSuite) TestSetRelationErrorStatusUpdateExisting(c *tc.C) 
 
 	// Force the charm source to be a CMR.
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = ?`, s.fakeCharmUUID1)
+		_, err := tx.ExecContext(ctx, `UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = $1`, s.fakeCharmUUID1)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1125,7 +1125,7 @@ func (s *remoteRelationSuite) TestSetRelationErrorStatusUpdateExisting(c *tc.C) 
 		return tx.QueryRowContext(ctx, `
 			SELECT relation_status_type_id, message 
 			FROM relation_status 
-			WHERE relation_uuid = ?
+			WHERE relation_uuid = $1
 		`, relationUUID.String()).Scan(&statusID, &message)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1150,7 +1150,7 @@ func (s *remoteRelationSuite) checkRelationStatus(c *tc.C, relationUUID corelrel
 		message  string
 	)
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		row := tx.QueryRowContext(ctx, `SELECT relation_status_type_id, message FROM relation_status WHERE relation_uuid = ?`, relationUUID)
+		row := tx.QueryRowContext(ctx, `SELECT relation_status_type_id, message FROM relation_status WHERE relation_uuid = $1`, relationUUID)
 		if err := row.Scan(&statusID, &message); err != nil {
 			return err
 		}

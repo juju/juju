@@ -282,7 +282,7 @@ func (s *controllerOfferSuite) ensureUser(c *tc.C, userUUID, name, createdByUUID
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO user (uuid, name, display_name, external, removed, created_by_uuid, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 		`, userUUID, name, name, external, removed, createdByUUID, time.Now())
 		return err
 	})
@@ -290,7 +290,7 @@ func (s *controllerOfferSuite) ensureUser(c *tc.C, userUUID, name, createdByUUID
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO user_authentication (user_uuid, disabled)
-			VALUES (?, ?)
+			VALUES ($1, $2)
 		`, userUUID, disabled)
 		return err
 	})
@@ -302,7 +302,7 @@ func (s *controllerOfferSuite) addOfferPermission(c *tc.C, userUUID, offerUUID s
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO permission (uuid, access_type_id, object_type_id, grant_to, grant_on)
-			VALUES (?, ?, ?, ?, ?)
+			VALUES ($1, $2, $3, $4, $5)
 		`, permissionUUID, accessType, 3, userUUID, offerUUID)
 		return err
 	})
@@ -318,7 +318,7 @@ func (s *controllerOfferSuite) addPermission(c *tc.C, userUUID, grantOn string, 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO permission (uuid, access_type_id, object_type_id, grant_to, grant_on)
-			VALUES (?, ?, ?, ?, ?)
+			VALUES ($1, $2, $3, $4, $5)
 		`, permissionUUID, accessTypeID, objectTypeTypeID, userUUID, grantOn)
 		return err
 	})

@@ -54,7 +54,7 @@ func (s *watcherSuite) SetUpTest(c *tc.C) {
 	err := s.ModelTxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-			VALUES (?, ?, 'test', 'prod',  'iaas', 'test-model', 'ec2')
+			VALUES ($1, $2, 'test', 'prod',  'iaas', 'test-model', 'ec2')
 		`, modelUUID.String(), testing.ControllerTag.Id())
 		return err
 	})
@@ -205,10 +205,10 @@ func (s *watcherSuite) TestWatchOfferStatusOfferDeleted(c *tc.C) {
 
 	harness.AddTest(c, func(c *tc.C) {
 		err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM offer_endpoint WHERE offer_uuid = ?`, offerUUID); err != nil {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM offer_endpoint WHERE offer_uuid = $1`, offerUUID); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM offer WHERE uuid = ?`, offerUUID); err != nil {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM offer WHERE uuid = $1`, offerUUID); err != nil {
 				return err
 			}
 			return nil
@@ -319,19 +319,19 @@ func (s *watcherSuite) createIAASApplication(
 	err = s.ModelTxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		unitUUIDs = nil
 
-		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = ? WHERE name = ?", l, name)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = $1 WHERE name = $2", l, name)
 		if err != nil {
 			return err
 		}
 
-		_, err = tx.ExecContext(ctx, "UPDATE unit SET life_id = ? WHERE application_uuid = ?", l, appID)
+		_, err = tx.ExecContext(ctx, "UPDATE unit SET life_id = $1 WHERE application_uuid = $2", l, appID)
 		if err != nil {
 			return err
 		}
 
 		rows, err := tx.QueryContext(
 			ctx,
-			"SELECT uuid FROM unit WHERE application_uuid = ?",
+			"SELECT uuid FROM unit WHERE application_uuid = $1",
 			appID.String(),
 		)
 		if err != nil {
@@ -375,18 +375,18 @@ func (s *watcherSuite) createOffer(c *tc.C, appUUID coreapplication.UUID, endpoi
 SELECT ae.uuid
 FROM   application_endpoint AS ae
 JOIN   charm_relation AS cr ON ae.charm_relation_uuid = cr.uuid
-WHERE  ae.application_uuid = ? AND cr.name = ?
+WHERE  ae.application_uuid = $1 AND cr.name = $2
 `, appUUID, endpointName).Scan(&endpointUUID)
 		if err != nil {
 			return err
 		}
 
-		_, err = tx.ExecContext(ctx, `INSERT INTO offer (uuid, name) VALUES (?, ?)`, offerUUID, endpointName)
+		_, err = tx.ExecContext(ctx, `INSERT INTO offer (uuid, name) VALUES ($1, $2)`, offerUUID, endpointName)
 		if err != nil {
 			return err
 		}
 
-		_, err = tx.ExecContext(ctx, `INSERT INTO offer_endpoint (offer_uuid, endpoint_uuid) VALUES (?, ?)`, offerUUID, endpointUUID)
+		_, err = tx.ExecContext(ctx, `INSERT INTO offer_endpoint (offer_uuid, endpoint_uuid) VALUES ($1, $2)`, offerUUID, endpointUUID)
 		if err != nil {
 			return err
 		}

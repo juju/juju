@@ -71,8 +71,8 @@ func (s *importSuite) addSecretBackend(c *tc.C, name, sbType string) {
 	tc.Must2_0(c, s.ControllerTxnRunner().StdTxn, c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO secret_backend (uuid, name, backend_type_id)
-			VALUES (?, ?,
-			        (SELECT id FROM secret_backend_type WHERE type = ?))
+			VALUES ($1, $2,
+			        (SELECT id FROM secret_backend_type WHERE type = $3))
 		`, tc.Must(c, uuid.NewUUID).String(), name, sbType)
 		return err
 	})
@@ -84,12 +84,12 @@ func (s *importSuite) prepareModel(c *tc.C) description.Model {
 		cloudUUID := tc.Must(c, uuid.NewUUID).String()
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
-			VALUES (?,'lxd', 1, 'placeholder', true)`, cloudUUID); err != nil {
+			VALUES ($1,'lxd', 1, 'placeholder', true)`, cloudUUID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO model (uuid, activated, cloud_uuid, model_type_id, life_id, name, qualifier)
-			VALUES (?, true, ?, 0, 1, 'test-model', 'integration')
+			VALUES ($1, true, $2, 0, 1, 'test-model', 'integration')
 		`, s.ModelUUID(), cloudUUID); err != nil {
 			return err
 		}
@@ -99,7 +99,7 @@ func (s *importSuite) prepareModel(c *tc.C) description.Model {
 	tc.Must2_0(c, s.ModelTxnRunner().StdTxn, c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-			VALUES (?, ?, 'test-model', 'integration', 'iaas', 'lxd', 'fake')
+			VALUES ($1, $2, 'test-model', 'integration', 'iaas', 'lxd', 'fake')
 		`, s.ModelUUID(), jujutesting.ControllerTag.Id())
 		return err
 	})
@@ -152,22 +152,22 @@ func (s *importSuite) prepareApplication(c *tc.C, desc description.Model) {
 		unitUUID := tc.Must(c, uuid.NewUUID).String()
 		if _, err := tx.ExecContext(ctx, `
 		INSERT INTO net_node (uuid)
-		VALUES (?)`, netNodeUUID); err != nil {
+		VALUES ($1)`, netNodeUUID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 		INSERT INTO charm (uuid, reference_name)
-		VALUES (?, ?)`, charmUUID, "ch:amd64/jammy/qa-0"); err != nil {
+		VALUES ($1, $2)`, charmUUID, "ch:amd64/jammy/qa-0"); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 		INSERT INTO application (uuid, name, charm_uuid, life_id, space_uuid)
-		VALUES (?, ?, ?, ?, ?)`, appUUID, "qa", charmUUID, 0, network.AlphaSpaceId); err != nil {
+		VALUES ($1, $2, $3, $4, $5)`, appUUID, "qa", charmUUID, 0, network.AlphaSpaceId); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `
 		INSERT INTO unit (uuid, application_uuid, charm_uuid, net_node_uuid, name, life_id)
-		VALUES (?, ?, ?, ?, ?, 0)`, unitUUID, appUUID, charmUUID, netNodeUUID, "qa/0"); err != nil {
+		VALUES ($1, $2, $3, $4, $5, 0)`, unitUUID, appUUID, charmUUID, netNodeUUID, "qa/0"); err != nil {
 			return err
 		}
 		return nil

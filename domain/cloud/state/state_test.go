@@ -97,7 +97,7 @@ func (s *stateSuite) assertCloud(c *tc.C, cloud cloud.Cloud) string {
 	db := s.DB()
 
 	// Check the cloud record.
-	row := db.QueryRow("SELECT uuid, name, cloud_type, endpoint, identity_endpoint, storage_endpoint, skip_tls_verify FROM v_cloud WHERE name = ?", "fluffy")
+	row := db.QueryRow("SELECT uuid, name, cloud_type, endpoint, identity_endpoint, storage_endpoint, skip_tls_verify FROM v_cloud WHERE name = $1", "fluffy")
 	c.Assert(row.Err(), tc.ErrorIsNil)
 
 	var dbCloud dbCloud
@@ -140,7 +140,7 @@ func (s *stateSuite) assertAuthTypes(c *tc.C, cloudUUID string, expected cloud.A
 	}
 	c.Assert(rows.Err(), tc.ErrorIsNil)
 
-	rows, err = db.Query("SELECT auth_type_id FROM cloud_auth_type WHERE cloud_uuid = ?", cloudUUID)
+	rows, err = db.Query("SELECT auth_type_id FROM cloud_auth_type WHERE cloud_uuid = $1", cloudUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	defer func() { _ = rows.Close() }()
 
@@ -162,7 +162,7 @@ func (s *stateSuite) assertAuthTypes(c *tc.C, cloudUUID string, expected cloud.A
 func (s *stateSuite) assertCaCerts(c *tc.C, cloudUUID string, expected []string) {
 	db := s.DB()
 
-	rows, err := db.Query("SELECT ca_cert FROM cloud_ca_cert WHERE cloud_uuid = ?", cloudUUID)
+	rows, err := db.Query("SELECT ca_cert FROM cloud_ca_cert WHERE cloud_uuid = $1", cloudUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	defer func() { _ = rows.Close() }()
 
@@ -194,7 +194,7 @@ func regionsFromDbRegions(dbRegions []cloudRegion) []cloud.Region {
 func (s *stateSuite) assertRegions(c *tc.C, cloudUUID string, expected []cloud.Region) {
 	db := s.DB()
 
-	rows, err := db.Query("SELECT name, endpoint, identity_endpoint, storage_endpoint FROM cloud_region WHERE cloud_uuid = ?", cloudUUID)
+	rows, err := db.Query("SELECT name, endpoint, identity_endpoint, storage_endpoint FROM cloud_region WHERE cloud_uuid = $1", cloudUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	defer func() { _ = rows.Close() }()
 
@@ -404,7 +404,7 @@ func (s *stateSuite) TestDeleteCloud(c *tc.C) {
 	row := s.DB().QueryRow(`
 SELECT uuid, access_type, grant_to, grant_on
 FROM v_permission p
-WHERE p.grant_to = ?
+WHERE p.grant_to = $1
 `, "fluffy")
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	var grantOn string
@@ -459,7 +459,7 @@ func (s *stateSuite) TestDeleteCloudWithCredentials(c *tc.C) {
 		// Insert a credential for the cloud.
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO cloud_credential (uuid, name, cloud_uuid, auth_type_id, owner_uuid)
-SELECT ?, 'default', uuid, 1, ? FROM cloud WHERE cloud.name = ?
+SELECT $1, 'default', uuid, 1, $2 FROM cloud WHERE cloud.name = $3
 `, credUUID, s.adminUUID.String(), "fluffy")
 		if err != nil {
 			return err
@@ -467,7 +467,7 @@ SELECT ?, 'default', uuid, 1, ? FROM cloud WHERE cloud.name = ?
 		// Insert a credential attribute.
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO cloud_credential_attribute (cloud_credential_uuid, "key", value)
-VALUES (?, 'username', 'admin')
+VALUES ($1, 'username', 'admin')
 `, credUUID)
 		return err
 	})
@@ -483,11 +483,11 @@ VALUES (?, 'username', 'admin')
 	// Verify credentials and their attributes are also gone.
 	var credCount, attrCount int
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM cloud_credential WHERE uuid = ?", credUUID).Scan(&credCount)
+		err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM cloud_credential WHERE uuid = $1", credUUID).Scan(&credCount)
 		if err != nil {
 			return err
 		}
-		return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM cloud_credential_attribute WHERE cloud_credential_uuid = ?`, credUUID).Scan(&attrCount)
+		return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM cloud_credential_attribute WHERE cloud_credential_uuid = $1`, credUUID).Scan(&attrCount)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(credCount, tc.Equals, 0)
@@ -503,7 +503,7 @@ func (s *stateSuite) TestDeleteCloudWithCredentialAndModel(c *tc.C) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO cloud_credential (uuid, name, cloud_uuid, auth_type_id, owner_uuid)
-SELECT ?, 'default', uuid, 1, ? FROM cloud WHERE cloud.name = ?
+SELECT $1, 'default', uuid, 1, $2 FROM cloud WHERE cloud.name = $3
 `, credUUID, s.adminUUID.String(), "fluffy")
 		return err
 	})
@@ -546,7 +546,7 @@ SELECT ?, 'default', uuid, 1, ? FROM cloud WHERE cloud.name = ?
 	// Verify the credential is still intact.
 	var credCount int
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM cloud_credential WHERE uuid = ?", credUUID).Scan(&credCount)
+		return tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM cloud_credential WHERE uuid = $1", credUUID).Scan(&credCount)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	c.Assert(credCount, tc.Equals, 1)
@@ -566,7 +566,7 @@ func (s *stateSuite) ensureUser(c *tc.C, userUUID, name, createdByUUID string) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO user (uuid, name, display_name, external, removed, created_by_uuid, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 		`, userUUID, name, name, false, false, createdByUUID, time.Now())
 		return err
 	})
@@ -574,7 +574,7 @@ func (s *stateSuite) ensureUser(c *tc.C, userUUID, name, createdByUUID string) {
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO user_authentication (user_uuid, disabled)
-			VALUES (?, ?)
+			VALUES ($1, $2)
 		`, userUUID, false)
 		return err
 	})
@@ -587,7 +587,7 @@ func (s *stateSuite) checkPermissionRow(c *tc.C, access permission.Access, expec
 	row := db.QueryRow(`
 SELECT uuid
 FROM user
-WHERE name = ?
+WHERE name = $1
 `, expectedGrantTo)
 	c.Assert(row.Err(), tc.ErrorIsNil)
 	var userUUID string
@@ -626,7 +626,7 @@ func (s *stateSuite) TestGetCloudForUUID(c *tc.C) {
 
 	db := s.DB()
 	var uuid corecloud.UUID
-	err := db.QueryRow("SELECT uuid FROM v_cloud where name = ?", testCloud.Name).Scan(&uuid)
+	err := db.QueryRow("SELECT uuid FROM v_cloud where name = $1", testCloud.Name).Scan(&uuid)
 	c.Assert(err, tc.ErrorIsNil)
 
 	c.Assert(err, tc.ErrorIsNil)

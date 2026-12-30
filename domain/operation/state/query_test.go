@@ -150,7 +150,7 @@ func (s *querySuite) TestGetOperationsFilterByActionNames(c *tc.C) {
 	s.addOperationTaskStatus(c, taskUUID1, "running")
 
 	// Operation with "other-action"
-	s.query(c, `INSERT INTO charm_action (charm_uuid, "key") VALUES (?, ?)`, charmUUID, "other-action")
+	s.query(c, `INSERT INTO charm_action (charm_uuid, "key") VALUES ($1, $2)`, charmUUID, "other-action")
 	opUUID2 := s.addOperation(c)
 	s.addOperationAction(c, opUUID2, charmUUID, "other-action")
 	unitUUID2 := s.addUnitWithName(c, charmUUID, "filterbyaction-test-app/1")
@@ -241,7 +241,7 @@ func (s *querySuite) TestGetOperationsComplexFilterCombination(c *tc.C) {
 	s.addOperationUnitTask(c, taskUUID2, unitUUID2)
 
 	// Operation 3: different action (shouldn't match)
-	s.query(c, `INSERT INTO charm_action (charm_uuid, "key") VALUES (?, ?)`, charmUUID, "other-action")
+	s.query(c, `INSERT INTO charm_action (charm_uuid, "key") VALUES ($1, $2)`, charmUUID, "other-action")
 	opUUID3 := s.addOperation(c)
 	s.addOperationAction(c, opUUID3, charmUUID, "other-action")
 	taskUUID3 := s.addOperationTaskWithID(c, opUUID3, "task-3", "running")
@@ -455,7 +455,7 @@ func (s *querySuite) TestGetOperationByIDWithTimestamps(c *tc.C) {
 	startedAt := now.Add(-time.Hour)
 	completedAt := now.Add(-time.Minute)
 
-	s.query(c, `UPDATE operation SET started_at = ?, completed_at = ? WHERE uuid = ?`,
+	s.query(c, `UPDATE operation SET started_at = $1, completed_at = $2 WHERE uuid = $3`,
 		startedAt, completedAt, opUUID)
 
 	opID := s.selectDistinctValues(c, "operation_id", "operation")[0]
@@ -485,7 +485,7 @@ func (s *querySuite) TestGetOperationByIDWithSummary(c *tc.C) {
 	s.addOperationAction(c, opUUID, charmUUID, "test-action")
 
 	expectedSummary := "Test operation summary"
-	s.query(c, `UPDATE operation SET summary = ? WHERE uuid = ?`, expectedSummary, opUUID)
+	s.query(c, `UPDATE operation SET summary = $1 WHERE uuid = $2`, expectedSummary, opUUID)
 
 	opID := s.selectDistinctValues(c, "operation_id", "operation")[0]
 	opIDUint, err := strconv.ParseUint(opID, 10, 64)
@@ -1009,8 +1009,8 @@ func (s *querySuite) TestGetOperationsFilterByMultipleActionNames(c *tc.C) {
 	// Arrange
 	charmUUID := s.addCharm(c)
 	s.addCharmAction(c, charmUUID)
-	s.query(c, `INSERT INTO charm_action (charm_uuid, "key") VALUES (?, ?)`, charmUUID, "other-action")
-	s.query(c, `INSERT INTO charm_action (charm_uuid, "key") VALUES (?, ?)`, charmUUID, "third-action")
+	s.query(c, `INSERT INTO charm_action (charm_uuid, "key") VALUES ($1, $2)`, charmUUID, "other-action")
+	s.query(c, `INSERT INTO charm_action (charm_uuid, "key") VALUES ($1, $2)`, charmUUID, "third-action")
 
 	// Operation with "test-action"
 	opUUID1 := s.addOperation(c)
@@ -1182,7 +1182,7 @@ func (s *querySuite) TestGetOperationsCombinedFilters(c *tc.C) {
 	// Arrange
 	charmUUID := s.addCharm(c)
 	s.addCharmAction(c, charmUUID)
-	s.query(c, `INSERT INTO charm_action (charm_uuid, "key") VALUES (?, ?)`, charmUUID, "other-action")
+	s.query(c, `INSERT INTO charm_action (charm_uuid, "key") VALUES ($1, $2)`, charmUUID, "other-action")
 
 	// Operation 1: test-action on combined-app1/0, completed
 	opUUID1 := s.addOperation(c)
@@ -1691,7 +1691,7 @@ func (s *querySuite) addFlagOperations(c *tc.C) {
 	machines := make(map[coremachine.Name]string)
 	for _, op := range flagOperations {
 		opUUID := s.addOperation(c)
-		s.query(c, `UPDATE operation SET summary = ? WHERE uuid = ?`, op.name, opUUID)
+		s.query(c, `UPDATE operation SET summary = $1 WHERE uuid = $2`, op.name, opUUID)
 		if op.action != "" {
 			s.addOperationAction(c, opUUID, charmUUID, op.action)
 		}

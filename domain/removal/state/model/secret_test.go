@@ -33,7 +33,7 @@ func (s *secretSuite) TestDeleteUnitOwnedSecrets(c *tc.C) {
 
 	_, err := s.DB().ExecContext(
 		ctx,
-		"INSERT INTO secret_unit_owner (secret_id, unit_uuid) VALUES (?, ?)",
+		"INSERT INTO secret_unit_owner (secret_id, unit_uuid) VALUES ($1, $2)",
 		sec, unit,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -61,7 +61,7 @@ func (s *secretSuite) TestDeleteApplicationOwnedSecrets(c *tc.C) {
 	sec := s.addSecretWithRevisionsAndContent(c, app)
 
 	_, err := s.DB().ExecContext(
-		ctx, "INSERT INTO secret_application_owner (secret_id, application_uuid) VALUES (?, ?)", sec, app)
+		ctx, "INSERT INTO secret_application_owner (secret_id, application_uuid) VALUES ($1, $2)", sec, app)
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = st.DeleteApplicationOwnedSecretContent(ctx, app)
@@ -87,7 +87,7 @@ func (s *secretSuite) TestGetApplicationOwnedSecretRevisionRefs(c *tc.C) {
 	sec := s.addSecretWithRevisionsAndContent(c, app)
 
 	_, err := s.DB().ExecContext(
-		ctx, "INSERT INTO secret_application_owner (secret_id, application_uuid) VALUES (?, ?)", sec, app)
+		ctx, "INSERT INTO secret_application_owner (secret_id, application_uuid) VALUES ($1, $2)", sec, app)
 	c.Assert(err, tc.ErrorIsNil)
 
 	ids, err := st.GetApplicationOwnedSecretRevisionRefs(ctx, app)
@@ -105,7 +105,7 @@ func (s *secretSuite) TestGetUnitOwnedSecretRevisionRefs(c *tc.C) {
 	sec := s.addSecretWithRevisionsAndContent(c, app)
 
 	_, err := s.DB().ExecContext(
-		ctx, "INSERT INTO secret_unit_owner (secret_id, unit_uuid) VALUES (?, ?)", sec, unit)
+		ctx, "INSERT INTO secret_unit_owner (secret_id, unit_uuid) VALUES ($1, $2)", sec, unit)
 	c.Assert(err, tc.ErrorIsNil)
 
 	ids, err := st.GetUnitOwnedSecretRevisionRefs(ctx, unit)
@@ -157,11 +157,11 @@ func (s *secretSuite) assertDeleteAllRevisions(c *tc.C, revs []int) {
 	sec := s.addSecretWithRevisionsAndContent(c, app)
 	uri := &coresecrets.URI{ID: sec}
 
-	q := "INSERT INTO secret_application_owner (secret_id, application_uuid) VALUES (?, ?)"
+	q := "INSERT INTO secret_application_owner (secret_id, application_uuid) VALUES ($1, $2)"
 	_, err := s.DB().ExecContext(ctx, q, sec, app)
 	c.Assert(err, tc.ErrorIsNil)
 
-	q = "INSERT INTO secret_unit_owner (secret_id, unit_uuid) VALUES (?, ?)"
+	q = "INSERT INTO secret_unit_owner (secret_id, unit_uuid) VALUES ($1, $2)"
 	_, err = s.DB().ExecContext(ctx, q, sec, unit)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -240,7 +240,7 @@ func (s *secretSuite) TestDeleteUserSecretRevisionRef(c *tc.C) {
 
 	row := s.DB().QueryRowContext(
 		ctx,
-		"SELECT count(*) FROM secret_deleted_value_ref WHERE revision_uuid = ?",
+		"SELECT count(*) FROM secret_deleted_value_ref WHERE revision_uuid = $1",
 		"revision_id_1",
 	)
 	var count int
@@ -260,23 +260,23 @@ func (s *secretSuite) addSecretWithRevisionsAndContentWithSuffix(c *tc.C, appUUI
 	if suffix != "" {
 		sec = "secret_id_" + suffix
 	}
-	_, err := s.DB().ExecContext(ctx, "INSERT INTO secret VALUES (?)", sec)
+	_, err := s.DB().ExecContext(ctx, "INSERT INTO secret VALUES ($1)", sec)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(
 		ctx, `
-INSERT INTO secret_metadata (secret_id, version, rotate_policy_id, create_time, update_time) VALUES (?, ?, ?, ?, ?)`, sec,
+INSERT INTO secret_metadata (secret_id, version, rotate_policy_id, create_time, update_time) VALUES ($1, $2, $3, $4, $5)`, sec,
 		1, 0, s.now, s.now)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(
 		ctx, `
 INSERT INTO secret_reference (secret_id, latest_revision, owner_application_uuid, updated_at) 
-VALUES (?, ?, ?, ?)`, sec, 0, appUUID, time.Now().UTC())
+VALUES ($1, $2, $3, $4)`, sec, 0, appUUID, time.Now().UTC())
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(
-		ctx, "INSERT INTO secret_rotation (secret_id, next_rotation_time) VALUES (?, DATETIME('now'))", sec)
+		ctx, "INSERT INTO secret_rotation (secret_id, next_rotation_time) VALUES ($1, DATETIME('now'))", sec)
 	c.Assert(err, tc.ErrorIsNil)
 
 	for i := range 3 {
@@ -288,34 +288,34 @@ VALUES (?, ?, ?, ?)`, sec, 0, appUUID, time.Now().UTC())
 		_, err := s.DB().ExecContext(
 			ctx, `
 INSERT INTO secret_revision (uuid, secret_id, revision, create_time, update_time) 
-VALUES (?, ?, ?, ?, ?)`, rev, sec, i, s.now, s.now)
+VALUES ($1, $2, $3, $4, $5)`, rev, sec, i, s.now, s.now)
 		c.Assert(err, tc.ErrorIsNil)
 
 		_, err = s.DB().ExecContext(
 			ctx,
-			"INSERT INTO secret_value_ref (revision_uuid, backend_uuid, revision_id) VALUES (?, ?, ?)",
+			"INSERT INTO secret_value_ref (revision_uuid, backend_uuid, revision_id) VALUES ($1, $2, $3)",
 			rev, "backend-uuid", i,
 		)
 		c.Assert(err, tc.ErrorIsNil)
 
 		_, err = s.DB().ExecContext(
 			ctx,
-			"INSERT INTO secret_deleted_value_ref (revision_uuid, backend_uuid, revision_id) VALUES (?, ?, ?)",
+			"INSERT INTO secret_deleted_value_ref (revision_uuid, backend_uuid, revision_id) VALUES ($1, $2, $3)",
 			rev, "backend-uuid", i,
 		)
 		c.Assert(err, tc.ErrorIsNil)
 
 		_, err = s.DB().ExecContext(
-			ctx, "INSERT INTO secret_revision_obsolete (revision_uuid) VALUES (?)", rev)
+			ctx, "INSERT INTO secret_revision_obsolete (revision_uuid) VALUES ($1)", rev)
 		c.Assert(err, tc.ErrorIsNil)
 
 		_, err = s.DB().ExecContext(
-			ctx, "INSERT INTO secret_revision_expire (revision_uuid, expire_time) VALUES (?, DATETIME('now'))", rev)
+			ctx, "INSERT INTO secret_revision_expire (revision_uuid, expire_time) VALUES ($1, DATETIME('now'))", rev)
 		c.Assert(err, tc.ErrorIsNil)
 
 		_, err = s.DB().ExecContext(
 			ctx,
-			"INSERT INTO secret_content (revision_uuid, name, content) VALUES (?, ?, ?)",
+			"INSERT INTO secret_content (revision_uuid, name, content) VALUES ($1, $2, $3)",
 			rev, "name", "random-secret-content",
 		)
 		c.Assert(err, tc.ErrorIsNil)
@@ -334,20 +334,20 @@ func (s *secretSuite) addSecretWithRevisions(
 	ctx := c.Context()
 
 	uri := coresecrets.NewURI()
-	_, err := s.DB().ExecContext(ctx, "INSERT INTO secret VALUES (?)", uri.ID)
+	_, err := s.DB().ExecContext(ctx, "INSERT INTO secret VALUES ($1)", uri.ID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	q := `
 INSERT INTO secret_metadata (secret_id, version, rotate_policy_id, auto_prune, create_time, update_time)
-VALUES (?, ?, ?, ?, ?, ?)`
+VALUES ($1, $2, $3, $4, $5, $6)`
 	_, err = s.DB().ExecContext(ctx, q, uri.ID, 1, 0, autoPrune, s.now, s.now)
 	c.Assert(err, tc.ErrorIsNil)
 
 	if modelOwned {
-		q := "INSERT INTO secret_model_owner (secret_id) VALUES (?)"
+		q := "INSERT INTO secret_model_owner (secret_id) VALUES ($1)"
 		_, err = s.DB().ExecContext(ctx, q, uri.ID)
 	} else {
-		q := "INSERT INTO secret_application_owner (secret_id, application_uuid) VALUES (?, ?)"
+		q := "INSERT INTO secret_application_owner (secret_id, application_uuid) VALUES ($1, $2)"
 		_, err = s.DB().ExecContext(ctx, q, uri.ID, appUUID)
 	}
 	c.Assert(err, tc.ErrorIsNil)
@@ -357,19 +357,19 @@ VALUES (?, ?, ?, ?, ?, ?)`
 		revUUID := uri.ID + "_revision_" + strconv.Itoa(revision)
 		revUUIDs[revision] = revUUID
 
-		q := "INSERT INTO secret_revision (uuid, secret_id, revision, create_time, update_time) VALUES (?, ?, ?, ?, ?)"
+		q := "INSERT INTO secret_revision (uuid, secret_id, revision, create_time, update_time) VALUES ($1, $2, $3, $4, $5)"
 		_, err := s.DB().ExecContext(ctx, q, revUUID, uri.ID, revision, s.now, s.now)
 		c.Assert(err, tc.ErrorIsNil)
 
-		q = "INSERT INTO secret_content (revision_uuid, name, content) VALUES (?, ?, ?)"
+		q = "INSERT INTO secret_content (revision_uuid, name, content) VALUES ($1, $2, $3)"
 		_, err = s.DB().ExecContext(ctx, q, revUUID, "name", "content-"+strconv.Itoa(revision))
 		c.Assert(err, tc.ErrorIsNil)
 
-		q = "INSERT INTO secret_value_ref (revision_uuid, backend_uuid, revision_id) VALUES (?, ?, ?)"
+		q = "INSERT INTO secret_value_ref (revision_uuid, backend_uuid, revision_id) VALUES ($1, $2, $3)"
 		_, err = s.DB().ExecContext(ctx, q, revUUID, "backend-uuid", revUUID)
 		c.Assert(err, tc.ErrorIsNil)
 
-		q = "INSERT INTO secret_revision_obsolete (revision_uuid, obsolete) VALUES (?, ?)"
+		q = "INSERT INTO secret_revision_obsolete (revision_uuid, obsolete) VALUES ($1, $2)"
 		_, err = s.DB().ExecContext(ctx, q, revUUID, obsolete)
 		c.Assert(err, tc.ErrorIsNil)
 	}
@@ -386,7 +386,7 @@ func (s *secretSuite) checkRevisionDoesNotExist(c *tc.C, uri *coresecrets.URI, r
 }
 
 func (s *secretSuite) selectRevisionCount(c *tc.C, uri *coresecrets.URI, revision int) int {
-	q := "SELECT count(*) FROM secret_revision WHERE secret_id = ? AND revision = ?"
+	q := "SELECT count(*) FROM secret_revision WHERE secret_id = $1 AND revision = $2"
 	row := s.DB().QueryRowContext(c.Context(), q, uri.ID, revision)
 
 	var count int
@@ -408,11 +408,11 @@ func (s *secretSuite) TestDeleteApplicationOwnedSecretContentIsolation(c *tc.C) 
 	sec2 := s.addSecretWithRevisionsAndContentWithSuffix(c, app2, "app2")
 
 	_, err := s.DB().ExecContext(
-		ctx, "INSERT INTO secret_application_owner (secret_id, application_uuid) VALUES (?, ?)", sec1, app1)
+		ctx, "INSERT INTO secret_application_owner (secret_id, application_uuid) VALUES ($1, $2)", sec1, app1)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(
-		ctx, "INSERT INTO secret_application_owner (secret_id, application_uuid) VALUES (?, ?)", sec2, app2)
+		ctx, "INSERT INTO secret_application_owner (secret_id, application_uuid) VALUES ($1, $2)", sec2, app2)
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = st.DeleteApplicationOwnedSecretContent(ctx, app1)
@@ -438,11 +438,11 @@ func (s *secretSuite) TestDeleteUnitOwnedSecretContentIsolation(c *tc.C) {
 	sec2 := s.addSecretWithRevisionsAndContentWithSuffix(c, app2, "unit2")
 
 	_, err := s.DB().ExecContext(
-		ctx, "INSERT INTO secret_unit_owner (secret_id, unit_uuid) VALUES (?, ?)", sec1, unit1)
+		ctx, "INSERT INTO secret_unit_owner (secret_id, unit_uuid) VALUES ($1, $2)", sec1, unit1)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(
-		ctx, "INSERT INTO secret_unit_owner (secret_id, unit_uuid) VALUES (?, ?)", sec2, unit2)
+		ctx, "INSERT INTO secret_unit_owner (secret_id, unit_uuid) VALUES ($1, $2)", sec2, unit2)
 	c.Assert(err, tc.ErrorIsNil)
 
 	err = st.DeleteUnitOwnedSecretContent(ctx, unit1)
@@ -460,21 +460,21 @@ func (s *secretSuite) addAppAndUnit(c *tc.C) (string, string) {
 	ctx := c.Context()
 
 	charmUUID := uuid.MustNewUUID().String()
-	q := "INSERT INTO charm (uuid, reference_name, source_id, architecture_id) VALUES (?, ?, ?, ?)"
+	q := "INSERT INTO charm (uuid, reference_name, source_id, architecture_id) VALUES ($1, $2, $3, $4)"
 	_, err := s.DB().ExecContext(ctx, q, charmUUID, charmUUID, 1, 0)
 	c.Assert(err, tc.ErrorIsNil)
 
 	appUUID := uuid.MustNewUUID().String()
-	q = "INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, ?, ?, ?, ?)"
+	q = "INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, $2, $3, $4, $5)"
 	_, err = s.DB().ExecContext(ctx, q, appUUID, appUUID, 0, charmUUID, network.AlphaSpaceId)
 	c.Assert(err, tc.ErrorIsNil)
 
 	nodeUUID := uuid.MustNewUUID().String()
-	_, err = s.DB().Exec("INSERT INTO net_node (uuid) VALUES (?)", nodeUUID)
+	_, err = s.DB().Exec("INSERT INTO net_node (uuid) VALUES ($1)", nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	unitUUID := uuid.MustNewUUID().String()
-	q = "INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES (?, ?, ?, ?, ?, ?)"
+	q = "INSERT INTO unit (uuid, name, life_id, application_uuid, charm_uuid, net_node_uuid) VALUES ($1, $2, $3, $4, $5, $6)"
 	_, err = s.DB().Exec(q, unitUUID, unitUUID, 0, appUUID, charmUUID, nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 

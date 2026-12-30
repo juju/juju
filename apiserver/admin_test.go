@@ -497,7 +497,7 @@ func (s *loginSuite) seedModelDB(c *tc.C, modelUUID coremodel.UUID, name string)
 		c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-VALUES (?, ?, ?, 'prod', 'iaas', ?, 'dummy')`,
+VALUES ($1, $2, $3, 'prod', 'iaas', $4, 'dummy')`,
 				modelUUID.String(), s.ControllerUUID, name, s.CloudName)
 			return err
 		})
@@ -511,7 +511,7 @@ func (s *loginSuite) seedMachine(
 		c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 			netNodeUUID := uuid.MustNewUUID().String()
 			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO net_node (uuid) VALUES (?)`, netNodeUUID); err != nil {
+				`INSERT INTO net_node (uuid) VALUES ($1)`, netNodeUUID); err != nil {
 				return err
 			}
 
@@ -521,7 +521,7 @@ INSERT INTO machine (
     uuid, name, net_node_uuid, life_id, nonce,
     password_hash_algorithm_id, password_hash
 )
-VALUES (?, '0', ?, 0, ?, 0, ?)`,
+VALUES ($1, '0', $2, 0, $3, 0, $4)`,
 				machineUUID, netNodeUUID, nonce,
 				internalpassword.AgentPasswordHash(password)); err != nil {
 				return err
@@ -529,7 +529,7 @@ VALUES (?, '0', ?, 0, ?, 0, ?)`,
 
 			_, err := tx.ExecContext(ctx, `
 INSERT INTO machine_cloud_instance (machine_uuid, life_id, instance_id)
-VALUES (?, 0, 'instance-0')`, machineUUID)
+VALUES ($1, 0, 'instance-0')`, machineUUID)
 			return err
 		})
 	c.Assert(err, tc.ErrorIsNil)
@@ -541,7 +541,7 @@ func (s *loginSuite) beginImport(c *tc.C, modelUUID coremodel.UUID) {
 	err := s.ControllerTxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model_migration_import (uuid, model_uuid, source_migration_uuid, updated_at)
-VALUES (?, ?, ?, '2026-01-02T03:04:05Z')`,
+VALUES ($1, $2, $3, '2026-01-02T03:04:05Z')`,
 			uuid.MustNewUUID().String(), modelUUID.String(), uuid.MustNewUUID().String())
 		return err
 	})

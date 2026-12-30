@@ -165,14 +165,14 @@ func (s *watcherSuite) insertCharm(c *tc.C, kind charmKind) corecharm.ID {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO charm (uuid, reference_name, architecture_id)
-VALUES (?, ?, 0);
+VALUES ($1, $2, 0);
 `, charmID.String(), charmID.String())
 		if err != nil || kind == regularCharm {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `
 INSERT INTO charm_scriptlet (charm_uuid, path, content)
-VALUES (?, 'hook.star', 'def init(): pass');
+VALUES ($1, 'hook.star', 'def init(): pass');
 `, charmID.String())
 		return err
 	})
@@ -186,7 +186,7 @@ func (s *watcherSuite) insertApplication(
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid)
-VALUES (?, ?, 0, ?, '656b4a82-e28c-53d6-a014-f0dd53417eb6');
+VALUES ($1, $2, 0, $3, '656b4a82-e28c-53d6-a014-f0dd53417eb6');
 `, applicationID.String(), applicationID.String(), charmID.String())
 		if err != nil {
 			return err
@@ -202,8 +202,8 @@ func (s *watcherSuite) setApplicationLife(
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 UPDATE application
-SET life_id = ?
-WHERE uuid = ?;
+SET life_id = $1
+WHERE uuid = $2;
 `, life, applicationID.String())
 		return err
 	})
@@ -215,7 +215,7 @@ func (s *watcherSuite) setApplicationCharm(
 ) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-UPDATE application SET charm_uuid = ? WHERE uuid = ?;
+UPDATE application SET charm_uuid = $1 WHERE uuid = $2;
 `, charmID.String(), applicationID.String())
 		return err
 	})
@@ -228,7 +228,7 @@ func (s *watcherSuite) setApplicationConfigHash(
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO application_config_hash (application_uuid, sha256)
-VALUES (?, ?)
+VALUES ($1, $2)
 ON CONFLICT(application_uuid) DO UPDATE SET sha256 = excluded.sha256;
 `, applicationID.String(), hash)
 		return err

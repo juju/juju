@@ -49,7 +49,7 @@ func (s *storagePoolSchemaSuite) TestStoragePoolImmutableOrigin(c *tc.C) {
 		`
 UPDATE storage_pool
 SET    origin_id = 2
-WHERE  uuid = ?
+WHERE  uuid = $1
 `,
 		storagePoolUUID.String(),
 	)

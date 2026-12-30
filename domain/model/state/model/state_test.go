@@ -275,7 +275,7 @@ func (s *modelSuite) TestGetModelMetrics(c *tc.C) {
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().ExecContext(c.Context(), `
-		INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ('123', 'foo', 0, '456', ?);
+		INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ('123', 'foo', 0, '456', $1);
 		`, network.AlphaSpaceId)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -323,8 +323,8 @@ func (s *modelSuite) TestSetModelConstraints(c *tc.C) {
 
 	_, err := s.DB().ExecContext(c.Context(), `
 INSERT INTO space (uuid, name) VALUES
-	(?, ?),
-	(?, ?)`,
+	($1, $2),
+	($3, $4)`,
 		uuid.MustNewUUID().String(), "space1",
 		uuid.MustNewUUID().String(), "space2",
 	)
@@ -453,8 +453,8 @@ func (s *modelSuite) TestSetModelConstraintsOverwrites(c *tc.C) {
 
 	_, err := s.DB().ExecContext(c.Context(), `
 INSERT INTO space (uuid, name) VALUES
-	(?, ?),
-	(?, ?)`,
+	($1, $2),
+	($3, $4)`,
 		uuid.MustNewUUID().String(), "space1",
 		uuid.MustNewUUID().String(), "space2",
 	)
@@ -897,7 +897,7 @@ func (s *modelSuite) TestEnsureDefaultStoragePools(c *tc.C) {
 	)
 	err = s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT name, origin_id, type FROM storage_pool WHERE uuid = ?",
+		"SELECT name, origin_id, type FROM storage_pool WHERE uuid = $1",
 		createArgs[0].UUID,
 	).Scan(&nameVal, &originIDVal, &typeVal)
 	c.Check(err, tc.ErrorIsNil)
@@ -908,7 +908,7 @@ func (s *modelSuite) TestEnsureDefaultStoragePools(c *tc.C) {
 
 	rows, err := s.DB().QueryContext(
 		c.Context(),
-		"SELECT key, value FROM storage_pool_attribute WHERE storage_pool_uuid = ?",
+		"SELECT key, value FROM storage_pool_attribute WHERE storage_pool_uuid = $1",
 		createArgs[0].UUID,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -945,7 +945,7 @@ func (s *modelSuite) TestEnsureDefaultStoragePoolsWithNoAttributes(c *tc.C) {
 		originIDVal      int
 	)
 	err = s.DB().QueryRow(
-		"SELECT name, origin_id, type FROM storage_pool WHERE uuid = ?",
+		"SELECT name, origin_id, type FROM storage_pool WHERE uuid = $1",
 		createArgs[0].UUID,
 	).Scan(&nameVal, &originIDVal, &typeVal)
 	c.Check(err, tc.ErrorIsNil)
@@ -956,7 +956,7 @@ func (s *modelSuite) TestEnsureDefaultStoragePoolsWithNoAttributes(c *tc.C) {
 
 	rows, err := s.DB().QueryContext(
 		c.Context(),
-		"SELECT key, value FROM storage_pool_attribute WHERE storage_pool_uuid = ?",
+		"SELECT key, value FROM storage_pool_attribute WHERE storage_pool_uuid = $1",
 		createArgs[0].UUID,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -1245,7 +1245,7 @@ func (s *modelSuite) TestIsImportingModelNotImporting(c *tc.C) {
 	err := s.ModelTxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type) 
-VALUES (?, ?, 'test-model', 'admin', 'iaas', 'test-cloud', 'ec2')
+VALUES ($1, $2, 'test-model', 'admin', 'iaas', 'test-cloud', 'ec2')
 		`, modelUUID, "controller-uuid")
 		return err
 	})
@@ -1263,12 +1263,12 @@ func (s *modelSuite) TestIsImportingModelImporting(c *tc.C) {
 	err := s.ModelTxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type) 
-VALUES (?, ?, 'test-model', 'admin', 'iaas', 'test-cloud', 'ec2')
+VALUES ($1, $2, 'test-model', 'admin', 'iaas', 'test-cloud', 'ec2')
 		`, modelUUID, "controller-uuid"); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO model_migrating (uuid, model_uuid) VALUES (?, ?)
+INSERT INTO model_migrating (uuid, model_uuid) VALUES ($1, $2)
 		`, uuid.MustNewUUID().String(), modelUUID)
 		return err
 	})

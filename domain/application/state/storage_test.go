@@ -47,14 +47,14 @@ func (s *storageSuite) TestGetStorageUUIDByID(c *tc.C) {
 
 	poolUUID := tc.Must(c, domainstorage.NewStoragePoolUUID)
 	_, err := s.ModelSuite.DB().Exec(`
-INSERT INTO storage_pool (uuid, name, type) VALUES (?, ?, ?)`,
+INSERT INTO storage_pool (uuid, name, type) VALUES ($1, $2, $3)`,
 		poolUUID, "rootfs", "rootfs")
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.ModelSuite.DB().Exec(`
 INSERT INTO storage_instance(uuid, charm_name, storage_name, storage_id,
                              storage_kind_id, life_id, storage_pool_uuid,
                              requested_size_mib)
-VALUES (?, ?, ?, ?, 1, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4, 1, $5, $6, $7)`,
 		uuid.String(),
 		"mycharm",
 		"pgdata",
@@ -92,7 +92,7 @@ func (s *applicationStateSuite) createStoragePool(
 ) domainstorage.StoragePoolUUID {
 	poolUUID := tc.Must(c, domainstorage.NewStoragePoolUUID)
 	_, err := s.DB().Exec(`
-INSERT INTO storage_pool (uuid, name, type) VALUES (?, ?, ?)
+INSERT INTO storage_pool (uuid, name, type) VALUES ($1, $2, $3)
 `,
 		poolUUID, name, providerType,
 	)
@@ -340,7 +340,7 @@ func (s *applicationStateSuite) TestGetApplicationStorageDirectivesInfoIgnoresUn
 
 	var currentCharmUUID string
 	err = s.DB().QueryRowContext(
-		ctx, `SELECT charm_uuid FROM application WHERE uuid = ?`, appUUID,
+		ctx, `SELECT charm_uuid FROM application WHERE uuid = $1`, appUUID,
 	).Scan(&currentCharmUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -350,34 +350,34 @@ func (s *applicationStateSuite) TestGetApplicationStorageDirectivesInfoIgnoresUn
 	netNodeUUID := tc.Must(c, domainnetwork.NewNetNodeUUID)
 	storageInstUUID := tc.Must(c, domainstorage.NewStorageInstanceUUID)
 	attachUUID := tc.Must(c, domainstorage.NewStorageAttachmentUUID)
-	_, err = s.DB().ExecContext(ctx, `INSERT INTO net_node (uuid) VALUES (?)`, netNodeUUID)
+	_, err = s.DB().ExecContext(ctx, `INSERT INTO net_node (uuid) VALUES ($1)`, netNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(ctx, `
 INSERT INTO unit (uuid, name, application_uuid, life_id, charm_uuid, net_node_uuid)
-VALUES (?, ?, ?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4, $5, $6)`,
 		unitUUID, "app-isolated/0", appUUID, int(life.Alive), currentCharmUUID, netNodeUUID,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(ctx, `
 INSERT INTO unit_storage_directive (unit_uuid, charm_uuid, storage_name, storage_pool_uuid, size_mib, count)
-VALUES (?, ?, 'database', ?, 512, 9)`,
+VALUES ($1, $2, 'database', $3, 512, 9)`,
 		unitUUID, currentCharmUUID, unitPoolUUID,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(ctx, `
 INSERT INTO storage_instance (uuid, charm_name, storage_name, storage_kind_id, storage_id, life_id, storage_pool_uuid, requested_size_mib)
-VALUES (?, ?, 'database', 0, 'database/0', ?, ?, 512)`,
+VALUES ($1, $2, 'database', 0, 'database/0', $3, $4, 512)`,
 		storageInstUUID, appName, int(life.Alive), unitPoolUUID,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(ctx, `
-INSERT INTO storage_unit_owner (storage_instance_uuid, unit_uuid) VALUES (?, ?)`,
+INSERT INTO storage_unit_owner (storage_instance_uuid, unit_uuid) VALUES ($1, $2)`,
 		storageInstUUID, unitUUID,
 	)
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(ctx, `
 INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id)
-VALUES (?, ?, ?, ?)`,
+VALUES ($1, $2, $3, $4)`,
 		attachUUID, storageInstUUID, unitUUID, int(life.Alive),
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -391,7 +391,7 @@ VALUES (?, ?, ?, ?)`,
 	c.Assert(err, tc.ErrorIsNil)
 	_, err = s.DB().ExecContext(ctx, `
 INSERT INTO application_storage_directive (application_uuid, charm_uuid, storage_name, storage_pool_uuid, size_mib, count)
-VALUES (?, ?, 'database', ?, 99999, 7)`,
+VALUES ($1, $2, 'database', $3, 99999, 7)`,
 		appUUID, otherCharmID, stalePoolUUID,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -440,7 +440,7 @@ VALUES (?, ?, 'database', ?, 99999, 7)`,
 	c.Check(instCount, tc.Equals, 1)
 
 	err = s.DB().QueryRowContext(
-		ctx, `SELECT requested_size_mib FROM storage_instance WHERE uuid = ?`,
+		ctx, `SELECT requested_size_mib FROM storage_instance WHERE uuid = $1`,
 		storageInstUUID,
 	).Scan(&requestedSizeMiB)
 	c.Assert(err, tc.ErrorIsNil)
@@ -508,7 +508,7 @@ func (s *applicationStateSuite) TestCreateApplicationWithStorage(c *tc.C) {
 		return tx.QueryRowContext(ctx, `
 SELECT charm_uuid
 FROM application
-WHERE name=?`, "666").Scan(&charmUUID)
+WHERE name=$1`, "666").Scan(&charmUUID)
 	})
 	c.Assert(err, tc.ErrorIsNil)
 	var (
@@ -523,7 +523,7 @@ WHERE name=?`, "666").Scan(&charmUUID)
 SELECT cs.name, csk.kind
 FROM charm_storage cs
 JOIN charm_storage_kind csk ON csk.id=cs.storage_kind_id
-WHERE charm_uuid=?`, charmUUID)
+WHERE charm_uuid=$1`, charmUUID)
 		if err != nil {
 			return errors.Capture(err)
 		}
@@ -545,7 +545,7 @@ WHERE charm_uuid=?`, charmUUID)
 		rows, err := tx.QueryContext(ctx, `
 SELECT storage_name, storage_pool_uuid, size_mib, count
 FROM   application_storage_directive
-WHERE application_uuid = ? AND charm_uuid = ?`, appUUID, charmUUID)
+WHERE application_uuid = $1 AND charm_uuid = $2`, appUUID, charmUUID)
 		if err != nil {
 			return errors.Capture(err)
 		}
@@ -804,7 +804,7 @@ func (s *storageSuite) TestGetModelStoragePoolsWithModelConfig(c *tc.C) {
 	c.Assert(res, tc.DeepEquals, internal.ModelStoragePools{})
 
 	_, err = db.Exec(
-		"INSERT INTO model_config(key, value) VALUES (?, ?)",
+		"INSERT INTO model_config(key, value) VALUES ($1, $2)",
 		application.StorageDefaultBlockSourceKey,
 		// "test-pool" matches the name pool created above
 		"test-pool",
@@ -817,7 +817,7 @@ func (s *storageSuite) TestGetModelStoragePoolsWithModelConfig(c *tc.C) {
 	})
 
 	_, err = db.Exec(
-		"INSERT INTO model_config(key, value) VALUES (?, ?)",
+		"INSERT INTO model_config(key, value) VALUES ($1, $2)",
 		application.StorageDefaultFilesystemSourceKey,
 		// "test-pool" matches the name pool created above
 		"test-pool",
@@ -831,7 +831,7 @@ func (s *storageSuite) TestGetModelStoragePoolsWithModelConfig(c *tc.C) {
 	})
 
 	_, err = db.Exec(
-		"UPDATE model_config SET value = ? WHERE key = ?",
+		"UPDATE model_config SET value = $1 WHERE key = $2",
 		"", application.StorageDefaultBlockSourceKey,
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -862,7 +862,7 @@ func (s *storageSuite) TestGetModelStoragePoolsWithModelDefaults(c *tc.C) {
 	_, err = db.Exec(
 		`
 INSERT INTO model_storage_pool(storage_kind_id, storage_pool_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `,
 		int(domainstorage.StorageKindBlock),
 		poolUUID.String(),
@@ -878,7 +878,7 @@ VALUES (?, ?)
 	_, err = db.Exec(
 		`
 INSERT INTO model_storage_pool(storage_kind_id, storage_pool_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `,
 		int(domainstorage.StorageKindFilesystem),
 		poolUUID.String(),
@@ -892,7 +892,7 @@ VALUES (?, ?)
 	})
 
 	_, err = db.Exec(
-		"DELETE FROM model_storage_pool WHERE storage_kind_id = ?",
+		"DELETE FROM model_storage_pool WHERE storage_kind_id = $1",
 		int(domainstorage.StorageKindBlock),
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -915,7 +915,7 @@ func (s *storageSuite) TestGetModelStoragePoolsMix(c *tc.C) {
 	)
 	db := s.ModelSuite.DB()
 	_, err := db.Exec(
-		"INSERT INTO model_config(key, value) VALUES (?, ?)",
+		"INSERT INTO model_config(key, value) VALUES ($1, $2)",
 		application.StorageDefaultBlockSourceKey, "test-pool1",
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -923,7 +923,7 @@ func (s *storageSuite) TestGetModelStoragePoolsMix(c *tc.C) {
 	_, err = db.Exec(
 		`
 INSERT INTO model_storage_pool(storage_kind_id, storage_pool_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `,
 		int(domainstorage.StorageKindFilesystem),
 		poolUUID2.String(),
@@ -938,7 +938,7 @@ VALUES (?, ?)
 	})
 
 	_, err = db.Exec(
-		"INSERT INTO model_config(key, value) VALUES (?, ?)",
+		"INSERT INTO model_config(key, value) VALUES ($1, $2)",
 		application.StorageDefaultFilesystemSourceKey, "test-pool1",
 	)
 	c.Assert(err, tc.ErrorIsNil)

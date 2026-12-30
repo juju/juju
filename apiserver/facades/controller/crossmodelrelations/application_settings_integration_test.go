@@ -46,11 +46,11 @@ func (s *applicationSettingsIntegrationSuite) SetUpTest(c *tc.C) {
 			args  []any
 		}{
 			{query: `INSERT INTO charm (uuid, reference_name, architecture_id) VALUES ('charm', 'app', 0)`},
-			{query: `INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES (?, 'app', 0, 'charm', ?)`, args: []any{s.applicationUUID, network.AlphaSpaceId}},
+			{query: `INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid) VALUES ($1, 'app', 0, 'charm', $2)`, args: []any{s.applicationUUID, network.AlphaSpaceId}},
 			{query: `INSERT INTO charm_relation (uuid, charm_uuid, scope_id, role_id, name) VALUES ('charm-relation', 'charm', 0, 0, 'endpoint')`},
-			{query: `INSERT INTO application_endpoint (uuid, application_uuid, charm_relation_uuid, space_uuid) VALUES ('app-endpoint', ?, 'charm-relation', ?)`, args: []any{s.applicationUUID, network.AlphaSpaceId}},
-			{query: `INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES (?, 0, 1, 0)`, args: []any{s.relationUUID}},
-			{query: `INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES ('endpoint', ?, 'app-endpoint')`, args: []any{s.relationUUID}},
+			{query: `INSERT INTO application_endpoint (uuid, application_uuid, charm_relation_uuid, space_uuid) VALUES ('app-endpoint', $1, 'charm-relation', $2)`, args: []any{s.applicationUUID, network.AlphaSpaceId}},
+			{query: `INSERT INTO relation (uuid, life_id, relation_id, scope_id) VALUES ($1, 0, 1, 0)`, args: []any{s.relationUUID}},
+			{query: `INSERT INTO relation_endpoint (uuid, relation_uuid, endpoint_uuid) VALUES ('endpoint', $1, 'app-endpoint')`, args: []any{s.relationUUID}},
 		} {
 			if _, err := tx.ExecContext(ctx, statement.query, statement.args...); err != nil {
 				return err

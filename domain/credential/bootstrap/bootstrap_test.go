@@ -77,7 +77,7 @@ func (s *bootstrapSuite) TestInsertInitialControllerConfig(c *tc.C) {
 	row := s.DB().QueryRow(`
 SELECT owner_uuid, cloud.name FROM cloud_credential
 JOIN cloud ON cloud.uuid = cloud_credential.cloud_uuid
-WHERE cloud_credential.name = ?`, "foo")
+WHERE cloud_credential.name = $1`, "foo")
 	c.Assert(row.Scan(&owner, &cloudName), tc.ErrorIsNil)
 	c.Assert(owner, tc.Equals, userUUID.String())
 	c.Assert(cloudName, tc.Equals, "cirrus")

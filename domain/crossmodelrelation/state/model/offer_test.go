@@ -153,7 +153,7 @@ func (s *modelOfferSuite) TestCreateOfferNoDescriptionFallsBackToCharmMetadata(c
 	c.Assert(err, tc.ErrorIsNil)
 	var description sql.NullString
 	err = s.DB().QueryRowContext(c.Context(),
-		`SELECT description FROM offer WHERE uuid = ?`, args.UUID.String()).Scan(&description)
+		`SELECT description FROM offer WHERE uuid = $1`, args.UUID.String()).Scan(&description)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(description.Valid, tc.IsFalse)
 
@@ -188,7 +188,7 @@ func (s *modelOfferSuite) TestCreateOfferDyingAplication(c *tc.C) {
 	s.addApplicationEndpoint(c, appUUID, relationUUID2)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = 1 WHERE uuid = ?", appUUID)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = 1 WHERE uuid = $1", appUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -232,7 +232,7 @@ func (s *modelOfferSuite) TestCreateOfferDeadAplication(c *tc.C) {
 	s.addApplicationEndpoint(c, appUUID, relationUUID2)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = 2 WHERE uuid = ?", appUUID)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = 2 WHERE uuid = $1", appUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1083,19 +1083,19 @@ func (s *modelOfferSuite) addOfferConnectionWithConsumer(c *tc.C) (string, strin
 	connUUID := internaluuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO offer_connection (uuid, offer_uuid, remote_relation_uuid, username)
-VALUES (?, ?, ?, 'consumer-user')`, connUUID, offerUUID, relUUID)
+VALUES ($1, $2, $3, 'consumer-user')`, connUUID, offerUUID, relUUID)
 
 	synthCharmUUID := s.addCMRCharm(c)
 	s.addCharmMetadata(c, synthCharmUUID, false)
 	s.query(c, `
 INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid)
-VALUES (?, 'remote-consumer', 0, ?, ?)`, connUUID, synthCharmUUID, network.AlphaSpaceId)
+VALUES ($1, 'remote-consumer', 0, $2, $3)`, connUUID, synthCharmUUID, network.AlphaSpaceId)
 
 	consumerModelUUID := internaluuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO application_remote_consumer
 (offer_connection_uuid, offerer_application_uuid, consumer_application_uuid, consumer_model_uuid, life_id)
-VALUES (?, ?, ?, ?, 0)`, connUUID, appUUID, internaluuid.MustNewUUID().String(), consumerModelUUID)
+VALUES ($1, $2, $3, $4, 0)`, connUUID, appUUID, internaluuid.MustNewUUID().String(), consumerModelUUID)
 
 	return offerUUID.String(), consumerModelUUID, relUUID.String(), appUUID.String(), appEndpointUUID
 }
@@ -1106,13 +1106,13 @@ func (s *modelOfferSuite) TestGetOfferConnections(c *tc.C) {
 	// Set relation status with message and timestamp.
 	s.query(c, `
 INSERT INTO relation_status (relation_uuid, relation_status_type_id, message, updated_at)
-VALUES (?, '1', 'test message', '2025-06-15T10:30:00Z')`, relUUID)
+VALUES ($1, '1', 'test message', '2025-06-15T10:30:00Z')`, relUUID)
 
 	// Add ingress subnets.
 	s.query(c, `
-INSERT INTO relation_network_ingress (relation_uuid, cidr) VALUES (?, '10.0.0.0/24')`, relUUID)
+INSERT INTO relation_network_ingress (relation_uuid, cidr) VALUES ($1, '10.0.0.0/24')`, relUUID)
 	s.query(c, `
-INSERT INTO relation_network_ingress (relation_uuid, cidr) VALUES (?, '192.168.1.0/24')`, relUUID)
+INSERT INTO relation_network_ingress (relation_uuid, cidr) VALUES ($1, '192.168.1.0/24')`, relUUID)
 
 	// Act
 	connections, err := s.state.GetOfferConnections(c.Context(), []string{offerUUID})
@@ -1138,7 +1138,7 @@ func (s *modelOfferSuite) TestGetOfferConnectionsNullMessageAndTimestamp(c *tc.C
 	// Set relation status with NULL message and NULL updated_at.
 	s.query(c, `
 INSERT INTO relation_status (relation_uuid, relation_status_type_id)
-VALUES (?, '0')`, relUUID)
+VALUES ($1, '0')`, relUUID)
 
 	// Act
 	connections, err := s.state.GetOfferConnections(c.Context(), []string{offerUUID})
@@ -1162,26 +1162,26 @@ func (s *modelOfferSuite) TestGetOfferConnectionsDeterministicOrder(c *tc.C) {
 	offerUUID, _, relUUID1, appUUID, appEndpointUUID := s.addOfferConnectionWithConsumer(c)
 	s.query(c, `
 INSERT INTO relation_status (relation_uuid, relation_status_type_id)
-VALUES (?, '0')`, relUUID1)
+VALUES ($1, '0')`, relUUID1)
 
 	relUUID2 := s.addRelation(c)
 	s.addRelationEndpoint(c, relUUID2.String(), appEndpointUUID)
 	connUUID2 := internaluuid.MustNewUUID().String()
 	s.query(c, `
 INSERT INTO offer_connection (uuid, offer_uuid, remote_relation_uuid, username)
-VALUES (?, ?, ?, 'consumer-user')`, connUUID2, offerUUID, relUUID2)
+VALUES ($1, $2, $3, 'consumer-user')`, connUUID2, offerUUID, relUUID2)
 	synthCharmUUID := s.addCMRCharm(c)
 	s.addCharmMetadata(c, synthCharmUUID, false)
 	s.query(c, `
 INSERT INTO application (uuid, name, life_id, charm_uuid, space_uuid)
-VALUES (?, 'remote-consumer-2', 0, ?, ?)`, connUUID2, synthCharmUUID, network.AlphaSpaceId)
+VALUES ($1, 'remote-consumer-2', 0, $2, $3)`, connUUID2, synthCharmUUID, network.AlphaSpaceId)
 	s.query(c, `
 INSERT INTO application_remote_consumer
 (offer_connection_uuid, offerer_application_uuid, consumer_application_uuid, consumer_model_uuid, life_id)
-VALUES (?, ?, ?, ?, 0)`, connUUID2, appUUID, internaluuid.MustNewUUID().String(), internaluuid.MustNewUUID().String())
+VALUES ($1, $2, $3, $4, 0)`, connUUID2, appUUID, internaluuid.MustNewUUID().String(), internaluuid.MustNewUUID().String())
 	s.query(c, `
 INSERT INTO relation_status (relation_uuid, relation_status_type_id)
-VALUES (?, '0')`, relUUID2.String())
+VALUES ($1, '0')`, relUUID2.String())
 
 	// Act
 	connections, err := s.state.GetOfferConnections(c.Context(), []string{offerUUID})
@@ -1293,7 +1293,7 @@ func (s *modelOfferSuite) TestValidateApplicationAndEndpointsForOfferDeadApplica
 	s.addApplicationEndpoint(c, appUUID, relationUUID)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = 2 WHERE uuid = ?", appUUID)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = 2 WHERE uuid = $1", appUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1324,7 +1324,7 @@ func (s *modelOfferSuite) TestValidateApplicationAndEndpointsForOfferDyingApplic
 	s.addApplicationEndpoint(c, appUUID, relationUUID)
 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = 1 WHERE uuid = ?", appUUID)
+		_, err := tx.ExecContext(ctx, "UPDATE application SET life_id = 1 WHERE uuid = $1", appUUID)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1457,7 +1457,7 @@ func (s *modelOfferSuite) addSuspensionConnection(
 	relUUID := s.addRelation(c)
 	s.query(c, `
 INSERT INTO offer_connection (uuid, offer_uuid, remote_relation_uuid, username)
-VALUES (?, ?, ?, ?)`, internaluuid.MustNewUUID().String(), offerUUID, relUUID.String(), username)
+VALUES ($1, $2, $3, $4)`, internaluuid.MustNewUUID().String(), offerUUID, relUUID.String(), username)
 	return relUUID
 }
 
@@ -1473,7 +1473,7 @@ func (s *modelOfferSuite) readRelationSuspension(c *tc.C, relUUID string) (bool,
 		return tx.QueryRowContext(ctx, `
 SELECT suspended, suspended_reason
 FROM   relation
-WHERE  uuid = ?
+WHERE  uuid = $1
 `, relUUID).Scan(&suspended, &reason)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1496,7 +1496,7 @@ func (s *modelOfferSuite) assertRelationSuspendStatus(c *tc.C, relUUID, message 
 		return tx.QueryRowContext(ctx, `
 SELECT relation_status_type_id, message, updated_at
 FROM   relation_status
-WHERE  relation_uuid = ?
+WHERE  relation_uuid = $1
 `, relUUID).Scan(&statusID, &gotMsg, &updated)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1516,7 +1516,7 @@ func (s *modelOfferSuite) assertNoRelationStatus(c *tc.C, relUUID string) {
 		return tx.QueryRowContext(ctx, `
 SELECT COUNT(*)
 FROM   relation_status
-WHERE  relation_uuid = ?
+WHERE  relation_uuid = $1
 `, relUUID).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -1532,12 +1532,12 @@ func (s *modelOfferSuite) TestSuspendOfferConnectionsForUser(c *tc.C) {
 	relLive := s.addSuspensionConnection(c, offerUUID, "simon")
 	s.query(c, `
 INSERT INTO relation_status (relation_uuid, relation_status_type_id, message, updated_at)
-VALUES (?, '1', 'joined', '2025-06-15T10:30:00Z')`, relLive.String())
+VALUES ($1, '1', 'joined', '2025-06-15T10:30:00Z')`, relLive.String())
 
 	// simon's relation that is already suspended, it must be skipped.
 	relAlready := s.addSuspensionConnection(c, offerUUID, "simon")
 	s.query(c, `
-UPDATE relation SET suspended = TRUE, suspended_reason = 'previous' WHERE uuid = ?`,
+UPDATE relation SET suspended = TRUE, suspended_reason = 'previous' WHERE uuid = $1`,
 		relAlready.String())
 
 	// another user's relation against the same offer, it must be left

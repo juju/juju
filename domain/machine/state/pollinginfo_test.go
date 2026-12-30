@@ -151,7 +151,7 @@ func (s *pollingInfoSuite) addMachineWithInstance(c *tc.C, name string, instance
 	if instanceID != "" {
 		instanceIDPtr = &instanceID
 	}
-	s.runQuery(c, `INSERT INTO machine_cloud_instance (machine_uuid, instance_id, life_id) VALUES (?, ?, 0)`,
+	s.runQuery(c, `INSERT INTO machine_cloud_instance (machine_uuid, instance_id, life_id) VALUES ($1, $2, 0)`,
 		machineUUID,
 		instanceIDPtr)
 	return machineUUID
@@ -164,7 +164,7 @@ func (s *pollingInfoSuite) addDeviceForMachine(c *tc.C, machineUUID string, devN
 	devUUID := uuid.MustNewUUID().String()
 	s.runQuery(c, `
 INSERT INTO link_layer_device (    uuid, net_node_uuid, name, device_type_id, virtual_port_type_id) 
-VALUES (?, (SELECT net_node_uuid FROM machine WHERE uuid = ?), ?, 2, 0)`, devUUID, machineUUID, devName)
+VALUES ($1, (SELECT net_node_uuid FROM machine WHERE uuid = $2), $3, 2, 0)`, devUUID, machineUUID, devName)
 
 	return devUUID
 }

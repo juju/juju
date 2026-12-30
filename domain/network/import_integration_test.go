@@ -828,7 +828,7 @@ func (s *importSuite) setModel(c *tc.C, cloudType, modelType string) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO model (uuid, controller_uuid, name, qualifier, type, cloud, cloud_type)
-			VALUES (?, ?, 'test', 'prod',  ?, 'test-model', ?)
+			VALUES ($1, $2, 'test', 'prod',  $3, 'test-model', $4)
 		`, s.ModelUUID(), testing.ControllerTag.Id(), modelType, cloudType)
 		return err
 	})
@@ -841,7 +841,7 @@ func (s *importSuite) checkLinkLayerDeviceExistsOnMachine(c *tc.C, machineName m
 		return tx.QueryRowContext(ctx, `
 			SELECT COUNT(*) FROM link_layer_device lld
 			JOIN machine m ON m.net_node_uuid = lld.net_node_uuid
-			WHERE m.name = ? AND lld.name = ?
+			WHERE m.name = $1 AND lld.name = $2
 		`, machineName.String(), deviceName).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -855,7 +855,7 @@ func (s *importSuite) checkAddressExistsForDeviceOnMachine(c *tc.C, machineName 
 			SELECT COUNT(*) FROM ip_address ip
 			JOIN link_layer_device lld ON ip.device_uuid = lld.uuid
 			JOIN machine m ON m.net_node_uuid = lld.net_node_uuid
-			WHERE m.name = ? AND lld.name = ? AND ip.address_value = ?
+			WHERE m.name = $1 AND lld.name = $2 AND ip.address_value = $3
 		`, machineName.String(), deviceName, addressValue).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -869,7 +869,7 @@ func (s *importSuite) checkSubnetExists(c *tc.C, subnetCIDR string) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, `
 			SELECT COUNT(*) FROM subnet
-			WHERE cidr = ?
+			WHERE cidr = $1
 		`, subnetCIDR).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -883,7 +883,7 @@ func (s *importSuite) checkAddressExistsForServiceForApp(c *tc.C, appName, addre
 			SELECT COUNT(*) FROM k8s_service AS ks
 			JOIN application AS a ON ks.application_uuid = a.uuid
 			JOIN ip_address AS ip ON ks.net_node_uuid = ip.net_node_uuid
-			WHERE a.name = ? AND ip.address_value = ?
+			WHERE a.name = $1 AND ip.address_value = $2
 		`, appName, addressValue).Scan(&count)
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -971,7 +971,7 @@ JOIN k8s_service AS ks ON ks.application_uuid = a.uuid
 JOIN net_node_fqdn_address AS nnfa ON nnfa.net_node_uuid = ks.net_node_uuid
 JOIN fqdn_address AS fa ON fa.uuid = nnfa.address_uuid
 JOIN network_address_scope AS scope ON scope.id = fa.scope_id
-WHERE a.name = ? AND fa.address = ? AND scope.name = ?`, app, address, scope).Scan(&actualScope)
+WHERE a.name = $1 AND fa.address = $2 AND scope.name = $3`, app, address, scope).Scan(&actualScope)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(actualScope, tc.Equals, scope)
 }

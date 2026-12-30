@@ -55,7 +55,7 @@ func (s *applicationStateSuite) TestDeleteK8sServiceAddresses(c *tc.C) {
 	}), tc.ErrorIsNil)
 	c.Assert(s.upsertK8sService(c, "bar", "other-service", network.ProviderAddresses{shared}), tc.ErrorIsNil)
 	var node string
-	c.Assert(s.DB().QueryRowContext(c.Context(), "SELECT net_node_uuid FROM k8s_service WHERE application_uuid = ?", appUUID).Scan(&node), tc.ErrorIsNil)
+	c.Assert(s.DB().QueryRowContext(c.Context(), "SELECT net_node_uuid FROM k8s_service WHERE application_uuid = $1", appUUID).Scan(&node), tc.ErrorIsNil)
 	for range 2 {
 		c.Assert(s.state.DeleteK8sServiceAddresses(c.Context(), appUUID.String()), tc.ErrorIsNil)
 		c.Check(s.k8sServiceAddresses(c, "foo"), tc.HasLen, 0)
@@ -66,7 +66,7 @@ func (s *applicationStateSuite) TestDeleteK8sServiceAddresses(c *tc.C) {
 	c.Check(count, tc.Equals, 1)
 	c.Assert(s.upsertK8sService(c, "foo", "new-service", network.ProviderAddresses{shared}), tc.ErrorIsNil)
 	var newNode, providerID string
-	c.Assert(s.DB().QueryRowContext(c.Context(), "SELECT net_node_uuid, provider_id FROM k8s_service WHERE application_uuid = ?", appUUID).Scan(&newNode, &providerID), tc.ErrorIsNil)
+	c.Assert(s.DB().QueryRowContext(c.Context(), "SELECT net_node_uuid, provider_id FROM k8s_service WHERE application_uuid = $1", appUUID).Scan(&newNode, &providerID), tc.ErrorIsNil)
 	c.Check(newNode, tc.Equals, node)
 	c.Check(providerID, tc.Equals, "new-service")
 	c.Check(s.k8sServiceAddresses(c, "foo"), tc.SameContents, []string{"shared.example.com|public"})
@@ -135,7 +135,7 @@ func (s *applicationStateSuite) TestK8sServiceSyntheticApplication(c *tc.C) {
 	appUUID := s.createCAASApplication(c, "foo", life.Alive)
 	_, err := s.DB().ExecContext(c.Context(), `
 UPDATE charm SET source_id = 2, architecture_id = NULL WHERE uuid = (
-    SELECT a.charm_uuid FROM application AS a WHERE a.uuid = ?
+    SELECT a.charm_uuid FROM application AS a WHERE a.uuid = $1
 )`, appUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	err = s.upsertK8sService(c, "foo", "provider", nil)
@@ -172,7 +172,7 @@ func (s *applicationStateSuite) TestK8sServiceHostnameChangeNotifications(c *tc.
 		err := s.DB().QueryRowContext(c.Context(), `
 SELECT COUNT(*) FROM change_log AS cl
 JOIN change_log_namespace AS ns ON ns.id = cl.namespace_id
-WHERE ns.namespace = ? AND cl.edit_type_id = 1`, namespace).Scan(&count)
+WHERE ns.namespace = $1 AND cl.edit_type_id = 1`, namespace).Scan(&count)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(count, tc.Equals, 1, tc.Commentf("namespace %s", namespace))
 	}
@@ -189,7 +189,7 @@ WHERE ns.namespace = ? AND cl.edit_type_id = 1`, namespace).Scan(&count)
 		err := s.DB().QueryRowContext(c.Context(), `
 SELECT COUNT(*) FROM change_log AS cl
 JOIN change_log_namespace AS ns ON ns.id = cl.namespace_id
-WHERE ns.namespace = ? AND cl.edit_type_id = ?`, event.namespace, event.edit).Scan(&count)
+WHERE ns.namespace = $1 AND cl.edit_type_id = $2`, event.namespace, event.edit).Scan(&count)
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(count, tc.Equals, 1)
 	}
@@ -313,7 +313,7 @@ VALUES ('unit-2', 'controller/2', 0, 'ctrl-app', 'pod-node-2', 'charm'),
 
 	// Dead/dying controller unit is rejected.
 	for _, stateLife := range []life.Life{life.Dying, life.Dead} {
-		_, err := db.ExecContext(c.Context(), `UPDATE unit SET life_id = ? WHERE uuid = 'unit-2'`, stateLife)
+		_, err := db.ExecContext(c.Context(), `UPDATE unit SET life_id = $1 WHERE uuid = 'unit-2'`, stateLife)
 		c.Assert(err, tc.ErrorIsNil)
 		err = s.state.SetControllerUnitFQDN(c.Context(), "controller/2", "controller-2", "new-pod.svc", "new")
 		c.Assert(err, tc.ErrorIs, applicationerrors.UnitNotAlive)
@@ -327,7 +327,7 @@ FROM application AS a
 JOIN k8s_service AS ks ON ks.application_uuid = a.uuid
 JOIN ip_address AS ia ON ia.net_node_uuid = ks.net_node_uuid
 JOIN ip_address_scope AS scope ON scope.id = ia.scope_id
-WHERE a.name = ?
+WHERE a.name = $1
 UNION ALL
 SELECT fa.address, scope.name
 FROM application AS a
@@ -335,7 +335,7 @@ JOIN k8s_service AS ks ON ks.application_uuid = a.uuid
 JOIN net_node_fqdn_address AS nnfa ON nnfa.net_node_uuid = ks.net_node_uuid
 JOIN fqdn_address AS fa ON fa.uuid = nnfa.address_uuid
 JOIN network_address_scope AS scope ON scope.id = fa.scope_id
-WHERE a.name = ?`, appName, appName)
+WHERE a.name = $2`, appName, appName)
 	c.Assert(err, tc.ErrorIsNil)
 	defer rows.Close()
 	var result []string

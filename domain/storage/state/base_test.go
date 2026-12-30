@@ -44,7 +44,7 @@ func (s *baseSuite) newBlockDevice(
 ) domainblockdevice.BlockDeviceUUID {
 	uuid := tc.Must(c, domainblockdevice.NewBlockDeviceUUID)
 	_, err := s.DB().Exec(
-		`INSERT INTO block_device (uuid, machine_uuid, name) VALUES (?, ?, ?)`,
+		`INSERT INTO block_device (uuid, machine_uuid, name) VALUES ($1, $2, $3)`,
 		uuid, machineUUID.String(), uuid)
 	c.Assert(err, tc.ErrorIsNil)
 
@@ -64,7 +64,7 @@ func (s *baseSuite) newBlockStorageInstanceForCharmWithPool(
 	var charmName string
 	err := s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT name FROM charm_metadata WHERE charm_uuid = ?",
+		"SELECT name FROM charm_metadata WHERE charm_uuid = $1",
 		charmUUID.String(),
 	).Scan(&charmName)
 	c.Assert(err, tc.ErrorIsNil)
@@ -76,7 +76,7 @@ func (s *baseSuite) newBlockStorageInstanceForCharmWithPool(
 INSERT INTO storage_instance(uuid, charm_name, storage_name, storage_id,
                              life_id, requested_size_mib, storage_pool_uuid,
                              storage_kind_id)
-VALUES (?, ?, ?, ?, 0, 100, ?, 0)
+VALUES ($1, $2, $3, $4, 0, 100, $5, 0)
 `,
 		storageInstanceUUID.String(),
 		charmName,
@@ -98,7 +98,7 @@ func (s *baseSuite) newCharm(c *tc.C) corecharm.ID {
 			ctx,
 			`
 INSERT INTO charm (uuid, source_id, reference_name, revision, architecture_id)
-VALUES (?, 0, ?, 1, 0)
+VALUES ($1, 0, $2, 1, 0)
 `,
 			charmUUID.String(), charmUUID.String(),
 		)
@@ -110,7 +110,7 @@ VALUES (?, 0, ?, 1, 0)
 			ctx,
 			`
 INSERT INTO charm_metadata (charm_uuid, name)
-VALUES (?, ?)
+VALUES ($1, $2)
 `,
 			charmUUID.String(), charmUUID.String(),
 		)
@@ -131,7 +131,7 @@ func (s *baseSuite) newApplication(c *tc.C, name string) (coreapplication.UUID, 
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO application (uuid, charm_uuid, name, life_id, space_uuid)
-VALUES (?, ?, ?, '0', ?)`, appUUID.String(), charmUUID.String(), name, corenetwork.AlphaSpaceId)
+VALUES ($1, $2, $3, '0', $4)`, appUUID.String(), charmUUID.String(), name, corenetwork.AlphaSpaceId)
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -151,7 +151,7 @@ func (s *baseSuite) newFilesystemStorageInstanceForCharmWithPool(
 	var charmName string
 	err := s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT name FROM charm_metadata WHERE charm_uuid = ?",
+		"SELECT name FROM charm_metadata WHERE charm_uuid = $1",
 		charmUUID.String(),
 	).Scan(&charmName)
 	c.Assert(err, tc.ErrorIsNil)
@@ -163,7 +163,7 @@ func (s *baseSuite) newFilesystemStorageInstanceForCharmWithPool(
 INSERT INTO storage_instance(uuid, charm_name, storage_name, storage_id,
                              life_id, requested_size_mib, storage_pool_uuid,
                              storage_kind_id)
-VALUES (?, ?, ?, ?, 0, 100, ?, 1)
+VALUES ($1, $2, $3, $4, 0, 100, $5, 1)
 `,
 		storageInstanceUUID.String(),
 		charmName,
@@ -183,12 +183,12 @@ func (s *baseSuite) newMachine(c *tc.C) (coremachine.UUID, string) {
 	name := uuid.String()
 	netNodeUUID := tc.Must(c, domainnetwork.NewNetNodeUUID)
 
-	_, err := s.DB().Exec("INSERT INTO net_node VALUES (?)", netNodeUUID.String())
+	_, err := s.DB().Exec("INSERT INTO net_node VALUES ($1)", netNodeUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().Exec(
 		`INSERT INTO machine (uuid, name, net_node_uuid, life_id)
-		VALUES (?, ?, ?, 0)`,
+		VALUES ($1, $2, $3, 0)`,
 		uuid.String(), name, netNodeUUID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -204,14 +204,14 @@ func (s *baseSuite) newModelFilesystem(
 
 	_, err := s.DB().Exec(`
 INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, ?)
+VALUES ($1, $2, 0, $3)
 `,
 		fsUUID.String(), fsID, domainstorage.ProvisionScopeModel)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().Exec(`
 INSERT INTO storage_instance_filesystem (storage_instance_uuid, storage_filesystem_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `,
 		siUUID.String(), fsUUID.String(),
 	)
@@ -228,14 +228,14 @@ func (s *baseSuite) newMachineFilesystem(
 
 	_, err := s.DB().Exec(`
 INSERT INTO storage_filesystem (uuid, filesystem_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, ?)
+VALUES ($1, $2, 0, $3)
 `,
 		fsUUID.String(), fsID, domainstorage.ProvisionScopeMachine)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().Exec(`
 INSERT INTO storage_instance_filesystem (storage_instance_uuid, storage_filesystem_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 `,
 		siUUID.String(), fsUUID.String(),
 	)
@@ -264,7 +264,7 @@ INSERT INTO storage_filesystem_attachment (uuid,
                                            life_id,
                                            mount_point,
                                            provision_scope_id)
-VALUES (?, ?, ?, 0, ?, 0)
+VALUES ($1, $2, $3, 0, $4, 0)
 `,
 		attachmentUUID.String(),
 		filesystemUUID.String(),
@@ -288,14 +288,14 @@ func (s *baseSuite) newModelVolume(
 
 	_, err := s.DB().Exec(`
 INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, ?)
+VALUES ($1, $2, 0, $3)
 	`,
 		volumeUUID.String(), volumeID, domainstorage.ProvisionScopeModel)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().Exec(`
 INSERT INTO storage_instance_volume (storage_instance_uuid, storage_volume_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 	`,
 		storageInstanceUUID.String(), volumeUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
@@ -312,14 +312,14 @@ func (s *baseSuite) newMachineVolume(
 
 	_, err := s.DB().Exec(`
 INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id)
-VALUES (?, ?, 0, ?)
+VALUES ($1, $2, 0, $3)
 	`,
 		volumeUUID.String(), volumeID, domainstorage.ProvisionScopeMachine)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().Exec(`
 INSERT INTO storage_instance_volume (storage_instance_uuid, storage_volume_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 	`,
 		storageInstanceUUID.String(), volumeUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
@@ -347,7 +347,7 @@ INSERT INTO storage_volume_attachment (uuid,
                                        life_id,
                                        provision_scope_id,
                                        block_device_uuid)
-VALUES (?, ?, ?, 0, 0, ?)
+VALUES ($1, $2, $3, 0, 0, $4)
 `,
 		attachmentUUID.String(),
 		volumeUUID.String(),
@@ -371,14 +371,14 @@ func (s *baseSuite) newPersistentModelVolume(
 
 	_, err := s.DB().Exec(`
 INSERT INTO storage_volume (uuid, volume_id, life_id, provision_scope_id, persistent)
-VALUES (?, ?, 0, ?, 1)
+VALUES ($1, $2, 0, $3, 1)
 	`,
 		volumeUUID.String(), volumeID, domainstorage.ProvisionScopeModel)
 	c.Assert(err, tc.ErrorIsNil)
 
 	_, err = s.DB().Exec(`
 INSERT INTO storage_instance_volume (storage_instance_uuid, storage_volume_uuid)
-VALUES (?, ?)
+VALUES ($1, $2)
 	`,
 		storageInstanceUUID.String(), volumeUUID.String())
 	c.Assert(err, tc.ErrorIsNil)
@@ -397,7 +397,7 @@ func (s *baseSuite) newStorageAttachment(
 
 	_, err := s.DB().Exec(`
 INSERT INTO storage_attachment (uuid, storage_instance_uuid, unit_uuid, life_id)
-VALUES (?, ?, ?, 0)
+VALUES ($1, $2, $3, 0)
 `,
 		saUUID.String(), storageInstanceUUID.String(), unitUUID.String(),
 	)
@@ -414,7 +414,7 @@ func (s *baseSuite) newStorageInstanceUnitOwner(
 ) {
 	_, err := s.DB().Exec(`
 INSERT INTO storage_unit_owner (unit_uuid, storage_instance_uuid)
-VALUES (?, ?)`,
+VALUES ($1, $2)`,
 		unitUUID.String(), storageInstanceUUID.String(),
 	)
 	c.Assert(err, tc.ErrorIsNil)
@@ -430,7 +430,7 @@ func (s *baseSuite) newStoragePool(
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO storage_pool (uuid, name, type)
-VALUES (?, ?, ?)`, spUUID.String(), name, providerType)
+VALUES ($1, $2, $3)`, spUUID.String(), name, providerType)
 		if err != nil {
 			return err
 		}
@@ -438,7 +438,7 @@ VALUES (?, ?, ?)`, spUUID.String(), name, providerType)
 		for k, v := range attrs {
 			_, err = tx.ExecContext(ctx, `
 INSERT INTO storage_pool_attribute (storage_pool_uuid, key, value)
-VALUES (?, ?, ?)`, spUUID.String(), k, v)
+VALUES ($1, $2, $3)`, spUUID.String(), k, v)
 			if err != nil {
 				return err
 			}
@@ -497,7 +497,7 @@ func (s *baseSuite) newUnit(
 			ctx,
 			`
 INSERT INTO charm (uuid, source_id, reference_name, revision, architecture_id)
-VALUES (?, 0, ?, 1, 0)
+VALUES ($1, 0, $2, 1, 0)
 `,
 			charmUUID.String(), charmUUID.String(),
 		)
@@ -509,7 +509,7 @@ VALUES (?, 0, ?, 1, 0)
 			ctx,
 			`
 INSERT INTO application (uuid, charm_uuid, name, life_id, space_uuid)
-VALUES (?, ?, ?, '0', ?)
+VALUES ($1, $2, $3, '0', $4)
 `,
 			appUUID.String(), charmUUID, appUUID.String(),
 			corenetwork.AlphaSpaceId,
@@ -520,7 +520,7 @@ VALUES (?, ?, ?, '0', ?)
 
 		_, err = tx.ExecContext(
 			ctx,
-			"INSERT INTO net_node VALUES (?)",
+			"INSERT INTO net_node VALUES ($1)",
 			unitNetNodeUUID.String(),
 		)
 		if err != nil {
@@ -530,7 +530,7 @@ VALUES (?, ?, ?, '0', ?)
 		_, err = tx.ExecContext(
 			c.Context(), `
 INSERT INTO unit (uuid, name, application_uuid, charm_uuid, net_node_uuid, life_id)
-VALUES (?, ?, ?, ?, ?, 0)
+VALUES ($1, $2, $3, $4, $5, 0)
 `,
 			unitUUID.String(),
 			appUUID.String()+"/0",
@@ -558,7 +558,7 @@ func (s *baseSuite) newUnitForApplication(
 	var charmUUID, appName string
 	err := s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT charm_uuid, name FROM application WHERE uuid = ?",
+		"SELECT charm_uuid, name FROM application WHERE uuid = $1",
 		appUUID.String(),
 	).Scan(&charmUUID, &appName)
 	c.Assert(err, tc.ErrorIsNil)
@@ -584,7 +584,7 @@ func (s *baseSuite) newUnitForApplication(
 	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(
 			ctx,
-			"INSERT INTO net_node VALUES (?)",
+			"INSERT INTO net_node VALUES ($1)",
 			unitNetNodeUUID.String(),
 		)
 		if err != nil {
@@ -594,7 +594,7 @@ func (s *baseSuite) newUnitForApplication(
 		_, err = tx.ExecContext(
 			ctx, `
 INSERT INTO unit (uuid, name, application_uuid, charm_uuid, net_node_uuid, life_id)
-VALUES (?, ?, ?, ?, ?, 0)
+VALUES ($1, $2, $3, $4, $5, 0)
 `,
 			unitUUID.String(),
 			unitName,
@@ -621,7 +621,7 @@ func (s *baseSuite) newUnitForApplicationOnMachine(
 	var charmUUID, appName string
 	err := s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT charm_uuid, name FROM application WHERE uuid = ?",
+		"SELECT charm_uuid, name FROM application WHERE uuid = $1",
 		appUUID.String(),
 	).Scan(&charmUUID, &appName)
 	c.Assert(err, tc.ErrorIsNil)
@@ -629,7 +629,7 @@ func (s *baseSuite) newUnitForApplicationOnMachine(
 	var machineNetNodeUUID string
 	err = s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT net_node_uuid FROM machine WHERE uuid = ?",
+		"SELECT net_node_uuid FROM machine WHERE uuid = $1",
 		machineUUID.String(),
 	).Scan(&machineNetNodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
@@ -656,7 +656,7 @@ func (s *baseSuite) newUnitForApplicationOnMachine(
 		_, err = tx.ExecContext(
 			ctx, `
 INSERT INTO unit (uuid, name, application_uuid, charm_uuid, net_node_uuid, life_id)
-VALUES (?, ?, ?, ?, ?, 0)
+VALUES ($1, $2, $3, $4, $5, 0)
 `,
 			unitUUID.String(),
 			unitName,
@@ -682,14 +682,14 @@ func (s *baseSuite) setBlockDeviceLinks(
 	var machineUUID string
 	err := s.DB().QueryRowContext(
 		c.Context(),
-		"SELECT machine_uuid FROM block_device WHERE uuid = ?",
+		"SELECT machine_uuid FROM block_device WHERE uuid = $1",
 		blockDeviceUUID.String(),
 	).Scan(&machineUUID)
 	c.Assert(err, tc.ErrorIsNil)
 
 	for _, deviceLink := range deviceLinks {
 		_, err := s.DB().Exec(
-			`INSERT INTO block_device_link_device (block_device_uuid, machine_uuid, name) VALUES (?, ?, ?)`,
+			`INSERT INTO block_device_link_device (block_device_uuid, machine_uuid, name) VALUES ($1, $2, $3)`,
 			blockDeviceUUID, machineUUID, deviceLink)
 		c.Assert(err, tc.ErrorIsNil)
 	}
@@ -711,7 +711,7 @@ func (s *baseSuite) setFilesystemStatus(
 		c.Context(),
 		`
 INSERT INTO storage_filesystem_status (filesystem_uuid, status_id, message, updated_at)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 ON CONFLICT (filesystem_uuid) DO UPDATE SET
     status_id = excluded.status_id,
     message = excluded.message,
@@ -738,7 +738,7 @@ func (s *baseSuite) setVolumeStatus(
 		c.Context(),
 		`
 INSERT INTO storage_volume_status (volume_uuid, status_id, message, updated_at)
-VALUES (?, ?, ?, ?)
+VALUES ($1, $2, $3, $4)
 ON CONFLICT (volume_uuid) DO UPDATE SET
     status_id = excluded.status_id,
     message = excluded.message,
