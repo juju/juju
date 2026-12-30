@@ -35,6 +35,20 @@ func (s *checkerSuite) TestPlaceholders(c *tc.C) {
 		}},
 		{"SELECT '?', 'it''s $4', \"?\", `?`, [?], $1 -- ? $5\n/* ? $9 */", nil},
 		{"SELECT a$2, _b$3, $1", nil},
+		{"SELECT :name, @other, $1", []string{
+			"unsupported SQL parameter :name; use $N numbered by first appearance",
+			"unsupported SQL parameter @other; use $N numbered by first appearance",
+		}},
+		{"SELECT $1a, $1b", []string{
+			"unsupported SQL parameter $1a; use $N numbered by first appearance",
+			"unsupported SQL parameter $1b; use $N numbered by first appearance",
+		}},
+		{"SELECT $1::text", []string{"unsupported SQL parameter $1::text; use $N numbered by first appearance"}},
+		{"SELECT ':name', a::text, $1", nil},
+		{"SELECT $1; SELECT $1", []string{"multiple SQL statements with parameters; use a separate call for each statement"}},
+		{"SELECT 1; SELECT $1", []string{"multiple SQL statements with parameters; use a separate call for each statement"}},
+		{"SELECT 1; SELECT 2", nil},
+		{"SELECT ';', $1 /* ; */; -- done; really\n ; ", nil},
 	} {
 		c.Check(checkSQL(test.query), tc.DeepEquals, test.want, tc.Commentf("%s", test.query))
 	}
@@ -53,7 +67,12 @@ func (s *checkerSuite) TestSinks(c *tc.C) {
 		{`tx.QueryRowContext(ctx, "?", 1)`, "anonymous SQL placeholder"},
 		{`tx.PrepareContext(ctx, "?")`, "anonymous SQL placeholder"},
 		{`tx.Prepare("?")`, "anonymous SQL placeholder"},
-		{`schema.MakePatch("?", 1)`, "anonymous SQL placeholder"},
+		{`sch.MakePatch("?", 1)`, "anonymous SQL placeholder"},
+		{`schema.MakePatch("?", 1)`, ""},
+		{`tx.Exec("INSERT INTO t VALUES ($1); INSERT INTO t VALUES ($1)", 1, 2)`, "multiple SQL statements with parameters"},
+		{`tx.Exec("INSERT INTO t VALUES ($1); INSERT INTO t VALUES ($1)", 1)`, "multiple SQL statements with parameters"},
+		{`tx.Query("SELECT :name, $1", 1)`, "unsupported SQL parameter :name"},
+		{`tx.Query("SELECT :name, $1", 1, 2)`, "unsupported SQL parameter :name"},
 		{`tx.Prepare("?", sample)`, ""},
 		{`tx.PrepareContext(ctx, "?", sample)`, ""},
 		{`tx.PrepareContext("?")`, ""},
@@ -68,7 +87,11 @@ func (s *checkerSuite) TestSinks(c *tc.C) {
 		{`tx.Prepare("$1, $2")`, ""},
 		{`tx.PrepareContext(ctx, "$1, $2")`, ""},
 	} {
-		source := "package fixture\nimport sa \"github.com/canonical/sqlair\"\nfunc f() { " + test.call + " }\n"
+		source := `package fixture
+import sa "github.com/canonical/sqlair"
+import sch "github.com/juju/juju/core/database/schema"
+import "github.com/juju/schema"
+func f() { ` + test.call + " }\n"
 		findings, err := checkFile("fixture.go", []byte(source))
 		c.Assert(err, tc.ErrorIsNil, tc.Commentf("%s", test.call))
 		if test.want == "" {
@@ -205,6 +228,7 @@ func (s *checkerSuite) TestUnqualifiedMakePatch(c *tc.C) {
 	}{
 		{`package schema; func f() { MakePatch("SELECT ?", 1) }`, 1},
 		{`package other; func f() { MakePatch("SELECT ?", 1) }`, 0},
+		{`package other; import "github.com/juju/juju/core/database/schema"; func f() { schema.MakePatch("SELECT ?", 1) }`, 1},
 		{`package schema; func f() { MakePatch := func(string) {}; MakePatch("SELECT ?") }`, 0},
 	} {
 		findings, err := checkFile("fixture.go", []byte(test.source))
@@ -244,6 +268,43 @@ func f() {
 	c.Check(findings[5], tc.Contains, "ignore directive must be on its own line")
 }
 
+func (s *checkerSuite) TestSiblingFileConstants(c *tc.C) {
+	sources := map[string][]byte{
+		"pkg/calls.go": []byte(`package fixture
+func f(param string) {
+    tx.Query(query, 1)
+    tx.Query("SELECT " + columns, 1)
+    tx.Query(variable, 1)
+    tx.Query(tagged, 1)
+}
+func shadowed(query string) {
+    tx.Query(query, 1)
+    columns := "$1"
+    tx.Query(columns, 1)
+}
+`),
+		"pkg/queries.go": []byte(`package fixture
+const placeholder = "?"
+const query = "SELECT " + placeholder
+const columns = placeholder
+const tagged = "?"
+var variable = "?"
+`),
+		"pkg/queries_other.go": []byte(`package fixture
+const tagged = "$1"
+`),
+		"other/calls.go": []byte(`package fixture
+func f() { tx.Query(query, 1) }
+`),
+	}
+	findings, err := checkFiles(sources)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Assert(findings, tc.HasLen, 2)
+	c.Check(findings[0], tc.Contains, "pkg/calls.go:3")
+	c.Check(findings[0], tc.Contains, "query defined at pkg/queries.go:3")
+	c.Check(findings[1], tc.Contains, "pkg/calls.go:4")
+}
+
 func (s *checkerSuite) TestInvalidGo(c *tc.C) {
 	_, err := checkFile("invalid.go", []byte("package"))
 	c.Assert(err, tc.NotNil)
@@ -259,4 +320,18 @@ func (s *checkerSuite) TestWalkSkipsTestdata(c *tc.C) {
 	files, err := goFiles(root)
 	c.Assert(err, tc.ErrorIsNil)
 	c.Check(files, tc.DeepEquals, map[string][]string{root: {filepath.Join(root, "valid.go")}})
+}
+
+func (s *checkerSuite) TestWalkSkipsTestHarnessDirectories(c *tc.C) {
+	root := c.MkDir()
+	stale := filepath.Join(root, "tests", "tmp.abc", "scripts")
+	kept := filepath.Join(root, "other", "tmp.abc")
+	for _, dir := range []string{stale, kept} {
+		c.Assert(os.MkdirAll(dir, 0755), tc.ErrorIsNil)
+		c.Assert(os.WriteFile(filepath.Join(dir, "query.go"), []byte("package query"), 0644), tc.ErrorIsNil)
+	}
+
+	files, err := goFiles(root)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(files, tc.DeepEquals, map[string][]string{kept: {filepath.Join(kept, "query.go")}})
 }

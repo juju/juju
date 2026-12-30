@@ -70,6 +70,12 @@ func goFiles(root string) (map[string][]string, error) {
 				entry.Name() == "_deps" || entry.Name() == "vendor" || entry.Name() == "testdata") {
 				return filepath.SkipDir
 			}
+			// tests/main.sh creates tests/tmp.* and the Python lint copies
+			// scripts into it, so it can hold stale or duplicate sources.
+			if path != root && strings.HasPrefix(entry.Name(), "tmp.") &&
+				filepath.Base(filepath.Dir(path)) == "tests" {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if filepath.Ext(path) == ".go" {
@@ -89,6 +95,7 @@ type sourceFile struct {
 	data        []byte
 	assignments map[*ast.Object]int
 	sqlairNames map[string]bool
+	schemaNames map[string]bool
 }
 
 type wrapperKey struct {
@@ -114,7 +121,13 @@ type structInfo struct {
 	embedded []string
 }
 
+type packageConst struct {
+	id   *ast.Ident
+	file *sourceFile
+}
+
 type packageInfo struct {
+	consts   map[string]packageConst
 	wrappers map[wrapperKey]sink
 	methods  map[string]map[string]bool
 	structs  map[string]structInfo
@@ -136,19 +149,22 @@ func checkFiles(sources map[string][]byte) ([]string, error) {
 		}
 		sf := &sourceFile{
 			file: file, data: sources[path], assignments: make(map[*ast.Object]int),
-			sqlairNames: make(map[string]bool),
+			sqlairNames: make(map[string]bool), schemaNames: make(map[string]bool),
 		}
 		for _, imp := range file.Imports {
 			name, err := strconv.Unquote(imp.Path.Value)
 			if err != nil {
 				return nil, err
 			}
-			if name == "github.com/canonical/sqlair" {
-				alias := "sqlair"
-				if imp.Name != nil {
-					alias = imp.Name.Name
-				}
+			alias := name[strings.LastIndexByte(name, '/')+1:]
+			if imp.Name != nil {
+				alias = imp.Name.Name
+			}
+			switch name {
+			case "github.com/canonical/sqlair":
 				sf.sqlairNames[alias] = true
+			case "github.com/juju/juju/core/database/schema":
+				sf.schemaNames[alias] = true
 			}
 		}
 		countAssignments(sf)
@@ -196,6 +212,7 @@ func countAssignments(sf *sourceFile) {
 func checkPackage(fset *token.FileSet, files []*sourceFile) []string {
 	var candidates []wrapper
 	info := &packageInfo{
+		consts:   make(map[string]packageConst),
 		wrappers: make(map[wrapperKey]sink),
 		methods:  make(map[string]map[string]bool),
 		structs:  make(map[string]structInfo),
@@ -203,6 +220,7 @@ func checkPackage(fset *token.FileSet, files []*sourceFile) []string {
 	}
 	for _, sf := range files {
 		info.addTypes(sf.file)
+		info.addConsts(sf)
 	}
 	for _, sf := range files {
 		ast.Inspect(sf.file, func(node ast.Node) bool {
@@ -284,6 +302,25 @@ func (info *packageInfo) addTypes(file *ast.File) {
 					}
 				}
 				info.structs[node.Name.Name] = fields
+			}
+		}
+	}
+}
+
+func (info *packageInfo) addConsts(sf *sourceFile) {
+	for _, decl := range sf.file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			for _, id := range spec.(*ast.ValueSpec).Names {
+				if _, exists := info.consts[id.Name]; exists {
+					// Build-tagged files can declare different values.
+					info.consts[id.Name] = packageConst{}
+					continue
+				}
+				info.consts[id.Name] = packageConst{id: id, file: sf}
 			}
 		}
 	}
@@ -438,7 +475,7 @@ func callSink(call *ast.CallExpr, sf *sourceFile, info *packageInfo) (sink, bool
 			if sf.sqlairNames[id.Name] && id.Obj == nil {
 				return sink{}, false
 			}
-			if id.Name == "schema" && id.Obj == nil && fun.Sel.Name == "MakePatch" {
+			if sf.schemaNames[id.Name] && id.Obj == nil && fun.Sel.Name == "MakePatch" {
 				result, ok = sink{0, true}, true
 				break
 			}
@@ -552,12 +589,12 @@ func checkSource(fset *token.FileSet, sf *sourceFile, info *packageInfo) []strin
 			return true
 		}
 		arg := call.Args[target.index]
-		query, ok := staticString(arg, sf.assignments, make(map[*ast.Object]bool))
+		query, ok := info.staticString(arg, sf.assignments, make(map[*ast.Object]bool))
 		if !ok {
 			return true
 		}
-		messages, count, anonymous := analyzeSQL(query)
-		if target.count && !call.Ellipsis.IsValid() && !anonymous && count > 0 && count != len(call.Args)-target.index-1 {
+		messages, count, countable := analyzeSQL(query)
+		if target.count && !call.Ellipsis.IsValid() && countable && count > 0 && count != len(call.Args)-target.index-1 {
 			messages = append(messages, fmt.Sprintf("query has %d distinct $N parameters but %d bind arguments", count, len(call.Args)-target.index-1))
 		}
 		if len(messages) == 0 {
@@ -568,7 +605,10 @@ func checkSource(fset *token.FileSet, sf *sourceFile, info *packageInfo) []strin
 			return true
 		}
 		definition := ""
-		if id, ok := arg.(*ast.Ident); ok && id.Obj != nil {
+		if id, ok := arg.(*ast.Ident); ok {
+			if id.Obj == nil {
+				id = info.consts[id.Name].id
+			}
 			definition = fmt.Sprintf(" (query defined at %s)", fset.Position(id.Obj.Pos()))
 		}
 		for _, message := range messages {
@@ -594,7 +634,7 @@ func checkSource(fset *token.FileSet, sf *sourceFile, info *packageInfo) []strin
 	return findings
 }
 
-func staticString(expr ast.Expr, assignments map[*ast.Object]int, visiting map[*ast.Object]bool) (string, bool) {
+func (info *packageInfo) staticString(expr ast.Expr, assignments map[*ast.Object]int, visiting map[*ast.Object]bool) (string, bool) {
 	switch expr := expr.(type) {
 	case *ast.BasicLit:
 		if expr.Kind != token.STRING {
@@ -606,13 +646,20 @@ func staticString(expr ast.Expr, assignments map[*ast.Object]int, visiting map[*
 		if expr.Op != token.ADD {
 			return "", false
 		}
-		left, leftOK := staticString(expr.X, assignments, visiting)
-		right, rightOK := staticString(expr.Y, assignments, visiting)
+		left, leftOK := info.staticString(expr.X, assignments, visiting)
+		right, rightOK := info.staticString(expr.Y, assignments, visiting)
 		return left + right, leftOK && rightOK
 	case *ast.ParenExpr:
-		return staticString(expr.X, assignments, visiting)
+		return info.staticString(expr.X, assignments, visiting)
 	case *ast.Ident:
 		obj := expr.Obj
+		if obj == nil {
+			// The parser resolves names per file, so a name it leaves
+			// unresolved may be a constant from another file.
+			if sibling := info.consts[expr.Name]; sibling.id != nil {
+				obj, assignments = sibling.id.Obj, sibling.file.assignments
+			}
+		}
 		if obj == nil || assignments[obj] != 1 || visiting[obj] {
 			return "", false
 		}
@@ -623,7 +670,7 @@ func staticString(expr ast.Expr, assignments map[*ast.Object]int, visiting map[*
 			if len(decl.Lhs) == len(decl.Rhs) {
 				for i, lhs := range decl.Lhs {
 					if id, ok := lhs.(*ast.Ident); ok && id.Obj == obj {
-						return staticString(decl.Rhs[i], assignments, visiting)
+						return info.staticString(decl.Rhs[i], assignments, visiting)
 					}
 				}
 			}
@@ -631,7 +678,7 @@ func staticString(expr ast.Expr, assignments map[*ast.Object]int, visiting map[*
 			if len(decl.Names) == len(decl.Values) {
 				for i, id := range decl.Names {
 					if id.Obj == obj {
-						return staticString(decl.Values[i], assignments, visiting)
+						return info.staticString(decl.Values[i], assignments, visiting)
 					}
 				}
 			}
@@ -647,12 +694,25 @@ func checkSQL(query string) []string {
 	return findings
 }
 
+// analyzeSQL returns the findings, the number of distinct $N parameters, and
+// whether that number can be compared with the bind arguments.
 func analyzeSQL(query string) ([]string, int, bool) {
 	var findings []string
 	seen := make(map[string]bool)
 	next := 1
-	anonymous := false
+	unnumbered := false
+	statements := 0
+	inStatement := false
 	for i := 0; i < len(query); i++ {
+		if query[i] == ';' {
+			inStatement = false
+			continue
+		}
+		if !inStatement && !strings.ContainsRune(" \t\r\n", rune(query[i])) &&
+			!strings.HasPrefix(query[i:], "--") && !strings.HasPrefix(query[i:], "/*") {
+			inStatement = true
+			statements++
+		}
 		switch query[i] {
 		case '\'', '"', '`', '[':
 			quote := query[i]
@@ -684,21 +744,35 @@ func analyzeSQL(query string) ([]string, int, bool) {
 				i++
 			}
 		case '?':
-			anonymous = true
+			unnumbered = true
 			findings = append(findings, "anonymous SQL placeholder; use $N numbered by first appearance")
-		case '$':
-			if i > 0 && isIdentifierByte(query[i-1]) {
+		case '$', ':', '@':
+			if query[i] == '$' && i > 0 && isIdentifierByte(query[i-1]) {
+				continue
+			}
+			if strings.HasPrefix(query[i:], "::") {
+				i++
 				continue
 			}
 			end := i + 1
-			for end < len(query) && query[end] >= '0' && query[end] <= '9' {
-				end++
+			for end < len(query) {
+				if isIdentifierByte(query[end]) {
+					end++
+				} else if query[i] == '$' && strings.HasPrefix(query[end:], "::") {
+					// SQLite reads $1::text as one parameter name.
+					end += 2
+				} else {
+					break
+				}
 			}
 			if end == i+1 {
 				continue
 			}
 			name := query[i:end]
-			if !seen[name] {
+			if name[0] != '$' || strings.Trim(name[1:], "0123456789") != "" {
+				unnumbered = true
+				findings = append(findings, fmt.Sprintf("unsupported SQL parameter %s; use $N numbered by first appearance", name))
+			} else if !seen[name] {
 				want := fmt.Sprintf("$%d", next)
 				if name != want {
 					findings = append(findings, fmt.Sprintf("%s appears before %s; SQLite binds $N parameters by first appearance, so number them $1, $2, ... in order of appearance", name, want))
@@ -709,7 +783,13 @@ func analyzeSQL(query string) ([]string, int, bool) {
 			i = end - 1
 		}
 	}
-	return findings, len(seen), anonymous
+	batch := statements > 1 && (unnumbered || len(seen) > 0)
+	if batch {
+		// SQLite and dqlite restart numbering for each statement, while pgx
+		// numbers across the batch or rejects it.
+		findings = append(findings, "multiple SQL statements with parameters; use a separate call for each statement")
+	}
+	return findings, len(seen), !unnumbered && !batch
 }
 
 func isIdentifierByte(c byte) bool {
