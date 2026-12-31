@@ -96,8 +96,8 @@ func (s *containerSuite) TestGetMachineSpaceConstraints(c *tc.C) {
 	for i, s := range []string{posSpace, negSpace} {
 		exclude := i != 0
 
-		_, err := db.ExecContext(ctx, "INSERT INTO constraint_space (constraint_uuid, space, exclude) VALUES (?, ?, ?)",
-			conUUID, s, exclude)
+		_, err := db.ExecContext(ctx, "INSERT INTO constraint_space (constraint_uuid, array_index, space, exclude) VALUES (?, ?, ?, ?)",
+			conUUID, i, s, exclude)
 		c.Assert(err, tc.ErrorIsNil)
 	}
 

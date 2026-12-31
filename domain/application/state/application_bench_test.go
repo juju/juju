@@ -446,8 +446,8 @@ ON CONFLICT (application_uuid) DO NOTHING
 	}
 
 	if cons.Tags != nil {
-		for _, tag := range *cons.Tags {
-			constraintTag := setConstraintTag{ConstraintUUID: cUUIDStr, Tag: tag}
+		for i, tag := range *cons.Tags {
+			constraintTag := setConstraintTag{ConstraintUUID: cUUIDStr, ArrayIndex: i, Tag: tag}
 			if err := tx.Query(ctx, insertConstraintTagsStmt, constraintTag).Run(); err != nil {
 				return errors.Capture(err)
 			}
@@ -455,7 +455,7 @@ ON CONFLICT (application_uuid) DO NOTHING
 	}
 
 	if cons.Spaces != nil {
-		for _, space := range *cons.Spaces {
+		for i, space := range *cons.Spaces {
 			// Make sure the space actually exists.
 			var spaceUUID spaceUUID
 			err := tx.Query(ctx, selectSpaceStmt, spaceName{Name: space.SpaceName}).Get(&spaceUUID)
@@ -467,7 +467,7 @@ ON CONFLICT (application_uuid) DO NOTHING
 				return errors.Capture(err)
 			}
 
-			constraintSpace := setConstraintSpace{ConstraintUUID: cUUIDStr, Space: space.SpaceName, Exclude: space.Exclude}
+			constraintSpace := setConstraintSpace{ConstraintUUID: cUUIDStr, ArrayIndex: i, Space: space.SpaceName, Exclude: space.Exclude}
 			if err := tx.Query(ctx, insertConstraintSpacesStmt, constraintSpace).Run(); err != nil {
 				return errors.Capture(err)
 			}
@@ -475,8 +475,8 @@ ON CONFLICT (application_uuid) DO NOTHING
 	}
 
 	if cons.Zones != nil {
-		for _, zone := range *cons.Zones {
-			constraintZone := setConstraintZone{ConstraintUUID: cUUIDStr, Zone: zone}
+		for i, zone := range *cons.Zones {
+			constraintZone := setConstraintZone{ConstraintUUID: cUUIDStr, ArrayIndex: i, Zone: zone}
 			if err := tx.Query(ctx, insertConstraintZonesStmt, constraintZone).Run(); err != nil {
 				return errors.Capture(err)
 			}

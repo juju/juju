@@ -50,6 +50,7 @@ func TestRoundTripSuite(t *testing.T) {
 //     YAML serialisation, import and export.
 //   - relation settings: zero and positive revisions and their sequence survive
 //     the round trip, and subsequent writes continue the imported sequence.
+//   - constraint tags, spaces and zones keep their array index, including gaps.
 func (s *roundTripSuite) TestImportExportRoundTrip(c *tc.C) {
 	const (
 		userSpaceUUID = "11111111-1111-1111-1111-111111111111"
@@ -84,6 +85,19 @@ func (s *roundTripSuite) TestImportExportRoundTrip(c *tc.C) {
 		CharmResource: []latest.CharmResource{{
 			CharmUUID: charmUUID, Name: resourceName, KindID: 0,
 		}},
+		Constraint: []latest.Constraint{{UUID: "constraint"}},
+		ConstraintTag: []latest.ConstraintTag{
+			{ConstraintUUID: "constraint", ArrayIndex: 1, Tag: "aaa"},
+			{ConstraintUUID: "constraint", ArrayIndex: 0, Tag: "zzz"},
+		},
+		ConstraintSpace: []latest.ConstraintSpace{
+			{ConstraintUUID: "constraint", ArrayIndex: 2, Space: "alpha"},
+			{ConstraintUUID: "constraint", ArrayIndex: 0, Space: "user-space", Exclude: true},
+		},
+		ConstraintZone: []latest.ConstraintZone{
+			{ConstraintUUID: "constraint", ArrayIndex: 1, Zone: "aaa"},
+			{ConstraintUUID: "constraint", ArrayIndex: 0, Zone: "zzz"},
+		},
 		NetNode: []latest.NetNode{{UUID: netNodeUUID}},
 		Resource: []latest.Resource{{
 			UUID: resourceUUID, CharmUUID: charmUUID,
@@ -163,6 +177,9 @@ func (s *roundTripSuite) TestImportExportRoundTrip(c *tc.C) {
 	c.Check(got.UnitStateRelation, tc.SameContents, payload.UnitStateRelation)
 	c.Check(got.RelationApplicationSettingsHash, tc.SameContents, payload.RelationApplicationSettingsHash)
 	c.Check(got.RelationUnitSettingsHash, tc.SameContents, payload.RelationUnitSettingsHash)
+	c.Check(got.ConstraintTag, tc.SameContents, payload.ConstraintTag)
+	c.Check(got.ConstraintSpace, tc.SameContents, payload.ConstraintSpace)
+	c.Check(got.ConstraintZone, tc.SameContents, payload.ConstraintZone)
 
 	data, err = yaml.Marshal(got)
 	c.Assert(err, tc.ErrorIsNil)

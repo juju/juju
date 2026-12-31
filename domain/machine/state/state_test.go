@@ -681,6 +681,45 @@ func (s *stateSuite) TestGetProvisioningInfoFull(c *tc.C) {
 	})
 }
 
+// TestConstraintsOrder verifies that spaces are returned in the order they were
+// supplied when the machine was added, and that tags and zones are sorted by
+// name.
+func (s *stateSuite) TestConstraintsOrder(c *tc.C) {
+	_, err := s.DB().ExecContext(c.Context(), `
+INSERT INTO space (uuid, name) VALUES
+	('uuid-a', 'space-a'),
+	('uuid-b', 'space-b'),
+	('uuid-c', 'space-c')`)
+	c.Assert(err, tc.ErrorIsNil)
+
+	spaces := []constraints.SpaceConstraint{
+		{SpaceName: "space-c"},
+		{SpaceName: "space-a", Exclude: true},
+		{SpaceName: "space-b"},
+	}
+	_, machineNames, err := s.state.AddMachine(c.Context(), domainmachine.AddMachineArgs{
+		Platform: deployment.Platform{
+			OSType:       deployment.Ubuntu,
+			Channel:      "22.04/stable",
+			Architecture: architecture.AMD64,
+		},
+		Constraints: constraints.Constraints{
+			Tags:   new([]string{"tag-c", "tag-a", "tag-b"}),
+			Spaces: &spaces,
+			Zones:  new([]string{"zone-c", "zone-a", "zone-b"}),
+		},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	_, _, got, err := s.state.GetMachineProvisioningInfo(c.Context(), machineNames[0].String())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, constraints.Constraints{
+		Tags:   new([]string{"tag-a", "tag-b", "tag-c"}),
+		Spaces: &spaces,
+		Zones:  new([]string{"zone-a", "zone-b", "zone-c"}),
+	})
+}
+
 func (s *stateSuite) TestConstraintPartial(c *tc.C) {
 	_, machineNames, err := s.state.AddMachine(c.Context(), domainmachine.AddMachineArgs{
 		Platform: deployment.Platform{

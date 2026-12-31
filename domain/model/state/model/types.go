@@ -334,6 +334,7 @@ type dbContainerTypeValue struct {
 // v_model_constraint_tag view.
 type dbConstraintTag struct {
 	ConstraintUUID string `db:"constraint_uuid"`
+	ArrayIndex     int    `db:"array_index"`
 	Tag            string `db:"tag"`
 }
 
@@ -341,6 +342,7 @@ type dbConstraintTag struct {
 // v_model_constraint_space view.
 type dbConstraintSpace struct {
 	ConstraintUUID string `db:"constraint_uuid"`
+	ArrayIndex     int    `db:"array_index"`
 	Space          string `db:"space"`
 	Exclude        bool   `db:"exclude"`
 }
@@ -349,6 +351,7 @@ type dbConstraintSpace struct {
 // v_model_constraint_zone view.
 type dbConstraintZone struct {
 	ConstraintUUID string `db:"constraint_uuid"`
+	ArrayIndex     int    `db:"array_index"`
 	Zone           string `db:"zone"`
 }
 

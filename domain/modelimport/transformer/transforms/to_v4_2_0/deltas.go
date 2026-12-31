@@ -51,6 +51,67 @@ func (d deltas) CharmScriptlet(
 	return nil, nil
 }
 
+// ConstraintSpace numbers the spaces of each constraint in the order they were
+// received. 4.1.0 did not record an explicit order.
+func (d deltas) ConstraintSpace(
+	_ context.Context,
+	src []v4_1_0.ConstraintSpace,
+	_ *v4_1_0.ModelExport,
+) ([]v4_2_0.ConstraintSpace, error) {
+	next := make(map[string]int64)
+	result := make([]v4_2_0.ConstraintSpace, len(src))
+	for i, space := range src {
+		result[i] = v4_2_0.ConstraintSpace{
+			ConstraintUUID: space.ConstraintUUID,
+			ArrayIndex:     next[space.ConstraintUUID],
+			Space:          space.Space,
+			Exclude:        space.Exclude,
+		}
+		next[space.ConstraintUUID]++
+	}
+	return result, nil
+}
+
+// ConstraintTag numbers the tags of each constraint in the order they were
+// received. 4.1.0 did not record an explicit order.
+func (d deltas) ConstraintTag(
+	_ context.Context,
+	src []v4_1_0.ConstraintTag,
+	_ *v4_1_0.ModelExport,
+) ([]v4_2_0.ConstraintTag, error) {
+	next := make(map[string]int64)
+	result := make([]v4_2_0.ConstraintTag, len(src))
+	for i, tag := range src {
+		result[i] = v4_2_0.ConstraintTag{
+			ConstraintUUID: tag.ConstraintUUID,
+			ArrayIndex:     next[tag.ConstraintUUID],
+			Tag:            tag.Tag,
+		}
+		next[tag.ConstraintUUID]++
+	}
+	return result, nil
+}
+
+// ConstraintZone numbers the zones of each constraint in the order they were
+// received. 4.1.0 did not record an explicit order.
+func (d deltas) ConstraintZone(
+	_ context.Context,
+	src []v4_1_0.ConstraintZone,
+	_ *v4_1_0.ModelExport,
+) ([]v4_2_0.ConstraintZone, error) {
+	next := make(map[string]int64)
+	result := make([]v4_2_0.ConstraintZone, len(src))
+	for i, zone := range src {
+		result[i] = v4_2_0.ConstraintZone{
+			ConstraintUUID: zone.ConstraintUUID,
+			ArrayIndex:     next[zone.ConstraintUUID],
+			Zone:           zone.Zone,
+		}
+		next[zone.ConstraintUUID]++
+	}
+	return result, nil
+}
+
 func (d deltas) GenerationTrackingMode(
 	_ context.Context,
 	_ *v4_1_0.ModelExport,

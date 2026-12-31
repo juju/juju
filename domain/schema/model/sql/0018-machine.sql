@@ -320,9 +320,12 @@ SELECT
     c.image_id,
     c.ip_family,
     ctag.tag,
+    ctag.array_index AS tag_order,
     cspace.space AS space_name,
     cspace."exclude" AS space_exclude,
-    czone.zone
+    cspace.array_index AS space_order,
+    czone.zone,
+    czone.array_index AS zone_order
 FROM machine_constraint AS mc
 JOIN "constraint" AS c ON mc.constraint_uuid = c.uuid
 LEFT JOIN container_type AS ctype ON c.container_type_id = ctype.id

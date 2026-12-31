@@ -580,17 +580,20 @@ type Constraint struct {
 
 type ConstraintSpace struct {
 	ConstraintUUID string `db:"constraint_uuid" json:"constraint_uuid" yaml:"constraint_uuid"`
+	ArrayIndex     int64  `db:"array_index" json:"array_index" yaml:"array_index"`
 	Space          string `db:"space" json:"space" yaml:"space"`
 	Exclude        bool   `db:"exclude" json:"exclude" yaml:"exclude"`
 }
 
 type ConstraintTag struct {
 	ConstraintUUID string `db:"constraint_uuid" json:"constraint_uuid" yaml:"constraint_uuid"`
+	ArrayIndex     int64  `db:"array_index" json:"array_index" yaml:"array_index"`
 	Tag            string `db:"tag" json:"tag" yaml:"tag"`
 }
 
 type ConstraintZone struct {
 	ConstraintUUID string `db:"constraint_uuid" json:"constraint_uuid" yaml:"constraint_uuid"`
+	ArrayIndex     int64  `db:"array_index" json:"array_index" yaml:"array_index"`
 	Zone           string `db:"zone" json:"zone" yaml:"zone"`
 }
 

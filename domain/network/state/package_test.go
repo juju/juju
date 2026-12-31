@@ -181,7 +181,7 @@ func (s *linkLayerBaseSuite) addApplicationSpaceConstraint(c *tc.C, applicationU
 	s.query(c, `INSERT INTO "constraint" (uuid) VALUES (?)`, constraintUUID)
 	s.query(c, `INSERT INTO application_constraint (application_uuid, constraint_uuid) VALUES (?, ?)`, applicationUUID,
 		constraintUUID)
-	s.query(c, `INSERT INTO constraint_space (constraint_uuid, space, exclude) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO constraint_space (constraint_uuid, array_index, space, exclude) VALUES (?, 0, ?, ?)`,
 		constraintUUID, spaceName, !positive)
 	return constraintUUID
 }
@@ -199,7 +199,7 @@ func (s *linkLayerBaseSuite) addModelSpaceConstraint(c *tc.C, spaceName string, 
 	s.query(c, `INSERT INTO "constraint" (uuid) VALUES (?)`, constraintUUID)
 	s.query(c, `INSERT INTO model_constraint (model_uuid, constraint_uuid) VALUES (?, ?)`, fakeModelUUID,
 		constraintUUID)
-	s.query(c, `INSERT INTO constraint_space (constraint_uuid, space, exclude) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO constraint_space (constraint_uuid, array_index, space, exclude) VALUES (?, 0, ?, ?)`,
 		constraintUUID, spaceName, !positive)
 	return constraintUUID
 }
@@ -212,7 +212,7 @@ func (s *linkLayerBaseSuite) addMachineSpaceConstraint(c *tc.C, machineUUID, spa
 	s.query(c, `INSERT INTO "constraint" (uuid) VALUES (?)`, constraintUUID)
 	s.query(c, `INSERT INTO machine_constraint (machine_uuid, constraint_uuid) VALUES (?, ?)`, machineUUID,
 		constraintUUID)
-	s.query(c, `INSERT INTO constraint_space (constraint_uuid, space, exclude) VALUES (?, ?, ?)`,
+	s.query(c, `INSERT INTO constraint_space (constraint_uuid, array_index, space, exclude) VALUES (?, 0, ?, ?)`,
 		constraintUUID, spaceName, !positive)
 	return constraintUUID
 }

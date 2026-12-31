@@ -49,6 +49,7 @@ JOIN v_constraint AS c ON mc.constraint_uuid = c.uuid;
 CREATE VIEW v_model_constraint_tag AS
 SELECT
     ct.constraint_uuid,
+    ct.array_index,
     ct.tag
 FROM constraint_tag AS ct
 JOIN "constraint" AS c ON ct.constraint_uuid = c.uuid
@@ -59,6 +60,7 @@ JOIN model_constraint AS mc ON c.uuid = mc.constraint_uuid;
 CREATE VIEW v_model_constraint_space AS
 SELECT
     cs.constraint_uuid,
+    cs.array_index,
     cs.space,
     cs."exclude"
 FROM constraint_space AS cs
@@ -70,6 +72,7 @@ JOIN model_constraint AS mc ON c.uuid = mc.constraint_uuid;
 CREATE VIEW v_model_constraint_zone AS
 SELECT
     cz.constraint_uuid,
+    cz.array_index,
     cz.zone
 FROM constraint_zone AS cz
 JOIN "constraint" AS c ON cz.constraint_uuid = c.uuid

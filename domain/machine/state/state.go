@@ -6,8 +6,6 @@ package state
 import (
 	"context"
 	"database/sql"
-	"maps"
-	"slices"
 
 	"github.com/canonical/sqlair"
 	"github.com/juju/clock"
@@ -1061,21 +1059,21 @@ func (st *State) GetModelConstraints(
 	}
 
 	selectTagStmt, err := st.Prepare(
-		"SELECT &dbConstraintTag.* FROM v_model_constraint_tag", dbConstraintTag{},
+		"SELECT &dbConstraintTag.* FROM v_model_constraint_tag ORDER BY array_index", dbConstraintTag{},
 	)
 	if err != nil {
 		return constraints.Constraints{}, errors.Capture(err)
 	}
 
 	selectSpaceStmt, err := st.Prepare(
-		"SELECT &dbConstraintSpace.* FROM v_model_constraint_space", dbConstraintSpace{},
+		"SELECT &dbConstraintSpace.* FROM v_model_constraint_space ORDER BY array_index", dbConstraintSpace{},
 	)
 	if err != nil {
 		return constraints.Constraints{}, errors.Capture(err)
 	}
 
 	selectZoneStmt, err := st.Prepare(
-		"SELECT &dbConstraintZone.* FROM v_model_constraint_zone", dbConstraintZone{})
+		"SELECT &dbConstraintZone.* FROM v_model_constraint_zone ORDER BY array_index", dbConstraintZone{})
 	if err != nil {
 		return constraints.Constraints{}, errors.Capture(err)
 	}
@@ -1216,6 +1214,7 @@ LEFT JOIN v_machine_platform AS vp ON vp.machine_uuid = m.uuid
 LEFT JOIN machine_placement AS mp ON mp.machine_uuid = m.uuid
 LEFT JOIN v_machine_constraint AS vc ON vc.machine_uuid = m.uuid
 WHERE m.name = $machineName.name
+ORDER BY vc.space_order
 `, machineProvisioningRow{}, machineName{})
 	if err != nil {
 		return base.Base{}, nil, constraints.Constraints{}, errors.Capture(err)
@@ -1499,6 +1498,8 @@ func encodeLife(v life.Life) (int64, error) {
 // the spaces, tags and zones constraints which are slices. We can safely assume
 // that the non-slice values are repeated on every row so we can safely
 // overwrite the previous value on each iteration.
+// Spaces are returned in the order they appear in the input, tags and zones are
+// sorted by name.
 func decodeConstraints(cons machineConstraints) constraints.Constraints {
 	var res constraints.Constraints
 
@@ -1509,7 +1510,8 @@ func decodeConstraints(cons machineConstraints) constraints.Constraints {
 	}
 
 	// Unique spaces, tags and zones:
-	spaces := make(map[string]constraints.SpaceConstraint)
+	var spaces []constraints.SpaceConstraint
+	seenSpaces := set.NewStrings()
 	tags := set.NewStrings()
 	zones := set.NewStrings()
 
@@ -1559,15 +1561,12 @@ func decodeConstraints(cons machineConstraints) constraints.Constraints {
 			f := ipfamily.IPFamily(row.IPFamily.String)
 			res.IPFamily = &f
 		}
-		if row.SpaceName.Valid {
-			var exclude bool
-			if row.SpaceExclude.Valid {
-				exclude = row.SpaceExclude.Bool
-			}
-			spaces[row.SpaceName.String] = constraints.SpaceConstraint{
+		if row.SpaceName.Valid && !seenSpaces.Contains(row.SpaceName.String) {
+			seenSpaces.Add(row.SpaceName.String)
+			spaces = append(spaces, constraints.SpaceConstraint{
 				SpaceName: row.SpaceName.String,
-				Exclude:   exclude,
-			}
+				Exclude:   row.SpaceExclude.Bool,
+			})
 		}
 		if row.Tag.Valid {
 			tags.Add(row.Tag.String)
@@ -1579,7 +1578,7 @@ func decodeConstraints(cons machineConstraints) constraints.Constraints {
 
 	// Add the unique spaces, tags and zones to the result:
 	if len(spaces) > 0 {
-		res.Spaces = new(slices.Collect(maps.Values(spaces)))
+		res.Spaces = &spaces
 	}
 	if len(tags) > 0 {
 		tagsSlice := tags.SortedValues()

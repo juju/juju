@@ -917,17 +917,20 @@ type containerTypeVal struct {
 
 type setConstraintTag struct {
 	ConstraintUUID string `db:"constraint_uuid"`
+	ArrayIndex     int    `db:"array_index"`
 	Tag            string `db:"tag"`
 }
 
 type setConstraintSpace struct {
 	ConstraintUUID string `db:"constraint_uuid"`
+	ArrayIndex     int    `db:"array_index"`
 	Space          string `db:"space"`
 	Exclude        bool   `db:"exclude"`
 }
 
 type setConstraintZone struct {
 	ConstraintUUID string `db:"constraint_uuid"`
+	ArrayIndex     int    `db:"array_index"`
 	Zone           string `db:"zone"`
 }
 
