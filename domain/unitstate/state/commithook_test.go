@@ -2083,6 +2083,49 @@ func (s *commitHookSuite) TestUpdateSecretsWithExpireTimeOnly(c *tc.C) {
 	c.Check(gotExpire.UTC(), tc.Equals, expireTime.UTC())
 }
 
+// TestUpdateSecretsWithExpireTimeOnlyLatestRevision verifies that an update of
+// only the expiry applies to the latest of several revisions, whatever order
+// they were stored in.
+func (s *commitHookSuite) TestUpdateSecretsWithExpireTimeOnlyLatestRevision(c *tc.C) {
+	ctx := c.Context()
+	secretID := "update-test-expire-latest"
+	s.addSecretWithOwner(c, secretID, s.unitUUID, "unit")
+	s.addSecretRevision(c, secretID, 1)
+	latestRevUUID := s.addSecretRevision(c, secretID, 3)
+	s.addSecretRevision(c, secretID, 2)
+
+	expireTime := time.Now().UTC().Truncate(time.Microsecond).Add(48 * time.Hour)
+	err := s.state.CommitHookChanges(ctx, internal.CommitHookChangesArg{
+		UnitUUID: s.unitUUID,
+		SecretUpdates: []internal.UpdateSecretArg{{
+			SecretID:   secretID,
+			ExpireTime: &expireTime,
+			OwnerKind:  secret.UnitCharmSecretOwner,
+		}},
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	// Only the latest revision has an expiry.
+	var (
+		count     int
+		gotUUID   string
+		gotExpire time.Time
+	)
+	err = s.TxnRunner().StdTxn(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if err := tx.QueryRowContext(ctx,
+			"SELECT count(*) FROM secret_revision_expire").Scan(&count); err != nil {
+			return err
+		}
+		return tx.QueryRowContext(ctx,
+			"SELECT revision_uuid, expire_time FROM secret_revision_expire",
+		).Scan(&gotUUID, &gotExpire)
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(count, tc.Equals, 1)
+	c.Check(gotUUID, tc.Equals, latestRevUUID)
+	c.Check(gotExpire.UTC(), tc.Equals, expireTime)
+}
+
 // TestUpdateSecretsWithExpireTimeAndNewData verifies that updating a secret
 // with both ExpireTime and new data creates a new revision and applies the
 // expiry to that new revision (regression guard).
