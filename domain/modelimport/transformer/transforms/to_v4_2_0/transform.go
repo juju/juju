@@ -21,6 +21,12 @@ import (
 type Deltas interface {
 	// CharmMetadata: struct shape changed in 4.2.0.
 	CharmMetadata(ctx context.Context, src []v4_1_0.CharmMetadata, model *v4_1_0.ModelExport) ([]v4_2_0.CharmMetadata, error)
+	// ConstraintSpace: struct shape changed in 4.2.0.
+	ConstraintSpace(ctx context.Context, src []v4_1_0.ConstraintSpace, model *v4_1_0.ModelExport) ([]v4_2_0.ConstraintSpace, error)
+	// ConstraintTag: struct shape changed in 4.2.0.
+	ConstraintTag(ctx context.Context, src []v4_1_0.ConstraintTag, model *v4_1_0.ModelExport) ([]v4_2_0.ConstraintTag, error)
+	// ConstraintZone: struct shape changed in 4.2.0.
+	ConstraintZone(ctx context.Context, src []v4_1_0.ConstraintZone, model *v4_1_0.ModelExport) ([]v4_2_0.ConstraintZone, error)
 	// CharmScriptlet: new table in 4.2.0; derive from *v4_1_0.ModelExport.
 	CharmScriptlet(ctx context.Context, src *v4_1_0.ModelExport) ([]v4_2_0.CharmScriptlet, error)
 	// CommittedGeneration: new table in 4.2.0; derive from *v4_1_0.ModelExport.
@@ -410,21 +416,6 @@ func NewTransform(d Deltas) transformer.TransformationFunc[v4_1_0.ModelExport, v
 		dst.Constraint = make([]v4_2_0.Constraint, len(src.Constraint))
 		for i := range src.Constraint {
 			dst.Constraint[i] = v4_2_0.Constraint(src.Constraint[i])
-		}
-
-		dst.ConstraintSpace = make([]v4_2_0.ConstraintSpace, len(src.ConstraintSpace))
-		for i := range src.ConstraintSpace {
-			dst.ConstraintSpace[i] = v4_2_0.ConstraintSpace(src.ConstraintSpace[i])
-		}
-
-		dst.ConstraintTag = make([]v4_2_0.ConstraintTag, len(src.ConstraintTag))
-		for i := range src.ConstraintTag {
-			dst.ConstraintTag[i] = v4_2_0.ConstraintTag(src.ConstraintTag[i])
-		}
-
-		dst.ConstraintZone = make([]v4_2_0.ConstraintZone, len(src.ConstraintZone))
-		for i := range src.ConstraintZone {
-			dst.ConstraintZone[i] = v4_2_0.ConstraintZone(src.ConstraintZone[i])
 		}
 
 		dst.ContainerType = make([]v4_2_0.ContainerType, len(src.ContainerType))
@@ -1304,6 +1295,18 @@ func NewTransform(d Deltas) transformer.TransformationFunc[v4_1_0.ModelExport, v
 
 		if dst.CharmMetadata, err = d.CharmMetadata(ctx, src.CharmMetadata, &src); err != nil {
 			return v4_2_0.ModelExport{}, errors.Errorf("CharmMetadata delta: %w", err)
+		}
+
+		if dst.ConstraintSpace, err = d.ConstraintSpace(ctx, src.ConstraintSpace, &src); err != nil {
+			return v4_2_0.ModelExport{}, errors.Errorf("ConstraintSpace delta: %w", err)
+		}
+
+		if dst.ConstraintTag, err = d.ConstraintTag(ctx, src.ConstraintTag, &src); err != nil {
+			return v4_2_0.ModelExport{}, errors.Errorf("ConstraintTag delta: %w", err)
+		}
+
+		if dst.ConstraintZone, err = d.ConstraintZone(ctx, src.ConstraintZone, &src); err != nil {
+			return v4_2_0.ModelExport{}, errors.Errorf("ConstraintZone delta: %w", err)
 		}
 
 		if dst.CharmScriptlet, err = d.CharmScriptlet(ctx, &src); err != nil {

@@ -367,24 +367,31 @@ func (s *modelStateSuite) TestGetProvisioningInfoConstraintsAllFields(c *tc.C) {
 	s.addModelInfo(c, "mymodel", "ec2", "us-east-1")
 	machineUUID := s.addMachineWithPlatform(c, "11", "ubuntu", "22.04/stable")
 
-	// Add space for space constraint (constraint_space references space.name).
+	// Add spaces for space constraints (constraint_space references space.name).
 	s.addSpace(c, "myspace")
+	s.addSpace(c, "aspace")
 
 	consUUID := uuid.MustNewUUID().String()
 	s.runQuery(c, `INSERT INTO "constraint" (uuid, arch, cpu_cores, cpu_power, mem, root_disk, root_disk_source, instance_role, instance_type, virt_type, allocate_public_ip, image_id, ip_family) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		consUUID, "arm64", 8, 2000, 16384, 51200, "ebs", "worker", "m5.large", "hvm", 1, "ami-custom", "ipv4")
 	s.runQuery(c, `INSERT INTO machine_constraint (machine_uuid, constraint_uuid) VALUES (?,?)`,
 		machineUUID, consUUID)
-	s.runQuery(c, `INSERT INTO constraint_tag (constraint_uuid, tag) VALUES (?,?)`,
-		consUUID, "department=engineering")
-	s.runQuery(c, `INSERT INTO constraint_tag (constraint_uuid, tag) VALUES (?,?)`,
-		consUUID, "team=platform")
-	s.runQuery(c, `INSERT INTO constraint_space (constraint_uuid, space, "exclude") VALUES (?,?,?)`,
-		consUUID, "myspace", false)
-	s.runQuery(c, `INSERT INTO constraint_zone (constraint_uuid, zone) VALUES (?,?)`,
-		consUUID, "us-east-1a")
-	s.runQuery(c, `INSERT INTO constraint_zone (constraint_uuid, zone) VALUES (?,?)`,
-		consUUID, "us-east-1b")
+	// Neither the insertion order nor the alphabetical order matches the
+	// array index, which alone determines the order of the result.
+	s.runQuery(c, `INSERT INTO constraint_tag (constraint_uuid, array_index, tag) VALUES (?,?,?)`,
+		consUUID, 2, "department=engineering")
+	s.runQuery(c, `INSERT INTO constraint_tag (constraint_uuid, array_index, tag) VALUES (?,?,?)`,
+		consUUID, 0, "team=platform")
+	s.runQuery(c, `INSERT INTO constraint_tag (constraint_uuid, array_index, tag) VALUES (?,?,?)`,
+		consUUID, 1, "env=prod")
+	s.runQuery(c, `INSERT INTO constraint_space (constraint_uuid, array_index, space, "exclude") VALUES (?,?,?,?)`,
+		consUUID, 1, "aspace", false)
+	s.runQuery(c, `INSERT INTO constraint_space (constraint_uuid, array_index, space, "exclude") VALUES (?,?,?,?)`,
+		consUUID, 0, "myspace", false)
+	s.runQuery(c, `INSERT INTO constraint_zone (constraint_uuid, array_index, zone) VALUES (?,?,?)`,
+		consUUID, 1, "us-east-1a")
+	s.runQuery(c, `INSERT INTO constraint_zone (constraint_uuid, array_index, zone) VALUES (?,?,?)`,
+		consUUID, 0, "us-east-1b")
 
 	info, err := s.state.GetMachineProvisioningInfo(c.Context(), "11", false)
 	c.Assert(err, tc.ErrorIsNil)
@@ -406,10 +413,11 @@ func (s *modelStateSuite) TestGetProvisioningInfoConstraintsAllFields(c *tc.C) {
 	c.Assert(cons.IPFamily, tc.Not(tc.IsNil))
 	c.Check(*cons.IPFamily, tc.Equals, ipfamily.IPv4)
 	c.Assert(cons.Tags, tc.Not(tc.IsNil))
-	c.Check(*cons.Tags, tc.HasLen, 2)
+	c.Check(*cons.Tags, tc.DeepEquals, []string{"team=platform", "env=prod", "department=engineering"})
 	c.Assert(cons.Zones, tc.Not(tc.IsNil))
-	c.Check(*cons.Zones, tc.HasLen, 2)
+	c.Check(*cons.Zones, tc.DeepEquals, []string{"us-east-1b", "us-east-1a"})
 	c.Assert(cons.HasSpaces(), tc.IsTrue)
+	c.Check(*cons.Spaces, tc.DeepEquals, []string{"myspace", "aspace"})
 }
 
 // TestGetProvisioningInfoEndpointNullSpace verifies that an endpoint with

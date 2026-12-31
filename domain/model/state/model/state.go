@@ -269,21 +269,21 @@ func (s *ModelState) GetModelConstraints(
 	}
 
 	selectTagStmt, err := s.Prepare(
-		"SELECT &dbConstraintTag.* FROM v_model_constraint_tag", dbConstraintTag{},
+		"SELECT &dbConstraintTag.* FROM v_model_constraint_tag ORDER BY array_index", dbConstraintTag{},
 	)
 	if err != nil {
 		return constraints.Constraints{}, errors.Capture(err)
 	}
 
 	selectSpaceStmt, err := s.Prepare(
-		"SELECT &dbConstraintSpace.* FROM v_model_constraint_space", dbConstraintSpace{},
+		"SELECT &dbConstraintSpace.* FROM v_model_constraint_space ORDER BY array_index", dbConstraintSpace{},
 	)
 	if err != nil {
 		return constraints.Constraints{}, errors.Capture(err)
 	}
 
 	selectZoneStmt, err := s.Prepare(
-		"SELECT &dbConstraintZone.* FROM v_model_constraint_zone", dbConstraintZone{})
+		"SELECT &dbConstraintZone.* FROM v_model_constraint_zone ORDER BY array_index", dbConstraintZone{})
 	if err != nil {
 		return constraints.Constraints{}, errors.Capture(err)
 	}
@@ -747,9 +747,10 @@ func insertConstraintTags(
 	}
 
 	data := make([]dbConstraintTag, 0, len(tags))
-	for _, tag := range tags {
+	for i, tag := range tags {
 		data = append(data, dbConstraintTag{
 			ConstraintUUID: constraintUUID.String(),
+			ArrayIndex:     i,
 			Tag:            tag,
 		})
 	}
@@ -817,9 +818,10 @@ WHERE name in ($S[:])
 	}
 
 	data := make([]dbConstraintSpace, 0, len(spaces))
-	for _, space := range spaces {
+	for i, space := range spaces {
 		data = append(data, dbConstraintSpace{
 			ConstraintUUID: constraintUUID.String(),
+			ArrayIndex:     i,
 			Space:          space.SpaceName,
 			Exclude:        space.Exclude,
 		})
@@ -857,9 +859,10 @@ func insertConstraintZones(
 	}
 
 	data := make([]dbConstraintZone, 0, len(zones))
-	for _, zone := range zones {
+	for i, zone := range zones {
 		data = append(data, dbConstraintZone{
 			ConstraintUUID: constraintUUID.String(),
+			ArrayIndex:     i,
 			Zone:           zone,
 		})
 	}

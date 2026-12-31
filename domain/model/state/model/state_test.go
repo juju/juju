@@ -358,6 +358,68 @@ INSERT INTO space (uuid, name) VALUES
 	c.Check(getCons, tc.DeepEquals, cons)
 }
 
+// TestSetModelConstraintsPreservesOrder asserts that tags, spaces and zones are
+// returned in the order they were set, including after they are replaced.
+func (s *modelSuite) TestSetModelConstraintsPreservesOrder(c *tc.C) {
+	s.createTestModel(c)
+	state := NewState(s.TxnRunnerFactory(), loggertesting.WrapCheckLog(c))
+
+	_, err := s.DB().ExecContext(c.Context(), `
+INSERT INTO space (uuid, name) VALUES
+	('uuid-a', 'space-a'),
+	('uuid-b', 'space-b'),
+	('uuid-c', 'space-c')`)
+	c.Assert(err, tc.ErrorIsNil)
+
+	for _, cons := range []constraints.Constraints{{
+		Tags: new([]string{"tag-c", "tag-a", "tag-b"}),
+		Spaces: new([]constraints.SpaceConstraint{
+			{SpaceName: "space-c"},
+			{SpaceName: "space-a", Exclude: true},
+			{SpaceName: "space-b"},
+		}),
+		Zones: new([]string{"zone-c", "zone-a", "zone-b"}),
+	}, {
+		Tags: new([]string{"tag-b", "tag-c", "tag-a"}),
+		Spaces: new([]constraints.SpaceConstraint{
+			{SpaceName: "space-b"},
+			{SpaceName: "space-c"},
+			{SpaceName: "space-a"},
+		}),
+		Zones: new([]string{"zone-b", "zone-c", "zone-a"}),
+	}} {
+		err := state.SetModelConstraints(c.Context(), cons)
+		c.Assert(err, tc.ErrorIsNil)
+
+		got, err := state.GetModelConstraints(c.Context())
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(got, tc.DeepEquals, cons)
+	}
+
+	// Move the first value of each list to the end, to show that the array
+	// index determines the order rather than the order of insertion.
+	for _, stmt := range []string{
+		"UPDATE constraint_tag SET array_index = 3 WHERE tag = 'tag-b'",
+		"UPDATE constraint_space SET array_index = 3 WHERE space = 'space-b'",
+		"UPDATE constraint_zone SET array_index = 3 WHERE zone = 'zone-b'",
+	} {
+		_, err := s.DB().ExecContext(c.Context(), stmt)
+		c.Assert(err, tc.ErrorIsNil)
+	}
+
+	got, err := state.GetModelConstraints(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got, tc.DeepEquals, constraints.Constraints{
+		Tags: new([]string{"tag-c", "tag-a", "tag-b"}),
+		Spaces: new([]constraints.SpaceConstraint{
+			{SpaceName: "space-c"},
+			{SpaceName: "space-a"},
+			{SpaceName: "space-b"},
+		}),
+		Zones: new([]string{"zone-c", "zone-a", "zone-b"}),
+	})
+}
+
 // TestSetModelConstraintsIPFamily asserts that the ip-family constraint is
 // correctly persisted and retrieved, including the nil (unset) case.
 func (s *modelSuite) TestSetModelConstraintsIPFamily(c *tc.C) {

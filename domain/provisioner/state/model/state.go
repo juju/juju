@@ -215,6 +215,7 @@ func (st *State) getMachineConstraints(
 SELECT &constraintRow.*
 FROM v_machine_constraint AS vc
 WHERE vc.machine_uuid = $machineUUIDParam.uuid
+ORDER BY vc.tag_order, vc.space_order, vc.zone_order
 `, constraintRow{}, machineUUIDParam{})
 	if err != nil {
 		return constraints.Value{}, errors.Capture(err)
@@ -832,12 +833,15 @@ func decodeConstraintRows(rows []constraintRow) constraints.Value {
 		cons.IPFamily = &f
 	}
 
-	// Collect multi-valued fields from all rows (tags, spaces, zones).
+	// Collect unique multi-valued fields from all rows (tags, spaces, zones),
+	// preserving the row order.
 	var spaceConstraints []domainconstraints.SpaceConstraint
+	spacesSeen := make(map[string]bool)
 	tagsSeen := make(map[string]bool)
 	zonesSeen := make(map[string]bool)
 	for _, row := range rows {
-		if row.SpaceName.Valid {
+		if row.SpaceName.Valid && !spacesSeen[row.SpaceName.String] {
+			spacesSeen[row.SpaceName.String] = true
 			exclude := row.SpaceExclude.Valid && row.SpaceExclude.Bool
 			spaceConstraints = append(spaceConstraints, domainconstraints.SpaceConstraint{
 				SpaceName: row.SpaceName.String,

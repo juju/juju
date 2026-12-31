@@ -924,7 +924,7 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump) er
 		tables = append(tables, replayTable{
 			name:      "constraint_space",
 			deleteSQL: `DELETE FROM "constraint_space" AS t`,
-			insertSQL: `INSERT INTO "constraint_space" ("constraint_uuid", "space", "exclude") SELECT $ConstraintSpace.constraint_uuid AS "constraint_uuid", $ConstraintSpace.space AS "space", $ConstraintSpace.exclude AS "exclude"`,
+			insertSQL: `INSERT INTO "constraint_space" ("constraint_uuid", "array_index", "space", "exclude") SELECT $ConstraintSpace.constraint_uuid AS "constraint_uuid", $ConstraintSpace.array_index AS "array_index", $ConstraintSpace.space AS "space", $ConstraintSpace.exclude AS "exclude"`,
 			sample:    exporttypes.ConstraintSpace{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.ConstraintSpace, nil)
@@ -935,7 +935,7 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump) er
 		tables = append(tables, replayTable{
 			name:      "constraint_tag",
 			deleteSQL: `DELETE FROM "constraint_tag" AS t`,
-			insertSQL: `INSERT INTO "constraint_tag" ("constraint_uuid", "tag") SELECT $ConstraintTag.constraint_uuid AS "constraint_uuid", $ConstraintTag.tag AS "tag"`,
+			insertSQL: `INSERT INTO "constraint_tag" ("constraint_uuid", "array_index", "tag") SELECT $ConstraintTag.constraint_uuid AS "constraint_uuid", $ConstraintTag.array_index AS "array_index", $ConstraintTag.tag AS "tag"`,
 			sample:    exporttypes.ConstraintTag{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.ConstraintTag, nil)
@@ -946,7 +946,7 @@ func (st *State) LoadModelDump(ctx context.Context, dump *recovery.ModelDump) er
 		tables = append(tables, replayTable{
 			name:      "constraint_zone",
 			deleteSQL: `DELETE FROM "constraint_zone" AS t`,
-			insertSQL: `INSERT INTO "constraint_zone" ("constraint_uuid", "zone") SELECT $ConstraintZone.constraint_uuid AS "constraint_uuid", $ConstraintZone.zone AS "zone"`,
+			insertSQL: `INSERT INTO "constraint_zone" ("constraint_uuid", "array_index", "zone") SELECT $ConstraintZone.constraint_uuid AS "constraint_uuid", $ConstraintZone.array_index AS "array_index", $ConstraintZone.zone AS "zone"`,
 			sample:    exporttypes.ConstraintZone{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
 				return insertRows(ctx, tx, stmt, dump.ConstraintZone, nil)

@@ -312,12 +312,12 @@ SELECT
     c.image_id,
     c.ip_family,
     ctag.tag,
-    ctag.rowid AS tag_order,
+    ctag.array_index AS tag_order,
     cspace.space AS space_name,
     cspace."exclude" AS space_exclude,
-    cspace.rowid AS space_order,
+    cspace.array_index AS space_order,
     czone.zone,
-    czone.rowid AS zone_order
+    czone.array_index AS zone_order
 FROM application_constraint AS ac
 JOIN "constraint" AS c ON ac.constraint_uuid = c.uuid
 LEFT JOIN container_type AS ctype ON c.container_type_id = ctype.id

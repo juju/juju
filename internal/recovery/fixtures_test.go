@@ -408,13 +408,13 @@ func provisioningModelDump() string {
 		"  container_type:\n" +
 		"  - id: 0\n    value: lxd\n" +
 		"  constraint_tag:\n" +
-		"  - constraint_uuid: cons-model\n    tag: tag-a\n" +
-		"  - constraint_uuid: cons-model\n    tag: tag-b\n" +
+		"  - constraint_uuid: cons-model\n    array_index: 0\n    tag: tag-a\n" +
+		"  - constraint_uuid: cons-model\n    array_index: 1\n    tag: tag-b\n" +
 		"  constraint_space:\n" +
-		"  - constraint_uuid: cons-controller\n    space: space-a\n    exclude: false\n" +
-		"  - constraint_uuid: cons-controller\n    space: space-b\n    exclude: true\n" +
+		"  - constraint_uuid: cons-controller\n    array_index: 0\n    space: space-a\n    exclude: false\n" +
+		"  - constraint_uuid: cons-controller\n    array_index: 1\n    space: space-b\n    exclude: true\n" +
 		"  constraint_zone:\n" +
-		"  - constraint_uuid: cons-controller\n    zone: zone-a\n" +
+		"  - constraint_uuid: cons-controller\n    array_index: 0\n    zone: zone-a\n" +
 		"  model_constraint:\n" +
 		"  - model_uuid: " + testControllerModelUUID + "\n" +
 		"    constraint_uuid: cons-model\n" +

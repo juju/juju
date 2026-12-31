@@ -3508,12 +3508,12 @@ func (s *applicationStateSuite) TestConstraintFull(c *tc.C) {
 			return err
 		}
 
-		addTagConsStmt := `INSERT INTO constraint_tag (constraint_uuid, tag) VALUES (?, ?)`
-		_, err = tx.ExecContext(ctx, addTagConsStmt, "constraint-uuid", "tag0")
+		addTagConsStmt := `INSERT INTO constraint_tag (constraint_uuid, array_index, tag) VALUES (?, ?, ?)`
+		_, err = tx.ExecContext(ctx, addTagConsStmt, "constraint-uuid", 0, "tag0")
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, addTagConsStmt, "constraint-uuid", "tag1")
+		_, err = tx.ExecContext(ctx, addTagConsStmt, "constraint-uuid", 1, "tag1")
 		if err != nil {
 			return err
 		}
@@ -3526,21 +3526,21 @@ func (s *applicationStateSuite) TestConstraintFull(c *tc.C) {
 		if err != nil {
 			return err
 		}
-		addSpaceConsStmt := `INSERT INTO constraint_space (constraint_uuid, space, exclude) VALUES (?, ?, ?)`
-		_, err = tx.ExecContext(ctx, addSpaceConsStmt, "constraint-uuid", "space0", false)
+		addSpaceConsStmt := `INSERT INTO constraint_space (constraint_uuid, array_index, space, exclude) VALUES (?, ?, ?, ?)`
+		_, err = tx.ExecContext(ctx, addSpaceConsStmt, "constraint-uuid", 0, "space0", false)
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, addSpaceConsStmt, "constraint-uuid", "space1", true)
+		_, err = tx.ExecContext(ctx, addSpaceConsStmt, "constraint-uuid", 1, "space1", true)
 		if err != nil {
 			return err
 		}
-		addZoneConsStmt := `INSERT INTO constraint_zone (constraint_uuid, zone) VALUES (?, ?)`
-		_, err = tx.ExecContext(ctx, addZoneConsStmt, "constraint-uuid", "zone0")
+		addZoneConsStmt := `INSERT INTO constraint_zone (constraint_uuid, array_index, zone) VALUES (?, ?, ?)`
+		_, err = tx.ExecContext(ctx, addZoneConsStmt, "constraint-uuid", 0, "zone0")
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, addZoneConsStmt, "constraint-uuid", "zone1")
+		_, err = tx.ExecContext(ctx, addZoneConsStmt, "constraint-uuid", 1, "zone1")
 		return err
 	})
 	c.Assert(err, tc.ErrorIsNil)
@@ -3919,6 +3919,49 @@ func (s *applicationStateSuite) TestGetConstraintsPreservesInsertionOrder(c *tc.
 		{SpaceName: "aaa", Exclude: false},
 	})
 	c.Check(*cons.Zones, tc.DeepEquals, []string{"zone-c", "zone-a", "zone-b"})
+}
+
+// TestGetConstraintsOrderedByArrayIndex verifies that the stored array index
+// determines the order, not the order in which the rows were inserted, and
+// that a gap in the indexes is tolerated.
+func (s *applicationStateSuite) TestGetConstraintsOrderedByArrayIndex(c *tc.C) {
+	id := s.createIAASApplication(c, "foo", life.Alive)
+
+	for _, name := range []string{"gamma", "beta", "aaa"} {
+		_, err := s.DB().ExecContext(c.Context(),
+			"INSERT INTO space (uuid, name) VALUES (?, ?)", name+"-uuid", name)
+		c.Assert(err, tc.ErrorIsNil)
+	}
+
+	err := s.state.SetApplicationConstraints(c.Context(), id, constraints.Constraints{
+		Tags: new([]string{"zzz", "aaa", "mmm"}),
+		Spaces: new([]constraints.SpaceConstraint{
+			{SpaceName: "gamma"},
+			{SpaceName: "beta"},
+			{SpaceName: "aaa"},
+		}),
+		Zones: new([]string{"zone-c", "zone-a", "zone-b"}),
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	// Leave a gap in the spaces, and move the first tag and zone to the end.
+	for _, stmt := range []string{
+		"DELETE FROM constraint_space WHERE space = 'beta'",
+		"UPDATE constraint_tag SET array_index = 3 WHERE tag = 'zzz'",
+		"UPDATE constraint_zone SET array_index = 3 WHERE zone = 'zone-c'",
+	} {
+		_, err := s.DB().ExecContext(c.Context(), stmt)
+		c.Assert(err, tc.ErrorIsNil)
+	}
+
+	cons, err := s.state.GetApplicationConstraints(c.Context(), id)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(*cons.Tags, tc.DeepEquals, []string{"aaa", "mmm", "zzz"})
+	c.Check(*cons.Spaces, tc.DeepEquals, []constraints.SpaceConstraint{
+		{SpaceName: "gamma"},
+		{SpaceName: "aaa"},
+	})
+	c.Check(*cons.Zones, tc.DeepEquals, []string{"zone-a", "zone-b", "zone-c"})
 }
 
 func (s *applicationStateSuite) TestSetApplicationConstraintsIPFamily(c *tc.C) {

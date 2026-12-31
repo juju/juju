@@ -1563,21 +1563,21 @@ func (st *State) GetModelConstraints(
 	}
 
 	selectTagStmt, err := st.Prepare(
-		"SELECT &dbConstraintTag.* FROM v_model_constraint_tag", dbConstraintTag{},
+		"SELECT &dbConstraintTag.* FROM v_model_constraint_tag ORDER BY array_index", dbConstraintTag{},
 	)
 	if err != nil {
 		return constraints.Constraints{}, errors.Capture(err)
 	}
 
 	selectSpaceStmt, err := st.Prepare(
-		"SELECT &dbConstraintSpace.* FROM v_model_constraint_space", dbConstraintSpace{},
+		"SELECT &dbConstraintSpace.* FROM v_model_constraint_space ORDER BY array_index", dbConstraintSpace{},
 	)
 	if err != nil {
 		return constraints.Constraints{}, errors.Capture(err)
 	}
 
 	selectZoneStmt, err := st.Prepare(
-		"SELECT &dbConstraintZone.* FROM v_model_constraint_zone", dbConstraintZone{})
+		"SELECT &dbConstraintZone.* FROM v_model_constraint_zone ORDER BY array_index", dbConstraintZone{})
 	if err != nil {
 		return constraints.Constraints{}, errors.Capture(err)
 	}

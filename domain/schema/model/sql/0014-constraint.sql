@@ -45,8 +45,12 @@ SELECT
 FROM "constraint" AS c
 LEFT JOIN container_type AS ct ON c.container_type_id = ct.id;
 
+-- The array_index columns below record the position of each value in the list
+-- supplied by the user. Values must be read back in that order. Gaps are
+-- allowed, for example after a space is removed.
 CREATE TABLE constraint_tag (
     constraint_uuid TEXT NOT NULL,
+    array_index INT NOT NULL,
     tag TEXT NOT NULL,
     CONSTRAINT fk_constraint_tag_constraint
     FOREIGN KEY (constraint_uuid)
@@ -54,8 +58,12 @@ CREATE TABLE constraint_tag (
     PRIMARY KEY (constraint_uuid, tag)
 );
 
+CREATE UNIQUE INDEX idx_constraint_tag_array_index
+ON constraint_tag (constraint_uuid, array_index);
+
 CREATE TABLE constraint_space (
     constraint_uuid TEXT NOT NULL,
+    array_index INT NOT NULL,
     space TEXT NOT NULL,
     "exclude" BOOLEAN NOT NULL,
     CONSTRAINT fk_constraint_space_constraint
@@ -70,11 +78,18 @@ CREATE TABLE constraint_space (
 CREATE INDEX idx_constraint_space_space
 ON constraint_space (space);
 
+CREATE UNIQUE INDEX idx_constraint_space_array_index
+ON constraint_space (constraint_uuid, array_index);
+
 CREATE TABLE constraint_zone (
     constraint_uuid TEXT NOT NULL,
+    array_index INT NOT NULL,
     zone TEXT NOT NULL,
     CONSTRAINT fk_constraint_zone_constraint
     FOREIGN KEY (constraint_uuid)
     REFERENCES "constraint" (uuid),
     PRIMARY KEY (constraint_uuid, zone)
 );
+
+CREATE UNIQUE INDEX idx_constraint_zone_array_index
+ON constraint_zone (constraint_uuid, array_index);
