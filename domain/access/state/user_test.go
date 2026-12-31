@@ -1663,6 +1663,79 @@ WHERE user_uuid = ?
 	c.Assert(dbModelUUID, tc.Equals, string(modelUUID))
 }
 
+// TestUserLastLoginAcrossModels asserts that each user reader returns one row
+// per user with their latest login on any model, including for users with no
+// logins, tied logins and logins supplied with different UTC offsets.
+func (s *userStateSuite) TestUserLastLoginAcrossModels(c *tc.C) {
+	st := NewUserState(s.TxnRunnerFactory(), clock.WallClock)
+	model1 := modeltesting.CreateTestModel(c, s.TxnRunnerFactory(), "last-login-1")
+	model2 := modeltesting.CreateTestModel(c, s.TxnRunnerFactory(), "last-login-2")
+	model3 := modeltesting.CreateTestModel(c, s.TxnRunnerFactory(), "last-login-3")
+	noLogin, noLoginUUID := s.addTestUser(c, st, "no-login")
+	distinct, distinctUUID := s.addTestUser(c, st, "distinct")
+	tied, tiedUUID := s.addTestUser(c, st, "tied")
+	offset, offsetUUID := s.addTestUser(c, st, "offset")
+	earlier := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	latest := earlier.Add(time.Hour)
+	// The local clock reads 14:00, which sorts after latest as text.
+	earlierWithOffset := earlier.In(time.FixedZone("", 2*60*60))
+
+	for _, login := range []struct {
+		name  user.Name
+		model coremodel.UUID
+		at    time.Time
+	}{
+		{distinct, model1, earlier},
+		{distinct, model2, latest},
+		{tied, model1, earlier},
+		{tied, model2, latest},
+		{tied, model3, latest},
+		{offset, model1, earlierWithOffset},
+		{offset, model2, latest},
+	} {
+		err := st.UpdateLastModelLogin(c.Context(), login.name, login.model, login.at)
+		c.Assert(err, tc.ErrorIsNil)
+	}
+
+	for _, expected := range []struct {
+		name user.Name
+		uuid user.UUID
+		time time.Time
+	}{
+		{noLogin, noLoginUUID, time.Time{}},
+		{distinct, distinctUUID, latest},
+		{tied, tiedUUID, latest},
+		{offset, offsetUUID, latest},
+	} {
+		byUUID, err := st.GetUser(c.Context(), expected.uuid)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(byUUID.LastLogin.UTC(), tc.Equals, expected.time.UTC())
+
+		byName, err := st.GetUserByName(c.Context(), expected.name)
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(byName.LastLogin.UTC(), tc.Equals, expected.time.UTC())
+	}
+
+	users, err := st.GetAllUsers(c.Context(), true)
+	c.Assert(err, tc.ErrorIsNil)
+	loginByUser := make(map[user.UUID]time.Time)
+	matched := 0
+	for _, u := range users {
+		switch u.UUID {
+		case noLoginUUID, distinctUUID, tiedUUID, offsetUUID:
+			matched++
+			loginByUser[u.UUID] = u.LastLogin.UTC()
+		}
+	}
+	c.Check(matched, tc.Equals, 4)
+	c.Check(loginByUser, tc.DeepEquals, map[user.UUID]time.Time{
+		noLoginUUID:  time.Time{}.UTC(),
+		distinctUUID: latest,
+		tiedUUID:     latest,
+		offsetUUID:   latest,
+	})
+}
+
 func (s *userStateSuite) TestUpdateLastModelLoginModelNotFound(c *tc.C) {
 	st := NewUserState(s.TxnRunnerFactory(), clock.WallClock)
 	name, _ := s.addTestUser(c, st, "admin")

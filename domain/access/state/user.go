@@ -948,7 +948,9 @@ ON CONFLICT(model_uuid, user_uuid) DO UPDATE SET
 		mll := dbModelLastLogin{
 			UserUUID:  userUUID.String(),
 			ModelUUID: modelUUID.String(),
-			Time:      lastLogin.Truncate(time.Second),
+			// Timestamps are stored and ordered as text, so they must share
+			// an offset for the latest login to be found.
+			Time: lastLogin.UTC().Truncate(time.Second),
 		}
 
 		if err := tx.Query(ctx, insertModelLoginStmt, mll).Run(); err != nil {

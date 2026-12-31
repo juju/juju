@@ -15,11 +15,16 @@ CREATE INDEX idx_model_last_login_user_uuid_time
 ON model_last_login (user_uuid, time);
 
 CREATE VIEW v_user_last_login AS
--- We cannot select last_login as MAX directly here because it returns a sqlite
--- string value, not a timestamp and this stops us scanning into time.Time.
+-- Every user has one row; last_login is NULL if they have never logged in.
+-- MAX(time) has no declared type in SQLite, so it cannot be scanned into
+-- time.Time. Selecting the column itself retains the TIMESTAMP type.
 SELECT
-    time AS last_login,
-    user_uuid,
-    MAX(time) AS t
-FROM model_last_login
-GROUP BY user_uuid;
+    u.uuid AS user_uuid,
+    (
+        SELECT login.time
+        FROM model_last_login AS login
+        WHERE login.user_uuid = u.uuid
+        ORDER BY login.time DESC
+        LIMIT 1
+    ) AS last_login
+FROM "user" AS u;
