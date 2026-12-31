@@ -56,6 +56,26 @@ func (s *unitStateSuite) SetUpTest(c *tc.C) {
 	s.state = NewState(s.TxnRunnerFactory(), s.modelUUID, clock.WallClock, loggertesting.WrapCheckLog(c))
 }
 
+func (s *unitStateSuite) TestEnsureFutureUnitNetNodeTwice(c *tc.C) {
+	err := s.TxnRunner().Txn(c.Context(), func(ctx context.Context, tx *sqlair.TX) error {
+		for _, uuid := range []string{"node-1", "node-1", "node-2"} {
+			if err := s.state.ensureFutureUnitNetNode(ctx, tx, uuid); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	c.Assert(err, tc.ErrorIsNil)
+
+	var count int
+	err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM net_node WHERE uuid IN (?, ?)`,
+			"node-1", "node-2").Scan(&count)
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(count, tc.Equals, 2)
+}
+
 func (s *unitStateSuite) assertContainerAddressValues(
 	c *tc.C,
 	unitName, providerID, addressValue, cidr string,

@@ -804,8 +804,7 @@ WHERE  grant_on = $dbCloudName.name
 }
 
 // AllowCloudType is responsible for applying the cloud type to
-// the given database. If the unique constraint applies the error is masked and
-// returned as NIL.
+// the given database. An existing ID or cloud type is left unchanged.
 func AllowCloudType(ctx context.Context, db coredatabase.TxnRunner, version int, name string) error {
 	dbCloudType := cloudType{
 		ID:   version,
@@ -813,16 +812,13 @@ func AllowCloudType(ctx context.Context, db coredatabase.TxnRunner, version int,
 	}
 	stmt, err := sqlair.Prepare(`
 INSERT INTO cloud_type (*) 
-VALUES      ($cloudType.*)`, dbCloudType)
+VALUES      ($cloudType.*)
+ON CONFLICT DO NOTHING`, dbCloudType)
 	if err != nil {
 		return errors.Errorf("preparing insert cloud type statement: %w", err)
 	}
 	return errors.Capture(db.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
-		err := tx.Query(ctx, stmt, dbCloudType).Run()
-		if database.IsErrConstraintUnique(err) {
-			return nil
-		}
-		return err
+		return tx.Query(ctx, stmt, dbCloudType).Run()
 	}))
 
 }

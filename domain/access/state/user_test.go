@@ -14,6 +14,7 @@ import (
 	"github.com/juju/tc"
 	"golang.org/x/net/context"
 
+	coredatabase "github.com/juju/juju/core/database"
 	coremodel "github.com/juju/juju/core/model"
 	"github.com/juju/juju/core/permission"
 	"github.com/juju/juju/core/user"
@@ -1859,6 +1860,68 @@ func (s *userStateSuite) TestEnsureExternalUserAlreadyExists(c *tc.C) {
 
 	err = st.EnsureExternalUser(c.Context(), jimUserName)
 	c.Assert(err, tc.ErrorIsNil)
+
+	jim, err := st.GetUserByName(c.Context(), jimUserName)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(jim.UUID, tc.Equals, jimUUID)
+	c.Check(jim.DisplayName, tc.Equals, "jim")
+}
+
+func (s *userStateSuite) TestEnsureExternalUserConcurrent(c *tc.C) {
+	s.seedEveryoneExternal(c)
+	st := NewUserState(s.TxnRunnerFactory(), clock.WallClock)
+	name := tc.Must1(c, user.NewName, "concurrent@juju")
+	ctx := c.Context()
+
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			<-start
+			results <- st.EnsureExternalUser(ctx, name)
+		}()
+	}
+	close(start)
+	first, second := <-results, <-results
+	c.Check(first, tc.ErrorIsNil)
+	c.Check(second, tc.ErrorIsNil)
+
+	var count int
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `
+SELECT COUNT(*) FROM user WHERE name = ? AND removed = false`, name.Name()).Scan(&count)
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(count, tc.Equals, 1)
+}
+
+type duplicateAfterUserWriteRunner struct {
+	coredatabase.TxnRunner
+}
+
+func (r duplicateAfterUserWriteRunner) Txn(ctx context.Context, fn func(context.Context, *sqlair.TX) error) error {
+	return r.TxnRunner.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		if err := fn(ctx, tx); err != nil {
+			return err
+		}
+		return usererrors.UserAlreadyExists
+	})
+}
+
+func (s *userStateSuite) TestEnsureExternalUserRollsBackOnRacedDuplicate(c *tc.C) {
+	s.seedEveryoneExternal(c)
+	runner := duplicateAfterUserWriteRunner{TxnRunner: s.TxnRunner()}
+	st := NewUserState(func(context.Context) (coredatabase.TxnRunner, error) {
+		return runner, nil
+	}, clock.WallClock)
+	name := tc.Must1(c, user.NewName, "duplicate@juju")
+
+	err := st.EnsureExternalUser(c.Context(), name)
+	c.Assert(err, tc.ErrorIsNil)
+
+	st = NewUserState(s.TxnRunnerFactory(), clock.WallClock)
+	_, err = st.GetUserByName(c.Context(), name)
+	c.Check(err, tc.ErrorIs, usererrors.UserNotFound)
 }
 
 // TestEnsureExternalUserEveryoneNotFound checks that an error is returned when
