@@ -636,7 +636,7 @@ type UpgradeStateType struct {
 	Type *string `db:"type" json:"type" yaml:"type"`
 }
 
-type User struct {
+type UserAccount struct {
 	UUID          string    `db:"uuid" json:"uuid" yaml:"uuid"`
 	Name          string    `db:"name" json:"name" yaml:"name"`
 	DisplayName   *string   `db:"display_name" json:"display_name" yaml:"display_name"`
@@ -779,7 +779,7 @@ type ControllerExport struct {
 	UpgradeInfo                                 []UpgradeInfo                                 `json:"upgrade_info" yaml:"upgrade_info"`
 	UpgradeInfoControllerNode                   []UpgradeInfoControllerNode                   `json:"upgrade_info_controller_node" yaml:"upgrade_info_controller_node"`
 	UpgradeStateType                            []UpgradeStateType                            `json:"upgrade_state_type" yaml:"upgrade_state_type"`
-	User                                        []User                                        `json:"user" yaml:"user"`
+	UserAccount                                 []UserAccount                                 `json:"user_account" yaml:"user_account"`
 	UserActivationKey                           []UserActivationKey                           `json:"user_activation_key" yaml:"user_activation_key"`
 	UserAuthentication                          []UserAuthentication                          `json:"user_authentication" yaml:"user_authentication"`
 	UserMacaroonRootKey                         []UserMacaroonRootKey                         `json:"user_macaroon_root_key" yaml:"user_macaroon_root_key"`

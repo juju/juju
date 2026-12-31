@@ -100,7 +100,7 @@ LEFT JOIN controller AS ctrlm ON m.uuid = ctrlm.model_uuid
 LEFT JOIN cloud_region AS cr ON m.cloud_region_uuid = cr.uuid
 LEFT JOIN cloud_credential AS cc ON m.cloud_credential_uuid = cc.uuid
 LEFT JOIN cloud AS ccc ON cc.cloud_uuid = ccc.uuid
-LEFT JOIN user AS cco ON cc.owner_uuid = cco.uuid;
+LEFT JOIN user_account AS cco ON cc.owner_uuid = cco.uuid;
 
 --- v_model purpose is to provide an easy access mechanism for models in the
 --- system. It will only show models that have been activated so the caller does

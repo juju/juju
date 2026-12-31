@@ -92,7 +92,7 @@ func (s *exportControllerStateSuiteV4_2_0) TestExportOtherNullableColumns(c *tc.
 	for _, query := range []string{
 		`INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)
 VALUES ('cloud', 'cloud', 1, '', FALSE)`,
-		`INSERT INTO user (uuid, name, external, created_by_uuid, created_at)
+		`INSERT INTO user_account (uuid, name, external, created_by_uuid, created_at)
 VALUES ('user', 'user', FALSE, 'user', '2026-01-01 00:00:00')`,
 		`INSERT INTO cloud_credential (uuid, cloud_uuid, auth_type_id, owner_uuid, name, revoked, invalid)
 VALUES ('null', 'cloud', 1, 'user', 'null', NULL, TRUE),

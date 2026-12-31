@@ -22,7 +22,7 @@ func (s *decodeSuite) TestTablePresence(c *tc.C) {
 		controller, err := DecodeControllerDump([]byte("payload:\n  controller_config: " + value))
 		c.Assert(err, tc.ErrorIsNil)
 		c.Check(controller.Present["controller_config"], tc.IsTrue)
-		c.Check(controller.Present["user"], tc.IsFalse)
+		c.Check(controller.Present["user_account"], tc.IsFalse)
 		c.Check(controller.ControllerConfig, tc.HasLen, 0)
 		model, err := DecodeModelDump([]byte("payload:\n  sequence: " + value))
 		c.Assert(err, tc.ErrorIsNil)

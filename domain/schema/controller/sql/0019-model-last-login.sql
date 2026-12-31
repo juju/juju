@@ -8,7 +8,7 @@ CREATE TABLE model_last_login (
     REFERENCES model (uuid),
     CONSTRAINT fk_model_last_login_user
     FOREIGN KEY (user_uuid)
-    REFERENCES user (uuid)
+    REFERENCES user_account (uuid)
 );
 
 CREATE INDEX idx_model_last_login_user_uuid_time
