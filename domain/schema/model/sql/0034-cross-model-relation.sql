@@ -121,7 +121,7 @@ CREATE TABLE application_remote_consumer (
     REFERENCES application (uuid),
     -- This is correct, the offer_connection_uuid is both the connection_uuid
     -- and the application uuid representing the synth application. The
-    CONSTRAINT fk_offer_connection_uuid
+    CONSTRAINT fk_offer_connection_application_uuid
     FOREIGN KEY (offer_connection_uuid)
     REFERENCES application (uuid),
     CONSTRAINT fk_offer_connection_uuid

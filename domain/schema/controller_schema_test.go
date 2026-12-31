@@ -433,6 +433,12 @@ func (s *controllerSchemaSuite) TestControllerTriggers(c *tc.C) {
 	))
 }
 
+func (s *controllerSchemaSuite) TestControllerConstraintNamesUniquePerTable(c *tc.C) {
+	s.applyDDL(c, ControllerDDL())
+
+	s.assertUniqueConstraintNames(c)
+}
+
 func (s *controllerSchemaSuite) TestControllerTriggersForImmutableTables(c *tc.C) {
 	s.applyDDL(c, ControllerDDL())
 

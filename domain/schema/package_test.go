@@ -7,6 +7,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"regexp"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -187,6 +189,39 @@ INSERT INTO machine (uuid, name, net_node_uuid, life_id) VALUES (?, ?, ?, 0)`,
 		machineUUID.String(), name, nodeUUID)
 	c.Assert(err, tc.ErrorIsNil)
 	return machineUUID.String()
+}
+
+// constraintNameRegexp matches the name of each constraint that starts a line
+// in a table definition, so that comments are not matched.
+var constraintNameRegexp = regexp.MustCompile(`(?im)^\s*CONSTRAINT\s+(\S+)`)
+
+// assertUniqueConstraintNames asserts that no table declares the same
+// constraint name more than once. SQLite accepts duplicates, but they make the
+// constraints indistinguishable by name and are not valid in standard SQL.
+func (s *schemaBaseSuite) assertUniqueConstraintNames(c *tc.C) {
+	rows, err := s.DB().QueryContext(c.Context(),
+		`SELECT name, sql FROM sqlite_master WHERE type = 'table' AND sql IS NOT NULL`)
+	c.Assert(err, tc.ErrorIsNil)
+	defer func() { _ = rows.Close() }()
+
+	constraints := 0
+	for rows.Next() {
+		var table, ddl string
+		c.Assert(rows.Scan(&table, &ddl), tc.ErrorIsNil)
+
+		seen := set.NewStrings()
+		for _, match := range constraintNameRegexp.FindAllStringSubmatch(ddl, -1) {
+			name := strings.ToLower(match[1])
+			c.Check(seen.Contains(name), tc.IsFalse,
+				tc.Commentf("table %q repeats constraint name %q", table, name))
+			seen.Add(name)
+			constraints++
+		}
+	}
+	c.Assert(rows.Err(), tc.ErrorIsNil)
+
+	// Guard against the pattern silently matching nothing.
+	c.Check(constraints, tc.GreaterThan, 0)
 }
 
 func readEntityNames(c *tc.C, db *sql.DB, entity_type string) []string {
