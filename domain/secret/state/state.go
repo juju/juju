@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -1897,44 +1898,43 @@ func (st State) listCharmSecrets(
 		return nil, errors.New("must supply at least one app owner or unit owner")
 	}
 
-	const appOwnersSelect = `
+	var secrets []*coresecrets.SecretMetadata
+	if len(appOwners) > 0 {
+		appSecrets, err := st.listApplicationSecrets(ctx, tx, appOwners)
+		if err != nil {
+			return nil, errors.Errorf("listing application secrets: %w", err)
+		}
+		secrets = append(secrets, appSecrets...)
+	}
+	if len(unitOwners) > 0 {
+		unitSecrets, err := st.listUnitSecrets(ctx, tx, unitOwners)
+		if err != nil {
+			return nil, errors.Errorf("listing unit secrets: %w", err)
+		}
+		secrets = append(secrets, unitSecrets...)
+	}
+	slices.SortStableFunc(secrets, func(a, b *coresecrets.SecretMetadata) int {
+		return strings.Compare(a.URI.ID, b.URI.ID)
+	})
+	return secrets, nil
+}
+
+// listApplicationSecrets returns the secrets owned by the named applications.
+// The query must be kept in step with [State.listUnitSecrets].
+func (st State) listApplicationSecrets(
+	ctx context.Context, tx *sqlair.TX, appOwners domainsecret.ApplicationOwners,
+) ([]*coresecrets.SecretMetadata, error) {
+	// Limit the aggregate to the owned secrets, so that listing the secrets of
+	// one application does not scan every revision in the model.
+	const query = `
+WITH owners AS (
     SELECT $ownerKind.application_owner_kind AS owner_kind,
            a.name AS owner_name,
            sao.label AS label,
            sao.secret_id AS secret_id
     FROM   secret_application_owner AS sao
            JOIN application AS a ON a.uuid = sao.application_uuid
-    WHERE  a.name IN ($ApplicationOwners[:])`
-
-	const unitOwnersSelect = `
-    SELECT $ownerKind.unit_owner_kind AS owner_kind,
-           u.name AS owner_name,
-           suo.label AS label,
-           suo.secret_id AS secret_id
-    FROM   secret_unit_owner AS suo
-           JOIN unit AS u ON u.uuid = suo.unit_uuid
-    WHERE  u.name IN ($UnitOwners[:])`
-
-	// The owners are selected once, and used both to limit the aggregate and
-	// to report the owner of each secret.
-	var ownersSelect string
-	queryParams := []any{ownerKindParam}
-	switch {
-	case len(appOwners) > 0 && len(unitOwners) > 0:
-		ownersSelect = appOwnersSelect + "\n    UNION" + unitOwnersSelect
-		queryParams = append(queryParams, appOwners, unitOwners)
-	case len(appOwners) > 0:
-		ownersSelect = appOwnersSelect
-		queryParams = append(queryParams, appOwners)
-	default:
-		ownersSelect = unitOwnersSelect
-		queryParams = append(queryParams, unitOwners)
-	}
-
-	// Limit the aggregate to the owned secrets, so that listing the secrets of
-	// one unit does not scan every revision in the model.
-	query := `
-WITH owners AS (` + ownersSelect + `
+    WHERE  a.name IN ($ApplicationOwners[:])
 ),
 latest_revision AS (
     SELECT   sr.secret_id AS secret_id, MAX(sr.revision) AS revision
@@ -1966,8 +1966,7 @@ FROM   secret_metadata AS sm
        LEFT JOIN secret_rotation AS sro ON sro.secret_id = sm.secret_id
 ORDER BY sm.secret_id`
 
-	queryTypes := append([]any{secretInfo{}, secretOwner{}}, queryParams...)
-	queryStmt, err := st.Prepare(query, queryTypes...)
+	stmt, err := st.Prepare(query, secretInfo{}, secretOwner{}, ownerKindParam, appOwners)
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
@@ -1976,7 +1975,70 @@ ORDER BY sm.secret_id`
 		dbSecrets      secretInfos
 		dbsecretOwners []secretOwner
 	)
-	err = tx.Query(ctx, queryStmt, queryParams...).GetAll(&dbSecrets, &dbsecretOwners)
+	err = tx.Query(ctx, stmt, ownerKindParam, appOwners).GetAll(&dbSecrets, &dbsecretOwners)
+	if err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+		return nil, errors.Capture(err)
+	}
+	return dbSecrets.toSecretMetadata(dbsecretOwners)
+}
+
+// listUnitSecrets returns the secrets owned by the named units. The query must
+// be kept in step with [State.listApplicationSecrets].
+func (st State) listUnitSecrets(
+	ctx context.Context, tx *sqlair.TX, unitOwners domainsecret.UnitOwners,
+) ([]*coresecrets.SecretMetadata, error) {
+	// Limit the aggregate to the owned secrets, so that listing the secrets of
+	// one unit does not scan every revision in the model.
+	const query = `
+WITH owners AS (
+    SELECT $ownerKind.unit_owner_kind AS owner_kind,
+           u.name AS owner_name,
+           suo.label AS label,
+           suo.secret_id AS secret_id
+    FROM   secret_unit_owner AS suo
+           JOIN unit AS u ON u.uuid = suo.unit_uuid
+    WHERE  u.name IN ($UnitOwners[:])
+),
+latest_revision AS (
+    SELECT   sr.secret_id AS secret_id, MAX(sr.revision) AS revision
+    FROM     secret_revision AS sr
+    WHERE    sr.secret_id IN (SELECT o.secret_id FROM owners AS o)
+    GROUP BY sr.secret_id
+)
+SELECT sm.secret_id AS &secretInfo.secret_id,
+       sm.version AS &secretInfo.version,
+       sm.description AS &secretInfo.description,
+       sm.auto_prune AS &secretInfo.auto_prune,
+       rp.policy AS &secretInfo.policy,
+       sro.next_rotation_time AS &secretInfo.next_rotation_time,
+       sre.expire_time AS &secretInfo.latest_expire_time,
+       sm.latest_revision_checksum AS &secretInfo.latest_revision_checksum,
+       sm.create_time AS &secretInfo.create_time,
+       sm.update_time AS &secretInfo.update_time,
+       sr.revision AS &secretInfo.latest_revision,
+       (so.owner_kind,
+       so.owner_name,
+       so.label) AS (&secretOwner.*)
+FROM   secret_metadata AS sm
+       JOIN owners AS so ON so.secret_id = sm.secret_id
+       JOIN latest_revision AS latest ON latest.secret_id = sm.secret_id
+       JOIN secret_revision AS sr ON sr.secret_id = latest.secret_id
+                                 AND sr.revision = latest.revision
+       LEFT JOIN secret_revision_expire AS sre ON sre.revision_uuid = sr.uuid
+       LEFT JOIN secret_rotate_policy AS rp ON rp.id = sm.rotate_policy_id
+       LEFT JOIN secret_rotation AS sro ON sro.secret_id = sm.secret_id
+ORDER BY sm.secret_id`
+
+	stmt, err := st.Prepare(query, secretInfo{}, secretOwner{}, ownerKindParam, unitOwners)
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
+
+	var (
+		dbSecrets      secretInfos
+		dbsecretOwners []secretOwner
+	)
+	err = tx.Query(ctx, stmt, ownerKindParam, unitOwners).GetAll(&dbSecrets, &dbsecretOwners)
 	if err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 		return nil, errors.Capture(err)
 	}
@@ -3928,97 +3990,53 @@ func (st State) GetSecretsRotationChanges(
 	return st.getSecretsRotationChanges(ctx, db, appOwners, unitOwners, secretIDs...)
 }
 
+// getSecretsRevisionExpiryChanges reports one revision for each secret with one
+// of the given owners: the latest one that has an expiry, considering only the
+// requested revisions if there are any. This is not necessarily the latest
+// revision of the secret.
 func (st State) getSecretsRevisionExpiryChanges(
 	ctx context.Context, runner domain.TxnRunner,
 	appOwners domainsecret.ApplicationOwners, unitOwners domainsecret.UnitOwners,
 	revisionIDs ...string,
 ) ([]domainsecret.ExpiryInfo, error) {
-	if len(revisionIDs) == 0 && len(appOwners) == 0 && len(unitOwners) == 0 {
+	if len(appOwners) == 0 && len(unitOwners) == 0 {
 		return nil, nil
 	}
 
-	var queryParams []any
-	var joins []string
-	conditions := []string{}
-
-	// Report one revision per secret: the latest one that has an expiry,
-	// considering only the requested revisions if there are any. This is not
-	// necessarily the latest revision of the secret.
-	revisionFilter := ""
-	if len(revisionIDs) > 0 {
-		queryParams = append(queryParams, revisionUUIDs(revisionIDs))
-		revisionFilter = `
-    WHERE    sre.revision_uuid IN ($revisionUUIDs[:])`
-	}
-	q := `
-WITH latest_expiring_revision AS (
-    SELECT   sr.secret_id AS secret_id, MAX(sr.revision) AS revision
-    FROM     secret_revision_expire AS sre
-    JOIN     secret_revision AS sr ON sr.uuid = sre.revision_uuid` + revisionFilter + `
-    GROUP BY sr.secret_id
-)
-SELECT
-       sr.secret_id AS &secretRevisionExpireChange.secret_id,
-       sre.revision_uuid AS &secretRevisionExpireChange.revision_uuid,
-       sre.expire_time AS &secretRevisionExpireChange.expire_time,
-       sr.revision AS &secretRevisionExpireChange.revision
-FROM   latest_expiring_revision AS latest
-JOIN   secret_revision AS sr ON sr.secret_id = latest.secret_id
-                            AND sr.revision = latest.revision
-JOIN   secret_revision_expire AS sre ON sre.revision_uuid = sr.uuid`
-
-	if len(appOwners) > 0 && len(unitOwners) > 0 {
-		queryParams = append(queryParams, appOwners, unitOwners)
-		joins = append(joins, `
-        LEFT JOIN secret_application_owner sao ON sr.secret_id = sao.secret_id
-        LEFT JOIN application ON application.uuid = sao.application_uuid
-        LEFT JOIN secret_unit_owner suo ON sr.secret_id = suo.secret_id
-        LEFT JOIN unit ON unit.uuid = suo.unit_uuid`[1:],
-		)
-		conditions = append(conditions, `(
-    sao.application_uuid IS NOT NULL AND application.name IN ($ApplicationOwners[:])
-    OR suo.unit_uuid IS NOT NULL AND unit.name IN ($UnitOwners[:])
-)`)
-	} else if len(appOwners) > 0 {
-		queryParams = append(queryParams, appOwners)
-		joins = append(joins, `
-        LEFT JOIN secret_application_owner sao ON sr.secret_id = sao.secret_id
-        LEFT JOIN application ON application.uuid = sao.application_uuid`[1:],
-		)
-		conditions = append(conditions, "sao.application_uuid IS NOT NULL AND application.name IN ($ApplicationOwners[:])")
-	} else if len(unitOwners) > 0 {
-		queryParams = append(queryParams, unitOwners)
-		joins = append(joins, `
-        LEFT JOIN secret_unit_owner suo ON sr.secret_id = suo.secret_id
-        LEFT JOIN unit ON unit.uuid = suo.unit_uuid`[1:],
-		)
-		conditions = append(conditions, "suo.unit_uuid IS NOT NULL AND unit.name IN ($UnitOwners[:])")
-	}
-	if len(joins) > 0 {
-		q += fmt.Sprintf("\n%s", strings.Join(joins, "\n"))
-	}
-	if len(conditions) > 0 {
-		q += fmt.Sprintf("\nWHERE %s", strings.Join(conditions, "\nAND "))
-	}
 	st.logger.Tracef(ctx,
-		"revisionIDs %+v, appOwners: %+v, unitOwners: %+v, query: \n%s",
-		revisionIDs, appOwners, unitOwners, q,
+		"getting secret revision expiry changes: revisionIDs %+v, appOwners: %+v, unitOwners: %+v",
+		revisionIDs, appOwners, unitOwners,
 	)
 
-	stmt, err := st.Prepare(q, append(queryParams, secretRevisionExpireChange{})...)
-	if err != nil {
-		return nil, errors.Capture(err)
-	}
 	var data []secretRevisionExpireChange
-	err = runner.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
-		err := tx.Query(ctx, stmt, queryParams...).GetAll(&data)
-		if errors.Is(err, sqlair.ErrNoRows) {
-			// It's ok because the secret or the expiry was just deleted.
-			return nil
+	err := runner.Txn(ctx, func(ctx context.Context, tx *sqlair.TX) error {
+		var (
+			appChanges, unitChanges []secretRevisionExpireChange
+			err                     error
+		)
+		if len(appOwners) > 0 {
+			if len(revisionIDs) > 0 {
+				appChanges, err = st.getApplicationSecretExpiriesForRevisions(ctx, tx, appOwners, revisionIDs)
+			} else {
+				appChanges, err = st.getApplicationSecretExpiries(ctx, tx, appOwners)
+			}
+			if err != nil {
+				return errors.Errorf("getting application secret expiries: %w", err)
+			}
 		}
-		return errors.Capture(err)
+		if len(unitOwners) > 0 {
+			if len(revisionIDs) > 0 {
+				unitChanges, err = st.getUnitSecretExpiriesForRevisions(ctx, tx, unitOwners, revisionIDs)
+			} else {
+				unitChanges, err = st.getUnitSecretExpiries(ctx, tx, unitOwners)
+			}
+			if err != nil {
+				return errors.Errorf("getting unit secret expiries: %w", err)
+			}
+		}
+		data = slices.Concat(appChanges, unitChanges)
+		return nil
 	})
-
 	if err != nil {
 		return nil, errors.Capture(err)
 	}
@@ -4036,6 +4054,156 @@ JOIN   secret_revision_expire AS sre ON sre.revision_uuid = sr.uuid`
 		result[i].URI = uri
 	}
 	return result, nil
+}
+
+// getApplicationSecretExpiries returns the latest revision with an expiry of
+// each secret owned by the named applications.
+func (st State) getApplicationSecretExpiries(
+	ctx context.Context, tx *sqlair.TX, appOwners domainsecret.ApplicationOwners,
+) ([]secretRevisionExpireChange, error) {
+	stmt, err := st.Prepare(`
+WITH owned AS (
+    SELECT sao.secret_id AS secret_id
+    FROM   secret_application_owner AS sao
+           JOIN application AS a ON a.uuid = sao.application_uuid
+    WHERE  a.name IN ($ApplicationOwners[:])
+),
+latest_expiring_revision AS (
+    SELECT   sr.secret_id AS secret_id, MAX(sr.revision) AS revision
+    FROM     secret_revision AS sr
+             JOIN secret_revision_expire AS sre ON sre.revision_uuid = sr.uuid
+    WHERE    sr.secret_id IN (SELECT o.secret_id FROM owned AS o)
+    GROUP BY sr.secret_id
+)
+SELECT sr.secret_id AS &secretRevisionExpireChange.secret_id,
+       sre.revision_uuid AS &secretRevisionExpireChange.revision_uuid,
+       sre.expire_time AS &secretRevisionExpireChange.expire_time,
+       sr.revision AS &secretRevisionExpireChange.revision
+FROM   latest_expiring_revision AS latest
+       JOIN secret_revision AS sr ON sr.secret_id = latest.secret_id
+                                 AND sr.revision = latest.revision
+       JOIN secret_revision_expire AS sre ON sre.revision_uuid = sr.uuid`,
+		secretRevisionExpireChange{}, appOwners)
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
+	return querySecretExpiries(ctx, tx, stmt, appOwners)
+}
+
+// getApplicationSecretExpiriesForRevisions returns the latest of the given
+// revisions with an expiry, for each secret owned by the named applications.
+func (st State) getApplicationSecretExpiriesForRevisions(
+	ctx context.Context, tx *sqlair.TX, appOwners domainsecret.ApplicationOwners, revisions revisionUUIDs,
+) ([]secretRevisionExpireChange, error) {
+	stmt, err := st.Prepare(`
+WITH owned AS (
+    SELECT sao.secret_id AS secret_id
+    FROM   secret_application_owner AS sao
+           JOIN application AS a ON a.uuid = sao.application_uuid
+    WHERE  a.name IN ($ApplicationOwners[:])
+),
+latest_expiring_revision AS (
+    SELECT   sr.secret_id AS secret_id, MAX(sr.revision) AS revision
+    FROM     secret_revision AS sr
+             JOIN secret_revision_expire AS sre ON sre.revision_uuid = sr.uuid
+    WHERE    sr.uuid IN ($revisionUUIDs[:])
+    AND      sr.secret_id IN (SELECT o.secret_id FROM owned AS o)
+    GROUP BY sr.secret_id
+)
+SELECT sr.secret_id AS &secretRevisionExpireChange.secret_id,
+       sre.revision_uuid AS &secretRevisionExpireChange.revision_uuid,
+       sre.expire_time AS &secretRevisionExpireChange.expire_time,
+       sr.revision AS &secretRevisionExpireChange.revision
+FROM   latest_expiring_revision AS latest
+       JOIN secret_revision AS sr ON sr.secret_id = latest.secret_id
+                                 AND sr.revision = latest.revision
+       JOIN secret_revision_expire AS sre ON sre.revision_uuid = sr.uuid`,
+		secretRevisionExpireChange{}, appOwners, revisions)
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
+	return querySecretExpiries(ctx, tx, stmt, appOwners, revisions)
+}
+
+// getUnitSecretExpiries returns the latest revision with an expiry of each
+// secret owned by the named units.
+func (st State) getUnitSecretExpiries(
+	ctx context.Context, tx *sqlair.TX, unitOwners domainsecret.UnitOwners,
+) ([]secretRevisionExpireChange, error) {
+	stmt, err := st.Prepare(`
+WITH owned AS (
+    SELECT suo.secret_id AS secret_id
+    FROM   secret_unit_owner AS suo
+           JOIN unit AS u ON u.uuid = suo.unit_uuid
+    WHERE  u.name IN ($UnitOwners[:])
+),
+latest_expiring_revision AS (
+    SELECT   sr.secret_id AS secret_id, MAX(sr.revision) AS revision
+    FROM     secret_revision AS sr
+             JOIN secret_revision_expire AS sre ON sre.revision_uuid = sr.uuid
+    WHERE    sr.secret_id IN (SELECT o.secret_id FROM owned AS o)
+    GROUP BY sr.secret_id
+)
+SELECT sr.secret_id AS &secretRevisionExpireChange.secret_id,
+       sre.revision_uuid AS &secretRevisionExpireChange.revision_uuid,
+       sre.expire_time AS &secretRevisionExpireChange.expire_time,
+       sr.revision AS &secretRevisionExpireChange.revision
+FROM   latest_expiring_revision AS latest
+       JOIN secret_revision AS sr ON sr.secret_id = latest.secret_id
+                                 AND sr.revision = latest.revision
+       JOIN secret_revision_expire AS sre ON sre.revision_uuid = sr.uuid`,
+		secretRevisionExpireChange{}, unitOwners)
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
+	return querySecretExpiries(ctx, tx, stmt, unitOwners)
+}
+
+// getUnitSecretExpiriesForRevisions returns the latest of the given revisions
+// with an expiry, for each secret owned by the named units.
+func (st State) getUnitSecretExpiriesForRevisions(
+	ctx context.Context, tx *sqlair.TX, unitOwners domainsecret.UnitOwners, revisions revisionUUIDs,
+) ([]secretRevisionExpireChange, error) {
+	stmt, err := st.Prepare(`
+WITH owned AS (
+    SELECT suo.secret_id AS secret_id
+    FROM   secret_unit_owner AS suo
+           JOIN unit AS u ON u.uuid = suo.unit_uuid
+    WHERE  u.name IN ($UnitOwners[:])
+),
+latest_expiring_revision AS (
+    SELECT   sr.secret_id AS secret_id, MAX(sr.revision) AS revision
+    FROM     secret_revision AS sr
+             JOIN secret_revision_expire AS sre ON sre.revision_uuid = sr.uuid
+    WHERE    sr.uuid IN ($revisionUUIDs[:])
+    AND      sr.secret_id IN (SELECT o.secret_id FROM owned AS o)
+    GROUP BY sr.secret_id
+)
+SELECT sr.secret_id AS &secretRevisionExpireChange.secret_id,
+       sre.revision_uuid AS &secretRevisionExpireChange.revision_uuid,
+       sre.expire_time AS &secretRevisionExpireChange.expire_time,
+       sr.revision AS &secretRevisionExpireChange.revision
+FROM   latest_expiring_revision AS latest
+       JOIN secret_revision AS sr ON sr.secret_id = latest.secret_id
+                                 AND sr.revision = latest.revision
+       JOIN secret_revision_expire AS sre ON sre.revision_uuid = sr.uuid`,
+		secretRevisionExpireChange{}, unitOwners, revisions)
+	if err != nil {
+		return nil, errors.Capture(err)
+	}
+	return querySecretExpiries(ctx, tx, stmt, unitOwners, revisions)
+}
+
+func querySecretExpiries(
+	ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement, args ...any,
+) ([]secretRevisionExpireChange, error) {
+	var changes []secretRevisionExpireChange
+	err := tx.Query(ctx, stmt, args...).GetAll(&changes)
+	if err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+		return nil, errors.Capture(err)
+	}
+	// Finding no rows is fine: the secret or the expiry was just deleted.
+	return changes, nil
 }
 
 // InitialWatchStatementForSecretsRevisionExpiryChanges returns the initial watch statement

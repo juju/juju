@@ -35,9 +35,15 @@ func (s *stateSuite) setupLatestRevision(c *tc.C, withoutExpiry ...int) latestRe
 	s.setupUnits(c, "mysql")
 
 	now := time.Now().UTC().Truncate(time.Second)
+	// Give the unit's secret the lower ID, so that ID order differs from
+	// listing the application's secrets first.
+	unitURI, appURI := coresecrets.NewURI(), coresecrets.NewURI()
+	if unitURI.ID > appURI.ID {
+		unitURI, appURI = appURI, unitURI
+	}
 	f := latestRevisionFixture{
-		appURI:  coresecrets.NewURI(),
-		unitURI: coresecrets.NewURI(),
+		appURI:  appURI,
+		unitURI: unitURI,
 		expire:  make(map[int]time.Time),
 	}
 	// The expiry falls as the revision rises, so that the latest revision
@@ -281,6 +287,15 @@ func (s *stateSuite) TestGetSecretsRevisionExpiryChangesLatestRevision(c *tc.C) 
 		about:     "no requested revision has an expiry",
 		apps:      apps,
 		revisions: []string{appRev3},
+	}, {
+		about:     "both owners, several revisions",
+		apps:      apps,
+		units:     units,
+		revisions: []string{appRev1, appRev2, revUUID(f.unitURI, 1)},
+		want:      []domainsecret.ExpiryInfo{info(f.appURI, 2), info(f.unitURI, 1)},
+	}, {
+		about:     "requested revision without an owner",
+		revisions: []string{appRev2},
 	}, {
 		about:     "requested revision of another owner",
 		units:     units,
