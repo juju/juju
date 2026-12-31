@@ -4,6 +4,8 @@
 package service
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +18,33 @@ import (
 type decodeSuite struct{}
 
 func TestDecodeSuite(t *testing.T) { tc.Run(t, &decodeSuite{}) }
+
+func (s *decodeSuite) TestPreflightAllocatePublicIPRepresentations(c *tc.C) {
+	for _, test := range []struct {
+		input string
+		want  *bool
+	}{
+		{"null", nil},
+		{"0", new(false)},
+		{"1", new(true)},
+		{"2", new(true)},
+		{"-1", new(true)},
+		{"false", new(false)},
+		{"true", new(true)},
+	} {
+		data := fmt.Sprintf(`payload:
+  constraint: [{uuid: c, allocate_public_ip: %s}]
+  model_constraint: [{constraint_uuid: c}]
+`, test.input)
+		got, err := DecodeControllerModelProvisioning(strings.NewReader(data))
+		c.Assert(err, tc.ErrorIsNil, tc.Commentf("input %s", test.input))
+		c.Check(got.ModelConstraints.AllocatePublicIP, tc.DeepEquals, test.want,
+			tc.Commentf("input %s", test.input))
+	}
+	_, err := DecodeControllerModelProvisioning(strings.NewReader(
+		"payload: {constraint: [{uuid: c, allocate_public_ip: invalid}]}"))
+	c.Check(err, tc.ErrorMatches, `.*invalid allocate_public_ip value "invalid".*`)
+}
 
 func (s *decodeSuite) TestTablePresence(c *tc.C) {
 	for _, value := range []string{"null", "[]"} {

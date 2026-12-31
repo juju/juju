@@ -21,6 +21,38 @@ var _ Deltas = deltas{}
 // 4.1.0 -> 4.2.0 transform.
 func NewDeltas() Deltas { return deltas{} }
 
+// Constraint converts the legacy integer representation to a nullable Boolean.
+func (d deltas) Constraint(
+	_ context.Context,
+	src []v4_1_0.Constraint,
+	_ *v4_1_0.ModelExport,
+) ([]v4_2_0.Constraint, error) {
+	result := make([]v4_2_0.Constraint, len(src))
+	for i, constraint := range src {
+		var allocatePublicIP *bool
+		if constraint.AllocatePublicIp != nil {
+			allocatePublicIP = new(*constraint.AllocatePublicIp != 0)
+		}
+		result[i] = v4_2_0.Constraint{
+			UUID:             constraint.UUID,
+			Arch:             constraint.Arch,
+			CpuCores:         constraint.CpuCores,
+			CpuPower:         constraint.CpuPower,
+			Mem:              constraint.Mem,
+			RootDisk:         constraint.RootDisk,
+			RootDiskSource:   constraint.RootDiskSource,
+			InstanceRole:     constraint.InstanceRole,
+			InstanceType:     constraint.InstanceType,
+			ContainerTypeID:  constraint.ContainerTypeID,
+			VirtType:         constraint.VirtType,
+			AllocatePublicIp: allocatePublicIP,
+			ImageID:          constraint.ImageID,
+			IpFamily:         constraint.IpFamily,
+		}
+	}
+	return result, nil
+}
+
 func (d deltas) CharmMetadata(
 	_ context.Context,
 	src []v4_1_0.CharmMetadata,

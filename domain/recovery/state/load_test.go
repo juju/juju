@@ -153,6 +153,16 @@ func (s *modelSuite) TestExportDecodeLoadSmoke(c *tc.C) {
 	c.Check(after.Sequence, tc.DeepEquals, before.Sequence)
 }
 
+func (s *modelSuite) TestRoundTripPreservesAllocatePublicIP(c *tc.C) {
+	execSQL(c, s.DB(), `INSERT INTO "constraint" (uuid, allocate_public_ip)
+VALUES ('unset', NULL), ('false', 0), ('true', 1)`)
+	before, after := s.roundTripModel(c, func(*recovery.ModelDump) {
+		execSQL(c, s.DB(), `DELETE FROM "constraint"`)
+	})
+	c.Check(before.Constraint, tc.HasLen, 3)
+	c.Check(after.Constraint, tc.SameContents, before.Constraint)
+}
+
 func (s *modelSuite) TestRoundTripRestoresProviderSpace(c *tc.C) {
 	execSQL(c, s.DB(), `INSERT INTO space (uuid, name) VALUES ('space', 'restored')`)
 	execSQL(c, s.DB(), `INSERT INTO provider_space (provider_id, space_uuid) VALUES ('provider', 'space')`)
