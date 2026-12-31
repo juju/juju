@@ -184,7 +184,7 @@ func (s *controllerSchemaSuite) TestControllerTables(c *tc.C) {
 		"ssh_fingerprint_hash_algorithm",
 
 		// Users
-		"user",
+		"user_account",
 		"user_authentication",
 		"user_password",
 		"user_activation_key",

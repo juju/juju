@@ -69,7 +69,7 @@ CREATE TABLE permission (
     grant_to TEXT NOT NULL,
     CONSTRAINT fk_permission_user_uuid
     FOREIGN KEY (grant_to)
-    REFERENCES user (uuid),
+    REFERENCES user_account (uuid),
     CONSTRAINT fk_permission_object_access
     FOREIGN KEY (access_type_id, object_type_id)
     REFERENCES permission_object_access (access_type_id, object_type_id)
@@ -154,5 +154,5 @@ SELECT
     p.access_type,
     p.object_type
 FROM v_permission AS p
-JOIN user AS u ON p.grant_to = u.uuid
+JOIN user_account AS u ON p.grant_to = u.uuid
 WHERE u.name = 'everyone@external';

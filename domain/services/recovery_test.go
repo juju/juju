@@ -61,7 +61,7 @@ func (s *recoveryServicesSuite) TestWithModelValidationAndReconciliation(c *tc.C
 
 	// Seed controller DB with a cloud, user, credential and activated model.
 	execSQL(c, ctrlDB, `
-INSERT INTO user (uuid, name, display_name, external, removed, created_by_uuid, created_at)
+INSERT INTO user_account (uuid, name, display_name, external, removed, created_by_uuid, created_at)
 VALUES ('admin-uuid', 'admin', 'Admin', false, false, 'admin-uuid', CURRENT_TIMESTAMP)`)
 	execSQL(c, ctrlDB, `
 INSERT INTO cloud (uuid, name, cloud_type_id, endpoint, skip_tls_verify)

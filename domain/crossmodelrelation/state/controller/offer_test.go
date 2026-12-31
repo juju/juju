@@ -281,7 +281,7 @@ func (s *controllerOfferSuite) TestGetUsersForOfferUUIDsNoUsers(c *tc.C) {
 func (s *controllerOfferSuite) ensureUser(c *tc.C, userUUID, name, createdByUUID string, external, removed, disabled bool) {
 	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-			INSERT INTO user (uuid, name, display_name, external, removed, created_by_uuid, created_at)
+			INSERT INTO user_account (uuid, name, display_name, external, removed, created_by_uuid, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
 		`, userUUID, name, name, external, removed, createdByUUID, time.Now())
 		return err

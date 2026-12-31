@@ -849,14 +849,14 @@ func (st *State) LoadControllerDump(ctx context.Context, dump *recovery.Controll
 			},
 		})
 	}
-	if dump.Present["user"] {
+	if dump.Present["user_account"] {
 		tables = append(tables, replayTable{
-			name:      "user",
-			deleteSQL: `DELETE FROM "user" AS t`,
-			insertSQL: `INSERT INTO "user" ("uuid", "name", "display_name", "external", "removed", "created_by_uuid", "created_at") SELECT $User.uuid AS "uuid", $User.name AS "name", $User.display_name AS "display_name", $User.external AS "external", $User.removed AS "removed", $User.created_by_uuid AS "created_by_uuid", $User.created_at AS "created_at"`,
-			sample:    exporttypes.User{},
+			name:      "user_account",
+			deleteSQL: `DELETE FROM "user_account" AS t`,
+			insertSQL: `INSERT INTO "user_account" ("uuid", "name", "display_name", "external", "removed", "created_by_uuid", "created_at") SELECT $UserAccount.uuid AS "uuid", $UserAccount.name AS "name", $UserAccount.display_name AS "display_name", $UserAccount.external AS "external", $UserAccount.removed AS "removed", $UserAccount.created_by_uuid AS "created_by_uuid", $UserAccount.created_at AS "created_at"`,
+			sample:    exporttypes.UserAccount{},
 			insertRows: func(ctx context.Context, tx *sqlair.TX, stmt *sqlair.Statement) error {
-				return insertRows(ctx, tx, stmt, dump.User, nil)
+				return insertRows(ctx, tx, stmt, dump.UserAccount, nil)
 			},
 		})
 	}

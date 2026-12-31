@@ -149,7 +149,7 @@ CREATE TABLE cloud_credential (
     REFERENCES auth_type (id),
     CONSTRAINT fk_cloud_credential_user
     FOREIGN KEY (owner_uuid)
-    REFERENCES user (uuid)
+    REFERENCES user_account (uuid)
 );
 
 CREATE UNIQUE INDEX idx_cloud_credential_cloud_uuid_owner_uuid
@@ -177,7 +177,7 @@ SELECT
     u.name AS owner_name
 FROM cloud_credential AS cc
 JOIN cloud AS c ON cc.cloud_uuid = c.uuid
-JOIN user AS u ON cc.owner_uuid = u.uuid
+JOIN user_account AS u ON cc.owner_uuid = u.uuid
 JOIN auth_type AS at ON cc.auth_type_id = at.id;
 
 CREATE TABLE cloud_credential_attribute (

@@ -395,7 +395,7 @@ INSERT INTO cloud_auth_type (cloud_uuid, auth_type_id)
 SELECT 'cloud', id FROM auth_type WHERE type IN ('certificate', 'empty')`)
 			adminID, aliceID := usertesting.GenUserUUID(c), usertesting.GenUserUUID(c)
 			execReplaySQL(c, controllerDB, `
-INSERT INTO user (uuid, name, display_name, external, removed, created_by_uuid, created_at)
+INSERT INTO user_account (uuid, name, display_name, external, removed, created_by_uuid, created_at)
 VALUES (?, 'admin', 'Admin', false, false, ?, CURRENT_TIMESTAMP),
        (?, 'alice', 'Alice', false, false, ?, CURRENT_TIMESTAMP)`, adminID, adminID, aliceID, adminID)
 			execReplaySQL(c, controllerDB, `

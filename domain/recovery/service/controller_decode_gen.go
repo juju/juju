@@ -522,12 +522,12 @@ func decodeControllerDump(dump *dump) (*recovery.ControllerDump, error) {
 				return nil, errors.Errorf("table %q: %w", table, err)
 			}
 			out.UpgradeStateType = decoded
-		case "user":
-			decoded, err := decodeRows[exporttypes.User](rows)
+		case "user_account":
+			decoded, err := decodeRows[exporttypes.UserAccount](rows)
 			if err != nil {
 				return nil, errors.Errorf("table %q: %w", table, err)
 			}
-			out.User = decoded
+			out.UserAccount = decoded
 		case "user_activation_key":
 			decoded, err := decodeRows[exporttypes.UserActivationKey](rows, "activation_key")
 			if err != nil {

@@ -442,9 +442,9 @@ FROM   "upgrade_info_controller_node" AS t`, v4_2_0.UpgradeInfoControllerNode{},
 	if err != nil {
 		return nil, fmt.Errorf("preparing UpgradeStateType statement: %w", err)
 	}
-	stmtUser, err := sqlair.Prepare(`SELECT &User.* FROM "user"`, v4_2_0.User{})
+	stmtUserAccount, err := sqlair.Prepare(`SELECT &UserAccount.* FROM "user_account"`, v4_2_0.UserAccount{})
 	if err != nil {
-		return nil, fmt.Errorf("preparing User statement: %w", err)
+		return nil, fmt.Errorf("preparing UserAccount statement: %w", err)
 	}
 	stmtUserActivationKey, err := sqlair.Prepare(`SELECT &UserActivationKey.* FROM "user_activation_key"`, v4_2_0.UserActivationKey{})
 	if err != nil {
@@ -815,8 +815,8 @@ FROM   "upgrade_info_controller_node" AS t`, v4_2_0.UpgradeInfoControllerNode{},
 		if err := tx.Query(ctx, stmtUpgradeStateType).GetAll(&controllerExport.UpgradeStateType); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return fmt.Errorf("querying UpgradeStateType (table upgrade_state_type): %w", err)
 		}
-		if err := tx.Query(ctx, stmtUser).GetAll(&controllerExport.User); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
-			return fmt.Errorf("querying User (table user): %w", err)
+		if err := tx.Query(ctx, stmtUserAccount).GetAll(&controllerExport.UserAccount); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
+			return fmt.Errorf("querying UserAccount (table user_account): %w", err)
 		}
 		if err := tx.Query(ctx, stmtUserActivationKey).GetAll(&controllerExport.UserActivationKey); err != nil && !errors.Is(err, sqlair.ErrNoRows) {
 			return fmt.Errorf("querying UserActivationKey (table user_activation_key): %w", err)
