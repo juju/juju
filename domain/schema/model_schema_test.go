@@ -909,6 +909,38 @@ func (s *modelSchemaSuite) TestModelTriggers(c *tc.C) {
 	))
 }
 
+func (s *modelSchemaSuite) TestModelConstraintNamesUniquePerTable(c *tc.C) {
+	s.applyDDL(c, ModelDDL())
+
+	s.assertUniqueConstraintNames(c)
+}
+
+// TestApplicationRemoteConsumerOfferConnectionForeignKeys checks that
+// offer_connection_uuid references both the synthetic application and the
+// offer connection, which share a UUID.
+func (s *modelSchemaSuite) TestApplicationRemoteConsumerOfferConnectionForeignKeys(c *tc.C) {
+	s.applyDDL(c, ModelDDL())
+
+	rows, err := s.DB().QueryContext(c.Context(), `
+SELECT "table", "to"
+FROM   pragma_foreign_key_list('application_remote_consumer')
+WHERE  "from" = 'offer_connection_uuid'`)
+	c.Assert(err, tc.ErrorIsNil)
+	defer func() { _ = rows.Close() }()
+
+	var got []string
+	for rows.Next() {
+		var table, column string
+		c.Assert(rows.Scan(&table, &column), tc.ErrorIsNil)
+		got = append(got, table+"."+column)
+	}
+	c.Assert(rows.Err(), tc.ErrorIsNil)
+	c.Check(got, tc.SameContents, []string{
+		"application.uuid",
+		"offer_connection.uuid",
+	})
+}
+
 func (s *modelSchemaSuite) TestModelTriggersForImmutableTables(c *tc.C) {
 	s.applyDDL(c, ModelDDL())
 
