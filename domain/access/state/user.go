@@ -63,15 +63,18 @@ func (st *UserState) EnsureExternalUser(ctx context.Context, subject user.Name) 
 			return errors.Capture(err)
 		}
 
-		err = AddUser(ctx, tx, userUUID, subject, subject.Name(), true, creatorUUID, st.clock.Now().UTC())
-		if errors.Is(err, accesserrors.UserAlreadyExists) {
-			// User already exists — this is the expected path for
-			// returning users and also handles the race condition
-			// of two concurrent logins for the same new user.
+		if _, err := GetUserUUIDByName(ctx, tx, subject); err == nil {
 			return nil
+		} else if !errors.Is(err, accesserrors.UserNotFound) {
+			return errors.Capture(err)
 		}
-		return err
+
+		return AddUser(ctx, tx, userUUID, subject, subject.Name(), true, creatorUUID, st.clock.Now().UTC())
 	})
+	if errors.Is(err, accesserrors.UserAlreadyExists) {
+		// A concurrent login inserted the user; the transaction has rolled back.
+		return nil
+	}
 	if err != nil {
 		return errors.Errorf("ensuring external user %q: %w", subject, err)
 	}

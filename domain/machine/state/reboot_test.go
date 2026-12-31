@@ -53,6 +53,11 @@ func (s *stateSuite) TestRequireMachineRebootIdempotent(c *tc.C) {
 	c.Assert(isRebootNeeded, tc.IsTrue)
 }
 
+func (s *stateSuite) TestRequireMachineRebootMissingMachine(c *tc.C) {
+	err := s.state.RequireMachineReboot(c.Context(), "missing-machine")
+	c.Assert(err, tc.NotNil)
+}
+
 func (s *stateSuite) TestRequireMachineRebootSeveralMachine(c *tc.C) {
 	// Setup: Create several machines.
 	machineUUID0, _ := s.addMachine(c)

@@ -46,6 +46,29 @@ func (s *stateSuite) SetUpTest(c *tc.C) {
 	s.ensureUser(c, s.adminUUID.String(), "admin", s.adminUUID.String())
 }
 
+func (s *stateSuite) TestAllowCloudTypeConflicts(c *tc.C) {
+	err := AllowCloudType(c.Context(), s.TxnRunner(), 1000, "test-cloud")
+	c.Assert(err, tc.ErrorIsNil)
+	err = AllowCloudType(c.Context(), s.TxnRunner(), 1000, "test-cloud")
+	c.Assert(err, tc.ErrorIsNil)
+	err = AllowCloudType(c.Context(), s.TxnRunner(), 1001, "test-cloud")
+	c.Assert(err, tc.ErrorIsNil)
+	err = AllowCloudType(c.Context(), s.TxnRunner(), 1000, "other-cloud")
+	c.Assert(err, tc.ErrorIsNil)
+
+	var id int
+	err = s.DB().QueryRowContext(c.Context(),
+		`SELECT id FROM cloud_type WHERE type = ?`, "test-cloud").Scan(&id)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(id, tc.Equals, 1000)
+
+	var count int
+	err = s.DB().QueryRowContext(c.Context(),
+		`SELECT COUNT(*) FROM cloud_type WHERE type = ?`, "other-cloud").Scan(&count)
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(count, tc.Equals, 0)
+}
+
 var (
 	testCloud = cloud.Cloud{
 		Name:             "fluffy",
