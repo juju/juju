@@ -58,7 +58,11 @@ func (s *secretsChangeRecorder) create(arg uniter.SecretCreateArg) error {
 }
 
 func (s *secretsChangeRecorder) update(arg uniter.SecretUpdateArg) {
-	delete(s.pendingDeletes, arg.URI.ID)
+	// An update cancels a pending removal of the whole secret, but not a
+	// pending removal of single revisions.
+	if toDelete, ok := s.pendingDeletes[arg.URI.ID]; ok && toDelete.Revisions == nil {
+		delete(s.pendingDeletes, arg.URI.ID)
+	}
 	if c, ok := s.pendingCreates[arg.URI.ID]; ok {
 		if arg.Label != nil {
 			c.Label = arg.Label
@@ -104,11 +108,16 @@ func (s *secretsChangeRecorder) update(arg uniter.SecretUpdateArg) {
 }
 
 func (s *secretsChangeRecorder) remove(uri *secrets.URI, revision *int) {
-	delete(s.pendingCreates, uri.ID)
-	delete(s.pendingUpdates, uri.ID)
-	delete(s.pendingGrants, uri.ID)
-	delete(s.pendingRevokes, uri.ID)
-	delete(s.pendingTrackLatest, uri.ID)
+	// Removing the whole secret, or a secret created in this hook, drops the
+	// other pending changes to it. Removing a single revision of an existing
+	// secret keeps them, so new content set in the same hook is not lost.
+	if _, pendingCreate := s.pendingCreates[uri.ID]; revision == nil || pendingCreate {
+		delete(s.pendingCreates, uri.ID)
+		delete(s.pendingUpdates, uri.ID)
+		delete(s.pendingGrants, uri.ID)
+		delete(s.pendingRevokes, uri.ID)
+		delete(s.pendingTrackLatest, uri.ID)
+	}
 	toDelete, exists := s.pendingDeletes[uri.ID]
 	if exists {
 		if toDelete.Revisions != nil {
