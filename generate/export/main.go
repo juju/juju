@@ -475,6 +475,13 @@ func generateStruct(tableName string, columns []column) (string, []string, error
 	var imports []string
 	for _, col := range columns {
 		goType, imp := sqliteTypeToGoType(col.Type, col.NotNull)
+		// SQLite STRICT stores this logical Boolean as an integer.
+		if tableName == "constraint" && col.Name == "allocate_public_ip" {
+			if !strings.EqualFold(col.Type, "INT") || col.NotNull {
+				return "", nil, fmt.Errorf("constraint.allocate_public_ip must be a nullable INT")
+			}
+			goType = "*bool"
+		}
 		if imp != "" {
 			imports = append(imports, imp)
 		}

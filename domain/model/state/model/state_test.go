@@ -402,10 +402,7 @@ func (s *modelSuite) TestSetModelConstraintsIPFamily(c *tc.C) {
 // specifically assert that allocate public ip address can be null, false and
 // true according to what the user wants.
 //
-// DQlite has a bug where null bool columns are reported back in select
-// statements as false even thought the value in the database is NULL. To get
-// around this bug we have updated the constraint table to strict and changed
-// the type on "allocate_public_ip" to an integer.
+// The STRICT constraint table stores the nullable Boolean as an integer.
 func (s *modelSuite) TestSetModelConstraintsNullBools(c *tc.C) {
 	s.createTestModel(c)
 

@@ -18,7 +18,9 @@ import (
 	"github.com/juju/juju/domain/export"
 	exportstate "github.com/juju/juju/domain/export/state/model"
 	"github.com/juju/juju/domain/export/types/latest"
+	"github.com/juju/juju/domain/export/types/v4_1_0"
 	importstate "github.com/juju/juju/domain/modelimport/state/model"
+	"github.com/juju/juju/domain/modelimport/transformer/transforms/to_v4_2_0"
 	relationstate "github.com/juju/juju/domain/relation/state"
 	schematesting "github.com/juju/juju/domain/schema/testing"
 	loggertesting "github.com/juju/juju/internal/logger/testing"
@@ -30,6 +32,70 @@ type roundTripSuite struct {
 
 func TestRoundTripSuite(t *testing.T) {
 	tc.Run(t, &roundTripSuite{})
+}
+
+func (s *roundTripSuite) TestAllocatePublicIPCheck(c *tc.C) {
+	err := s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx,
+			`INSERT INTO "constraint" (uuid, allocate_public_ip) VALUES ('valid', 1)`)
+		return err
+	})
+	c.Assert(err, tc.ErrorIsNil)
+	for _, invalid := range []int{-1, 2} {
+		err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx,
+				`INSERT INTO "constraint" (uuid, allocate_public_ip) VALUES (?, ?)`,
+				"invalid", invalid)
+			return err
+		})
+		c.Check(err, tc.ErrorMatches, "(?i).*check constraint.*")
+		err = s.TxnRunner().StdTxn(c.Context(), func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx,
+				`UPDATE "constraint" SET allocate_public_ip = ? WHERE uuid = 'valid'`, invalid)
+			return err
+		})
+		c.Check(err, tc.ErrorMatches, "(?i).*check constraint.*")
+	}
+}
+
+func (s *roundTripSuite) TestLegacyAllocatePublicIPRoundTrip(c *tc.C) {
+	s.bootstrapModel(c)
+	source := v4_1_0.ModelExport{Constraint: []v4_1_0.Constraint{
+		{UUID: "unset", Arch: new("amd64")},
+		{UUID: "false", AllocatePublicIp: new(int64(0))},
+		{UUID: "true", AllocatePublicIp: new(int64(1))},
+		{UUID: "positive", AllocatePublicIp: new(int64(2))},
+		{UUID: "negative", AllocatePublicIp: new(int64(-1))},
+	}}
+	data, err := yaml.Marshal(source)
+	c.Assert(err, tc.ErrorIsNil)
+	decoded, err := export.DecodePayload(semversion.MustParse("4.1.0"), data)
+	c.Assert(err, tc.ErrorIsNil)
+	legacy, ok := decoded.(v4_1_0.ModelExport)
+	c.Assert(ok, tc.IsTrue)
+	payload, err := to_v4_2_0.NewTransform(to_v4_2_0.NewDeltas())(c.Context(), legacy)
+	c.Assert(err, tc.ErrorIsNil)
+	want := []latest.Constraint{
+		{UUID: "unset", Arch: new("amd64")},
+		{UUID: "false", AllocatePublicIp: new(false)},
+		{UUID: "true", AllocatePublicIp: new(true)},
+		{UUID: "positive", AllocatePublicIp: new(true)},
+		{UUID: "negative", AllocatePublicIp: new(true)},
+	}
+	c.Check(payload.Constraint, tc.DeepEquals, want)
+
+	err = importstate.NewState(s.TxnRunnerFactory()).Import(c.Context(), &payload)
+	c.Assert(err, tc.ErrorIsNil)
+	got, err := exportstate.NewState(s.TxnRunnerFactory()).Export(c.Context())
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(got.Constraint, tc.SameContents, want)
+	data, err = yaml.Marshal(got)
+	c.Assert(err, tc.ErrorIsNil)
+	decoded, err = export.DecodePayload(semversion.MustParse("4.2.0"), data)
+	c.Assert(err, tc.ErrorIsNil)
+	current, ok := decoded.(latest.ModelExport)
+	c.Assert(ok, tc.IsTrue)
+	c.Check(current.Constraint, tc.SameContents, want)
 }
 
 // TestImportExportRoundTrip imports a payload and re-exports it, asserting the

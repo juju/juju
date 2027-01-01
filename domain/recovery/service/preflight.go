@@ -86,7 +86,7 @@ type controllerModelDumpPayload struct {
 	ModelConfig           []latest.ModelConfig           `yaml:"model_config"`
 	AgentStream           []latest.AgentStream           `yaml:"agent_stream"`
 	AgentVersion          []latest.AgentVersion          `yaml:"agent_version"`
-	Constraint            []latest.Constraint            `yaml:"constraint"`
+	Constraint            []preflightConstraint          `yaml:"constraint"`
 	ContainerType         []latest.ContainerType         `yaml:"container_type"`
 	ConstraintTag         []latest.ConstraintTag         `yaml:"constraint_tag"`
 	ConstraintSpace       []latest.ConstraintSpace       `yaml:"constraint_space"`
@@ -96,6 +96,47 @@ type controllerModelDumpPayload struct {
 	ApplicationConstraint []latest.ApplicationConstraint `yaml:"application_constraint"`
 	StoragePool           []latest.StoragePool           `yaml:"storage_pool"`
 	StoragePoolAttribute  []latest.StoragePoolAttribute  `yaml:"storage_pool_attribute"`
+}
+
+// preflightConstraint accepts both released integer and current Boolean
+// representations without changing either version's export type.
+type preflightConstraint struct {
+	UUID             string         `yaml:"uuid"`
+	Arch             *string        `yaml:"arch"`
+	CpuCores         *int64         `yaml:"cpu_cores"`
+	CpuPower         *int64         `yaml:"cpu_power"`
+	Mem              *int64         `yaml:"mem"`
+	RootDisk         *int64         `yaml:"root_disk"`
+	RootDiskSource   *string        `yaml:"root_disk_source"`
+	InstanceRole     *string        `yaml:"instance_role"`
+	InstanceType     *string        `yaml:"instance_type"`
+	ContainerTypeID  *int64         `yaml:"container_type_id"`
+	VirtType         *string        `yaml:"virt_type"`
+	AllocatePublicIP *preflightBool `yaml:"allocate_public_ip"`
+	ImageID          *string        `yaml:"image_id"`
+	IPFamily         *string        `yaml:"ip_family"`
+}
+
+type preflightBool bool
+
+func (b *preflightBool) UnmarshalYAML(node *yaml.Node) error {
+	switch node.Tag {
+	case "!!bool":
+		var value bool
+		if err := node.Decode(&value); err != nil {
+			return errors.Capture(err)
+		}
+		*b = preflightBool(value)
+	case "!!int":
+		var value int64
+		if err := node.Decode(&value); err != nil {
+			return errors.Capture(err)
+		}
+		*b = preflightBool(value != 0)
+	default:
+		return errors.Errorf("invalid allocate_public_ip value %q", node.Value)
+	}
+	return nil
 }
 
 // DecodeControllerModelProvisioning reads the controller model provisioning
@@ -208,7 +249,7 @@ func decodeConstraint(uuid string, payload *controllerModelDumpPayload) (constra
 	if uuid == "" {
 		return constraints.Value{}, nil
 	}
-	var row *latest.Constraint
+	var row *preflightConstraint
 	for i := range payload.Constraint {
 		if payload.Constraint[i].UUID == uuid {
 			row = &payload.Constraint[i]
@@ -248,12 +289,11 @@ func decodeConstraint(uuid string, payload *controllerModelDumpPayload) (constra
 		}
 		num.set(uint64(*num.value))
 	}
-	if row.AllocatePublicIp != nil {
-		allocate := *row.AllocatePublicIp != 0
-		cons.AllocatePublicIP = &allocate
+	if row.AllocatePublicIP != nil {
+		cons.AllocatePublicIP = new(bool(*row.AllocatePublicIP))
 	}
-	if row.IpFamily != nil && *row.IpFamily != "" {
-		family := ipfamily.IPFamily(*row.IpFamily)
+	if row.IPFamily != nil && *row.IPFamily != "" {
+		family := ipfamily.IPFamily(*row.IPFamily)
 		cons.IPFamily = &family
 	}
 	if row.ContainerTypeID != nil {

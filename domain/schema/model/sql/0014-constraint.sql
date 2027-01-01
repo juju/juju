@@ -1,7 +1,3 @@
--- The allocate_public_ip column shold have been a (nullable) boolean, but
--- there is currently a bug somewhere between dqlite and go-dqlite that returns
--- a false boolean instead a null. Since the driver will correctly map a INT
--- to a boolean, then we can safely use it here as a workaround.
 CREATE TABLE "constraint" (
     uuid TEXT NOT NULL PRIMARY KEY,
     arch TEXT,
@@ -14,9 +10,8 @@ CREATE TABLE "constraint" (
     instance_type TEXT,
     container_type_id INT,
     virt_type TEXT,
-    -- allocate_public_ip is a bool value. We only use int to get around DQlite
-    -- limitations with NULL bools.
-    allocate_public_ip INT,
+    -- STRICT tables cannot declare BOOLEAN; preserve its nullable domain.
+    allocate_public_ip INT CHECK (allocate_public_ip IN (0, 1)),
     image_id TEXT,
     ip_family TEXT,
     CONSTRAINT fk_constraint_container_type

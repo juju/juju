@@ -21,6 +21,8 @@ import (
 type Deltas interface {
 	// CharmMetadata: struct shape changed in 4.2.0.
 	CharmMetadata(ctx context.Context, src []v4_1_0.CharmMetadata, model *v4_1_0.ModelExport) ([]v4_2_0.CharmMetadata, error)
+	// Constraint: struct shape changed in 4.2.0.
+	Constraint(ctx context.Context, src []v4_1_0.Constraint, model *v4_1_0.ModelExport) ([]v4_2_0.Constraint, error)
 	// CharmScriptlet: new table in 4.2.0; derive from *v4_1_0.ModelExport.
 	CharmScriptlet(ctx context.Context, src *v4_1_0.ModelExport) ([]v4_2_0.CharmScriptlet, error)
 	// CommittedGeneration: new table in 4.2.0; derive from *v4_1_0.ModelExport.
@@ -405,11 +407,6 @@ func NewTransform(d Deltas) transformer.TransformationFunc[v4_1_0.ModelExport, v
 		dst.CharmTerm = make([]v4_2_0.CharmTerm, len(src.CharmTerm))
 		for i := range src.CharmTerm {
 			dst.CharmTerm[i] = v4_2_0.CharmTerm(src.CharmTerm[i])
-		}
-
-		dst.Constraint = make([]v4_2_0.Constraint, len(src.Constraint))
-		for i := range src.Constraint {
-			dst.Constraint[i] = v4_2_0.Constraint(src.Constraint[i])
 		}
 
 		dst.ConstraintSpace = make([]v4_2_0.ConstraintSpace, len(src.ConstraintSpace))
@@ -1304,6 +1301,10 @@ func NewTransform(d Deltas) transformer.TransformationFunc[v4_1_0.ModelExport, v
 
 		if dst.CharmMetadata, err = d.CharmMetadata(ctx, src.CharmMetadata, &src); err != nil {
 			return v4_2_0.ModelExport{}, errors.Errorf("CharmMetadata delta: %w", err)
+		}
+
+		if dst.Constraint, err = d.Constraint(ctx, src.Constraint, &src); err != nil {
+			return v4_2_0.ModelExport{}, errors.Errorf("Constraint delta: %w", err)
 		}
 
 		if dst.CharmScriptlet, err = d.CharmScriptlet(ctx, &src); err != nil {

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/juju/tc"
@@ -68,6 +69,21 @@ func (s *generatorSuite) TestAffectedNullableTypes(c *tc.C) {
 	}
 	c.Check(isAffectedNullableType(column{Type: "TEXT"}), tc.IsFalse)
 	c.Check(isAffectedNullableType(column{Type: "BOOLEAN", NotNull: true}), tc.IsFalse)
+}
+
+func (s *generatorSuite) TestConstraintPublicIPExportType(c *tc.C) {
+	col := column{Name: "allocate_public_ip", Type: "INT"}
+	definition, _, err := generateStruct("constraint", []column{col})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(strings.Contains(definition, "AllocatePublicIp *bool"), tc.IsTrue)
+
+	definition, _, err = generateStruct("other", []column{col})
+	c.Assert(err, tc.ErrorIsNil)
+	c.Check(strings.Contains(definition, "AllocatePublicIp *int64"), tc.IsTrue)
+
+	col.NotNull = true
+	_, _, err = generateStruct("constraint", []column{col})
+	c.Check(err, tc.ErrorMatches, "constraint.allocate_public_ip must be a nullable INT")
 }
 
 // TestExcludedModelExportTables checks that operational tables are

@@ -2535,6 +2535,20 @@ func (s *modelStateSuite) TestGetMachineMachineStatusNotFoundError(c *tc.C) {
 	c.Assert(err, tc.ErrorIs, statuserrors.MachineStatusNotFound)
 }
 
+func (s *modelStateSuite) TestGetMachineFullStatusesAllocatePublicIP(c *tc.C) {
+	for _, want := range []*bool{nil, new(false), new(true)} {
+		machineUUID, name := s.createMachine(c)
+		_, err := s.DB().ExecContext(c.Context(),
+			`UPDATE "constraint" SET allocate_public_ip = ?
+WHERE uuid = (SELECT constraint_uuid FROM machine_constraint WHERE machine_uuid = ?)`,
+			want, machineUUID)
+		c.Assert(err, tc.ErrorIsNil)
+		statuses, err := s.state.GetMachineFullStatuses(c.Context())
+		c.Assert(err, tc.ErrorIsNil)
+		c.Check(statuses[name].Constraints.AllocatePublicIP, tc.DeepEquals, want)
+	}
+}
+
 func (s *modelStateSuite) TestGetMachineFullStatuses(c *tc.C) {
 	uuid0, mName0 := s.createMachine(c)
 	uuid1, mName1 := s.createMachine(c)

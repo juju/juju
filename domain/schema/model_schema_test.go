@@ -59,6 +59,25 @@ func (s *modelSchemaSuite) TestApplyDDLIdempotent(c *tc.C) {
 	s.reapplyDDL(c, ModelDDL())
 }
 
+func (s *modelSchemaSuite) TestAllocatePublicIPCheck(c *tc.C) {
+	s.applyDDL(c, ModelDDL())
+	_, err := s.DB().ExecContext(c.Context(), `
+INSERT INTO "constraint" (uuid, allocate_public_ip)
+VALUES ('unset', NULL), ('false', 0), ('true', 1)`)
+	c.Assert(err, tc.ErrorIsNil)
+
+	for _, invalid := range []int{-1, 2} {
+		_, err = s.DB().ExecContext(c.Context(),
+			`INSERT INTO "constraint" (uuid, allocate_public_ip) VALUES (?, ?)`,
+			"invalid", invalid)
+		c.Check(err, tc.ErrorMatches, "(?i).*check constraint.*")
+		_, err = s.DB().ExecContext(c.Context(),
+			`UPDATE "constraint" SET allocate_public_ip = ? WHERE uuid = 'true'`,
+			invalid)
+		c.Check(err, tc.ErrorMatches, "(?i).*check constraint.*")
+	}
+}
+
 func (s *modelSchemaSuite) TestModelDDLForVersionsApplyCumulatively(c *tc.C) {
 	current := version.Current
 	if current.Patch == 0 || len(modelPostPatchFilesByVersion) == 0 {
