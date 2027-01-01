@@ -20,7 +20,7 @@ type SecretaryFinder struct {
 	secretaries map[string]lease.Secretary
 }
 
-// Register adds a Secretary to the Cabinet.
+// Register adds a Secretary to the SecretaryFinder.
 func (c SecretaryFinder) Register(namespace string, secretary lease.Secretary) {
 	c.secretaries[namespace] = secretary
 }
@@ -111,8 +111,9 @@ func (LeadershipSecretary) CheckHolder(name string) error {
 	return nil
 }
 
-// ObjectStoreSecretary implements Secretary; it checks that leases are
-// application names, and holders are unit names.
+// ObjectStoreSecretary implements Secretary;
+// it checks that lease names are non-empty,
+// and holders are valid object store lease holder names.
 type ObjectStoreSecretary struct {
 	baseSecretary
 }
