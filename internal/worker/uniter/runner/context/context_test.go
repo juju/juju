@@ -1765,6 +1765,60 @@ func (s *mockHookContextSuite) TestSecretRemove(c *gc.C) {
 		uri2.ID: {URI: uri2, Revisions: []int{666}}})
 }
 
+func (s *mockHookContextSuite) TestSecretUpdateThenRemoveRevision(c *gc.C) {
+	defer s.setupMocks(c).Finish()
+
+	// A charm publishes new content and removes an old revision in the
+	// same hook. Removing one revision must not drop the pending update
+	// or grant.
+	hookContext := context.NewMockUnitHookContext(s.mockUnit, model.IAAS, s.mockLeadership)
+	uri := coresecrets.NewURI()
+	context.SetEnvironmentHookContextSecret(hookContext, uri.String(), map[string]jujuc.SecretMetadata{
+		uri.ID: {Description: "a secret", LatestRevision: 1, Owner: names.NewUnitTag("wordpress/0")},
+	}, nil, nil)
+
+	value := coresecrets.NewSecretValue(map[string]string{"foo": "bar"})
+	err := hookContext.UpdateSecret(uri, &jujuc.SecretUpdateArgs{Value: value})
+	c.Assert(err, jc.ErrorIsNil)
+	err = hookContext.GrantSecret(uri, &jujuc.SecretGrantRevokeArgs{
+		ApplicationName: ptr("mediawiki"),
+		RelationKey:     ptr("wordpress:db mediawiki:db"),
+	})
+	c.Assert(err, jc.ErrorIsNil)
+	err = hookContext.RemoveSecret(uri, ptr(1))
+	c.Assert(err, jc.ErrorIsNil)
+
+	updates := hookContext.PendingSecretUpdates()
+	c.Assert(updates, gc.HasLen, 1)
+	c.Check(updates[uri.ID].CurrentRevision, gc.Equals, 1)
+	c.Check(updates[uri.ID].Value, jc.DeepEquals, value)
+	c.Check(hookContext.PendingSecretGrants(), gc.HasLen, 1)
+	c.Check(hookContext.PendingSecretRemoves(), jc.DeepEquals, map[string]uniter.SecretDeleteArg{
+		uri.ID: {URI: uri, Revisions: []int{1}},
+	})
+}
+
+func (s *mockHookContextSuite) TestSecretRemoveRevisionThenUpdate(c *gc.C) {
+	defer s.setupMocks(c).Finish()
+
+	hookContext := context.NewMockUnitHookContext(s.mockUnit, model.IAAS, s.mockLeadership)
+	uri := coresecrets.NewURI()
+	context.SetEnvironmentHookContextSecret(hookContext, uri.String(), map[string]jujuc.SecretMetadata{
+		uri.ID: {Description: "a secret", LatestRevision: 2, Owner: names.NewUnitTag("wordpress/0")},
+	}, nil, nil)
+
+	err := hookContext.RemoveSecret(uri, ptr(1))
+	c.Assert(err, jc.ErrorIsNil)
+	value := coresecrets.NewSecretValue(map[string]string{"foo": "bar"})
+	err = hookContext.UpdateSecret(uri, &jujuc.SecretUpdateArgs{Value: value})
+	c.Assert(err, jc.ErrorIsNil)
+
+	c.Check(hookContext.PendingSecretUpdates(), gc.HasLen, 1)
+	c.Check(hookContext.PendingSecretRemoves(), jc.DeepEquals, map[string]uniter.SecretDeleteArg{
+		uri.ID: {URI: uri, Revisions: []int{1}},
+	})
+}
+
 func (s *mockHookContextSuite) TestSecretRemoveMulti(c *gc.C) {
 	defer s.setupMocks(c).Finish()
 
