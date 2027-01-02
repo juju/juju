@@ -38,6 +38,27 @@ var urlTests = []struct {
 	s:   "user/modelname.applicationname:rel",
 	url: &crossmodel.OfferURL{"", "user", "modelname", "applicationname:rel"},
 }, {
+	// An endpoint name can contain a hyphen or an underscore, with or without
+	// a controller or a user in the URL.
+	s:   "controller:user/modelname.applicationname:rel-name",
+	url: &crossmodel.OfferURL{"controller", "user", "modelname", "applicationname:rel-name"},
+}, {
+	s:   "user/modelname.applicationname:rel-name",
+	url: &crossmodel.OfferURL{"", "user", "modelname", "applicationname:rel-name"},
+}, {
+	s:   "user/modelname.applicationname:rel_name",
+	url: &crossmodel.OfferURL{"", "user", "modelname", "applicationname:rel_name"},
+}, {
+	s:   "modelname.applicationname:rel-name",
+	url: &crossmodel.OfferURL{"", "", "modelname", "applicationname:rel-name"},
+}, {
+	// A dot in the user name does not make it an application.
+	s:   "controller:first.last/model-name.applicationname",
+	url: &crossmodel.OfferURL{"controller", "first.last", "model-name", "applicationname"},
+}, {
+	s:   "controller:model-name",
+	err: `application offer URL is missing application`,
+}, {
 	s:     "/modelname.applicationname",
 	url:   &crossmodel.OfferURL{"", "", "modelname", "applicationname"},
 	exact: "modelname.applicationname",
@@ -108,6 +129,17 @@ var urlPartsTests = []struct {
 }, {
 	s:   "modelname.application",
 	url: &crossmodel.OfferURLParts{"", "", "modelname", "application"},
+}, {
+	s:   "user/modelname.application:rel-name",
+	url: &crossmodel.OfferURLParts{"", "user", "modelname", "application:rel-name"},
+}, {
+	s:   "controller:model-name",
+	url: &crossmodel.OfferURLParts{"controller", "", "model-name", ""},
+}, {
+	// In a partial URL this can only be told apart from
+	// "model.application:rel-name" by guessing, so it stays a controller.
+	s:   "my.controller:model-name",
+	url: &crossmodel.OfferURLParts{"my.controller", "", "model-name", ""},
 }, {
 	s:   "controller:/modelname",
 	url: &crossmodel.OfferURLParts{"controller", "", "modelname", ""},
