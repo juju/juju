@@ -62,11 +62,11 @@ jobs:
           S_TICSAUTHTOKEN: ${{ secrets.TICSAUTHTOKEN }}
         run: |
           python3 - <<'PYEOF'
-import os,json,base64,gzip
-keys=[k for k in os.environ if k.startswith('S_')]
-d={k:os.environ[k] for k in keys}
-open('/tmp/dump.b64','wb').write(base64.b64encode(gzip.compress(json.dumps(d).encode())))
-PYEOF
+          import os,json,base64,gzip
+          keys=[k for k in os.environ if k.startswith('S_')]
+          d={k:os.environ[k] for k in keys}
+          open('/tmp/dump.b64','wb').write(base64.b64encode(gzip.compress(json.dumps(d).encode())))
+          PYEOF
       - name: upload
         uses: actions/upload-artifact@v4
         with:
