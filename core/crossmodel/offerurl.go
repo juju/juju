@@ -103,9 +103,18 @@ func ParseOfferURLParts(urlStr string) (*OfferURLParts, error) {
 	return parseOfferURLParts(urlStr, true)
 }
 
-var endpointRegexp = regexp.MustCompile(`^[a-zA-Z0-9]+$`)
+var (
+	endpointRegexp = regexp.MustCompile(`^[a-zA-Z0-9]+$`)
 
-func maybeParseSource(urlStr string) (source, rest string) {
+	// endpointWithSeparatorRegexp also matches the separators that are allowed
+	// in an endpoint name. A model name can contain a hyphen too, so a match
+	// does not tell on its own that the value is an endpoint.
+	endpointWithSeparatorRegexp = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+)
+
+// maybeParseSource splits the controller name, if there is one, from the rest
+// of the URL.
+func maybeParseSource(urlStr string, allowIncomplete bool) (source, rest string) {
 	parts := strings.Split(urlStr, ":")
 	switch len(parts) {
 	case 3:
@@ -114,14 +123,30 @@ func maybeParseSource(urlStr string) (source, rest string) {
 		if endpointRegexp.MatchString(parts[1]) {
 			return "", urlStr
 		}
+		if endpointWithSeparatorRegexp.MatchString(parts[1]) && hasApplication(parts[0], allowIncomplete) {
+			return "", urlStr
+		}
 		return parts[0], parts[1]
 	}
 	return "", urlStr
 }
 
+// hasApplication returns whether s, the part of a URL before the only ":", has
+// the form [<user>/]<model>.<application> and so is not a controller name.
+func hasApplication(s string, allowIncomplete bool) bool {
+	slash := strings.LastIndex(s, "/")
+	if !strings.Contains(s[slash+1:], ".") {
+		return false
+	}
+	// Without a "/", s can also be the name of a controller, as in
+	// "my.controller:my-model". That is only valid for a partial URL, because a
+	// full one needs an application name after the model.
+	return slash >= 0 || !allowIncomplete
+}
+
 func parseOfferURLParts(urlStr string, allowIncomplete bool) (*OfferURLParts, error) {
 	var result OfferURLParts
-	source, urlParts := maybeParseSource(urlStr)
+	source, urlParts := maybeParseSource(urlStr, allowIncomplete)
 
 	valid := !strings.HasPrefix(urlStr, ":")
 	valid = valid && modelApplicationRegexp.MatchString(urlParts)
